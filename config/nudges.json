@@ -77,6 +77,18 @@
       ],
       "every_days": 7,
       "prompt": "Weekly X Article run for @DegenAI_0x. Nobody asked yet; you are starting this. Load the weekly-article skill (AIAgent/.claude/skills/weekly-article/SKILL.md) and follow it from section 1, working from the AIAgent/ project directory. If nothing user-facing shipped since last_covered_tag, post the one-line skip and stop. Otherwise write the article, save it as an X Article DRAFT (never --publish), and report it here per section 8, then end the turn and wait for review."
+    },
+    {
+      "label": "weekly-security-check",
+      "repo": "bot",
+      "thread_id": "1574975425401069650",
+      "at": "10:00",
+      "tz": "Europe/Amsterdam",
+      "days": [
+        "sun"
+      ],
+      "every_days": 7,
+      "prompt": "Weekly security check for this machine. Nobody asked yet; you are starting this. Read-only: change nothing, install nothing, kill nothing. The only place you write is ~/.local/state/security-check/ (create it). 1) News: search the web for vulnerabilities disclosed in the last 7 days that are critical (CVSS 9+) or actively exploited (CISA KEV). For each, check whether it applies here: installed (rpm -q, which), running (pgrep, ss -tlnp), at an affected version, on affected hardware (this CPU is a Ryzen 5 5600X, Zen 3, no AVX-512). 2) Dependencies: for each path under \"repos\" in /home/quincy/Programming/claude-telegram-bot/data/state.json, run: timeout 300 osv-scanner scan source -r --no-resolve --x-exclude 'g:**/.worktrees/**' --x-exclude 'g:**/node_modules/**' --format json <path>. A requirements.txt line with >= is a floor, not the installed version: check the repo's .venv (pip show) before reporting it. 3) Exposure: list ports open on 0.0.0.0 or [::] with their process and folder, and flag leftovers such as python -m http.server or dev servers older than a day. On purpose and fine: smarthome house serve (8765, 5399), Steam, Minecraft on localhost. 4) Pending Fedora security updates: timeout 120 dnf updateinfo list --security, count by severity. 5) Discord: in /home/quincy/Programming/claude-telegram-bot run .venv/bin/python scripts/discord_audit.py --diff ~/.local/state/security-check/discord.json and note any new admin, webhook or per-channel grant holder, then save a fresh baseline with .venv/bin/python scripts/discord_audit.py --json > ~/.local/state/security-check/discord.json. Never print a token or webhook URL. Compare with last.json there, then save this week's findings to it. Report only what is new, or critical and still unfixed: plain language, under 1000 characters, each item saying what it is, whether it reaches us, and the one command that fixes it. If nothing needs action, reply exactly: Security check: nothing needs you this week."
     }
   ]
 }
