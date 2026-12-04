@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.41, Long plans reach the build whole (2026-12-04)
+
 ### Changed
 - **Plans up to the /chain limit (32 KiB) now reach the plan check and the build whole**, and the author's accepted plan-check revisions are no longer dropped for being over 8,000 characters (half of them were in the first 30 days). The reviewer's critique reaches the author up to 16,000 characters, and each plan-check record now notes the plan and revision lengths.
 
