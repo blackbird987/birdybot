@@ -2,14 +2,20 @@
 id = "2026-11-04-does-a-fresh-one-pass-plan-check-catch-real"
 title = "Does a fresh one-pass plan check catch real defects at a cost worth paying"
 date = "2026-11-04"
-status = "open"
+status = "stands"
 question = "Does a fresh one-pass plan check catch real defects at a cost worth paying?"
-verdict = "Not known yet. The kill bar below was written before the first run."
+verdict = "Yes, it clears the bar: 18 of 20 sampled chains with accepted revisions named a real defect in the code. But the 8000-character cap threw away half of the accepted revisions before the build."
 +++
-Plan review ran on 781 chains in data/evals: 754 had at least one revision round and 10 ended without converging, and nobody ever recorded whether the revisions were real. So it was left out of /chain in 6bda254. Now the owner wants one automatic check in every /chain and in Build & Ship, and the Review Plan and Autopilot buttons had 1 and 0 taps from 2026-09-13 to 2026-11-04. The shut record 2026-11-04-a-fresh-judge-did-not-catch-what-the-owner covers a judge of finished work, not plans, and is not re-run. It does say to expect only repo-checkable catches, which is why the check is that narrow and why this bar exists.
+Bar, written 2026-11-04 before the first run: check accepted revisions against the code at that commit, and turn PLAN_CHECK_ENABLED off if fewer than 1 in 5 checked chains has a real catch (checked = clean, revised or kept). Acceptance alone is not evidence.
 
-Nothing has run yet. Each check writes one row to data/plan_checks.jsonl. The judge's median run cost $0.86, so the estimate is about $200 a month at October's 237 chains. That is unmeasured.
+Data, 2026-11-05 to 2026-12-04, data/plan_checks.jsonl: 440 rows, 425 checked (148 clean, 136 revised, 141 kept). 274 checked chains had at least one accepted revision. Authors accepted 476 and rejected 2.
 
-Kill bar, written before the first run. Read the most recent 30 days of data/plan_checks.jsonl. For each revision the author accepted, confirm against the code at that commit that it named a real defect. If fewer than 1 in 5 checked chains has one, set PLAN_CHECK_ENABLED off. The author accepting a revision is not evidence by itself, since the author is the one being corrected and has reason to agree. A chain counts as checked when its outcome is clean, revised or kept; skipped and could_not_check do not.
+A seeded sample (20261204) of 20 such chains, 10 revised and 10 kept, 30 accepted titles, was checked against each repo at the last commit before the check. 18 chains had a real defect. One "missing" item sat in the part of an 8000-character plan the reviewer never saw. One was a changelog gap the plan's own lint step would have caught. Scaled to the 274, that is about 245 of 425 chains. Counting only revisions that reached the build, it is about 122 (29%). Both are above 85.
 
-What this does not establish. It does not establish that the check is worth anything: it has not run. Passing the bar would show that it catches real defects, not that those defects would have survived the build, the code review and verify, so it would not show the check saved anything. The rows cannot tell what a clean result missed; joining the thread id to data/missed.jsonl only sees what the owner marked.
+139 of the 274 were kept because the revised plan was over 8000 characters, and the thread said "Building the plan as written". Several input plans had already been cut at 8000 too.
+
+Reviewer cost was $482 over 426 runs (median $0.89). The author_cost field (median $19.58) looks like whole-session cost and is not a per-run figure.
+
+data/missed.jsonl has 1 mark (frp-site, 2026-11-25), 35 minutes after a check in that thread whose 3 accepted revisions the cap dropped. It has no kind or note.
+
+What this does not establish. The verdicts come from one model reader per shard, with no second reader. It does not show these defects would have survived build, review and verify. A sample of 20 gives no tight rate. Clean results' misses are unknown.
