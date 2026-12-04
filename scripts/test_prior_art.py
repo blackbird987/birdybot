@@ -15,7 +15,7 @@ step is judging it. What this pins:
     each is "" and never an exception, because a history check that can stop
     work gets switched off.
   * **every consumer gets it.** Both plan-review paths, the /chain build brief
-    (surviving the 8000-char plan cap), and the weekly prompt review.
+    (surviving the plan cap), and the weekly prompt review.
   * **the two evals catch a judge that ignored it**, and stay silent on a
     quoted /chain the bot would never have dispatched.
 
@@ -232,8 +232,14 @@ if has_commit(ROOT, "d5f8aa8"):
     check("the auto-arm plan surfaces the commit that removed it",
           any("d5f8aa8" in ln and "[reversal]" in ln for ln in replay.splitlines()),
           replay[:300])
+    # The repo's recorded dead ends ride after the history under their own
+    # budget, so each half is held to its own cap.
+    hist_half, _, dead_half = replay.partition("\n\n" + prior_art._DEAD_END_HEADER)
     check("the real block respects the default cap",
-          len(replay) <= config.PRIOR_ART_MAX_CHARS, f"{len(replay)} chars")
+          len(hist_half) <= config.PRIOR_ART_MAX_CHARS, f"{len(hist_half)} chars")
+    dead_section = prior_art._DEAD_END_HEADER + dead_half if dead_half else ""
+    check("...and its dead ends respect theirs",
+          len(dead_section) <= config.PRIOR_ART_DEAD_ENDS_MAX_CHARS, f"{len(dead_section)} chars")
 
     # Negative control: a file whose history holds no removal at all.
     quiet = None
@@ -408,16 +414,16 @@ check("...carries the history block", prior_art.PRIOR_ART_MARKER in stored)
 check("...and ends with the ask-before-re-adding instruction",
       stored.endswith(prior_art.CHAIN_INSTRUCTION))
 
-# The 8000-char cap must not truncate the history off the brief.
-long_plan = ("Build step. " * 700)[:7900]
+# The plan cap must not truncate the history off the brief.
+long_plan = ("Build step. " * (workflows._BUILD_PLAN_INJECT_MAX // 12 + 1))[:workflows._BUILD_PLAN_INJECT_MAX - 100]
 ctx = SimpleNamespace(store=FakeStore(
     {"p-1": source_inst(long_plan)}, override=prior_art.attach(long_plan, block)))
 text = workflows._extract_latest_plan_text(ctx, [], "p-1")
-check("a 7,900-char plan keeps all of itself", text.startswith(long_plan))
+check("a plan just under the cap keeps all of itself", text.startswith(long_plan))
 check("...and its history survives the plan cap",
       prior_art.PRIOR_ART_MARKER in text and text.endswith(prior_art.CHAIN_INSTRUCTION))
 
-huge = "Z" * 12000
+huge = "Z" * (workflows._BUILD_PLAN_INJECT_MAX + 4000)
 ctx = SimpleNamespace(store=FakeStore(
     {"p-1": source_inst(huge)}, override=prior_art.attach(huge, block)))
 text = workflows._extract_latest_plan_text(ctx, [], "p-1")

@@ -57,7 +57,9 @@ the override outranks everything else in `_extract_latest_plan_text`. It keeps t
 attached history, survives a reboot, and gives Build & Ship an override it did not
 have before. It is adopted only when the `~~~plan` block is complete and non-empty,
 the run finished without a question, and it fits `_BUILD_PLAN_INJECT_MAX`. A plan
-over that cap stays as it was instead of being cut.
+over that cap stays as it was instead of being cut. The cap is 32768 characters,
+the /chain body cap (32 KiB) counted in characters, so a plan that passed /chain is
+never cut. The old 8000 dropped half of the accepted revisions in the first 30 days.
 
 ## Why it fails open
 
@@ -101,7 +103,11 @@ the same, with its phase state left for boot recovery to pick up.
 Each check appends a row to `data/plan_checks.jsonl`: time, repo, thread, source,
 session, reviewer, Critical and High count, Medium and Low count, applied, rejected,
 adopted, outcome (`clean`, `revised`, `kept`, `could_not_check`, `skipped`), reason,
-and both costs. The thread id is what joins it to `data/missed.jsonl`. A run that went
+both costs, and the lengths of the plan the reviewer saw and of the author's
+revision (`plan_chars`, `revised_chars`; rows before 2026-12-04 lack them). A
+`plan_chars` at the cap means the plan was cut before the reviewer saw it, and
+`revised_chars` is 0 when the answer had no plan block. The thread id is what
+joins it to `data/missed.jsonl`. A run that went
 through API billing also adds to the bot's fallback cost tally, as any other run does.
 The row does not say which runs those were.
 

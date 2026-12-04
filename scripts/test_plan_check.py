@@ -26,6 +26,7 @@ from bot.claude.runner.prompt_build import PromptMixin  # noqa: E402
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Phase, RunResult  # noqa: E402
 from bot.engine import callbacks, chain_runner, lifecycle, plan_check, prior_art, step_spawn, workflows  # noqa: E402
 from bot.engine.step_parse import _BUILD_PLAN_INJECT_MAX  # noqa: E402
+from bot.engine.directives.chain import _CHAIN_PLAN_MAX_BYTES  # noqa: E402
 from bot.engine.step_policy import _AUTOPILOT_HOLD_STEPS, _AUTOPILOT_STEPS, _BUILD_AND_SHIP_STEPS, _CHAIN_PRESETS  # noqa: E402
 from bot.platform.base import RequestContext  # noqa: E402
 from bot.platform.buttons import action_button_specs  # noqa: E402
@@ -386,6 +387,8 @@ check("row: applied and rejected", row["applied"] == ["The caller is missed"]
       and row["rejected"] == ["Rename it: the owner chose the name"], row)
 check("row: one High", row["critical_high"] == 1, row)
 check("row: author cost", row["author_cost"] == 0.5, row)
+check("row: plan length", row["plan_chars"] == len(PLAN), row)
+check("row: revised length", row["revised_chars"] == len(REVISED), row)
 check("the thread hears both in one line",
       any("applied: The caller is missed" in t and "rejected: Rename it" in t for t in sc.notes()), sc.notes())
 sc.close()
@@ -409,8 +412,33 @@ check("...and the rejection is said", any("rejected: The caller is missed" in t 
 sc.close()
 
 
-print("\nevery failure keeps the plan and builds")
+# A long revision is adopted. The old 8000 cap dropped half of all accepted
+# revisions this way in the first 30 days.
+LONG_REVISED = REVISED + "\n" + ("Step detail. " * 1600)[:20_000 - len(REVISED) - 1]
+sc = scenario(reviewer="high", author=f"~~~plan\n{LONG_REVISED}\n~~~\n\n### Applied\n- The caller is missed: applied\n")
+sc.chain()
+row = sc.rows()[0]
+check("a 20,000-char revision is adopted", row["outcome"] == "revised" and row["adopted"] is True, row)
+check("...whole, into the build", LONG_REVISED in sc.build_prompt, len(sc.build_prompt))
+check("...and its length is recorded", row["revised_chars"] == len(LONG_REVISED) == 20_000, row["revised_chars"])
+sc.close()
+
 OVERSIZED = f"~~~plan\n{'x' * (_BUILD_PLAN_INJECT_MAX + 1)}\n~~~\n"
+sc = scenario(reviewer="high", author=OVERSIZED)
+sc.chain()
+row = sc.rows()[0]
+check("a revision past the cap is kept out", row["outcome"] == "kept" and not row["adopted"], row)
+check("...with both lengths recorded",
+      row["plan_chars"] == len(PLAN) and row["revised_chars"] == _BUILD_PLAN_INJECT_MAX + 1, row)
+sc.close()
+
+# The cap counts characters and /chain counts UTF-8 bytes, so a cap at least
+# the byte limit never cuts a plan /chain accepted.
+check("the plan cap never cuts a plan /chain accepted",
+      _BUILD_PLAN_INJECT_MAX >= _CHAIN_PLAN_MAX_BYTES, (_BUILD_PLAN_INJECT_MAX, _CHAIN_PLAN_MAX_BYTES))
+
+
+print("\nevery failure keeps the plan and builds")
 for label, kw, outcome in (
     ("reviewer failed", {"reviewer": "failed"}, "could_not_check"),
     ("reviewer never started", {"reviewer": None}, "could_not_check"),
