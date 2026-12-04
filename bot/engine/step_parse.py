@@ -52,12 +52,14 @@ _TRIAGE_RESULT_RE = re.compile(r'```triage-result\s*\n(.*?)```', re.DOTALL)
 _REVIEW_LOOP_MAX_ROUNDS = 5
 
 # Cap on the plan text handed to the plan check and the build. It is a guard
-# against a runaway answer, not a budget squeeze: 32000 chars is about 8k
-# tokens, sized to the /chain body cap (32 KiB, directives/chain.py). The old
-# 8000 cut long plans before the reviewer and the build saw them, and threw
-# away half of the author's accepted plan-check revisions in the first 30 days
+# against a runaway answer, not a budget squeeze: about 8k tokens. It equals the
+# /chain body cap (`_CHAIN_PLAN_MAX_BYTES`, 32 KiB in directives/chain.py) counted
+# in characters, so a plan that passed that byte cap is never cut here
+# (scripts/test_plan_check.py pins it). The old 8000 cut long plans before the
+# reviewer and the build saw them, and threw away half of the author's accepted
+# plan-check revisions in the first 30 days
 # (study/findings/2026-11-04-does-a-fresh-one-pass-plan-check-catch-real.md).
-_BUILD_PLAN_INJECT_MAX = 32_000
+_BUILD_PLAN_INJECT_MAX = 32 * 1024
 
 # Room for the prior-history block a /chain plan carries, on top of the plan's
 # own cap: the block's two caps plus its closing instruction and some slack.

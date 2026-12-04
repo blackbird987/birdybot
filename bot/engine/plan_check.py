@@ -337,7 +337,7 @@ async def _apply(
     revised, applied, rejected = _read_revised_plan(author.read_result_text() or "")
     row["applied"] = [redact_secrets(a) for a in applied]
     row["rejected"] = [redact_secrets(r) for r in rejected]
-    row["revised_chars"] = len(revised) if revised else 0
+    row["revised_chars"] = len(revised)
     why_not = ""
     if not revised:
         why_not = "the answer had no complete plan block"
