@@ -386,6 +386,8 @@ check("row: applied and rejected", row["applied"] == ["The caller is missed"]
       and row["rejected"] == ["Rename it: the owner chose the name"], row)
 check("row: one High", row["critical_high"] == 1, row)
 check("row: author cost", row["author_cost"] == 0.5, row)
+check("row: plan length", row["plan_chars"] == len(PLAN), row)
+check("row: revised length", row["revised_chars"] == len(REVISED), row)
 check("the thread hears both in one line",
       any("applied: The caller is missed" in t and "rejected: Rename it" in t for t in sc.notes()), sc.notes())
 sc.close()
@@ -406,6 +408,26 @@ row = sc.rows()[0]
 check("author rejecting everything keeps the plan", row["outcome"] == "kept" and not row["adopted"], row)
 check("...and build resumes the author run", sc.build_source.startswith("pa-"), sc.build_source)
 check("...and the rejection is said", any("rejected: The caller is missed" in t for t in sc.notes()), sc.notes())
+sc.close()
+
+
+# A long revision is adopted. The old 8000 cap dropped half of all accepted
+# revisions this way in the first 30 days.
+LONG_REVISED = REVISED + "\n" + ("Step detail. " * 1600)[:20_000 - len(REVISED) - 1]
+sc = scenario(reviewer="high", author=f"~~~plan\n{LONG_REVISED}\n~~~\n\n### Applied\n- The caller is missed: applied\n")
+sc.chain()
+row = sc.rows()[0]
+check("a 20,000-char revision is adopted", row["outcome"] == "revised" and row["adopted"] is True, row)
+check("...whole, into the build", LONG_REVISED in sc.build_prompt, len(sc.build_prompt))
+check("...and its length is recorded", row["revised_chars"] == len(LONG_REVISED) == 20_000, row["revised_chars"])
+sc.close()
+
+sc = scenario(reviewer="high", author=f"~~~plan\n{'x' * (_BUILD_PLAN_INJECT_MAX + 1)}\n~~~\n")
+sc.chain()
+row = sc.rows()[0]
+check("a revision past the cap is kept out", row["outcome"] == "kept" and not row["adopted"], row)
+check("...with both lengths recorded",
+      row["plan_chars"] == len(PLAN) and row["revised_chars"] == _BUILD_PLAN_INJECT_MAX + 1, row)
 sc.close()
 
 

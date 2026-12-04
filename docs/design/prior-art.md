@@ -93,7 +93,10 @@ Three things that must not drift:
   the end so a plan that quotes the marker is not cut at its quotation), caps
   and strips metadata from the plan half only, then puts the block back under
   its own allowance. Capping the joined text would drop the history, and its
-  instruction, off the end of every long plan.
+  instruction, off the end of every long plan. The plan cap
+  (`_BUILD_PLAN_INJECT_MAX`) is 32000 characters, sized to the /chain body
+  cap, because the old 8000 dropped half of the accepted plan-check revisions
+  in the first 30 days.
 
 Knobs: `PRIOR_ART_ENABLED`, `PRIOR_ART_MAX_CHARS`,
 `PRIOR_ART_DEAD_ENDS_MAX_CHARS` in `bot/config.py`.

@@ -56,7 +56,7 @@ _DECISION_RE = re.compile(
     r"^[ \t]*[-*][ \t]+(.+?):[ \t]*(applied|rejected)\b[ \t,:]*(.*)$", re.IGNORECASE | re.MULTILINE,
 )
 _APPLY_SLOT_RE = re.compile(r"\{(plan|review|max_chars)\}")
-_MAX_REVIEW_CHARS = 8_000
+_MAX_REVIEW_CHARS = 16_000
 _MAX_NOTE_CHARS = 300
 
 
@@ -189,6 +189,8 @@ async def run_plan_check(
         "reason": "",
         "reviewer_cost": None,
         "author_cost": None,
+        "plan_chars": None,
+        "revised_chars": None,
     }
     try:
         await _check(ctx, source, source_msg_id, session_id, chain_instances, out, row)
@@ -228,6 +230,7 @@ async def _check(
         row["reason"] = "no plan"
         return
     plan = prior_art.split_attached(text)[0].strip()
+    row["plan_chars"] = len(plan)
     attached = _attached_history(ctx, session_id)
     history = attached
     if not history:
@@ -334,6 +337,7 @@ async def _apply(
     revised, applied, rejected = _read_revised_plan(author.read_result_text() or "")
     row["applied"] = [redact_secrets(a) for a in applied]
     row["rejected"] = [redact_secrets(r) for r in rejected]
+    row["revised_chars"] = len(revised) if revised else 0
     why_not = ""
     if not revised:
         why_not = "the answer had no complete plan block"
