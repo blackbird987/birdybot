@@ -379,7 +379,7 @@ async def on_sensors(
     under ``warn`` (.claude/sensors.json). A non-blocking sensor never does any
     of that: its output goes in the notice and the chain moves on.
     """
-    from bot.engine.sensors import load_sensor_config, run_sensors
+    from bot.engine.sensors import load_sensor_config, load_test_config, run_sensors
 
     inst = ctx.store.get_instance(source_id)
     if not inst:
@@ -400,7 +400,7 @@ async def on_sensors(
         return inst
 
     cfg = load_sensor_config(inst.repo_path)
-    report = await run_sensors(cwd, inst.repo_path)
+    report = await run_sensors(cwd, inst.repo_path, instance_id=inst.id)
 
     async def _notify(text: str) -> None:
         try:
@@ -408,13 +408,22 @@ async def on_sensors(
         except Exception:
             log.debug("Sensor notice failed for %s", ctx.channel_id, exc_info=True)
 
+    async def _proof(final: Instance | None) -> str:
+        """The proof line for the tree the chain carries on with, or ""."""
+        line = await _test_proof_line(inst, final, load_test_config(inst.repo_path) is not None)
+        return f"\n{line}" if line else ""
+
     # No sensors detected/configured at all (docs-only repo, unknown stack):
     # skip truly silently — a "none ran" line on every chain is just noise.
+    # The proof line still comes when the branch touched tests.
     if not report.results:
+        proof = await _proof(inst)
+        if proof:
+            await _notify(proof.lstrip("\n"))
         return inst
 
     if report.passed:
-        await _notify(report.notice())
+        await _notify(report.notice() + await _proof(inst))
         return inst
 
     current_source = source_id
@@ -444,9 +453,9 @@ async def on_sensors(
             return result
 
         fix_cwd = result.worktree_path or result.repo_path or cwd
-        report = await run_sensors(fix_cwd, inst.repo_path)
+        report = await run_sensors(fix_cwd, inst.repo_path, instance_id=result.id)
         if report.passed:
-            await _notify(report.notice())
+            await _notify(report.notice() + await _proof(result))
             return result
 
         current_source = result.id
@@ -456,21 +465,70 @@ async def on_sensors(
     tail = report.failure_text()
     if len(tail) > 900:
         tail = "…\n" + tail[-900:]
+    proof = await _proof(result)
     if cfg["policy"] == "warn":
         await _notify(
             f"{report.summary_line()} — proceeding under warn policy. "
-            f"Latest failures:\n{tail}{report.warning_text()}"
+            f"Latest failures:\n{tail}{report.warning_text()}{proof}"
         )
         return result
     # block (default): halt the chain via needs_input, same as verify-fail.
     await _notify(
         f"{report.summary_line()} — halting (sensor failures persist after "
-        f"{cfg['max_fix_rounds']} fix rounds):\n{tail}{report.warning_text()}"
+        f"{cfg['max_fix_rounds']} fix rounds):\n{tail}{report.warning_text()}{proof}"
     )
     if result and result.status == InstanceStatus.COMPLETED:
         result.needs_input = True
         ctx.store.update_instance(result)
     return result
+
+
+async def _test_proof_line(
+    inst: Instance, final: Instance | None, test_gate_configured: bool,
+) -> str:
+    """Red-before/green-after label for the branch, as one line, or "". Never raises.
+
+    Runs on ``final``'s tree (the instance the chain continues with, after any
+    fix rounds) in scratch copies under the data dir, never in the worktree.
+    Every run is recorded in ``data/test_proof.jsonl`` for the escaped-bug
+    report; the line is only shown when it says something (``should_show``).
+    Never blocking: it is evidence for the reader, not a gate.
+    """
+    from pathlib import Path
+
+    from bot.engine import test_proof
+
+    target = final or inst
+    cwd = target.worktree_path or target.repo_path
+    if not cwd:
+        return ""
+    try:
+        wrap = None
+        from bot.claude import cgroups
+
+        if await cgroups.ensure_scope_support():
+            def wrap(cmd: list[str], _id: str = target.id) -> list[str]:
+                return cgroups.wrap_command(cmd, _id, cgroups.new_scope_unit(_id))
+        python = test_proof.find_python(
+            inst.repo_path, config.install_root(Path(config.__file__).resolve().parents[1]),
+        )
+        res = await asyncio.to_thread(
+            test_proof.run_proof, cwd,
+            target=getattr(inst, "original_branch", None) or None,
+            python=python, wrap=wrap,
+            scratch_root=config.DATA_DIR / "proof-scratch",
+            budget_s=float(config.TEST_PROOF_BUDGET_SECS),
+        )
+    except Exception as exc:
+        log.warning("Test proof failed for %s", getattr(target, "id", "?"), exc_info=True)
+        return f"Proof: could not check ({type(exc).__name__})" if test_gate_configured else ""
+    if res.base_sha:
+        test_proof.append_record(config.DATA_DIR / "test_proof.jsonl", res.record(
+            instance_id=getattr(target, "id", None), source_id=getattr(inst, "id", None),
+            repo=Path(inst.repo_path).name if inst.repo_path else None,
+            branch=getattr(target, "branch", None),
+        ))
+    return res.notice() if test_proof.should_show(res, test_gate_configured) else ""
 
 
 async def on_verify(ctx: RequestContext, source_id: str, source_msg_id: str | None = None) -> Instance | None:
