@@ -369,7 +369,7 @@ with tempfile.TemporaryDirectory() as tmp:
     check("no new or changed tests: unproven",
           res.notice() == "Proof: unproven (no new or changed tests)", res.notice())
     check("and does not count as touching tests", res.tests_changed is False)
-    check("not shown without a test gate", not test_proof.should_show(res, False))
+    check("not shown without a suite configured", not test_proof.should_show(res, False))
     check("shown with one", test_proof.should_show(res, True))
 
     # weakened: committed on the branch, the existing test edited to fit.
@@ -392,7 +392,49 @@ with tempfile.TemporaryDirectory() as tmp:
           res.label == "not supported" and "tests/add_test.rs" in res.notice(), res.notice())
     check("and it counts as touching tests", res.tests_changed and test_proof.should_show(res, False))
 
-    # pytest layouts are recognised (not run here: pytest may not be installed).
+    # Other languages' tests: "test" or "spec" must be a word of the path.
+    for path in ("foo.test.ts", "pkg/foo_test.go", "src/FooTests.cs", "MyProj.Tests/Foo.cs",
+                 "tests/a/b.rs", "spec/models/user_spec.rb", "test_util.c"):
+        check(f"{path} counts as a test", bool(test_proof._OTHER_TEST_RE.search(path)))
+    for path in ("src/inspect.ts", "latest.c", "lib/contest.go", "Attestation.cs", "testing/x.rs"):
+        check(f"{path} is not a test", not test_proof._OTHER_TEST_RE.search(path))
+
+    # pytest missing: the pytest files are left out and the notice says why,
+    # instead of each one "failing before" on No module named pytest.
+    saved_can_import = test_proof._can_import
+    test_proof._can_import = lambda python, module: module != "pytest"
+    try:
+        repo = fixture(tmp, "nopytest")
+        write(repo / "tests" / "test_b.py", "def test_b():\n    assert True\n")
+        res = prove(repo, scratch)
+        check("only pytest files and no pytest: not supported, says why",
+              res.label == "not supported" and "pytest is not installed" in res.notice(), res.notice())
+        repo = fixture(tmp, "mixedpytest")
+        write(repo / "mod.py", FIXED)
+        write(repo / "scripts" / "test_add.py", ADD_TEST)
+        write(repo / "tests" / "test_b.py", "def test_b():\n    assert True\n")
+        res = prove(repo, scratch)
+        check("a harness still proves, and the skipped pytest file is named in the tail",
+              res.label == "proven" and "1 pytest file skipped, pytest is not installed" in res.notice()
+              and [f.path for f in res.files] == ["scripts/test_add.py"], res.notice())
+    finally:
+        test_proof._can_import = saved_can_import
+
+    # More files than the cap: the rest are counted in the notice.
+    saved_max = test_proof.MAX_FILES
+    test_proof.MAX_FILES = 1
+    try:
+        repo = fixture(tmp, "capped")
+        write(repo / "mod.py", FIXED)
+        write(repo / "scripts" / "test_add.py", ADD_TEST)
+        write(repo / "scripts" / "test_add2.py", ADD_TEST)
+        res = prove(repo, scratch)
+        check("files past the cap are named in the notice",
+              len(res.files) == 1 and "1 more file over the 1-file cap" in res.notice(), res.notice())
+    finally:
+        test_proof.MAX_FILES = saved_max
+
+    # pytest layouts are recognised.
     check("tests/**/test_*.py runs under pytest", test_proof.runner_kind("tests/a/test_b.py") == "pytest")
     check("*_test.py runs under pytest", test_proof.runner_kind("pkg/x_test.py") == "pytest")
     check("scripts/verify_*.py runs as a script", test_proof.runner_kind("scripts/verify_x.py") == "script")
@@ -408,7 +450,7 @@ with tempfile.TemporaryDirectory() as tmp:
     bare.mkdir()
     res = test_proof.run_proof(str(bare), python=PY, scratch_root=scratch)
     check("not a git checkout: could not check", res.label is None and "git" in res.reason, res.notice())
-    check("nothing to say there without a gate", not test_proof.should_show(res, False))
+    check("nothing to say there without a suite", not test_proof.should_show(res, False))
 
     # budget.
     repo = fixture(tmp, "budget")
@@ -418,12 +460,15 @@ with tempfile.TemporaryDirectory() as tmp:
     check("no time left: the file is not checked and the notice says so",
           "time ran out" in res.notice() and res.files and res.files[0].kind() == "not checked", res.notice())
 
-    # This repo's own harnesses go through run_harnesses' pinned launcher.
-    pins = test_proof._harness_pins(ROOT)
-    check("this repo's PINNED_CONFIG is read without importing the runner",
-          isinstance(pins, dict) and "DEFAULT_SESSION_MODEL" in pins, str(pins))
+    # This repo's own harnesses go through run_harnesses' own launcher and pins.
+    found = test_proof._harness_launcher(ROOT)
+    launcher, pins = found if found else (None, None)
+    check("this repo's _LAUNCHER and PINNED_CONFIG are read without importing the runner",
+          isinstance(pins, dict) and "DEFAULT_SESSION_MODEL" in pins
+          and isinstance(launcher, str) and "runpy.run_path" in launcher, str(found)[:200])
     cmd = test_proof._command(PY, ROOT, "scripts/test_x.py")
-    check("and a harness runs through the launcher", cmd[1] == "-c" and "runpy.run_path" in cmd[2])
+    check("and a harness runs through it", cmd[1] == "-c" and "runpy.run_path" in cmd[2]
+          and str(ROOT / "scripts" / "test_x.py") in cmd[2])
     check("a repo without the runner runs the file plainly",
           test_proof._command(PY, tmp / "proven", "scripts/test_add.py") == [PY, "scripts/test_add.py"])
 

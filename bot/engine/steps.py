@@ -484,15 +484,16 @@ async def on_sensors(
 
 
 async def _test_proof_line(
-    inst: Instance, final: Instance | None, test_gate_configured: bool,
+    inst: Instance, final: Instance | None, suite_configured: bool,
 ) -> str:
     """Red-before/green-after label for the branch, as one line, or "". Never raises.
 
     Runs on ``final``'s tree (the instance the chain continues with, after any
     fix rounds) in scratch copies under the data dir, never in the worktree.
-    Every run is recorded in ``data/test_proof.jsonl`` for the escaped-bug
-    report; the line is only shown when it says something (``should_show``).
-    Never blocking: it is evidence for the reader, not a gate.
+    Every run that found a base to compare with is recorded in
+    ``data/test_proof.jsonl`` for the escaped-bug report; the line is only
+    shown when it says something (``should_show``). Never blocking: it is
+    evidence for the reader, not a gate.
     """
     from pathlib import Path
 
@@ -507,8 +508,10 @@ async def _test_proof_line(
         from bot.claude import cgroups
 
         if await cgroups.ensure_scope_support():
-            def wrap(cmd: list[str], _id: str = target.id) -> list[str]:
-                return cgroups.wrap_command(cmd, _id, cgroups.new_scope_unit(_id))
+            scope_id = target.id
+
+            def wrap(cmd: list[str]) -> list[str]:
+                return cgroups.wrap_command(cmd, scope_id, cgroups.new_scope_unit(scope_id))
         python = test_proof.find_python(
             inst.repo_path, config.install_root(Path(config.__file__).resolve().parents[1]),
         )
@@ -521,14 +524,14 @@ async def _test_proof_line(
         )
     except Exception as exc:
         log.warning("Test proof failed for %s", getattr(target, "id", "?"), exc_info=True)
-        return f"Proof: could not check ({type(exc).__name__})" if test_gate_configured else ""
+        return f"Proof: could not check ({type(exc).__name__})" if suite_configured else ""
     if res.base_sha:
         test_proof.append_record(config.DATA_DIR / "test_proof.jsonl", res.record(
             instance_id=getattr(target, "id", None), source_id=getattr(inst, "id", None),
             repo=Path(inst.repo_path).name if inst.repo_path else None,
             branch=getattr(target, "branch", None),
         ))
-    return res.notice() if test_proof.should_show(res, test_gate_configured) else ""
+    return res.notice() if test_proof.should_show(res, suite_configured) else ""
 
 
 async def on_verify(ctx: RequestContext, source_id: str, source_msg_id: str | None = None) -> Instance | None:

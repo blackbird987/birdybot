@@ -55,8 +55,9 @@ A repo whose main-checkout `.claude/test.json` names a suite command gets a
   The wait comes out of the sensor budget. `TEST_MUTEX_ENABLED` and
   `parallel.json` `"test_mutex": false` turn the lock off for both.
 - **Scope.** With systemd user scopes it runs inside its own scope under the
-  instance's id, so its memory is counted and a timeout kills the whole tree.
-  Without scopes it falls back to the old process-group kill.
+  instance's id, so a runaway suite hits its own memory ceiling instead of
+  the bot's. Either way it runs in its own process group, and a timeout kills
+  that whole group.
 
 ## Proof: did the new tests fail before the change?
 
@@ -74,9 +75,14 @@ the new code), **proven** (fails before, passes after), **interface only**
 fails after, or no tests changed), **not supported** (only non-Python tests
 changed), **could not check** (no git, no interpreter, tree too big). At most
 20 files, 120s each, `TEST_PROOF_BUDGET_SECS` (300) overall; files past the
-budget are counted as not checked.
+budget are counted as not checked, and files past the cap are counted in the
+notice. Pytest files need pytest in that interpreter: without it they are
+left out and the notice says so, rather than every one "failing before" on
+the missing module.
 
-The line is advisory and never blocks. It shows when `test_gate` is set or
-tests changed, and every chain with a base appends a row to
-`data/test_proof.jsonl` for the escaped-bug report. The interface split is
+The line is advisory and never blocks. It shows when test.json names a
+suite command (warn or block) or the branch touched tests, and every run
+that found a base appends a row to `data/test_proof.jsonl` for the
+escaped-bug report. Sandboxed sessions skip the sensors step, so they get
+no proof either. The interface split is
 shared with `scripts/replay_ab/score.py`. Harness: `scripts/test_test_gate.py`.

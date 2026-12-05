@@ -42,6 +42,10 @@ from pathlib import Path
 
 from common import git, read_json, venv_python, write_json
 import run as run_mod
+# The pass/fail/interface split lives with the chain's own proof check, so
+# the two can never disagree on what an interface failure is. ``common`` put
+# the checkout on sys.path.
+from bot.engine.test_proof import classify
 
 TEST_TIMEOUT_S = 600
 
@@ -129,11 +133,6 @@ def fail_to_pass(repo: Path, live_repo: Path, tip: str, tests: list[str]) -> dic
     return {"tests": results, "passed": sum(1 for r in results.values() if r["passed"]),
             "interface": sum(1 for r in results.values() if r.get("kind") == "interface"),
             "total": n, "all_passed": n > 0 and all(r["passed"] for r in results.values())}
-
-
-# The pass/fail/interface split lives with the chain's own proof check now,
-# so the two can never disagree on what an interface failure is.
-from bot.engine.test_proof import _INTERFACE_RE, classify  # noqa: E402,F401
 
 
 def own_tests(repo: Path, start: str, end: str) -> dict:

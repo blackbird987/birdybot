@@ -482,6 +482,15 @@ def _release_test_lock(cwd: str, repo_path: str) -> None:
         log.debug("Test lock release errored for %s", cwd, exc_info=True)
 
 
+def _skipped(spec: dict, reason: str) -> SensorResult:
+    """A result for a sensor that never ran. A skip never fails a report."""
+    return SensorResult(
+        name=str(spec.get("name") or spec.get("command", "sensor")),
+        command=str(spec.get("command", "")), status="skipped",
+        output=f"skipped ({reason})", blocking=bool(spec.get("blocking", True)),
+    )
+
+
 async def _run_one(
     spec: dict, cwd: str, budget_left: float,
     repo_path: str | None = None, instance_id: str | None = None,
@@ -493,21 +502,11 @@ async def _run_one(
         wait_s = min(_TEST_LOCK_WAIT_S, max(budget_left - 1.0, 0.0))
         locked = await _wait_for_test_lock(cwd, repo_path, str(spec.get("command", "")), wait_s)
         if not locked:
-            return SensorResult(
-                name=str(spec.get("name") or spec.get("command", "sensor")),
-                command=str(spec.get("command", "")), status="skipped",
-                output="skipped (another chain holds the test lock)",
-                blocking=bool(spec.get("blocking", True)),
-            )
+            return _skipped(spec, "another chain holds the test lock")
         budget_left -= time.monotonic() - started
         if budget_left <= 1.0:
             _release_test_lock(cwd, repo_path)
-            return SensorResult(
-                name=str(spec.get("name") or spec.get("command", "sensor")),
-                command=str(spec.get("command", "")), status="skipped",
-                output="skipped (budget exhausted)",
-                blocking=bool(spec.get("blocking", True)),
-            )
+            return _skipped(spec, "budget exhausted")
     try:
         result = await _run_one_inner(spec, cwd, budget_left, instance_id)
         # Skipped means the tool was never invoked, so there is nothing it could
@@ -658,12 +657,7 @@ async def run_sensors(
     for spec in specs:
         budget_left = deadline - time.monotonic()
         if budget_left <= 1.0:
-            report.results.append(SensorResult(
-                name=str(spec.get("name") or spec.get("command", "sensor")),
-                command=str(spec.get("command", "")),
-                status="skipped", output="skipped (budget exhausted)",
-                blocking=bool(spec.get("blocking", True)),
-            ))
+            report.results.append(_skipped(spec, "budget exhausted"))
             continue
         try:
             report.results.append(

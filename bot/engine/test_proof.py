@@ -83,9 +83,14 @@ _SCRIPT_HARNESS_RE = re.compile(r"^scripts/(test|verify)_[^/]+\.py$")
 _PYTEST_DIR_RE = re.compile(r"^tests/(?:.+/)?test_[^/]+\.py$")
 _PYTEST_SUFFIX_RE = re.compile(r"(?:^|/)[^/]+_test\.py$")
 # Test files in a language this cannot run. Only used to say "not supported"
-# instead of "no new tests" when a Rust or C# build did add tests.
+# instead of "no new tests" when a Rust or C# build did add tests. "test" or
+# "spec" has to be its own word in the path (a tests/ folder, test_x.c,
+# x_test.go, x.spec.ts, FooTests.cs), so latest.c and inspect.ts are not tests.
 _OTHER_TEST_RE = re.compile(
-    r"(?i)(?:(?:^|/)(?:tests?|specs?|__tests__)/[^/]+|[^/]*(?:test|spec)[^/]*)"
+    r"(?:(?i:(?:^|/)(?:[^/]*[._-])?(?:tests?|specs?|__tests__)/(?:[^/]+/)*[^/]+)"
+    r"|(?i:(?:^|/)(?:test|spec)s?[._-][^/]*)"
+    r"|(?i:[._-](?:test|spec)s?)"
+    r"|[a-z0-9](?:Tests?|Specs?))"
     r"\.(?:rs|cs|go|ts|tsx|js|jsx|mjs|java|kt|cpp|cc|c|h|hpp|rb|swift|gd|lua)$")
 
 # Placeholders for the bot's own required settings, so a copy of this repo can
@@ -318,43 +323,36 @@ def _branch_tree(cwd: str, dest: Path) -> str | None:
 
 # --- Running a test file ---
 
-_LAUNCHER = """\
-import runpy, sys
-sys.path.insert(0, {scripts!r})
-sys.path.insert(0, {root!r})
-import bot.config as _c
-for _k, _v in {pins!r}.items():
-    setattr(_c, _k, _v)
-sys.argv = [{path!r}]
-runpy.run_path({path!r}, run_name="__main__")
-"""
+def _harness_launcher(tree: Path) -> tuple[str, dict] | None:
+    """``(_LAUNCHER, PINNED_CONFIG)`` from the tree's ``scripts/run_harnesses.py``.
 
-
-def _harness_pins(tree: Path) -> dict | None:
-    """``PINNED_CONFIG`` from the tree's ``scripts/run_harnesses.py``, or None.
-
-    Only this bot's own repo has that launcher. Read with ``ast`` rather than
-    imported: importing the runner would run its ``_bootstrap``.
+    Only this bot's own repo has that runner. Its harnesses are run the way
+    the suite runs them, with the tree's own launcher and pins, so the proof
+    and the suite cannot drift apart. Read with ``ast`` rather than imported:
+    importing the runner would run its ``_bootstrap``. None when either
+    literal is missing or not a literal.
     """
     runner = tree / "scripts" / "run_harnesses.py"
     if not (runner.is_file() and (tree / "bot" / "config.py").is_file()):
         return None
+    found: dict[str, object] = {}
     try:
         mod = ast.parse(runner.read_text(encoding="utf-8"))
         for node in mod.body:
-            targets = []
             if isinstance(node, ast.Assign):
-                targets = node.targets
-                value = node.value
+                targets, value = node.targets, node.value
             elif isinstance(node, ast.AnnAssign) and node.value is not None:
-                targets = [node.target]
-                value = node.value
+                targets, value = [node.target], node.value
+            else:
+                continue
             for t in targets:
-                if isinstance(t, ast.Name) and t.id == "PINNED_CONFIG":
-                    pins = ast.literal_eval(value)
-                    return pins if isinstance(pins, dict) else None
+                if isinstance(t, ast.Name) and t.id in ("_LAUNCHER", "PINNED_CONFIG"):
+                    found[t.id] = ast.literal_eval(value)
     except (OSError, SyntaxError, ValueError):
         return None
+    launcher, pins = found.get("_LAUNCHER"), found.get("PINNED_CONFIG")
+    if isinstance(launcher, str) and isinstance(pins, dict):
+        return launcher, pins
     return None
 
 
@@ -374,12 +372,26 @@ def _command(python: str, tree: Path, rel: str) -> list[str]:
     kind = runner_kind(rel)
     if kind == "pytest":
         return [python, "-m", "pytest", "-q", "-p", "no:cacheprovider", rel]
-    pins = _harness_pins(tree)
-    if pins is not None:
-        code = _LAUNCHER.format(scripts=str(tree / "scripts"), root=str(tree),
-                                pins=pins, path=str(tree / rel))
-        return [python, "-c", code]
+    found = _harness_launcher(tree)
+    if found is not None:
+        launcher, pins = found
+        try:
+            code = launcher.format(scripts=str(tree / "scripts"), root=str(tree),
+                                   pins=pins, path=str(tree / rel))
+            return [python, "-c", code]
+        except (KeyError, IndexError, ValueError):
+            pass  # a launcher with other placeholders: run the file plainly
     return [python, rel]
+
+
+def _can_import(python: str, module: str) -> bool:
+    try:
+        return subprocess.run(
+            [python, "-c", f"import {module}"], capture_output=True,
+            stdin=subprocess.DEVNULL, timeout=60,
+        ).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _run(cmd: list[str], tree: Path, timeout: float,
@@ -430,11 +442,17 @@ def _verb(n: int, verb: str) -> str:
     return verb + ("es" if verb.endswith("s") else "s")
 
 
-def _summarise(res: ProofResult, other: list[str], ran_out: int) -> None:
+def _summarise(res: ProofResult, other: list[str], ran_out: int,
+               notes: tuple[str, ...] = ()) -> None:
+    """Set ``res.label`` and ``res.detail`` from the per-file kinds.
+
+    ``notes`` are extra clauses for the tail (files left out before running).
+    """
     files = res.files
     kinds = [f.kind() for f in files]
     checked = [k for k in kinds if k != "not checked"]
-    tail = f"; {_plural(ran_out, 'file')} not checked, time ran out" if ran_out else ""
+    clauses = ([f"{_plural(ran_out, 'file')} not checked, time ran out"] if ran_out else []) + list(notes)
+    tail = "".join(f"; {c}" for c in clauses)
     if not files:
         if other:
             res.label = "not supported"
@@ -466,7 +484,7 @@ def _summarise(res: ProofResult, other: list[str], ran_out: int) -> None:
     if checked and all(k == "broken" for k in checked):
         res.detail = f"the new tests fail on the branch too{tail}"
     elif not checked:
-        res.detail = f"no test could be checked{tail}" if ran_out else "no test could be checked"
+        res.detail = f"no test could be checked{tail}"
     else:
         passing = kinds.count("unproven")
         res.detail = f"{passing} of {_plural(n, 'new or changed test')} {_verb(passing, 'pass')} without the change too{tail}"
@@ -516,7 +534,9 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
 
     tests, other = changed_tests(cwd, base)
     res.tests_changed = bool(tests or other)
+    notes: list[str] = []
     if len(tests) > MAX_FILES:
+        notes.append(f"{_plural(len(tests) - MAX_FILES, 'more file')} over the {MAX_FILES}-file cap")
         tests = tests[:MAX_FILES]
     if not tests:
         _summarise(res, other, 0)
@@ -524,6 +544,16 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
     if not python or not Path(python).is_file():
         res.reason = "no Python interpreter found"
         return
+    pytest_files = [t for t in tests if runner_kind(t[0]) == "pytest"]
+    if pytest_files and not _can_import(python, "pytest"):
+        # Run anyway and every pytest file "fails before" on No module named
+        # pytest, which reads as interface only. Leave them out and say why.
+        tests = [t for t in tests if runner_kind(t[0]) != "pytest"]
+        if not tests:
+            res.label = "not supported"
+            res.detail = f"pytest is not installed for {python}"
+            return
+        notes.append(f"{_plural(len(pytest_files), 'pytest file')} skipped, pytest is not installed")
 
     deadline = time.monotonic() + budget_s
     scratch = Path(scratch_root) if scratch_root else None
@@ -545,14 +575,13 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(Path(cwd) / rel, dst)
 
+        def left() -> float:
+            return deadline - time.monotonic()
+
         ran_out = 0
         for rel, st in tests:
             fp = FileProof(path=rel, status=st)
             res.files.append(fp)
-
-            def left() -> float:
-                return deadline - time.monotonic()
-
             if left() <= 1:
                 fp.skipped = True
                 ran_out += 1
@@ -567,7 +596,10 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
             fp.before = _run(_command(python, base_dir, rel), base_dir,
                              min(per_file_s, left()), wrap)
             if st == "M" and left() > 1:
-                old_body = _git(cwd, "show", f"{base}:{rel}").stdout
+                shown = _git(cwd, "show", f"{base}:{rel}")
+                if shown.returncode != 0:
+                    continue  # no old version to run: the file is judged on before/after
+                old_body = shown.stdout
                 target_file = branch_dir / rel
                 new_body = target_file.read_bytes()
                 try:
@@ -576,7 +608,7 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
                                   min(per_file_s, left()), wrap)
                 finally:
                     target_file.write_bytes(new_body)
-        _summarise(res, other, ran_out)
+        _summarise(res, other, ran_out, tuple(notes))
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -593,13 +625,16 @@ def find_python(repo_path: str | None, install_root: str | Path | None = None) -
     return shutil.which("python3") or shutil.which("python")
 
 
-def should_show(res: ProofResult, test_gate_configured: bool) -> bool:
+def should_show(res: ProofResult, suite_configured: bool) -> bool:
     """Whether the notice line is worth a line in the thread.
 
-    Shown when the repo runs a test suite, or when the branch touched tests at
-    all. A docs-only change in a repo with no suite gets no line: "unproven
-    (no new or changed tests)" under every chain there would be noise.
+    ``suite_configured``: the repo's test.json names a suite command (warn or
+    block, either way). Shown then, or when the branch touched tests at all.
+    A docs-only change in a repo with no suite gets no line: "unproven (no
+    new or changed tests)" under every chain there would be noise. Outside
+    git, or with no base to compare with, there is nothing to say unless a
+    suite is configured and this is a real checkout.
     """
     if res.label is None and not res.base_sha:
-        return test_gate_configured and bool(res.head_sha)
-    return test_gate_configured or res.tests_changed
+        return suite_configured and bool(res.head_sha)
+    return suite_configured or res.tests_changed
