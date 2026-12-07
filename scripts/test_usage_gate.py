@@ -31,8 +31,9 @@ What the gate actually is (read from the code, not assumed)
   ``COOLDOWN_RETRY_STAGGER_SECS`` and ``_runner.usage_slot_free()`` says yes.
   The released entry is popped, its gate message retired and its replay run in
   a task of its own, outside the lock; the rest stay in the file. A queued
-  Retry whose original already has a newer re-run is dropped instead
-  (``stale_retry_reason``).  Until 2026-12-07 one call popped every due entry
+  Retry whose original was re-run after it was queued, or whose session
+  finished later work, is dropped instead (``stale_retry_reason``).
+  Until 2026-12-07 one call popped every due entry
   and awaited each session in turn.
 
 Names this harness calls or patches (retarget these after the extraction)
@@ -194,9 +195,9 @@ class _Runner:
 
 
 def _inst(iid, *, parent_id=None, session_id=None, status=InstanceStatus.FAILED,
-          created_at=None):
+          created_at=None, origin="direct"):
     return SimpleNamespace(id=iid, parent_id=parent_id, session_id=session_id,
-                           status=status, created_at=created_at)
+                           status=status, created_at=created_at, origin=origin)
 
 
 class _Store:
@@ -875,12 +876,6 @@ async def case_staggered_release() -> None:
     _check("a slot check that cannot answer releases anyway (no reading is no cap)",
            [r[2] for r in bot.replayed] == ["no-reading"])
     bot = _Bot().use_recorders()
-    del bot._runner
-    _write_q([_entry("s3", prompt="no-runner")])
-    await bot._fire_due_entries(NOW)
-    await _finish_replays(bot)
-    _check("no runner at all releases too", [r[2] for r in bot.replayed] == ["no-runner"])
-    bot = _Bot().use_recorders()
     await bot._fire_due_entries(NOW)
     _check("nothing due: the slot is not even asked", bot._runner.asked == 0)
 
@@ -920,6 +915,9 @@ async def case_stale_retry() -> None:
               created_at=t(70)),
         _inst("orig-e", session_id="se", created_at=t(60)),
         _inst("child-e", parent_id="orig-e", session_id="se", created_at=t(10)),
+        _inst("orig-f", session_id="sf", created_at=t(60)),
+        _inst("step-f", parent_id="orig-f", session_id="sf-step", created_at=t(10),
+              origin="tldr"),
     ])
     _check("re-run after the entry was queued: stale",
            (stale_retry_reason(retry("x", "orig-a"), store) or "").endswith("child-a"))
@@ -936,7 +934,8 @@ async def case_stale_retry() -> None:
     _check("only Retry is checked: another button on the same instance runs",
            stale_retry_reason(_entry("x", typ="callback", instance_id="orig-e"), store) is None)
     _check("a text entry is never stale", stale_retry_reason(_entry("x"), store) is None)
-    _check("no store, no verdict", stale_retry_reason(retry("x", "orig-a"), None) is None)
+    _check("a button step spawned off the original is not a re-run",
+           stale_retry_reason(retry("x", "orig-f"), store) is None)
 
     bot = _Bot().use_recorders()
     bot._store = store

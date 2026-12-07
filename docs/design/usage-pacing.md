@@ -91,13 +91,15 @@ Two pieces fix it:
   `COOLDOWN_RETRY_STAGGER_SECS`, only while `usage_slot_free()` says yes,
   oldest `run_at` first. Each released entry runs in a task of its own, and
   an entry stays in `data/usage_queue.json` until it is released, so a
-  restart keeps it. A queued Retry whose original already ran again, or whose
+  restart keeps it. A queued Retry whose original was re-run after it was
+  queued (a clone: same origin, `parent_id` on the original), or whose
   session finished later work, is dropped (`stale_retry_reason`) and its
   queue message is edited to say so, because the retry path has no repeat
-  guard of its own. A dropped entry does not use up the stagger. Why: on 2026-12-07 sixteen
-  queued Retry entries were all popped at once and replayed one session after
-  another. The second was a long build and held the other fourteen for over
-  half an hour, and a restart in that time would have dropped all fourteen.
+  guard of its own. A dropped entry does not use up the stagger. Why: on
+  2026-12-07 sixteen queued Retry entries were all popped at once and
+  replayed one session after another. The second ran 25 minutes with the
+  other fourteen waiting behind it, an hour in only ten had started, and a
+  restart in that time would have dropped the rest.
   The queue keeps its own stagger clock, separate from the cooldown loop's.
 
 Rules that must not drift:

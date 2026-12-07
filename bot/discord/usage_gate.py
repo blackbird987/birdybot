@@ -8,9 +8,9 @@ own attributes.
 Due entries are released one at a time, each in its own task, on the cooldown
 retry loop's stagger (``COOLDOWN_RETRY_STAGGER_SECS``) and only while a run
 slot is free. Until then an entry stays in the file. On 2026-12-07 the old drain
-popped all 16 due Retry entries at once and awaited each session in turn: a
-long build in second place held the other 14 for over half an hour, and a
-restart in that time would have lost every one of them.
+popped all 16 due Retry entries at once and awaited each session in turn: the
+second ran 25 minutes with the other 14 waiting behind it, an hour in only 10
+had started, and a restart in that time would have lost the rest.
 
 The gate is off by default since 2026-11-02 (``USAGE_PEAK_GATE_ENABLED``), when
 the five-hour limit it protected no longer existed on this account. The queue
@@ -47,16 +47,19 @@ def stale_retry_reason(entry: dict, store) -> str | None:
     The retry path has no repeat guard of its own (``callbacks._on_retry`` ->
     ``instance_cmds._start_retry`` clones and starts every time), so a Retry
     that sat in the queue while someone tapped Retry by hand would run the
-    same work twice. Stale when the original already has a re-run (a child
-    created after the entry was queued) or when its session has completed work
-    newer than the original, the same rule ``cooldown_loop`` applies to a
-    parked cooldown retry. Anything that is not a Retry, and a Retry whose
-    original is gone, is left alone: the latter answers "Instance not found"
-    on its own path.
+    same work twice. Stale when:
+
+    - the original was re-run after the entry was queued. A re-run is a clone
+      (``store.clone_instance_for_rerun``): its ``parent_id`` is the original
+      and its origin is the same. A button step spawned off the original also
+      carries the ``parent_id`` but has its own origin, and is not a re-run.
+    - its session completed work newer than the original, the rule
+      ``cooldown_loop`` applies to a parked cooldown retry.
+
+    Anything that is not a Retry, and a Retry whose original is gone, is left
+    alone: the latter answers "Instance not found" on its own path.
     """
     if entry.get("type") != "callback" or entry.get("action") != "retry":
-        return None
-    if store is None:
         return None
     original = store.get_instance(entry.get("instance_id") or "")
     if original is None:
@@ -67,8 +70,10 @@ def stale_retry_reason(entry: dict, store) -> str | None:
         if inst.id == original.id:
             continue
         created = parse_iso_utc(inst.created_at)
-        if inst.parent_id == original.id and (
-            queued_at is None or (created is not None and created > queued_at)
+        if (
+            inst.parent_id == original.id
+            and inst.origin == original.origin
+            and (queued_at is None or (created is not None and created > queued_at))
         ):
             return f"it was already re-run as {inst.id}"
         if (
@@ -374,11 +379,8 @@ class UsageGateMixin:
         Same question ``cooldown_loop`` asks before each release. A check that
         cannot answer releases anyway: no reading is no cap.
         """
-        runner = getattr(self, "_runner", None)
-        if runner is None:
-            return True
         try:
-            return bool(await runner.usage_slot_free())
+            return bool(await self._runner.usage_slot_free())
         except Exception:
             log.warning("Usage queue: slot check failed, releasing anyway", exc_info=True)
             return True
@@ -402,7 +404,7 @@ class UsageGateMixin:
             return
         if not await self._usage_queue_slot_free():
             return
-        store = getattr(self, "_store", None)
+        store = self._store
         while True:
             entry = await self._usage_queue_pop_next_due(now_utc)
             if entry is None:
