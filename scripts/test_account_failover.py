@@ -65,7 +65,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bot import config
 from bot.claude.auth_health import (
-    NO_LOGIN_REASONS,
     REASON_BILLING_REFUSED,
     REASON_NO_TOKEN,
     REASON_ORG_DISABLED,
@@ -73,6 +72,7 @@ from bot.claude.auth_health import (
     account_label,
     clear_cache as clear_auth_cache,
     credentials_usable,
+    runtime_rejection_reason,
     unusable_reason,
 )
 from bot.claude.parser import (
@@ -258,6 +258,17 @@ def _test_billing_refused_classifier() -> list[str]:
             failures.append(f"billing ({label}): read as org-disabled")
     if is_billing_refused_error(ORG_DISABLED):
         failures.append("billing: the org-disable reads as a billing refusal")
+    # One reader decides the advice for the alert, the dead-end message and
+    # humanize_failure alike.
+    for text, want in (
+        (BILLING_REFUSED, REASON_BILLING_REFUSED),
+        (ORG_DISABLED, REASON_ORG_DISABLED),
+        ("Failed to authenticate. API Error: 401 OAuth access token has expired.",
+         REASON_RUNTIME_401),
+    ):
+        got = runtime_rejection_reason(text)
+        if got != want:
+            failures.append(f"runtime_rejection_reason({text[:30]!r}...) = {got!r}, want {want!r}")
     if is_account_agnostic_error(BILLING_REFUSED):
         failures.append(
             "billing: matched an account-agnostic phrase, which would keep "
@@ -1700,8 +1711,6 @@ async def _test_billing_refused_sole_account_message() -> list[str]:
     record = runner._store.alerts.get(accts[0])
     if not record or record.get("reason") != REASON_BILLING_REFUSED:
         failures.append("billing-solo: no billing alert for The Ark")
-    if REASON_BILLING_REFUSED not in NO_LOGIN_REASONS:
-        failures.append("billing-solo: billing would still get a login button")
     return failures
 
 

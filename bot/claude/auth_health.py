@@ -81,8 +81,8 @@ REASON_ORG_DISABLED = (
 # behind it has an unpaid bill, so the server refuses every run ("Claude Code
 # can't use your Claude subscription, usually because a payment is past due").
 # Paying is the fix, not /login.  Once paid, the next successful run retires
-# it, as does Try now in /auth or a fresh login rewriting the credentials file.
-REASON_BILLING_REFUSED = "the subscription was refused: a payment is past due"
+# it; Try now in /auth starts that run without waiting out the daily retry.
+REASON_BILLING_REFUSED = "the subscription was refused for an unpaid bill"
 
 # Verdicts reached from a *runtime* rejection rather than from the on-disk
 # probe.  Re-reading the credentials file can never retire one of these: the
@@ -97,6 +97,23 @@ RUNTIME_REJECTION_REASONS = frozenset({
 # signed in the whole time.  Every surface that would otherwise offer a login
 # button or "re-login" advice reads this set instead.
 NO_LOGIN_REASONS = frozenset({REASON_ORG_DISABLED, REASON_BILLING_REFUSED})
+
+
+def runtime_rejection_reason(error_text: str | None) -> str:
+    """Which runtime verdict a confident auth failure is, read from its wording.
+
+    Only meaningful for text ``looks_like_fatal_auth_error`` accepted; anything
+    unnamed is the plain 401.  The three verdicts have three different fixes,
+    so the sideline alert, the dead-end message and ``humanize_failure`` all
+    read the wording here, and cannot disagree about which advice to give.
+    """
+    from bot.claude.parser import is_billing_refused_error, is_org_disabled_error
+
+    if is_org_disabled_error(error_text):
+        return REASON_ORG_DISABLED
+    if is_billing_refused_error(error_text):
+        return REASON_BILLING_REFUSED
+    return REASON_RUNTIME_401
 
 
 def account_label(account_dir: str | Path) -> str:

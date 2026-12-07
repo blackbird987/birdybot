@@ -136,17 +136,52 @@ def build_alert_embed(
     #
     # A subscription refused for an unpaid bill is the same shape with a
     # different fix: signed in fine, unblocked by paying.
-    org_disabled = reason == REASON_ORG_DISABLED
-    billing = reason == REASON_BILLING_REFUSED
-    no_login = reason in NO_LOGIN_REASONS
-    # What the account is waiting for, which is the one word the "nothing can
-    # run until ..." sentences below differ by.
-    if org_disabled:
-        recovery = "access is restored"
-    elif billing:
+    #
+    # Per reason: what the account is waiting for (the words the "nothing can
+    # run until ..." sentence below ends on), the closing advice, and the
+    # field that says what unblocks it.
+    if reason == REASON_BILLING_REFUSED:
         recovery = "the bill is paid"
+        remedy = (
+            "Signing in again won't help: it's signed in fine. Pay or renew "
+            "the subscription at https://claude.ai/settings/billing. The bot "
+            "retries the account about once a day and takes it back once "
+            "Claude accepts it again; `/auth` has a **Try now** button for "
+            "right after you pay. If its login also runs out meanwhile, it "
+            "needs a fresh sign-in as well."
+        )
+        field_name = "What unblocks it"
+        field_value = (
+            f"Paying or renewing the Claude subscription behind `{label}`. "
+            f"Nothing on {config.PC_NAME} needs changing, and the account can "
+            f"stay in `CLAUDE_ACCOUNTS` until then."
+        )
+    elif reason == REASON_ORG_DISABLED:
+        recovery = "access is restored"
+        remedy = (
+            "Signing in again won't help: it's signed in fine. An admin has "
+            "to re-enable Claude Code for that organization. The bot retries "
+            "the account about once a day and takes it back the moment access "
+            "returns; `/auth` has a **Try now** button if you don't want to "
+            "wait for that."
+        )
+        field_name = "What unblocks it"
+        field_value = (
+            f"An organization admin re-enabling Claude Code for `{label}`. "
+            f"Nothing on {config.PC_NAME} needs changing, and the account can "
+            f"stay in `CLAUDE_ACCOUNTS` while it's off."
+        )
     else:
         recovery = "it's signed in again"
+        remedy = (
+            "The account rejoins rotation on its own the moment it's signed "
+            "in, no restart needed."
+        )
+        field_name = f"Sign in on {config.PC_NAME}"
+        field_value = (
+            f"```\n{relogin_command(account_dir)}\n```\n"
+            f"then `/login` inside."
+        )
 
     down = set(also_down or ())
     others = [a for a in config.CLAUDE_ACCOUNTS if a != account_dir]
@@ -173,65 +208,14 @@ def build_alert_embed(
         closer = ("New tasks can't run: they'll auto-retry a few times in "
                   "case it recovers, then give up. ")
 
-    opener = "is out of rotation" if no_login else "is signed out"
-    if billing:
-        remedy = (
-            "Signing in again won't help: it's signed in fine. Pay or renew "
-            "the subscription at https://claude.ai/settings/billing. The bot "
-            "retries the account about once a day and takes it back once "
-            "Claude accepts it again; `/auth` has a **Try now** button for "
-            "right after you pay. If the login has also run out by then, "
-            "sign it in again afterwards."
-        )
-    elif org_disabled:
-        remedy = (
-            "Signing in again won't help: it's signed in fine. An admin has "
-            "to re-enable Claude Code for that organization. The bot retries "
-            "the account about once a day and takes it back the moment access "
-            "returns; `/auth` has a **Try now** button if you don't want to "
-            "wait for that."
-        )
-    else:
-        remedy = (
-            "The account rejoins rotation on its own the moment it's signed "
-            "in — no restart needed."
-        )
-
+    opener = "is out of rotation" if reason in NO_LOGIN_REASONS else "is signed out"
     embed.description = (
         f"**`{label}`** {opener} — {describe_reason(reason)}.\n\n"
         f"{impact}\n\n"
         f"{closer}"
         f"{remedy}"
     )
-    if billing:
-        embed.add_field(
-            name="What unblocks it",
-            value=(
-                f"Paying or renewing the Claude subscription behind "
-                f"`{label}`. Nothing on {config.PC_NAME} needs changing, and "
-                f"the account can stay in `CLAUDE_ACCOUNTS` until then."
-            ),
-            inline=False,
-        )
-    elif org_disabled:
-        embed.add_field(
-            name="What unblocks it",
-            value=(
-                f"An organization admin re-enabling Claude Code for "
-                f"`{label}`. Nothing on {config.PC_NAME} needs changing, and "
-                f"the account can stay in `CLAUDE_ACCOUNTS` while it's off."
-            ),
-            inline=False,
-        )
-    else:
-        embed.add_field(
-            name=f"Sign in on {config.PC_NAME}",
-            value=(
-                f"```\n{relogin_command(account_dir)}\n```\n"
-                f"then `/login` inside."
-            ),
-            inline=False,
-        )
+    embed.add_field(name=field_name, value=field_value, inline=False)
     return embed
 
 

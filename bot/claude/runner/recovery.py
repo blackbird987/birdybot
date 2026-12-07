@@ -23,16 +23,12 @@ from typing import Awaitable, Callable
 
 from bot import config
 from bot.claude import context_bloat
-from bot.claude.auth_health import (
-    REASON_BILLING_REFUSED, REASON_ORG_DISABLED, REASON_RUNTIME_401,
-)
+from bot.claude.auth_health import runtime_rejection_reason
 from bot.claude.parser import (
     RunResult,
     is_account_agnostic_error,
-    is_billing_refused_error,
     is_context_overflow_error,
     is_context_thrash_error,
-    is_org_disabled_error,
     is_transient_error,
     looks_like_fatal_auth_error,
 )
@@ -998,12 +994,7 @@ class RecoveryMixin:
             # the alert and the wording of the dead-end message, and both
             # must read it the same way.  Signed out (401), org-disabled and
             # an unpaid bill each have a different fix.
-            if is_org_disabled_error(error_text):
-                reason = REASON_ORG_DISABLED
-            elif is_billing_refused_error(error_text):
-                reason = REASON_BILLING_REFUSED
-            else:
-                reason = REASON_RUNTIME_401
+            reason = runtime_rejection_reason(error_text)
             no_turns = (not (result.result_text or "").strip()
                         and not result.num_turns
                         and not is_account_agnostic_error(error_text))

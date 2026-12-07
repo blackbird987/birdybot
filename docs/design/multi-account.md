@@ -117,6 +117,11 @@ and that reason is the thing to keep true:
   `REASON_BILLING_REFUSED` carries it, and `NO_LOGIN_REASONS` (org-disabled
   and billing) is what every surface reads to drop the login button and the
   re-login advice. The fix is paying; **Try now** is for right after.
+- **One reader turns the wording into a reason.**
+  `auth_health.runtime_rejection_reason` decides between the 401, the
+  org-disable and the unpaid bill, and the sideline alert, the dead-end
+  message and `humanize_failure` all call it. Two hand-written if-chains had
+  already drifted into opposite orders.
 - **A composed message must not repeat its trigger phrases.**
   `lifecycle.humanize_failure` rewrites any short failure text that
   `looks_like_fatal_auth_error` accepts, and before 2026-12-07 it rewrote

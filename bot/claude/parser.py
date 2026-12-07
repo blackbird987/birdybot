@@ -838,13 +838,7 @@ def is_org_disabled_error(text: str | None) -> bool:
     the account is signed in fine the whole time.  Length-guarded like its
     parent, and for the same reason: this file's own comments say the phrase.
     """
-    if not text:
-        return False
-    stripped = text.strip()
-    if len(stripped) > FATAL_ERROR_MAX_CHARS:
-        return False
-    lower = stripped.lower()
-    return any(p in lower for p in ORG_DISABLED_PHRASES)
+    return _short_text_says(text, ORG_DISABLED_PHRASES)
 
 
 def is_billing_refused_error(text: str | None) -> bool:
@@ -853,8 +847,17 @@ def is_billing_refused_error(text: str | None) -> bool:
     The billing sibling of ``is_org_disabled_error``, and it exists for the
     same reason: to pick the right *advice*.  The account is signed in fine,
     so "sign in again" is the wrong fix; paying the bill is the right one.
-    Length-guarded like ``looks_like_fatal_auth_error``, because this file's
-    own comments (and this repo's sessions) quote the phrase.
+    Length-guarded like its sibling, for the same reason.
+    """
+    return _short_text_says(text, BILLING_REFUSED_PHRASES)
+
+
+def _short_text_says(text: str | None, phrases: tuple[str, ...]) -> bool:
+    """*text* is one CLI-error-sized line containing one of *phrases*.
+
+    The length guard is ``looks_like_fatal_auth_error``'s: anything longer is
+    a work product that merely quotes the wording (this file's own comments
+    do, and so do this repo's sessions).
     """
     if not text:
         return False
@@ -862,7 +865,7 @@ def is_billing_refused_error(text: str | None) -> bool:
     if len(stripped) > FATAL_ERROR_MAX_CHARS:
         return False
     folded = _fold_apostrophes(stripped.lower())
-    return any(p in folded for p in BILLING_REFUSED_PHRASES)
+    return any(p in folded for p in phrases)
 
 
 def looks_like_fatal_auth_error(text: str | None) -> bool:
