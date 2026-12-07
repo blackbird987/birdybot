@@ -136,7 +136,7 @@ def _skip_label(r: SensorResult) -> str:
     """``ruff skipped``, or with its reason for the sensors whose reason matters.
 
     A skipped test suite is the one skip a reader has to see the cause of: "the
-    budget ran out" and "another chain holds the lock" mean nothing was checked,
+    budget ran out" and "the test lock is held by ..." mean nothing was checked,
     and a bare "tests skipped" reads like a pass.
     """
     out = (r.output or "").strip()
@@ -462,7 +462,8 @@ async def _wait_for_test_lock(cwd: str, repo_path: str, command: str, wait_s: fl
     deadline = time.monotonic() + max(wait_s, 0.0)
     while True:
         try:
-            if test_mutex.try_acquire(cwd, repo_path, command):
+            # Off the event loop: a stale-lock steal sleeps between its retries.
+            if await asyncio.to_thread(test_mutex.try_acquire, cwd, repo_path, command):
                 return True
         except Exception:
             log.debug("Test lock acquire errored for %s", cwd, exc_info=True)
@@ -471,6 +472,16 @@ async def _wait_for_test_lock(cwd: str, repo_path: str, command: str, wait_s: fl
         if left <= 0:
             return False
         await asyncio.sleep(min(_TEST_LOCK_POLL_S, max(left, 0.1)))
+
+
+def _test_lock_holder(repo_path: str) -> str:
+    """Who holds the repo's test lock, e.g. "session `t-1` (running 3m)"."""
+    from bot.claude.hooks import test_mutex
+
+    try:
+        return test_mutex.holder_text(repo_path)
+    except Exception:
+        return "another session"
 
 
 def _release_test_lock(cwd: str, repo_path: str) -> None:
@@ -502,7 +513,7 @@ async def _run_one(
         wait_s = min(_TEST_LOCK_WAIT_S, max(budget_left - 1.0, 0.0))
         locked = await _wait_for_test_lock(cwd, repo_path, str(spec.get("command", "")), wait_s)
         if not locked:
-            return _skipped(spec, "another chain holds the test lock")
+            return _skipped(spec, f"the test lock is held by {_test_lock_holder(repo_path)}")
         budget_left -= time.monotonic() - started
         if budget_left <= 1.0:
             _release_test_lock(cwd, repo_path)

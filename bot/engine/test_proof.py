@@ -207,14 +207,18 @@ def _git(cwd: str | Path, *args: str, timeout: int = 60) -> subprocess.Completed
     )
 
 
-def _git_text(cwd: str | Path, *args: str, timeout: int = 60) -> str | None:
+def _git_bytes(cwd: str | Path, *args: str, timeout: int = 60) -> bytes | None:
+    """Stdout of a git command, or None when it failed or could not run."""
     try:
         r = _git(cwd, *args, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return None
-    if r.returncode != 0:
-        return None
-    return r.stdout.decode("utf-8", errors="replace")
+    return r.stdout if r.returncode == 0 else None
+
+
+def _git_text(cwd: str | Path, *args: str, timeout: int = 60) -> str | None:
+    out = _git_bytes(cwd, *args, timeout=timeout)
+    return None if out is None else out.decode("utf-8", errors="replace")
 
 
 def find_base(cwd: str, target: str | None) -> str | None:
@@ -268,6 +272,7 @@ def _base_tree(cwd: str, base: str, dest: Path) -> str | None:
             continue
     if total > MAX_TREE_BYTES:
         return "the tree is too large to copy"
+    archive = None
     try:
         archive = subprocess.Popen(
             ["git", "archive", "--format=tar", base], cwd=cwd,
@@ -281,10 +286,33 @@ def _base_tree(cwd: str, base: str, dest: Path) -> str | None:
             archive.stdout.close()
         archive.wait(timeout=30)
     except (OSError, subprocess.SubprocessError) as exc:
+        if archive is not None and archive.poll() is None:
+            archive.kill()  # tar gave up: do not leave git writing into a dead pipe
+            archive.wait()
         return f"git archive failed: {type(exc).__name__}"
     if archive.returncode != 0 or tar.returncode != 0:
         return "git archive failed"
     return None
+
+
+# A scratch folder this old was left by a proof that never reached its
+# cleanup (the bot restarted mid-run). A live one is minutes old at most.
+_SCRATCH_STALE_S = 24 * 3600
+
+
+def _sweep_scratch(scratch: Path) -> None:
+    """Remove leftover ``test-proof-*`` folders. Two whole trees each."""
+    now = time.time()
+    try:
+        leftovers = list(scratch.glob("test-proof-*"))
+    except OSError:
+        return
+    for d in leftovers:
+        try:
+            if d.is_dir() and not d.is_symlink() and now - d.stat().st_mtime > _SCRATCH_STALE_S:
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            continue
 
 
 def _branch_tree(cwd: str, dest: Path) -> str | None:
@@ -477,8 +505,8 @@ def _summarise(res: ProofResult, other: list[str], ran_out: int,
     iface = kinds.count("interface only")
     if iface:
         res.label = "interface only"
-        res.detail = (f"{iface} of {n} {_verb(iface, 'fail')} without the change, but only on a missing "
-                      f"import{tail}")
+        res.detail = (f"{iface} of {_plural(n, 'new or changed test')} {_verb(iface, 'fail')} "
+                      f"without the change, but only on a missing import{tail}")
         return
     res.label = "unproven"
     if checked and all(k == "broken" for k in checked):
@@ -535,9 +563,6 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
     tests, other = changed_tests(cwd, base)
     res.tests_changed = bool(tests or other)
     notes: list[str] = []
-    if len(tests) > MAX_FILES:
-        notes.append(f"{_plural(len(tests) - MAX_FILES, 'more file')} over the {MAX_FILES}-file cap")
-        tests = tests[:MAX_FILES]
     if not tests:
         _summarise(res, other, 0)
         return
@@ -554,11 +579,16 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
             res.detail = f"pytest is not installed for {python}"
             return
         notes.append(f"{_plural(len(pytest_files), 'pytest file')} skipped, pytest is not installed")
+    # Capped after the pytest filter, so the cap is spent on files that can run.
+    if len(tests) > MAX_FILES:
+        notes.append(f"{_plural(len(tests) - MAX_FILES, 'more file')} over the {MAX_FILES}-file cap")
+        tests = tests[:MAX_FILES]
 
     deadline = time.monotonic() + budget_s
     scratch = Path(scratch_root) if scratch_root else None
     if scratch:
         scratch.mkdir(parents=True, exist_ok=True)
+        _sweep_scratch(scratch)
     work = Path(tempfile.mkdtemp(prefix="test-proof-", dir=str(scratch) if scratch else None))
     try:
         base_dir = work / "base"
@@ -596,10 +626,9 @@ def _run_proof(res: ProofResult, cwd: str, target, python, wrap, scratch_root,
             fp.before = _run(_command(python, base_dir, rel), base_dir,
                              min(per_file_s, left()), wrap)
             if st == "M" and left() > 1:
-                shown = _git(cwd, "show", f"{base}:{rel}")
-                if shown.returncode != 0:
+                old_body = _git_bytes(cwd, "show", f"{base}:{rel}")
+                if old_body is None:
                     continue  # no old version to run: the file is judged on before/after
-                old_body = shown.stdout
                 target_file = branch_dir / rel
                 new_body = target_file.read_bytes()
                 try:

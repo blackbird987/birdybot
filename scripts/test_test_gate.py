@@ -193,7 +193,7 @@ try:
         r = tests_result(rep)
         check("a held lock skips the suite", r and r.status == "skipped", f"{r and r.status}")
         check("with the reason on show",
-              "tests skipped: another chain holds the test lock" in rep.summary_line(), rep.summary_line())
+              "tests skipped: the test lock is held by session `t-2`" in rep.summary_line(), rep.summary_line())
         check("and a skip never fails the report, even under block", rep.passed)
         check("the holder keeps its lock",
               (test_mutex._read_owner(str(lock)) or {}).get("worktree") == str(other))
@@ -414,7 +414,7 @@ with tempfile.TemporaryDirectory() as tmp:
         write(repo / "scripts" / "test_add.py", ADD_TEST)
         write(repo / "tests" / "test_b.py", "def test_b():\n    assert True\n")
         res = prove(repo, scratch)
-        check("a harness still proves, and the skipped pytest file is named in the tail",
+        check("a harness still proves, and the skipped pytest file is counted in the tail",
               res.label == "proven" and "1 pytest file skipped, pytest is not installed" in res.notice()
               and [f.path for f in res.files] == ["scripts/test_add.py"], res.notice())
     finally:
@@ -429,7 +429,7 @@ with tempfile.TemporaryDirectory() as tmp:
         write(repo / "scripts" / "test_add.py", ADD_TEST)
         write(repo / "scripts" / "test_add2.py", ADD_TEST)
         res = prove(repo, scratch)
-        check("files past the cap are named in the notice",
+        check("files past the cap are counted in the notice",
               len(res.files) == 1 and "1 more file over the 1-file cap" in res.notice(), res.notice())
     finally:
         test_proof.MAX_FILES = saved_max
@@ -459,6 +459,20 @@ with tempfile.TemporaryDirectory() as tmp:
     res = prove(repo, scratch, budget_s=0.0)
     check("no time left: the file is not checked and the notice says so",
           "time ran out" in res.notice() and res.files and res.files[0].kind() == "not checked", res.notice())
+
+    # A proof that died mid-run (bot restart) left its two trees behind: the
+    # next proof sweeps folders a day old and leaves a live one alone.
+    sweep_root = tmp / "sweep"
+    stale = write(sweep_root / "test-proof-stale" / "base" / "f.txt", "x").parent.parent
+    live = write(sweep_root / "test-proof-live" / "base" / "f.txt", "x").parent.parent
+    day_old = time.time() - 2 * 24 * 3600
+    os.utime(stale, (day_old, day_old))
+    repo = fixture(tmp, "sweeprepo")
+    write(repo / "mod.py", FIXED)
+    write(repo / "scripts" / "test_add.py", ADD_TEST)
+    res = test_proof.run_proof(str(repo), target="master", python=PY, scratch_root=sweep_root)
+    check("a day-old leftover scratch folder is swept, a fresh one kept",
+          not stale.exists() and live.exists() and res.label == "proven", res.notice())
 
     # This repo's own harnesses go through run_harnesses' own launcher and pins.
     found = test_proof._harness_launcher(ROOT)
