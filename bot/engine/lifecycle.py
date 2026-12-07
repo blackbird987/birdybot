@@ -14,7 +14,12 @@ from bot import config
 from bot.procutil import run_capture
 from bot.claude.models import context_tokens_from_usage
 from bot.claude import sandbox
-from bot.claude.parser import is_context_overflow_error, looks_like_fatal_auth_error
+from bot.claude.parser import (
+    is_billing_refused_error,
+    is_context_overflow_error,
+    is_org_disabled_error,
+    looks_like_fatal_auth_error,
+)
 from bot.claude.provider import get_provider
 from bot.claude.runner import RebootResult
 from bot.claude.types import (
@@ -91,17 +96,44 @@ def humanize_failure(text: str | None) -> str | None:
     pass through untouched — as does any longer output, which is a work product
     that merely mentions auth rather than an account failure (this repo's own
     sessions write about 401s all the time).
+
+    The advice follows the cause.  Signed out is answered by signing in, but
+    an org-disabled account and one refused for an unpaid bill are signed in
+    fine, and telling the user to re-login sends them to the one fix that
+    cannot work.  Each replacement avoids the phrases that picked it, so
+    running this on its own output changes nothing.
     """
     if not text or not looks_like_fatal_auth_error(text):
         return text
     if "CLAUDE_CONFIG_DIR" in text:
         return text
+    if is_billing_refused_error(text):
+        return _BILLING_REFUSED_FAILURE
+    if is_org_disabled_error(text):
+        return _ORG_DISABLED_FAILURE
     return (
         "A Claude account is signed out — the CLI rejected its saved login "
         "(OAuth expired). The task itself is fine.\n"
         "Run /auth to see which account and re-login, or ignore it: the bot "
         "keeps working on any account that's still signed in."
     )
+
+
+# humanize_failure's answers for the two runtime rejections that signing in
+# cannot fix.  Neither may contain ORG_DISABLED_PHRASES or
+# BILLING_REFUSED_PHRASES (scripts/test_account_failover.py checks).
+_BILLING_REFUSED_FAILURE = (
+    "A Claude account's subscription was refused for an unpaid bill. The task "
+    "itself is fine.\n"
+    "Pay or renew in Claude's billing settings on claude.ai, then use Try now "
+    "in /auth; signing in again won't fix it."
+)
+_ORG_DISABLED_FAILURE = (
+    "A Claude account's organization has Claude Code switched off. The task "
+    "itself is fine.\n"
+    "An admin has to turn access back on, then use Try now in /auth; signing "
+    "in again won't fix it."
+)
 
 
 def _with_fallback_footer(text: str, result: RunResult) -> str:

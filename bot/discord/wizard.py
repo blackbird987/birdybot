@@ -348,7 +348,7 @@ def _build_auth_panel_embed(statuses: list, can_console: bool) -> discord.Embed:
 def _build_auth_panel_view(statuses: list, can_console: bool) -> discord.ui.View:
     """Build per-account Login buttons + Sync/Refresh row."""
     from bot.claude.auth_health import (
-        REASON_ORG_DISABLED, RUNTIME_REJECTION_REASONS,
+        NO_LOGIN_REASONS, RUNTIME_REJECTION_REASONS,
     )
 
     view = discord.ui.View(timeout=300)
@@ -358,8 +358,9 @@ def _build_auth_panel_view(statuses: list, can_console: bool) -> discord.ui.View
         # terminal is the one thing that cannot help it, the same reason The
         # Ark notice drops its login button. Offering both here would put the
         # advice the notice was fixed to stop giving back on screen, one tap
-        # from the notice itself.
-        if getattr(st, "sideline_reason", "") == REASON_ORG_DISABLED:
+        # from the notice itself. An account refused for an unpaid bill is
+        # signed in fine too, so the same goes for it.
+        if getattr(st, "sideline_reason", "") in NO_LOGIN_REASONS:
             continue
         label = (
             f"Log in {st.label}" if not st.logged_in
@@ -395,7 +396,7 @@ def _build_auth_panel_view(statuses: list, can_console: bool) -> discord.ui.View
     # and the wrong wait for one whose access was just switched back on. This
     # is the "don't make me wait for the daily retry" button.
     #
-    # Only for the two *runtime* rejections, which is exactly what the day-long
+    # Only for the *runtime* rejections, which is exactly what the day-long
     # cooldown is armed for. A sideline the on-disk probe opened (no saved
     # login, missing folder) has no cooldown behind it, so the button would
     # clear nothing and answer "already in rotation" about an account the same

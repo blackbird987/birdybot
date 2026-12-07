@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A subscription refused for a past-due payment now sidelines that account**, so runs wait for the other account's reset instead of failing. The failure card, The Ark notice and the `/auth` panel tell you to pay the bill (with Try now for afterwards) instead of signing in again, and a raw org-disabled or billing refusal is no longer rewritten as "signed out (OAuth expired)".
+
 ## v0.102.41, Long plans reach the build whole (2026-12-04)
 
 ### Changed

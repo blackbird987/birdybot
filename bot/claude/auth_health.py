@@ -76,12 +76,27 @@ REASON_ORG_DISABLED = (
     "the organization disabled Claude Code for this account"
 )
 
+# The third runtime rejection, and again a different fix.  The account is
+# signed in fine and the organization allows Claude Code, but the subscription
+# behind it has an unpaid bill, so the server refuses every run ("Claude Code
+# can't use your Claude subscription, usually because a payment is past due").
+# Paying is the fix, not /login.  Once paid, the next successful run retires
+# it, as does Try now in /auth or a fresh login rewriting the credentials file.
+REASON_BILLING_REFUSED = "the subscription was refused: a payment is past due"
+
 # Verdicts reached from a *runtime* rejection rather than from the on-disk
 # probe.  Re-reading the credentials file can never retire one of these: the
 # rejected file parses exactly like a working one.  Only a successful run
 # clears them, or the file being rewritten by a fresh login
 # (see ``credentials_fingerprint``).
-RUNTIME_REJECTION_REASONS = frozenset({REASON_RUNTIME_401, REASON_ORG_DISABLED})
+RUNTIME_REJECTION_REASONS = frozenset({
+    REASON_RUNTIME_401, REASON_ORG_DISABLED, REASON_BILLING_REFUSED,
+})
+
+# The runtime rejections that signing in again cannot fix: the account is
+# signed in the whole time.  Every surface that would otherwise offer a login
+# button or "re-login" advice reads this set instead.
+NO_LOGIN_REASONS = frozenset({REASON_ORG_DISABLED, REASON_BILLING_REFUSED})
 
 
 def account_label(account_dir: str | Path) -> str:

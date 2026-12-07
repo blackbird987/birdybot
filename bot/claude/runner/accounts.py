@@ -7,6 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 from bot import config
 from bot.claude.auth_health import (
+    REASON_BILLING_REFUSED,
+    REASON_ORG_DISABLED,
     REASON_RUNTIME_401,
     RUNTIME_REJECTION_REASONS,
     account_label,
@@ -25,6 +27,12 @@ log = logging.getLogger(__name__)
 # reset to wait for. Short on purpose: the only thing that can change is the
 # user signing an account back in.
 REFUSAL_GRACE_MINUTES = 15
+
+# How the dead-end log line names each runtime rejection.
+_DEAD_END_LOG_LABELS = {
+    REASON_ORG_DISABLED: "org-disabled",
+    REASON_BILLING_REFUSED: "billing refused",
+}
 
 
 class AccountsMixin:
@@ -544,7 +552,7 @@ class AccountsMixin:
 
     def _soften_auth_dead_end(
         self, result: RunResult, instance: Instance, dead_account: str,
-        *, org_disabled: bool = False,
+        *, reason: str = REASON_RUNTIME_401,
     ) -> None:
         """Turn a nowhere-to-go auth failure into a retry or a useful message.
 
@@ -557,10 +565,16 @@ class AccountsMixin:
         * genuinely nothing left -> say which accounts are logged out and how
           to fix them, instead of echoing the CLI.
 
-        *org_disabled* swaps that last message, for the same reason The Ark
-        notice branches on it: an org-disabled account is signed in fine, so
-        "logged out (OAuth expired), re-auth with ..." names the wrong fault
-        and prescribes the one fix that provably cannot work.
+        *reason* (one of the runtime ``REASON_*`` verdicts) swaps that last
+        message, for the same reason The Ark notice branches on it: an
+        org-disabled account and one refused for an unpaid bill are both
+        signed in fine, so "logged out (OAuth expired), re-auth with ..."
+        names the wrong fault and prescribes the one fix that cannot work.
+
+        Neither composed message may repeat the CLI wording it answers
+        (``ORG_DISABLED_PHRASES``, ``BILLING_REFUSED_PHRASES``):
+        ``lifecycle.humanize_failure`` re-matches failure text by those
+        phrases, and a match would swap this advice for its own.
 
         Accounts that are themselves logged out are excluded from the first
         branch even though they hold a cooldown entry.  Waiting on one is not a
@@ -583,16 +597,18 @@ class AccountsMixin:
             result.session_id = result.session_id or instance.session_id
             result.retry_reason = "backup_logged_out"
             log.warning(
-                "Account %s is logged out and no failover target is free for "
-                "%s — scheduling retry at %s instead of failing",
-                account_label(dead_account), instance.id, earliest.isoformat(),
+                "Account %s is unusable (%s) and no failover target is free "
+                "for %s, scheduling retry at %s instead of failing",
+                account_label(dead_account),
+                _DEAD_END_LOG_LABELS.get(reason, "logged out"),
+                instance.id, earliest.isoformat(),
             )
             return
 
         ordered = [a for a in config.CLAUDE_ACCOUNTS if a in dead] or [dead_account]
         labels = ", ".join(f"'{account_label(a)}'" for a in ordered)
         verb = "is" if len(ordered) == 1 else "are"
-        if org_disabled:
+        if reason == REASON_ORG_DISABLED:
             result.error_message = (
                 f"Account '{account_label(dead_account)}' can't run: its "
                 f"organization has Claude Code switched off, and there is no "
@@ -601,6 +617,15 @@ class AccountsMixin:
                 f"An admin has to re-enable access; the bot retries the "
                 f"account about once a day and takes it back by itself, or "
                 f"use Try now in /auth."
+            )
+        elif reason == REASON_BILLING_REFUSED:
+            result.error_message = (
+                f"Account '{account_label(dead_account)}' can't run: its "
+                f"subscription was refused for an unpaid bill, and there is "
+                f"no other account to fall back to.\n"
+                f"Pay or renew it in Claude's billing settings on claude.ai "
+                f"(Settings, Billing), then use Try now in /auth. Signing in "
+                f"again won't fix this one."
             )
         else:
             result.error_message = (
@@ -613,7 +638,7 @@ class AccountsMixin:
         log.error(
             "Accounts %s unusable (%s) and nothing is left to fall back to (%s)",
             labels,
-            "org-disabled" if org_disabled else "logged out",
+            _DEAD_END_LOG_LABELS.get(reason, "logged out"),
             instance.id,
         )
 
