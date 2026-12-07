@@ -92,8 +92,9 @@ Two pieces fix it:
   oldest `run_at` first. Each released entry runs in a task of its own, and
   an entry stays in `data/usage_queue.json` until it is released, so a
   restart keeps it. A queued Retry whose original already ran again, or whose
-  session finished later work, is dropped (`stale_retry_reason`), because the
-  retry path has no repeat guard of its own. Why: on 2026-12-07 sixteen
+  session finished later work, is dropped (`stale_retry_reason`) and its
+  queue message is edited to say so, because the retry path has no repeat
+  guard of its own. A dropped entry does not use up the stagger. Why: on 2026-12-07 sixteen
   queued Retry entries were all popped at once and replayed one session after
   another. The second was a long build and held the other fourteen for over
   half an hour, and a restart in that time would have dropped all fourteen.

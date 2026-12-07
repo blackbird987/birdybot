@@ -421,6 +421,10 @@ class UsageGateMixin:
                     "Usage queue: dropping stale retry %s for %s: %s",
                     entry.get("qid"), entry.get("instance_id"), reason,
                 )
+                # Its message still says "will run at"; say it won't.
+                await self._retire_gate_message(
+                    entry, content=f"⏭ Retry skipped: {reason}.",
+                )
                 continue
             self._release_usage_entry(entry, max(waiting, 0))
             return
@@ -480,8 +484,13 @@ class UsageGateMixin:
         # killed mid-read, and the replacement run still needs the file.
         # The retention reaper collects them once the entry is gone.
 
-    async def _retire_gate_message(self, entry: dict) -> None:
-        """Edit the gate-prompt message to reflect that it's been fired."""
+    async def _retire_gate_message(
+        self, entry: dict, content: str = "▶ Window ended, running now.",
+    ) -> None:
+        """Edit the gate-prompt message to *content* and drop its buttons.
+
+        The default is for an entry being fired; a dropped one passes its own.
+        """
         msg_id = entry.get("message_id")
         ch_id = entry.get("channel_id")
         if not msg_id or not ch_id:
@@ -491,7 +500,7 @@ class UsageGateMixin:
             if channel is None:
                 channel = await self.fetch_channel(int(ch_id))
             msg = await channel.fetch_message(int(msg_id))
-            await msg.edit(content="▶ Window ended — running now.", view=None)
+            await msg.edit(content=content, view=None)
         except Exception:
             pass  # message deleted / no access — purely cosmetic
 

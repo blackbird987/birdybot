@@ -962,6 +962,15 @@ async def case_stale_retry() -> None:
            bot.replayed == [] and _qfile_entries() == []
            and bot._usage_queue_last_release is None)
 
+    bot = _Bot().use_recorders()
+    bot._store = store
+    gate = await bot.channels[100].send(content="⏸ Retry queued", view=None)
+    _write_q([retry("qm", "orig-a", message_id=str(gate.id))])
+    await bot._fire_due_entries(NOW)
+    _check("a dropped retry's queue message says it was skipped and why",
+           [e.get("content") for e in gate.edits]
+           == ["⏭ Retry skipped: it was already re-run as child-a."])
+
     class _Broken(_Store):
         def list_instances(self, all_=False):
             raise RuntimeError("store unreadable")
