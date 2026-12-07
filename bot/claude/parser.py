@@ -759,6 +759,28 @@ ORG_DISABLED_PHRASES = (
     "ask your admin to enable access",
 )
 
+# The subscription was refused for an unpaid bill.  Verbatim, seen against the
+# klerk account from 2026-12-05 17:11 (q-27636 and every run after it):
+# "Claude Code can't use your Claude subscription, usually because a payment
+# is past due · Pay or renew at https://claude.ai/settings/billing (if you
+# just paid, try again shortly), or use an Anthropic API key instead".
+#
+# Same shape as the org-disable: the CLI reports it as a completed turn, so
+# only matching the wording by name sidelines the account.  Missing it left
+# klerk in rotation while main was waiting out a usage limit, and every run
+# that landed on klerk failed instead of parking for main's reset.  Matched
+# after `_fold_apostrophes`, so a curly apostrophe in "can't" counts too.
+BILLING_REFUSED_PHRASES = (
+    "can't use your claude subscription",
+    "payment is past due",
+    "settings/billing",
+)
+
+
+def _fold_apostrophes(lower: str) -> str:
+    """Curly apostrophes as straight ones, so "can\u2019t" matches "can't"."""
+    return lower.replace("\u2019", "'").replace("\u2018", "'")
+
 
 def is_account_unusable_error(error_text: str) -> bool:
     """Account-level auth/subscription failure (cancelled sub, logged out).
@@ -787,8 +809,12 @@ def is_account_unusable_error(error_text: str) -> bool:
         # cancellation error surfaces" note below never fired either, for the
         # same reason.
         *ORG_DISABLED_PHRASES,
+        # A past-due bill (BILLING_REFUSED_PHRASES, above) arrives the same
+        # way, as a completed turn, and was missed for the same reason.
+        *BILLING_REFUSED_PHRASES,
     ]
-    if not any(p in lower for p in patterns):
+    folded = _fold_apostrophes(lower)
+    if not any(p in folded for p in patterns):
         return False
     # Matched an auth phrase — but never sideline an account for a transient
     # blip or a usage cap that merely co-mentions one. Guards run only after a
@@ -812,13 +838,34 @@ def is_org_disabled_error(text: str | None) -> bool:
     the account is signed in fine the whole time.  Length-guarded like its
     parent, and for the same reason: this file's own comments say the phrase.
     """
+    return _short_text_says(text, ORG_DISABLED_PHRASES)
+
+
+def is_billing_refused_error(text: str | None) -> bool:
+    """The subscription was refused because a payment is past due.
+
+    The billing sibling of ``is_org_disabled_error``, and it exists for the
+    same reason: to pick the right *advice*.  The account is signed in fine,
+    so "sign in again" is the wrong fix; paying the bill is the right one.
+    Length-guarded like its sibling, for the same reason.
+    """
+    return _short_text_says(text, BILLING_REFUSED_PHRASES)
+
+
+def _short_text_says(text: str | None, phrases: tuple[str, ...]) -> bool:
+    """*text* is one CLI-error-sized line containing one of *phrases*.
+
+    The length guard is ``looks_like_fatal_auth_error``'s: anything longer is
+    a work product that merely quotes the wording (this file's own comments
+    do, and so do this repo's sessions).
+    """
     if not text:
         return False
     stripped = text.strip()
     if len(stripped) > FATAL_ERROR_MAX_CHARS:
         return False
-    lower = stripped.lower()
-    return any(p in lower for p in ORG_DISABLED_PHRASES)
+    folded = _fold_apostrophes(stripped.lower())
+    return any(p in folded for p in phrases)
 
 
 def looks_like_fatal_auth_error(text: str | None) -> bool:

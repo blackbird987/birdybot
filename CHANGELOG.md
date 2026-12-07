@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## v0.102.42, An unpaid bill parks the account (2026-12-07)
+
+### Fixed
+- **A subscription refused for a past-due payment now sidelines that account**, so runs wait for the other account's reset instead of failing. The failure card and The Ark notice tell you to pay the bill and then use Try now, instead of signing in again; `/auth` names the unpaid bill and drops its login button for that account. A raw org-disabled or billing refusal is no longer rewritten as "signed out (OAuth expired)".
+
 ## v0.102.41, Long plans reach the build whole (2026-12-04)
 
 ### Changed

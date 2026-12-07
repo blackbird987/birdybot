@@ -65,19 +65,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bot import config
 from bot.claude.auth_health import (
+    REASON_BILLING_REFUSED,
     REASON_NO_TOKEN,
     REASON_ORG_DISABLED,
     REASON_RUNTIME_401,
     account_label,
     clear_cache as clear_auth_cache,
     credentials_usable,
+    runtime_rejection_reason,
     unusable_reason,
 )
 from bot.claude.parser import (
+    BILLING_REFUSED_PHRASES,
+    ORG_DISABLED_PHRASES,
     is_account_agnostic_error,
     is_account_unusable_error,
+    is_billing_refused_error,
     is_org_disabled_error,
+    is_transient_error,
     looks_like_fatal_auth_error,
+    parse_usage_limit,
 )
 from bot.claude.runner import ClaudeRunner, _no_productive_work
 from bot.claude.types import Instance, InstanceStatus, InstanceType, RunResult
@@ -97,6 +104,16 @@ ORG_DISABLED = (
 # wearing a context-overflow error's clothes.
 ORG_DISABLED_VIA_COMPACTION = (
     f"Prompt is too long · automatic compaction failed: {ORG_DISABLED}"
+)
+
+# Verbatim from data/logs/bot.log, 2026-12-05 17:11 onwards (q-27636 first),
+# against the klerk account.  The subscription behind it had an unpaid bill;
+# the account was signed in fine.  Arrives as a completed turn (num_turns=1)
+# with this as the result text, exit 1.
+BILLING_REFUSED = (
+    "Claude Code can't use your Claude subscription, usually because a "
+    "payment is past due · Pay or renew at https://claude.ai/settings/billing "
+    "(if you just paid, try again shortly), or use an Anthropic API key instead"
 )
 
 # ---------------------------------------------------------------------------
@@ -206,6 +223,117 @@ def _test_org_disabled_classifier() -> list[str]:
     if looks_like_fatal_auth_error(prose):
         failures.append("prose describing the failure would sideline an account")
 
+    return failures
+
+
+def _test_billing_refused_classifier() -> list[str]:
+    """An unpaid bill is an account fault, and a third distinct one.
+
+    It matched nothing until 2026-12-07, for the org-disable's reason: the
+    CLI reports it as a completed turn, so the no-turns fallback cannot see
+    it.  Its own text says "try again shortly", which must not read as a
+    transient blip, or the guard in is_account_unusable_error drops it again.
+    """
+    failures: list[str] = []
+    curly = BILLING_REFUSED.replace("'", "\u2019")
+
+    if is_transient_error(BILLING_REFUSED.lower()):
+        failures.append(
+            "billing: 'try again shortly' reads as a transient error, which "
+            "vetoes the account match"
+        )
+    if parse_usage_limit(BILLING_REFUSED.lower()):
+        failures.append("billing: read as a usage limit with a reset time")
+    for label, text in (("verbatim", BILLING_REFUSED), ("curly", curly)):
+        if not is_account_unusable_error(text):
+            failures.append(f"billing ({label}): not an account fault")
+        if not looks_like_fatal_auth_error(text):
+            failures.append(
+                f"billing ({label}): not confident enough to sideline the "
+                "account, so nothing fires (the reported bug)"
+            )
+        if not is_billing_refused_error(text):
+            failures.append(f"billing ({label}): is_billing_refused_error missed it")
+        if is_org_disabled_error(text):
+            failures.append(f"billing ({label}): read as org-disabled")
+    if is_billing_refused_error(ORG_DISABLED):
+        failures.append("billing: the org-disable reads as a billing refusal")
+    # One reader decides the advice for the alert, the dead-end message and
+    # humanize_failure alike.
+    for text, want in (
+        (BILLING_REFUSED, REASON_BILLING_REFUSED),
+        (ORG_DISABLED, REASON_ORG_DISABLED),
+        ("Failed to authenticate. API Error: 401 OAuth access token has expired.",
+         REASON_RUNTIME_401),
+    ):
+        got = runtime_rejection_reason(text)
+        if got != want:
+            failures.append(f"runtime_rejection_reason({text[:30]!r}...) = {got!r}, want {want!r}")
+    if is_account_agnostic_error(BILLING_REFUSED):
+        failures.append(
+            "billing: matched an account-agnostic phrase, which would keep "
+            "the same refusal from ever failing over"
+        )
+    for other in (
+        "",
+        "Invalid API key · Please run /login",
+        "OAuth token has expired",
+        "You've hit your usage limit · resets 5pm",
+    ):
+        if is_billing_refused_error(other):
+            failures.append(f"is_billing_refused_error false positive: {other!r}")
+
+    # Length guard: a session that quotes the refusal in a long report is a
+    # work product, not a dead account.
+    prose = (
+        "Found it. klerk keeps answering 'Claude Code can't use your Claude "
+        "subscription, usually because a payment is past due' and the parser "
+        "did not match it, so the runner kept picking it. "
+    ) * 7
+    if len(prose) < 1000:
+        failures.append("billing: the prose fixture is shorter than intended")
+    if is_billing_refused_error(prose):
+        failures.append("billing: prose describing the failure reads as the failure")
+    if looks_like_fatal_auth_error(prose):
+        failures.append("billing: prose describing the failure would sideline an account")
+    return failures
+
+
+def _test_humanize_failure_follows_the_cause() -> list[str]:
+    """Raw refusals get the advice that fixes them, and only once.
+
+    humanize_failure used to rewrite every short auth failure as "signed out
+    (OAuth expired), re-login", the org-disable included.  The billing and
+    org answers must not contain their own trigger phrases, or a second pass
+    (or a different reader) would match them again.
+    """
+    from bot.engine.lifecycle import humanize_failure
+
+    failures: list[str] = []
+    raw_401 = "Failed to authenticate. API Error: 401 OAuth access token has expired."
+    cases = (
+        ("billing", BILLING_REFUSED, ("bill",), ("OAuth", "re-login", "signed out")),
+        ("org", ORG_DISABLED, ("admin",), ("OAuth", "re-login", "signed out")),
+        ("401", raw_401, ("re-login",), ("API Error",)),
+    )
+    for name, raw, wanted, banned in cases:
+        out = humanize_failure(raw) or ""
+        if out == raw:
+            failures.append(f"humanize[{name}]: the raw CLI text was left as the headline")
+        for w in wanted:
+            if w not in out:
+                failures.append(f"humanize[{name}]: advice lacks {w!r}: {out!r}")
+        for b in banned:
+            if b in out:
+                failures.append(f"humanize[{name}]: wrong advice, says {b!r}: {out!r}")
+        if humanize_failure(out) != out:
+            failures.append(f"humanize[{name}]: not idempotent on its own output")
+        lower = out.lower()
+        for phrase in (*BILLING_REFUSED_PHRASES, *ORG_DISABLED_PHRASES):
+            if phrase in lower:
+                failures.append(
+                    f"humanize[{name}]: output repeats trigger phrase {phrase!r}"
+                )
     return failures
 
 
@@ -1468,6 +1596,124 @@ async def _test_org_disabled_sidelines_and_fails_over() -> list[str]:
     return failures
 
 
+async def _test_billing_refused_parks_for_the_other_reset() -> list[str]:
+    """The 2026-12-07 incident, end to end.
+
+    main is already waiting out a usage limit, so the run lands on klerk, and
+    klerk refuses it for an unpaid bill.  The run must come back as a retry at
+    main's reset, with klerk parked under the billing reason, not fail.
+    """
+    failures: list[str] = []
+    reset_at = datetime.now(timezone.utc) + timedelta(hours=2)
+
+    def cool_main(runner, instance, accts):
+        runner._set_account_cooldown(accts[0], reset_at)
+
+    results = [
+        RunResult(is_error=True, error_message=BILLING_REFUSED,
+                  result_text=BILLING_REFUSED, num_turns=1),
+        RunResult(is_error=False, result_text="should never run"),
+    ]
+    result, instance, runner, accts, spawns = await _run_with_streams(
+        results, accounts=["main", "klerk"], setup=cool_main,
+    )
+    main, klerk = accts
+    if spawns != 1:
+        failures.append(f"billing-park: expected 1 spawn (on klerk), got {spawns}")
+    if result.usage_limit_reset != reset_at:
+        failures.append(
+            f"billing-park: retry at {result.usage_limit_reset!r}, expected "
+            f"main's reset {reset_at!r}; the run dead-ends (the reported bug)"
+        )
+    if klerk not in runner._auth_cooldowns or klerk not in runner._account_cooldowns:
+        failures.append("billing-park: klerk was not sidelined")
+    record = runner._store.alerts.get(klerk)
+    if not record or record.get("reason") != REASON_BILLING_REFUSED:
+        failures.append(
+            f"billing-park: alert filed as {record and record.get('reason')!r}, "
+            "so the notice gives the wrong advice"
+        )
+    if main in runner._store.alerts:
+        failures.append("billing-park: main was blamed too")
+
+    # Same refusal, but main hits its limit inside this run first.
+    results = [
+        RunResult(is_error=True,
+                  error_message="You've hit your usage limit · resets 5pm",
+                  result_text=""),
+        RunResult(is_error=True, error_message=BILLING_REFUSED,
+                  result_text=BILLING_REFUSED, num_turns=1),
+    ]
+    result, instance, runner, accts, spawns = await _run_with_streams(
+        results, accounts=["main", "klerk"],
+    )
+    main, klerk = accts
+    if not result.usage_limit_reset:
+        failures.append("billing-in-run: no retry scheduled after klerk refused")
+    elif result.usage_limit_reset != runner._account_cooldowns.get(main):
+        failures.append("billing-in-run: retry is not at main's reset")
+    record = runner._store.alerts.get(klerk)
+    if not record or record.get("reason") != REASON_BILLING_REFUSED:
+        failures.append("billing-in-run: klerk not filed under the billing reason")
+    return failures
+
+
+async def _test_billing_refused_fails_over_to_a_healthy_account() -> list[str]:
+    """With the other account free, the refusal fails over at once."""
+    failures: list[str] = []
+    results = [
+        RunResult(is_error=True, error_message=BILLING_REFUSED,
+                  result_text=BILLING_REFUSED, num_turns=1),
+        RunResult(is_error=False, result_text="ok"),
+    ]
+    result, instance, runner, accts, spawns = await _run_with_streams(
+        results, accounts=["klerk", "main"],
+    )
+    klerk, _main = accts
+    if spawns != 2:
+        failures.append(f"billing-failover: expected 2 spawns, got {spawns}")
+    if result.is_error:
+        failures.append(f"billing-failover: final result errored: {result.error_message!r}")
+    if klerk not in runner._auth_cooldowns:
+        failures.append("billing-failover: klerk stays in rotation")
+    return failures
+
+
+async def _test_billing_refused_sole_account_message() -> list[str]:
+    """One account, refused for an unpaid bill: say pay, not sign in."""
+    from bot.engine.lifecycle import humanize_failure
+
+    failures: list[str] = []
+    results = [
+        RunResult(is_error=True, error_message=BILLING_REFUSED,
+                  result_text=BILLING_REFUSED, num_turns=1),
+    ]
+    result, instance, runner, accts, spawns = await _run_with_streams(
+        results, accounts=["solo"],
+    )
+    msg = result.error_message or ""
+    if "unpaid bill" not in msg or "Try now" not in msg:
+        failures.append(f"billing-solo: message lacks the pay advice: {msg!r}")
+    for banned in ("OAuth", "CLAUDE_CONFIG_DIR", "Re-auth"):
+        if banned in msg:
+            failures.append(f"billing-solo: login advice {banned!r} in {msg!r}")
+    lower = msg.lower()
+    for phrase in BILLING_REFUSED_PHRASES:
+        if phrase in lower:
+            failures.append(
+                f"billing-solo: message repeats trigger phrase {phrase!r}, so "
+                "humanize_failure would replace it"
+            )
+    if humanize_failure(msg) != msg:
+        failures.append("billing-solo: humanize_failure rewrote the bot's own message")
+    if result.usage_limit_reset:
+        failures.append("billing-solo: invented a reset to wait for")
+    record = runner._store.alerts.get(accts[0])
+    if not record or record.get("reason") != REASON_BILLING_REFUSED:
+        failures.append("billing-solo: no billing alert for The Ark")
+    return failures
+
+
 def _test_retry_account_now() -> list[str]:
     """The /auth 'Try now' button: skip the day-long wait, don't break a limit.
 
@@ -1628,6 +1874,16 @@ async def _amain() -> int:
                          _test_org_disabled_classifier()))
     all_failures.append(("org-disabled-sidelines-and-fails-over",
                          await _test_org_disabled_sidelines_and_fails_over()))
+    all_failures.append(("billing-refused-classifier",
+                         _test_billing_refused_classifier()))
+    all_failures.append(("humanize-failure-follows-the-cause",
+                         _test_humanize_failure_follows_the_cause()))
+    all_failures.append(("billing-refused-parks-for-reset",
+                         await _test_billing_refused_parks_for_the_other_reset()))
+    all_failures.append(("billing-refused-fails-over",
+                         await _test_billing_refused_fails_over_to_a_healthy_account()))
+    all_failures.append(("billing-refused-sole-account",
+                         await _test_billing_refused_sole_account_message()))
     all_failures.append(("try-now-clears-auth-not-usage",
                          _test_retry_account_now()))
 

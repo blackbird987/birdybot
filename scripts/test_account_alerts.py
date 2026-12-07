@@ -43,6 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bot import config
 from bot.claude.auth_health import (
+    REASON_BILLING_REFUSED,
     REASON_LOGIN_EXPIRED,
     REASON_NO_TOKEN,
     REASON_ORG_DISABLED,
@@ -633,6 +634,25 @@ async def _test_auth_panel_agrees_with_the_ark() -> list[str]:
                     "panel: the healthy account lost its own Log in button"
                 )
 
+            # Same for an account refused for an unpaid bill: signed in
+            # fine, unblocked by paying, and Try now is for right after.
+            bill_out = await collect_account_statuses(
+                dirs, None, {str(rejected): REASON_BILLING_REFUSED},
+            )
+            bill_ids = [
+                getattr(i, "custom_id", None)
+                for i in _build_auth_panel_view(bill_out, True).children
+            ]
+            if "auth:login:1" in bill_ids:
+                failures.append(
+                    "panel: offered Log in for an account refused for an "
+                    "unpaid bill, where signing in fixes nothing"
+                )
+            if "auth:retry:1" not in bill_ids:
+                failures.append(
+                    "panel: dropped 'Try now' for a billing-refused account"
+                )
+
             rows: dict[int, int] = {}
             for item in _build_auth_panel_view(statuses, True).children:
                 r = getattr(item, "row", 0)
@@ -646,6 +666,48 @@ async def _test_auth_panel_agrees_with_the_ark() -> list[str]:
     finally:
         auth_clear_cache()
         shutil.rmtree(tmp, ignore_errors=True)
+    return failures
+
+
+def _test_billing_refused_notice_gives_the_right_advice() -> list[str]:
+    """An account refused for an unpaid bill: pay, then Try now.
+
+    The account is signed in fine, so the login copy and the login button are
+    wrong for it in exactly the way they were for an org-disabled account.
+    """
+    failures: list[str] = []
+    saved = list(config.CLAUDE_ACCOUNTS)
+    config.CLAUDE_ACCOUNTS[:] = [OTHER, ACCT]
+    try:
+        embed = alerts_mod.build_alert_embed(ACCT, REASON_BILLING_REFUSED)
+        body = (embed.description or "") + "".join(
+            f.value or "" for f in embed.fields
+        )
+        if "CLAUDE_CONFIG_DIR" in body or "`/login`" in body:
+            failures.append("billing: told the user to sign in again")
+        if "signed out" in body:
+            failures.append("billing: called a signed-in account signed out")
+        if "claude.ai/settings/billing" not in body:
+            failures.append("billing: never says where to pay")
+        if "past due" not in body:
+            failures.append("billing: never names the cause")
+        if "klerk" not in body:
+            failures.append("billing: the notice never names the account")
+
+        ids = [
+            getattr(i, "custom_id", None)
+            for i in alerts_mod.build_alert_view(
+                ACCT, can_console=True, reason=REASON_BILLING_REFUSED,
+            ).children
+        ]
+        if any((i or "").startswith("auth:login:") for i in ids):
+            failures.append("billing: offered a login terminal")
+        if not any((i or "").startswith("auth:retry:") for i in ids):
+            failures.append("billing: no 'Try now' button for after paying")
+        if not any((i or "").startswith("auth:snooze:") for i in ids):
+            failures.append("billing: no way to dismiss the notice")
+    finally:
+        config.CLAUDE_ACCOUNTS[:] = saved
     return failures
 
 
@@ -832,6 +894,8 @@ async def _amain() -> int:
             ("notice-copy", _test_notice_copy_is_honest()),
             ("org-disabled-advice",
              _test_org_disabled_notice_gives_the_right_advice()),
+            ("billing-refused-advice",
+             _test_billing_refused_notice_gives_the_right_advice()),
             ("unconfigured-dropped", await _test_unconfigured_account_is_dropped(store)),
             ("auth-panel-agrees", await _test_auth_panel_agrees_with_the_ark()),
             ("login-expiry-probe", _test_login_expiry_probe()),

@@ -27,6 +27,8 @@ import discord
 from bot.textutil import parse_iso_utc
 from bot import config
 from bot.claude.auth_health import (
+    NO_LOGIN_REASONS,
+    REASON_BILLING_REFUSED,
     REASON_NO_DIR,
     REASON_NO_FILE,
     REASON_LOGIN_EXPIRED,
@@ -91,6 +93,9 @@ _REASON_COPY = {
     REASON_ORG_DISABLED: (
         "its organization has switched Claude Code off for the whole account"
     ),
+    REASON_BILLING_REFUSED: (
+        "Claude refused its subscription because a payment is past due"
+    ),
     REASON_NO_TOKEN: "there's no saved login for it",
     REASON_NO_FILE: "it has never been signed in on this machine",
     REASON_NO_DIR: "its config folder is missing",
@@ -128,10 +133,55 @@ def build_alert_embed(
     # re-login provably will not fix it, and it cannot "rejoin the moment it's
     # signed in" because it never left that state. Sending the user to run
     # /login here is sending them to do something that cannot work.
-    org_disabled = reason == REASON_ORG_DISABLED
-    # What the account is waiting for, which is the one word the "nothing can
-    # run until ..." sentences below differ by.
-    recovery = "access is restored" if org_disabled else "it's signed in again"
+    #
+    # A subscription refused for an unpaid bill is the same shape with a
+    # different fix: signed in fine, unblocked by paying.
+    #
+    # Per reason: what the account is waiting for (the words the "nothing can
+    # run until ..." sentence below ends on), the closing advice, and the
+    # field that says what unblocks it.
+    if reason == REASON_BILLING_REFUSED:
+        recovery = "the bill is paid"
+        remedy = (
+            "Signing in again won't help: it's signed in fine. Pay or renew "
+            "the subscription at https://claude.ai/settings/billing. The bot "
+            "retries the account about once a day and takes it back once "
+            "Claude accepts it again; `/auth` has a **Try now** button for "
+            "right after you pay. If its login also runs out meanwhile, it "
+            "needs a fresh sign-in as well."
+        )
+        field_name = "What unblocks it"
+        field_value = (
+            f"Paying or renewing the Claude subscription behind `{label}`. "
+            f"Nothing on {config.PC_NAME} needs changing, and the account can "
+            f"stay in `CLAUDE_ACCOUNTS` until then."
+        )
+    elif reason == REASON_ORG_DISABLED:
+        recovery = "access is restored"
+        remedy = (
+            "Signing in again won't help: it's signed in fine. An admin has "
+            "to re-enable Claude Code for that organization. The bot retries "
+            "the account about once a day and takes it back the moment access "
+            "returns; `/auth` has a **Try now** button if you don't want to "
+            "wait for that."
+        )
+        field_name = "What unblocks it"
+        field_value = (
+            f"An organization admin re-enabling Claude Code for `{label}`. "
+            f"Nothing on {config.PC_NAME} needs changing, and the account can "
+            f"stay in `CLAUDE_ACCOUNTS` while it's off."
+        )
+    else:
+        recovery = "it's signed in again"
+        remedy = (
+            "The account rejoins rotation on its own the moment it's signed "
+            "in, no restart needed."
+        )
+        field_name = f"Sign in on {config.PC_NAME}"
+        field_value = (
+            f"```\n{relogin_command(account_dir)}\n```\n"
+            f"then `/login` inside."
+        )
 
     down = set(also_down or ())
     others = [a for a in config.CLAUDE_ACCOUNTS if a != account_dir]
@@ -158,46 +208,14 @@ def build_alert_embed(
         closer = ("New tasks can't run: they'll auto-retry a few times in "
                   "case it recovers, then give up. ")
 
-    opener = "is out of rotation" if org_disabled else "is signed out"
-    if org_disabled:
-        remedy = (
-            "Signing in again won't help: it's signed in fine. An admin has "
-            "to re-enable Claude Code for that organization. The bot retries "
-            "the account about once a day and takes it back the moment access "
-            "returns; `/auth` has a **Try now** button if you don't want to "
-            "wait for that."
-        )
-    else:
-        remedy = (
-            "The account rejoins rotation on its own the moment it's signed "
-            "in — no restart needed."
-        )
-
+    opener = "is out of rotation" if reason in NO_LOGIN_REASONS else "is signed out"
     embed.description = (
         f"**`{label}`** {opener} — {describe_reason(reason)}.\n\n"
         f"{impact}\n\n"
         f"{closer}"
         f"{remedy}"
     )
-    if org_disabled:
-        embed.add_field(
-            name="What unblocks it",
-            value=(
-                f"An organization admin re-enabling Claude Code for "
-                f"`{label}`. Nothing on {config.PC_NAME} needs changing, and "
-                f"the account can stay in `CLAUDE_ACCOUNTS` while it's off."
-            ),
-            inline=False,
-        )
-    else:
-        embed.add_field(
-            name=f"Sign in on {config.PC_NAME}",
-            value=(
-                f"```\n{relogin_command(account_dir)}\n```\n"
-                f"then `/login` inside."
-            ),
-            inline=False,
-        )
+    embed.add_field(name=field_name, value=field_value, inline=False)
     return embed
 
 
@@ -206,10 +224,10 @@ def build_alert_view(
 ) -> discord.ui.View:
     """Buttons: open the auth panel, pop a login terminal, or snooze.
 
-    *reason* swaps the middle button. For an org-disabled account a login
-    terminal is the one thing that cannot help, so it offers **Try now**
-    instead: the only action the user can take from here once an admin has
-    flipped access back on.
+    *reason* swaps the middle button. For an org-disabled account, or one
+    refused for an unpaid bill, a login terminal is the one thing that cannot
+    help, so it offers **Try now** instead: the only action the user can take
+    from here once access is back on or the bill is paid.
     """
     view = discord.ui.View(timeout=None)
     idx = _account_index(account_dir)
@@ -220,7 +238,7 @@ def build_alert_view(
         custom_id="ark:claude_login",
         row=0,
     ))
-    if reason == REASON_ORG_DISABLED and idx is not None:
+    if reason in NO_LOGIN_REASONS and idx is not None:
         view.add_item(discord.ui.Button(
             label=f"Try {account_label(account_dir)} now"[:80],
             style=discord.ButtonStyle.secondary,

@@ -23,13 +23,12 @@ from typing import Awaitable, Callable
 
 from bot import config
 from bot.claude import context_bloat
-from bot.claude.auth_health import REASON_ORG_DISABLED, REASON_RUNTIME_401
+from bot.claude.auth_health import runtime_rejection_reason
 from bot.claude.parser import (
     RunResult,
     is_account_agnostic_error,
     is_context_overflow_error,
     is_context_thrash_error,
-    is_org_disabled_error,
     is_transient_error,
     looks_like_fatal_auth_error,
 )
@@ -993,8 +992,9 @@ class RecoveryMixin:
             confident = looks_like_fatal_auth_error(error_text)
             # Which kind of confident rejection: it decides the reason on
             # the alert and the wording of the dead-end message, and both
-            # must read it the same way.
-            org_disabled = confident and is_org_disabled_error(error_text)
+            # must read it the same way.  Signed out (401), org-disabled and
+            # an unpaid bill each have a different fix.
+            reason = runtime_rejection_reason(error_text)
             no_turns = (not (result.result_text or "").strip()
                         and not result.num_turns
                         and not is_account_agnostic_error(error_text))
@@ -1012,11 +1012,7 @@ class RecoveryMixin:
                     # >1 guard exists so we don't sideline the only account
                     # we have, not to hide the fact that it's signed out —
                     # which is precisely when the user most needs telling.
-                    self._record_auth_alert(
-                        account_dir,
-                        REASON_ORG_DISABLED if org_disabled
-                        else REASON_RUNTIME_401,
-                    )
+                    self._record_auth_alert(account_dir, reason)
                     if len(config.CLAUDE_ACCOUNTS) > 1:
                         cooldown = datetime.now(timezone.utc) + timedelta(
                             seconds=config.ACCOUNT_AUTH_COOLDOWN_SECS
@@ -1053,7 +1049,6 @@ class RecoveryMixin:
                     # raw 401 (the t-6570 symptom): if any other account is
                     # merely cooling down, come back when it frees up.
                     self._soften_auth_dead_end(
-                        result, instance, account_dir,
-                        org_disabled=org_disabled,
+                        result, instance, account_dir, reason=reason,
                     )
         return None

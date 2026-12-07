@@ -105,10 +105,37 @@ and that reason is the thing to keep true:
   `wizard._render_auth_panel`. They were near-copies and had already drifted:
   Refresh left out the sideline table, so refreshing turned a server-rejected
   account back into a green tick.
+- **An unpaid bill is the third runtime rejection, and the same shape.**
+  "Claude Code can't use your Claude subscription, usually because a payment
+  is past due · Pay or renew at https://claude.ai/settings/billing (if you
+  just paid, try again shortly), or use an Anthropic API key instead" hit
+  klerk from 17:11 on 2026-12-05. Like the org-disable it arrives as a
+  completed turn, matched nothing, and so klerk was never parked. With main
+  waiting out a usage limit until 09:00 UTC on 2026-12-07, every queued run
+  that landed on klerk failed instead of being rescheduled for main's reset.
+  `BILLING_REFUSED_PHRASES` in the parser now names it,
+  `REASON_BILLING_REFUSED` carries it, and `NO_LOGIN_REASONS` (org-disabled
+  and billing) is what every surface reads to drop the login button and the
+  re-login advice. The fix is paying; **Try now** is for right after.
+- **One reader turns the wording into a reason.**
+  `auth_health.runtime_rejection_reason` decides between the 401, the
+  org-disable and the unpaid bill, and the sideline alert, the dead-end
+  message and `humanize_failure` all call it. Two hand-written if-chains had
+  already drifted into opposite orders.
+- **A composed message must not repeat its trigger phrases.**
+  `lifecycle.humanize_failure` rewrites any short failure text that
+  `looks_like_fatal_auth_error` accepts, and before 2026-12-07 it rewrote
+  every one as "signed out (OAuth expired), re-login", the org-disable and
+  the unpaid bill included. It now picks its answer by cause too. The
+  dead-end messages from `_soften_auth_dead_end` and its own replacements
+  stay out of its reach only because none of them contains a phrase from
+  `ORG_DISABLED_PHRASES` or `BILLING_REFUSED_PHRASES` (so no billing URL in
+  run text; The Ark notice is not run text and may carry it).
 
-Harnesses: the org-disable cases live in `scripts/test_account_failover.py`
-and `scripts/test_account_alerts.py`; the compaction-wrapped one lives in
-`scripts/test_context_overflow.py`, next to the recovery it must not trigger.
+Harnesses: the org-disable and billing cases live in
+`scripts/test_account_failover.py` and `scripts/test_account_alerts.py`; the
+compaction-wrapped one lives in `scripts/test_context_overflow.py`, next to
+the recovery it must not trigger.
 
 ### A login has a hard end date, and only a fresh sign-in moves it
 
