@@ -152,6 +152,10 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._voice_enabled: bool = bool(config.OPENAI_API_KEY)
         # Serializes all read/modify/write ops on config.USAGE_QUEUE_FILE.
         self._usage_queue_lock = asyncio.Lock()
+        # Monotonic time of the last usage-queue release (None: never), and the
+        # replays it started, held so they are not garbage-collected mid-run.
+        self._usage_queue_last_release: float | None = None
+        self._usage_queue_tasks: set[asyncio.Task] = set()
         # channel_id -> window_end_utc; bypass the usage-limit gate while now < end.
         # In-memory by design — a reboot mid-window means one more prompt then quiet.
         self._usage_gate_bypass: dict[str, datetime] = {}

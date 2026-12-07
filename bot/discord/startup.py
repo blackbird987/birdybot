@@ -162,7 +162,8 @@ class StartupMixin:
 
         # Usage-queue startup drain + periodic replay loop.  Startup drain
         # runs first and awaits completion so the periodic loop cannot race
-        # with it on the same entries.
+        # with it on the same entries.  Neither awaits a session: each release
+        # starts its replay in a task of its own.
         existing_replay = getattr(self, '_usage_queue_task', None)
         if not existing_replay or existing_replay.done():
             async def _usage_queue_main() -> None:

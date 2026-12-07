@@ -86,6 +86,18 @@ Two pieces fix it:
   free, ranked by `lifecycle.cooldown_retry_rank`: typed messages, then
   workflow steps, then late child reports. A SYSTEM NUDGE is dropped with a
   one-line note in the thread rather than resumed from a cold cache.
+- **The usage queue releases the same way** (`UsageGateMixin._fire_due_entries`
+  in `bot/discord/usage_gate.py`): at most one due entry per
+  `COOLDOWN_RETRY_STAGGER_SECS`, only while `usage_slot_free()` says yes,
+  oldest `run_at` first. Each released entry runs in a task of its own, and
+  an entry stays in `data/usage_queue.json` until it is released, so a
+  restart keeps it. A queued Retry whose original already ran again, or whose
+  session finished later work, is dropped (`stale_retry_reason`), because the
+  retry path has no repeat guard of its own. Why: on 2026-12-07 sixteen
+  queued Retry entries were all popped at once and replayed one session after
+  another. The second was a long build and held the other fourteen for over
+  half an hour, and a restart in that time would have dropped all fourteen.
+  The queue keeps its own stagger clock, separate from the cooldown loop's.
 
 Rules that must not drift:
 

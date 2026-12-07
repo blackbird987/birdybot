@@ -25,9 +25,15 @@ What the gate actually is (read from the code, not assumed)
 * There is no cap on the queue and no dedupe for text prompts.  Callback
   (button) entries are deduped while ``awaiting_choice``.
 * Drain: ``_fire_due_entries(now)`` promotes ``awaiting_choice`` entries whose
-  ``run_at`` has passed to ``queued`` ("ignoring the prompt = queuing"), pops
-  every ``queued`` entry that is due (file order), retires the gate message,
-  and replays each one outside the lock.
+  ``run_at`` has passed to ``queued`` ("ignoring the prompt = queuing"), then
+  releases at most ONE due ``queued`` entry (oldest ``run_at``, then
+  ``created_at``, then file order): only when the last release is older than
+  ``COOLDOWN_RETRY_STAGGER_SECS`` and ``_runner.usage_slot_free()`` says yes.
+  The released entry is popped, its gate message retired and its replay run in
+  a task of its own, outside the lock; the rest stay in the file. A queued
+  Retry whose original already has a newer re-run is dropped instead
+  (``stale_retry_reason``).  Until 2026-12-07 one call popped every due entry
+  and awaited each session in turn.
 
 Names this harness calls or patches (retarget these after the extraction)
 ------------------------------------------------------------------------
@@ -36,7 +42,9 @@ the stub class below lists them, one line each, in ``_REAL``):
   _offer_gate, _offer_usage_limit_choice, _offer_usage_limit_choice_for_callback,
   _read_usage_queue, _write_usage_queue_atomic, _usage_queue_append,
   _usage_queue_update, _usage_queue_remove, _usage_queue_promote_expired,
-  _usage_queue_pop_due, _fire_due_entries, _retire_gate_message,
+  _usage_queue_count_due, _usage_queue_pop_next_due,
+  _usage_queue_in_stagger, _usage_queue_slot_free, _fire_due_entries,
+  _release_usage_entry, _replay_usage_entry, _retire_gate_message,
   _migrate_relative_image_paths, _usage_queue_startup_drain,
   _usage_queue_replay_loop, _replay_to_thread, _replay_callback,
   _after_turn (the post-turn bookkeeping both replays end with)
@@ -45,7 +53,9 @@ Methods replaced on the stub by recorders (the gate's outbound seams):
   _wait_for_ready, _sweep_pending_images (for the startup-drain case),
   get_channel / fetch_channel (Discord lookup)
 Bot attributes the gate reads or writes:
-  _usage_queue_lock, _usage_gate_bypass, _forums.thread_to_project
+  _usage_queue_lock, _usage_gate_bypass, _forums.thread_to_project,
+  _usage_queue_last_release, _usage_queue_tasks,
+  _runner.usage_slot_free, _store.get_instance / list_instances (faked)
 Module level in bot.discord.bot:
   prepare_replayed_prompt, refresh_image_retention, unlink_image_paths
 Other modules:
@@ -87,7 +97,9 @@ from bot.discord import attachments
 from bot.discord import interactions as interactions_mod
 from bot.discord import usage_notifier
 from bot.discord import startup as startup_mod
+from bot.claude.types import InstanceStatus
 from bot.discord.bot import ClaudeBot
+from bot.discord.usage_gate import stale_retry_reason
 from bot.engine import commands as commands_mod
 
 
@@ -167,6 +179,39 @@ class _Forums:
         self.persisted.append(ctx)
 
 
+class _Runner:
+    """``usage_slot_free`` is the only runner call the queue makes."""
+
+    def __init__(self) -> None:
+        self.free: bool | str = True   # "raise" makes the check fail
+        self.asked = 0
+
+    async def usage_slot_free(self, instance=None) -> bool:
+        self.asked += 1
+        if self.free == "raise":
+            raise RuntimeError("no reading")
+        return bool(self.free)
+
+
+def _inst(iid, *, parent_id=None, session_id=None, status=InstanceStatus.FAILED,
+          created_at=None):
+    return SimpleNamespace(id=iid, parent_id=parent_id, session_id=session_id,
+                           status=status, created_at=created_at)
+
+
+class _Store:
+    """The two store reads the stale-retry check makes."""
+
+    def __init__(self, instances=()) -> None:
+        self.instances = {i.id: i for i in instances}
+
+    def get_instance(self, id_or_name):
+        return self.instances.get(id_or_name)
+
+    def list_instances(self, all_=False):
+        return list(self.instances.values())
+
+
 class _Ctx:
     def __init__(self, channel_id="100", repo_name="Repo", images=None) -> None:
         self.channel_id = channel_id
@@ -184,7 +229,9 @@ _REAL = (
     "_offer_usage_limit_choice_for_callback", "_read_usage_queue",
     "_write_usage_queue_atomic", "_usage_queue_append", "_usage_queue_update",
     "_usage_queue_remove", "_usage_queue_promote_expired",
-    "_usage_queue_pop_due", "_fire_due_entries", "_retire_gate_message",
+    "_usage_queue_count_due", "_usage_queue_pop_next_due",
+    "_usage_queue_in_stagger", "_usage_queue_slot_free", "_fire_due_entries",
+    "_release_usage_entry", "_replay_usage_entry", "_retire_gate_message",
     "_migrate_relative_image_paths", "_usage_queue_startup_drain",
     "_usage_queue_replay_loop", "_replay_to_thread", "_thread_guest_id", "_thread_guest_ids", "_thread_family", "_family_has_guest", "_replay_callback",
     "_after_turn",
@@ -196,11 +243,16 @@ class _Bot:
 
     _discord_user_id = None
 
-    def __init__(self, threads=("100", "200")) -> None:
-        # Every bot starts with an empty queue file.
-        if config.USAGE_QUEUE_FILE.exists():
+    def __init__(self, threads=("100", "200"), *, keep_queue=False) -> None:
+        # Every bot starts with an empty queue file, unless it stands for the
+        # same bot after a restart.
+        if config.USAGE_QUEUE_FILE.exists() and not keep_queue:
             config.USAGE_QUEUE_FILE.unlink()
         self._usage_queue_lock = asyncio.Lock()
+        self._usage_queue_last_release: float | None = None
+        self._usage_queue_tasks: set[asyncio.Task] = set()
+        self._runner = _Runner()
+        self._store = _Store()
         self._usage_gate_bypass: dict[str, datetime] = {}
         self._forums = _Forums(set(threads))
         self.channels: dict[int, _Channel] = {int(t): _Channel(int(t)) for t in threads}
@@ -308,6 +360,36 @@ def _entry(qid, *, status="queued", run_at=None, ch="100", typ="text",
 async def _settle() -> None:
     for _ in range(20):
         await asyncio.sleep(0)
+
+
+async def _finish_replays(bot) -> None:
+    """Wait out every replay the queue started (recorders return at once)."""
+    tasks = list(bot._usage_queue_tasks)
+    if tasks:
+        await asyncio.wait_for(asyncio.gather(*tasks, return_exceptions=True), 5)
+    await _settle()
+
+
+def _open_stagger(bot) -> None:
+    """Make the last release look older than the stagger."""
+    bot._usage_queue_last_release = (
+        time.monotonic() - config.COOLDOWN_RETRY_STAGGER_SECS - 1
+    )
+
+
+async def _release_all(bot, now=None, limit=50) -> None:
+    """Drain everything due, opening the stagger before every pass.
+
+    One pass releases one entry now, so this is what a run of stagger periods
+    looks like compressed: the selection, order and handoff cases below are
+    about which entries go and how, not about the spacing.
+    """
+    for _ in range(limit):
+        bot._usage_queue_last_release = None
+        await bot._fire_due_entries(now or NOW)
+        await _finish_replays(bot)
+        if bot._usage_queue_last_release is None:
+            return
 
 
 # Anchored to the real clock: the Run Now bypass is compared against
@@ -570,9 +652,9 @@ async def case_drain() -> None:
     ents.append(_entry("q10", status="weird", run_at=past, prompt="odd-status"))
     _write_q(ents)
 
-    await bot._fire_due_entries(NOW)
+    await _release_all(bot)
     texts = [r[2] for r in bot.replayed if r[0] == "text"]
-    _check("replay order follows queue-file order, text and callback interleaved",
+    _check("replay order: oldest run_at first, then file order, text and callback interleaved",
            bot.events == ["replay:first", "replay:ignored-prompt", "replay_cb:plan",
                           "replay:legacy-no-type", "replay:exactly-now"])
     _check("awaiting_choice past run_at is promoted and fired (ignoring = queuing)",
@@ -600,19 +682,19 @@ async def case_drain() -> None:
            txt[1] == "100" and txt[3] == "Repo")
 
     bot.replayed.clear()
-    await bot._fire_due_entries(NOW)
+    await _release_all(bot)
     _check("a second pass has nothing left to fire", bot.replayed == [])
 
     print("\n== Drain: no dedupe, naive timestamps, empty file ==")
     bot = _Bot().use_recorders()
     _write_q([_entry("a", prompt="same"), _entry("b", prompt="same")])
-    await bot._fire_due_entries(NOW)
+    await _release_all(bot)
     _check("two identical queued prompts are both replayed (no dedupe)",
            [r[2] for r in bot.replayed] == ["same", "same"])
     bot = _Bot().use_recorders()
     naive = (NOW - timedelta(minutes=1)).replace(tzinfo=None).isoformat()
     _write_q([_entry("n", run_at=naive, prompt="naive")])
-    await bot._fire_due_entries(NOW)
+    await _release_all(bot)
     _check("a naive run_at is read as UTC", [r[2] for r in bot.replayed] == ["naive"])
     config.USAGE_QUEUE_FILE.unlink()
     await bot._fire_due_entries(NOW)
@@ -643,7 +725,7 @@ async def case_drain() -> None:
         return await orig_rec(*a, **kw)
 
     bot._replay_to_thread = tracking_rec
-    await bot._fire_due_entries(NOW)
+    await _release_all(bot)
     _check("gate message edited to 'Window ended ... running now.' with buttons cleared",
            len(old.edits) == 1
            and old.edits[0].get("content", "").startswith("▶ Window ended")
@@ -680,23 +762,28 @@ async def case_drain_images() -> None:
             _entry("i2", prompt=f"see saved at `{gone}` and `{b}`",
                    image_paths=[str(gone), str(b)]),
         ])
-        b_mtime_at_first_replay: list[float] = []
+        b_mtime_at_its_replay: list[float] = []
+        queued_during_first: list[list[str]] = []
         orig = bot._rec_replay_to_thread
 
         async def spy(ch, prompt, repo_name=None, *, source="replay", **_who):
-            if not b_mtime_at_first_replay:
-                b_mtime_at_first_replay.append(os.stat(b).st_mtime)
+            if not queued_during_first:
+                queued_during_first.append([e["qid"] for e in _qfile_entries()])
+            elif not b_mtime_at_its_replay:
+                b_mtime_at_its_replay.append(os.stat(b).st_mtime)
             return await orig(ch, prompt, repo_name, source=source)
 
         bot._replay_to_thread = spy
-        await bot._fire_due_entries(NOW)
+        await _release_all(bot)
         _check("existing image prompt passes through untouched",
                bot.replayed[0][2] == f"see screenshot saved at `{a}` ok")
         _check("missing image's 'saved at' clause is stripped, present one kept",
                gone.name not in bot.replayed[1][2] and f"`{b}`" in bot.replayed[1][2])
-        _check("retention clock restarted for the batch before the first replay",
-               bool(b_mtime_at_first_replay)
-               and b_mtime_at_first_replay[0] > time.time() - 60)
+        _check("an entry not yet released stays in the file, so the reaper spares its uploads",
+               queued_during_first == [["i2"]])
+        _check("retention clock restarted for an entry's uploads before its own replay",
+               bool(b_mtime_at_its_replay)
+               and b_mtime_at_its_replay[0] > time.time() - 60)
         _check("uploads are not deleted by the drain", a.exists() and b.exists())
 
     with tempfile.TemporaryDirectory() as td:
@@ -706,6 +793,204 @@ async def case_drain_images() -> None:
                attachments.prepare_replayed_prompt(f"hi at `{p}`", [str(p)]) == f"hi at `{p}`")
         _check("prepare_replayed_prompt with no images returns the prompt as is",
                attachments.prepare_replayed_prompt("hi", []) == "hi")
+
+
+async def case_staggered_release() -> None:
+    print("\n== Release: one entry per pass, staggered, never awaited ==")
+    bot = _Bot().use_recorders()
+    _write_q([_entry("r1", prompt="one"), _entry("r2", prompt="two"),
+              _entry("r3", prompt="three")])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("three due entries: one call releases exactly one",
+           [r[2] for r in bot.replayed] == ["one"])
+    _check("the other two stay in the file",
+           [e["qid"] for e in _qfile_entries()] == ["r2", "r3"])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("a second call inside the stagger releases nothing",
+           [r[2] for r in bot.replayed] == ["one"] and len(_qfile_entries()) == 2)
+    _open_stagger(bot)
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("once the stagger has passed, the next entry goes",
+           [r[2] for r in bot.replayed] == ["one", "two"]
+           and [e["qid"] for e in _qfile_entries()] == ["r3"])
+
+    print("\n== Release: a session that never ends holds nothing up ==")
+    bot = _Bot().use_recorders()
+    forever = asyncio.Event()
+    started: list[str] = []
+
+    async def blocking(ch, prompt, repo_name=None, *, source="replay", **_who):
+        started.append(prompt)
+        if prompt == "forever":
+            await forever.wait()
+        return True
+
+    bot._replay_to_thread = blocking
+    _write_q([_entry("f1", prompt="forever"), _entry("f2", prompt="next")])
+    try:
+        await asyncio.wait_for(bot._fire_due_entries(NOW), 1)
+        returned = True
+    except asyncio.TimeoutError:
+        returned = False
+    await _settle()
+    _check("the release call returns while its replay is still running",
+           returned and started == ["forever"] and len(bot._usage_queue_tasks) == 1)
+    _open_stagger(bot)
+    try:
+        await asyncio.wait_for(bot._fire_due_entries(NOW), 1)
+        returned = True
+    except asyncio.TimeoutError:
+        returned = False
+    await _settle()
+    _check("the next release goes while the first session still runs",
+           returned and started == ["forever", "next"] and _qfile_entries() == [])
+    _check("the running replay is held in the task set until it ends",
+           len(bot._usage_queue_tasks) == 1)
+    forever.set()
+    await _finish_replays(bot)
+    _check("a finished replay leaves the task set", not bot._usage_queue_tasks)
+
+    print("\n== Release: only while a run slot is free ==")
+    bot = _Bot().use_recorders()
+    bot._runner.free = False
+    _write_q([_entry("s1", prompt="waits")])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("no free slot: nothing released, entry kept, stagger clock untouched",
+           bot.replayed == [] and len(_qfile_entries()) == 1
+           and bot._usage_queue_last_release is None)
+    bot._runner.free = True
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("a slot frees up: released on the next pass",
+           [r[2] for r in bot.replayed] == ["waits"])
+    bot = _Bot().use_recorders()
+    bot._runner.free = "raise"
+    _write_q([_entry("s2", prompt="no-reading")])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("a slot check that cannot answer releases anyway (no reading is no cap)",
+           [r[2] for r in bot.replayed] == ["no-reading"])
+    bot = _Bot().use_recorders()
+    del bot._runner
+    _write_q([_entry("s3", prompt="no-runner")])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("no runner at all releases too", [r[2] for r in bot.replayed] == ["no-runner"])
+    bot = _Bot().use_recorders()
+    await bot._fire_due_entries(NOW)
+    _check("nothing due: the slot is not even asked", bot._runner.asked == 0)
+
+    print("\n== Release: oldest run_at first, then created_at, then file order ==")
+    bot = _Bot().use_recorders()
+    t = lambda m: (NOW - timedelta(minutes=m)).isoformat()
+    _write_q([
+        _entry("o1", prompt="newest", run_at=t(1)),
+        _entry("o2", prompt="oldest", run_at=t(10)),
+        _entry("o3", prompt="middle-later", run_at=t(5), created_at=t(20)),
+        _entry("o4", prompt="middle-earlier", run_at=t(5), created_at=t(30)),
+        _entry("o5", prompt="middle-no-created", run_at=t(5)),
+    ])
+    await _release_all(bot)
+    _check("release order follows run_at, created_at, then file order",
+           [r[2] for r in bot.replayed]
+           == ["oldest", "middle-earlier", "middle-later", "middle-no-created", "newest"])
+
+
+async def case_stale_retry() -> None:
+    print("\n== Release: a queued Retry that already ran is dropped ==")
+    t = lambda m: (NOW - timedelta(minutes=m)).isoformat()
+
+    def retry(qid, iid, **extra):
+        return _entry(qid, typ="callback", action="retry", instance_id=iid,
+                      created_at=t(30), **extra)
+
+    store = _Store([
+        _inst("orig-a", session_id="sa", created_at=t(60)),
+        _inst("child-a", parent_id="orig-a", session_id="sa", created_at=t(10)),
+        _inst("orig-b", session_id="sb", created_at=t(60)),
+        _inst("done-b", session_id="sb", status=InstanceStatus.COMPLETED, created_at=t(40)),
+        _inst("orig-c", session_id="sc", created_at=t(60)),
+        _inst("old-child-c", parent_id="orig-c", session_id="sc", created_at=t(45)),
+        _inst("orig-d", session_id="sd", created_at=t(60)),
+        _inst("done-before-d", session_id="sd", status=InstanceStatus.COMPLETED,
+              created_at=t(70)),
+        _inst("orig-e", session_id="se", created_at=t(60)),
+        _inst("child-e", parent_id="orig-e", session_id="se", created_at=t(10)),
+    ])
+    _check("re-run after the entry was queued: stale",
+           (stale_retry_reason(retry("x", "orig-a"), store) or "").endswith("child-a"))
+    _check("completed work in the session after the original: stale",
+           (stale_retry_reason(retry("x", "orig-b"), store) or "").endswith("done-b"))
+    _check("a re-run from before the entry was queued does not count",
+           stale_retry_reason(retry("x", "orig-c"), store) is None)
+    _check("completed work from before the original does not count",
+           stale_retry_reason(retry("x", "orig-d"), store) is None)
+    _check("a missing original is left to 'Instance not found'",
+           stale_retry_reason(retry("x", "gone"), store) is None)
+    _check("an entry with no created_at counts any re-run",
+           stale_retry_reason({**retry("x", "orig-c"), "created_at": None}, store) is not None)
+    _check("only Retry is checked: another button on the same instance runs",
+           stale_retry_reason(_entry("x", typ="callback", instance_id="orig-e"), store) is None)
+    _check("a text entry is never stale", stale_retry_reason(_entry("x"), store) is None)
+    _check("no store, no verdict", stale_retry_reason(retry("x", "orig-a"), None) is None)
+
+    bot = _Bot().use_recorders()
+    bot._store = store
+    _write_q([retry("qa", "orig-a", run_at=t(9)), retry("qb", "orig-b", run_at=t(8)),
+              retry("qc", "orig-c", run_at=t(7)), retry("qd", "orig-d", run_at=t(6))])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("one pass drops the stale ones and releases the first live one",
+           [r[1]["qid"] for r in bot.replayed] == ["qc"]
+           and [e["qid"] for e in _qfile_entries()] == ["qd"])
+    _open_stagger(bot)
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("a retry with no newer run is replayed",
+           [r[1]["qid"] for r in bot.replayed] == ["qc", "qd"] and _qfile_entries() == [])
+
+    bot = _Bot().use_recorders()
+    bot._store = store
+    _write_q([retry("qa", "orig-a"), retry("qe", "orig-e")])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("all stale: both dropped, nothing replayed, the stagger is not used up",
+           bot.replayed == [] and _qfile_entries() == []
+           and bot._usage_queue_last_release is None)
+
+    class _Broken(_Store):
+        def list_instances(self, all_=False):
+            raise RuntimeError("store unreadable")
+
+    bot = _Bot().use_recorders()
+    bot._store = _Broken([_inst("orig-a")])
+    _write_q([retry("qx", "orig-a")])
+    await bot._fire_due_entries(NOW)
+    await _finish_replays(bot)
+    _check("a stale check that fails releases the entry",
+           [r[1]["qid"] for r in bot.replayed] == ["qx"])
+
+
+async def case_restart_keeps_queue() -> None:
+    print("\n== Restart: entries not yet released survive and go first at boot ==")
+    bot = _Bot().use_recorders()
+    _write_q([_entry("k1", prompt="first"), _entry("k2", prompt="second"),
+              _entry("k3", prompt="third")])
+    await bot._usage_queue_startup_drain()
+    await _finish_replays(bot)
+    _check("the first boot releases one", [r[2] for r in bot.replayed] == ["first"])
+    _check("the rest are still on disk when the process dies",
+           [e["qid"] for e in _qfile_entries()] == ["k2", "k3"])
+    bot = _Bot(keep_queue=True).use_recorders()
+    await bot._usage_queue_startup_drain()
+    await _finish_replays(bot)
+    _check("a fresh process releases the oldest left-over at its startup drain",
+           [r[2] for r in bot.replayed] == ["second"]
+           and [e["qid"] for e in _qfile_entries()] == ["k3"])
 
 
 async def case_startup_and_loop() -> None:
@@ -721,8 +1006,12 @@ async def case_startup_and_loop() -> None:
     # The drain reads the real clock, so "overdue" has to be unambiguous.
     _write_q([_entry("s1", prompt="boot", run_at="2020-01-01T00:00:00+00:00")])
     await bot._usage_queue_startup_drain()
-    _check("ready: migrate, then fire overdue, then sweep uploads",
-           bot.events == ["wait_for_ready", "replay:boot", "sweep"])
+    _check("the drain returns without awaiting the replay it released",
+           bot.events == ["wait_for_ready", "sweep"]
+           and bot._usage_queue_last_release is not None)
+    await _finish_replays(bot)
+    _check("ready: migrate, release the overdue entry, sweep uploads; the replay runs in its task",
+           bot.events == ["wait_for_ready", "sweep", "replay:boot"])
     _check("overdue entry fired and popped at boot", _qfile_entries() == [])
 
     print("\n== Relative image path migration ==")
@@ -844,6 +1133,7 @@ async def case_shipped_defaults() -> None:
         bot = _Bot().use_recorders()
         _write_q([_entry("old", prompt="left-over")])
         await bot._fire_due_entries(NOW)
+        await _finish_replays(bot)
         _check("an entry queued before the switch is still replayed",
                [r[2] for r in bot.replayed] == ["left-over"] and _qfile_entries() == [])
 
@@ -1078,7 +1368,8 @@ async def main() -> int:
     for case in (
         case_admission, case_persist_before_send, case_send_failures,
         case_bypass, case_callback_gate, case_store_primitives, case_drain,
-        case_drain_images, case_startup_and_loop, case_buttons,
+        case_drain_images, case_staggered_release, case_stale_retry,
+        case_restart_keeps_queue, case_startup_and_loop, case_buttons,
         case_replay_handoff, case_shipped_defaults,
     ):
         await case()
