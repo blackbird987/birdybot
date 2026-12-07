@@ -41,6 +41,15 @@ _CLEANUP_TIMEOUT_S = 30
 _WARNING_TEXT_CAP = 900
 _STUDY_TIMEOUT_S = 60
 _SHARED_STUDY_TOOL = Path(__file__).resolve().parents[2] / "scripts" / "study" / "study.py"
+# The repo's own test suite (``.claude/test.json``). Long by default: a full
+# suite is minutes where a linter is seconds, and the whole step is still
+# capped by SENSOR_TOTAL_BUDGET_SECS.
+_TESTS_SENSOR_NAME = "tests"
+_TESTS_DEFAULT_TIMEOUT_S = 600
+# How long the tests sensor waits for another chain's suite to finish before
+# it gives up and says so. Polled with asyncio.sleep, never a blocking wait.
+_TEST_LOCK_WAIT_S = 300
+_TEST_LOCK_POLL_S = 5.0
 
 
 @dataclass
@@ -86,7 +95,7 @@ class SensorReport:
         parts = [f"{r.name} {r.mark}" for r in active]
         line = "Sensors: " + (" · ".join(parts) if parts else "none ran")
         if skipped:
-            line += " (" + ", ".join(f"{r.name} skipped" for r in skipped) + ")"
+            line += " (" + ", ".join(_skip_label(r) for r in skipped) + ")"
         return line
 
     def warning_text(self) -> str:
@@ -121,6 +130,19 @@ class SensorReport:
                 f"{header}\nCommand: `{r.command}`\n```\n{body}\n```"
             )
         return "\n\n".join(blocks)
+
+
+def _skip_label(r: SensorResult) -> str:
+    """``ruff skipped``, or with its reason for the sensors whose reason matters.
+
+    A skipped test suite is the one skip a reader has to see the cause of: "the
+    budget ran out" and "the test lock is held by ..." mean nothing was checked,
+    and a bare "tests skipped" reads like a pass.
+    """
+    out = (r.output or "").strip()
+    if r.name == _TESTS_SENSOR_NAME and out.startswith("skipped (") and out.endswith(")"):
+        return f"{r.name} skipped: {out[len('skipped ('):-1]}"
+    return f"{r.name} skipped"
 
 
 def detect_stacks(repo_path: str | Path) -> list[str]:
@@ -235,6 +257,56 @@ def _study_sensor(cwd: str | Path) -> dict | None:
         "timeout_s": _STUDY_TIMEOUT_S,
         "auto": True,
         "blocking": False,
+    }
+
+
+def load_test_config(repo_path: str | Path | None) -> dict | None:
+    """The repo's test command from ``.claude/test.json``, or None.
+
+    Read from the main repo, like ``sensors.json``, so a build branch cannot
+    rewrite the gate it is about to be judged by. Two shapes count: a top-level
+    ``"test"`` string, or ``"harnesses": {"all": ...}``. Anything else (a list,
+    a dict of single harnesses, an empty string) is no test command at all.
+
+    Returns ``{"command", "timeout_s", "blocking"}``. ``blocking`` is True only
+    for ``"test_gate": "block"``: the default is warn, so turning the suite on
+    for a repo can never start halting its chains on day one.
+    """
+    raw = read_repo_config(repo_path, "test.json")
+    if not isinstance(raw, dict):
+        return None
+    command = raw.get("test")
+    if not (isinstance(command, str) and command.strip()):
+        harnesses = raw.get("harnesses")
+        command = harnesses.get("all") if isinstance(harnesses, dict) else None
+    if not (isinstance(command, str) and command.strip()):
+        return None
+    return {
+        "command": command.strip(),
+        "timeout_s": _safe_pos_int(raw.get("test_timeout_s"), _TESTS_DEFAULT_TIMEOUT_S),
+        "blocking": raw.get("test_gate") == "block",
+    }
+
+
+def _tests_sensor(repo_path: str | Path | None) -> dict | None:
+    """The repo's test suite as a sensor, or None when it names no command.
+
+    No ``auto`` flag: a configured suite whose interpreter is missing must
+    fail where the user can see it, not skip quietly. ``scope`` puts it in its
+    own memory-capped cgroup scope, ``test_lock`` serializes it with every
+    other suite run in the repo through the same lock the sessions' test
+    hook takes (bot/claude/hooks/test_mutex.py).
+    """
+    cfg = load_test_config(repo_path)
+    if cfg is None:
+        return None
+    return {
+        "name": _TESTS_SENSOR_NAME,
+        "command": cfg["command"],
+        "timeout_s": cfg["timeout_s"],
+        "blocking": cfg["blocking"],
+        "scope": True,
+        "test_lock": True,
     }
 
 
@@ -364,21 +436,126 @@ async def _run_cleanup(spec: dict, cwd: str) -> None:
         log.debug("Sensor cleanup %r failed", command, exc_info=True)
 
 
+def _lock_applies(repo_path: str | None) -> bool:
+    """Whether the shared test lock is in force for this repo."""
+    from bot import config
+    from bot.claude.hooks import test_mutex
+
+    if not repo_path or not config.TEST_MUTEX_ENABLED:
+        return False
+    try:
+        return test_mutex.enabled_for(repo_path)
+    except Exception:
+        log.debug("Test lock config unreadable for %s", repo_path, exc_info=True)
+        return False
+
+
+async def _wait_for_test_lock(cwd: str, repo_path: str, command: str, wait_s: float) -> bool:
+    """Take the repo's test lock for ``cwd``, polling up to ``wait_s``. Never raises.
+
+    A lock that cannot be read or written counts as taken, the same fail-open
+    the session hook uses: the lock exists to share the machine, and wedging a
+    chain on it would be worse than two suites at once.
+    """
+    from bot.claude.hooks import test_mutex
+
+    deadline = time.monotonic() + max(wait_s, 0.0)
+    while True:
+        try:
+            # Off the event loop: a stale-lock steal sleeps between its retries.
+            if await asyncio.to_thread(test_mutex.try_acquire, cwd, repo_path, command):
+                return True
+        except Exception:
+            log.debug("Test lock acquire errored for %s", cwd, exc_info=True)
+            return True
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return False
+        await asyncio.sleep(min(_TEST_LOCK_POLL_S, max(left, 0.1)))
+
+
+def _test_lock_holder(repo_path: str) -> str:
+    """Who holds the repo's test lock, e.g. "session `t-1` (running 3m)"."""
+    from bot.claude.hooks import test_mutex
+
+    try:
+        return test_mutex.holder_text(repo_path)
+    except Exception:
+        return "another session"
+
+
+def _release_test_lock(cwd: str, repo_path: str) -> None:
+    from bot.claude.hooks import test_mutex
+
+    try:
+        test_mutex.release(cwd, repo_path)
+    except Exception:
+        log.debug("Test lock release errored for %s", cwd, exc_info=True)
+
+
+def _skipped(spec: dict, reason: str) -> SensorResult:
+    """A result for a sensor that never ran. A skip never fails a report."""
+    return SensorResult(
+        name=str(spec.get("name") or spec.get("command", "sensor")),
+        command=str(spec.get("command", "")), status="skipped",
+        output=f"skipped ({reason})", blocking=bool(spec.get("blocking", True)),
+    )
+
+
 async def _run_one(
     spec: dict, cwd: str, budget_left: float,
+    repo_path: str | None = None, instance_id: str | None = None,
 ) -> SensorResult:
     """Run one sensor, then release anything it left running."""
-    result = await _run_one_inner(spec, cwd, budget_left)
-    # Skipped means the tool was never invoked, so there is nothing it could
-    # have left behind — and on a machine without dotnet the cleanup command
-    # would not exist either.
-    if result.status != "skipped":
-        await _run_cleanup(spec, cwd)
-    return result
+    locked = False
+    if spec.get("test_lock") and _lock_applies(repo_path):
+        started = time.monotonic()
+        wait_s = min(_TEST_LOCK_WAIT_S, max(budget_left - 1.0, 0.0))
+        locked = await _wait_for_test_lock(cwd, repo_path, str(spec.get("command", "")), wait_s)
+        if not locked:
+            return _skipped(spec, f"the test lock is held by {_test_lock_holder(repo_path)}")
+        budget_left -= time.monotonic() - started
+        if budget_left <= 1.0:
+            _release_test_lock(cwd, repo_path)
+            return _skipped(spec, "budget exhausted")
+    try:
+        result = await _run_one_inner(spec, cwd, budget_left, instance_id)
+        # Skipped means the tool was never invoked, so there is nothing it could
+        # have left behind, and on a machine without dotnet the cleanup command
+        # would not exist either.
+        if result.status != "skipped":
+            await _run_cleanup(spec, cwd)
+        return result
+    finally:
+        if locked:
+            _release_test_lock(cwd, repo_path)
+
+
+async def _scoped_argv(command: str, instance_id: str | None) -> list[str] | None:
+    """``sh -c command`` inside its own cgroup scope, or None to run it bare.
+
+    The scope gives a test suite the same memory ceiling a session has, so a
+    runaway suite is capped on its own instead of counting against the bot.
+    None (plain shell) on Windows, without an instance id, or wherever scopes
+    do not work: the suite still runs, just as it would have before.
+    """
+    if sys.platform == "win32" or not instance_id:
+        return None
+    try:
+        from bot.claude import cgroups
+
+        if not await cgroups.ensure_scope_support():
+            return None
+        return cgroups.wrap_command(
+            ["/bin/sh", "-c", command], instance_id, cgroups.new_scope_unit(instance_id),
+        )
+    except Exception:
+        log.debug("Sensor scope wrap failed, running unscoped", exc_info=True)
+        return None
 
 
 async def _run_one_inner(
-    spec: dict, cwd: str, budget_left: float,
+    spec: dict, cwd: str, budget_left: float, instance_id: str | None = None,
 ) -> SensorResult:
     name = str(spec.get("name") or spec.get("command", "sensor"))
     command = str(spec.get("command", ""))
@@ -405,15 +582,27 @@ async def _run_one_inner(
         )
 
     try:
-        proc = await asyncio.create_subprocess_shell(
-            command,
-            cwd=cwd,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-            # POSIX: own process group so a timeout can kill the whole tree
-            # (Windows uses taskkill /T instead — see _kill_tree).
-            start_new_session=(sys.platform != "win32"),
-        )
+        argv = await _scoped_argv(command, instance_id) if spec.get("scope") else None
+        if argv:
+            # systemd-run --scope execs the command in place, so the pid is
+            # still the group leader _kill_tree signals.
+            proc = await asyncio.create_subprocess_exec(
+                *argv,
+                cwd=cwd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                start_new_session=True,
+            )
+        else:
+            proc = await asyncio.create_subprocess_shell(
+                command,
+                cwd=cwd,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT,
+                # POSIX: own process group so a timeout can kill the whole tree
+                # (Windows uses taskkill /T instead, see _kill_tree).
+                start_new_session=(sys.platform != "win32"),
+            )
         try:
             out, _ = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
         except asyncio.TimeoutError:
@@ -443,12 +632,14 @@ async def _run_one_inner(
 
 async def run_sensors(
     cwd: str, repo_path: str | None, total_budget_s: float | None = None,
+    instance_id: str | None = None,
 ) -> SensorReport:
     """Run all configured sensors sequentially in ``cwd``. Never raises.
 
     Sequential on purpose: sensors may compete for the same build/obj dirs.
     ``total_budget_s`` caps wall time across all sensors; sensors that don't
-    fit the remaining budget are marked skipped.
+    fit the remaining budget are marked skipped. ``instance_id`` names the
+    cgroup scope the test suite runs in; without one it runs unscoped.
     """
     from bot import config
 
@@ -464,21 +655,25 @@ async def run_sensors(
     study = _study_sensor(cwd)
     if study:
         specs = [*specs, study]
+    # Last, because it is the slowest and the cheap checks should get their
+    # say first. A sensors.json sensor named "tests" is the repo's own word on
+    # how to run them, so it wins over test.json.
+    if not any(str(sp.get("name") or "") == _TESTS_SENSOR_NAME for sp in specs):
+        tests = _tests_sensor(repo_path)
+        if tests:
+            specs = [*specs, tests]
 
     report = SensorReport()
     deadline = time.monotonic() + total_budget_s
     for spec in specs:
         budget_left = deadline - time.monotonic()
         if budget_left <= 1.0:
-            report.results.append(SensorResult(
-                name=str(spec.get("name") or spec.get("command", "sensor")),
-                command=str(spec.get("command", "")),
-                status="skipped", output="skipped (budget exhausted)",
-                blocking=bool(spec.get("blocking", True)),
-            ))
+            report.results.append(_skipped(spec, "budget exhausted"))
             continue
         try:
-            report.results.append(await _run_one(spec, cwd, budget_left))
+            report.results.append(
+                await _run_one(spec, cwd, budget_left, repo_path, instance_id)
+            )
         except Exception as exc:  # uphold the never-raise contract
             log.warning("Sensor spec %r crashed the runner: %s", spec, exc)
             report.results.append(SensorResult(

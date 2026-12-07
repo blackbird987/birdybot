@@ -11,6 +11,9 @@
 
 ### Fixed
 - **A subscription refused for a past-due payment now sidelines that account**, so runs wait for the other account's reset instead of failing. The failure card and The Ark notice tell you to pay the bill and then use Try now, instead of signing in again; `/auth` names the unpaid bill and drops its login button for that account. A raw org-disabled or billing refusal is no longer rewritten as "signed out (OAuth expired)".
+### Added
+- **The test suite now runs after every chain build, as the last sensor**, when a repo's `.claude/test.json` names one (`"test"` or `harnesses.all`). It warns by default; `"test_gate": "block"` makes a red suite get the fix rounds and halt the chain like any blocking sensor. It shares the repo's test lock with sessions (skipping, with the reason shown, when another chain holds it), runs in its own memory scope where systemd allows it (a timeout kills its whole process group either way), and a missing interpreter fails instead of skipping. This repo turns it on as blocking. Design: `docs/design/sensors.md`.
+- **A proof line after the sensors: did the new tests fail before the change?** Each new or changed test runs on the branch and on the base, in scratch copies that never touch the worktree, and the chain shows `Proof: proven`, `interface only`, `unproven`, `weakened` (an edited test whose old version fails on the new code) or `not supported`. Advisory only. Each run with a base branch to compare with records its label in `data/test_proof.jsonl`. Harness: `scripts/test_test_gate.py`.
 
 ## v0.102.41, Long plans reach the build whole (2026-12-04)
 

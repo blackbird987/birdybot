@@ -42,6 +42,10 @@ from pathlib import Path
 
 from common import git, read_json, venv_python, write_json
 import run as run_mod
+# The pass/fail/interface split lives with the chain's own proof check, so
+# the two can never disagree on what an interface failure is. ``common`` put
+# the checkout on sys.path.
+from bot.engine.test_proof import classify
 
 TEST_TIMEOUT_S = 600
 
@@ -129,25 +133,6 @@ def fail_to_pass(repo: Path, live_repo: Path, tip: str, tests: list[str]) -> dic
     return {"tests": results, "passed": sum(1 for r in results.values() if r["passed"]),
             "interface": sum(1 for r in results.values() if r.get("kind") == "interface"),
             "total": n, "all_passed": n > 0 and all(r["passed"] for r in results.values())}
-
-
-_INTERFACE_RE = re.compile(
-    r"^(ImportError: cannot import name|ModuleNotFoundError: No module named"
-    r"|AttributeError: module '[^']+' has no attribute)", re.M)
-
-
-def classify(res: dict) -> str:
-    """pass, fail, or interface: the test could not even reach the behaviour.
-
-    A shipped harness imports the helpers its own build happened to add. A
-    replay that fixes the same thing under other names fails it on import,
-    which says nothing about whether the behaviour is right. t-9086 was the
-    first case: the reference test imports ``format_elapsed`` from
-    ``bot.platform.formatting``, and the replay put the same rounding inline.
-    """
-    if res.get("passed"):
-        return "pass"
-    return "interface" if _INTERFACE_RE.search(res.get("tail") or "") else "fail"
 
 
 def own_tests(repo: Path, start: str, end: str) -> dict:

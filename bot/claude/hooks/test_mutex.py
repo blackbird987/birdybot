@@ -223,65 +223,109 @@ def _fmt_age(secs: float) -> str:
     return f"{int(secs / 60)}m"
 
 
-def _acquire(worktree_path: str, repo_path: str, command: str) -> None:
-    """Pre phase: acquire the lock or block with a reason."""
+def enabled_for(repo_path: str) -> bool:
+    """Whether this repo uses the mutex at all (``parallel.json`` can switch it off)."""
+    return _load_patterns(repo_path) is not None
+
+
+def try_acquire(worktree_path: str, repo_path: str, command: str) -> bool:
+    """One attempt at the lock. True means go ahead, False means it is busy.
+
+    Go ahead covers taking it fresh, holding it already (re-entrant: back to
+    back test commands from the same worktree, or a previous run that died
+    before release) and filesystem trouble, which fails open so it can never
+    wedge a build. A stale holder is stolen here; a steal that loses a race
+    is retried briefly before the lock counts as busy.
+    """
     lock_dir = _lock_dir(repo_path)
-    deadline = time.time() + WAIT_SECS
-    while True:
+    for _ in range(20):
         try:
             os.makedirs(os.path.dirname(lock_dir), exist_ok=True)
             os.mkdir(lock_dir)  # atomic acquire
             _write_owner(lock_dir, worktree_path, command)
-            _allow()
+            return True
         except FileExistsError:
             pass
         except OSError:
-            _allow()  # filesystem trouble — fail open, never wedge builds
+            return True  # filesystem trouble: fail open, never wedge builds
 
         owner = _read_owner(lock_dir)
         holder_wt = (owner or {}).get("worktree")
         if isinstance(holder_wt, str) and _norm(holder_wt) == _norm(worktree_path):
-            # Re-entrant: we already hold it (e.g. back-to-back test
-            # commands, or a previous run died before release).
-            _write_owner(lock_dir, worktree_path, command)
-            _allow()
+            try:
+                _write_owner(lock_dir, worktree_path, command)
+            except OSError:
+                pass
+            return True
 
-        if _is_stale(lock_dir, owner):
-            freed = _try_steal(lock_dir)
-            if freed or time.time() < deadline:
-                # Brief settle before racing back to mkdir — also keeps a
-                # persistently-failing steal (e.g. Windows refusing the
-                # rename/rmtree) from tight-spinning past the deadline
-                # check, which sits below this branch.
-                time.sleep(0.05)
-                continue
-            # Deadline passed and the steal didn't free the lock — fall
-            # through to the block below.
+        if not _is_stale(lock_dir, owner):
+            return False
+        _try_steal(lock_dir)
+        # Brief settle before racing back to mkdir, whether or not this
+        # contender won the steal: a loser finds the winner's fresh lock (or
+        # an empty path) on the next pass. Bounded by the loop, so a steal
+        # that keeps failing (Windows refusing the rename) cannot spin.
+        time.sleep(0.05)
+    return False
 
+
+def acquire(
+    worktree_path: str, repo_path: str, command: str,
+    wait_secs: float, poll_secs: float | None = None,
+) -> bool:
+    """Take the lock, waiting up to ``wait_secs`` for a busy one. True if held.
+
+    Blocking (``time.sleep``). The bot's async callers poll ``try_acquire``
+    with their own sleep instead, so the event loop never stalls on this.
+    """
+    poll = POLL_SECS if poll_secs is None else poll_secs
+    deadline = time.time() + wait_secs
+    while True:
+        if try_acquire(worktree_path, repo_path, command):
+            return True
         if time.time() >= deadline:
-            holder = os.path.basename(holder_wt) if holder_wt else "another session"
-            age = ""
-            acquired = (owner or {}).get("acquired_at")
-            if isinstance(acquired, (int, float)):
-                age = f" (running {_fmt_age(time.time() - acquired)})"
-            _block(
-                f"Test-suite lock for this repo is held by session "
-                f"`{holder}`{age} — full test runs are serialized across "
-                f"parallel sessions because they share ports, databases, "
-                f"and CPU. Do other work first, or run a NARROW test "
-                f"filter (single test class/file) which is not locked, "
-                f"then retry the full suite in a few minutes."
-            )
-        time.sleep(min(POLL_SECS, max(0.1, deadline - time.time())))
+            return False
+        time.sleep(min(poll, max(0.1, deadline - time.time())))
 
 
-def _release(worktree_path: str, repo_path: str) -> None:
-    """Post phase: release the lock if we hold it."""
+def holder_text(repo_path: str) -> str:
+    """Who holds the lock and for how long, e.g. "session `t-1` (running 3m)"."""
+    owner = _read_owner(_lock_dir(repo_path))
+    holder_wt = (owner or {}).get("worktree")
+    holder = os.path.basename(holder_wt) if isinstance(holder_wt, str) and holder_wt else ""
+    age = ""
+    acquired = (owner or {}).get("acquired_at")
+    if isinstance(acquired, (int, float)):
+        age = f" (running {_fmt_age(time.time() - acquired)})"
+    return (f"session `{holder}`" if holder else "another session") + age
+
+
+def release(worktree_path: str, repo_path: str) -> None:
+    """Release the lock if ``worktree_path`` holds it. Never raises."""
     lock_dir = _lock_dir(repo_path)
     owner = _read_owner(lock_dir)
     holder_wt = (owner or {}).get("worktree")
     if isinstance(holder_wt, str) and _norm(holder_wt) == _norm(worktree_path):
         shutil.rmtree(lock_dir, ignore_errors=True)
+
+
+def _acquire(worktree_path: str, repo_path: str, command: str) -> None:
+    """Pre phase: acquire the lock or block with a reason."""
+    if acquire(worktree_path, repo_path, command, WAIT_SECS):
+        _allow()
+    _block(
+        f"Test-suite lock for this repo is held by {holder_text(repo_path)}"
+        f": full test runs are serialized across "
+        f"parallel sessions because they share ports, databases, "
+        f"and CPU. Do other work first, or run a NARROW test "
+        f"filter (single test class/file) which is not locked, "
+        f"then retry the full suite in a few minutes."
+    )
+
+
+def _release(worktree_path: str, repo_path: str) -> None:
+    """Post phase: release the lock if we hold it."""
+    release(worktree_path, repo_path)
 
 
 def main() -> None:

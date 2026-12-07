@@ -55,6 +55,9 @@
     ]
   },
 
+  "test_gate": "block",
+  "_test_gate_note": "The chain runs harnesses.all as the last sensor after every build (bot/engine/sensors.py, docs/design/sensors.md). block: a failing suite gets the sensor fix rounds, then halts the chain if still red. Takes about 3 minutes; test_timeout_s defaults to 600.",
+
   "harnesses": {
     "_note": "Standalone runners for logic with no live surface. Exit 0 = pass. 'all' runs every scripts/test_*, verify_* and check_portability serially by glob, so a harness missing from this list still runs there. test_session_cgroups is deliberately absent: it creates real systemd scopes and runs daemon-reload.",
     "all": "python scripts/run_harnesses.py",
@@ -181,7 +184,8 @@
     "run_recovery_order": "python scripts/test_run_recovery_order.py",
     "session_metadata": "python scripts/test_session_metadata.py",
     "pending_persist": "python scripts/test_pending_persist.py",
-    "verify_release_none": "python scripts/test_verify_release_none.py"
+    "verify_release_none": "python scripts/test_verify_release_none.py",
+    "test_gate": "python scripts/test_test_gate.py"
   },
 
   "auth": {

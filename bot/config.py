@@ -715,6 +715,11 @@ OOM_KILL_RESUME_RETRIES: int = max(
 # Total wall-clock budget for the post-build computational sensor step
 # (dotnet build / ruff / tsc). Sensors that don't fit are marked skipped.
 SENSOR_TOTAL_BUDGET_SECS: int = int(os.getenv("SENSOR_TOTAL_BUDGET_SECS", "900"))
+# Wall-time cap on the proof check after the sensors (bot/engine/test_proof.py):
+# each new or changed test runs up to three times, against the branch, against
+# the base, and its old version against the branch. Files that do not fit are
+# reported as not checked, never as failures.
+TEST_PROOF_BUDGET_SECS: int = int(os.getenv("TEST_PROOF_BUDGET_SECS", "300"))
 # Grace period after the LLM emits stop_reason="end_turn" with no
 # tool_use blocks.  If the CLI stays silent for this long, we treat
 # the session as complete and force-terminate.  Catches a `claude -p`
