@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## v0.102.43, Queued sessions start side by side (2026-12-07)
+
+### Fixed
+- **Queued prompts and retries now start side by side**, one every few minutes (the same spacing parked retries use) and only while a session slot is free, instead of each waiting for the previous session to finish. A bot restart no longer drops the ones not yet started: they stay in the queue file until their turn. A queued Retry is skipped, and its queue message says so, when that run was already retried after it was queued or its session finished later work, so the queue does not repeat work that already happened.
+
 ## v0.102.42, An unpaid bill parks the account (2026-12-07)
 
 ### Fixed

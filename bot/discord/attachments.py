@@ -190,10 +190,10 @@ def refresh_image_retention(paths: list[str]) -> None:
     mean "last needed by a run" instead of "uploaded at", which is the
     lifetime that matters, and re-arms the young-file floor for the read.
 
-    Called both where the exemption ends (the pop) and at the handoff itself,
-    because a batch of due entries replays one at a time and the last one's
-    files would otherwise be unprotected for the length of every run ahead
-    of it.
+    Called twice for a queued entry: at the release, the moment the pop ends
+    its exemption, and again at the handoff in ``prepare_replayed_prompt``,
+    after the Discord round-trips that sit between the two. A Run Now tap
+    reaches the handoff by a path of its own.
     """
     for p in paths or []:
         try:

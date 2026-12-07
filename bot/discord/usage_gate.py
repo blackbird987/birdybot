@@ -2,8 +2,15 @@
 
 When a subscription is near its limit a turn is offered Run now / Queue /
 Cancel instead of starting. A queued prompt is written to a lock-serialized
-JSON file and replayed when its slot comes due. Moved out of bot.py
-unchanged; the methods still read ClaudeBot's own attributes.
+JSON file and replayed when its slot comes due. The methods read ClaudeBot's
+own attributes.
+
+Due entries are released one at a time, each in its own task, on the cooldown
+retry loop's stagger (``COOLDOWN_RETRY_STAGGER_SECS``) and only while a run
+slot is free. Until then an entry stays in the file. On 2026-12-07 the old drain
+popped all 16 due Retry entries at once and awaited each session in turn: the
+second ran 25 minutes with the other 14 waiting behind it, an hour in only 10
+had started, and a restart in that time would have lost the rest.
 
 The gate is off by default since 2026-11-02 (``USAGE_PEAK_GATE_ENABLED``), when
 the five-hour limit it protected no longer existed on this account. The queue
@@ -16,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -24,12 +32,80 @@ import discord
 
 from bot.textutil import parse_iso_utc
 from bot import config
+from bot.claude.types import InstanceStatus
 from bot.fsutil import atomic_write_json
 from bot.discord import interactions as interactions_mod
 from bot.discord.attachments import prepare_replayed_prompt, refresh_image_retention
 from bot.platform.base import RequestContext
 
 log = logging.getLogger(__name__)
+
+
+def stale_retry_reason(entry: dict, store) -> str | None:
+    """Why a queued Retry must not run, or ``None`` when it should.
+
+    The retry path has no repeat guard of its own (``callbacks._on_retry`` ->
+    ``instance_cmds._start_retry`` clones and starts every time), so a Retry
+    that sat in the queue while someone tapped Retry by hand would run the
+    same work twice. Stale when:
+
+    - the original was re-run after the entry was queued. A re-run is a clone
+      (``store.clone_instance_for_rerun``): its ``parent_id`` is the original
+      and its origin is the same. A button step spawned off the original also
+      carries the ``parent_id`` but has its own origin, and is not a re-run.
+    - its session completed work newer than the original, the rule
+      ``cooldown_loop`` applies to a parked cooldown retry.
+
+    Anything that is not a Retry, and a Retry whose original is gone, is left
+    alone: the latter answers "Instance not found" on its own path.
+    """
+    if entry.get("type") != "callback" or entry.get("action") != "retry":
+        return None
+    original = store.get_instance(entry.get("instance_id") or "")
+    if original is None:
+        return None
+    queued_at = parse_iso_utc(entry.get("created_at"))
+    original_at = parse_iso_utc(original.created_at)
+    for inst in store.list_instances(all_=True):
+        if inst.id == original.id:
+            continue
+        created = parse_iso_utc(inst.created_at)
+        if (
+            inst.parent_id == original.id
+            and inst.origin == original.origin
+            and (queued_at is None or (created is not None and created > queued_at))
+        ):
+            return f"it was already re-run as {inst.id}"
+        if (
+            original.session_id
+            and inst.session_id == original.session_id
+            and inst.status == InstanceStatus.COMPLETED
+            and created is not None
+            and original_at is not None
+            and created > original_at
+        ):
+            return f"its session already finished later work in {inst.id}"
+    return None
+
+
+def _due_entries(entries: list[dict], now_utc: datetime) -> list[tuple[int, dict]]:
+    """Queued entries whose run_at has passed, with their file index.
+
+    Oldest first: run_at, then created_at (a missing one sorts last), then
+    file order.
+    """
+    due: list[tuple[int, dict, tuple]] = []
+    for i, e in enumerate(entries):
+        if e.get("status") != "queued":
+            continue
+        run_at = parse_iso_utc(e.get("run_at"))
+        if run_at and run_at <= now_utc:
+            created = parse_iso_utc(e.get("created_at"))
+            key = (run_at, created is None,
+                   created or datetime.min.replace(tzinfo=timezone.utc), i)
+            due.append((i, e, key))
+    due.sort(key=lambda d: d[2])
+    return [(i, e) for i, e, _ in due]
 
 
 class UsageGateMixin:
@@ -269,71 +345,154 @@ class UsageGateMixin:
             if changed:
                 self._write_usage_queue_atomic(entries)
 
-    async def _usage_queue_pop_due(self, now_utc: datetime) -> list[dict]:
-        """Remove and return all status==queued entries whose run_at has passed."""
+    async def _usage_queue_count_due(self, now_utc: datetime) -> int:
+        async with self._usage_queue_lock:
+            return len(_due_entries(self._read_usage_queue(), now_utc))
+
+    async def _usage_queue_pop_next_due(self, now_utc: datetime) -> dict | None:
+        """Remove and return the oldest due queued entry, or ``None``.
+
+        Only the entry about to be released leaves the file. The rest stay,
+        so a restart keeps them and the reaper keeps their uploads.
+        """
         async with self._usage_queue_lock:
             entries = self._read_usage_queue()
-            due: list[dict] = []
-            kept: list[dict] = []
-            for e in entries:
-                if e.get("status") == "queued":
-                    run_at = parse_iso_utc(e.get("run_at"))
-                    if run_at and run_at <= now_utc:
-                        due.append(e)
-                        continue
-                kept.append(e)
-            if due:
-                self._write_usage_queue_atomic(kept)
-            return due
+            due = _due_entries(entries, now_utc)
+            if not due:
+                return None
+            index, entry = due[0]
+            del entries[index]
+            self._write_usage_queue_atomic(entries)
+            return entry
+
+    def _usage_queue_in_stagger(self) -> bool:
+        """True while the last release is younger than the stagger."""
+        last = self._usage_queue_last_release
+        return (
+            last is not None
+            and time.monotonic() - last < config.COOLDOWN_RETRY_STAGGER_SECS
+        )
+
+    async def _usage_queue_slot_free(self) -> bool:
+        """Would a run started now go straight through? Fails open.
+
+        Same question ``cooldown_loop`` asks before each release. A check that
+        cannot answer releases anyway: no reading is no cap.
+        """
+        try:
+            return bool(await self._runner.usage_slot_free())
+        except Exception:
+            log.warning("Usage queue: slot check failed, releasing anyway", exc_info=True)
+            return True
 
     async def _fire_due_entries(self, now_utc: datetime) -> None:
-        """Shared body: promote expired awaiting_choice, then pop + replay queued.
+        """Promote expired awaiting_choice entries, then release at most one due entry.
 
-        Dispatches by entry ``type``: text entries replay through on_text
-        (``_replay_to_thread``), callback entries re-fire the button action
-        (``_replay_callback``).  Entries without a ``type`` field (pre-0.87)
-        default to text for backward compatibility.
+        One release per ``COOLDOWN_RETRY_STAGGER_SECS``, and only while a run
+        slot is free, the rule ``cooldown_loop`` uses for parked cooldown
+        retries (on 2026-10-15 a whole backlog started in the minute a window
+        reopened and burned it in minutes). The released entry runs in its own
+        task, so a long session never holds the loop or the entries behind it.
+        A stale Retry (see ``stale_retry_reason``) is dropped without using up
+        the release.
         """
         await self._usage_queue_promote_expired(now_utc)
-        due = await self._usage_queue_pop_due(now_utc)
-        if not due:
+        if self._usage_queue_in_stagger():
             return
-        log.info("Usage queue: firing %d due entries", len(due))
-        # The pop above ended these entries' exemption from the reaper, so
-        # re-arm the whole batch's retention now rather than per entry at its
-        # own handoff: the replays below run one after another, each awaiting a
-        # full query, so entry two's uploads would otherwise sit unreferenced
-        # and reapable for however long entry one takes.
-        for entry in due:
-            refresh_image_retention(entry.get("image_paths", []))
-        for entry in due:
-            # Clear the stale gate message (best-effort) so its buttons don't
-            # linger as "already resolved" traps once the prompt is running.
-            await self._retire_gate_message(entry)
+        waiting = await self._usage_queue_count_due(now_utc)
+        if not waiting:
+            return
+        if not await self._usage_queue_slot_free():
+            return
+        store = self._store
+        while True:
+            entry = await self._usage_queue_pop_next_due(now_utc)
+            if entry is None:
+                return
+            waiting -= 1
             try:
-                if entry.get("type", "text") == "callback":
-                    await self._replay_callback(entry)
-                else:
-                    prompt = prepare_replayed_prompt(
-                        entry.get("prompt", ""), entry.get("image_paths", []),
-                    )
-                    await self._replay_to_thread(
-                        entry["channel_id"], prompt,
-                        repo_name=entry.get("repo_name"),
-                        is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
-                        user_name=entry.get("user_name"),
-                    )
+                reason = stale_retry_reason(entry, store)
             except Exception:
-                log.exception(
-                    "usage_queue replay failed for %s", entry.get("qid"),
+                log.warning(
+                    "Usage queue: stale check failed for %s, releasing it",
+                    entry.get("qid"), exc_info=True,
                 )
-            # No image cleanup here — same reason as the Run Now path in
-            # interactions: _replay_to_thread also returns when the run is
-            # killed mid-read, and the replacement run still needs the file.
-            # The retention reaper collects them once the entry is gone.
+                reason = None
+            if reason:
+                log.info(
+                    "Usage queue: dropping stale retry %s for %s: %s",
+                    entry.get("qid"), entry.get("instance_id"), reason,
+                )
+                # Its message still says "will run at"; say it won't.
+                await self._retire_gate_message(
+                    entry, content=f"⏭ Retry skipped: {reason}.",
+                )
+                continue
+            self._release_usage_entry(entry, max(waiting, 0))
+            return
 
-    async def _retire_gate_message(self, entry: dict) -> None:
-        """Edit the gate-prompt message to reflect that it's been fired."""
+    def _release_usage_entry(self, entry: dict, waiting: int) -> None:
+        """Start one entry's replay in its own task. Synchronous on purpose.
+
+        The pop just ended this entry's exemption from the upload reaper, so
+        its retention is re-armed here, before anything can await; entries
+        still in the file stay exempt and need nothing. The stagger clock is
+        stamped before the task exists, so no second release can slip in.
+        """
+        refresh_image_retention(entry.get("image_paths", []))
+        self._usage_queue_last_release = time.monotonic()
+        log.info(
+            "Usage queue: releasing %s in %s; %d more waiting, one every %ds",
+            entry.get("qid"), entry.get("channel_id"), waiting,
+            config.COOLDOWN_RETRY_STAGGER_SECS,
+        )
+        task = asyncio.create_task(
+            self._replay_usage_entry(entry),
+            name=f"usage-queue-{entry.get('qid')}",
+        )
+        self._usage_queue_tasks.add(task)
+        task.add_done_callback(self._usage_queue_tasks.discard)
+
+    async def _replay_usage_entry(self, entry: dict) -> None:
+        """Replay one released entry. Dispatches by ``type``.
+
+        Text entries replay through on_text (``_replay_to_thread``), callback
+        entries re-fire the button action (``_replay_callback``, which holds the
+        channel lock, so two entries for one thread still run in turn). Entries
+        without a ``type`` field (pre-0.87) default to text.
+        """
+        # Clear the stale gate message (best-effort) so its buttons don't
+        # linger as "already resolved" traps once the prompt is running.
+        await self._retire_gate_message(entry)
+        try:
+            if entry.get("type", "text") == "callback":
+                await self._replay_callback(entry)
+            else:
+                prompt = prepare_replayed_prompt(
+                    entry.get("prompt", ""), entry.get("image_paths", []),
+                )
+                await self._replay_to_thread(
+                    entry["channel_id"], prompt,
+                    repo_name=entry.get("repo_name"),
+                    is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
+                    user_name=entry.get("user_name"),
+                )
+        except Exception:
+            log.exception(
+                "usage_queue replay failed for %s", entry.get("qid"),
+            )
+        # No image cleanup here, same reason as the Run Now path in
+        # interactions: _replay_to_thread also returns when the run is
+        # killed mid-read, and the replacement run still needs the file.
+        # The retention reaper collects them once the entry is gone.
+
+    async def _retire_gate_message(
+        self, entry: dict, content: str = "▶ Window ended, running now.",
+    ) -> None:
+        """Edit the gate-prompt message to *content* and drop its buttons.
+
+        The default is for an entry being fired; a dropped one passes its own.
+        """
         msg_id = entry.get("message_id")
         ch_id = entry.get("channel_id")
         if not msg_id or not ch_id:
@@ -343,7 +502,7 @@ class UsageGateMixin:
             if channel is None:
                 channel = await self.fetch_channel(int(ch_id))
             msg = await channel.fetch_message(int(msg_id))
-            await msg.edit(content="▶ Window ended — running now.", view=None)
+            await msg.edit(content=content, view=None)
         except Exception:
             pass  # message deleted / no access — purely cosmetic
 
@@ -393,7 +552,12 @@ class UsageGateMixin:
                 )
 
     async def _usage_queue_startup_drain(self) -> None:
-        """Fire any entries overdue at boot — runs once before the periodic loop."""
+        """Release the first entry overdue at boot. Runs once before the periodic loop.
+
+        Same release path as the loop. The stagger clock starts at "never
+        released", so the oldest due entry goes now and the rest follow one
+        per stagger from the loop.
+        """
         if not await self._wait_for_ready("usage_queue_startup_drain"):
             return
         await self._migrate_relative_image_paths()
@@ -401,7 +565,10 @@ class UsageGateMixin:
         await self._sweep_pending_images()
 
     async def _usage_queue_replay_loop(self) -> None:
-        """Periodic tick (60s). Runs AFTER startup drain completes."""
+        """Periodic tick (60s). Runs AFTER startup drain completes.
+
+        Never awaits a session: ``_fire_due_entries`` only starts tasks.
+        """
         while True:
             await asyncio.sleep(60)
             try:
