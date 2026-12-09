@@ -79,10 +79,18 @@ class WeightCheck:
     # other.
     label: str = "claude-bot.service"
     session_slice: bool = False
+    # CPUWeight=idle is not a weight. systemd writes it as cpu.idle=1 and
+    # leaves cpu.weight at its default, so a slice expected to be idle is
+    # judged on cpu.idle alone and cpu_expected stays 0 for it.
+    cpu_idle_expected: bool = False
+    cpu_idle_live: int | None = None
 
     def mismatches(self) -> list[tuple[str, int, int]]:
         """``(knob, live, expected)`` for each weight that is demonstrably wrong."""
         out: list[tuple[str, int, int]] = []
+        if self.cpu_idle_expected and self.cpu_idle_live is not None:
+            if self.cpu_idle_live != 1:
+                out.append(("cpu.idle", self.cpu_idle_live, 1))
         if self.cpu_expected and self.cpu_live is not None:
             if self.cpu_live != self.cpu_expected:
                 out.append(("cpu.weight", self.cpu_live, self.cpu_expected))
@@ -97,9 +105,17 @@ class WeightCheck:
     def summary(self) -> str:
         if self.error:
             return f"weights: {self.error}"
+        if self.cpu_idle_expected:
+            cpu_bit = (
+                f"cpu.idle={self.cpu_idle_live if self.cpu_idle_live is not None else '?'}/1"
+            )
+        else:
+            cpu_bit = (
+                f"cpu.weight={self.cpu_live if self.cpu_live is not None else '?'}"
+                f"/{self.cpu_expected or '-'}"
+            )
         bits = [
-            f"cpu.weight={self.cpu_live if self.cpu_live is not None else '?'}"
-            f"/{self.cpu_expected or '-'}",
+            cpu_bit,
             f"io.weight={self.io_live if self.io_live is not None else '?'}"
             f"/{self.io_expected or '-'}",
         ]
@@ -124,7 +140,7 @@ class WeightCheck:
                 "dotnet and Roslyn process runs, so until it is fixed a build "
                 "competes with the desktop on equal terms, which is how a "
                 "build can freeze the machine. Check that "
-                "scripts/app-claudesessions.slice is installed under "
+                f"scripts/{self.label} is installed under "
                 "~/.config/systemd/user/ and that `systemctl --user "
                 "daemon-reload` has run since."
             )
@@ -139,6 +155,22 @@ class WeightCheck:
             "check `systemctl --user show claude-bot.service -p DropInPaths` "
             "and look under /run/user/*/systemd/user.control/."
         )
+
+
+def parse_cpu_expectation(raw: object) -> tuple[bool, int]:
+    """``(idle, weight)`` from a CPU expectation: ``"idle"`` or an integer.
+
+    ``"idle"`` means cpu.idle=1 (systemd's CPUWeight=idle). An integer is a
+    cpu.weight, and 0, empty or anything unparseable disables the CPU half of
+    the check, the same rule the integer settings always had.
+    """
+    text = str(raw if raw is not None else "").strip().lower()
+    if text == "idle":
+        return True, 0
+    try:
+        return False, max(0, int(text))
+    except ValueError:
+        return False, 0
 
 
 def _read_weight(path: Path) -> int | None:
@@ -189,7 +221,7 @@ def check_weights() -> WeightCheck:
 def check_session_slice_weights() -> WeightCheck:
     """The same check, for the cgroup the protection actually lives in now.
 
-    Since v0.101.27 the workload runs in app-claudesessions.slice and the 20
+    Since v0.101.27 the workload runs in its own slice and the low CPU share
     moved there with it, which left nothing checking the number that matters:
     the startup check was still proving a value on the supervisor, where a
     wrong reading now costs almost nothing, and saying nothing about the slice
@@ -201,11 +233,13 @@ def check_session_slice_weights() -> WeightCheck:
     they did before scopes existed, and warning about a slice that is not in
     use would be noise.
     """
+    idle, weight = parse_cpu_expectation(config.SESSION_SLICE_CPU_WEIGHT_EXPECTED)
     out = WeightCheck(
-        cpu_expected=max(0, config.SESSION_SLICE_CPU_WEIGHT_EXPECTED),
+        cpu_expected=weight,
         io_expected=max(0, config.SESSION_SLICE_IO_WEIGHT_EXPECTED),
         label=config.SESSION_SLICE,
         session_slice=True,
+        cpu_idle_expected=idle,
     )
     if sys.platform != "linux":
         out.error = "not linux"
@@ -216,7 +250,9 @@ def check_session_slice_weights() -> WeightCheck:
         return out
     out.cpu_live = _read_weight(path / "cpu.weight")
     out.io_live = _read_weight(path / "io.weight")
-    if out.cpu_live is None and out.io_live is None:
+    if idle:
+        out.cpu_idle_live = _read_weight(path / "cpu.idle")
+    if out.cpu_live is None and out.io_live is None and out.cpu_idle_live is None:
         out.error = "weights unreadable"
     return out
 
@@ -347,6 +383,11 @@ def _read_limit(path: Path) -> int | None:
 def app_slice_path() -> Path | None:
     """The application tree our cgroup sits somewhere under, or None.
 
+    Asked of systemd first (``unit_cgroup_path``), which answers the same from
+    the supervisor, from a session in the top-level sessions slice, and from
+    anything else. The walk below is the fallback for a manager that will not
+    answer.
+
     Deliberately *named*, and not ``memory.parent_slice_path()``. That helper
     answers "the slice one level up", which is the right question for the oomd
     verdict and the wrong one here: it resolves to app.slice only when read
@@ -359,6 +400,9 @@ def app_slice_path() -> Path | None:
     any deeper. The path is still never hardcoded -- it differs per uid and
     per machine, and a hardcoded one would read nothing and pass.
     """
+    via_systemd = unit_cgroup_path(_APP_SLICE)
+    if via_systemd is not None:
+        return via_systemd
     cg = memory._own_cgroup_path()
     if cg is None:
         return None
@@ -818,32 +862,133 @@ async def oom_kill_evidence(unit: str) -> str | None:
     return None
 
 
+# --- Where a unit's cgroup is: asked of systemd, not derived from ours ------
+#
+# Until 2026-12-09 the sessions slice was found as "the bot's parent slice,
+# plus the sessions slice's name". That only held while the slice was nested
+# in the same parent as the bot, and while the bot ran where it was meant to:
+# for two days it ran in a desktop launcher's transient unit instead of
+# claude-bot.service, and a derived path silently pointed nowhere. The slice
+# is top-level now, so no derivation from the bot's own cgroup is right any
+# more. systemd knows where every unit's cgroup is, so it is asked.
+#
+# Cached, because the headroom and pressure readers run on the event loop on
+# every admission check. A found path is trusted until its directory goes
+# away (a slice is removed when its last scope ends and recreated on the next
+# spawn, at the same path). "Not there" and "could not ask" are retried after
+# _UNIT_CGROUP_NEG_TTL_SECS, so a slice that comes into being on the first
+# spawn is seen within that time and a wedged manager costs one bounded call
+# per interval, not one per read.
+_UNIT_CGROUP_NEG_TTL_SECS = 30.0
+_UNIT_CGROUP_TIMEOUT_SECS = 3.0
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
+_unit_cgroup_cache: dict[str, tuple[float, Path | None]] = {}
+
+
+def _systemctl_control_group(unit: str) -> tuple[bool, str]:
+    """``(asked, ControlGroup)`` from the user manager. Never raises.
+
+    ``asked`` is False when the question could not be put (no systemctl, a
+    timeout, a non-zero exit), which is what lets the caller fall back to a
+    derivation. An empty answer with ``asked`` True is systemd saying the unit
+    has no cgroup right now: an inactive slice, which is a real answer.
+    """
+    if shutil.which("systemctl") is None:
+        return False, ""
+    try:
+        res = subprocess.run(
+            ["systemctl", "--user", "show", unit, "-p", "ControlGroup", "--value"],
+            capture_output=True, text=True, timeout=_UNIT_CGROUP_TIMEOUT_SECS,
+        )
+    except Exception:
+        log.debug("systemctl show %s failed", unit, exc_info=True)
+        return False, ""
+    if res.returncode != 0:
+        return False, ""
+    return True, (res.stdout or "").strip()
+
+
+def _derive_slice_cgroup(unit: str) -> Path | None:
+    """Where systemd would put a user slice, for when the manager will not say.
+
+    systemd nests a slice by the dashes in its name (``a-b.slice`` lives at
+    ``a.slice/a-b.slice``) under the user manager's own cgroup, which is the
+    ``user@<uid>.service`` above ours. Only used when ``systemctl`` could not
+    be asked at all; an answer of "no cgroup" is never second-guessed.
+    """
+    if not unit.endswith(".slice"):
+        return None
+    own = memory._own_cgroup_path()
+    if own is None:
+        return None
+    root = next(
+        (n for n in (own, *own.parents)
+         if n.name.startswith("user@") and n.name.endswith(".service")),
+        None,
+    )
+    if root is None:
+        return None
+    stem = unit[: -len(".slice")]
+    parts = stem.split("-")
+    path = root
+    for i in range(1, len(parts)):
+        path = path / ("-".join(parts[:i]) + ".slice")
+    path = path / unit
+    return path if path.is_dir() else None
+
+
+def unit_cgroup_path(unit: str, *, refresh: bool = False) -> Path | None:
+    """Directory of a user unit's cgroup, from systemd, or None. Never raises.
+
+    None when the unit has no cgroup right now (a slice with nothing in it is
+    inactive and has none) and when neither systemd nor the fallback
+    derivation can place it.
+    """
+    if sys.platform != "linux" or not unit:
+        return None
+    now = time.monotonic()
+    hit = _unit_cgroup_cache.get(unit)
+    if hit is not None and not refresh:
+        at, path = hit
+        if path is not None and path.is_dir():
+            return path
+        if path is None and (now - at) < _UNIT_CGROUP_NEG_TTL_SECS:
+            return None
+    asked, rel = _systemctl_control_group(unit)
+    if asked:
+        path = (_CGROUP_ROOT / rel.lstrip("/")) if rel else None
+        if path is not None and not path.is_dir():
+            path = None
+    else:
+        path = _derive_slice_cgroup(unit)
+    _unit_cgroup_cache[unit] = (now, path)
+    return path
+
+
 def session_slice_path() -> Path | None:
     """Directory of the slice sessions run in, or None when there isn't one.
 
-    Normally resolved as "my parent slice, plus the sessions slice under it",
-    which is right for the supervisor: it lives in claude-bot.service under
-    app.slice, and the sessions slice is app.slice's child. That derivation
-    answers None for anything already running *inside* a session, though,
-    because it goes looking for app-claudesessions.slice underneath
-    app-claudesessions.slice. Every build session is such a caller now, so the
-    harness could no longer resolve the slice it was written to check. Walking
-    the caller's own path first costs one list scan and makes the answer the
-    same wherever it is asked from.
+    Asked of systemd (``unit_cgroup_path``), so the answer is the same from
+    the supervisor, from inside a session, and from a bot that is running
+    somewhere it should not be. It used to be derived from the bot's parent
+    slice, which stopped being right the moment the slice moved out of
+    app.slice to become top-level.
     """
     if not _scope_supported:
         return None
-    own = memory._own_cgroup_path()
-    if own is not None and config.SESSION_SLICE in own.parts:
-        idx = own.parts.index(config.SESSION_SLICE)
-        inside = Path(*own.parts[: idx + 1])
-        if inside.is_dir():
-            return inside
-    parent = memory.parent_slice_path()
-    if parent is None:
+    return unit_cgroup_path(config.SESSION_SLICE)
+
+
+def legacy_session_slice_path() -> Path | None:
+    """The slice sessions ran in before 2026-12-09, while anything is in it.
+
+    Scopes started before the move keep running there until they end, and so
+    do the build daemons they left behind. None once systemd has removed it.
+    """
+    legacy = config.SESSION_SLICE_LEGACY
+    if not legacy or legacy == config.SESSION_SLICE:
         return None
-    path = parent / config.SESSION_SLICE
-    return path if path.is_dir() else None
+    return unit_cgroup_path(legacy)
 
 
 def session_slice_roots() -> tuple[Path, ...]:
@@ -853,10 +998,15 @@ def session_slice_roots() -> tuple[Path, ...]:
     build daemon, because there was only one cgroup. A session's Roslyn server
     now stays in that session's scope after the session ends, where the bot's
     own ``cgroup.procs`` will never list it. Handing these roots to the scan
-    keeps the reclaim path seeing exactly what it saw before.
+    keeps the reclaim path seeing exactly what it saw before. The legacy slice
+    is included while it exists, so a daemon left over from before the move
+    stays reclaimable.
     """
-    path = session_slice_path()
-    return (path,) if path is not None else ()
+    roots: list[Path] = []
+    for path in (session_slice_path(), legacy_session_slice_path()):
+        if path is not None and path not in roots:
+            roots.append(path)
+    return tuple(roots)
 
 
 def slice_headroom_mb() -> float | None:

@@ -15,6 +15,11 @@ Three things went wrong here together and are pinned here:
     ``_write_reboot_msg_and_relaunch`` now, and nothing else in app.py may
     touch either.
 
+And one launcher, added 2026-12-09 after claude-bot.service restarted 17,900
+times against a bot a desktop launcher had started: ``relaunch.py`` hands
+over to the service whenever it is installed (and never on top of a live old
+pid), and "already running" exits with a status the unit does not restart on.
+
 The handlers are closures inside ``app.main``, so registration is checked on
 the AST; the shared helper is driven for real with ``subprocess.Popen`` and
 the note path patched.
@@ -154,10 +159,85 @@ def check_helper_behaviour() -> None:
             config.REBOOT_MSG_FILE = saved_file
 
 
+def check_one_launcher() -> None:
+    """relaunch.py brings the bot back through the service when it can."""
+    import importlib.util
+    import subprocess
+    import time as _time
+
+    spec = importlib.util.spec_from_file_location(
+        "relaunch_under_test", ROOT / "scripts" / "relaunch.py")
+    rl = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(rl)
+
+    def drive(*, under, installed, alive_forever=False, systemctl_rc=0):
+        calls = {"run": [], "popen": []}
+        clock = [0.0]
+
+        class _Res:
+            def __init__(self, rc):
+                self.returncode, self.stdout, self.stderr = rc, "", "boom"
+
+        saved = (rl._under_service_unit, rl._service_installed, rl.is_process_alive,
+                 rl.subprocess.run, rl.subprocess.Popen, rl.time.sleep,
+                 rl.time.monotonic, sys.argv)
+        try:
+            rl._under_service_unit = lambda: under
+            rl._service_installed = lambda: installed
+            rl.is_process_alive = lambda pid: alive_forever
+            rl.subprocess.run = lambda argv, **kw: (calls["run"].append(argv), _Res(systemctl_rc))[1]
+            rl.subprocess.Popen = lambda argv, **kw: calls["popen"].append(argv)
+
+            def _sleep(secs):
+                clock[0] += secs
+            rl.time.sleep = _sleep
+            rl.time.monotonic = lambda: clock[0]
+            with tempfile.TemporaryDirectory() as tmp:
+                sys.argv = ["relaunch.py", tmp]
+                rl.main()
+        finally:
+            (rl._under_service_unit, rl._service_installed, rl.is_process_alive,
+             subprocess.run, subprocess.Popen, _time.sleep, _time.monotonic,
+             sys.argv) = saved
+        return calls
+
+    c = drive(under=True, installed=True)
+    _check("under the service: the relauncher does nothing", c == {"run": [], "popen": []}, str(c))
+
+    c = drive(under=False, installed=True)
+    _check("service installed: the bot comes back through systemctl restart",
+           c["popen"] == [] and c["run"] == [["systemctl", "--user", "restart", rl.SERVICE_UNIT]],
+           str(c))
+
+    c = drive(under=False, installed=True, alive_forever=True)
+    _check("service installed, old bot never exits: nothing is started on top of it",
+           c == {"run": [], "popen": []}, str(c))
+
+    c = drive(under=False, installed=True, systemctl_rc=1)
+    _check("systemctl restart fails: falls back to starting the bot directly",
+           len(c["popen"]) == 1 and c["popen"][0][1:] == ["-m", "bot"], str(c))
+
+    c = drive(under=False, installed=False)
+    _check("no service: starts the bot directly, as before",
+           c["run"] == [] and len(c["popen"]) == 1, str(c))
+
+    # "Already running" must exit with the status the unit refuses to restart.
+    unit = (ROOT / "scripts" / "claude-bot.service").read_text(encoding="utf-8")
+    _check("app.ALREADY_RUNNING_EXIT_CODE is non-zero", app.ALREADY_RUNNING_EXIT_CODE not in (0, None))
+    _check("claude-bot.service does not restart on that status",
+           f"RestartPreventExitStatus={app.ALREADY_RUNNING_EXIT_CODE}" in unit)
+    main_src = (ROOT / "bot" / "__main__.py").read_text(encoding="utf-8")
+    _check("python -m bot exits with run()'s status", "sys.exit(asyncio.run(run())" in main_src)
+    start_sh = (ROOT / "start.sh").read_text(encoding="utf-8")
+    _check("start.sh tells 'am I the service' from its cgroup, not INVOCATION_ID",
+           "/proc/self/cgroup" in start_sh and "INVOCATION_ID:-" not in start_sh)
+
+
 def main() -> int:
     check_registrations()
     check_single_relaunch_path()
     check_helper_behaviour()
+    check_one_launcher()
     if _failures:
         print(f"\n{len(_failures)} check(s) failed")
         return 1

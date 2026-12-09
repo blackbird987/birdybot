@@ -231,10 +231,18 @@ class AdmissionMixin:
         """
         try:
             limit: float | None = None
+            own_limit: float | None = None
+            workload = self._workload_cgroup()
             if config.OOMD_AWARE_ENABLED:
                 policy = memory.oomd_policy()
                 if policy.active():
                     limit = policy.limit_pct
+                # The sessions slice carries its own oomd limit and, being
+                # top-level, is not covered by the parent slice's reading.
+                if workload is not None:
+                    own = memory.oomd_policy(slice_unit=workload.name)
+                    if own.active():
+                        own_limit = own.limit_pct
             return memory.read_pressure(
                 critical_avail_mb=config.MEM_PRESSURE_CRITICAL_AVAIL_MB,
                 tight_avail_mb=config.MEM_PRESSURE_TIGHT_AVAIL_MB,
@@ -244,7 +252,8 @@ class AdmissionMixin:
                 oomd_limit_pct=limit,
                 oomd_tight_fraction=config.OOMD_TIGHT_FRACTION,
                 oomd_critical_fraction=config.OOMD_CRITICAL_FRACTION,
-                own_cgroup=self._workload_cgroup(),
+                own_cgroup=workload,
+                own_oomd_limit_pct=own_limit,
             )
         except Exception:
             log.debug("Pressure read failed", exc_info=True)

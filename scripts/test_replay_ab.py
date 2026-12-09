@@ -239,7 +239,7 @@ def test_prompt(case, sb):
 
     wrapped = ab_run.wrap(cmd, repo=sb.repo, unit="replay-ab-x.scope", live_root=Path("/live"))
     _check(wrapped[:3] == ["systemd-run", "--user", "--scope"] and
-           "--slice=app-claudesessions.slice" in wrapped, "wrap: session scope in the sessions slice")
+           "--slice=claudesessions.slice" in wrapped, "wrap: session scope in the sessions slice")
     j = wrapped.index("bwrap")
     seg = wrapped[j:wrapped.index("--", j + 1)]
     _check(["--bind", str(sb.repo), str(sb.repo)] == seg[seg.index("--bind"):seg.index("--bind") + 3],

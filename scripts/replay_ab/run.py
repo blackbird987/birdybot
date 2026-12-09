@@ -10,7 +10,7 @@ Each run is the command line ``prompt.build`` produced from the bot's own
 
 and it runs wrapped three times over:
 
-  systemd-run --user --scope in app-claudesessions.slice, with the same
+  systemd-run --user --scope in claudesessions.slice, with the same
       MemoryHigh/MemoryMax a bot session gets, so oomd sees a replay as a
       session-sized victim and never as the bot
   nice -n 10, as the runner's _lower_priority does for every session
@@ -47,7 +47,8 @@ from pathlib import Path
 
 from common import LIVE_ROOT, RUNS_ROOT, under, write_json
 
-SLICE = "app-claudesessions.slice"
+# Top-level (no dash) since 2026-12-09, so it sits directly under user@.service.
+SLICE = "claudesessions.slice"
 MEM_HIGH = "8G"
 MEM_MAX = "10G"
 NICE = 10
@@ -232,7 +233,7 @@ def slice_dir() -> Path | None:
     m = re.match(r"(.*/user@\d+\.service)", rel)
     if not m:
         return None
-    d = Path("/sys/fs/cgroup" + m.group(1)) / "app.slice" / SLICE
+    d = Path("/sys/fs/cgroup" + m.group(1)) / SLICE
     return d if d.is_dir() else None
 
 

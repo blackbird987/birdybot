@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- **Sessions now get only spare CPU, so they can no longer freeze the desktop.** They run in a new top-level `claudesessions.slice` with `CPUWeight=idle`, instead of `app-claudesessions.slice` at weight 20 inside `app.slice`, where the weight was weighed against Discord and the browsers and lost (on 2026-12-09 Discord stalled for 686 s). IO weight, the 19G/21G memory ceilings and the 70% oomd limit carry over. The slice is found through systemd, the startup check expects `cpu.idle=1`, and the memory guard now also checks the slice's own pressure against its own oomd limit. `app.slice`'s ceiling drops from 25G/27G to 16G/18G now that the sessions are out of it. Sessions already running finish in the old slice. Install: `docs/design/oomd-session-scopes.md`.
+- **The bot runs under `claude-bot.service` and nothing else.** A copy started by double-clicking `start.sh` had left the service restarting every 10 seconds (17,959 times) against the PID lock. "Already running" now exits with status 3, which the service does not restart on, and both `start.sh` and the reboot relauncher restart the service instead of starting their own copy whenever it is installed.
+
 ## v0.102.43, Queued sessions start side by side (2026-12-07)
 
 ### Fixed

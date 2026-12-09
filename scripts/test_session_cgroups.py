@@ -10,9 +10,11 @@ that way on 14 and 20 September.
 
 The structural answer is to give oomd a session-sized victim to choose. Each
 session is spawned through ``systemd-run --user --scope`` into
-``app-claudesessions.slice``, the supervisor carries
-``ManagedOOMPreference=avoid``, and the sessions slice is armed one rung
-tighter than app.slice so the inner limit is reached first.
+``claudesessions.slice``, a top-level slice beside app.slice with
+CPUWeight=idle (it was ``app-claudesessions.slice`` inside app.slice until
+2026-12-09), the supervisor carries ``ManagedOOMPreference=avoid``, and the
+sessions slice is armed one rung tighter than every other user slice so a
+session is oomd's first victim.
 
 Everything here is about the properties that make that safe rather than
 merely clever, because the machine this runs on is the user's desktop and a
@@ -547,6 +549,100 @@ def _check_orphan_roots(failures: list[str]) -> None:
             shutil.rmtree(other, ignore_errors=True)
 
 
+def _check_slice_lookup(failures: list[str]) -> None:
+    """The sessions slice is found by asking systemd, not by deriving it.
+
+    It used to be "the bot's parent slice plus the slice name", which broke
+    the day the slice moved to the top level and would have broken anyway
+    whenever the bot ran outside claude-bot.service. The lookup is cached so
+    the event-loop readers do not shell out per admission check.
+    """
+    import subprocess as _sp
+    saved_run, saved_which = _sp.run, cgroups.shutil.which
+    saved_cache = dict(cgroups._unit_cgroup_cache)
+    calls: list[list[str]] = []
+    with tempfile.TemporaryDirectory() as td:
+        fake_root = Path(td)
+        rel = "user.slice/user-1000.slice/user@1000.service/claudesessions.slice"
+        (fake_root / rel).mkdir(parents=True)
+        saved_root = cgroups._CGROUP_ROOT
+
+        class _Res:
+            returncode = 0
+            stdout = "/" + rel + "\n"
+
+        def _fake_run(cmd, **kwargs):
+            calls.append(list(cmd))
+            return _Res()
+
+        try:
+            cgroups._CGROUP_ROOT = fake_root
+            cgroups._unit_cgroup_cache.clear()
+            cgroups.shutil.which = lambda name: "/usr/bin/" + name  # type: ignore[assignment]
+            _sp.run = _fake_run                                       # type: ignore[assignment]
+            got = cgroups.unit_cgroup_path("claudesessions.slice")
+            again = cgroups.unit_cgroup_path("claudesessions.slice")
+        finally:
+            _sp.run = saved_run                                       # type: ignore[assignment]
+            cgroups.shutil.which = saved_which                        # type: ignore[assignment]
+            cgroups._CGROUP_ROOT = saved_root
+            cgroups._unit_cgroup_cache.clear()
+            cgroups._unit_cgroup_cache.update(saved_cache)
+    if got != fake_root / rel:
+        failures.append(f"the systemd ControlGroup answer was mapped to {got}")
+    if again != got or len(calls) != 1:
+        failures.append(
+            f"the slice lookup shelled out {len(calls)} times for two reads; "
+            "it runs on the event loop and has to be cached"
+        )
+    if calls and "ControlGroup" not in calls[0]:
+        failures.append(f"the lookup did not ask systemd for ControlGroup: {calls[0]}")
+
+    # An inactive slice (systemd answers with an empty ControlGroup) is None,
+    # not a guessed path.
+    class _Empty:
+        returncode = 0
+        stdout = "\n"
+
+    try:
+        cgroups._unit_cgroup_cache.clear()
+        cgroups.shutil.which = lambda name: "/usr/bin/" + name        # type: ignore[assignment]
+        _sp.run = lambda cmd, **kw: _Empty()                          # type: ignore[assignment]
+        inactive = cgroups.unit_cgroup_path("claudesessions.slice")
+    finally:
+        _sp.run = saved_run                                           # type: ignore[assignment]
+        cgroups.shutil.which = saved_which                            # type: ignore[assignment]
+        cgroups._unit_cgroup_cache.clear()
+        cgroups._unit_cgroup_cache.update(saved_cache)
+    if inactive is not None:
+        failures.append(f"an inactive slice resolved to {inactive}")
+
+    # The slice is top-level: a dash would nest it, and cpu.idle only ranks a
+    # cgroup against its siblings.
+    if "-" in config.SESSION_SLICE.removesuffix(".slice"):
+        failures.append(
+            f"{config.SESSION_SLICE} has a dash, so systemd nests it and "
+            "CPUWeight=idle no longer ranks it against the whole desktop"
+        )
+
+    # The orphan scan covers the legacy slice while it exists, so a build
+    # daemon left over from before the move is still reclaimable.
+    saved_sp, saved_legacy = cgroups.session_slice_path, cgroups.legacy_session_slice_path
+    try:
+        cgroups.session_slice_path = lambda: Path("/x/new.slice")           # type: ignore[assignment]
+        cgroups.legacy_session_slice_path = lambda: Path("/x/old.slice")    # type: ignore[assignment]
+        roots = cgroups.session_slice_roots()
+        cgroups.legacy_session_slice_path = lambda: None                    # type: ignore[assignment]
+        roots_after = cgroups.session_slice_roots()
+    finally:
+        cgroups.session_slice_path = saved_sp                               # type: ignore[assignment]
+        cgroups.legacy_session_slice_path = saved_legacy                    # type: ignore[assignment]
+    if roots != (Path("/x/new.slice"), Path("/x/old.slice")):
+        failures.append(f"the orphan scan roots during the move were {roots}")
+    if roots_after != (Path("/x/new.slice"),):
+        failures.append(f"the orphan scan roots after the move were {roots_after}")
+
+
 async def _check_ceiling_survives_reload(path: Path, failures: list[str]) -> None:
     """A daemon-reload must not strip a live session of its ceilings.
 
@@ -683,6 +779,21 @@ async def _check_live_scope(failures: list[str]) -> None:
     else:
         if config.SESSION_SLICE not in str(slice_path):
             failures.append(f"the sessions slice resolved to {slice_path}")
+        parent = slice_path.parent.name
+        if not (parent.startswith("user@") and parent.endswith(".service")):
+            failures.append(
+                f"the sessions slice sits under {parent}, not at the top of "
+                "the user manager, so cpu.idle ranks it only within that parent"
+            )
+        idle, _ = cgroups.parse_cpu_expectation(
+            config.SESSION_SLICE_CPU_WEIGHT_EXPECTED
+        )
+        idle_live = cgroups._read_weight(slice_path / "cpu.idle")
+        if idle and idle_live != 1:
+            failures.append(
+                f"{config.SESSION_SLICE} reads cpu.idle={idle_live}; install "
+                f"scripts/{config.SESSION_SLICE} and daemon-reload"
+            )
         head = cgroups.slice_headroom_mb()
         if head is not None and head < 0:
             failures.append(f"slice headroom reported as {head}MB")
@@ -698,9 +809,9 @@ async def _check_live_scope(failures: list[str]) -> None:
             if outer.active() and pol.limit_pct >= outer.limit_pct:
                 failures.append(
                     f"the sessions slice is armed at {pol.limit_pct:.0f}% and "
-                    f"app.slice at {outer.limit_pct:.0f}%. The inner limit has "
-                    "to be reached first, or app.slice fires and picks the "
-                    "whole sessions slice -- every session at once"
+                    f"app.slice at {outer.limit_pct:.0f}%. The sessions' limit "
+                    "has to be reached first, so oomd kills one session "
+                    "before it starts on the desktop's slice"
                 )
             print(f"      oomd: {config.SESSION_SLICE} at "
                   f"{pol.limit_pct:.0f}%, app.slice at "
@@ -717,6 +828,7 @@ async def _amain() -> int:
     await _check_adoption_identity(failures)
     await _check_unique_unit_per_spawn(failures)
     _check_orphan_roots(failures)
+    _check_slice_lookup(failures)
     await _check_live_scope(failures)
 
     if failures:

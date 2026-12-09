@@ -10,9 +10,11 @@ itself on the one event it exists for, and for a week the only evidence was a
 desktop that kept freezing.
 
 Two cgroups are checked, because since v0.101.27 they carry different halves
-of the answer. app-claudesessions.slice holds every CLI, shell, dotnet and
-Roslyn process and must read 20, which is the number that keeps a compile farm
-off the desktop. claude-bot.service holds only the supervisor and must read
+of the answer. claudesessions.slice holds every CLI, shell, dotnet and
+Roslyn process and must read cpu.idle=1 (CPUWeight=idle) and io.weight 20,
+which is what keeps a compile farm off the desktop; until 2026-12-09 it was
+app-claudesessions.slice at CPUWeight=20, which did not. claude-bot.service
+holds only the supervisor and must read
 the default 100: a ~250 MB asyncio loop that has to answer Discord inside
 three seconds gains the desktop nothing by being starved and loses the bot its
 gateway connection.

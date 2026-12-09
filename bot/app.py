@@ -72,6 +72,14 @@ def setup_logging() -> None:
     logging.getLogger("discord").setLevel(logging.WARNING)
 
 
+# Exit status when another copy of the bot already holds data/bot.pid.
+# claude-bot.service lists it in RestartPreventExitStatus=, because a restart
+# cannot fix it and can only repeat it: from 2026-12-07 to 2026-12-09 the
+# service exited 0 here and Restart=always brought it back every ten seconds,
+# about 17,900 times, against a copy a desktop launcher had started.
+ALREADY_RUNNING_EXIT_CODE = 3
+
+
 def _acquire_pid_lock() -> bool:
     """Write PID file, refusing to start if another instance is alive.
 
@@ -93,7 +101,9 @@ def _acquire_pid_lock() -> bool:
                 # refusing to signal.
                 if is_bot_process(old_pid):
                     log.error(
-                        "Another bot instance is running (PID %d). Exiting.", old_pid
+                        "Another bot instance is running (PID %d). Exiting "
+                        "with status %d, which claude-bot.service does not "
+                        "restart on.", old_pid, ALREADY_RUNNING_EXIT_CODE,
                     )
                     return False
                 log.info(
@@ -152,7 +162,7 @@ def _write_reboot_msg_and_relaunch(reboot_data: dict) -> None:
     )
 
 
-async def run() -> None:
+async def run() -> int | None:
     """Main async entry point."""
     setup_logging()
     log.info("Starting Claude Bot...")
@@ -226,7 +236,7 @@ async def run() -> None:
         )
 
     if not _acquire_pid_lock():
-        return
+        return ALREADY_RUNNING_EXIT_CODE
 
     start_time = time.time()
     stop_event = asyncio.Event()

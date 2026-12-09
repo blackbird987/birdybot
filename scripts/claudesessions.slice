@@ -1,0 +1,119 @@
+# The slice every Claude session runs in.
+#
+# Install (user unit, no root needed):
+#
+#   cp scripts/claudesessions.slice ~/.config/systemd/user/
+#   mkdir -p ~/.config/systemd/user/claudesessions.slice.d
+#   cp scripts/claudesessions.slice.d/50-oomd.conf \
+#      ~/.config/systemd/user/claudesessions.slice.d/
+#   systemctl --user daemon-reload
+#
+# Both parts are needed. The oomd limit lives in the drop-in because Fedora
+# arms every user slice from a type-wide drop-in, and a drop-in beats a unit
+# fragment. See the comment in 50-oomd.conf.
+#
+# Nothing has to be restarted: the slice is created on demand the first time a
+# session spawns into it, and the settings below apply from that moment.
+# Sessions already running in the old app-claudesessions.slice stay there
+# until they end; the old unit file can be deleted once that slice is gone
+# (`systemctl --user is-active app-claudesessions.slice` reads inactive).
+#
+# --- Why the name has no dash, and why that moved it ---
+#
+# systemd places a slice in the tree by the dashes in its name:
+# app-claudesessions.slice lived at app.slice/app-claudesessions.slice, and
+# claudesessions.slice, with no dash, sits at the top of the user manager,
+# beside app.slice, session.slice, background.slice and cron.slice.
+#
+# Until 2026-12-09 it was app-claudesessions.slice at CPUWeight=20, nested in
+# app.slice on purpose to reuse app.slice's oomd arming (commit afac8c4). A
+# weight only divides CPU among siblings, though, so 20 against Discord's and
+# the browsers' 100 still let a busy fleet take most of app.slice's share. On
+# 2026-12-09 Discord and the browsers froze while sessions ran, and Discord's
+# cgroup logged 686 s of cpu "full" stall.
+#
+# CPUWeight=idle is the stronger tool: cgroup v2's cpu.idle puts the whole
+# tree on SCHED_IDLE against its siblings, so it runs on whatever CPU the
+# rest of the machine leaves over and yields the moment anything else wants
+# a core. That too only acts between siblings, and inside app.slice "idle"
+# would have meant "after Discord" but nothing about app.slice's place next
+# to everything else. Top-level, the siblings are the whole desktop, so the
+# fleet runs on spare CPU only. On an unattended machine that is all of it:
+# idle costs nothing when nothing else is running.
+#
+# Leaving app.slice cost the oomd arming it used to inherit, so this slice
+# carries its own (50-oomd.conf), and the bot reads this slice's oomd limit
+# directly (memory.read_pressure, own_oomd_limit_pct). It also took the
+# sessions out from under app.slice's memory ceiling, which is why that
+# ceiling was re-derived the same day (app.slice.d/50-memory.conf).
+#
+# --- What this buys ---
+#
+# Before session scopes, every session ran inside claude-bot.service's own
+# cgroup, so the smallest thing oomd could kill was the supervisor and all
+# twelve live conversations with it. That happened on Sep 14, Sep 20 and Sep
+# 21 2026. With a scope per session inside this slice, oomd has a
+# session-sized victim to choose, and claude-bot.service carries
+# ManagedOOMPreference=avoid so the supervisor is the last thing considered
+# rather than the first thing found.
+
+[Unit]
+Description=Claude Code session workloads
+# Deliberately no ordering. A user manager cannot order itself against system
+# units, and the conventions copied from system slices (Before=slices.target
+# and friends) buy nothing here: the slice is created on demand when the first
+# scope asks for it, so there is no boot ordering to express. An ordering
+# dependency that cannot be resolved makes every job for this slice wait
+# forever, which reads as "scopes do not work on this machine".
+
+[Slice]
+# The fleet's memory budget, separate from the supervisor's.
+#
+# MemoryHigh throttles and reclaims; it kills nothing. Crossing it is the
+# intended first response to a fleet that is growing: sessions get slower and
+# the kernel evicts page cache, which on this machine is several gigabytes of
+# repo reads that cost nothing to lose.
+#
+# MemoryMax is the hard stop. Reaching it makes the kernel OOM-kill inside
+# this slice, which means one session dies and the supervisor does not. That
+# is the whole structural change: the failure is scoped to the workload.
+#
+# --- Size it for the fleet's page cache, not just its anon memory ---
+#
+# This was MemoryHigh=11G / MemoryMax=14G until 2026-10-08, and on that day
+# the 11G soft ceiling was the killer. systemd-oomd shot two sessions
+# (claude-session-t-8999.scope at 12:54, a dotnet build, and
+# claude-session-q-19143.scope at 13:22, 2.9h into a study) because this
+# slice's memory pressure read 82% and 72% against its 70% limit, while the
+# machine had 11-12 GB of RAM free. The bot's own log said "ours
+# 7.7GB/11.0GB", which is anon only. memory.high counts page cache too, and
+# 5.0G of file cache plus 1.1G of dirty build output put memory.current on the
+# line (memory.peak 11.23G, memory.events high=993628). zram was 100% full,
+# so the forced reclaim could only thrash file cache, and that stall is
+# exactly what oomd kills on.
+#
+# It is the "a soft ceiling at the working set manufactures the stall"
+# mistake documented for SESSION_MEM_HIGH_MB, one level up. A busy build
+# fleet's working set includes the files it reads and writes, so the ceiling
+# has to sit well above anon plus cache, at what the machine can actually
+# afford to give the fleet.
+#
+# Sized against 31 GB total with 8-10 GB normally held by the desktop. Since
+# the move to the top level this ceiling no longer nests inside app.slice's;
+# the two are siblings, and how they add up against RAM is worked through in
+# app.slice.d/50-memory.conf. The supervisor's own unit keeps a large
+# MemoryMax deliberately, because a machine without systemd-run falls back to
+# running sessions inside it.
+MemoryHigh=19G
+MemoryMax=21G
+
+# CPU: idle, meaning cpu.idle=1 on this slice. The tree runs on CPU no
+# sibling slice wants and yields it at once when one does. See the header.
+# The bot's startup check reads cpu.idle from the live cgroup and warns in
+# The Ark if it is not 1 (SESSION_SLICE_CPU_WEIGHT_EXPECTED=idle).
+#
+# IO keeps a proportional share of 20 against the default 100. There is no
+# IO equivalent of idle in cgroup v2, and 20 binds only under contention, so
+# an unattended machine still builds at full disk speed.
+CPUWeight=idle
+IOWeight=20

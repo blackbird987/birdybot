@@ -454,13 +454,14 @@ OOMD_CRITICAL_FRACTION: float = float(os.getenv("OOMD_CRITICAL_FRACTION", "0.8")
 # The 20 used to live on claude-bot.service, from the 2026-09-08 incident
 # where a compile farm inside it made the desktop unusable. It does not live
 # there any more, and moving it is deliberate: since v0.101.27 the *workload*
-# runs in app-claudesessions.slice, which carries CPUWeight=20 / IOWeight=20
-# of its own. What is left inside claude-bot.service is the supervisor, a
-# ~250 MB asyncio loop that has to answer a Discord interaction within three
+# runs in its own slice, which carries a low CPU and IO share of its own
+# (CPUWeight=idle and IOWeight=20 since 2026-12-09, see
+# scripts/claudesessions.slice). What is left inside claude-bot.service is
+# the supervisor, a ~250 MB asyncio loop that has to answer a Discord interaction within three
 # seconds and keep a gateway heartbeat alive. Deprioritising that buys the
 # desktop nothing (the CPU was never the supervisor's) and costs the bot its
 # connection, which is what a missed heartbeat does. So the supervisor now
-# runs at the default 100 and the sessions keep the 20.
+# runs at the default 100 and the sessions keep the low share.
 #
 # The history is worth keeping, because it is what the check exists for: on
 # 2026-09-21 the live cgroup read 100 while both unit-file copies said 20,
@@ -476,16 +477,21 @@ OOMD_CRITICAL_FRACTION: float = float(os.getenv("OOMD_CRITICAL_FRACTION", "0.8")
 # The check covers both cgroups, since the protection now lives on the slice:
 # the service must read these, the slice must read SESSION_SLICE_*_EXPECTED.
 # Keep them in step with scripts/claude-bot.service and
-# scripts/app-claudesessions.slice. 0 disables that half of the check.
+# scripts/claudesessions.slice. 0 disables that half of the check.
 RESOURCE_CPU_WEIGHT_EXPECTED: int = int(
     os.getenv("RESOURCE_CPU_WEIGHT_EXPECTED", "100")
 )
 RESOURCE_IO_WEIGHT_EXPECTED: int = int(
     os.getenv("RESOURCE_IO_WEIGHT_EXPECTED", "100")
 )
-SESSION_SLICE_CPU_WEIGHT_EXPECTED: int = int(
-    os.getenv("SESSION_SLICE_CPU_WEIGHT_EXPECTED", "20")
-)
+# The sessions slice's CPU expectation is "idle" since 2026-12-09, not a
+# number: cgroup v2's cpu.idle (systemd CPUWeight=idle) puts every task in the
+# tree on SCHED_IDLE against its siblings, which a weight of 1 does not. The
+# check reads cpu.idle=1 for "idle" and cpu.weight for an integer. See the
+# header of scripts/claudesessions.slice for why it had to be top-level.
+SESSION_SLICE_CPU_WEIGHT_EXPECTED: str = os.getenv(
+    "SESSION_SLICE_CPU_WEIGHT_EXPECTED", "idle"
+).strip().lower()
 SESSION_SLICE_IO_WEIGHT_EXPECTED: int = int(
     os.getenv("SESSION_SLICE_IO_WEIGHT_EXPECTED", "20")
 )
@@ -513,21 +519,22 @@ SESSION_SLICE_IO_WEIGHT_EXPECTED: int = int(
 # have deliberately set one for a smaller machine. Only "no ceiling at all, or
 # one so high it cannot bind" is reported. 0 disables that half of the check.
 #
-# Sized for the 31.2 GiB this runs on, measured with ~3.1 GB living outside
-# app.slice (session.slice, system.slice, kernel slab, page tables). Keep in
-# step with scripts/app.slice.d/50-memory.conf.
+# Sized for the 31.2 GiB this runs on. 25/27 until 2026-12-09, when the
+# sessions moved out of app.slice into their own top-level slice; the
+# derivation for 16/18 is in scripts/app.slice.d/50-memory.conf. Keep in step
+# with that file.
 APP_SLICE_MEM_HIGH_GB_EXPECTED: float = float(
-    os.getenv("APP_SLICE_MEM_HIGH_GB_EXPECTED", "25")
+    os.getenv("APP_SLICE_MEM_HIGH_GB_EXPECTED", "16")
 )
 APP_SLICE_MEM_MAX_GB_EXPECTED: float = float(
-    os.getenv("APP_SLICE_MEM_MAX_GB_EXPECTED", "27")
+    os.getenv("APP_SLICE_MEM_MAX_GB_EXPECTED", "18")
 )
 
 # --- Watching the watcher ---
 #
 # The supervisor is described throughout this repo as a ~250 MB asyncio loop,
 # and that number is load-bearing: it is the argument for why claude-bot.service
-# keeps the default CPU weight while the sessions slice carries 20, and for why
+# keeps the default CPU weight while the sessions slice runs at idle, and for why
 # the supervisor's MemoryMax stays large rather than being sized to fit it. On
 # 2026-09-23 it was measured at 1.07 GB after 24 hours of uptime. Nobody could
 # say whether that was a working set or a leak, because nothing had ever
@@ -557,9 +564,15 @@ SUPERVISOR_MEM_WARN_MB: float = float(os.getenv("SUPERVISOR_MEM_WARN_MB", "1536"
 #   * memory.current is exact. The tree walker cannot see a reparented Roslyn
 #     server; the cgroup it was charged to always can.
 #
-# The slice name has to be `app-<something>.slice` for systemd to nest it
-# under app.slice, which is where oomd's configuration already lives -- so
-# this reuses an armed, working oomd setup rather than shipping a second one.
+# The slice is top-level (no dash in its name) since 2026-12-09. It used to be
+# app-claudesessions.slice, nested in app.slice to reuse app.slice's oomd
+# arming, at CPUWeight 20. Inside app.slice that weight only divided
+# app.slice's share among its children, and the browsers and Discord still
+# stalled behind a busy fleet (Discord's cgroup logged 686 s of cpu "full"
+# stall on 2026-12-09). cpu.idle only acts between siblings, so the slice has
+# to sit beside app.slice for idle to mean "after the desktop". It carries
+# its own oomd drop-in now. Paths are resolved through systemd
+# (cgroups.session_slice_path), never derived from the bot's own cgroup.
 #
 # Every part of this is optional at runtime. If systemd-run is missing or the
 # scope will not start, sessions spawn exactly as they did before and the bot
@@ -567,7 +580,13 @@ SUPERVISOR_MEM_WARN_MB: float = float(os.getenv("SUPERVISOR_MEM_WARN_MB", "1536"
 SESSION_SCOPES_ENABLED: bool = os.getenv(
     "SESSION_SCOPES_ENABLED", "1"
 ).lower() in ("1", "true", "yes")
-SESSION_SLICE: str = os.getenv("SESSION_SLICE", "app-claudesessions.slice")
+SESSION_SLICE: str = os.getenv("SESSION_SLICE", "claudesessions.slice")
+# The slice sessions ran in before 2026-12-09. Scopes already running there
+# keep running there until they end, so the orphan scan and the headroom
+# readers still look at it while it exists. Empty disables that.
+SESSION_SLICE_LEGACY: str = os.getenv(
+    "SESSION_SLICE_LEGACY", "app-claudesessions.slice"
+)
 
 # How long to wait for a spawned session to actually land in its scope, and
 # how often to look. `systemd-run --scope` talks to the service manager and

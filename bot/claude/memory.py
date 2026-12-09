@@ -672,9 +672,28 @@ _oomd_cache_at: float = 0.0
 _OOMD_ERROR_RETRY_SECS = 300.0
 
 
-def oomd_policy(refresh: bool = False) -> OomdPolicy:
-    """Cached oomd configuration for our slice."""
+# The same cache for a slice named outright. Since 2026-12-09 the sessions
+# run in a top-level slice with its own oomd limit, which the parent-slice
+# reading above no longer covers, so admission asks for that one by name.
+_oomd_unit_cache: dict[str, tuple[float, OomdPolicy]] = {}
+
+
+def oomd_policy(refresh: bool = False, slice_unit: str | None = None) -> OomdPolicy:
+    """Cached oomd configuration for our slice, or for ``slice_unit``."""
     global _oomd_cache, _oomd_cache_at
+    if slice_unit:
+        hit = _oomd_unit_cache.get(slice_unit)
+        if (
+            hit is None
+            or refresh
+            or (
+                hit[1].error is not None
+                and (time.monotonic() - hit[0]) >= _OOMD_ERROR_RETRY_SECS
+            )
+        ):
+            hit = (time.monotonic(), read_oomd_policy(slice_unit))
+            _oomd_unit_cache[slice_unit] = hit
+        return hit[1]
     stale = (
         _oomd_cache is not None
         and _oomd_cache.error is not None
@@ -724,6 +743,11 @@ class MemoryPressure:
     slice_psi_pct: float | None = None
     own_psi_pct: float | None = None
     oomd_limit_pct: float | None = None
+    # oomd's limit on the cgroup our work runs in, when that cgroup is a slice
+    # oomd watches on its own. Since 2026-12-09 the sessions slice is
+    # top-level, so the parent slice's stall no longer includes the sessions'
+    # and only this reading can see the fleet approaching its own kill line.
+    own_oomd_limit_pct: float | None = None
     # The verdict the oomd rule reached *on its own*, kept apart from `level`.
     # Admission holds on TIGHT here but not on TIGHT machine-wide: a desktop
     # with 2.4 GB free is tight most of the day and holding on it would train
@@ -765,6 +789,11 @@ class MemoryPressure:
         carrying half of its stall already makes us the largest single
         contributor by a wide margin.
 
+        Since 2026-12-09 the sessions slice sits beside app.slice rather than
+        inside it, so the two readings are siblings, not part and whole. The
+        bar still answers the useful question: when the fleet stalls at least
+        half as hard as the desktop does, the fleet is the likelier cause.
+
         None, never False, when either reading is missing or the slice is not
         stalling at all: "we are not the cause" and "it cannot be told" are
         opposite facts, and the admission gate treats only the first as
@@ -788,6 +817,10 @@ class MemoryPressure:
             if self.oomd_limit_pct:
                 slice_bit += f"/{self.oomd_limit_pct:.0f}%"
             bits.append(slice_bit)
+        if self.own_oomd_limit_pct and self.own_psi_pct is not None:
+            bits.append(
+                f"sessions-psi {self.own_psi_pct:.0f}%/{self.own_oomd_limit_pct:.0f}%"
+            )
         # Did any reading the verdict is actually made from land? Asked
         # explicitly rather than by testing whether `bits` is still empty,
         # which is true here today only because of the order of the appends
@@ -838,6 +871,7 @@ def read_pressure(
     oomd_tight_fraction: float = 0.6,
     oomd_critical_fraction: float = 0.8,
     own_cgroup: Path | None = None,
+    own_oomd_limit_pct: float | None = None,
 ) -> MemoryPressure:
     """Take every reading available and reduce them to one verdict.
 
@@ -874,6 +908,11 @@ def read_pressure(
       available memory read about 9 GB and every rule above scored OK. It is
       skipped entirely when no limit was passed in, so a machine without oomd
       keeps exactly the classifier it had before.
+    * ``own_psi_pct`` measured against ``own_oomd_limit_pct``, the same rule
+      for the sessions slice's own oomd limit. Needed since the sessions slice
+      became top-level: its stall is no longer part of the parent slice's, so
+      the rule above cannot see the fleet nearing the line where oomd kills a
+      session. The worse of the two verdicts stands.
     """
     out = MemoryPressure()
     out.avail_mb = available_mb()
@@ -885,6 +924,10 @@ def read_pressure(
         out.oomd_limit_pct = oomd_limit_pct
         out.slice_psi_pct = slice_cgroup_psi_avg10()
         out.own_psi_pct = own_cgroup_psi_avg10(own_cgroup)
+    if own_oomd_limit_pct and own_oomd_limit_pct > 0 and own_cgroup is not None:
+        out.own_oomd_limit_pct = own_oomd_limit_pct
+        if out.own_psi_pct is None:
+            out.own_psi_pct = own_cgroup_psi_avg10(own_cgroup)
     cg = cgroup_memory(own_cgroup)
     out.cgroup_anon_mb = cg.anon_mb
     out.cgroup_high_mb = cg.high_mb
@@ -960,6 +1003,28 @@ def read_pressure(
                 PRESSURE_TIGHT,
                 f"the slice is stalling at {out.slice_psi_pct:.0f}% of an "
                 f"{out.oomd_limit_pct:.0f}% oomd kill limit{blame}",
+            )
+
+    # The sessions slice against its own oomd limit. Our own stall, so there
+    # is no blame clause: this one is always ours.
+    if out.own_psi_pct is not None and out.own_oomd_limit_pct:
+        crit_at = out.own_oomd_limit_pct * oomd_critical_fraction
+        tight_at = out.own_oomd_limit_pct * oomd_tight_fraction
+        if out.own_psi_pct >= crit_at:
+            out.oomd_level = PRESSURE_CRITICAL
+            escalate(
+                PRESSURE_CRITICAL,
+                f"systemd-oomd kills a session when the sessions slice's "
+                f"{out.own_psi_pct:.0f}% stall passes "
+                f"{out.own_oomd_limit_pct:.0f}%",
+            )
+        elif out.own_psi_pct >= tight_at:
+            if out.oomd_level != PRESSURE_CRITICAL:
+                out.oomd_level = PRESSURE_TIGHT
+            escalate(
+                PRESSURE_TIGHT,
+                f"the sessions slice is stalling at {out.own_psi_pct:.0f}% of "
+                f"its {out.own_oomd_limit_pct:.0f}% oomd kill limit",
             )
 
     out.level = level

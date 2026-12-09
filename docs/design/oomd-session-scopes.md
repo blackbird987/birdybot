@@ -40,19 +40,26 @@ behaviour if the machine will not support it.
   smallest thing it could choose was the supervisor and all twelve
   conversations. Sessions now spawn into a transient scope of their own
   (`bot/claude/cgroups.py`, `systemd-run --user --scope --slice=...`) under
-  `app-claudesessions.slice`, and the service carries
+  the sessions slice (`claudesessions.slice` since 2026-12-09), and the
+  service carries
   `ManagedOOMPreference=avoid`. **`--scope` and not `--unit`**: a scope execs
   the payload in the caller's own process context, so the asyncio pipes, the
   parent/child relationship and `proc.pid` all survive, where `--unit` would
   hand the command to the service manager and return a pid that is nobody's
   child, breaking the stream-json reader, the kill path and the watchdog at
   once.
-- **The slice name is ugly on purpose.** systemd derives tree position from
-  the dashes in a slice name, so `app-claudesessions.slice` lands inside
-  `app.slice`, which is where oomd is already armed. A prettier
-  `claude-sessions.slice` would sit at `claude.slice/claude-sessions.slice`,
-  outside it, with no policy reaching it at all. Its oomd limit lives in
-  `scripts/app-claudesessions.slice.d/50-oomd.conf` and **not** in the
+- **The slice name has no dash on purpose.** systemd derives tree position
+  from the dashes in a slice name. Until 2026-12-09 the slice was
+  `app-claudesessions.slice`, which landed inside `app.slice` to reuse its
+  oomd policy; that is also what made its CPU weight useless against the
+  desktop (`cpu-io-weights.md`, "Idle, not 20"). `claudesessions.slice` sits
+  at the top of the user tree, a sibling of `app.slice`, where
+  `CPUWeight=idle` can act, and it carries its own oomd policy because it no
+  longer inherits one: `read_pressure` compares the slice's own PSI with that
+  limit (`own_oomd_limit_pct`) as well as `app.slice`'s. A dashed
+  `claude-sessions.slice` would nest under a `claude.slice` nobody manages.
+  Its oomd limit lives in
+  `scripts/claudesessions.slice.d/50-oomd.conf` and **not** in the
   fragment, because Fedora arms every user slice from a type-wide drop-in and
   a drop-in beats a fragment: a limit written in the fragment is silently
   overridden by the distribution's 80%. The slice is armed at 70%, below
@@ -148,16 +155,19 @@ Six things that must not drift:
 Install, once, no root:
 
 ```bash
-cp scripts/app-claudesessions.slice ~/.config/systemd/user/
-mkdir -p ~/.config/systemd/user/app-claudesessions.slice.d
-cp scripts/app-claudesessions.slice.d/50-oomd.conf \
-   ~/.config/systemd/user/app-claudesessions.slice.d/
+cp scripts/claudesessions.slice ~/.config/systemd/user/
+mkdir -p ~/.config/systemd/user/claudesessions.slice.d
+cp scripts/claudesessions.slice.d/50-oomd.conf \
+   ~/.config/systemd/user/claudesessions.slice.d/
 cp scripts/claude-bot.service ~/.config/systemd/user/   # paths may need rewriting
 systemctl --user daemon-reload && systemctl --user restart claude-bot.service
 ```
 
 `oomctl` is how you confirm it took: the sessions slice should appear with
-"Memory Pressure Limit: 70.00%".
+"Memory Pressure Limit: 70.00%", and the slice's `cpu.idle` reads 1 once the
+first session has started it. Leave the old `app-claudesessions.slice` files
+installed until `systemctl --user is-active app-claudesessions.slice` reads
+inactive (its last session finished), then delete them.
 
 One live-machine trap worth writing down, found while verifying this. If
 `systemd-run --user` hangs, `systemctl --user show` disagrees with
@@ -287,7 +297,8 @@ high=993628). zram was 100% full, so the forced reclaim could only thrash file
 cache, and that stall is exactly what oomd kills on. A build fleet's working
 set includes the files it reads and writes, so the slice ceiling has to sit
 well above anon plus cache. It is now `MemoryHigh=19G` / `MemoryMax=21G`,
-still nested below `app.slice`'s 27G. A second 8 GB zram device (`zram1` in
+then nested below `app.slice`'s 27G (since 2026-12-09 the slice is a
+top-level sibling and `app.slice` is 16G/18G; `app-slice-ceiling.md`). A second 8 GB zram device (`zram1` in
 `/etc/systemd/zram-generator.conf`, outside this repo) gives the kernel swap
 runway before it has to start thrashing cache.
 

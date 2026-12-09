@@ -15,9 +15,9 @@
 # are logged in, so the service would not start until you reach the desktop and
 # would stop again when you log out.
 #
-# Paths are absolute rather than %h because on the Citadel machine the bot lives
-# on a separate NTFS volume, not under $HOME. scripts/migrate-off-windows-disk.sh
-# in the The-Citadel repo rewrites them when the bot moves.
+# Paths are absolute rather than %h because the bot used to live on a separate
+# NTFS volume, not under $HOME. It moved to /home/quincy/Programming; adjust the
+# four paths if it lives somewhere else.
 #
 #     journalctl --user -u claude-bot -f      # follow the log
 #     systemctl --user restart claude-bot     # restart
@@ -35,19 +35,17 @@ StartLimitIntervalSec=0
 [Service]
 Type=simple
 
-# The bot does NOT live under $HOME. It is on the NTFS Windows disk, mounted by
-# fstab at /run/media/quincy/SYSTEM. When scripts/migrate-off-windows-disk.sh
-# runs, all four paths below get rewritten to /home/quincy/Programming/claude-telegram-bot.
-WorkingDirectory=/run/media/quincy/SYSTEM/Users/Quincy/Desktop/Programming/claude-telegram-bot
-ExecStart=/run/media/quincy/SYSTEM/Users/Quincy/Desktop/Programming/claude-telegram-bot/.venv/bin/python3 -m bot
+# The four absolute paths below must match where the bot actually lives.
+WorkingDirectory=/home/quincy/Programming/claude-telegram-bot
+ExecStart=/home/quincy/Programming/claude-telegram-bot/.venv/bin/python3 -m bot
 
 # At boot the user manager can start before the NTFS volume is mounted. Wait for
 # the interpreter to actually exist (up to 2 min) rather than failing instantly.
-ExecStartPre=/usr/bin/bash -c 'for i in $(seq 1 60); do [ -x "/run/media/quincy/SYSTEM/Users/Quincy/Desktop/Programming/claude-telegram-bot/.venv/bin/python3" ] && exit 0; sleep 2; done; echo "bot volume never appeared" >&2; exit 1'
+ExecStartPre=/usr/bin/bash -c 'for i in $(seq 1 60); do [ -x "/home/quincy/Programming/claude-telegram-bot/.venv/bin/python3" ] && exit 0; sleep 2; done; echo "bot volume never appeared" >&2; exit 1'
 
 # The bot relaunches itself on signal; this marker tells it the shutdown is
 # deliberate. Leading `-` so a failure here never blocks the stop.
-ExecStop=-/usr/bin/touch /run/media/quincy/SYSTEM/Users/Quincy/Desktop/Programming/claude-telegram-bot/data/stop_requested
+ExecStop=-/usr/bin/touch /home/quincy/Programming/claude-telegram-bot/data/stop_requested
 
 Environment=PYTHONUNBUFFERED=1
 Environment=PATH=/home/quincy/.cargo/bin:/home/quincy/.local/bin:/home/quincy/bin:/usr/local/bin:/usr/bin:/bin
@@ -62,9 +60,17 @@ Environment=XDG_RUNTIME_DIR=/run/user/1000
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
 
 # The bot's self-reboot path (data/reboot_request.json) exits cleanly and expects
-# to be brought back — so restart on success as well as failure.
+# to be brought back, so restart on success as well as failure.
 Restart=always
 RestartSec=10
+# Except when the bot exits because another copy already holds data/bot.pid
+# (bot/app.py, ALREADY_RUNNING_EXIT_CODE). Restarting cannot fix that, it can
+# only repeat it: from 2026-12-07 to 2026-12-09 this unit restarted 17,900
+# times, every ten seconds, against a copy a desktop launcher had started
+# (the unit stops instead, and the log line names the other pid). One bot,
+# one launcher: start.sh and scripts/relaunch.py hand over to this unit
+# rather than starting their own copy whenever it is installed.
+RestartPreventExitStatus=3
 # Give in-flight Claude turns a chance to finish before SIGKILL.
 TimeoutStopSec=60
 KillMode=mixed
@@ -159,21 +165,23 @@ MemoryMax=13G
 # ratio for this box: bot work is nearly always something you started and then
 # walked away from, so it is the side that can afford to wait.
 #
-# THAT 20 NOW LIVES ON THE SESSIONS SLICE, NOT HERE, and the move is
+# THAT LOW SHARE NOW LIVES ON THE SESSIONS SLICE, NOT HERE, and the move is
 # deliberate (2026-09-22). Since v0.101.27 the CLIs, their shells, dotnet and
-# Roslyn all run in transient scopes under app-claudesessions.slice, which
-# carries CPUWeight=20 / IOWeight=20 of its own. The compile farm the
-# paragraph above is about is therefore already held at a sixth, on the cgroup
-# that actually contains it. What is left inside this unit is the supervisor:
+# Roslyn all run in transient scopes under their own slice. Since 2026-12-09
+# that is claudesessions.slice, a top-level slice with CPUWeight=idle and
+# IOWeight=20: it runs on CPU nothing else wants (scripts/claudesessions.slice
+# says why 20 inside app.slice was not enough). The compile farm the
+# paragraph above is about is therefore held back on the cgroup that actually
+# contains it. What is left inside this unit is the supervisor:
 # a ~250 MB asyncio loop that has to answer a Discord interaction inside three
 # seconds and keep a gateway heartbeat alive. Starving that buys the desktop
 # nothing, because the CPU was never the supervisor's to give, and costs the
 # bot its connection, since a missed heartbeat disconnects it. So the
-# supervisor runs at the default 100 and the workload keeps the 20.
+# supervisor runs at the default 100 and the workload keeps the low share.
 #
 # Both halves are checked at startup against the live cgroup files
 # (bot/discord/resource_alerts.py): this unit must read 100, the sessions
-# slice must read 20. Keep the numbers here in step with
+# slice must read cpu.idle=1 and io.weight 20. Keep the numbers here in step with
 # RESOURCE_*_WEIGHT_EXPECTED and SESSION_SLICE_*_WEIGHT_EXPECTED in
 # bot/config.py.
 # --- Who oomd is allowed to kill ---
@@ -190,8 +198,8 @@ MemoryMax=13G
 #
 # Two halves fix that and both are needed. This line tells oomd to skip the
 # supervisor when it chooses a victim. The other half is in the bot: sessions
-# now spawn into transient scopes in app-claudesessions.slice (see
-# scripts/app-claudesessions.slice and bot/claude/cgroups.py), which gives
+# now spawn into transient scopes in claudesessions.slice (see
+# scripts/claudesessions.slice and bot/claude/cgroups.py), which gives
 # oomd a session-sized victim to pick instead of a 300 MB asyncio loop that
 # is holding twelve conversations open.
 #

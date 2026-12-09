@@ -2770,6 +2770,7 @@ def _oomd_pressure(
     avail: float | None = 8000.0,
     swap: float | None = 10.0,
     psi: float | None = 0.0,
+    own_limit: float | None = None,
 ) -> memory.MemoryPressure:
     """Drive the real classifier with only the oomd rule able to fire."""
     saved = (
@@ -2789,11 +2790,54 @@ def _oomd_pressure(
             critical_swap_pct=90.0, critical_psi_pct=40.0, tight_psi_pct=10.0,
             oomd_limit_pct=limit,
             oomd_tight_fraction=0.6, oomd_critical_fraction=0.8,
+            own_cgroup=Path("/nonexistent/claudesessions.slice") if own_limit else None,
+            own_oomd_limit_pct=own_limit,
         )
     finally:
         (memory.available_mb, memory.swap_used_pct, memory.psi_some_avg10,
          memory.cgroup_memory, memory.slice_cgroup_psi_avg10,
          memory.own_cgroup_psi_avg10) = saved                # type: ignore[assignment]
+
+
+def _check_own_slice_oomd(failures: list[str]) -> None:
+    """The sessions slice's own oomd limit is read on its own.
+
+    Since 2026-12-09 the sessions run in a top-level slice, so app.slice's
+    stall no longer contains theirs. A fleet thrashing toward its own 70%
+    kill line while app.slice reads calm must still hold new sessions.
+    """
+    calm_parent = _oomd_pressure(2.0, 50.0, 80.0, own_limit=70.0)
+    if not calm_parent.oomd_at_least(memory.PRESSURE_TIGHT):
+        failures.append(
+            "the sessions slice at 50% stall against its own 70% oomd limit "
+            f"did not hold admission: {calm_parent.summary()}"
+        )
+    crit = _oomd_pressure(2.0, 60.0, 80.0, own_limit=70.0)
+    if crit.oomd_level != memory.PRESSURE_CRITICAL:
+        failures.append(
+            "the sessions slice at 60% of a 70% oomd limit (past the 0.8 "
+            f"fraction) was not critical: {crit.summary()}"
+        )
+    quiet = _oomd_pressure(2.0, 5.0, 80.0, own_limit=70.0)
+    if quiet.oomd_level != memory.PRESSURE_OK:
+        failures.append(
+            f"a quiet sessions slice was escalated: {quiet.summary()}"
+        )
+    # The worse verdict stands: a critical parent is not downgraded by a
+    # merely tight sessions slice.
+    both = _oomd_pressure(70.0, 45.0, 80.0, own_limit=70.0)
+    if both.oomd_level != memory.PRESSURE_CRITICAL:
+        failures.append(
+            "a tight sessions slice downgraded a critical parent slice: "
+            f"{both.summary()}"
+        )
+    # No own limit: the classifier is exactly the old one.
+    old = _oomd_pressure(2.0, 50.0, 80.0)
+    if old.oomd_level != memory.PRESSURE_OK:
+        failures.append(
+            "without an own-slice limit the sessions' stall escalated anyway: "
+            f"{old.summary()}"
+        )
 
 
 def _check_oomd_escalation(failures: list[str]) -> None:
@@ -2995,14 +3039,17 @@ def _check_weight_selfcheck(failures: list[str]) -> None:
 
 
 def _check_slice_weight_selfcheck(failures: list[str]) -> None:
-    """The 20 moved to the sessions slice, so the check has to follow it.
+    """The low CPU share moved to the sessions slice, so the check follows it.
 
     Until 2026-09-22 the only weight anything verified was the supervisor's,
     which is now the one where a wrong reading costs the least. The number
-    that keeps a compile farm off the desktop lives on
-    app-claudesessions.slice and had nothing looking at it at all.
+    that keeps a compile farm off the desktop lives on the sessions slice and
+    had nothing looking at it at all. Since 2026-12-09 that number is
+    CPUWeight=idle, which the kernel shows as cpu.idle=1, not as a weight.
     """
-    want_cpu = config.SESSION_SLICE_CPU_WEIGHT_EXPECTED
+    want_idle, want_cpu = cgroups.parse_cpu_expectation(
+        config.SESSION_SLICE_CPU_WEIGHT_EXPECTED
+    )
     want_io = config.SESSION_SLICE_IO_WEIGHT_EXPECTED
     wrong = 100 if want_cpu != 100 else 20
     with tempfile.TemporaryDirectory() as td:
@@ -3010,7 +3057,13 @@ def _check_slice_weight_selfcheck(failures: list[str]) -> None:
         saved = cgroups.session_slice_path
         try:
             cgroups.session_slice_path = lambda: root   # type: ignore[assignment]
-            (root / "cpu.weight").write_text(f"{want_cpu}\n", encoding="utf-8")
+            # An idle slice keeps cpu.weight at its default 100, which must
+            # not read as wrong.
+            (root / "cpu.weight").write_text(
+                f"{100 if want_idle else want_cpu}\n", encoding="utf-8",
+            )
+            if want_idle:
+                (root / "cpu.idle").write_text("1\n", encoding="utf-8")
             (root / "io.weight").write_text(
                 f"default {want_io}\n", encoding="utf-8",
             )
@@ -3021,13 +3074,18 @@ def _check_slice_weight_selfcheck(failures: list[str]) -> None:
                     f"wrong: {good.summary()}"
                 )
 
-            (root / "cpu.weight").write_text(f"{wrong}\n", encoding="utf-8")
+            if want_idle:
+                (root / "cpu.idle").write_text("0\n", encoding="utf-8")
+                desc = "cpu.idle=0 against an expected idle slice"
+            else:
+                (root / "cpu.weight").write_text(f"{wrong}\n", encoding="utf-8")
+                desc = f"cpu.weight={wrong} against an expected {want_cpu}"
             bad = cgroups.check_session_slice_weights()
             if bad.ok():
                 failures.append(
-                    f"the sessions slice at cpu.weight={wrong} against an "
-                    f"expected {want_cpu} was reported as fine; that is the "
-                    "2026-09-08 incident with nothing watching for it"
+                    f"the sessions slice at {desc} was reported as fine; "
+                    "that is the 2026-09-08 incident with nothing watching "
+                    "for it"
                 )
             text = bad.warning_text()
             if config.SESSION_SLICE not in text:
@@ -3044,6 +3102,8 @@ def _check_slice_weight_selfcheck(failures: list[str]) -> None:
             # Unreadable is not wrong, same rule as the supervisor's check.
             (root / "cpu.weight").unlink()
             (root / "io.weight").unlink()
+            if want_idle:
+                (root / "cpu.idle").unlink()
             blank = cgroups.check_session_slice_weights()
             if not blank.ok() or blank.warning_text():
                 failures.append(
@@ -3149,21 +3209,27 @@ def _check_app_slice_ceiling(failures: list[str]) -> None:
             f"MemoryMax ({hard:.0f}MB)"
         )
 
-    # The ladder has to nest: the fleet's own hard cap must sit below the
-    # tree's, or the tree's ceiling is reached first and oomd picks a victim
-    # from all of app.slice -- the browser, the desktop apps -- when the thing
-    # actually filling it was our sessions. Same arithmetic rule as the
-    # per-session ceiling against the slice budget.
-    sess = REPO_ROOT / "scripts" / f"{config.SESSION_SLICE}"
-    if sess.exists():
-        fleet_hard = _as_mb(_ini_value(sess.read_text(encoding="utf-8"), "MemoryMax") or "")
-        if fleet_hard is not None and fleet_hard >= hard:
-            failures.append(
-                f"the sessions slice MemoryMax ({fleet_hard:.0f}MB) is not "
-                f"below app.slice's ({hard:.0f}MB), so the tree's ceiling can "
-                "be reached before the fleet's and the victim is chosen from "
-                "every application on the machine"
-            )
+    # Until 2026-12-09 the ladder nested: the sessions slice lived inside
+    # app.slice and its hard cap had to sit below app.slice's. Since then the
+    # sessions slice is a top-level sibling, and the invariant the conf
+    # states is a sum instead: the trees that cannot fully leave RAM (cron's
+    # 9G with no swap, app.slice treated as unswappable, ~3.1G outside both)
+    # fit in the machine's 31.2 GiB together at their hard caps. Machine
+    # specific, like the conf it checks.
+    if "-" in config.SESSION_SLICE.removesuffix(".slice"):
+        failures.append(
+            f"{config.SESSION_SLICE} has a dash, so systemd nests it inside "
+            "another slice. CPUWeight=idle only ranks a cgroup against its "
+            "siblings, so a nested sessions slice would be idle against "
+            "Discord and the browsers but not against the rest of the machine"
+        )
+    cron_mb, outside_mb, ram_mb = 9 * 1024, 3.1 * 1024, 31.2 * 1024
+    if hard + cron_mb + outside_mb > ram_mb:
+        failures.append(
+            f"app.slice MemoryMax ({hard / 1024:.1f}G) plus cron.slice's 9G "
+            "and ~3.1G outside both exceeds 31.2G of RAM; the desktop and "
+            "the position watchers are no longer protected by arithmetic"
+        )
 
     # config and the shipped file must agree, for the same reason the weight
     # expectations must match the unit files: the startup check compares the
@@ -3312,11 +3378,10 @@ def _check_session_slice_units(failures: list[str]) -> None:
         inner = int(limit.group(1))
         if inner >= 80:
             failures.append(
-                f"the sessions slice is armed at {inner}%, at or above "
-                "app.slice's 80%. The inner limit has to be reached FIRST, "
-                "or app.slice fires and picks this whole slice -- every "
-                "session at once, which is the outcome the split exists to "
-                "prevent"
+                f"the sessions slice is armed at {inner}%, at or above the "
+                "80% every other user slice carries. The sessions' limit has "
+                "to be reached FIRST, so oomd kills one session before it "
+                "starts on app.slice, where Discord and the supervisor live"
             )
 
     for knob in ("MemoryHigh", "MemoryMax"):
@@ -3328,6 +3393,16 @@ def _check_session_slice_units(failures: list[str]) -> None:
         failures.append(
             f"the sessions slice MemoryHigh ({high:.0f}MB) is not below its "
             f"MemoryMax ({hard:.0f}MB)"
+        )
+    want_idle, _ = cgroups.parse_cpu_expectation(
+        config.SESSION_SLICE_CPU_WEIGHT_EXPECTED
+    )
+    cpu_frag = (_ini_value(frag, "CPUWeight") or "").strip().lower()
+    if want_idle and cpu_frag != "idle":
+        failures.append(
+            f"config expects the sessions slice to be idle but the shipped "
+            f"unit says CPUWeight={cpu_frag or '(unset)'}; the startup check "
+            "would report a correctly installed machine as broken"
         )
     for knob in ("CPUWeight", "IOWeight"):
         if knob not in frag:
@@ -3386,6 +3461,7 @@ async def _amain() -> int:
     _check_pressure_classifier(failures)
     _check_cgroup_psi_readers(failures)
     _check_oomd_policy_parse(failures)
+    _check_own_slice_oomd(failures)
     _check_oomd_escalation(failures)
     _check_weight_selfcheck(failures)
     _check_slice_weight_selfcheck(failures)

@@ -21,27 +21,34 @@ requires twenty seconds of sustained stall, and a runtime allocating gigabytes
 in seconds with no swap runway reaches global OOM first. A pressure watchdog is
 a reaction; a ceiling is an invariant, and the tree had none.
 
-`scripts/app.slice.d/50-memory.conf` installs one: `MemoryHigh=25G`,
-`MemoryMax=27G`. Four things that must not drift:
+`scripts/app.slice.d/50-memory.conf` installs one: `MemoryHigh=16G`,
+`MemoryMax=18G` (25G/27G until 2026-12-09, while the bot's sessions still
+lived inside `app.slice`). Four things that must not drift:
 
 - **`MemoryMax` is the point, `MemoryHigh` is the courtesy.** High throttles
   and reclaims and kills nothing, which buys oomd the sustained stall it needs
   to choose deliberately. Max is what makes the kill happen *inside*
   `app.slice`, so the victim is an application chosen from applications. Same
-  reasoning as `app-claudesessions.slice` one level down: give the killer a
+  reasoning as the sessions slice's own ceiling: give the killer a
   correctly sized victim and the failure stops being everybody's.
 - **The desktop is a sibling, not a descendant.** plasmashell, kwin and the
   rest run in `session.slice`; `app.slice` holds Chrome, Steam, Discord,
-  Telegram, the bot and its sessions. That is what makes a cgroup OOM in here
+  Telegram and the bot's supervisor (its sessions moved out to the top-level
+  `claudesessions.slice` on 2026-12-09). That is what makes a cgroup OOM in here
   survivable, and it is worth re-checking before tightening anything: if the
   shell ever moves into `app.slice`, this ceiling starts being able to kill it.
-- **The ladder nests, and the harness asserts it.** The sessions slice's
-  `MemoryMax` (21G) must stay below the tree's (27G), or the tree's ceiling is
-  reached first and oomd picks a victim from every application on the machine
-  when the thing filling it was our own fleet. Same arithmetic rule as the
-  per-session ceiling against the slice budget.
-- **25G is above the working set on purpose.** 18.8 GB anon when this was
-  written. A soft ceiling at the working set does not hold a cgroup there, it
+- **The hard caps that cannot swap add up, and the harness asserts it.**
+  Until 2026-12-09 the sessions slice nested inside `app.slice` and the rule
+  was "its 21G below the tree's 27G". Now they are siblings, and the rule is
+  that `cron.slice`'s 9G (no swap) plus `app.slice`'s `MemoryMax` plus the
+  ~3.1G that lives outside both stays under physical RAM: 9 + 18 + 3.1 =
+  30.1G on 31.2G. The sessions slice is not in that sum and cannot be; it is
+  covered by reclaim of its page cache, its own `MemoryHigh`, oomd at 70% on
+  the slice, and swap. The conf file states that as the weaker guarantee it is.
+- **16G is above the working set on purpose.** Without the sessions the tree
+  peaked at 10.2 GB (7.6 GB anon) over 2026-12-09 17:00-17:40; 16G is about
+  twice the anon, so only a leak reaches it. (The old 25G sat above an
+  18.8 GB anon working set that included the sessions.) A soft ceiling at the working set does not hold a cgroup there, it
   makes the kernel reclaim continuously to hold it there, and continuous
   reclaim is the stall oomd kills on -- the mistake already made once with
   `SESSION_MEM_HIGH_MB` and documented in
@@ -56,9 +63,11 @@ drop-in quietly not being installed, which is invisible until the machine
 dies. A ceiling *tighter* than expected passes -- tighter is still bounded,
 and a smaller machine may set one on purpose -- while "reads `max`" and "so
 high it could never bind" are findings. `app_slice_path()` resolves the tree
-by **name**, walking up: asking for "the slice one level up" is correct from
-the supervisor and returns `app-claudesessions.slice` from inside a session
-scope, which is exactly what the check's first live run reported about itself.
+through systemd (`systemctl --user show app.slice -p ControlGroup`) and falls
+back to walking up by **name**: asking for "the slice one level up" is correct
+from the supervisor and returned the old nested sessions slice from inside a
+session scope, which is exactly what the check's first live run reported about
+itself.
 
 Chrome carries `MemoryHigh=12G` and deliberately no `MemoryMax`
 (`~/.config/systemd/user/app-google\x2dchrome@.service.d/50-memory.conf`, a
@@ -72,7 +81,7 @@ renderer on a page being looked at.
 
 This repo calls the supervisor a ~250 MB asyncio loop in several places, and
 that number is an argument: it is why `claude-bot.service` keeps the default
-CPU weight while the sessions slice carries 20, and why its `MemoryMax` stays
+CPU weight while the sessions slice runs at idle, and why its `MemoryMax` stays
 large. It read 1.07 GB after 24 hours of uptime on 2026-09-23. One reading
 cannot separate a large working set from a slow leak, and nothing had recorded
 the shape over time, so the question was unanswerable rather than answered.

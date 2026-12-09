@@ -7,8 +7,9 @@
 #   * stale CLAUDE_BINARY path in .env      -> repoints it at the real claude
 #
 # For a machine that should always be running the bot, prefer the systemd user
-# service (scripts/claude-bot.service) — it restarts on crash and survives a
-# reboot. This script is the manual / one-off equivalent.
+# service (scripts/claude-bot.service), which restarts on crash and survives a
+# reboot. Once that unit is installed this script only restarts it (step 0);
+# the rest is the manual equivalent for a machine without it.
 set -uo pipefail
 cd "$(dirname "$0")"
 
@@ -22,13 +23,19 @@ fail() {
     exit 1
 }
 
-# --- 0. don't fight the systemd service -------------------------------------
-# When claude-bot.service is active it owns the bot process. This script's first
-# act is to kill any running bot, which systemd would immediately restart — and
-# then we'd start a second, unmanaged copy on top. Hand over instead.
-# INVOCATION_ID is set by systemd, so the service's own ExecStart skips this.
-if [[ -z "${INVOCATION_ID:-}" ]] && systemctl --user is-active --quiet claude-bot.service 2>/dev/null; then
-    echo "claude-bot.service is running — restarting through systemd instead of starting a second copy."
+# --- 0. the service is the one launcher ------------------------------------
+# When claude-bot.service is installed it owns the bot process, running or not.
+# Starting a copy here instead puts the bot outside the unit and leaves the
+# service exiting against our PID lock. That happened on 2026-12-07: this script
+# was double-clicked from Dolphin, and the old guard read INVOCATION_ID to tell
+# "am I the service?". Every KDE app unit sets that too, so the guard stood
+# down, step 4 killed the service's bot and step 5 started its own. The bot ran in
+# Dolphin's transient unit for two days while the service restarted 17,900
+# times. So: hand over whenever the unit is installed, and tell "am I the
+# service?" from our own cgroup, never from the environment.
+if [[ "$(systemctl --user show -p LoadState --value claude-bot.service 2>/dev/null)" == "loaded" ]] \
+        && ! grep -q 'claude-bot\.service' /proc/self/cgroup 2>/dev/null; then
+    echo "claude-bot.service is installed, so (re)starting the bot through systemd."
     systemctl --user restart claude-bot.service || fail "systemctl restart failed"
     systemctl --user --no-pager --lines=0 status claude-bot.service || true
     [[ "$GUI" == "1" ]] && read -r -p "Press Enter to close..."
