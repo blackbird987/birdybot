@@ -145,7 +145,9 @@ class RebootResult(enum.Enum):
       after ``REBOOT_DRAIN_TIMEOUT_SECS``).
     - ``DEFERRED``: another non-self task was active; ``reboot_request.deferred.json``
       written for diagnostics. Auto-promoted at the next idle session-end (within
-      ``REBOOT_DEFERRED_TTL_SECS``); dropped after that.
+      ``REBOOT_DEFERRED_TTL_SECS``); dropped after that. Once it has waited
+      ``REBOOT_DEFER_GRACE_SECS`` it is queued instead, as a drain that holds
+      new work but never kills running work.
     """
     QUEUED = "queued"
     DEFERRED = "deferred"
@@ -290,6 +292,12 @@ class ClaudeRunner(
         self._on_idle_callback: Callable[[], Awaitable[None]] | None = None
         self._idle_loop: asyncio.AbstractEventLoop | None = None
         self._drain_timer_task: asyncio.Task | None = None
+        # True while the running drain timer is the waiting kind (a deferred
+        # reboot that used up its grace), which never kills running work.
+        self._drain_timer_soft = False
+        # Fires when a deferred reboot's grace runs out, so the drain starts
+        # on time even if no session happens to end at that moment.
+        self._defer_escalation: asyncio.TimerHandle | None = None
 
         # Side channel: classification of the most recent merge_branch
         # failure per instance. Populated inside the per-repo locked section
@@ -1687,6 +1695,12 @@ class ClaudeRunner(
         """Whether a reboot is pending and no new work should start."""
         return self._draining
 
+    @property
+    def is_soft_draining(self) -> bool:
+        """Draining for a deferred reboot that waits for running work and
+        kills nothing, so a forced reboot is still worth asking for."""
+        return self._draining and self._drain_timer_soft
+
     def is_session_active(self, session_id: str | None) -> bool:
         """Check if a task is currently running for this session."""
         if not session_id:
@@ -1758,29 +1772,58 @@ class ClaudeRunner(
         reboot paths (slash command, Deploy button) that already coordinate
         with ``wait_until_idle`` and want to proceed regardless.
 
+        Waiting for a moment with nothing running can starve: in a busy
+        fleet every session that ends finds another still running. So the
+        deferral is bounded. ``first_deferred_at`` travels with the request
+        through every re-defer, and once it is ``REBOOT_DEFER_GRACE_SECS``
+        old the request is queued anyway, as a waiting drain: new work is
+        held for after the restart, and the reboot fires when the running
+        sessions finish. Running work is never killed for it. A timer makes
+        that happen on time even when no session ends at the right moment.
+
+        A request that arrives while a reboot is already queued joins it
+        (the resume prompts are merged at execution) instead of deferring
+        separately.
+
         Atomicity: this function is sync and runs on the asyncio event loop.
         The check + queue happen without an intervening ``await``, so no
         TOCTOU window exists where a new task spawns between them.
         """
+        if self._reboot_requests and not force:
+            self._reboot_requests.append(data)
+            self._maybe_fire_idle_reboot()
+            return RebootResult.QUEUED
+
         other_active = [] if force else [
             iid for iid in self._active_tasks
             if current_iid is None or iid != current_iid
         ]
         if other_active:
-            try:
-                deferred = dict(data)
-                deferred["blocked_by"] = list(other_active)
-                deferred["blocked_at"] = datetime.now(timezone.utc).isoformat()
-                config.REBOOT_REQUEST_DEFERRED_FILE.write_text(
-                    _json_mod.dumps(deferred, indent=2), encoding="utf-8",
+            now = datetime.now(timezone.utc)
+            first = self._first_deferred_at(data, now)
+            waited = (now - first).total_seconds()
+            if waited < config.REBOOT_DEFER_GRACE_SECS:
+                try:
+                    deferred = dict(data)
+                    deferred["blocked_by"] = list(other_active)
+                    deferred["blocked_at"] = now.isoformat()
+                    deferred["first_deferred_at"] = first.isoformat()
+                    config.REBOOT_REQUEST_DEFERRED_FILE.write_text(
+                        _json_mod.dumps(deferred, indent=2), encoding="utf-8",
+                    )
+                except Exception:
+                    log.exception("Failed to write deferred reboot file")
+                log.warning(
+                    "Reboot deferred, %d other task(s) active: %s",
+                    len(other_active), other_active,
                 )
-            except Exception:
-                log.exception("Failed to write deferred reboot file")
+                self._arm_defer_escalation(config.REBOOT_DEFER_GRACE_SECS - waited)
+                return RebootResult.DEFERRED
             log.warning(
-                "Reboot deferred — %d other task(s) active: %s",
-                len(other_active), other_active,
+                "Reboot has waited %.0fs for a quiet moment; holding new work "
+                "until %d running task(s) finish: %s",
+                waited, len(other_active), other_active,
             )
-            return RebootResult.DEFERRED
 
         # A queued reboot supersedes any prior deferred state — clear the
         # deferred file so a stale defer from earlier can't auto-promote
@@ -1789,12 +1832,84 @@ class ClaudeRunner(
             config.REBOOT_REQUEST_DEFERRED_FILE.unlink(missing_ok=True)
         except OSError:
             pass
+        self._cancel_defer_escalation()
 
         self._draining = True
         self._reboot_requests.append(data)
         self._maybe_fire_idle_reboot()
-        self._start_drain_timer()
+        self._start_drain_timer(soft=bool(other_active))
         return RebootResult.QUEUED
+
+    @staticmethod
+    def _first_deferred_at(data: dict, now: datetime) -> datetime:
+        """When the bot first started waiting to reboot, for this request.
+
+        The earlier of the request's own ``first_deferred_at`` (a promoted
+        deferral carries it) and the one on a deferred record still on disk
+        (a newer request replaces that record but not how long the bot has
+        already been waiting). A record past ``REBOOT_DEFERRED_TTL_SECS`` is
+        not counted: it is about to be dropped as stale, and its clock would
+        start a drain for a request that has not waited at all. Never later
+        than ``now``.
+        """
+        candidates = [parse_iso_utc(data.get("first_deferred_at"))]
+        try:
+            on_disk = _json_mod.loads(
+                config.REBOOT_REQUEST_DEFERRED_FILE.read_text(encoding="utf-8"),
+            )
+        except (OSError, ValueError):
+            on_disk = None
+        if isinstance(on_disk, dict):
+            blocked_at = parse_iso_utc(on_disk.get("blocked_at"))
+            if (blocked_at is not None
+                    and (now - blocked_at).total_seconds() <= config.REBOOT_DEFERRED_TTL_SECS):
+                candidates.append(parse_iso_utc(on_disk.get("first_deferred_at")))
+        known = [c for c in candidates if c is not None]
+        return min([now, *known])
+
+    def _arm_defer_escalation(self, delay_secs: float) -> None:
+        """Re-check the deferred reboot when its grace runs out.
+
+        Armed once per deferral. Later re-defers keep the same
+        ``first_deferred_at``, so the armed time is already right.
+        """
+        if self._idle_loop is None or self._defer_escalation is not None:
+            return
+        # One second past the deadline, so the re-check sees the grace spent.
+        self._defer_escalation = self._idle_loop.call_later(
+            max(delay_secs, 0.0) + 1.0, self._escalate_deferred_reboot,
+        )
+
+    def _cancel_defer_escalation(self) -> None:
+        if self._defer_escalation is not None:
+            self._defer_escalation.cancel()
+            self._defer_escalation = None
+
+    def _escalate_deferred_reboot(self) -> None:
+        """The deferred reboot's grace ran out: re-submit it.
+
+        ``request_reboot`` then queues it as a waiting drain (or right away, if
+        nothing is running by now). A no-op when the deferral was already
+        promoted and queued by a session ending in the meantime.
+        """
+        self._defer_escalation = None
+        if self._reboot_requests:
+            return
+        try:
+            data = _json_mod.loads(
+                config.REBOOT_REQUEST_DEFERRED_FILE.read_text(encoding="utf-8"),
+            )
+        except FileNotFoundError:
+            return
+        except (OSError, ValueError):
+            log.exception("Could not read the deferred reboot to start its drain")
+            return
+        if not isinstance(data, dict):
+            return
+        data.pop("blocked_by", None)
+        data.pop("blocked_at", None)
+        result = self.request_reboot(data)
+        log.info("Deferred reboot's grace ran out; re-submitted it: %s", result.name)
 
     def pending_reboots(self) -> list[dict]:
         """Return a copy of pending reboot requests."""
@@ -1809,9 +1924,11 @@ class ClaudeRunner(
         """
         self._reboot_requests.clear()
         self._draining = False
+        self._cancel_defer_escalation()
         if self._drain_timer_task and not self._drain_timer_task.done():
             self._drain_timer_task.cancel()
             self._drain_timer_task = None
+        self._drain_timer_soft = False
 
     @staticmethod
     def purge_drain_queue() -> None:
@@ -1869,18 +1986,83 @@ class ClaudeRunner(
                 lambda: self._idle_loop.create_task(self._on_idle_callback())
             )
 
-    def _start_drain_timer(self) -> None:
-        """Start a background timer that force-kills processes after drain timeout."""
+    def _start_drain_timer(self, *, soft: bool = False) -> None:
+        """Start the background timer that ends a drain.
+
+        The ordinary drain force-kills what is still running after
+        ``REBOOT_DRAIN_TIMEOUT_SECS``. A ``soft`` drain (a deferred reboot
+        that used up its grace) never kills: it waits for running sessions
+        to finish, and only clears leftover task records once no session
+        process has run for ``REBOOT_SOFT_DRAIN_ORPHAN_SECS``. A forced reboot arriving during a
+        soft drain switches it to the ordinary timer; a soft request never
+        weakens an ordinary drain.
+        """
         if self._drain_timer_task and not self._drain_timer_task.done():
-            return  # Timer already running
+            if soft or not self._drain_timer_soft:
+                return  # Timer already running, at least as strict
+            self._drain_timer_task.cancel()
         if not self._idle_loop:
             log.warning("No event loop for drain timer — reboot may hang")
+            return
+        self._drain_timer_soft = soft
+        if soft:
+            log.info(
+                "Reboot drain started: holding new work until running sessions "
+                "finish; nothing will be killed",
+            )
+            self._drain_timer_task = self._idle_loop.create_task(self._soft_drain_watch())
             return
         log.info(
             "Reboot drain started — will force-kill in %ds if not idle",
             config.REBOOT_DRAIN_TIMEOUT_SECS,
         )
         self._drain_timer_task = self._idle_loop.create_task(self._drain_timeout())
+
+    async def _soft_drain_watch(self, poll_secs: float = 30.0) -> None:
+        """Wait out a soft drain without killing anything.
+
+        The reboot itself fires from ``end_task`` when the last task ends.
+        This only covers task records that outlive their process (the
+        orphans the ordinary drain clears after killing): once no session
+        process has run for ``REBOOT_SOFT_DRAIN_ORPHAN_SECS`` straight, the
+        leftover records are cleared so the reboot is not held forever by
+        bookkeeping. A session that keeps running holds the drain until it
+        ends or the lifetime watchdog reaps it; a forced reboot ends it
+        sooner. Logs what it is waiting on every ten minutes.
+        """
+        quiet_since: float | None = None
+        last_note = time.monotonic()
+        try:
+            while self._reboot_requests and (self._active_tasks or self._processes):
+                now = time.monotonic()
+                if self._processes:
+                    quiet_since = None
+                elif quiet_since is None:
+                    quiet_since = now
+                elif now - quiet_since >= config.REBOOT_SOFT_DRAIN_ORPHAN_SECS:
+                    log.warning(
+                        "Reboot drain: no session process for %ds; clearing "
+                        "leftover task records %s",
+                        config.REBOOT_SOFT_DRAIN_ORPHAN_SECS, list(self._active_tasks),
+                    )
+                    self.force_clear_tasks()
+                    self._maybe_fire_idle_reboot()
+                    return
+                if now - last_note >= 600:
+                    last_note = now
+                    log.info(
+                        "Reboot drain still waiting on %d task(s), %d process(es): %s",
+                        len(self._active_tasks), len(self._processes),
+                        list(self._active_tasks),
+                    )
+                await asyncio.sleep(poll_secs)
+            # Idle now. end_task fired the reboot if a task ended last, but a
+            # run with no task record (a scheduled job) ends without it.
+            self._maybe_fire_idle_reboot()
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            log.exception("Soft drain watch error")
 
     async def _drain_timeout(self) -> None:
         """Wait for drain timeout, then force-kill remaining processes and tasks."""
@@ -1889,7 +2071,10 @@ class ClaudeRunner(
             if not self._reboot_requests:
                 return  # Reboot already executed normally
             if not self._active_tasks and not self._processes:
-                return  # Already idle
+                # Already idle. A run with no task record (a scheduled job)
+                # ends without calling end_task, so nothing fired the reboot.
+                self._maybe_fire_idle_reboot()
+                return
             log.warning(
                 "Reboot drain timed out after %ds — killing %d tasks, %d processes",
                 config.REBOOT_DRAIN_TIMEOUT_SECS,

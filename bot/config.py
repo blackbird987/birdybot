@@ -758,6 +758,20 @@ REBOOT_DRAIN_TIMEOUT_SECS: int = int(os.getenv("REBOOT_DRAIN_TIMEOUT_SECS", "600
 # this many seconds the original intent is too stale to be safely resumed and
 # the deferred file is dropped with an ERROR log line instead.
 REBOOT_DEFERRED_TTL_SECS: int = int(os.getenv("REBOOT_DEFERRED_TTL_SECS", "3600"))
+# How long a deferred reboot waits for a moment with nothing running before it
+# makes one: past this, the bot stops starting new work (messages, buttons and
+# schedules wait for the restart) and reboots once the running sessions finish.
+# Running sessions are never killed for it. Without this a busy fleet starves a
+# deferred reboot indefinitely: on 2026-12-09 one was deferred 37 times between
+# 17:57 and 19:31, because each session that ended found another running.
+REBOOT_DEFER_GRACE_SECS: int = int(os.getenv("REBOOT_DEFER_GRACE_SECS", "900"))
+# During that waiting drain, task records left with no session process at all
+# for this long are cleared so leaked bookkeeping cannot hold the reboot
+# forever. Longer than the ordinary drain's 600 s on purpose: a chain step with
+# no CLI process (the test suite, a merge) legitimately runs for minutes.
+REBOOT_SOFT_DRAIN_ORPHAN_SECS: int = int(
+    os.getenv("REBOOT_SOFT_DRAIN_ORPHAN_SECS", "1800")
+)
 TITLE_TIMEOUT_SECS: int = int(os.getenv("TITLE_TIMEOUT_SECS", "15"))
 INSTANCE_RETENTION_DAYS: int = int(os.getenv("INSTANCE_RETENTION_DAYS", "7"))
 # Hard cap on retained terminal (completed/failed/killed) instances. Even if

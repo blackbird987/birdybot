@@ -445,8 +445,10 @@ async def _handle_reboot_repo(
     method = config.get("method", "command")
 
     if method == "self":
-        # Guard against duplicate button clicks while already draining
-        if bot._runner.is_draining:
+        # Guard against duplicate button clicks while already draining. A
+        # soft drain (a deferred reboot waiting on running work) is let
+        # through: the tap is how the owner forces it, as /reboot does.
+        if bot._runner.is_draining and not bot._runner.is_soft_draining:
             await interaction.followup.send(
                 "Reboot already in progress.", ephemeral=True,
             )

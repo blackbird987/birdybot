@@ -1850,6 +1850,10 @@ async def check_reboot_request(ctx: RequestContext) -> None:
         or ctx.runner.active_instance_for_channel(ctx.channel_id)
     )
 
+    # A promoted deferral carries first_deferred_at; only a request's first
+    # deferral is announced. Re-defers happen at every session end while the
+    # fleet is busy, and each used to post the same notice again.
+    first_deferral = "first_deferred_at" not in data
     result = ctx.runner.request_reboot(data, current_iid=current_iid)
     if result is RebootResult.DEFERRED:
         blocked_by: list[str] = []
@@ -1865,16 +1869,20 @@ async def check_reboot_request(ctx: RequestContext) -> None:
         # data["channel_id"] was filled in via setdefault above and is always
         # populated for both fresh and auto-promoted requests.
         notice_channel = data.get("channel_id") or ctx.channel_id
-        try:
-            await ctx.messenger.send_text(
-                notice_channel,
-                f"Reboot deferred — {blocked_str} active on another thread. "
-                "It will retry automatically when they finish (within 1 h), "
-                "or you can `/kill` them to apply now.",
-                silent=True,
-            )
-        except Exception:
-            log.exception("Failed to send deferred-reboot notice")
+        if first_deferral:
+            grace_min = max(1, round(config.REBOOT_DEFER_GRACE_SECS / 60))
+            try:
+                await ctx.messenger.send_text(
+                    notice_channel,
+                    f"Reboot waiting: {blocked_str} still running on another "
+                    "thread. It goes ahead as soon as they finish. If that takes "
+                    f"over {grace_min} min, the bot stops starting new work until "
+                    "they do, and new messages are replayed after the restart. "
+                    "Running work is not killed.",
+                    silent=True,
+                )
+            except Exception:
+                log.exception("Failed to send deferred-reboot notice")
         log.info(
             "Reboot deferred (reason: %s, blocked_by: %s)",
             data.get("message", "reboot requested"),

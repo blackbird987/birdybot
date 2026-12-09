@@ -94,6 +94,12 @@ class Scheduler:
             await asyncio.sleep(30)
 
     async def _check_schedules(self) -> None:
+        # A reboot drain holds new work for after the restart. A due schedule
+        # simply stays due and fires on the first tick after it, which is
+        # safer than queueing it for replay: an aborted reboot purges that
+        # queue. Starting it here instead would keep the drain from ending.
+        if self._runner.is_draining:
+            return
         self._store.reload_if_changed()
         now = datetime.now(timezone.utc)
         for sched in self._store.list_schedules():
