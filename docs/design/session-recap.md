@@ -16,6 +16,7 @@ Now the end is one card:
     You asked   Fix the login that kept logging people out
     Before      • Users were logged out after every deploy
     Now         • Sessions survive a deploy
+    Decided     • A failed refresh logs out. Rejected: retrying, it could loop
     For you     • Log in once on a real phone
     Next        1. **Add the expiry test**: Write a test that ...
     Notes       • 2 review leftovers filed in TODO.md
@@ -26,7 +27,8 @@ Now the end is one card:
 
 The shape is the same for every kind of work (a fix, a feature, research, a
 decision, a refactor): what was asked, how things stood, how they stand now,
-what is the owner's to do, what could come next. It does not sort work into
+which calls the session made along the way, what is the owner's to do, what
+could come next. It does not sort work into
 "problem" and "research", because a lot of it is neither.
 
 Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
@@ -48,7 +50,7 @@ Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
 - **The prose from the session itself.** A read-only recap turn
   (`InstanceOrigin.RECAP`) resumes the session with those facts and the
   owner's own messages, and answers in a ```recap block: HEADLINE, ASKED,
-  BEFORE, NOW, FOR_YOU, NEXT (`label | full instruction`), IMAGE. It runs on
+  BEFORE, NOW, DECIDED, FOR_YOU, NEXT (`label | full instruction`), IMAGE. It runs on
   the light model, at the read-only floor with Bash closed, posts nothing of
   its own (its status line is deleted), dispatches no directives and writes no
   history. The last block on the masked text wins.
@@ -58,14 +60,23 @@ Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
   commit subject, the owner's first real message and the changelog. Each of
   those is checked before the spawn, so the thread never gets spawn_from's
   own refusal text in place of a card. `prepare` never raises.
+- **"Decided" is the session's judgment calls, each with what it
+  rejected and why.** Only calls the owner could have an opinion on without
+  the code open: behaviour, scope, trade-offs, things deliberately left out.
+  Never how the code is built (data structures, module layout, naming). The
+  owner's corrections come from knowledge a fresh reviewer does not have
+  (`study/findings/2026-11-04-a-fresh-judge-did-not-catch-what-the-owner.md`),
+  so the card puts the calls in front of the one reader who can catch a
+  wrong one. Up to three bullets; none when nothing qualifies.
 - **"What you asked" skips the go-ahead.** The owner's last messages are
   read newest first and a bare approval ("go", "sgo", "yes do it") is
   skipped by vocabulary (`_approval_only`), not by length: "fix login" is
   short and a real request.
-- **"Nothing" is not an item.** A FOR_YOU or NEXT line that says there is
-  nothing ("none", "no follow-ups needed", "nothing for you right now") is
-  dropped (`_NONE_RE`), because an item that says "none" would hold the
-  thread open for nothing.
+- **"Nothing" is not an item.** A FOR_YOU, NEXT or DECIDED line that says
+  there is nothing ("none", "no follow-ups needed", "no decisions", "nothing
+  for you right now") is dropped (`_NONE_RE`), because an item that says
+  "none" would hold the thread open for nothing, and a Decided field saying
+  "none" is noise.
 - **Secrets are redacted before anything is clipped**, in the recap block and
   in git's own merge lines, so a clip cannot cut a token in half and slip it
   past the redactor.
@@ -83,6 +94,17 @@ Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
   card's Close button (`recap_close:`) is the owner overriding exactly this, so
   it calls the messenger directly. Notes (leftovers, the "merged on my own"
   line, deploy lines) are information, not open items.
+- **Decided is information, never an open item.** Like Notes, it stays out
+  of `Card.open_items`: it never counts toward "N open", never turns the
+  card gold, never pings, never holds the thread and never reaches Needs
+  you. A decision that still needs the owner belongs in FOR_YOU, and the
+  prompt says so. A card with no DECIDED key (an older session, the
+  facts-only fallback) renders exactly as before.
+- **The recap block's cap is 1300 characters, in the prompt only.** It was
+  900 before Decided; three Decided bullets (about 400 characters) do not
+  fit in 900 next to the other keys. The parser does not enforce it: each
+  bullet is clipped on its own (`BULLET_CHARS`). The TL;DR keeps its own
+  900.
 - **Facts are read before the merge.** The branch is gone after it, so the
   chain and the standalone Done call `prepare` first and then
   `_finalize_merge(skip_close=True, report=...)`. The merge line goes into the

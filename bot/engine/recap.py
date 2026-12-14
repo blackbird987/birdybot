@@ -79,7 +79,7 @@ DO_ALL_PREFIX = "Pick up these open items from the end card, in order:"
 
 _BLOCK_RE = re.compile(r"^```recap[ \t]*\n(.*?)^```[ \t]*$", re.S | re.M)
 _KEY_RE = re.compile(
-    r"^\s*(HEADLINE|ASKED|BEFORE|NOW|FOR_YOU|NEXT|IMAGE)\s*:\s*(.*)$", re.I,
+    r"^\s*(HEADLINE|ASKED|BEFORE|NOW|DECIDED|FOR_YOU|NEXT|IMAGE)\s*:\s*(.*)$", re.I,
 )
 _BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 # A "nothing here" answer, in the phrasings a model actually writes. Anchored
@@ -88,9 +88,11 @@ _BULLET_RE = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
 _NONE_RE = re.compile(
     r"^\(?\s*(?:none|nothing(?: else| more)?|n/?a|-+|"
     r"no (?:open (?:items?|points?)|follow[- ]?ups?|actions?|next steps?|"
-    r"further (?:work|steps?|actions?)|more work|todos?|to-dos?))"
+    r"further (?:work|steps?|actions?)|more work|todos?|to-dos?|"
+    r"(?:notable |real |key )?(?:decisions?|choices?|judgment calls?)))"
     r"(?:\s+(?:needed|required|left|open|pending|to do|from you|"
-    r"for (?:you|now|the user)|right now|at the moment|at this (?:point|time)))*"
+    r"for (?:you|now|the user)|right now|at the moment|at this (?:point|time)|"
+    r"were|was|made|taken|worth (?:noting|mentioning)|to (?:note|report)))*"
     r"\s*[.!)]*\s*$",
     re.I,
 )
@@ -174,6 +176,9 @@ class Recap:
     asked: str = ""
     before: list[str] = field(default_factory=list)
     now: list[str] = field(default_factory=list)
+    # The calls the session made, each with what it rejected. Information
+    # only: never an open item, so it never holds the thread open.
+    decided: list[str] = field(default_factory=list)
     for_you: list[str] = field(default_factory=list)
     next: list[NextItem] = field(default_factory=list)
     image: str | None = None
@@ -228,7 +233,8 @@ def parse_recap(text: str | None) -> Recap | None:
     body = text[m.start(1):m.end(1)]
     rec = Recap()
     key = None
-    lists = {"BEFORE": rec.before, "NOW": rec.now, "FOR_YOU": rec.for_you}
+    lists = {"BEFORE": rec.before, "NOW": rec.now, "DECIDED": rec.decided,
+             "FOR_YOU": rec.for_you}
     for raw in body.splitlines():
         km = _KEY_RE.match(raw)
         if km:
@@ -725,7 +731,7 @@ def _fit_embed(title: str, description: str, footer: str,
                fields: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """Shrink the longest fields until the whole embed fits Discord's total.
 
-    Each field is already under its own 1024 ceiling, but six full ones plus
+    Each field is already under its own 1024 ceiling, but seven full ones plus
     the status line add up past 6000, and Discord then refuses the whole card.
     """
     fields = list(fields)
@@ -808,6 +814,10 @@ def build_card(draft: Draft, state: EndState, *, now: float | None = None,
         fields.append(("Before", _bullets([redact_secrets(b) for b in rec.before])))
     if now_lines:
         fields.append(("Now", _bullets([redact_secrets(n) for n in now_lines])))
+    # Decided is information, like Notes: it stays out of open_items, so it
+    # never counts as open, never holds the thread and never reaches Needs you.
+    if rec.decided:
+        fields.append(("Decided", _bullets([redact_secrets(d) for d in rec.decided])))
     if for_you:
         fields.append(("For you", _bullets(for_you)))
     if next_items:

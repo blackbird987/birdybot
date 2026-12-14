@@ -2616,7 +2616,11 @@ TLDR_PROMPT = (
 #
 # Open is strict on purpose: every FOR_YOU or NEXT item keeps the thread
 # open and lists it under Needs you, so a padded list costs the user a close
-# they have to do by hand.
+# they have to do by hand. DECIDED is the other way round: the calls the
+# session made, shown so the owner can catch a wrong one, and information
+# only, so it never holds the thread open. The block's cap is 1300 rather
+# than the TL;DR's 900 because three Decided bullets do not fit in 900 next
+# to the other keys.
 RECAP_SLOT = "<<FACTS>>"
 RECAP_PROMPT = (
     'This work is finished for now. Write the end card the user will read '
@@ -2634,6 +2638,10 @@ RECAP_PROMPT = (
     '- up to 3 bullets: how things stood when they asked\n'
     'NOW:\n'
     '- up to 3 bullets: what is true now\n'
+    'DECIDED:\n'
+    '- up to 3 bullets: a call made in this work, stated as what the '
+    'system does, then the alternative rejected and why, one line each, or '
+    'none\n'
     'FOR_YOU:\n'
     '- what only the user can do (a decision, a login, a check on a real '
     'device), or none\n'
@@ -2654,13 +2662,22 @@ RECAP_PROMPT = (
     'decision that blocks something. No ideas, no nice-to-haves, no '
     '"consider also". If nothing is open, write none. Every open item '
     'keeps this thread open, so padding the list costs the user.\n'
+    '- DECIDED holds only calls the user could have an opinion on without '
+    'the code open: behaviour, scope, trade-offs, and things deliberately '
+    'left out. Never how the code is built (data structures, module layout, '
+    'naming, which library). Each bullet names the choice, then "Rejected:" '
+    'the alternative and why. Good: "A failed push shows a warning and '
+    'stops. Rejected: retrying on its own, because it could push twice." '
+    'Bad: "Used a lock instead of a queue." If nothing qualifies, write '
+    'none. DECIDED is information, not an open item: a decision that still '
+    'needs the user goes in FOR_YOU.\n'
     '- NEXT is only work this session could pick up by itself. The label '
     'is at most 30 characters, then a pipe, then one sentence complete '
     'enough to act on without this card.\n'
     '- IMAGE only when a picture made during the work already shows the '
     'result (a screenshot, a chart). Never make one now. Otherwise none.\n'
     '- The bot already shows the facts below. Do not repeat them.\n'
-    '- The whole block stays under 900 characters. Nothing before or after '
+    '- The whole block stays under 1300 characters. Nothing before or after '
     'it.\n'
     '- Do NOT do new work, do not read files, do not run anything, do not '
     'change anything.\n\n'

@@ -178,6 +178,9 @@ BEFORE:
 NOW:
 - Sessions survive a deploy
 - The token is refreshed before it expires
+DECIDED:
+- A failed refresh logs the user out. Rejected: retrying forever, because a revoked token would loop.
+- Old sessions are left alone. Rejected: a forced logout, because it would hit everyone at once.
 FOR_YOU:
 - Log in once on a real phone
 NEXT:
@@ -186,6 +189,8 @@ NEXT:
 IMAGE: none
 ```
 """
+# The same reply as an older session wrote it, before the DECIDED key.
+FULL_NO_DECIDED = re.sub(r"DECIDED:\n(?:- .*\n)*", "", FULL)
 
 
 # --- parsing ---------------------------------------------------------------
@@ -198,6 +203,10 @@ def case_parse() -> None:
     _check("parse: before/now", r.before == ["Users were logged out after every deploy"]
            and len(r.now) == 2, (r.before, r.now))
     _check("parse: for_you", r.for_you == ["Log in once on a real phone"], r.for_you)
+    _check("parse: decided", r.decided == [
+        "A failed refresh logs the user out. Rejected: retrying forever, because a revoked token would loop.",
+        "Old sessions are left alone. Rejected: a forced logout, because it would hit everyone at once."],
+        r.decided)
     _check("parse: next labels", [n.label for n in r.next] == ["Add the expiry test", "Clean old sessions"],
            r.next)
     _check("parse: next message", r.next[0].message.startswith("Write a test"), r.next[0])
@@ -248,7 +257,30 @@ def case_parse() -> None:
     _check("parse: none phrasing dropped from lists", nonep.for_you == [] and nonep.next == [],
            (nonep.for_you, nonep.next))
 
+    # Decided: capped, lower-case key, "none" answers dropped, absent is empty.
+    many = recap.parse_recap("```recap\nHEADLINE: x\ndecided:\n"
+                             + "".join(f"- Call {i}. Rejected: other {i}\n" for i in range(5))
+                             + "```")
+    _check("parse: decided lower-case key", many is not None and many.decided[:1] == ["Call 0. Rejected: other 0"],
+           many.decided if many else None)
+    _check("parse: decided capped", len(many.decided) == recap.BULLETS_MAX, many.decided)
+    for answer in ("- none", "- No decisions.", "none", "- no notable decisions", "- No judgment calls",
+                   "- None worth noting.", "- No decisions were made", "- Nothing to report"):
+        dn = recap.parse_recap(f"```recap\nHEADLINE: x\nDECIDED:\n{answer}\n```")
+        _check(f"parse: decided {answer!r} is nothing", dn is not None and dn.decided == [],
+               dn.decided if dn else None)
+    _check("parse: a real decision starting with No is kept",
+           not recap._is_none("No retry on a failed push. Rejected: retrying, it could push twice."))
+    old = recap.parse_recap(FULL_NO_DECIDED)
+    _check("parse: no DECIDED key is empty, the rest unchanged", "DECIDED" not in FULL_NO_DECIDED
+           and old.decided == [] and len(old.now) == 2, (old.decided, old.now))
+    _check("parse: a block with only DECIDED is no card",
+           recap.parse_recap("```recap\nDECIDED:\n- Kept it small. Rejected: more.\n```") is None)
+
     token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+    dleak = recap.parse_recap("```recap\nHEADLINE: x\nDECIDED:\n- Used " + token + " here\n```")
+    _check("parse: a secret in Decided is redacted", dleak is not None and dleak.decided
+           and "ghp_" not in " ".join(dleak.decided), dleak.decided if dleak else None)
     leak = recap.parse_recap("```recap\nHEADLINE: x\nNOW:\n- " + "w " * 100
                              + token + "\n```")
     _check("parse: a secret is redacted before the clip", leak is not None
@@ -293,7 +325,32 @@ def case_cards() -> None:
                                        ["recap_close:t-1"], ["missed:t-1"]], _ids(rows))
     _check("open: Do all label", rows[0][-1].label == recap.DO_ALL_LABEL)
     _check("open: field order", [n for n, _ in c.spec.fields] ==
+           ["You asked", "Before", "Now", "Decided", "For you", "Next"], c.spec.fields)
+    _check("open: decided field", (_field(c, "Decided") or "").startswith("• A failed refresh logs"),
+           _field(c, "Decided"))
+    _check("open: decided not counted", "3 open" in c.spec.description
+           and not any("Rejected" in x for x in c.open_items), c.open_items)
+
+    # No DECIDED key (old sessions): the card is exactly what it was.
+    nod = recap.parse_recap(FULL_NO_DECIDED)
+    c = recap.build_card(_draft(facts, nod), recap.EndState(kind="merged"), now=now)
+    _check("no decided: field order as before", [n for n, _ in c.spec.fields] ==
            ["You asked", "Before", "Now", "For you", "Next"], c.spec.fields)
+    _check("no decided: facts-only fallback has no Decided",
+           _field(recap.build_card(_draft(facts, None), recap.EndState(kind="merged"), now=now),
+                  "Decided") is None)
+
+    # Only Decided: information, so nothing is open and nothing holds.
+    only = recap.Recap(headline="Login fixed", asked="Fix login", now=["Works"],
+                       decided=["Kept the old login page. Rejected: a redesign, out of scope."])
+    c = recap.build_card(_draft(facts, only), recap.EndState(kind="merged"), now=now)
+    _check("decided only: shown", _field(c, "Decided") == "• Kept the old login page. Rejected: a redesign, out of scope.",
+           _field(c, "Decided"))
+    _check("decided only: nothing open", c.open_items == [] and "open" not in c.spec.description,
+           (c.open_items, c.spec.description))
+    _check("decided only: green", c.spec.color == "green", c.spec.color)
+    _check("decided only: no Close", _ids(recap.card_buttons(c, "t-1", recap.EndState(kind="merged")))
+           == [["missed:t-1"]])
 
     # Held: branch row on the branch instance, reason line, Close.
     hf = recap.Facts(repo="bot", version="v1.2.3", branch="b", target="master",
@@ -388,7 +445,7 @@ def case_cards() -> None:
 def case_limits() -> None:
     long = "x" * 5000
     rec = recap.Recap(headline=long, asked=long, before=[long] * 3, now=[long] * 3,
-                      for_you=[long] * 3,
+                      decided=[long] * 3, for_you=[long] * 3,
                       next=[recap.NextItem("L" * 30, long) for _ in range(3)])
     facts = recap.Facts(repo="bot", manual_checks=[long] * 5, not_done=[long] * 5,
                         hold_reason=long, subject=long)
@@ -689,6 +746,24 @@ def case_post_and_gate(tmp: Path) -> None:
     closed = asyncio.run(recap.close_thread(store, _Messenger(), "chan-1"))
     _check("gate: closes once nothing is open", closed is True)
 
+    # Decided never holds the thread open: posted quietly, recorded with
+    # nothing open, closed, and the gate lets a later close through.
+    m = _Messenger()
+    decided = recap.Recap(headline="Done", asked="x", now=["y"],
+                          decided=["Left the cache alone. Rejected: clearing it, it would slow every start."])
+    asyncio.run(recap.post(_ctx(store, m, cid="chan-d"), _draft(final=final, rec=decided),
+                           recap.EndState(kind="merged"), close=True))
+    drec = store.get_recap("chan-d")
+    _check("decided post: nothing open in the record", drec and drec["open_items"] == [], drec)
+    _check("decided post: quiet", m.cards and m.cards[0][2] == {"silent": True, "mention": None},
+           m.cards[0][2] if m.cards else None)
+    _check("decided post: closed", m.closed == [("chan-d", True)], m.closed)
+    _check("decided post: no open items for the gate", recap.open_items_for(store, "chan-d") == [])
+    _check("decided post: gate closes", asyncio.run(recap.close_thread(store, _Messenger(), "chan-d")) is True)
+    items = [i for i in waiting.collect(store, waiting.ThreadIndex(), now=time.time())
+             if i.kind == "open_items" and i.thread_id == "chan-d"]
+    _check("decided post: not in Needs you", items == [], items)
+
     # No send_card: the text fallback still posts.
     m = _Messenger(cards=False)
     asyncio.run(recap.post(_ctx(store, m, cid="chan-2"), _draft(final=final, rec=clean),
@@ -860,6 +935,15 @@ def case_needs_you(tmp: Path) -> None:
 
 
 def case_wiring() -> None:
+    # The prompt asks for DECIDED between NOW and FOR_YOU, and its cap was
+    # raised for it (the TL;DR keeps its own 900).
+    p = config.RECAP_PROMPT
+    _check("prompt: DECIDED between NOW and FOR_YOU",
+           0 < p.find("NOW:") < p.find("DECIDED:") < p.find("FOR_YOU:"))
+    _check("prompt: DECIDED is never how the code is built", "Never how the code is built" in p)
+    _check("prompt: cap is 1300", "under 1300 characters" in p and "under 900 characters" not in p)
+    _check("prompt: TL;DR cap untouched", "Under 900 characters" in config.TLDR_PROMPT)
+
     done = _inst(origin=InstanceOrigin.DONE)
     rel = _inst(origin=InstanceOrigin.RELEASE)
     com = _inst(origin=InstanceOrigin.COMMIT)

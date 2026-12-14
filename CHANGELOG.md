@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## v0.102.44, Decided on the end card, sessions on spare CPU (2026-12-14)
+
+### Added
+- **The end card shows what the session decided.** A new "Decided" line, between Now and For you, lists up to 3 calls the session made, each with the alternative it rejected and why, so a wrong call is caught at a glance. Only calls you can judge without the code open (behaviour, scope, trade-offs, things left out), never how the code is built. It is information only: it never counts as open, never keeps a thread open and never shows under Needs you. The recap block's cap went from 900 to 1300 characters to fit it. Harness: `scripts/test_session_recap.py`.
+
 ### Fixed
 - **Sessions now get only spare CPU, so they can no longer freeze the desktop.** They run in a new top-level `claudesessions.slice` with `CPUWeight=idle`, instead of `app-claudesessions.slice` at weight 20 inside `app.slice`, where the weight was weighed against Discord and the browsers and lost (on 2026-12-09 Discord stalled for 686 s). IO weight, the 19G/21G memory ceilings and the 70% oomd limit carry over. The slice is found through systemd, the startup check expects `cpu.idle=1`, and the memory guard now also checks the slice's own pressure against its own oomd limit. `app.slice`'s ceiling drops from 25G/27G to 16G/18G now that the sessions are out of it. Sessions already running finish in the old slice. Install: `docs/design/oomd-session-scopes.md`.
 - **The bot runs under `claude-bot.service` and nothing else.** A copy started by double-clicking `start.sh` had left the service restarting every 10 seconds (17,959 times) against the PID lock. "Already running" now exits with status 3, which the service does not restart on, and both `start.sh` and the reboot relauncher restart the service instead of starting their own copy whenever it is installed.
