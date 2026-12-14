@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.44, Decided on the end card, sessions on spare CPU (2026-12-14)
+
 ### Added
 - **The end card shows what the session decided.** A new "Decided" line, between Now and For you, lists up to 3 calls the session made, each with the alternative it rejected and why, so a wrong call is caught at a glance. Only calls you can judge without the code open (behaviour, scope, trade-offs, things left out), never how the code is built. It is information only: it never counts as open, never keeps a thread open and never shows under Needs you. The recap block's cap went from 900 to 1300 characters to fit it. Harness: `scripts/test_session_recap.py`.
 
