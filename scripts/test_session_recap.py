@@ -189,6 +189,8 @@ NEXT:
 IMAGE: none
 ```
 """
+# The same reply as an older session wrote it, before the DECIDED key.
+FULL_NO_DECIDED = re.sub(r"DECIDED:\n(?:- .*\n)*", "", FULL)
 
 
 # --- parsing ---------------------------------------------------------------
@@ -262,13 +264,16 @@ def case_parse() -> None:
     _check("parse: decided lower-case key", many is not None and many.decided[:1] == ["Call 0. Rejected: other 0"],
            many.decided if many else None)
     _check("parse: decided capped", len(many.decided) == recap.BULLETS_MAX, many.decided)
-    for answer in ("- none", "- No decisions.", "none", "- no notable decisions", "- No judgment calls"):
+    for answer in ("- none", "- No decisions.", "none", "- no notable decisions", "- No judgment calls",
+                   "- None worth noting.", "- No decisions were made", "- Nothing to report"):
         dn = recap.parse_recap(f"```recap\nHEADLINE: x\nDECIDED:\n{answer}\n```")
         _check(f"parse: decided {answer!r} is nothing", dn is not None and dn.decided == [],
                dn.decided if dn else None)
     _check("parse: a real decision starting with No is kept",
            not recap._is_none("No retry on a failed push. Rejected: retrying, it could push twice."))
-    _check("parse: no DECIDED key is empty", recap.parse_recap(FULL.replace("DECIDED:", "X:")).decided == [])
+    old = recap.parse_recap(FULL_NO_DECIDED)
+    _check("parse: no DECIDED key is empty, the rest unchanged", "DECIDED" not in FULL_NO_DECIDED
+           and old.decided == [] and len(old.now) == 2, (old.decided, old.now))
     _check("parse: a block with only DECIDED is no card",
            recap.parse_recap("```recap\nDECIDED:\n- Kept it small. Rejected: more.\n```") is None)
 
@@ -327,7 +332,7 @@ def case_cards() -> None:
            and not any("Rejected" in x for x in c.open_items), c.open_items)
 
     # No DECIDED key (old sessions): the card is exactly what it was.
-    nod = recap.parse_recap(FULL.replace("DECIDED:", "X:"))
+    nod = recap.parse_recap(FULL_NO_DECIDED)
     c = recap.build_card(_draft(facts, nod), recap.EndState(kind="merged"), now=now)
     _check("no decided: field order as before", [n for n, _ in c.spec.fields] ==
            ["You asked", "Before", "Now", "For you", "Next"], c.spec.fields)
@@ -440,7 +445,7 @@ def case_cards() -> None:
 def case_limits() -> None:
     long = "x" * 5000
     rec = recap.Recap(headline=long, asked=long, before=[long] * 3, now=[long] * 3,
-                      for_you=[long] * 3,
+                      decided=[long] * 3, for_you=[long] * 3,
                       next=[recap.NextItem("L" * 30, long) for _ in range(3)])
     facts = recap.Facts(repo="bot", manual_checks=[long] * 5, not_done=[long] * 5,
                         hold_reason=long, subject=long)
@@ -936,7 +941,7 @@ def case_wiring() -> None:
     _check("prompt: DECIDED between NOW and FOR_YOU",
            0 < p.find("NOW:") < p.find("DECIDED:") < p.find("FOR_YOU:"))
     _check("prompt: DECIDED is never how the code is built", "Never how the code is built" in p)
-    _check("prompt: cap is 1300", "under 1300 characters" in p and "900" not in p)
+    _check("prompt: cap is 1300", "under 1300 characters" in p and "under 900 characters" not in p)
     _check("prompt: TL;DR cap untouched", "Under 900 characters" in config.TLDR_PROMPT)
 
     done = _inst(origin=InstanceOrigin.DONE)

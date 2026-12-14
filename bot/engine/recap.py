@@ -91,7 +91,8 @@ _NONE_RE = re.compile(
     r"further (?:work|steps?|actions?)|more work|todos?|to-dos?|"
     r"(?:notable |real |key )?(?:decisions?|choices?|judgment calls?)))"
     r"(?:\s+(?:needed|required|left|open|pending|to do|from you|"
-    r"for (?:you|now|the user)|right now|at the moment|at this (?:point|time)))*"
+    r"for (?:you|now|the user)|right now|at the moment|at this (?:point|time)|"
+    r"were|was|made|taken|worth (?:noting|mentioning)|to (?:note|report)))*"
     r"\s*[.!)]*\s*$",
     re.I,
 )
@@ -730,7 +731,7 @@ def _fit_embed(title: str, description: str, footer: str,
                fields: list[tuple[str, str]]) -> list[tuple[str, str]]:
     """Shrink the longest fields until the whole embed fits Discord's total.
 
-    Each field is already under its own 1024 ceiling, but six full ones plus
+    Each field is already under its own 1024 ceiling, but seven full ones plus
     the status line add up past 6000, and Discord then refuses the whole card.
     """
     fields = list(fields)
