@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.45, Scope for our own app (2026-12-16)
+
 ### Docs
 
 - Design doc for our own app (`docs/design/own-app.md`): scope, phases, guards against the Telegram failure, the approved feature list, open source to borrow from.
