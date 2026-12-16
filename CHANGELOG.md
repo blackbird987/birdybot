@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Docs
+
+- Design doc for our own app (`docs/design/own-app.md`): scope, phases, guards against the Telegram failure, the approved feature list, open source to borrow from.
+
 ## v0.102.44, Decided on the end card, sessions on spare CPU (2026-12-14)
 
 ### Added
