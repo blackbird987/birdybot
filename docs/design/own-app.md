@@ -6,8 +6,9 @@ before starting any of it, so the reasons stay with the plan.
 
 ## 1. Goal
 
-The owner's words (2026-12-11): "do everything I am currently doing, but better
-and prettier", with an own UI/UX and formatting beyond what Discord allows.
+The owner's words (2026-12-11): "I wanna do everything that I am currently
+doing. but better and prettier", with "completely our own UI/UX" and formatting
+and colors beyond what Discord offers.
 
 - Phone first. The owner's Android phone is already on the Tailscale tailnet.
 - The same app on the PC.
@@ -16,10 +17,11 @@ and prettier", with an own UI/UX and formatting beyond what Discord allows.
 
 ## 2. What the owner actually uses
 
-Button taps in `data/logs/bot.log*` from 2026-11-12 to 2026-12-11:
+Button taps in `data/logs/bot.log*` (lines `Discord button <action>`), from
+2026-11-12, the oldest log kept, to 2026-12-11, counted 2026-12-16:
 
-- start a session from a repo's control room (`new_repo`): 220
-- mode switches: about 230 (`mode_set` 181, `mode_build` 39, `mode_plan` 5, `mode_explore` 5)
+- start a session from a repo's control room (`new_repo`): 221
+- mode switches: 231 (`mode_set` 182, `mode_build` 39, `mode_plan` 5, `mode_explore` 5)
 - `merge` 58, `effort_set` 43, `kill` 25, `steer` 21, `tldr` 18, `build_and_ship` 13
 - `retry` 8, `branch` 7, `reboot_repo` 7, `approve_deploy` 5, `resolve_merge` 5
 
@@ -29,15 +31,14 @@ wakes and watches run unattended. Finding
 `2026-11-15-needs-you-list-on-the-live-state-what-it-shows` estimated 22 threads
 in 9 repos waiting on the owner.
 
-So the actions to get right first, when the app takes over actions (phase 4),
-are starting a session in a repo, talking to it (text and voice), switching
-mode and effort, and merging what it built.
+So when the app takes over actions (phase 4), the ones to get right first are
+starting a session in a repo, talking to it (text and voice), switching mode
+and effort, and merging what it built.
 
 ## 3. Why not a 1-1 mirror of Discord
 
-Measured 2026-12-11, re-run 2026-12-16 with the same three greps, unchanged.
-The other figures in this section (75, 280, 5,400, 137, 60, 4) were counted on
-2026-12-16.
+These three greps were run on 2026-12-11 and again on 2026-12-16, unchanged.
+Everything else in this section was counted on 2026-12-16.
 
 ```
 grep -rEn "\.(send|edit)\(" bot/discord/*.py | grep -v adapter.py | wc -l   # 229
@@ -56,7 +57,8 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   so 229 is a floor. The Ark dashboard, Control Rooms, the usage-gate
   Run/Queue/Cancel card (`bot/discord/usage_gate.py`), peer cards
   (`bot/discord/peer_link.py`), account alerts (`bot/discord/account_alerts.py`),
-  thread titles and tags (`bot/discord/tags.py`) never pass the Messenger.
+  thread titles (renamed in `forums.py`, `idle.py` and others) and tags
+  (`tags.py`) never pass the Messenger.
 - **What does pass is already shaped for Discord.** The engine splits results
   with `messenger.chunk_message` before sending (2000-character pieces on
   Discord, sized after pipe tables are rewritten as code blocks), and collapses long
@@ -127,9 +129,10 @@ Discord keeps working at every step.
 1. **Event log in shadow mode.** Written where the engine hands content to the
    Messenger (before any chunking, see section 4) and by the inbound path.
    Nothing visible changes. Surfaces the Discord layer draws on its own
-   (section 3) are not in it yet: the app draws its home and repo pages from
-   bot state, and the per-thread cards (usage gate, peer cards) have to reach
-   the log before phase 4.
+   (section 3) are not in it yet: the app will draw its home and repo pages
+   from bot state, and the cards that wait for a tap (the usage-gate card in a
+   session thread, the peer link's Run once card) have to reach the log before
+   phase 4.
 2. **Read-only app on that log:** home, live sessions, chain pipelines,
    spawn-wave trees, search. Actions deep-link into the Discord thread.
 3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
@@ -152,8 +155,8 @@ uses, and the other one going stale within days. Three guards:
 - **Switch to the app as daily driver as soon as phase 4 lands**, so the owner
   notices a gap the day it opens.
 
-The same pull will work against Discord once the owner moves, and guests stay
-there (phase 5). Whether the parity test should also run the other way is open.
+The same drift will hit Discord once the owner moves, and guests stay there
+(phase 5). Whether the parity test should also run the other way is open.
 
 ## 7. Must not break
 
