@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## v0.102.45, Scope for our own app (2026-12-16)
+
+### Docs
+
+- Design doc for our own app (`docs/design/own-app.md`): scope, phases, guards against the Telegram failure, the approved feature list, open source to borrow from.
+- Decision record (`study/findings/2026-12-16-a-second-front-end-gets-its-own-event-log-not-a.md`): a second front end reads a per-thread event log the bot keeps, not a mirror of what goes to Discord.
+
 ## v0.102.44, Decided on the end card, sessions on spare CPU (2026-12-14)
 
 ### Added

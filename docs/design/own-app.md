@@ -1,0 +1,261 @@
+# Our own app: scope
+
+A scope for replacing Discord as the owner's daily front end with an app of our
+own. Nothing here is built yet. This is the reference a later session reads
+before starting any of it, so the reasons stay with the plan.
+
+## 1. Goal
+
+The owner's words (2026-12-11): "I wanna do everything that I am currently
+doing. but better and prettier", with "completely our own UI/UX" and formatting
+and colors beyond what Discord offers.
+
+- Phone first. The owner's Android phone is already on the Tailscale tailnet.
+- The same app on the PC.
+- Discord stays as a fallback, and for any guests.
+- The owner approved the full idea list (section 8) on 2026-12-16.
+
+## 2. What the owner actually uses
+
+Button taps in `data/logs/bot.log*` (lines `Discord button <action>`), from
+2026-11-12, the oldest log kept, to 2026-12-11, counted 2026-12-16:
+
+- start a session from a repo's control room (`new_repo`): 221
+- mode switches: 231 (`mode_set` 182, `mode_build` 39, `mode_plan` 5, `mode_explore` 5)
+- `merge` 58, `effort_set` 43, `kill` 25, `steer` 21, `tldr` 18, `build_and_ship` 13
+- `retry` 8, `branch` 7, `reboot_repo` 7, `approve_deploy` 5, `resolve_merge` 5
+
+Most input is typed text and Dutch voice notes (transcribed by
+`bot/services/audio.py`). Slash commands are barely used. Chains, spawn waves,
+wakes and watches run unattended. Finding
+`2026-11-15-needs-you-list-on-the-live-state-what-it-shows` estimated 22 threads
+in 9 repos waiting on the owner.
+
+So when the app takes over actions (phase 4), the ones to get right first are
+starting a session in a repo, talking to it (text and voice), switching mode
+and effort, and merging what it built.
+
+## 3. Why not a 1-1 mirror of Discord
+
+These three greps were run on 2026-12-11 and again on 2026-12-16, unchanged.
+Everything else in this section was counted on 2026-12-16.
+
+```
+grep -rEn "\.(send|edit)\(" bot/discord/*.py | grep -v adapter.py | wc -l   # 229
+grep -rEn "messenger\.(send_|edit_)" bot/discord/*.py | wc -l               # 21
+grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 331, in 30 files
+```
+
+- **The output seam covers the engine, not the Discord layer.** The engine's
+  session output goes through the Messenger (`bot/platform/base.py`): about 331
+  send/edit calls across 30 files in `bot/engine`. The Discord layer's own
+  surfaces mostly skip it: about 229 lines in `bot/discord` outside
+  `bot/discord/adapter.py` call `.send(` or `.edit(` on a Discord object
+  directly (messages, and channel edits such as renames and archiving), against
+  about 21 Messenger calls there. That pattern also misses 75 more lines of
+  interaction replies (`send_message`, `edit_message`, `edit_original_response`),
+  so 229 is a floor. The Ark dashboard, Control Rooms, the usage-gate
+  Run/Queue/Cancel card (`bot/discord/usage_gate.py`), peer cards
+  (`bot/discord/peer_link.py`), account alerts (`bot/discord/account_alerts.py`),
+  thread titles (renamed in `forums.py`, `idle.py` and others) and tags
+  (`tags.py`) never pass the Messenger.
+- **What does pass is already shaped for Discord.** The engine splits results
+  with `messenger.chunk_message` before sending (2000-character pieces on
+  Discord, sized after pipe tables are rewritten as code blocks), and collapses long
+  results behind an Expand button. A mirror would receive the pieces, not the
+  answer. (`markdown_to_markup` is a passthrough on Discord, so it changes
+  nothing.)
+- **The inbound pipeline lives in `bot/discord`.** `on_message` and
+  `_route_screened` in `bot/discord/bot.py` (about 280 lines: access check,
+  quiet-hours presence, secret door, attachments, thread adoption, ctx),
+  `secret_door.py`, `attachments.py`, `thread_ctx.py` (`_ctx`),
+  `interactions.py` (36 entries in `_ACTIONS` plus the `ark:`, `wizard:`,
+  `auth:` and choice prefixes), `slash_commands.py`. About 5,400 lines in all.
+- **Owner intent is read from Discord history.** `owner_messages` in
+  `bot/discord/adapter.py` skips bot authors and non-owners. It feeds the judge
+  (`bot/engine/judge.py`), the plan check (`bot/engine/plan_check.py`) and the
+  end card (`bot/engine/recap.py`), and priming reads the thread too
+  (`build_prime_briefing` in `bot/discord/forums.py`). A webhook echo of text
+  typed in the app would be invisible to all of them.
+- **Threads are keyed by Discord thread id.** `ThreadInfo` in
+  `bot/discord/forums.py` lives under `platform_state["discord"]`, and
+  `bot/engine/waiting.py` reads that key.
+- **Telegram precedent.** The bot began on Telegram (2026-02-24). v0.2.0 added
+  Discord on 2026-03-13, behind the same Messenger seam. Of the 137 commits
+  from then until the strip, 60 touched `bot/discord` and 4 touched
+  `bot/telegram`, and Telegram was stripped four days later, on 2026-03-17
+  (5e0e76a). The strip commit and its changelog entry give no reason. What the
+  history shows is that work followed the front end the owner used, and the
+  other one stopped getting features within days.
+
+## 4. Architecture end state
+
+- **An append-only per-thread event log**, written by the bot: messages, cards,
+  buttons, edits, taps, progress. It becomes the source of truth for history,
+  owner intent (judge, plan check, end card) and priming. Front ends render
+  from it. The existing logs are not this log: `data/history.jsonl` (one line
+  per finished session), `choices.jsonl`, `plan_checks.jsonl`, `results/*.md`.
+- **Events carry unformatted content** (markdown, structured card fields), not
+  Discord-chunked text, so each front end formats for itself.
+- **A neutral thread store**, moved out of the Discord state.
+- **One inbound path** for text, voice, attachments and taps, used by both front
+  ends. The secret door runs first. Access is keyed on owner identity rather
+  than a Discord id. Quiet-hours presence is recorded from any front end.
+- **Server:** aiohttp inside the bot on 127.0.0.1, with `tailscale serve` in
+  front, plus a per-device pairing token (store only its hash). Never trust
+  Tailscale identity headers alone: any session on this machine can reach
+  127.0.0.1 and forge them.
+- **Client:** an installable web app (PWA). React, Vite, Tailwind with shadcn,
+  and Streamdown for streaming markdown. It keeps a local copy of threads on
+  the phone and shows it first, then syncs. It resumes from a log cursor after
+  a dropped connection or a bot reboot. A service-worker outbox holds messages
+  sent during a reboot.
+- **Push:** Web Push. Chrome probably shows only about 2 action buttons and has
+  no inline reply. Unverified on the phone.
+- **Voice:** Chrome records webm/opus and stops on screen lock. The caller
+  already passes the real filename (`bot/discord/attachments.py`), but
+  `bot/services/audio.py` hardcodes the content type `audio/ogg` and sends no
+  language. An upload from the app needs the real content type and language
+  `nl`.
+- **Discord is also a transport today:** the peer link
+  (`bot/discord/peer_link.py`) and credential sync
+  (`bot/services/auth_sync.py`). Both must move, or deliberately stay, before
+  Discord becomes optional.
+
+## 5. Phases
+
+Discord keeps working at every step.
+
+1. **Event log in shadow mode.** Written where the engine hands content to the
+   Messenger (before any chunking, see section 4) and by the inbound path.
+   Nothing visible changes. Surfaces the Discord layer draws on its own
+   (section 3) are not in it yet: the app will draw its home and repo pages
+   from bot state, and the cards that wait for a tap (the usage-gate card in a
+   session thread, the peer link's Run once card) have to reach the log before
+   phase 4.
+2. **Read-only app on that log:** home, live sessions, chain pipelines,
+   spawn-wave trees, search. Actions deep-link into the Discord thread.
+3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
+   Until the neutral store lands, a session started from the app still creates
+   a Discord thread, so ids stay valid.
+4. **Actions in the app:** type, talk, tap, merge, kill and steer, settings,
+   push. From here the app is the owner's daily driver.
+5. **Discord becomes one of two front ends.** Guests stay on Discord. The app is
+   owner-only, with no guest path.
+
+## 6. Guards against the Telegram failure
+
+The Telegram history (section 3) shows work following the front end the owner
+uses, and the other one going stale within days. Three guards:
+
+- **A parity test** that lists every callback action and directive and fails
+  when the app has no handler for it.
+- **A harness that fails on new direct discord.py sends** of session content
+  outside the adapter.
+- **Switch to the app as daily driver as soon as phase 4 lands**, so the owner
+  notices a gap the day it opens.
+
+The same drift will hit Discord once the owner moves, and guests stay there
+(phase 5). Whether the parity test should also run the other way is open.
+
+## 7. Must not break
+
+- The secret door on every typed and spoken input.
+- The judge, the plan check and the end card seeing what the owner asked.
+- Quiet-hours presence.
+- The peer link and credential sync.
+- Guest confinement (`access.json` is keyed on Discord ids).
+
+## 8. Feature list (approved by the owner)
+
+**Overview**
+
+- Home screen: needs-you, live sessions, usage per account, repos. Replaces the
+  Ark, the control rooms and forum tags.
+- Sidebar grouped by repo and state, pinning, search across every session.
+- Repo pages replacing control rooms: branches, merges, findings, schedules,
+  deploy, sessions.
+- Timeline of schedules, wakes and watches. Machine panel (memory, CPU, what
+  runs, both machines). Usage charts and a forecast ("weekly limit Thursday at
+  this pace").
+
+**Reading a session**
+
+- Session view: no 2000-character splits or truncated titles, collapsible tool
+  calls, colored diffs, inline images, a fixed mode/effort/model bar.
+- Answers as a headline with folded detail. The 1200-character reply limit
+  exists only because Discord collapses long text.
+- Chain pipeline view (plan, check, build, review, verify, merge). Spawn waves
+  as a tree.
+- Live peek at a running session (current file and command) with Steer inline.
+
+**Acting on it**
+
+- Branch diff viewer with Merge and Discard. Comment on a diff line and it goes
+  to the session as a steer.
+- Branch from any message (`bot/claude/session_fork.py` and `_handle_branch`
+  in `bot/discord/interactions.py` already do this, only on result cards today).
+  "Redo with another model or more effort".
+- Side-by-side tries: one prompt in 2-3 branches, keep the best.
+- Triage mode: swipe through waiting threads as end cards (what it did, what it
+  decided, what is open, from the recap end card including the Decided line of
+  v0.102.44) with Merge, Reply, Close, Later.
+- Catch-up screen: what merged, what failed, what the bot decided during quiet
+  hours, each with undo. Snooze a thread.
+
+**Talking to it**
+
+- Model and effort chosen per message in the compose box.
+- Compose: hold-to-talk voice, Android share target, paste images. Queued
+  messages ("send when the build finishes").
+- Walkie-talkie mode: answers read back aloud for a hands-free back-and-forth.
+
+**Feel and reach**
+
+- Instant feel: local copy first, sync behind it. Replies that resume after a
+  dropped connection.
+- Push notifications with action buttons.
+- Long-press app icon shortcuts ("new session in <repo>"), supported for
+  installed web apps on Android per web.dev. A live home-screen widget is
+  unconfirmed and likely needs a thin Android wrapper.
+- PC: the same app with 2-3 sessions side by side, syntax highlighting, themes,
+  keyboard shortcuts.
+
+Dropped on purpose: sharing results with other people, a multi-provider model
+picker.
+
+## 9. Open source to borrow from
+
+Found by web search between 2026-12-11 and 2026-12-16. The repos were not
+opened, so confirm each license before copying any code.
+
+- **TWICC** (https://github.com/twidi/twicc): Python, indexes the CLI's
+  `~/.claude/projects` JSONL into SQLite, usable on mobile. License unconfirmed.
+  Closest to the read-only phase.
+- **Streamdown** (Vercel, https://vercel.com/changelog/introducing-streamdown):
+  streaming markdown renderer, Apache-2.0 per listings.
+- **vibe-kanban** (https://github.com/BloopAI/vibe-kanban): Apache-2.0,
+  sunsetting. Board layout ideas.
+- **CloudCLI / claudecodeui** (https://github.com/siteboon/claudecodeui):
+  AGPL-3.0, reference only.
+- **Happy** (https://github.com/slopus/happy): Expo app plus an encrypted relay.
+  Upstream license unconfirmed. The relay is more than this needs.
+- Crystal is deprecated in favour of Nimbalyst. opcode shows no commits since
+  2025-10. Anthropic's Remote Control exposes one session only.
+- None of them replaces the bot: they are viewers over the CLI, with no chains,
+  review, merge or spawn waves.
+
+**T3 Chat** (closed source) lessons: an instant local-first UI, resumable
+streams through a chunk log, branching, a per-message model picker, sidebar and
+search. Theo changed databases several times before settling on Convex. The
+lesson is to pick the sync model first, and for one user on one machine the
+bot's own log plus a copy on the phone is enough. Open clones worth reading:
+thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
+
+## 10. What this doc does not establish
+
+No code exists yet. The usage numbers are one month of logs. The PWA limits
+(push buttons, widgets, background recording) are unverified on the owner's
+phone. The phase order comes from reading the code; no phase has been sized or
+tried. The Telegram reading in section 3 is inferred from commit counts, since
+no reason for the strip was recorded.
