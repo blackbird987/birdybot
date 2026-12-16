@@ -12,19 +12,21 @@ design would copy whatever the bot sends to Discord into the app. That only work
 if everything the owner sees and does passes one seam.
 
 It does not. Greps on 2026-12-11, re-run 2026-12-16 unchanged: the engine makes
-about 331 Messenger send/edit calls across 30 files, but the text is already cut
-into 2000-character Discord chunks. In `bot/discord`, outside the adapter, there
-are about 229 direct discord.py send/edit calls against 21 Messenger calls: the
+about 331 Messenger send/edit calls across 30 files, but splits results into
+2000-character Discord pieces before sending. In `bot/discord`, outside the
+adapter, about 229 lines call `.send(` or `.edit(` on Discord objects directly,
+plus 75 interaction replies the pattern misses, against 21 Messenger calls: the
 Ark, Control Rooms, the usage-gate card, peer cards, alerts, titles and tags.
 Inbound (`on_message`, secret door, attachments, `interactions._ACTIONS`) lives
 in `bot/discord`, threads are keyed by Discord thread id, and `owner_messages`
 skips bot and webhook authors, so text typed in the app and echoed by a webhook
 would be invisible to the judge, the plan check and the end card.
 
-The Telegram front end shows how a second front end behind a partial seam ends:
-after v0.2.0 only 5 of 138 commits touched `bot/telegram`, and it was stripped
-on 2026-03-17 (5e0e76a). The scope, phases and guards are in
-`docs/design/own-app.md`.
+The Telegram history is the precedent. The bot began on Telegram; v0.2.0 added
+Discord on 2026-03-13, and of the 137 commits until the strip on 2026-03-17
+(5e0e76a), 60 touched `bot/discord` and 4 touched `bot/telegram`. No reason was
+recorded; the history shows work following the front end the owner used. The
+scope, phases and guards are in `docs/design/own-app.md`.
 
 This does not establish that the event log design works: no prototype was built.
 The counts are one grep on one date and count call sites, not messages sent.

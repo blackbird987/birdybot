@@ -29,13 +29,15 @@ wakes and watches run unattended. Finding
 `2026-11-15-needs-you-list-on-the-live-state-what-it-shows` estimated 22 threads
 in 9 repos waiting on the owner.
 
-So the app has to be good at four things before anything else: starting a
-session in a repo, talking to it (text and voice), switching mode and effort,
-and merging what it built.
+So the actions to get right first, when the app takes over actions (phase 4),
+are starting a session in a repo, talking to it (text and voice), switching
+mode and effort, and merging what it built.
 
 ## 3. Why not a 1-1 mirror of Discord
 
-Measured 2026-12-11, re-run 2026-12-16 with the same three greps, unchanged:
+Measured 2026-12-11, re-run 2026-12-16 with the same three greps, unchanged.
+The other figures in this section (75, 280, 5,400, 137, 60, 4) were counted on
+2026-12-16.
 
 ```
 grep -rEn "\.(send|edit)\(" bot/discord/*.py | grep -v adapter.py | wc -l   # 229
@@ -46,32 +48,43 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
 - **The output seam covers the engine, not the Discord layer.** The engine's
   session output goes through the Messenger (`bot/platform/base.py`): about 331
   send/edit calls across 30 files in `bot/engine`. The Discord layer's own
-  surfaces mostly skip it: about 229 direct discord.py send/edit calls in
-  `bot/discord` outside `bot/discord/adapter.py`, against about 21 Messenger
-  calls there. The Ark dashboard, Control Rooms, the usage-gate Run/Queue/Cancel
-  card (`bot/discord/usage_gate.py`), peer cards (`bot/discord/peer_link.py`),
-  account alerts, thread titles and tags never pass the Messenger.
-- **What does pass arrives pre-formatted for Discord.** The engine calls
-  `messenger.chunk_message` and `markdown_to_markup` (2000-character chunks), so
-  a mirror would receive Discord-shaped pieces.
-- **The inbound pipeline lives in `bot/discord`.** `bot.py` `on_message` and
-  `_route_screened` (about 340 lines: access check, quiet-hours presence, secret
-  door, attachments, thread adoption, ctx), `secret_door.py`, `attachments.py`,
-  `thread_ctx._ctx`, `interactions.py` (36 entries in `_ACTIONS` plus the
-  `ark:`, `wizard:`, `auth:` and choice prefixes), `slash_commands.py`. About 5k
-  lines in all.
+  surfaces mostly skip it: about 229 lines in `bot/discord` outside
+  `bot/discord/adapter.py` call `.send(` or `.edit(` on a Discord object
+  directly (messages, and channel edits such as renames and archiving), against
+  about 21 Messenger calls there. That pattern also misses 75 more lines of
+  interaction replies (`send_message`, `edit_message`, `edit_original_response`),
+  so 229 is a floor. The Ark dashboard, Control Rooms, the usage-gate
+  Run/Queue/Cancel card (`bot/discord/usage_gate.py`), peer cards
+  (`bot/discord/peer_link.py`), account alerts (`bot/discord/account_alerts.py`),
+  thread titles and tags (`bot/discord/tags.py`) never pass the Messenger.
+- **What does pass is already shaped for Discord.** The engine splits results
+  with `messenger.chunk_message` before sending (2000-character pieces on
+  Discord, sized after pipe tables are rewritten as code blocks), and collapses long
+  results behind an Expand button. A mirror would receive the pieces, not the
+  answer. (`markdown_to_markup` is a passthrough on Discord, so it changes
+  nothing.)
+- **The inbound pipeline lives in `bot/discord`.** `on_message` and
+  `_route_screened` in `bot/discord/bot.py` (about 280 lines: access check,
+  quiet-hours presence, secret door, attachments, thread adoption, ctx),
+  `secret_door.py`, `attachments.py`, `thread_ctx.py` (`_ctx`),
+  `interactions.py` (36 entries in `_ACTIONS` plus the `ark:`, `wizard:`,
+  `auth:` and choice prefixes), `slash_commands.py`. About 5,400 lines in all.
 - **Owner intent is read from Discord history.** `owner_messages` in
   `bot/discord/adapter.py` skips bot authors and non-owners. It feeds the judge
   (`bot/engine/judge.py`), the plan check (`bot/engine/plan_check.py`) and the
   end card (`bot/engine/recap.py`), and priming reads the thread too
-  (`bot/discord/forums.py`). A webhook echo of text typed in the app would be
-  invisible to all of them.
+  (`build_prime_briefing` in `bot/discord/forums.py`). A webhook echo of text
+  typed in the app would be invisible to all of them.
 - **Threads are keyed by Discord thread id.** `ThreadInfo` in
   `bot/discord/forums.py` lives under `platform_state["discord"]`, and
   `bot/engine/waiting.py` reads that key.
-- **Telegram precedent.** After v0.2.0 (two platforms), only 5 of the next 138
-  commits touched `bot/telegram`. Features landed in the Discord layer, and the
-  second front end was stripped on 2026-03-17 (5e0e76a).
+- **Telegram precedent.** The bot began on Telegram (2026-02-24). v0.2.0 added
+  Discord on 2026-03-13, behind the same Messenger seam. Of the 137 commits
+  from then until the strip, 60 touched `bot/discord` and 4 touched
+  `bot/telegram`, and Telegram was stripped four days later, on 2026-03-17
+  (5e0e76a). The strip commit and its changelog entry give no reason. What the
+  history shows is that work followed the front end the owner used, and the
+  other one stopped getting features within days.
 
 ## 4. Architecture end state
 
@@ -111,8 +124,12 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
 
 Discord keeps working at every step.
 
-1. **Event log in shadow mode.** The Messenger and the inbound path write it.
-   Nothing visible changes.
+1. **Event log in shadow mode.** Written where the engine hands content to the
+   Messenger (before any chunking, see section 4) and by the inbound path.
+   Nothing visible changes. Surfaces the Discord layer draws on its own
+   (section 3) are not in it yet: the app draws its home and repo pages from
+   bot state, and the per-thread cards (usage gate, peer cards) have to reach
+   the log before phase 4.
 2. **Read-only app on that log:** home, live sessions, chain pipelines,
    spawn-wave trees, search. Actions deep-link into the Discord thread.
 3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
@@ -125,8 +142,8 @@ Discord keeps working at every step.
 
 ## 6. Guards against the Telegram failure
 
-Telegram died because every new feature landed in the Discord layer first and
-the second front end fell behind until it was cheaper to delete. Three guards:
+The Telegram history (section 3) shows work following the front end the owner
+uses, and the other one going stale within days. Three guards:
 
 - **A parity test** that lists every callback action and directive and fails
   when the app has no handler for it.
@@ -134,6 +151,9 @@ the second front end fell behind until it was cheaper to delete. Three guards:
   outside the adapter.
 - **Switch to the app as daily driver as soon as phase 4 lands**, so the owner
   notices a gap the day it opens.
+
+The same pull will work against Discord once the owner moves, and guests stay
+there (phase 5). Whether the parity test should also run the other way is open.
 
 ## 7. Must not break
 
@@ -170,8 +190,8 @@ the second front end fell behind until it was cheaper to delete. Three guards:
 
 - Branch diff viewer with Merge and Discard. Comment on a diff line and it goes
   to the session as a steer.
-- Branch from any message (`bot/claude/session_fork.py` and
-  `interactions._handle_branch` already do this, only on result cards today).
+- Branch from any message (`bot/claude/session_fork.py` and `_handle_branch`
+  in `bot/discord/interactions.py` already do this, only on result cards today).
   "Redo with another model or more effort".
 - Side-by-side tries: one prompt in 2-3 branches, keep the best.
 - Triage mode: swipe through waiting threads as end cards (what it did, what it
@@ -233,4 +253,6 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 No code exists yet. The usage numbers are one month of logs. The PWA limits
 (push buttons, widgets, background recording) are unverified on the owner's
-phone. The phase sizes are estimates from reading the code, not measured.
+phone. The phase order comes from reading the code; no phase has been sized or
+tried. The Telegram reading in section 3 is inferred from commit counts, since
+no reason for the strip was recorded.
