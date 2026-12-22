@@ -68,6 +68,35 @@ it("the picker leads to every look", async () => {
   }
 });
 
+it.each(LOOKS)("%s: every thread on the home screen can be opened", async (look) => {
+  const container = await open(homeHref(look));
+  // What is behind "and N more" comes from the same lists.
+  const shown = [...container.querySelectorAll("a[href*='/thread/']")].map((a) => a.getAttribute("href")!.split("/").at(-1)!);
+  const ids = new Set([...shown, ...[...busyHome.waiting, ...busyHome.running].flatMap((x) => x.thread_id ?? [])]);
+  expect(shown.length).toBeGreaterThan(0);
+  for (const id of ids) expect(await fixtureData.thread(id, {}), id).not.toBeNull();
+});
+
+it("dense: the buttons walk through the answers one by one", async () => {
+  const container = await open(threadHref("dense", MAIN_THREAD));
+  // jsdom has no layout, so the answers get a place here: 500 px apart.
+  const answers = [...container.querySelectorAll("[data-answer]")];
+  let y = 0;
+  answers.forEach((el, n) => {
+    el.getBoundingClientRect = () => ({ top: 300 + n * 500 - y }) as DOMRect;
+  });
+  window.scrollBy = ((_x: number, by: number) => {
+    y += by;
+  }) as typeof window.scrollBy;
+  const press = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    return y;
+  };
+  const forward = answers.map(() => press("Next answer"));
+  expect(forward).toEqual(answers.map((_, n) => 236 + n * 500));
+  expect(answers.slice(1).map(() => press("Previous answer"))).toEqual(forward.slice(0, -1).reverse());
+});
+
 it("an unknown address says so and leads back", async () => {
   await open("#/nope");
   expect(screen.getByRole("link").getAttribute("href")).toBe("#/");

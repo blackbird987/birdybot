@@ -67,7 +67,7 @@ function LogRow({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
     <li
       data-answer={item.type === "answer" || undefined}
       className={cn(
-        "grid scroll-mt-16 grid-cols-[2.75rem_2.25rem_minmax(0,1fr)] gap-x-1 px-3 py-1.5",
+        "grid grid-cols-[2.75rem_2.25rem_minmax(0,1fr)] gap-x-1 px-3 py-1.5",
         item.type === "said" && "border-y bg-bubble/50",
         item.type === "answer" && "border-t",
       )}
@@ -91,14 +91,16 @@ function LogRow({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
   );
 }
 
-/** Room for the bar on top. */
+/** Where an answer lands: just under the bar on top. */
 const TOP = 64;
 
 function jump(direction: 1 | -1) {
-  const answers = [...document.querySelectorAll<HTMLElement>("[data-answer]")];
+  const answers = [...document.querySelectorAll("[data-answer]")];
   const tops = answers.map((el) => Math.round(el.getBoundingClientRect().top) - TOP);
   const at = direction === 1 ? tops.findIndex((top) => top > 2) : tops.findLastIndex((top) => top < -2);
-  if (at >= 0) answers[at]?.scrollIntoView({ block: "start" });
+  // By this same distance, not with scrollIntoView: that adds the page's scroll
+  // padding, and then the answer it just went to counts as the next one again.
+  if (at >= 0) window.scrollBy(0, tops[at]!);
   else window.scrollTo(0, direction === 1 ? document.documentElement.scrollHeight : 0);
 }
 

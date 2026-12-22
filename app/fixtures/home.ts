@@ -95,14 +95,15 @@ const thread = (
   discord_url: threadUrl(fakeId(n)),
 });
 
-const recent: ThreadSummary[] = [
+/** Every thread a link can lead to, newest first. */
+export const summaries: ThreadSummary[] = [
   mainThread.thread,
   thread(401, "harbor", "Berth calendar for phones", "running", "Making the calendar fit a small screen", minutesAgo(1)),
   thread(402, "moss-atlas", "Where the north slope photos went", "running", "I have the folder list, now comparing it with the backup.", minutesAgo(9)),
   thread(410, "kettle", "Lid sensor reads open", "completed", "Fixed: the sensor is read twice now, 50 ms apart.", minutesAgo(26)),
   thread(411, "paper-lantern", "Shipping prices for islands", "completed", "Merged. Six islands have their own price.", hoursAgo(1)),
   ...waiting
-    .filter((w) => w.thread_id !== null && !w.hidden)
+    .filter((w) => w.thread_id !== null)
     .map((w): ThreadSummary => ({
       id: w.thread_id!,
       title: w.title,
@@ -118,6 +119,16 @@ const recent: ThreadSummary[] = [
   thread(414, "harbor", "Try a map without labels", "killed", "Stopped halfway, nothing was kept.", daysAgo(2)),
   { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "A thread from before the recording.", daysAgo(11)), id: OLD_THREAD },
 ].sort((a, b) => b.last_activity_at - a.last_activity_at);
+
+const repos: RepoSummary[] = [
+  repo("tide-tables", "High and low water for six stations, as charts and as a yearly booklet.", minutesAgo(1)),
+  repo("harbor", "Berths, cranes and mooring fees for a small harbour.", minutesAgo(1)),
+  repo("moss-atlas", "A field guide to mosses with maps and photos.", minutesAgo(9)),
+  repo("kettle", "Firmware and app for a kettle that knows when to stop.", minutesAgo(26)),
+  repo("copper-fox", "Trail maps for walkers, made to work offline.", minutesAgo(9)),
+  repo("paper-lantern", "Web shop for handmade paper lanterns.", hoursAgo(1)),
+  repo("orchard-cam", "Counts apples on two cameras.", daysAgo(16), true),
+];
 
 export const busyHome: HomeResponse = {
   generated_at: NOW,
@@ -138,16 +149,9 @@ export const busyHome: HomeResponse = {
       scoped: [], fetched_at: hoursAgo(6), stale: true,
     },
   ],
-  repos: [
-    repo("tide-tables", "High and low water for six stations, as charts and as a yearly booklet.", minutesAgo(1)),
-    repo("harbor", "Berths, cranes and mooring fees for a small harbour.", minutesAgo(1)),
-    repo("moss-atlas", "A field guide to mosses with maps and photos.", minutesAgo(9)),
-    repo("kettle", "Firmware and app for a kettle that knows when to stop.", minutesAgo(26)),
-    repo("copper-fox", "Trail maps for walkers, made to work offline.", minutesAgo(9)),
-    repo("paper-lantern", "Web shop for handmade paper lanterns.", hoursAgo(1)),
-    repo("orchard-cam", "Counts apples on two cameras.", daysAgo(16), true),
-  ],
-  recent,
+  repos,
+  // A hidden repo keeps its place among what waits, but not in this list.
+  recent: summaries.filter((t) => !repos.some((r) => r.hidden && r.name === t.repo)),
 };
 
 export const emptyHome: HomeResponse = {

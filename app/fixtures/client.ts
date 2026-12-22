@@ -1,7 +1,7 @@
 import type { ThreadResponse, ThreadSummary } from "../contract";
 import type { AppData } from "../src/lib/data";
 import { choices, LOG_STARTED, NOW, recorder } from "./build";
-import { busyHome, emptyHome, OLD_THREAD, threads } from "./home";
+import { busyHome, emptyHome, OLD_THREAD, summaries, threads } from "./home";
 
 /** A short made-up exchange, so every row on the home screen leads somewhere. */
 function shortThread(summary: ThreadSummary): ThreadResponse {
@@ -42,7 +42,7 @@ export const fixtureData: AppData = {
   now: () => NOW,
   home: async (sample) => (sample === "empty" ? emptyHome : busyHome),
   async thread(id, request) {
-    const summary = busyHome.recent.find((t) => t.id === id);
+    const summary = summaries.find((t) => t.id === id);
     const full = threads.find((t) => t.thread.id === id) ?? (summary && shortThread(summary));
     if (!full) return null;
 
