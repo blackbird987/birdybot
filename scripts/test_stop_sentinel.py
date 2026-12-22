@@ -58,7 +58,10 @@ def handler(signum, frame):
 
 signal.signal(signal.SIGTERM, handler)
 (data / "ready").write_text(str(os.getpid()), encoding="utf-8")
-time.sleep(30)
+# Short sleeps: a signal that lands just before one long sleep starts would only
+# be handled once that sleep is over.
+while True:
+    time.sleep(0.05)
 '''
 
 failures: list[str] = []
