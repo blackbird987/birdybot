@@ -423,6 +423,8 @@ async def _start_retry(
         model=None if pay_per_use else inst.model,
     )
     new_inst.vault_eligible = inst.vault_eligible and not ctx.thread_has_guest
+    # Someone asked for this one, whatever started the original.
+    new_inst.unattended = False
     sandbox.stamp_guest(new_inst, ctx, source=inst)
     if pay_per_use:
         new_inst.api_fallback = True

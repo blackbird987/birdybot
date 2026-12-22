@@ -3,11 +3,12 @@ id = "2026-10-27-session-starts-are-not-paced-on-the-weekly-limit"
 title = "Session starts are not paced on the weekly limit"
 date = "2026-10-27"
 kind = "decision"
-status = "stands"
+status = "superseded"
 question = "Should starts be held back when an account's weekly % runs ahead of the share of the week gone?"
 verdict = "No, decided 2026-10-27 and the cap removed: it held an account to 2 sessions even with the five-hour window nearly unused, which only delayed the same work. Hitting the weekly cap is left to account failover and cooldown."
 tags = ["usage"]
 source = { file = "docs/design/usage-pacing.md", section = "Rules that must not drift" }
+superseded_by = ["2026-12-22-unattended-starts-wait-for-the-last-part-of-the"]
 +++
 A weekly cap was part of the first pacing on 2026-10-15 (at most 2 when the week was used faster than it passed, 1 from 90% of the week) and was removed 12 days later. Second source: CHANGELOG.md, the v0.102.9 and 2026-10-15 pacing entries.
 

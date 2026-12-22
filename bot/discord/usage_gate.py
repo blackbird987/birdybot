@@ -7,7 +7,9 @@ own attributes.
 
 The same file holds what a reboot left waiting, as entries with ``lane: "drain"``
 (``bot/replay_queue.py``, ``docs/design/drain-queue.md``). They go first, one per
-``DRAIN_REPLAY_STAGGER_SECS``, in order within a thread.
+``DRAIN_REPLAY_STAGGER_SECS``, in order within a thread. Unattended starts the
+weekly brake holds are entries with ``lane: "brake"``
+(``docs/design/weekly-brake.md``). They go last, and only while the brake is open.
 
 Due entries are released one at a time, each in its own task, on the cooldown
 retry loop's stagger (``COOLDOWN_RETRY_STAGGER_SECS``) and only while a run
@@ -38,6 +40,7 @@ from bot import config, replay_queue
 from bot.claude.types import InstanceStatus
 from bot.discord import interactions as interactions_mod
 from bot.discord.attachments import prepare_replayed_prompt, refresh_image_retention
+from bot.engine import usage_brake
 from bot.platform.base import RequestContext
 
 log = logging.getLogger(__name__)
@@ -281,6 +284,34 @@ class UsageGateMixin:
             label=interactions_mod.action_label(action),
         )
 
+    # --- Weekly brake: holding a start (docs/design/weekly-brake.md) ---
+
+    async def _hold_start(self, entry: dict, what: str, label: str) -> bool:
+        """Keep an unattended text start in the queue while the brake holds.
+
+        False means nothing was kept and the caller starts it now. *what* names
+        it in the log, *label* on the card in its thread.
+        """
+        await usage_brake.evaluate(self._store)
+        saved = usage_brake.hold_entry(self._store, entry, what)
+        if saved is None:
+            return False
+        await usage_brake.post_hold_card(self.messenger, self._store, saved, label)
+        return True
+
+    def _stamp_brake_time(self, channel_id: str, field: str) -> str | None:
+        """Note on the thread when its held start went or was cancelled.
+
+        Returns the thread's spawn parent, whose wave counts on it.
+        """
+        lookup = self._forums.thread_to_project(str(channel_id))
+        if not lookup:
+            return None
+        info = lookup[1]
+        setattr(info, field, time.time())
+        self._store.save()
+        return info.parent_thread_id
+
     # --- Persistent queue helpers (atomic, lock-serialized) ---
 
     def _read_usage_queue(self) -> list[dict]:
@@ -378,18 +409,31 @@ class UsageGateMixin:
         shorter interval. One whose thread is busy waits, and so does everything
         behind it for that thread, so a thread's messages run in the order they
         were sent. Other threads and the usage lane are not held up by it.
+
+        What the weekly brake holds is not looked at while it holds, so it never
+        stands in front of a typed message. Once open, its lane goes after the
+        usage entries, on their interval, oldest first within a thread.
         """
         due = _due_entries(entries, now_utc)
+        if usage_brake.holding_now(self._store).holding:
+            due = [(i, e) for i, e in due if not replay_queue.waits_for_brake(e)]
         drain = [(i, e) for i, e in due if replay_queue.is_drain(e)]
-        usage = [(i, e) for i, e in due if not replay_queue.is_drain(e)]
+        brake = [(i, e) for i, e in due if replay_queue.is_brake(e)]
+        usage = [(i, e) for i, e in due
+                 if not replay_queue.is_drain(e) and not replay_queue.is_brake(e)]
         if not self._usage_queue_in_stagger(config.DRAIN_REPLAY_STAGGER_SECS):
             for i, e in drain:
                 # The first entry of a busy thread is skipped, and its later
                 # ones see the same busy thread.
                 if not self._replay_channel_busy(str(e.get("channel_id"))):
                     return i, len(drain) - 1
-        if usage and not self._usage_queue_in_stagger(config.COOLDOWN_RETRY_STAGGER_SECS):
+        if self._usage_queue_in_stagger(config.COOLDOWN_RETRY_STAGGER_SECS):
+            return None
+        if usage:
             return usage[0][0], len(usage) - 1
+        for i, e in brake:
+            if not self._replay_channel_busy(str(e.get("channel_id"))):
+                return i, len(brake) - 1
         return None
 
     async def _usage_queue_has_release(self, now_utc: datetime) -> bool:
@@ -443,6 +487,10 @@ class UsageGateMixin:
         if not self._queue_may_release():
             return
         await self._usage_queue_promote_expired(now_utc)
+        # A fresh answer for holding_now(), which the choice below asks under
+        # the lock, right before the pop.
+        if any(replay_queue.waits_for_brake(e) for e in self._read_usage_queue()):
+            await usage_brake.evaluate(self._store)
         if not await self._usage_queue_has_release(now_utc):
             return
         if not await self._usage_queue_slot_free():
@@ -484,10 +532,13 @@ class UsageGateMixin:
         """
         refresh_image_retention(entry.get("image_paths", []))
         self._usage_queue_last_release = time.monotonic()
+        if replay_queue.waits_for_brake(entry):
+            self._stamp_brake_time(entry.get("channel_id"), "brake_released_at")
         drain = replay_queue.is_drain(entry)
         log.info(
             "%s queue: releasing %s in %s; %d more waiting, one every %ds",
-            "Restart" if drain else "Usage", entry.get("qid"), entry.get("channel_id"), waiting,
+            "Restart" if drain else "Brake" if replay_queue.is_brake(entry) else "Usage",
+            entry.get("qid"), entry.get("channel_id"), waiting,
             config.DRAIN_REPLAY_STAGGER_SECS if drain else config.COOLDOWN_RETRY_STAGGER_SECS,
         )
         task = asyncio.create_task(
@@ -506,18 +557,21 @@ class UsageGateMixin:
 
         Text entries replay through on_text (``_replay_to_thread``), callback
         entries re-fire the button action (``_replay_callback``, which holds the
-        channel lock, so two entries for one thread still run in turn). Entries
+        channel lock, so two entries for one thread still run in turn), chain
+        entries go through the /chain drain (``_replay_chain``). Entries
         without a ``type`` field (pre-0.87) default to text.
         """
         # Clear the stale gate message (best-effort) so its buttons don't
         # linger as "already resolved" traps once the prompt is running.
-        if replay_queue.is_drain(entry):
+        if replay_queue.is_drain(entry) or replay_queue.is_brake(entry):
             await self._retire_gate_message(entry, content="▶ Running now.")
         else:
             await self._retire_gate_message(entry)
         try:
             if entry.get("type", "text") == "callback":
                 await self._replay_callback(entry)
+            elif entry.get("type") == "chain":
+                await self._replay_chain(entry)
             else:
                 prompt = prepare_replayed_prompt(
                     entry.get("prompt", ""), entry.get("image_paths", []),

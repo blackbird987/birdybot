@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from bot.textutil import parse_iso_utc
-from bot import paths
+from bot import paths, replay_queue
 from bot.claude import sandbox
 from bot.claude.types import (
     Instance,
@@ -664,6 +664,9 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         new_inst.is_owner_session = inst.is_owner_session
         new_inst.vault_eligible = inst.vault_eligible
         new_inst.guest_confined = sandbox.is_guest_confined(inst)
+        # A retry says nothing about who was waiting, the run it repeats does.
+        # A tapped retry clears it (instance_cmds._start_retry).
+        new_inst.unattended = inst.unattended
         new_inst.user_id = inst.user_id
         new_inst.user_name = inst.user_name
         new_inst.bash_policy = inst.bash_policy
@@ -751,6 +754,29 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             self.save()
         return orphans
 
+    def _needed_by_open_work(self) -> set[str]:
+        """Instances that work still waiting reads, however old they are.
+
+        The weekly brake can hold a start for days. A chain it holds needs its
+        source. An open spawn wave needs its parent, which lists the children,
+        and the latest record of each child, which says how that child ended.
+        """
+        keep = replay_queue.held_chain_sources()
+        children: set[str] = set()
+        for inst in self._instances.values():
+            if inst.spawn_dispatched_thread_ids and not inst.spawn_wave_released:
+                keep.add(inst.id)
+                children.update(inst.spawn_dispatched_thread_ids)
+        if children:
+            projects = self.get_platform_state("discord").get("forum_projects") or {}
+            for proj in projects.values():
+                for tid in children & set(proj.get("threads") or {}):
+                    newest = self.latest_instance_for_session(
+                        proj["threads"][tid].get("session_id"))
+                    if newest is not None:
+                        keep.add(newest.id)
+        return keep
+
     def archive_old(self) -> int:
         """Prune terminal instances: first by age (older than retention), then
         enforce a hard cap so only the most-recent N survive. The cap bounds
@@ -758,11 +784,12 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         hundreds of instances and every save stalls the event loop."""
         now = datetime.now(timezone.utc)
         cutoff = now - timedelta(days=self._retention_days)
+        keep = self._needed_by_open_work()
         terminal = (InstanceStatus.COMPLETED, InstanceStatus.FAILED,
                     InstanceStatus.KILLED)
         to_remove = []
         for inst in self._instances.values():
-            if inst.status in terminal:
+            if inst.status in terminal and inst.id not in keep:
                 created = parse_iso_utc(inst.created_at)
                 if created is not None and created < cutoff:
                     to_remove.append(inst)
@@ -770,7 +797,8 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         # only the most-recent _max_retained (by created_at); drop the oldest.
         removing = {i.id for i in to_remove}
         survivors = [i for i in self._instances.values()
-                     if i.status in terminal and i.id not in removing]
+                     if i.status in terminal and i.id not in removing
+                     and i.id not in keep]
         if len(survivors) > self._max_retained:
             survivors.sort(key=lambda i: i.created_at or "")  # oldest first
             to_remove.extend(survivors[: len(survivors) - self._max_retained])

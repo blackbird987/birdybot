@@ -243,6 +243,7 @@ class Instance:
     vault_eligible: bool = False      # May this run receive vault secrets? Fails closed: is_owner_session defaults True, so a missed path must not be what grants keys. See docs/design/secret-intake.md
     decided_away: bool = False        # A quiet hours run that listed calls under "Decided while you were away" (lifecycle.finalize_run). Shown in Needs you until someone writes in the thread
     quiet_hours: bool = False         # This run's prompt carried the quiet hours block (bot/engine/quiet.py). The eval's unoffered-choice check and the Needs you "decided while you were away" item read it
+    unattended: bool = False          # Nobody was waiting for this run (usage_brake.is_unattended). A retry inherits it and a tapped one clears it. Missing on an old record means attended, so it is never held. See docs/design/weekly-brake.md
     guest_confined: bool = False      # Sandboxed whatever the repo's setting, because a guest's text is in this run's history. Only ever set, never cleared. See sandbox.stamp_guest and docs/design/session-sandbox.md
     effort: str = "high"             # reasoning effort: low/medium/high/xhigh/max
     model: str | None = None         # CLI model override (e.g. "sonnet" for plan steps)
@@ -432,6 +433,7 @@ class Instance:
             "vault_eligible": self.vault_eligible,
             "guest_confined": self.guest_confined,
             "quiet_hours": self.quiet_hours,
+            "unattended": self.unattended,
             "decided_away": self.decided_away,
             "effort": self.effort,
             "model": self.model,
@@ -519,6 +521,7 @@ class Instance:
             vault_eligible=d.get("vault_eligible", False),
             guest_confined=d.get("guest_confined", False),
             quiet_hours=d.get("quiet_hours", False),
+            unattended=d.get("unattended", False),
             decided_away=d.get("decided_away", False),
             effort=d.get("effort", "high"),
             model=d.get("model"),

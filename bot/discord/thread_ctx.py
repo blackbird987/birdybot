@@ -414,6 +414,19 @@ class ThreadContextMixin:
 
             async def _dispatch():
                 try:
+                    # Near the weekly limit the child waits in the queue. The
+                    # thread exists, so the wave counts it as on hold. The
+                    # release gives it the prompt this dispatch would have.
+                    if await _bot._hold_start({
+                        "source": "spawn_dispatch",
+                        "channel_id": new_channel_id,
+                        "prompt": args.prompt,
+                        "repo_name": args.repo,
+                        "user_id": ctx.user_id,
+                        "user_name": ctx.user_name,
+                        "is_owner": ctx.is_owner,
+                    }, "a spawned session", "This spawned session"):
+                        return
                     await commands.on_text(new_ctx, args.prompt)
                     if new_info is not None:
                         _bot._forums.persist_ctx_settings(new_ctx)
@@ -463,6 +476,12 @@ class ThreadContextMixin:
 
             async def _dispatch() -> None:
                 try:
+                    if await _bot._hold_start(
+                        {"source": "parent_reply", "channel_id": child_thread_id,
+                         "prompt": prompt},
+                        "a parent's reply", "The parent session's reply",
+                    ):
+                        return
                     # source stays non-"user_message" so answering a child does
                     # not reset that child's own spawn-wave counter.
                     await _bot._replay_to_thread(
@@ -527,7 +546,7 @@ class ThreadContextMixin:
         self, channel_id: str, prompt: str, repo_name: str | None = None,
         *, source: str = "replay",
         is_owner: bool | None = None, user_id: str | None = None,
-        user_name: str | None = None,
+        user_name: str | None = None, owner_started: bool = False,
     ) -> bool:
         """Look up a thread, build context, and dispatch a prompt through on_text.
 
@@ -541,6 +560,9 @@ class ThreadContextMixin:
         recorded who asked. Either that entry or a guest in the thread makes
         this a guest's run: a wake or a retry in their thread has no person
         behind it, and running it as the owner hands them the owner's reach.
+
+        *owner_started* is a tap on Run now: someone waits for this turn,
+        whatever *source* says.
         """
         lookup = self._forums.thread_to_project(channel_id)
         if not lookup:
@@ -582,6 +604,11 @@ class ThreadContextMixin:
         # other entry point (user-message, lobby, callback, modal,
         # slash, interactions, spawn, app-resume) which all attach.
         self._forums.attach_session_callbacks(ctx, info, channel_id)
+        ctx.owner_started = owner_started
+        if source == "spawn_dispatch":
+            # A held spawn starts like a direct one, without the priming pass
+            # (see _spawn_session).
+            ctx.maybe_prime_briefing = None
         # Replay bypasses the usage-limit gate: the window-end promoter already
         # classified these as queued, and "Run now" clicks have already been
         # consented to.  Re-prompting would loop.
@@ -621,21 +648,17 @@ class ThreadContextMixin:
         if await self._replay_to_thread(channel_id, prompt):
             asyncio.create_task(self._refresh_dashboard())
 
-    async def _replay_callback(self, entry: dict) -> None:
-        """Replay a button callback action that was interrupted by reboot."""
-        channel_id = entry.get("channel_id")
-        action = entry.get("action")
-        instance_id = entry.get("instance_id")
-        if not channel_id or not action or not instance_id:
-            log.warning("Incomplete callback replay entry: %s", entry)
-            return
+    def _entry_ctx(self, entry: dict) -> RequestContext | None:
+        """The context a queued button press or chain runs with, as who asked.
 
+        None when the thread is gone.
+        """
+        channel_id = entry["channel_id"]
         lookup = self._forums.thread_to_project(channel_id)
         if not lookup:
-            log.warning("replay_callback: no thread mapping for %s", channel_id)
-            return
-
-        proj, info = lookup
+            log.warning("Queue replay: no thread mapping for %s", channel_id)
+            return None
+        _, info = lookup
         guest_id = entry.get("user_id") if entry.get("is_owner") is False else self._thread_guest_id(info)
         access = None
         if entry.get("is_owner") is False or guest_id:
@@ -645,6 +668,38 @@ class ThreadContextMixin:
         ctx.user_id = entry.get("user_id", "")
         ctx.user_name = entry.get("user_name", "")
         self._forums.attach_session_callbacks(ctx, info, channel_id)
+        return ctx
+
+    async def _replay_chain(self, entry: dict) -> None:
+        """Start a /chain request the weekly brake held."""
+        from bot.engine.directives.chain import release_held_chain
+        channel_id = entry["channel_id"]
+        ctx = self._entry_ctx(entry)
+        if ctx is None:
+            return
+        try:
+            await self._forums.wake_repo_if_dormant(
+                entry.get("repo_name") or ctx.repo_name, notify_channel_id=channel_id)
+        except Exception:
+            log.debug("Wake-on-work check failed for %s", channel_id, exc_info=True)
+        self._cancel_sleep(channel_id)
+        try:
+            await release_held_chain(ctx, entry)
+        finally:
+            await self._after_turn(ctx, channel_id, dashboard=False)
+
+    async def _replay_callback(self, entry: dict) -> None:
+        """Replay a button callback action that was interrupted by reboot."""
+        channel_id = entry.get("channel_id")
+        action = entry.get("action")
+        instance_id = entry.get("instance_id")
+        if not channel_id or not action or not instance_id:
+            log.warning("Incomplete callback replay entry: %s", entry)
+            return
+
+        ctx = self._entry_ctx(entry)
+        if ctx is None:
+            return
 
         # Map origin values back to button action names
         _ORIGIN_TO_ACTION = {

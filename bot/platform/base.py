@@ -292,6 +292,21 @@ class Messenger(Protocol):
 # Both reset the spawn-wave cap and count as the human re-engaging.
 HUMAN_SOURCES: frozenset[str] = frozenset({"user_message", "choice_tap"})
 
+# Sources of a turn nobody is waiting for. The weekly brake holds these
+# (bot/engine/usage_brake.py) and nothing else. "cooldown" is not here: a retry
+# is as attended as the run it repeats (``Instance.unattended``). A new source
+# goes in this set or in scripts/test_usage_brake.py's list of attended ones,
+# which fails on one it does not know.
+UNATTENDED_SOURCES: frozenset[str] = frozenset({
+    "wake",            # a self-wake, a finished watch, a nudge, a --here schedule
+    "spawn_dispatch",  # the first turn of a spawned child
+    "parent_reply",    # a parent answering its child
+    "wave_resume",     # the bot resuming a parent, not the Resume parent tap
+    "fleet_verify",    # the check after a deploy
+    "judge_repair",    # the idle judge asking a session to fix something
+    "auto_fix",        # a failed deploy or monitor starting a fix session
+})
+
 
 @dataclass
 class RequestContext:
@@ -362,6 +377,8 @@ class RequestContext:
     # intact so the cap survives across the full orchestration loop.
     # Default is the safest "non-reset" value: missing tags fail safe.
     source: str = "system"
+    # The owner tapped Run now on held work: attended, whatever ``source`` says.
+    owner_started: bool = False
     # True once the event log holds what started this turn, so ``on_text`` does
     # not log it again (bot/platform/recording.py).
     inbound_logged: bool = False

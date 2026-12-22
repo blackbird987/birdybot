@@ -29,11 +29,14 @@ sys.path.insert(0, _ROOT)
 import asyncio
 from types import SimpleNamespace
 
+from bot import config
 from bot.claude.runner import RebootResult
 from bot.claude.types import InstanceStatus
 from bot.discord import fleet
 import bot.engine.steps as steps
 import bot.discord.deploy_flow as deploy_flow
+
+config.USAGE_BRAKE_ENABLED = False  # it would read the real account's usage
 
 _failures: list[str] = []
 

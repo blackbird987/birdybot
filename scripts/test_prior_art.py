@@ -61,6 +61,7 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 tmp = tempfile.TemporaryDirectory()
+config.USAGE_QUEUE_FILE = Path(tmp.name) / "usage_queue.json"
 TMP = Path(tmp.name)
 
 
@@ -332,7 +333,7 @@ def source_inst(plan_text: str, repo: Path = REPO, **kw):
     return SimpleNamespace(
         id="p-1", session_id="s-1", repo_path=str(repo), worktree_path=None,
         repo_name="fixture", origin=InstanceOrigin.PLAN,
-        read_result_text=lambda: plan_text, **kw,
+        read_result_text=lambda: plan_text, unattended=False, **kw,
     )
 
 

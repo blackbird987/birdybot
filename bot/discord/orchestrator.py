@@ -43,6 +43,11 @@ because no deadline can be right for every child, a report that lands after its
 wave closed is delivered on its own instead of dropped (``_deliver_late_child``)
 — that is what makes a wrong release recoverable rather than lossy.
 
+**A held child is not a missing child.** Near the weekly limit a child's start
+can wait in the queue for days (``docs/design/weekly-brake.md``). It reads as
+``held``, no clock closes its wave while it waits, and once it is let go the
+clocks count from that moment.
+
 Blocked children (parked on a question) do not settle. They are reported to the
 parent immediately, because the parent wrote the child's brief and is the right
 one to answer it. See the ``/reply`` directive in ``bot/engine/directives/reply.py``.
@@ -60,7 +65,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import discord
 
 from bot.textutil import parse_iso_utc
-from bot import config
+from bot import config, replay_queue
 from bot.claude.types import Instance, InstanceStatus
 from bot.platform.base import ButtonSpec
 
@@ -118,6 +123,7 @@ class ChildState(NamedTuple):
       ``blocked``  — finished a turn parked on a question; NOT settled, the
                      parent (or the user) has to answer before it moves
       ``running``  — a turn is in flight
+      ``held``: its next turn waits for the weekly brake; NOT settled
       ``pending``  — dispatched but no session recorded yet (still starting,
                      or it died before its first turn produced one)
       ``gone``     — the thread is no longer in the forum map
@@ -230,6 +236,39 @@ def _parent_is_alive(bot: ClaudeBot, parent_thread_id: str) -> bool:
     return True
 
 
+async def _parent_reachable(bot: ClaudeBot, parent_thread_id: str) -> bool:
+    """``_parent_is_alive``, and wakes a parent Discord archived by itself.
+
+    A wave the weekly brake held can outlast the forum's auto-archive, which is
+    not the owner wrapping the thread up. The two are told apart by the silence
+    before the archive: closing a thread follows its last message, Discord waits
+    out the whole auto-archive time.
+    """
+    if _parent_is_alive(bot, parent_thread_id):
+        return True
+    if bot._forums.thread_to_project(parent_thread_id) is None:
+        return False
+    try:
+        # An archived thread leaves discord.py's cache.
+        ch = await bot.fetch_channel(int(parent_thread_id))
+        if not isinstance(ch, discord.Thread) or ch.locked:
+            return False
+        if not ch.archived:
+            return True
+        if ch.last_message_id is None or ch.archive_timestamp is None:
+            return False
+        silence = ch.archive_timestamp - discord.utils.snowflake_time(ch.last_message_id)
+        # Discord archives a little around the mark, not on it.
+        if silence < timedelta(minutes=ch.auto_archive_duration * 0.9):
+            return False
+        await ch.edit(archived=False)
+        log.info("orchestrator: woke auto-archived parent %s", parent_thread_id)
+        return True
+    except Exception:
+        log.debug("could not check parent %s", parent_thread_id, exc_info=True)
+        return False
+
+
 def _latest_instance_for_session(bot: ClaudeBot, session_id: str) -> Instance | None:
     """Newest instance belonging to a session, or None.
 
@@ -240,6 +279,25 @@ def _latest_instance_for_session(bot: ClaudeBot, session_id: str) -> Instance | 
 
 
 def _child_state(bot: ClaudeBot, child_thread_id: str) -> ChildState:
+    """One child's state, from its records and from what the weekly brake holds."""
+    child = _recorded_child_state(bot, child_thread_id)
+    if child.state == "gone":
+        return child
+    if child_thread_id in replay_queue.held_channels():
+        return child._replace(state="held")
+    if child.settled:
+        return child
+    # A start cancelled while it was held leaves no record of its own, so the
+    # child would never settle. A turn begun after the cancel counts again.
+    cancelled = bot._forums.thread_to_project(child_thread_id)[1].held_cancelled_at
+    if cancelled is not None and child.state != "running":
+        created = parse_iso_utc(child.inst.created_at) if child.inst else None
+        if created is None or created.timestamp() < cancelled:
+            return child._replace(state="killed")
+    return child
+
+
+def _recorded_child_state(bot: ClaudeBot, child_thread_id: str) -> ChildState:
     """Recompute one child's state from thread + instance records."""
     lookup = bot._forums.thread_to_project(child_thread_id)
     if lookup is None:
@@ -329,34 +387,55 @@ def find_wave_instance(
     return best
 
 
-def _wave_started(inst: Instance) -> datetime | None:
-    """When the wave's dispatching turn began, or None if unparseable."""
+def _wave_threads(bot: ClaudeBot, inst: Instance) -> list[str]:
+    """The threads whose hold stops the wave: its children and its parent, which
+    may be the one that has to answer a child."""
+    parent = _thread_for_instance(bot, inst)
+    return [*inst.spawn_dispatched_thread_ids, *([parent] if parent else [])]
+
+
+def _wave_held(bot: ClaudeBot, inst: Instance) -> bool:
+    """Is a turn this wave waits for held by the weekly brake?"""
+    return not replay_queue.held_channels().isdisjoint(_wave_threads(bot, inst))
+
+
+def _wave_started(bot: ClaudeBot, inst: Instance) -> datetime | None:
+    """When the wave's clocks began, or None if unparseable.
+
+    The end of the dispatching turn, or the last time the weekly brake let one
+    of its threads go: a child cannot be late for the days it was held.
+    """
     stamp = inst.finished_at or inst.created_at
     if not stamp:
         return None
     started = parse_iso_utc(stamp)
     if started is None:
         return None
+    for tid in _wave_threads(bot, inst):
+        lookup = bot._forums.thread_to_project(tid)
+        released = lookup[1].brake_released_at if lookup else None
+        if released is not None:
+            started = max(started, datetime.fromtimestamp(released, timezone.utc))
     return started
 
 
-def _wave_age_exceeds(inst: Instance, delta: timedelta) -> bool:
-    """True once the wave's dispatching turn is older than *delta*."""
-    started = _wave_started(inst)
+def _wave_age_exceeds(bot: ClaudeBot, inst: Instance, delta: timedelta) -> bool:
+    """True once the wave's clocks have run longer than *delta*."""
+    started = _wave_started(bot, inst)
     if started is None:
         return False
     return started < datetime.now(timezone.utc) - delta
 
 
-def _wave_age_min(inst: Instance) -> int | None:
-    """Whole minutes since the wave's dispatching turn, or None if unknown."""
-    started = _wave_started(inst)
+def _wave_age_min(bot: ClaudeBot, inst: Instance) -> int | None:
+    """Whole minutes the wave's clocks have run, or None if unknown."""
+    started = _wave_started(bot, inst)
     if started is None:
         return None
     return max(0, int((datetime.now(timezone.utc) - started).total_seconds() // 60))
 
 
-def _wave_deadline_passed(inst: Instance) -> bool:
+def _wave_deadline_passed(bot: ClaudeBot, inst: Instance) -> bool:
     """True once a wave has been open longer than ORCH_WAVE_TIMEOUT_MIN.
 
     A timeout of 0 disables the partial release entirely — a wave then waits
@@ -364,10 +443,10 @@ def _wave_deadline_passed(inst: Instance) -> bool:
     """
     if config.ORCH_WAVE_TIMEOUT_MIN <= 0:
         return False
-    return _wave_age_exceeds(inst, timedelta(minutes=config.ORCH_WAVE_TIMEOUT_MIN))
+    return _wave_age_exceeds(bot, inst, timedelta(minutes=config.ORCH_WAVE_TIMEOUT_MIN))
 
 
-def _wave_ceiling_passed(inst: Instance) -> bool:
+def _wave_ceiling_passed(bot: ClaudeBot, inst: Instance) -> bool:
     """True once a wave is past ORCH_WAVE_MAX_MIN — release even if a child lives.
 
     The liveness extension below has to have an end: a child that heartbeats
@@ -376,7 +455,7 @@ def _wave_ceiling_passed(inst: Instance) -> bool:
     """
     if config.ORCH_WAVE_MAX_MIN <= 0:
         return False
-    return _wave_age_exceeds(inst, timedelta(minutes=config.ORCH_WAVE_MAX_MIN))
+    return _wave_age_exceeds(bot, inst, timedelta(minutes=config.ORCH_WAVE_MAX_MIN))
 
 
 def _child_is_live(bot: ClaudeBot, child: ChildState) -> bool:
@@ -406,9 +485,9 @@ def _child_is_live(bot: ClaudeBot, child: ChildState) -> bool:
         return False
 
 
-def _wave_abandoned(inst: Instance) -> bool:
+def _wave_abandoned(bot: ClaudeBot, inst: Instance) -> bool:
     """True once a wave is too old to be worth waking anyone over."""
-    return _wave_age_exceeds(inst, timedelta(hours=_WAVE_ABANDON_HOURS))
+    return _wave_age_exceeds(bot, inst, timedelta(hours=_WAVE_ABANDON_HOURS))
 
 
 # --- Rendering --------------------------------------------------------------
@@ -420,6 +499,7 @@ _STATE_LABEL = {
     "blocked": "WAITING ON A QUESTION",
     "running": "still running",
     "pending": "never started",
+    "held": "on hold",
     "gone": "thread gone",
 }
 
@@ -497,7 +577,7 @@ def _render_wave(
             # a two-child wave look like a six-child one.
             body = excerpt.replace("\n", "\n  ")
             prompt_lines.append(f"  Opens with: {body}")
-        elif c.state in ("pending", "running", "gone"):
+        elif c.state in ("pending", "running", "held", "gone"):
             prompt_lines.append("  No report — this child never reported back.")
 
     prompt_lines += [
@@ -615,8 +695,17 @@ async def _deliver(
         # loop's tick) — neither may block on it.
         async def _resume() -> None:
             try:
+                # The post is out and carries no Resume button: the card of the
+                # held turn has Run now, so the parent cannot be woken twice.
+                if await bot._hold_start(
+                    {"source": "wave_resume", "channel_id": parent_id,
+                     "prompt": resume_prompt},
+                    "a parent's next turn", "This session's next turn",
+                ):
+                    return
+                # Not "callback_resume": that is the owner's own tap.
                 await bot._replay_to_thread(
-                    parent_id, resume_prompt, source="callback_resume",
+                    parent_id, resume_prompt, source="wave_resume",
                 )
             except Exception:
                 log.exception("orchestrator auto-resume failed for %s", parent_id)
@@ -674,10 +763,10 @@ async def release_wave(
     bot._store.update_instance(wave_inst, critical=True)
 
     post_body, resume_prompt = _render_wave(
-        children, partial=partial, waited_min=_wave_age_min(wave_inst),
+        children, partial=partial, waited_min=_wave_age_min(bot, wave_inst),
     )
 
-    if not _parent_is_alive(bot, parent_id):
+    if not await _parent_reachable(bot, parent_id):
         log.info("orchestrator wave release skipped — parent %s archived/missing", parent_id)
         await _notify_ark_undelivered(bot, parent_id, "a completed spawn wave")
         return True
@@ -721,7 +810,7 @@ async def post_parent_callback(
     if status == "BLOCKED":
         child = _child_state(bot, child_thread_id)
         post_body, resume_prompt = _render_blocked(child)
-        if not _parent_is_alive(bot, parent_id):
+        if not await _parent_reachable(bot, parent_id):
             log.info("orchestrator blocked-notice skipped — parent %s archived", parent_id)
             await _notify_ark_undelivered(bot, parent_id, "a blocked child session")
             return
@@ -837,7 +926,7 @@ async def _deliver_late_child(
     outstanding = [c for c in siblings if not c.settled]
     post_body, resume_prompt = _render_late(child, outstanding)
 
-    if not _parent_is_alive(bot, parent_id):
+    if not await _parent_reachable(bot, parent_id):
         log.info("orchestrator late-child report skipped — parent %s archived", parent_id)
         await _notify_ark_undelivered(bot, parent_id, "a late child report")
         return
@@ -851,7 +940,7 @@ async def _deliver_late_child(
     # child for a report it will have to re-read when the rest land. A wave old
     # enough to have been retired still gets its post — the work is real — but
     # never an unprompted resume: the parent has long since moved on.
-    stale = _wave_abandoned(wave)
+    stale = not _wave_held(bot, wave) and _wave_abandoned(bot, wave)
     if stale:
         log.info(
             "orchestrator: late child %s belongs to a retired wave (%s) — "
@@ -908,7 +997,10 @@ async def sweep_stale_waves(bot: ClaudeBot) -> int:
         if not inst.spawn_dispatched_thread_ids or inst.spawn_wave_released:
             continue
 
-        if _wave_abandoned(inst):
+        # Before any clock: a hold can last days, and none of that is a child
+        # being late.
+        held = _wave_held(bot, inst)
+        if not held and _wave_abandoned(bot, inst):
             # Older than anyone could act on. Retire silently rather than
             # posting a roundup nobody asked for and resuming a dead session —
             # this is also what absorbs waves recorded before the join existed.
@@ -924,13 +1016,13 @@ async def sweep_stale_waves(bot: ClaudeBot) -> int:
         outstanding = [c for c in children if not c.settled]
         partial = bool(outstanding)
         if partial:
-            if not _wave_deadline_passed(inst):
+            if held or not _wave_deadline_passed(bot, inst):
                 continue
             # Past the deadline, but is anyone actually still working? A live
             # child extends the wave up to the ceiling — the timeout is for
             # children that vanished, not for children that take hours.
             live = [c for c in outstanding if _child_is_live(bot, c)]
-            if live and not _wave_ceiling_passed(inst):
+            if live and not _wave_ceiling_passed(bot, inst):
                 log.debug(
                     "orchestrator: wave %s past deadline but %d child(ren) still "
                     "running — holding it open", inst.id, len(live),

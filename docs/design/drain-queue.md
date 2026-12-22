@@ -14,7 +14,8 @@ reboot entries moved into that queue instead of getting a second copy of the fix
 ## One file, one releaser
 
 Everything is in `config.USAGE_QUEUE_FILE`. An entry with `lane: "drain"` is from a
-reboot, one without a lane is from the usage gate. `bot/replay_queue.py` owns the file
+reboot, one with `lane: "brake"` is an unattended start the weekly brake holds
+(`docs/design/weekly-brake.md`), one without a lane is from the usage gate. `bot/replay_queue.py` owns the file
 format, `UsageGateMixin._fire_due_entries` is the only thing that starts an entry.
 
 - **An entry leaves the file at the moment it is released**, never earlier. A
@@ -24,7 +25,11 @@ format, `UsageGateMixin._fire_due_entries` is the only thing that starts an entr
   Before the forum map is loaded no thread can be found, and the entry would be gone.
 - **One release clock.** A reboot entry goes 20 s after the last release
   (`DRAIN_REPLAY_STAGGER_SECS`), a usage entry 180 s after it, both only while a
-  run slot is free. Reboot entries go first.
+  run slot is free. Reboot entries go first, then usage entries, then the brake
+  lane, on the usage entries' interval.
+- **What the weekly brake decides on is not looked at while it holds**
+  (`waits_for_brake`): its own lane, and an unattended turn a reboot left waiting. So a
+  held entry never blocks a typed message in its thread.
 - **Order within a thread.** An entry whose thread is busy stays on disk, and so do
   the later ones of that thread. Busy is the thread's lock, or a replay that was
   released and has not ended (`_replaying_channels`): a replay edits its card and
@@ -43,6 +48,9 @@ composed prompt, so counting it as the person's words would put it in the event 
 theirs (`docs/design/event-log.md`) and reset the spawn-wave cap a second time. Because a
 `replay` can be a tapped label, it never takes the repo-command shortcut in `on_text`: a
 label like "Create repo foo" must reach the session that offered it.
+
+A brake entry keeps its `source` the same way, so its turn stays unattended. Run now on
+one makes the turn attended without changing the source.
 
 ## Boot
 
@@ -85,4 +93,4 @@ seconds started a session that was killed with the process.
 - A message that could not be saved is not retried. The sender is told to send it again.
 
 Harness: `python scripts/test_drain_queue.py`. The usage lane is covered by
-`python scripts/test_usage_gate.py`.
+`python scripts/test_usage_gate.py`, the brake lane by `python scripts/test_usage_brake.py`.

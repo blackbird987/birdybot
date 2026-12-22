@@ -138,6 +138,7 @@ from bot.engine.resolver import (  # noqa: F401
 from bot.engine.settings_cmds import (  # noqa: F401
     _VALID_EFFORT,
     on_alias,
+    on_brake,
     on_context,
     on_effort,
     on_mode,

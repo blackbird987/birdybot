@@ -1,5 +1,5 @@
-"""The autonomy loop: scheduled merges, spawn-wave release, weekly prompt
-review, the supervisor footprint line and the ship sweep.
+"""The autonomy loop: scheduled merges, the weekly usage brake, spawn-wave
+release, weekly prompt review, the supervisor footprint line and the ship sweep.
 
 Started from ``bot.app.run`` once Discord is up. Every sweep is a no-op
 unless a repo opted into merge or ship autonomy via .claude/workflow.json.
@@ -13,6 +13,7 @@ import logging
 from bot import config
 from bot.textutil import parse_iso_utc
 from bot.claude.sandbox import instance_confined
+from bot.engine import usage_brake
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ async def autonomy_loop(store, runner, discord_bot) -> None:
                     await fire_scheduled_merge(store, runner, discord_bot, iid, meta)
                 except Exception:
                     log.exception("Scheduled merge fire failed for %s", iid)
+            await brake_tick(store, discord_bot)
             ticks += 1
             # Orchestrator: release spawn waves whose children never all
             # came back — killed during a reboot, or dead before recording
@@ -116,6 +118,34 @@ async def autonomy_loop(store, runner, discord_bot) -> None:
                 asyncio.create_task(_sweep())
         except Exception:
             log.exception("Autonomy loop error")
+
+
+async def brake_tick(store, discord_bot) -> None:
+    """Refresh the weekly brake, post its notice, and let held checks go.
+
+    See docs/design/weekly-brake.md. Never raises: the brake must not cost the
+    rest of the loop its minute.
+    """
+    async def post(text: str) -> bool:
+        ark = getattr(discord_bot, "_lobby_channel_id", None)
+        if not ark:
+            return True  # nowhere to say it
+        try:
+            await discord_bot.messenger.send_text(str(ark), text, silent=True)
+            return True
+        except Exception:
+            log.warning("Could not post the weekly brake notice", exc_info=True)
+            return False
+
+    try:
+        await usage_brake.tick(store, post)
+    except Exception:
+        log.exception("Weekly brake tick failed")
+    try:
+        from bot.discord import fleet
+        await fleet.release_held_verifies(discord_bot)
+    except Exception:
+        log.exception("Releasing held post-deploy checks failed")
 
 
 async def fire_scheduled_merge(store, runner, discord_bot, iid: str, meta: dict) -> None:
@@ -237,6 +267,9 @@ async def ship_sweep(store, discord_bot) -> None:
         ship_ids.append(t.thread_id)
 
     if not ship_ids:
+        return
+    # It stays due: the next sweep collects the same stragglers again.
+    if not await usage_brake.may_start_unattended(store, "the ship sweep"):
         return
     origin = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
     log.info("Autonomy sweep: fleet-shipping %d straggler(s)", len(ship_ids))

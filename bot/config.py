@@ -1295,6 +1295,22 @@ COOLDOWN_RETRY_STAGGER_SECS: int = int(os.getenv("COOLDOWN_RETRY_STAGGER_SECS", 
 # is waiting for the answer and there are only ever a handful.
 DRAIN_REPLAY_STAGGER_SECS: int = max(1, int(os.getenv("DRAIN_REPLAY_STAGGER_SECS", "20")))
 
+# The weekly brake: once the week has only the reserve left, new unattended
+# starts (schedules, wakes, spawned children, automatic retries) wait. Typed
+# messages, taps and running chains never do, and how many sessions may run at
+# once does not change. /brake changes the reserve or switches it off without a
+# reboot. See bot/engine/usage_brake.py and docs/design/weekly-brake.md.
+USAGE_BRAKE_ENABLED: bool = os.getenv(
+    "USAGE_BRAKE_ENABLED", "1"
+).lower() in ("1", "true", "yes")
+USAGE_BRAKE_RESERVE_PCT: int = int(os.getenv("USAGE_BRAKE_RESERVE_PCT", "10"))
+# It lifts this long before the weekly reset, so the reserve is not lost.
+USAGE_BRAKE_RELEASE_HOURS: float = float(os.getenv("USAGE_BRAKE_RELEASE_HOURS", "12"))
+# An older reading holds nothing. Longer than the five minutes a failed read is
+# cached, so one failure does not open the brake; short enough that after a
+# reset by hand an old figure stops counting within ten minutes.
+USAGE_BRAKE_MAX_READING_AGE_SECS: int = int(os.getenv("USAGE_BRAKE_MAX_READING_AGE_SECS", "600"))
+
 # Claude plan settings (for usage percentage display)
 PLAN_NAME: str = os.getenv("PLAN_NAME", "Max 20x")
 PLAN_MONTHLY_COST: float = float(os.getenv("PLAN_MONTHLY_COST", "200.0"))
@@ -1809,6 +1825,7 @@ Settings:
 - /verbose 0|1|2 — progress detail level (silent/normal/detailed)
 - /effort low|medium|high|xhigh|max — reasoning effort level
 - /quiet [HH:MM-HH:MM|off]: quiet hours, when owner sessions decide what can be undone instead of asking
+- /brake [0-50|off|on]: weekly usage brake, what share of the week is kept for the owner and what is waiting on it
 - /model <name> — model for this thread (`/model default` clears it)
 - /context set <text> — pin context to all prompts
 - /repo add|remove|create|switch|list|hide|unhide — manage repos

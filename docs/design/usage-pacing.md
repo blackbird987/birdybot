@@ -118,7 +118,10 @@ Rules that must not drift:
   the share of the week gone, even with the five-hour window nearly unused.
   Holding back only delays the same work and wastes session-window capacity
   that does not carry over. Hitting the weekly cap is handled by the normal
-  account failover and cooldown.
+  account failover and cooldown. Since 2026-12-22 the weekly brake
+  (`docs/design/weekly-brake.md`) holds new unattended starts near the limit. It
+  is not a pace: it never touches concurrency, admission or typed work, and it
+  must not move into this module.
 - **No reading is no usage cap.** The endpoint is undocumented and the access
   token is often expired between runs (the bot never refreshes it). Missing
   figures must not stop work; only the peak-hour cap still applies.

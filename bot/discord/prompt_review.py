@@ -26,6 +26,7 @@ import discord
 from bot import config
 from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType
 from bot.engine import prompt_review as pr
+from bot.engine import usage_brake
 from bot.discord.channels import get_or_create_ark_thread
 from bot.platform.redact import redact_secrets
 
@@ -328,6 +329,9 @@ async def maybe_run_weekly(bot: ClaudeBot) -> None:
         log.info("Prompt review: seeded first-run timestamp")
         return
     if not pr.should_run_now(last):
+        return
+    # Before the stamp, so a held week's review is still due once the brake lifts.
+    if not await usage_brake.may_start_unattended(bot._store, "the weekly prompt review"):
         return
 
     # Stamp BEFORE running, not after. A crash or reboot mid-review must cost

@@ -52,6 +52,7 @@ from types import SimpleNamespace
 from bot import config
 from bot.claude.types import Instance, InstanceStatus, InstanceType
 from bot.discord import orchestrator as orch
+from bot.platform.base import HUMAN_SOURCES
 from bot.store.state import StateStore
 from bot.engine.commands import (
     _MAX_REPLIES_PER_RESPONSE,
@@ -59,6 +60,9 @@ from bot.engine.commands import (
     _own_child_thread_ids,
     _pair_reply_directives,
 )
+
+# A wave asks it what the weekly brake holds. Never the bot's own.
+config.USAGE_QUEUE_FILE = Path(tempfile.mkdtemp(prefix="orch-join-test-")) / "usage_queue.json"
 
 _failures: list[str] = []
 
@@ -80,6 +84,8 @@ class FakeThreadInfo:
         self.session_id = session_id
         self.topic = topic
         self.parent_thread_id = parent
+        self.brake_released_at = None
+        self.held_cancelled_at = None
 
 
 class FakeProject:
@@ -178,6 +184,12 @@ class FakeBot:
 
     def get_channel(self, cid):
         return FakeChannel(archived=str(cid) in self._archived)
+
+    async def fetch_channel(self, cid):
+        return self.get_channel(cid)
+
+    async def _hold_start(self, entry, what, label):
+        return False  # the weekly brake is open, see test_usage_brake.py
 
     async def _replay_to_thread(self, channel_id, prompt, repo_name=None, *, source="replay"):
         self.resumes.append((str(channel_id), prompt, source))
@@ -288,8 +300,8 @@ def test_wave_join() -> None:
                "auto-resumed wave carries no Resume button")
         _check(len(bot.resumes) == 1, "parent auto-resumed once")
         prompt = bot.resumes[0][1]
-        _check(bot.resumes[0][2] == "callback_resume",
-               "resume is tagged callback_resume (does not reset the wave cap)")
+        _check(bot.resumes[0][2] == "wave_resume" and "wave_resume" not in HUMAN_SOURCES,
+               "resume is tagged wave_resume (does not reset the wave cap)")
         _check(str(r1) in prompt and str(r2) in prompt,
                "resume prompt carries BOTH children's full report file paths")
         _check("FULL REPORT ONE" in prompt, "resume prompt includes an excerpt")

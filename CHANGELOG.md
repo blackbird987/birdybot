@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- **Near the weekly usage limit, new work nobody is waiting for now waits**, so the last 10% of the week stays for you. It holds schedules, wakes, spawned sessions, automatic retries, checks after a deploy, and the bot's own sweeps and reviews. It never holds a typed message, a tap or a chain that already runs, and never changes how many sessions run at once. It lifts when usage drops, 12 hours before the weekly reset, or when there is no weekly reading newer than 10 minutes. Held work then starts one at a time. The Ark says once when it starts and once when it ends. Design: `docs/design/weekly-brake.md`. Harness: `scripts/test_usage_brake.py`.
+- `/brake` (owner only) shows the state and what is waiting. `/brake 0-50` sets the share to keep, `/brake off` switches it off until the weekly reset, `/brake on` back on. No reboot needed. Settings: `USAGE_BRAKE_*` in `bot/config.py`.
+- A held session's card has Run now and Cancel. A spawn wave shows a held child as on hold and does not time out on it.
+
+### Changed
+- The bot resuming a parent session after its spawned sessions finish is recorded apart from your own Resume parent tap.
+
 ## v0.102.48, First version of our own app, in three looks (2026-12-22)
 
 ### Added

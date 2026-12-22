@@ -25,6 +25,11 @@ Pending-verify entries persist in
 ``platform_state["discord"]["fleet_pending_verify"]`` (same seam as
 ``orch_resume_payloads``) so a reboot or crash between deploy and
 verify cannot lose them.
+
+While the weekly usage brake holds (``docs/design/weekly-brake.md``) phase 3
+leaves the set where it is and flags it, and ``release_held_verifies`` sends
+the flagged ones once the brake lifts. Only flagged ones: a set without the
+flag may belong to a deploy that still runs.
 """
 
 from __future__ import annotations
@@ -32,6 +37,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import secrets
+import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -40,6 +46,7 @@ import discord
 from bot import config
 from bot.procutil import run_capture
 from bot.claude.types import Instance, InstanceStatus
+from bot.engine import usage_brake
 from bot.engine.steps import MergeOutcome
 from bot.platform.base import ButtonSpec
 
@@ -53,6 +60,7 @@ _PENDING_KEY = "fleet_pending_verify"
 #     repo_name: {
 #         "origin": channel_id,      # where fleet progress is reported
 #         "deploy": "self" | "command" | "none",
+#         "held": True,              # only while the weekly brake keeps it back
 #         # instance_id = the SHIPPED instance — fallback baseline for the
 #         # close guard when no pre-replay instance can be found; the verify
 #         # replay must produce a NEWER instance before auto-close.
@@ -152,6 +160,8 @@ def add_pending_verify(
     entry = pending.get(repo_name) or {"entries": []}
     entry["origin"] = origin
     entry["deploy"] = deploy
+    # This ship's own deploy, or the boot after it, sends the merged set.
+    entry.pop("held", None)
     existing = {e["thread_id"] for e in entry["entries"]}
     for t in targets:
         if t.thread_id not in existing:
@@ -442,11 +452,13 @@ async def _deploy_and_verify(
         if not success:
             # Prod wasn't (cleanly) updated — verifying against it would
             # report on stale code. Drop the set and say so.
-            pop_pending_verify(store, repo_name)
+            # Including checks of an earlier ship the weekly brake still held.
+            dropped = pop_pending_verify(store, repo_name)
+            n_dropped = len(dropped["entries"]) if dropped else len(targets)
             await _say(
                 bot, origin,
                 f"❌ **{repo_name}**: deploy failed ({err}) — verify skipped "
-                f"for {len(targets)} thread(s). Work IS merged to master.",
+                f"for {n_dropped} thread(s). Work IS merged to master.",
             )
             if cfg.get("auto_fix") and not hc_failed:
                 # Healthcheck failures already spawn their own fix session
@@ -456,18 +468,22 @@ async def _deploy_and_verify(
                     _spawn_deploy_fix(bot, repo_name, cfg, output, err),
                 )
             return
+        done, sending = f"✅ **{repo_name}**: deployed.", "Verifying {n} thread(s)…"
+    else:
+        done = (f"ℹ️ **{repo_name}**: no approved deploy config, merged to "
+                "master.")
+        sending = "Sending verify prompts to {n} thread(s) anyway."
+
+    n = await drain_pending_verify(bot, repo_name)
+    waiting = _get_pending(store).get(repo_name) or {}
+    if waiting.get("held"):
         await _say(
             bot, origin,
-            f"✅ **{repo_name}**: deployed. Verifying {len(targets)} thread(s)…",
+            f"{done} The checks of {len(waiting['entries'])} thread(s) wait for the "
+            "weekly brake and start by themselves when it lifts.",
         )
     else:
-        await _say(
-            bot, origin,
-            f"ℹ️ **{repo_name}**: no approved deploy config — merged to "
-            f"master; sending verify prompts anyway.",
-        )
-
-    await drain_pending_verify(bot, repo_name)
+        await _say(bot, origin, f"{done} {sending.format(n=n)}")
 
 
 # --- Verify-back ---
@@ -499,10 +515,62 @@ async def drain_pending_verify(bot: ClaudeBot, repo_name: str | None = None) -> 
 
     ``repo_name=None`` drains every repo — the boot path uses this to pick
     up sets left by a self-deploy reboot (or a crash mid-pipeline).
-    Returns the number of verify prompts dispatched.
+    Returns the number of verify prompts dispatched. While the weekly brake
+    holds that is none: the sets stay, flagged for ``release_held_verifies``.
     """
     store = bot._store
-    repos = [repo_name] if repo_name else list(_get_pending(store).keys())
+    if not _get_pending(store):
+        return 0
+    decision = await usage_brake.evaluate(store)
+    # Read after the await: a ship may have added or dropped a set meanwhile.
+    pending = _get_pending(store)
+    repos = [r for r in ([repo_name] if repo_name else list(pending)) if r in pending]
+    if decision.holding:
+        for repo in repos:
+            pending[repo]["held"] = True
+            log.info(
+                "Usage brake: holding %d post-deploy check(s) of %s (weekly at %.0f%%, lifts %s)",
+                len(pending[repo]["entries"]), repo, decision.week_pct,
+                decision.lifts_at.isoformat(),
+            )
+        if repos:
+            _set_pending(store, pending)
+        return 0
+    return _dispatch_verifies(bot, repos)
+
+
+# Monotonic time of the last held set sent, for the stagger.
+_last_held_release = float("-inf")
+
+
+async def release_held_verifies(bot: ClaudeBot) -> int:
+    """Send one repo's held checks once the weekly brake is open again.
+
+    Called every minute by the autonomy loop. One repo per
+    ``COOLDOWN_RETRY_STAGGER_SECS``, so a lifted brake does not start
+    everything at once. Returns the number of verify prompts dispatched.
+    """
+    global _last_held_release
+    store = bot._store
+    if not any(e.get("held") for e in _get_pending(store).values()):
+        return 0
+    if time.monotonic() - _last_held_release < config.COOLDOWN_RETRY_STAGGER_SECS:
+        return 0
+    decision = await usage_brake.evaluate(store)
+    # Read after the await: a new ship to a repo takes its set over.
+    held = [repo for repo, e in _get_pending(store).items() if e.get("held")]
+    if decision.holding or not held or not bot._queue_may_release():
+        return 0
+    _last_held_release = time.monotonic()
+    n = _dispatch_verifies(bot, held[:1])
+    log.info("Usage brake: releasing %d post-deploy check(s) of %s (%s); %d more repo(s) waiting",
+             n, held[0], decision.reason, len(held) - 1)
+    return n
+
+
+def _dispatch_verifies(bot: ClaudeBot, repos: list[str]) -> int:
+    """Pop these repos' sets and start their verify turns. Returns how many."""
+    store = bot._store
     count = 0
     for repo in repos:
         entry = pop_pending_verify(store, repo)

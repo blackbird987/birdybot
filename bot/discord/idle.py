@@ -116,7 +116,7 @@ _idle_judge_tasks: set[asyncio.Task] = set()
 
 def _start_idle_judge(bot: ClaudeBot, channel_id: str) -> None:
     """Judge what this thread's session committed, in repos that have the judge on."""
-    from bot.engine import judge
+    from bot.engine import judge, usage_brake
 
     lookup = bot._forums.thread_to_project(channel_id)
     if not lookup:
@@ -136,18 +136,26 @@ def _start_idle_judge(bot: ClaudeBot, channel_id: str) -> None:
         )
 
     async def start_repair(prompt: str) -> bool:
-        return await bot._replay_to_thread(channel_id, prompt)
+        return await bot._replay_to_thread(channel_id, prompt, source="judge_repair")
 
     ctx = bot._ctx(channel_id, repo_name=project.repo_name, source="judge")
     ctx.maybe_prime_briefing = None
-    task = asyncio.create_task(judge.judge_idle_thread(
-        ctx,
-        session_id=info.session_id,
-        repo_name=project.repo_name,
-        repo_path=repo_path,
-        still_idle=still_idle,
-        start_repair=start_repair,
-    ))
+
+    async def run() -> None:
+        # Near the weekly limit this round is skipped. The commits stay unjudged,
+        # so the next time the thread goes idle they are looked at.
+        if await usage_brake.skip_round(bot._store, f"the idle judge in {channel_id}"):
+            return
+        await judge.judge_idle_thread(
+            ctx,
+            session_id=info.session_id,
+            repo_name=project.repo_name,
+            repo_path=repo_path,
+            still_idle=still_idle,
+            start_repair=start_repair,
+        )
+
+    task = asyncio.create_task(run())
     _idle_judge_tasks.add(task)
     task.add_done_callback(_idle_judge_tasks.discard)
 
