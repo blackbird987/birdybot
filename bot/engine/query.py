@@ -17,6 +17,7 @@ from bot.engine import (
 )
 from bot.engine.directives import choices
 from bot.platform.base import HUMAN_SOURCES, RequestContext
+from bot.platform.recording import record_prompt
 from bot.platform.formatting import (
     collapse_bot_directives,
     format_elapsed,
@@ -137,6 +138,7 @@ async def on_text(ctx: RequestContext, text: str) -> None:
     """Handle a plain text message — run as query."""
     if not text.strip():
         return
+    record_prompt(ctx, text)
     # Orchestrator wave-cap reset — a genuine user-typed message (not a
     # replay, schedule, autopilot trigger, or callback-resume) means the
     # user is re-engaging this thread. Clear the cap so the next /spawn
@@ -466,8 +468,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         elapsed_str = format_elapsed(asyncio.get_event_loop().time() - start_time)
         icon = "✅" if not result.is_error else "❌"
         try:
-            await ctx.messenger.edit_thinking(
-                handle, f"{icon} {escaped} done ({elapsed_str})",
+            await lifecycle.edit_progress(
+                ctx.messenger, handle, f"{icon} {escaped} done ({elapsed_str})",
+                "failed" if result.is_error else "finished", inst.id,
             )
         except Exception:
             pass
@@ -593,7 +596,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             except Exception:
                 log.exception("could not record the interrupted run %s", inst.id)
             if result is None:
-                await lifecycle.edit_interrupted_card(ctx, handle)
+                await lifecycle.edit_interrupted_card(ctx, handle, inst.id)
         raise
     except Exception as e:
         # Without this a runner exception left the chat run RUNNING forever,

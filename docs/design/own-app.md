@@ -133,6 +133,9 @@ Discord keeps working at every step.
    from bot state, and the cards that wait for a tap (the usage-gate card in a
    session thread, the peer link's Run once card) have to reach the log before
    phase 4.
+   **Status: built 2026-12-22** (`docs/design/event-log.md`). Not yet compared
+   with real threads: `python scripts/event_log.py check <thread_id>` does that,
+   and phase 2 starts after it.
 2. **Read-only app on that log:** home, live sessions, chain pipelines,
    spawn-wave trees, search. Actions deep-link into the Discord thread.
 3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
@@ -254,8 +257,8 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 ## 10. What this doc does not establish
 
-No code exists yet. The usage numbers are one month of logs. The PWA limits
+Only phase 1 has code. The usage numbers are one month of logs. The PWA limits
 (push buttons, widgets, background recording) are unverified on the owner's
-phone. The phase order comes from reading the code; no phase has been sized or
-tried. The Telegram reading in section 3 is inferred from commit counts, since
+phone. The phase order comes from reading the code; phases 2 to 5 have not been
+sized or tried. The Telegram reading in section 3 is inferred from commit counts, since
 no reason for the strip was recorded.

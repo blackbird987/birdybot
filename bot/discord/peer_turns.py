@@ -24,6 +24,7 @@ from bot.engine import lifecycle, peer_questions, waiting
 from bot.engine.cmd_state import _get_channel_lock
 from bot.platform.buttons import running_button_specs
 from bot.platform.formatting import collapse_bot_directives
+from bot.platform.recording import one_event
 from bot.textutil import match_name
 
 if TYPE_CHECKING:
@@ -242,8 +243,11 @@ async def _run_delivery(bot, record, thread_id, info, session_id, repo_name, rep
         text = inst.read_result_text()
         failure = inst.error or "no reply"
         if inst.status is InstanceStatus.COMPLETED and text.strip():
-            for chunk in ctx.messenger.chunk_message(peer_confine.quiet_mentions(collapse_bot_directives(text))):
-                await ctx.messenger.send_text(thread_id, chunk)
+            text = peer_confine.quiet_mentions(collapse_bot_directives(text))
+            with one_event("result", thread_id, text, actor="peer", source="peer",
+                           instance_id=inst.id, data={"untrusted": True}) as event:
+                for chunk in ctx.messenger.chunk_message(text):
+                    event.ids.append(await ctx.messenger.send_text(thread_id, chunk))
             failure = None
     except asyncio.CancelledError:
         raise

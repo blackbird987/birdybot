@@ -52,6 +52,7 @@ from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import quiet as quiet_mod
 from bot.platform.base import RequestContext, delete_after
+from bot.platform.recording import RecordingMessenger, person, record_inbound
 from bot.services.twitter import enrich_with_tweets
 
 if TYPE_CHECKING:
@@ -120,7 +121,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._ready_event = asyncio.Event()
 
         self.tree = SecretDoorTree(self)
-        self._messenger: DiscordMessenger | None = None
+        self._messenger: RecordingMessenger | None = None
 
         # Forum manager — owns all forum/thread data and operations
         self._forums = ForumManager(
@@ -164,9 +165,10 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._setup_commands()
 
     @property
-    def messenger(self) -> DiscordMessenger:
+    def messenger(self) -> RecordingMessenger:
+        """The one place a messenger is built, so every engine send is logged."""
         if self._messenger is None:
-            self._messenger = DiscordMessenger(bot=self)
+            self._messenger = RecordingMessenger(DiscordMessenger(bot=self))
         return self._messenger
 
     def _is_owner(self, user_id: int) -> bool:
@@ -696,16 +698,49 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             return
 
         text = message.content.strip()
+        # For the event log: ``text`` is about to gain file contents, local
+        # paths, /ref context and tweets, none of which this person wrote.
+        typed = text
+        spoken: list[str] = []
+        screen_transcript = secret_door.transcript_screen(self, message, door)
+
+        async def _screen_and_keep(transcript: str) -> str:
+            screened = await screen_transcript(transcript)
+            spoken.append(screened)
+            return screened
+
         text, _image_paths, _go_on = await attachments.ingest_attachments(
             message, text, voice_enabled=self._voice_enabled,
             quiet=message.channel.id in self._forums.archive_channel_ids,
             prefetched=door.prefetched, sanitized=door.sanitized,
             consumed=door.consumed,
-            transcript_screen=secret_door.transcript_screen(self, message, door),
+            transcript_screen=_screen_and_keep,
         )
         if not _go_on:
             return
         ctx = None  # set later in forum-thread / unmapped-channel branches
+
+        def _log_inbound(ctx: RequestContext, *, ref: bool = False) -> None:
+            """Their words in the event log. Never the reason a message is lost."""
+            try:
+                data: dict = {}
+                if files := [a.filename for a in message.attachments if a.filename]:
+                    data["attachments"] = files
+                if spoken:
+                    data["voice"] = True
+                if ref:
+                    data["ref"] = True
+                if door.consumed:
+                    # The door took a .env file and put its own summary in the text.
+                    data["bot_summary"] = True
+                if getattr(message, "webhook_id", None):
+                    # An armed test webhook passes as the owner and is not them.
+                    data["test_webhook"] = True
+                record_inbound(ctx, "\n\n".join(filter(None, [typed, *spoken])),
+                               actor=person(ctx.is_owner), message_id=str(message.id),
+                               data=data)
+            except Exception:
+                log.warning("Event log: could not record a message", exc_info=True)
 
         if not text:
             return
@@ -827,10 +862,12 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
 
                         # Inject pending /ref context (wall-clock TTL — survives reboot)
                         ref = self._pending_refs.pop(channel_id, None)
+                        ref_used = False
                         if ref:
                             ref_text, ref_time = ref
                             if (_time.time() - ref_time) < self._PENDING_REFS_TTL_SECONDS:
                                 text = f"{ref_text}\n\n{text}"
+                                ref_used = True
                                 log.info("Injected /ref context into prompt in thread %s", ch_name)
                             self._save_pending_refs()
 
@@ -860,6 +897,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                         ctx.user_name = message.author.display_name
                         ctx.pending_image_paths = list(_image_paths)
                         self._forums.attach_session_callbacks(ctx, info, channel_id)
+                        _log_inbound(ctx, ref=ref_used)
                         user_text = text  # preserve before tweet enrichment for title/topic
                         if door.deleted:
                             self._forums.current_message_gone.add(channel_id)
@@ -886,6 +924,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             ctx.user_id = str(message.author.id)
             ctx.user_name = message.author.display_name
             ctx.pending_image_paths = list(_image_paths)
+            _log_inbound(ctx)
             try:
                 text = await enrich_with_tweets(text)
             except Exception:

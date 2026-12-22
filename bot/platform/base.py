@@ -362,6 +362,9 @@ class RequestContext:
     # intact so the cap survives across the full orchestration loop.
     # Default is the safest "non-reset" value: missing tags fail safe.
     source: str = "system"
+    # True once the event log holds what started this turn, so ``on_text`` does
+    # not log it again (bot/platform/recording.py).
+    inbound_logged: bool = False
     # Orchestrator seam — invoked by engine.lifecycle after a child session
     # finalizes terminally (COMPLETED/FAILED). The platform closure posts a
     # summary back into the recorded parent thread with a Resume button so

@@ -130,6 +130,7 @@ async def cleanup_orphan_messages(
         return
     _resuming = auto_resuming_sessions or set()
     _drain_cbs = drain_callback_channel_ids or set()
+    from bot.engine import lifecycle
     from bot.platform.base import MessageHandle
     for inst in orphans:
         # Skip instances that will auto-resume via chain or drain callback
@@ -155,10 +156,11 @@ async def cleanup_orphan_messages(
                         _data={"message_id": last_msg_id, "channel_id": channel_id},
                     )
                     try:
-                        await messenger.edit_thinking(
-                            handle,
+                        await lifecycle.edit_progress(
+                            messenger, handle,
                             f"{inst.display_id()} interrupted by bot restart"
                             + (f" — {interrupt_reason}" if interrupt_reason else ""),
+                            "interrupted", inst.id,
                         )
                         log.info("Updated orphan thinking msg for %s in %s:%s",
                                  inst.id, platform, channel_id)

@@ -30,6 +30,7 @@ from bot.discord.titles import is_limit_message_title, read_ai_title
 from bot.engine import repo_desc
 from bot.engine import sessions as sessions_mod
 from bot.platform.base import RequestContext
+from bot.platform.recording import one_event
 from bot.platform.redact import redact_secrets
 
 if TYPE_CHECKING:
@@ -2409,19 +2410,23 @@ class ForumManager:
         # Use messenger if provided for proper formatting
         if messenger:
             ch_id = str(channel.id)
-            for msg in to_send:
-                role = user_label if msg["role"] == "user" else bot_label
-                text = msg["text"]
-                if len(text) > 800:
-                    text = text[:800] + "\u2026"
-                try:
-                    markup = messenger.markdown_to_markup(f"{role}:\n{text}")
-                    await messenger.send_text(ch_id, markup, silent=True)
-                except Exception:
+            # Old turns copied from the session file, not new messages.
+            with one_event("history_loaded", ch_id, data={
+                    "session_id": session_id, "count": len(to_send)}) as event:
+                for msg in to_send:
+                    role = user_label if msg["role"] == "user" else bot_label
+                    text = msg["text"]
+                    if len(text) > 800:
+                        text = text[:800] + "\u2026"
                     try:
-                        await messenger.send_text(ch_id, f"{role}:\n{text[:800]}", silent=True)
+                        markup = messenger.markdown_to_markup(f"{role}:\n{text}")
+                        event.ids.append(await messenger.send_text(ch_id, markup, silent=True))
                     except Exception:
-                        break
+                        try:
+                            event.ids.append(await messenger.send_text(
+                                ch_id, f"{role}:\n{text[:800]}", silent=True))
+                        except Exception:
+                            break
         else:
             # Fallback: send raw via channel.send
             for msg in to_send:

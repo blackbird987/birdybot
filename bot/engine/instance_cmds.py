@@ -19,6 +19,7 @@ from bot.engine import (
     workflows,
 )
 from bot.platform.base import RequestContext
+from bot.platform.recording import buttons_data, one_event
 from bot.platform.formatting import (
     action_button_specs,
     format_instance_list_md,
@@ -241,8 +242,9 @@ async def on_list(ctx: RequestContext, text: str) -> None:
         text = waiting.render_ark(items, max_lines=30)
         if items:
             text = f"**Needs you ({len(items)})**\n{text}"
-        for chunk in ctx.messenger.chunk_message(text):
-            await ctx.messenger.send_text(ctx.channel_id, chunk)
+        with one_event("list", ctx.channel_id, text) as event:
+            for chunk in ctx.messenger.chunk_message(text):
+                event.ids.append(await ctx.messenger.send_text(ctx.channel_id, chunk))
         return
     if status_filters:
         instances = ctx.store.list_by_status(*status_filters)
@@ -269,16 +271,17 @@ async def on_list(ctx: RequestContext, text: str) -> None:
     markup = ctx.messenger.markdown_to_markup(msg_text)
     chunks = ctx.messenger.chunk_message(markup)
 
-    for i, chunk in enumerate(chunks):
-        await ctx.messenger.send_text(ctx.channel_id, chunk)
+    with one_event("list", ctx.channel_id, msg_text) as event:
+        for chunk in chunks:
+            event.ids.append(await ctx.messenger.send_text(ctx.channel_id, chunk))
 
-        if i == len(chunks) - 1:
-            for inst in instances[:5]:
-                buttons = action_button_specs(inst)
-                if buttons:
-                    await ctx.messenger.send_text(
-                        ctx.channel_id, f"`{inst.id}`", buttons=buttons,
-                    )
+    if chunks:
+        for inst in instances[:5]:
+            buttons = action_button_specs(inst)
+            if buttons:
+                await ctx.messenger.send_text(
+                    ctx.channel_id, f"`{inst.id}`", buttons=buttons,
+                )
 
 
 # --- /kill ---
@@ -359,7 +362,10 @@ async def perform_kill(
     text = f"Killed {ctx.messenger.escape(inst.display_id())}"
     buttons = action_button_specs(inst) or None
     if source_msg_id:
-        await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, text, buttons)
+        with one_event("progress", ctx.channel_id, text, instance_id=inst.id,
+                       data={"state": "killed", "buttons": buttons_data(buttons)}) as event:
+            event.ids.append(source_msg_id)
+            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, text, buttons)
     else:
         await ctx.messenger.send_text(ctx.channel_id, text, buttons)
 

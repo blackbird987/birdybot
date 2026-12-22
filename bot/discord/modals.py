@@ -11,6 +11,7 @@ import discord
 from bot import secret_detect, vault
 from bot.discord import secret_door
 from bot.engine import commands
+from bot.platform.recording import person, record_inbound
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -68,6 +69,10 @@ class QuickTaskModal(discord.ui.Modal):
         ctx.user_name = interaction.user.display_name
         if t_info:
             bot._forums.attach_session_callbacks(ctx, t_info, thread_id)
+        # Typed by the person, though ctx.source stays "system" (its readers
+        # decide on wave caps and nudges, not on who wrote it).
+        record_inbound(ctx, prompt, actor=person(self._access.is_owner),
+                       source="quick_task")
 
         # Auto-follow creator to the thread
         try:

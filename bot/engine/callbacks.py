@@ -14,6 +14,7 @@ from bot.engine import (
 )
 from bot.engine.directives.choices import offer_labels_for
 from bot.platform.base import RequestContext
+from bot.platform.recording import buttons_data, one_event
 from bot.platform.formatting import (
     action_button_specs,
     expanded_button_specs,
@@ -194,33 +195,42 @@ async def _on_expand(ctx: RequestContext, inst: Instance, source_msg_id: str | N
     chunks = format_expanded_result_chunks(inst, result_text)
     buttons = expanded_button_specs(
         inst, choices=offer_labels_for(ctx.store, ctx.channel_id, inst.id, source_msg_id))
-    await _clear_expand_overflow(ctx, inst)
-    head = ctx.messenger.markdown_to_markup(chunks[0])
-    if source_msg_id:
-        await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, head, buttons)
-    else:
-        await ctx.messenger.send_text(ctx.channel_id, head, buttons)
-    for extra in chunks[1:]:
-        msg_id = await ctx.messenger.send_text(
-            ctx.channel_id, ctx.messenger.markdown_to_markup(extra), silent=True,
-        )
-        if msg_id:
-            inst.expand_msg_ids.append(str(msg_id))
+    # The result's own event already holds the text, so this one has none.
+    with one_event("expand", ctx.channel_id, instance_id=inst.id, data={
+            "removed": list(inst.expand_msg_ids), "buttons": buttons_data(buttons)}) as event:
+        await _clear_expand_overflow(ctx, inst)
+        head = ctx.messenger.markdown_to_markup(chunks[0])
+        if source_msg_id:
+            event.ids.append(source_msg_id)
+            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, head, buttons)
+        else:
+            event.ids.append(await ctx.messenger.send_text(ctx.channel_id, head, buttons))
+        for extra in chunks[1:]:
+            msg_id = await ctx.messenger.send_text(
+                ctx.channel_id, ctx.messenger.markdown_to_markup(extra), silent=True,
+            )
+            event.ids.append(msg_id)
+            if msg_id:
+                inst.expand_msg_ids.append(str(msg_id))
     if chunks[1:]:
         ctx.store.update_instance(inst)
 
 
 async def _on_collapse(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
-    await _clear_expand_overflow(ctx, inst)
-    collapsed = format_result_md(inst, preview=inst.read_result_text())
-    buttons = action_button_specs(
-        inst, show_expand=True,
-        choices=offer_labels_for(ctx.store, ctx.channel_id, inst.id, source_msg_id))
-    markup = ctx.messenger.markdown_to_markup(collapsed)
-    if source_msg_id:
-        await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, markup, buttons)
-    else:
-        await ctx.messenger.send_text(ctx.channel_id, markup, buttons)
+    with one_event("collapse", ctx.channel_id, instance_id=inst.id,
+                   data={"removed": list(inst.expand_msg_ids)}) as event:
+        await _clear_expand_overflow(ctx, inst)
+        collapsed = format_result_md(inst, preview=inst.read_result_text())
+        buttons = action_button_specs(
+            inst, show_expand=True,
+            choices=offer_labels_for(ctx.store, ctx.channel_id, inst.id, source_msg_id))
+        event.data["buttons"] = buttons_data(buttons)
+        markup = ctx.messenger.markdown_to_markup(collapsed)
+        if source_msg_id:
+            event.ids.append(source_msg_id)
+            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, markup, buttons)
+        else:
+            event.ids.append(await ctx.messenger.send_text(ctx.channel_id, markup, buttons))
 
 
 async def _on_continue_autopilot(
