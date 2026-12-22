@@ -18,6 +18,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from bot import config
@@ -39,14 +40,13 @@ class RestartImport(NamedTuple):
     leftovers: list[PendingPrompt]  # not kept, their cards say so
 
 
-def read_queue() -> list[dict]:
-    """Every entry in the queue file, both lanes. ``[]`` when there is none.
+def _read_entries(path: Path) -> list[dict]:
+    """The entries in one queue file. ``[]`` when there is none.
 
     A file that is not a JSON list is moved aside, never overwritten. Raises
     ``OSError`` when the file is there but cannot be read or moved, so a caller
     about to write does not replace entries it never saw.
     """
-    path = config.USAGE_QUEUE_FILE
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -56,7 +56,15 @@ def read_queue() -> list[dict]:
     if not isinstance(data, list):
         log.error("%s is not a readable queue, moved to %s", path.name, set_aside_corrupt(path))
         return []
-    return [e for e in data if isinstance(e, dict)]
+    entries = [e for e in data if isinstance(e, dict)]
+    if len(entries) < len(data):
+        log.error("%s: ignoring %d entries that are not objects", path.name, len(data) - len(entries))
+    return entries
+
+
+def read_queue() -> list[dict]:
+    """Every entry in the queue file, both lanes. See ``_read_entries``."""
+    return _read_entries(config.USAGE_QUEUE_FILE)
 
 
 def write_queue(entries: list[dict]) -> None:
@@ -111,21 +119,8 @@ def replay_source(entry: dict) -> str:
 
 def _read_old_file() -> list[dict]:
     """``data/drain_queue.json``, written by versions before the shared file."""
-    path = config.DRAIN_QUEUE_FILE
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return []
-    except ValueError:
-        data = None
-    if not isinstance(data, list):
-        log.error("%s is not a readable queue, moved to %s", path.name, set_aside_corrupt(path))
-        return []
     out = []
-    for i, entry in enumerate(data):
-        if not isinstance(entry, dict):
-            log.error("Skipping entry %d of %s: not an object", i, path.name)
-            continue
+    for i, entry in enumerate(_read_entries(config.DRAIN_QUEUE_FILE)):
         # The same id on every read, so a file imported twice adds nothing.
         content = json.dumps([i, entry], sort_keys=True)
         out.append({**entry, "qid": "d-" + hashlib.sha256(content.encode()).hexdigest()[:12]})

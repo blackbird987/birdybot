@@ -40,7 +40,9 @@ An entry keeps the `source` of the request that was refused. A wake replays as a
 and keeps its unattended treatment. A typed message or a tapped choice replays as
 `replay`, and so does an entry without a source (`replay_source`): by then the text is the
 composed prompt, so counting it as the person's words would put it in the event log as
-theirs (`docs/design/event-log.md`) and reset the spawn-wave cap a second time.
+theirs (`docs/design/event-log.md`) and reset the spawn-wave cap a second time. Because a
+`replay` can be a tapped label, it never takes the repo-command shortcut in `on_text`: a
+label like "Create repo foo" must reach the session that offered it.
 
 ## Boot
 
@@ -71,6 +73,10 @@ seconds started a session that was killed with the process.
 
 ## Known limits
 
+- A message sent in the seconds when no bot process is connected is not seen at all.
+  Nothing reads the thread's history back at boot.
+- A message for a thread whose interrupted chain resumed at boot waits until that chain
+  ends, because the chain holds the thread for its whole length. It stays on disk.
 - A new message typed while an older one for that thread still waits in the queue runs
   first.
 - An entry already released when the process dies is treated like any interrupted run.

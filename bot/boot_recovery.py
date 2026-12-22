@@ -84,11 +84,16 @@ async def restore_pending_prompts(
 
     The runs those prompts waited for are gone. *imported* ones are in the restart
     queue and will run on their own; *leftovers* (button presses, see
-    ``docs/design/drain-queue.md``) are lost.
+    ``docs/design/drain-queue.md``) are lost. Nothing on disk remembers those, so
+    a slow Discord connection is waited out (about half an hour) and not given up
+    on after a minute: the card would say "Queued" for good.
     """
     if not imported and not leftovers:
         return
-    if not await discord_bot._wait_for_ready("restore_pending_prompts"):
+    for _ in range(30):
+        if await discord_bot._wait_for_ready("restore_pending_prompts"):
+            break
+    else:
         return
     log.info("Updating %d kept and %d lost pending-prompt cards", len(imported), len(leftovers))
 

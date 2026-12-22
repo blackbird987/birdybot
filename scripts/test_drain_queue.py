@@ -462,6 +462,37 @@ async def case_waiting_prompts() -> None:
     await boot_recovery.restore_pending_prompts(fake, result.imported, [])
     check(edits == [], "a message already released keeps its running card")
 
+    answers = [False, False, True]
+
+    async def slow(_label):
+        return answers.pop(0)
+    fake._wait_for_ready = slow
+    await boot_recovery.restore_pending_prompts(fake, [], result.leftovers)
+    check([e[0] for e in edits] == ["502"], "a slow Discord connection still gets the lost card told", edits)
+
+
+async def case_tapped_label() -> None:
+    print("\n== A replayed label is not a repo command ==")
+    from bot.engine import query
+    asked: dict[str, bool] = {}
+    real = query._run_query
+
+    async def record(ctx, _prompt, *, fast_repo_commands=False):
+        asked[ctx.source] = fast_repo_commands
+    query._run_query = record
+    try:
+        for source in ("user_message", "choice_tap", replay_queue.replay_source(
+                {"lane": "drain", "source": "choice_tap"})):
+            await query.on_text(SimpleNamespace(
+                source=source, channel_id="93", reset_spawn_wave_count=None,
+                offer_usage_limit_choice=None, inbound_logged=True, user_id="1", user_name="q",
+                store=SimpleNamespace(get_pending_merge_by_channel=lambda _c: None),
+            ), "Create repo foo")
+    finally:
+        query._run_query = real
+    check(asked == {"user_message": True, "choice_tap": False, "replay": False},
+          "only typed text takes the repo-command shortcut", asked)
+
 
 async def case_write_order() -> None:
     print("\n== The queue is written before the old files go ==")
@@ -680,6 +711,7 @@ async def main() -> int:
         case_same_thread_order, case_draining_and_usage_lane, case_cards_and_gone_threads,
         case_old_file, case_waiting_prompts, case_write_order, case_corrupt_files,
         case_failed_reboot, case_shutdown_window, case_save_fails, case_sources,
+        case_tapped_label,
     ):
         await case()
     print("\n== The bot's own files ==")
