@@ -68,6 +68,9 @@ class _Clock:
     def monotonic(self) -> float:
         return self.t
 
+    def time(self) -> float:
+        return self.t
+
 
 CLOCK = _Clock()
 
@@ -576,7 +579,7 @@ def _query_ctx(runner, sent: list[str], **extra) -> RequestContext:
     return SimpleNamespace(**{
         "runner": runner, "channel_id": "111", "platform": "discord", "repo_name": "Repo",
         "user_id": "u1", "user_name": "someone", "is_owner": True, "source": "user_message",
-        "pending_image_paths": ["/tmp/shot.png"],
+        "owner_started": False, "pending_image_paths": ["/tmp/shot.png"],
         "messenger": SimpleNamespace(send_text=send_text), **extra})
 
 
@@ -701,6 +704,8 @@ async def main() -> int:
             print(f"FAIL: {name} still points into the data folder")
             return 1
     before = {p: p.stat().st_mtime_ns if p.exists() else None for p in _LIVE.values()}
+
+    config.USAGE_BRAKE_ENABLED = False  # it would read the real account's usage
 
     logging.getLogger("bot").addHandler(LOGS)
     logging.getLogger("bot").setLevel(logging.INFO)

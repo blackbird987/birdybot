@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Callable
 
 from bot.textutil import parse_iso_utc
 from bot.claude.types import InstanceStatus, InstanceType, Schedule
+from bot.engine import usage_brake
 
 if TYPE_CHECKING:
     from bot.claude.runner import ClaudeRunner
@@ -110,6 +111,11 @@ class Scheduler:
                 continue
 
             if now >= next_run:
+                # Near the weekly limit it stays due, and the first tick after
+                # the brake lifts runs it (docs/design/weekly-brake.md).
+                if not await usage_brake.may_start_unattended(
+                        self._store, f"schedule {sched.id}"):
+                    continue
                 await self._execute_schedule(sched)
 
     async def _check_watches(self) -> None:
@@ -160,6 +166,7 @@ class Scheduler:
         instance.effort = self._store.effort
         # /schedule is owner only, so what runs here is the owner's.
         instance.vault_eligible = True
+        instance.unattended = True
 
         instance.status = InstanceStatus.RUNNING
         self._store.update_instance(instance)

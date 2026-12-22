@@ -100,6 +100,33 @@ async def on_quiet(ctx: RequestContext, text: str) -> None:
     await ctx.messenger.send_text(ctx.channel_id, quiet_mod.status_text(ctx.store))
 
 
+# --- /brake ---
+
+async def on_brake(ctx: RequestContext, text: str) -> None:
+    """Show or set the weekly usage brake. Owner only (the slash command checks).
+
+    ``/brake`` shows status, ``/brake 10`` keeps the last 10% of the week, ``/brake
+    off`` switches it off until the weekly reset, ``/brake on`` back on.
+    """
+    from bot.engine import usage_brake
+    arg = text.strip().lower().rstrip("%").strip()
+    if not arg:
+        reply = await usage_brake.status_text(ctx.store)
+    elif arg == "off":
+        until = int((await usage_brake.switch_off(ctx.store)).timestamp())
+        reply = (f"The weekly brake is off until <t:{until}:f>. Held work now starts one at a "
+                 "time. `/brake on` turns it back on.")
+    elif arg == "on":
+        usage_brake.switch_on(ctx.store)
+        reply = await usage_brake.status_text(ctx.store)
+    elif arg.isdecimal() and int(arg) <= usage_brake.MAX_RESERVE_PCT:
+        usage_brake.set_reserve(ctx.store, int(arg))
+        reply = await usage_brake.status_text(ctx.store)
+    else:
+        reply = f"Usage: /brake, /brake 0-{usage_brake.MAX_RESERVE_PCT}, /brake off, /brake on"
+    await ctx.messenger.send_text(ctx.channel_id, reply)
+
+
 # --- /effort ---
 
 _VALID_EFFORT = tuple(EFFORT_DISPLAY)

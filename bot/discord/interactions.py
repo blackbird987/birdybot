@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from bot import auto_update
+from bot import auto_update, replay_queue
 from bot.discord import channels
 from bot.discord.peer_turns import handle_tap as _handle_peer_tap
 from bot.discord.deploy_flow import _handle_approve_deploy, _handle_reboot_repo
@@ -915,6 +915,13 @@ async def _handle_usage_action(
     if action == "usage_cancel":
         removed = await bot._usage_queue_remove(qid)
         if removed:
+            if removed.get("source") in ("spawn_dispatch", "parent_reply"):
+                # The weekly brake held a child's turn. Without it the child
+                # never reports, so its wave must hear that it is not coming.
+                parent = bot._stamp_brake_time(removed["channel_id"], "held_cancelled_at")
+                if parent:
+                    from bot.discord import orchestrator
+                    asyncio.create_task(orchestrator.evaluate_wave_now(bot, parent))
             from bot.discord.attachments import unlink_image_paths
             unlink_image_paths(removed.get("image_paths", []), site="cancel")
             if msg:
@@ -954,6 +961,15 @@ async def _handle_usage_action(
         return
 
     # action == "usage_run"
+    if bot._runner.is_draining and any(
+        e.get("qid") == qid and replay_queue.is_brake(e) for e in bot._read_usage_queue()
+    ):
+        # A restart is waiting for the sessions to end and would refuse this
+        # start. The entry is safe in the file.
+        await interaction.followup.send(
+            "The bot is about to restart. Tap Run now again after it.", ephemeral=True,
+        )
+        return
     removed = await bot._usage_queue_remove(qid)
     if not removed:
         await interaction.followup.send(
@@ -976,10 +992,17 @@ async def _handle_usage_action(
             pass
 
     channel_id = removed["channel_id"]
-    # Quiet the gate for this thread for the rest of the throttle window —
-    # one Run Now click consents to bypass everything until the window ends.
-    from bot.discord.usage_notifier import next_window_end_utc
-    bot._usage_gate_bypass[channel_id] = next_window_end_utc()
+    # Held by the weekly brake: this tap starts this one piece of work, whatever
+    # the brake says, and is no consent for the usage gate.
+    held = replay_queue.waits_for_brake(removed)
+    if held:
+        log.info("Usage brake: Run now on %s in %s", qid, channel_id)
+        bot._stamp_brake_time(channel_id, "brake_released_at")
+    else:
+        # Quiet the gate for this thread for the rest of the throttle window:
+        # one Run Now click consents to bypass everything until the window ends.
+        from bot.discord.usage_notifier import next_window_end_utc
+        bot._usage_gate_bypass[channel_id] = next_window_end_utc()
 
     # Dispatch by entry type.  Callback entries replay the original button
     # action via _replay_callback (no images involved).  Text entries replay
@@ -987,6 +1010,8 @@ async def _handle_usage_action(
     # references — see prepare_replayed_prompt.
     if removed.get("type", "text") == "callback":
         asyncio.create_task(bot._replay_callback(removed))
+    elif removed.get("type") == "chain":
+        asyncio.create_task(bot._replay_chain(removed))
     else:
         prompt = removed["prompt"]
         repo_name = removed.get("repo_name")
@@ -999,6 +1024,7 @@ async def _handle_usage_action(
                     channel_id, cleaned, repo_name=repo_name,
                     is_owner=removed.get("is_owner"), user_id=removed.get("user_id"),
                     user_name=removed.get("user_name"),
+                    source=replay_queue.replay_source(removed), owner_started=held,
                 )
             except Exception:
                 # Fire-and-forget: without this the traceback is swallowed as

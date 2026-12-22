@@ -49,7 +49,9 @@ the stub class below lists them, one line each, in ``_REAL``):
   _release_usage_entry, _replay_usage_entry, _retire_gate_message,
   _migrate_relative_image_paths, _usage_queue_startup_drain,
   _usage_queue_replay_loop, _replay_to_thread, _replay_callback,
-  _after_turn (the post-turn bookkeeping both replays end with)
+  _after_turn (the post-turn bookkeeping both replays end with), _entry_ctx,
+  _replay_chain, _hold_start, _stamp_brake_time (the weekly brake's lane, covered
+  by test_usage_brake.py)
 Methods replaced on the stub by recorders (the gate's outbound seams):
   _replay_to_thread, _replay_callback (for the drain and Run-now cases),
   _wait_for_ready, _sweep_pending_images (for the startup-drain case),
@@ -162,7 +164,8 @@ class _Forums:
     def __init__(self, threads: set[str]) -> None:
         self.threads = threads
         self.forum_projects = {"Repo": object()}
-        self.info = SimpleNamespace(session_id="sess-1", user_id=None, user_ids=set())
+        self.info = SimpleNamespace(session_id="sess-1", user_id=None, user_ids=set(),
+                                    parent_thread_id=None)
         self.proj = SimpleNamespace(repo_name="Repo")
         self.woken: list[str] = []
         self.attached: list[str] = []
@@ -216,6 +219,9 @@ class _Store:
     def list_instances(self, all_=False):
         return list(self.instances.values())
 
+    def save(self):
+        pass
+
 
 class _Ctx:
     def __init__(self, channel_id="100", repo_name="Repo", images=None) -> None:
@@ -240,7 +246,7 @@ _REAL = (
     "_release_usage_entry", "_replay_usage_entry", "_retire_gate_message",
     "_migrate_relative_image_paths", "_usage_queue_startup_drain",
     "_usage_queue_replay_loop", "_replay_to_thread", "_thread_guest_id", "_thread_guest_ids", "_thread_family", "_family_has_guest", "_replay_callback",
-    "_after_turn",
+    "_after_turn", "_entry_ctx", "_replay_chain", "_hold_start", "_stamp_brake_time",
 )
 
 

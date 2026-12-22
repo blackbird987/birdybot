@@ -17,8 +17,9 @@ to the parent instead of making the user do it.
   path** (`Instance.result_file`), not an excerpt. The human-facing post gets
   the excerpts.
 - Full wave -> parent auto-resumes (`ORCH_AUTO_RESUME`, default on), bounded by
-  the existing 12-wave cap since `callback_resume` doesn't reset it. Partial or
-  timed-out release -> manual "Resume parent" button.
+  the existing 12-wave cap since `wave_resume` doesn't reset it. Partial or
+  timed-out release -> manual "Resume parent" button. That tap is
+  `callback_resume`, the owner's own act, and the weekly brake never holds it.
 - Sweep in `autonomy_loop` (every ~5 min): partial-releases a wave past
   `ORCH_WAVE_TIMEOUT_MIN` (default 45; `0` = wait forever), closes a
   fully-settled wave early (a killed child never calls back), and silently
@@ -30,6 +31,15 @@ to the parent instead of making the user do it.
   otherwise disable the timeout for the exact case it exists for), up to
   `ORCH_WAVE_MAX_MIN` (default 6h; `0` = no ceiling). Age-only, it guillotined
   the conductor's 3h bench children at 45 minutes on every wave.
+- **A child the weekly brake holds is `held`, not missing**
+  (`docs/design/weekly-brake.md`). A hold can last days, so while a child's or
+  the parent's turn waits there, no clock runs: not the 45 minutes, not the 6
+  hours, not the 12-hour retire. After it goes, all three count from
+  `ThreadInfo.brake_released_at`. Cancelling a held child stamps
+  `held_cancelled_at` and settles it as killed, because it leaves no record of
+  its own. `state._needed_by_open_work` keeps the parent and each child's latest
+  record from being pruned meanwhile, and `_parent_reachable` wakes a parent
+  Discord archived by itself. One the owner closed stays closed.
 - **A report that lands after its wave closed is still delivered.** A released
   wave used to swallow the straggler's finalize on a `debug` line, so a child
   the partial release had written off finished, wrote a full report, and told

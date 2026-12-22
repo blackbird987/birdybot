@@ -9,6 +9,10 @@ releaser on purpose: see ``docs/design/drain-queue.md``.
 Every function here is synchronous with no await, so each one is atomic on the
 event loop. That is what lets the runner append without ``_usage_queue_lock``:
 code that holds the lock never awaits between its read and its write.
+
+``lane: "brake"`` is the third lane: a start the weekly usage brake holds
+(``docs/design/weekly-brake.md``). Same file, same releaser, and it goes only
+while the brake is open.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from bot import config
 from bot.fsutil import atomic_write_json, set_aside_corrupt
-from bot.platform.base import HUMAN_SOURCES
+from bot.platform.base import HUMAN_SOURCES, UNATTENDED_SOURCES
 
 if TYPE_CHECKING:
     from bot.engine.pending import PendingPrompt
@@ -31,6 +35,7 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 DRAIN_LANE = "drain"
+BRAKE_LANE = "brake"
 
 
 class RestartImport(NamedTuple):
@@ -63,7 +68,7 @@ def _read_entries(path: Path) -> list[dict]:
 
 
 def read_queue() -> list[dict]:
-    """Every entry in the queue file, both lanes. See ``_read_entries``."""
+    """Every entry in the queue file, all lanes. See ``_read_entries``."""
     return _read_entries(config.USAGE_QUEUE_FILE)
 
 
@@ -89,6 +94,88 @@ def is_drain(entry: dict) -> bool:
     return entry.get("lane") == DRAIN_LANE
 
 
+def is_brake(entry: dict) -> bool:
+    return entry.get("lane") == BRAKE_LANE
+
+
+def waits_for_brake(entry: dict) -> bool:
+    """Does the weekly brake decide when this entry goes?
+
+    Everything in its own lane, and an unattended turn a reboot left waiting: a
+    restart is no way past the brake.
+    """
+    return is_brake(entry) or (
+        is_drain(entry) and entry.get("type", "text") == "text"
+        and entry.get("source") in UNATTENDED_SOURCES
+    )
+
+
+def append_brake_entry(entry: dict) -> dict:
+    """Hold one start in the brake lane and return it as saved.
+
+    Raises when it could not be saved, and the caller then starts the work
+    instead of losing it.
+    """
+    now_iso = datetime.now(timezone.utc).isoformat()
+    saved = {
+        "qid": uuid.uuid4().hex[:8], "type": "text", **entry,
+        "lane": BRAKE_LANE, "status": "queued", "run_at": now_iso, "created_at": now_iso,
+    }
+    entries = read_queue()
+    entries.append(saved)
+    write_queue(entries)
+    return saved
+
+
+def set_message_id(qid: str, message_id: str) -> None:
+    """Remember which card belongs to an entry. Nothing when it already left."""
+    entries = read_queue()
+    for entry in entries:
+        if entry.get("qid") == qid:
+            entry["message_id"] = message_id
+            write_queue(entries)
+            return
+
+
+def _is_held_chain(entry: dict) -> bool:
+    return is_brake(entry) and entry.get("type") == "chain"
+
+
+def drop_held_chains(session_id: str) -> list[dict]:
+    """Take a session's held chain out, because a newer request replaces it.
+
+    The rule ``_pending_chains`` has. Never raises: the newer chain goes on, and
+    the release of the old one sees that it came later.
+    """
+    try:
+        entries = read_queue()
+        dropped = [e for e in entries if _is_held_chain(e) and e.get("session_id") == session_id]
+        if dropped:
+            write_queue([e for e in entries if e not in dropped])
+        return dropped
+    except OSError:
+        log.exception("Usage queue: could not drop the held chain of %s", session_id)
+        return []
+
+
+def held_channels() -> set[str]:
+    """Threads with a start the brake decides on. Empty when it cannot be read."""
+    try:
+        return {str(e.get("channel_id")) for e in read_queue() if waits_for_brake(e)}
+    except OSError:
+        log.exception("Usage queue: could not read what the weekly brake holds")
+        return set()
+
+
+def held_chain_sources() -> set[str]:
+    """Instances a held chain still needs, so pruning leaves them alone."""
+    try:
+        return {str(e.get("source_id")) for e in read_queue() if _is_held_chain(e)}
+    except OSError:
+        log.exception("Usage queue: could not read the held chains")
+        return set()
+
+
 def drain_callback_channels(entries: list[dict]) -> set[str]:
     """Threads with a button press waiting.
 
@@ -110,7 +197,7 @@ def replay_source(entry: dict) -> str:
     counting it as new words from the owner would log it as theirs and reset the
     spawn-wave cap a second time.
     """
-    source = entry.get("source") if is_drain(entry) else None
+    source = entry.get("source") if is_drain(entry) or is_brake(entry) else None
     return "replay" if not source or source in HUMAN_SOURCES else source
 
 

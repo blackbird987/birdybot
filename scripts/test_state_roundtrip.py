@@ -252,6 +252,7 @@ def full_instance() -> Instance:
         vault_eligible=True,
         guest_confined=True,
         quiet_hours=True,
+        unattended=True,
         decided_away=True,
         bash_policy="allowlist",
         bash_policy_baseline="none",

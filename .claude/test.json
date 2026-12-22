@@ -189,7 +189,8 @@
     "test_gate": "python scripts/test_test_gate.py",
     "event_log": "python scripts/test_event_log.py",
     "app_build": "python scripts/test_app_build.py",
-    "drain_queue": "python scripts/test_drain_queue.py"
+    "drain_queue": "python scripts/test_drain_queue.py",
+    "usage_brake": "python scripts/test_usage_brake.py"
   },
 
   "auth": {

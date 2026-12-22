@@ -283,6 +283,13 @@ def setup(bot: ClaudeBot) -> None:
             return
         await bot._run_slash(interaction, lambda ctx: commands.on_quiet(ctx, window))
 
+    @bot.tree.command(name="brake", description="Weekly usage brake: keep the last part of the week for you", guild=guild_obj)
+    @app_commands.describe(setting="0-50 (percent to keep), off, or on; empty shows status")
+    async def cmd_brake(interaction: discord.Interaction, setting: str = ""):
+        if await _refused(interaction, owner_only=True):
+            return
+        await bot._run_slash(interaction, lambda ctx: commands.on_brake(ctx, setting))
+
     @bot.tree.command(name="effort", description="Reasoning effort level", guild=guild_obj)
     @app_commands.describe(level=EFFORT_USAGE)
     async def cmd_effort(interaction: discord.Interaction, level: str = ""):

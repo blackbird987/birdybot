@@ -21,9 +21,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from bot import config  # noqa: E402
 from bot.claude.types import Instance, InstanceStatus, InstanceType  # noqa: E402
 from bot.engine import auto_fix, commands, workflows  # noqa: E402
 from bot.store.records import AutoFixState  # noqa: E402
+
+config.USAGE_BRAKE_ENABLED = False  # it would read the real account's usage
 
 _failures: list[str] = []
 

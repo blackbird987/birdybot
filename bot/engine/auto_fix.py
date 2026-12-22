@@ -35,6 +35,7 @@ async def spawn_fix_session(
     """
     from bot.claude.types import InstanceStatus
     from bot.engine import commands as engine_commands
+    from bot.engine import usage_brake
     from bot.engine import workflows
 
     store = bot._store
@@ -43,6 +44,20 @@ async def spawn_fix_session(
     if state.attempt >= max_retries:
         log.info("Auto-fix exhausted for %s/%s (%d/%d)",
                  repo_name, trigger, state.attempt, max_retries)
+        return
+
+    # Near the weekly limit nothing starts, and the attempt is not used up: the
+    # next failure of this kind may try again.
+    if await usage_brake.skip_round(store, f"the {trigger} auto-fix for {repo_name}"):
+        if getattr(bot, "_lobby_channel_id", None):
+            try:
+                await bot.messenger.send_text(
+                    str(bot._lobby_channel_id),
+                    f"⏸ {trigger.replace('_', ' ').capitalize()} failure in **{repo_name}**: "
+                    "no auto-fix session started, the weekly brake is on.",
+                )
+            except Exception:
+                log.debug("Could not post the held auto-fix note", exc_info=True)
         return
 
     state.attempt += 1
@@ -73,7 +88,7 @@ async def spawn_fix_session(
     # Build context
     lookup = bot._forums.thread_to_project(channel_id)
     t_info = lookup[1] if lookup else None
-    ctx = bot._ctx(channel_id, repo_name=repo_name, thread_info=t_info)
+    ctx = bot._ctx(channel_id, repo_name=repo_name, thread_info=t_info, source="auto_fix")
     ctx.is_owner = True
     if t_info:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)

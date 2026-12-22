@@ -14,6 +14,7 @@ from bot.engine import (
     lifecycle,
     pending as pending_mod,
     sessions as sessions_mod,
+    usage_brake,
 )
 from bot.engine.directives import choices
 from bot.platform.base import HUMAN_SOURCES, RequestContext
@@ -227,7 +228,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
                 "user_id": ctx.user_id,
                 "user_name": ctx.user_name,
                 "is_owner": ctx.is_owner,
-                "source": ctx.source,
+                # A held start the owner let go is theirs now, the weekly brake
+                # must not hold it a second time.
+                "source": "replay" if ctx.owner_started else ctx.source,
                 # Keeps the uploads from the reaper until the message runs.
                 "image_paths": list(ctx.pending_image_paths),
             })
@@ -400,6 +403,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     inst.user_id = ctx.user_id or ""
     inst.user_name = ctx.user_name or ""
     inst.is_owner_session = ctx.is_owner
+    inst.unattended = usage_brake.is_unattended(ctx)
     inst.vault_eligible = ctx.is_owner and not ctx.thread_has_guest
     sandbox.stamp_guest(inst, ctx)
     if not ctx.is_owner and ctx.bash_policy:

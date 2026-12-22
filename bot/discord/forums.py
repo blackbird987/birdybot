@@ -103,8 +103,8 @@ class ThreadInfo:
     parent_thread_id: str | None = None
     # Orchestrator wave cap: count of children this thread has spawned in the
     # current orchestration run. Resets to 0 when the user types a fresh message
-    # (every other entry path — replay/schedule/autopilot/callback_resume/
-    # spawn_dispatch — leaves it intact so the cap survives across the loop).
+    # (every other entry path: replay/schedule/autopilot/callback_resume/
+    # wave_resume/spawn_dispatch, leaves it intact so the cap survives across the loop).
     spawn_wave_count: int = 0
     # Spawn-color slot index (0..6). Stamped on every family member by
     # spawn_colors helpers. Lets the family self-heal after state loss and
@@ -128,6 +128,11 @@ class ThreadInfo:
     # A turn newer than the last human message is the owner's turn.
     last_turn_at: float | None = None
     last_human_at: float | None = None
+    # Weekly brake (docs/design/weekly-brake.md), epoch seconds: when a held
+    # start in this thread was let go, from which its spawn wave's clocks count,
+    # and when one was cancelled, which settles a held child as killed.
+    brake_released_at: float | None = None
+    held_cancelled_at: float | None = None
 
     def to_dict(self) -> dict:
         d = {
@@ -170,6 +175,10 @@ class ThreadInfo:
             d["last_turn_at"] = self.last_turn_at
         if self.last_human_at is not None:
             d["last_human_at"] = self.last_human_at
+        if self.brake_released_at is not None:
+            d["brake_released_at"] = self.brake_released_at
+        if self.held_cancelled_at is not None:
+            d["held_cancelled_at"] = self.held_cancelled_at
         return d
 
     @classmethod
@@ -197,6 +206,8 @@ class ThreadInfo:
             nudge_count=data.get("nudge_count", 0),
             last_turn_at=data.get("last_turn_at"),
             last_human_at=data.get("last_human_at"),
+            brake_released_at=data.get("brake_released_at"),
+            held_cancelled_at=data.get("held_cancelled_at"),
         )
 
 
@@ -690,11 +701,12 @@ class ForumManager:
         the user has stopped looking. Work is the strongest possible signal
         that the repo is not dormant after all, so it retrieves itself.
 
-        Called from all three ways something reaches a forum:
+        Called from all four ways something reaches a forum:
         ``get_or_create_session_thread`` (a new thread), the forum-message
-        route in ``bot.py`` (the user typing in an existing one), and
-        ``_replay_to_thread`` (every unattended resume). Adding a fourth
-        without calling this parks work where nobody will see it.
+        route in ``bot.py`` (the user typing in an existing one),
+        ``_replay_to_thread`` (every unattended resume), and ``_replay_chain``
+        (a /chain the weekly brake held). Adding a fifth without calling
+        this parks work where nobody will see it.
 
         Returns True if the repo was hidden and has now been brought back.
         """

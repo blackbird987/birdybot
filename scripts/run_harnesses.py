@@ -66,6 +66,10 @@ PINNED_CONFIG: dict[str, object] = {
     # model look non-primary and switches off the model-limit failover branch
     # that test_model_limit_failover asserts on.
     "DEFAULT_SESSION_MODEL": None,
+    # The weekly brake reads the real account's usage, so near the weekly limit
+    # an unattended start in a harness would be held. test_usage_brake switches
+    # it on over fake readings.
+    "USAGE_BRAKE_ENABLED": False,
 }
 
 DEFAULT_TIMEOUT_S = 600

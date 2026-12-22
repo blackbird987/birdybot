@@ -21,7 +21,7 @@ from bot.claude.runner import ClaudeRunner
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
 from bot.engine import commands as engine_commands
-from bot.engine import secret_scan
+from bot.engine import secret_scan, usage_brake
 from bot.platform.base import NotificationService
 from bot.platform.formatting import redact_secrets
 from bot.platform.redact import RedactingFormatter
@@ -572,6 +572,8 @@ async def run() -> int | None:
     # Monotonic time of the last release, boxed so the nested loop can rebind it.
     _cooldown_last_release: list[float] = [float("-inf")]
     _cooldown_pull_logged: set[str] = set()
+    # Retries the weekly brake kept back on an earlier pass.
+    _cooldown_braked: set[str] = set()
 
     async def cooldown_loop():
         from datetime import datetime as dt, timezone as tz_mod
@@ -647,16 +649,26 @@ async def run() -> int | None:
                         if rank is None:
                             await _drop_cooldown_retry(store, inst, discord_bot)
                             continue
+                        # Before the pick, so a held retry never stands in
+                        # front of one the owner is waiting for.
+                        if await _brake_holds_retry(store, inst):
+                            _cooldown_braked.add(inst.id)
+                            continue
                         due.append((rank, inst.created_at or "", inst))
 
                 # Forget retries that left the queue some other way (dropped,
                 # stale, killed, answered by hand).
                 _cooldown_pull_logged.intersection_update(parked)
+                _cooldown_braked.intersection_update(parked)
                 due.sort(key=lambda d: (d[0], d[1]))
                 if due and (
                     time.monotonic() - _cooldown_last_release[0]
                     >= config.COOLDOWN_RETRY_STAGGER_SECS
-                ) and await runner.usage_slot_free(due[0][2]):
+                ) and await runner.usage_slot_free(due[0][2]) and (
+                    # The owner may have retried or cancelled it by hand while
+                    # the usage was being read.
+                    due[0][2].cooldown_retry_at
+                ):
                     inst = due[0][2]
                     if len(due) > 1:
                         log.info(
@@ -667,6 +679,10 @@ async def run() -> int | None:
                     _cooldown_last_release[0] = time.monotonic()
                     _cooldown_retrying.add(inst.id)
                     _cooldown_pull_logged.discard(inst.id)
+                    if inst.id in _cooldown_braked and discord_bot:
+                        # A child's report is not late for the days it was held.
+                        discord_bot._stamp_brake_time(
+                            inst.cooldown_channel_id, "brake_released_at")
                     asyncio.create_task(
                         _do_cooldown_retry(store, runner, inst, discord_bot, _cooldown_retrying)
                     )
@@ -832,6 +848,17 @@ async def _drop_cooldown_retry(store, inst, discord_bot):
             )
     except Exception:
         log.debug("Could not post the dropped-retry note for %s", inst.id, exc_info=True)
+
+
+async def _brake_holds_retry(store, inst) -> bool:
+    """Does the weekly brake keep this due retry parked? The next pass asks again.
+
+    Only the retry of a turn nobody waited for. One in the middle of a chain goes
+    on, because a chain that started is never stopped.
+    """
+    if not inst.unattended or store.get_autopilot_chain(inst.session_id):
+        return False
+    return not await usage_brake.may_start_unattended(store, f"retry {inst.id}")
 
 
 async def _do_cooldown_retry(store, runner, inst, discord_bot, retrying_set):

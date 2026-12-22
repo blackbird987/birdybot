@@ -8,9 +8,11 @@ from datetime import datetime, timezone
 from typing import NamedTuple
 
 from bot.textutil import directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_iso_utc
+from bot import replay_queue
 from bot.claude.types import Instance, InstanceOrigin
 from bot.engine import (
     prior_art,
+    usage_brake,
     workflows,
 )
 from bot.platform.base import RequestContext
@@ -230,6 +232,31 @@ async def _handle_chain_directive(
             source_inst.id,
         )
 
+    # The newer request replaces one the weekly brake still holds for this
+    # session, whoever asked for either of them.
+    replaced = replay_queue.drop_held_chains(session_id)
+    if source_inst.unattended:
+        held = usage_brake.hold_entry(ctx.store, {
+            "type": "chain",
+            "session_id": session_id,
+            "source_id": source_inst.id,
+            "repo_path": source_inst.repo_path,
+            "repo_name": source_inst.repo_name,
+            "preset": preset,
+            "plan_body": plan_body,
+            "hold_reason": reason if preset != "ship" else "",
+            "upgraded": upgraded,
+            "channel_id": ctx.channel_id,
+            "user_id": ctx.user_id,
+            "user_name": ctx.user_name,
+            "is_owner": ctx.is_owner,
+        }, "a chain")
+        if held is not None:
+            await _retire_held_cards(ctx, replaced)
+            await usage_brake.post_hold_card(
+                ctx.messenger, ctx.store, held, f"This **{preset}** chain")
+            return
+
     # Newest wins. The override is written by the drain once it holds the
     # lock, so a chain still running can't have it swapped mid-flight or
     # wiped by its own terminal clear_chain_state.
@@ -244,6 +271,7 @@ async def _handle_chain_directive(
             "(plan %d chars) behind the chain already dispatched",
             preset, session_id, len(plan_body),
         )
+        await _retire_held_cards(ctx, replaced)
         await _send_quiet(
             ctx,
             "Got the newer plan. It replaces the one queued, or runs right "
@@ -257,6 +285,71 @@ async def _handle_chain_directive(
     )
     _chain_drainers.add(session_id)
     asyncio.create_task(_drain_chains(ctx, session_id))
+    await _retire_held_cards(ctx, replaced)
+
+
+async def _retire_held_cards(ctx: RequestContext, entries: list[dict]) -> None:
+    """Take the buttons off the cards of held chains a newer one replaced."""
+    for entry in entries:
+        if not entry.get("message_id"):
+            continue
+        try:
+            await ctx.messenger.edit_text(
+                str(entry["channel_id"]), entry["message_id"],
+                "Replaced by a newer chain.")
+        except Exception:
+            log.debug("Could not retire the card of %s", entry.get("qid"), exc_info=True)
+
+
+def _held_chain_is_stale(ctx: RequestContext, entry: dict) -> str | None:
+    """Why a held chain must not start any more, or None.
+
+    A hold can last days, and the person may have built the plan by hand since.
+    Running it again would do the same work twice.
+    """
+    if ctx.store.get_instance(entry.get("source_id") or "") is None:
+        return "the session that asked for it is no longer on record"
+    session_id = entry["session_id"]
+    queued = parse_iso_utc(entry.get("created_at"))
+    if queued is None:
+        return None
+    meta = ctx.store.get_autopilot_chain_meta(session_id) or {}
+    newer_chain = parse_iso_utc(meta.get("updated_at"))
+    if newer_chain is not None and newer_chain > queued:
+        return "a newer chain ran here since"
+    for inst in ctx.store.list_instances(all_=True):
+        if inst.session_id != session_id or inst.origin != InstanceOrigin.BUILD:
+            continue
+        created = parse_iso_utc(inst.created_at)
+        if created is not None and created > queued:
+            return "this session was built since"
+    return None
+
+
+async def release_held_chain(ctx: RequestContext, entry: dict) -> None:
+    """Start a chain the weekly brake held, through the drain every /chain uses.
+
+    Returns when the chain has ended, or at once when a drain of this session is
+    already on: that one picks the plan up after the chain in progress.
+    """
+    reason = _held_chain_is_stale(ctx, entry)
+    session_id = entry["session_id"]
+    if reason:
+        log.info("BOT_CMD /chain: dropping the held chain of session %s: %s",
+                 session_id, reason)
+        await _send_quiet(ctx, f"The chain that was on hold did not start: {reason}.")
+        return
+    if session_id in _pending_chains:
+        return  # a newer plan is already queued
+    _pending_chains[session_id] = _QueuedChain(
+        entry["preset"], entry.get("plan_body") or "", entry["source_id"],
+        entry.get("repo_path") or "", hold_reason=entry.get("hold_reason") or "",
+        upgraded=bool(entry.get("upgraded")),
+    )
+    if session_id in _chain_drainers:
+        return
+    _chain_drainers.add(session_id)
+    await _drain_chains(ctx, session_id)
 
 
 def _format_age(updated_at: str | None) -> str:

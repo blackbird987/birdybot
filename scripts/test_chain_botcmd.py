@@ -57,6 +57,8 @@ from bot.platform.base import RequestContext, SpawnResult
 _TMP_DATA = Path(tempfile.mkdtemp(prefix="chain-botcmd-test-"))
 config.REBOOT_REQUEST_FILE = _TMP_DATA / "reboot_request.json"
 config.REBOOT_REQUEST_DEFERRED_FILE = _TMP_DATA / "reboot_request.deferred.json"
+# /chain looks there for one the weekly brake holds.
+config.USAGE_QUEUE_FILE = _TMP_DATA / "usage_queue.json"
 
 _failures: list[str] = []
 
@@ -279,7 +281,7 @@ def _chain_env(channel: str, store: _ChainStore):
     )
     src = SimpleNamespace(
         id="q-src", session_id="sess-c", repo_path="",
-        origin=InstanceOrigin.DIRECT,
+        origin=InstanceOrigin.DIRECT, unattended=False,
     )
     return ctx, msgr, src
 
