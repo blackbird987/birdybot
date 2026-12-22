@@ -84,7 +84,6 @@ Addresses are `#/` (pick a look), `#/<look>/home` and `#/<look>/thread/<id>`.
 
 ## Sample data
 
-This folder is pushed, so everything in
-`fixtures/` is invented: repos, people, texts. Ids start with `90000000`, which
-no Discord id does. The harness refuses home folders, e-mail addresses and other
-long ids.
+This folder is pushed, so everything in `fixtures/` is invented: repos, people,
+texts. Ids start with `90000000`, which no Discord id does. The harness refuses
+home folders, e-mail addresses and other long ids.

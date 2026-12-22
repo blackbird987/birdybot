@@ -13,5 +13,8 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}", "contract/**/*.test.ts"],
     setupFiles: ["src/test-setup.ts"],
     maxWorkers: 2,
+    // Only there to end a stuck test. Several sessions share this machine, and
+    // the usual 5 s ran out on tests that take 0.3 s.
+    testTimeout: 30_000,
   },
 });

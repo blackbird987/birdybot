@@ -124,8 +124,8 @@ export function MessageBody({ item, discordUrl }: { item: ContentItem; discordUr
       )}
       {item.type === "files" && (
         <ul className="space-y-1">
-          {item.files.map(({ name, size }) => (
-            <FileRow key={name} icon={<FileText aria-hidden />}>
+          {item.files.map(({ name, size }, n) => (
+            <FileRow key={n} icon={<FileText aria-hidden />}>
               <span className="text-foreground">{name}</span>
               {size !== undefined && `, ${bytes(size)}`}
             </FileRow>
@@ -134,8 +134,8 @@ export function MessageBody({ item, discordUrl }: { item: ContentItem; discordUr
       )}
       {item.type === "said" && (item.attachments.length > 0 || item.envSummary) && (
         <ul className="space-y-1">
-          {item.attachments.map((name) => (
-            <FileRow key={name} icon={<Paperclip aria-hidden />}>
+          {item.attachments.map((name, n) => (
+            <FileRow key={n} icon={<Paperclip aria-hidden />}>
               {name}
             </FileRow>
           ))}

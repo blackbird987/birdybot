@@ -2,10 +2,10 @@ import { ChevronDown, Hand } from "lucide-react";
 import { BackLink, DiscordLink } from "../../components/links";
 import { Flags, MessageBody } from "../../components/message";
 import { ThreadStart } from "../../components/screen";
-import { runText, StateBadge, StateIcon } from "../../components/state";
+import { lineText, StateBadge, StateIcon } from "../../components/state";
 import { type ThreadView, useData } from "../../lib/data";
 import { costOf, dollars, openPoints, threadFacts } from "../../lib/facts";
-import { GAP_TEXT, groupTurns, type Turn, type ViewItem } from "../../lib/fold";
+import { groupTurns, isContent, type Turn, type ViewItem } from "../../lib/fold";
 import { duration, headline, when } from "../../lib/format";
 
 function Summary({ view }: { view: ThreadView }) {
@@ -49,8 +49,8 @@ function Summary({ view }: { view: ThreadView }) {
           <p>Nothing</p>
         ) : (
           <ul className="space-y-1">
-            {facts.open.map((point) => (
-              <li key={point} className="flex gap-2">
+            {facts.open.map((point, n) => (
+              <li key={n} className="flex gap-2">
                 <Hand aria-hidden className="mt-1 size-4 shrink-0 text-warning-ink" />
                 {point}
               </li>
@@ -67,24 +67,16 @@ function Summary({ view }: { view: ThreadView }) {
 
 function Item({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
   const now = useData().now();
-  if (item.type === "run") {
+  if (!isContent(item)) {
     return (
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <StateIcon state={item.state} />
-        {runText(item)}
+        {item.type === "run" && <StateIcon state={item.state} />}
+        <span className="min-w-0 wrap-anywhere">
+          {item.type === "tap" && (item.actor === "guest" ? "A guest " : "You ")}
+          {lineText(item)}
+        </span>
       </p>
     );
-  }
-  if (item.type === "gap" || item.type === "deleted" || item.type === "line" || item.type === "tap") {
-    const text =
-      item.type === "gap"
-        ? GAP_TEXT
-        : item.type === "deleted"
-          ? "A message was deleted"
-          : item.type === "tap"
-            ? `${item.actor === "guest" ? "A guest" : "You"} tapped ${item.label}${item.stale ? ", too late to count" : ""}`
-            : item.text;
-    return <p className="text-sm text-muted-foreground wrap-anywhere">{text}</p>;
   }
   return (
     <div className="space-y-2">
@@ -103,7 +95,8 @@ function Item({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
 function turnState(turn: Turn): string {
   if (openPoints(turn.items).length > 0) return "waiting";
   if (turn.answer?.status === "failed") return "failed";
-  return turn.items.findLast((item) => item.type === "run")?.state ?? "completed";
+  const run = turn.items.findLast((item) => item.type === "run");
+  return run?.state ?? (turn.opener && !turn.answer ? "unanswered" : "completed");
 }
 
 function turnTitle({ opener, items }: Turn): string {
@@ -128,7 +121,7 @@ function TurnFold({ turn, open, discordUrl }: { turn: Turn; open: boolean; disco
           <span className="min-w-0 flex-1">
             <span className="line-clamp-2 font-medium wrap-anywhere group-open:line-clamp-1">{turnTitle(turn)}</span>
             <span className="line-clamp-2 text-sm text-muted-foreground group-open:hidden">
-              {answer ? headline(answer.body) : turn.items.length > 0 ? "No answer in this turn" : ""}
+              {answer ? headline(answer.body) : "No answer in this turn"}
             </span>
             {ts !== undefined && (
               <span className="text-xs text-muted-foreground">

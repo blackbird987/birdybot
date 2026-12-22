@@ -39,6 +39,7 @@ export function useHome(sample: Sample): Loaded<HomeResponse> {
 
 export interface ThreadView extends Omit<ThreadResponse, "events"> {
   items: ViewItem[];
+  /** Rejects when the page could not be loaded. */
   loadEarlier(): Promise<void>;
 }
 
@@ -68,7 +69,7 @@ export function useThread(id: string): Loaded<ThreadView | null> {
   const loadEarlier = useCallback(async () => {
     if (oldest === undefined) return;
     const earlier = await data.thread(id, { before: oldest, limit: PAGE });
-    if (!earlier) return;
+    if (!earlier) throw new Error("The thread is gone");
     setLoaded((now) =>
       now.state === "ready" && now.value?.thread.id === id
         ? {

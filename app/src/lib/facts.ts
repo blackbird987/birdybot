@@ -1,12 +1,12 @@
-import { type AnswerItem, type ContentItem, type ViewItem, isOpenQuestion } from "./fold";
+import { type AnswerItem, type ContentItem, type ViewItem, isContent, isOpenQuestion } from "./fold";
 import { headline } from "./format";
 
 /** Buttons that only change how Discord shows a message. */
 const VIEW_ONLY = ["expand:", "collapse:", "mode:", "diff:", "log:"];
 
 /** What a message still offers to do, by button label. Empty once one was used. */
-export function openActions(item: ViewItem): string[] {
-  if (!("buttons" in item)) return [];
+export function openActions(item: ContentItem): string[] {
+  if (!item.delivered) return [];
   const actions = item.buttons.filter(
     (b) => !b.choice && !VIEW_ONLY.some((prefix) => b.data.startsWith(prefix)),
   );
@@ -16,12 +16,13 @@ export function openActions(item: ViewItem): string[] {
 /** What the thread still wants from the owner, one line each. */
 export function openPoints(items: readonly ViewItem[]): string[] {
   return items.flatMap((item) => {
+    if (!isContent(item)) return [];
     if (isOpenQuestion(item)) {
-      const labels = (item as ContentItem).buttons.filter((b) => b.choice).map((b) => b.label);
+      const labels = item.buttons.filter((b) => b.choice).map((b) => b.label);
       return [`Pick one: ${labels.join(", ")}`];
     }
     const actions = openActions(item);
-    return actions.length > 0 ? [`${actions.join(" or ")}: ${headline((item as ContentItem).body)}`] : [];
+    return actions.length > 0 ? [`${actions.join(" or ")}: ${headline(item.body)}`] : [];
   });
 }
 

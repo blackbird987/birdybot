@@ -3,11 +3,11 @@ import { useState } from "react";
 import { BackLink, DiscordLink } from "../../components/links";
 import { Flags, MessageBody } from "../../components/message";
 import { ThreadStart } from "../../components/screen";
-import { runText, stateView } from "../../components/state";
+import { lineText, stateView } from "../../components/state";
 import { Button } from "../../components/ui/button";
 import { type ThreadView, useData } from "../../lib/data";
 import { costOf, dollars } from "../../lib/facts";
-import { type ContentItem, GAP_TEXT, type ViewItem } from "../../lib/fold";
+import { type ContentItem, isContent, type ViewItem } from "../../lib/fold";
 import { clock, date, duration } from "../../lib/format";
 import { cn } from "../../lib/utils";
 
@@ -61,26 +61,8 @@ function Clamped({ item, discordUrl }: { item: ContentItem; discordUrl: string }
   );
 }
 
-function lineOf(item: ViewItem): string | null {
-  switch (item.type) {
-    case "run":
-      return runText(item);
-    case "tap":
-      return `tapped ${item.label}${item.stale ? ", too late to count" : ""}`;
-    case "gap":
-      return GAP_TEXT;
-    case "deleted":
-      return "A message was deleted";
-    case "line":
-      return item.text;
-    default:
-      return null;
-  }
-}
-
 function LogRow({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
   const { mark, ink } = markOf(item);
-  const content = "buttons" in item ? item : null;
   return (
     <li
       data-answer={item.type === "answer" || undefined}
@@ -92,18 +74,18 @@ function LogRow({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
     >
       <time className="pt-px font-mono text-xs text-muted-foreground">{clock(item.ts)}</time>
       <span className={cn("pt-px font-mono text-xs font-semibold", ink)}>{mark}</span>
-      {content ? (
+      {isContent(item) ? (
         <div className="min-w-0 space-y-1.5">
-          <Clamped item={content} discordUrl={discordUrl} />
-          <Flags item={content} />
-          {content.type === "answer" && costOf(content) !== null && (
+          <Clamped item={item} discordUrl={discordUrl} />
+          <Flags item={item} />
+          {item.type === "answer" && costOf(item) !== null && (
             <p className="font-mono text-xs text-muted-foreground">
-              {[dollars(costOf(content)!), content.meta.Duration, content.meta.Branch].filter(Boolean).join("  ")}
+              {[dollars(costOf(item)!), item.meta.Duration, item.meta.Branch].filter(Boolean).join("  ")}
             </p>
           )}
         </div>
       ) : (
-        <p className="min-w-0 text-muted-foreground wrap-anywhere">{lineOf(item)}</p>
+        <p className="min-w-0 text-muted-foreground wrap-anywhere">{lineText(item)}</p>
       )}
     </li>
   );

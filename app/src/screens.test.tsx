@@ -112,7 +112,7 @@ describe.each(LOOKS)("%s", (look) => {
     }
   });
 
-  it("says when a thread is older than the log, or does not exist", async () => {
+  it("says when a thread is older than the log", async () => {
     const old = await open(threadHref(look, OLD_THREAD));
     expect(old.textContent).toContain("Recording started on");
     expect(within(old).getByRole("link", { name: /Read the start in Discord/ })).toBeTruthy();
@@ -131,6 +131,23 @@ describe.each(LOOKS)("%s", (look) => {
     };
     const container = await open(homeHref(look), broken);
     expect(container.textContent).toContain("This could not be loaded");
+  });
+
+  it("says when earlier messages could not be loaded, and tries again", async () => {
+    let down = true;
+    const flaky: AppData = {
+      ...fixtureData,
+      thread: (id, r) =>
+        "before" in r && down ? Promise.reject(new Error("down")) : fixtureData.thread(id, { ...r, limit: 20 }),
+    };
+    await open(threadHref(look, MAIN_THREAD), flaky);
+    const button = screen.getByRole("button", { name: "Show earlier messages" });
+    fireEvent.click(button);
+    expect(button).toHaveProperty("disabled", true);
+    await screen.findByText("They could not be loaded. Try again.");
+    down = false;
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("grows upwards on request", async () => {

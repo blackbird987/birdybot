@@ -175,6 +175,14 @@ def test_build_script(tmp: Path) -> None:
     done = run_build(app, out)
     check("the next good build takes over", done.returncode == 0 and current.resolve() != first, done.stderr)
 
+    second = current.resolve()
+    # A leftover that cannot be looked at, like one another build just removed.
+    (out / f"{app_build.SCRATCH_PREFIX}gone").symlink_to("nowhere")
+    done = run_build(app, out)
+    check("trouble with tidying up does not fail a finished build",
+          done.returncode == 0 and current.resolve() != second, done.stderr)
+    check("but is reported", "could not be cleaned up" in done.stderr, done.stderr)
+
     real = tmp / "real"
     (real / "current").mkdir(parents=True)
     (real / "current" / "keep.txt").write_text("mine", encoding="utf-8")
@@ -252,18 +260,23 @@ def test_app(npm: str) -> None:
         for script in ("typecheck", "test"):
             log = open(Path(logs) / script, "w+", encoding="utf-8", errors="replace")
             proc = subprocess.Popen([npm, "run", script], cwd=APP, env=app_build.npm_env(),
-                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                    start_new_session=os.name != "nt")
             running.append((script, proc, log))
-        for script, proc, log in running:
-            try:
-                code: int | str = proc.wait(timeout=240)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-                code = "timeout"
-            log.seek(0)
-            check(f"npm run {script}", code == 0, f"({code})\n" + log.read()[-4000:])
-            log.close()
+        try:
+            for script, proc, log in running:
+                try:
+                    code: int | str = proc.wait(timeout=240)
+                except subprocess.TimeoutExpired:
+                    app_build.stop_tree(proc)
+                    code = "timeout"
+                log.seek(0)
+                check(f"npm run {script}", code == 0, f"({code})\n" + log.read()[-4000:])
+        finally:
+            for _, proc, log in running:
+                if proc.poll() is None:
+                    app_build.stop_tree(proc)
+                log.close()
 
 
 def main() -> int:

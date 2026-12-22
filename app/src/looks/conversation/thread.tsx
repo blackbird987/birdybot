@@ -1,10 +1,10 @@
 import { BackLink, DiscordLink } from "../../components/links";
 import { Flags, MessageBody } from "../../components/message";
 import { ThreadStart } from "../../components/screen";
-import { runText, StateIcon, stateView } from "../../components/state";
+import { lineText, StateIcon, stateView } from "../../components/state";
 import { type ThreadView, useData } from "../../lib/data";
 import { costOf, dollars } from "../../lib/facts";
-import { GAP_TEXT, isRunOver, type SaidItem, type ViewItem } from "../../lib/fold";
+import { isRunOver, type SaidItem, type ViewItem } from "../../lib/fold";
 import { duration, when } from "../../lib/format";
 import { cn } from "../../lib/utils";
 
@@ -47,7 +47,7 @@ function Item({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
       return (
         <p className="flex items-center gap-2 text-sm text-muted-foreground">
           <StateIcon state={item.state} />
-          {runText(item)}
+          {lineText(item)}
         </p>
       );
     case "tap":
@@ -60,11 +60,9 @@ function Item({ item, discordUrl }: { item: ViewItem; discordUrl: string }) {
         </div>
       );
     case "gap":
-      return <Between>{GAP_TEXT}</Between>;
     case "deleted":
-      return <Between>A message was deleted</Between>;
     case "line":
-      return <Between>{item.text}</Between>;
+      return <Between>{lineText(item)}</Between>;
     case "note":
       return (
         <div className="space-y-1.5 border-s-2 ps-3 text-[0.9375rem]">

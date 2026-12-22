@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import type { HomeResponse } from "../../contract";
 import { type ThreadView, useHome, useThread } from "../lib/data";
 import { date } from "../lib/format";
@@ -110,12 +110,25 @@ export function ThreadScreen({
 
 /** What is above the first message on the page. */
 export function ThreadStart({ view, className }: { view: ThreadView; className?: string }) {
+  const [loading, setLoading] = useState<"no" | "yes" | "failed">("no");
   if (view.has_earlier) {
+    const load = () => {
+      setLoading("yes");
+      view.loadEarlier().then(
+        () => setLoading("no"),
+        () => setLoading("failed"),
+      );
+    };
     return (
       <div className={className}>
-        <button type="button" className={buttonVariants()} onClick={() => void view.loadEarlier()}>
+        <button type="button" className={buttonVariants()} disabled={loading === "yes"} onClick={load}>
           Show earlier messages
         </button>
+        {loading === "failed" && (
+          <p role="alert" className="mt-2 text-sm text-critical-ink">
+            They could not be loaded. Try again.
+          </p>
+        )}
       </div>
     );
   }

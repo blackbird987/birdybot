@@ -10,13 +10,22 @@ const PROBLEM: Record<Exclude<Usage["state"], "ok">, string> = {
   error: "Could not be read",
 };
 
+/** What is wrong with an account, or null. */
+export const usageProblem = ({ state }: Usage): string | null => (state === "ok" ? null : PROBLEM[state]);
+
 function Limit({ label, pct, resets, now }: { label: string; pct: number | null; resets: number | null; now: number }) {
   return (
     <div className="space-y-1.5">
       <div className="flex justify-between gap-3 text-sm">
         <span>
           {label}
-          {resets !== null && <span className="text-muted-foreground"> resets {ago(resets, now)}</span>}
+          {resets !== null && (
+            <span className="text-muted-foreground">
+              {/* Old figures can be from before the reset. */}
+              {resets < now ? " reset " : " resets "}
+              {ago(resets, now)}
+            </span>
+          )}
         </span>
         <span className="tabular-nums">{pct === null ? "unknown" : `${Math.round(pct)}%`}</span>
       </div>
@@ -27,7 +36,7 @@ function Limit({ label, pct, resets, now }: { label: string; pct: number | null;
 
 /** Every limit of one account, and what is wrong with the figures. */
 export function UsageAccount({ usage, now, className }: { usage: Usage; now: number; className?: string }) {
-  const problem = usage.state === "ok" ? null : PROBLEM[usage.state];
+  const problem = usageProblem(usage);
   return (
     <div className={cn("space-y-3", className)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

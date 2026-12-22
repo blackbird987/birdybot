@@ -2,6 +2,7 @@ import {
   Ban,
   CircleAlert,
   CircleCheck,
+  CircleDashed,
   CircleHelp,
   CirclePause,
   Clock,
@@ -10,7 +11,7 @@ import {
   LoaderCircle,
   type LucideIcon,
 } from "lucide-react";
-import { isRunOver, type RunItem } from "../lib/fold";
+import { type ContentItem, GAP_TEXT, isRunOver, type RunItem, type ViewItem } from "../lib/fold";
 import { duration } from "../lib/format";
 import { cn } from "../lib/utils";
 import { Badge, type Tone } from "./ui/badge";
@@ -33,6 +34,7 @@ const STATES: Record<string, StateView> = {
   failed: { label: "Failed", Icon: CircleAlert, tone: "critical" },
   killed: { label: "Stopped", Icon: Ban, tone: "quiet" },
   interrupted: { label: "Interrupted", Icon: CircleAlert, tone: "warning" },
+  unanswered: { label: "No answer", Icon: CircleDashed, tone: "quiet" },
   closed: { label: "Closed", Icon: Lock, tone: "quiet" },
 };
 
@@ -53,6 +55,22 @@ export function runText(run: RunItem): string {
   return `${label} ${word} ${duration(run.endedAt - run.startedAt)}${quiet}`;
 }
 
+/** What is worth one line and is not a message. A tap leaves out who it was. */
+export function lineText(item: Exclude<ViewItem, ContentItem>): string {
+  switch (item.type) {
+    case "run":
+      return runText(item);
+    case "tap":
+      return `tapped ${item.label}${item.stale ? ", too late to count" : ""}`;
+    case "gap":
+      return GAP_TEXT;
+    case "deleted":
+      return "A message was deleted";
+    case "line":
+      return item.text;
+  }
+}
+
 const INK: Record<Tone, string> = {
   quiet: "text-muted-foreground",
   good: "text-good-ink",
@@ -60,13 +78,14 @@ const INK: Record<Tone, string> = {
   critical: "text-critical-ink",
 };
 
-export function StateIcon({ state, className }: { state: string; className?: string }) {
-  const { Icon, tone, label } = stateView(state);
+/** `label` is for where the picture fits but the name of the state does not. */
+export function StateIcon({ state, label, className }: { state: string; label?: string; className?: string }) {
+  const { Icon, tone, label: name } = stateView(state);
   const spins = Icon === LoaderCircle;
   return (
     <Icon
       role="img"
-      aria-label={label}
+      aria-label={label ?? name}
       className={cn("size-4 shrink-0", INK[tone], spins && "animate-[spin_3s_linear_infinite]", className)}
     />
   );

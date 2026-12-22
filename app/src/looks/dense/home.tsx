@@ -3,6 +3,7 @@ import type { HomeResponse, RepoSummary, Usage } from "../../../contract";
 import { PickerLink } from "../../components/links";
 import { More } from "../../components/more";
 import { StateIcon, stateView } from "../../components/state";
+import { usageProblem } from "../../components/usage";
 import { WaitingIcon } from "../../components/waiting-icon";
 import { useData } from "../../lib/data";
 import { duration, shortAgo } from "../../lib/format";
@@ -65,23 +66,18 @@ function Section({ title, count, children }: { title: string; count: number; chi
   );
 }
 
-const PROBLEM: Record<Usage["state"], string> = {
-  ok: "",
-  signed_out: "signed out",
-  expired: "sign-in expired",
-  error: "not readable",
-};
 const pct = (n: number | null) => (n === null ? "?" : `${Math.round(n)}%`);
 
 function UsageRow({ usage, now }: { usage: Usage; now: number }) {
+  const problem = usageProblem(usage);
   const note = [
     usage.session_pct !== null && `session ${pct(usage.session_pct)}`,
     ...usage.scoped.map((s) => `${s.name} ${pct(s.pct)}`),
-    PROBLEM[usage.state],
+    problem?.toLowerCase(),
   ].filter(Boolean);
   return (
     <Row
-      icon={<StateIcon state={usage.state === "ok" ? "completed" : "failed"} />}
+      icon={<StateIcon state={problem ? "failed" : "completed"} label={problem ?? "Signed in"} />}
       tag={usage.label}
       title={`week ${pct(usage.week_pct)}`}
       note={note.join(", ")}
@@ -113,10 +109,15 @@ export function DenseHome({ home }: { home: HomeResponse }) {
     (!show("running") || running.length === 0) &&
     (filter !== "all" || recent.length === 0);
 
+  const repoIcon = (r: RepoSummary) => {
+    if (r.running > 0) return <StateIcon state="running" />;
+    if (r.waiting > 0) return <StateIcon state="waiting" />;
+    return <StateIcon state="completed" label="Quiet" />;
+  };
   const repoRow = (r: RepoSummary) => (
     <Row
       key={r.name}
-      icon={<StateIcon state={r.running > 0 ? "running" : r.waiting > 0 ? "waiting" : "completed"} />}
+      icon={repoIcon(r)}
       tag={`${r.running}r ${r.waiting}w`}
       title={r.name}
       note={r.description}

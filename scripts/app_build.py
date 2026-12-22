@@ -85,7 +85,7 @@ def npm_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper() in ENV_ALLOWED}
 
 
-def _stop(proc: subprocess.Popen) -> None:
+def stop_tree(proc: subprocess.Popen) -> None:
     """End npm and what it started: the tools are its grandchildren."""
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True)
@@ -113,7 +113,7 @@ def run_step(name: str, npm: str, args: list[str], cwd: Path, timeout: int) -> N
             problem = f"no result after {timeout} s"
         finally:
             if proc.poll() is None:
-                _stop(proc)
+                stop_tree(proc)
         log.seek(0)
         output = log.read().decode("utf-8", errors="replace")
     if problem:
@@ -192,7 +192,11 @@ def build(app_dir: Path, out: Path) -> Path:
             raise
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
-    prune(out)
+    # The new build is live by now, so trouble in here is not a failed build.
+    try:
+        prune(out)
+    except OSError as exc:
+        print(f"Old builds could not be cleaned up: {exc}", file=sys.stderr)
     return target
 
 

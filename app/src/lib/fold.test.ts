@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ThreadEvent } from "../../contract";
-import { choices, recorder } from "../../fixtures/build";
+import { choices, fakeId, recorder } from "../../fixtures/build";
 import { mainThread } from "../../fixtures/main-thread";
 import { oddThread } from "../../fixtures/odd-thread";
+import { openPoints } from "./facts";
 import { foldThread, groupTurns, isOpenQuestion, type ViewItem } from "./fold";
 
 type Add = ReturnType<typeof recorder>["add"];
@@ -76,6 +77,15 @@ describe("messages", () => {
       add(1, "edit", "a piece", {}, { msg: 1 });
     }));
     expect(item).toMatchObject({ body: "all of it", edited: true });
+  });
+
+  it("still knows that after the other pieces were deleted", () => {
+    const item = only(fold((add) => {
+      add(3, "result", "all of it", { message_ids: [fakeId(1), fakeId(2)] });
+      add(2, "delete", "", {}, { msg: 1 });
+      add(1, "edit", "a piece", {}, { msg: 2 });
+    }));
+    expect(item).toMatchObject({ type: "answer", body: "all of it" });
   });
 
   it("finds a message by any of its ids, and deletes it with the last one", () => {
@@ -165,6 +175,31 @@ describe("runs", () => {
   });
 });
 
+describe("runs with more than one card", () => {
+  const two = (add: Add) => {
+    add(5, "progress", "", { state: "started" }, { msg: 1 });
+    add(4, "progress", "", { state: "stalled" }, { msg: 1, run: "t-1" });
+    add(3, "progress", "", { state: "recovered" }, { msg: 2, run: "t-1" });
+  };
+  it("stay while one card is left", () => {
+    const run = only(fold((add) => {
+      two(add);
+      add(2, "delete", "", {}, { msg: 1 });
+      add(1, "progress", "", { state: "finished" }, { msg: 2, run: "t-1" });
+    }));
+    expect(run).toMatchObject({ type: "run", state: "finished" });
+  });
+  it("go with the last one, also for a late state without a message", () => {
+    expect(fold((add) => {
+      two(add);
+      add(2, "delete", "", {}, { msg: 1 });
+      add(2, "progress", "50%", { state: "updated" }, { msg: 1, run: "t-1" });
+      add(2, "delete", "", {}, { msg: 2 });
+      add(1, "progress", "", { state: "finished" }, { run: "t-1" });
+    })).toEqual([]);
+  });
+});
+
 describe("questions", () => {
   const ask = (add: Add) => add(9, "result", "Which?", { buttons: [choices("q-1", "One", "Two")] }, { msg: 1 });
 
@@ -195,6 +230,24 @@ describe("questions", () => {
     }));
     expect(isOpenQuestion(item)).toBe(false);
     expect(item).toMatchObject({ buttons: [{ label: "One" }, { label: "Two" }] });
+  });
+
+  it.each(["choice:q-1:", ""])("closes when buttons starting with '%s' are removed", (prefix) => {
+    const item = only(fold((add) => {
+      ask(add);
+      add(8, "buttons_removed", "", { prefix }, { msg: 1 });
+    }));
+    expect(isOpenQuestion(item)).toBe(false);
+    expect(item).toMatchObject({ buttons: [{ label: "One" }, { label: "Two" }] });
+  });
+
+  it("asks nothing in a message that never arrived", () => {
+    const items = fold((add) => {
+      add(2, "result", "Which?", { delivered: false, buttons: [choices("q-1", "One", "Two")] });
+      add(1, "message", "Held", { delivered: false, buttons: [[{ label: "Merge", data: "merge:1" }]] });
+    });
+    expect(items).toHaveLength(2);
+    expect(openPoints(items)).toEqual([]);
   });
 
   it("other buttons go when they are removed", () => {

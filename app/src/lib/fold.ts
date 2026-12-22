@@ -116,7 +116,8 @@ const toButtons = (rows: Button[][] | undefined): ButtonView[] =>
     .flat()
     .map(({ label, data }) => ({ label, data, choice: isChoice(data), picked: false }));
 
-const isContent = (item: ViewItem | undefined): item is ContentItem =>
+/** Something that was said or posted, and not a line about it. */
+export const isContent = (item: ViewItem | undefined): item is ContentItem =>
   item !== undefined && "buttons" in item;
 
 /**
@@ -131,16 +132,21 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
   const items = new Map<string, ViewItem>();
   /** Message id to the key of the item it carries. */
   const byMessage = new Map<string, string>();
+  /** The messages of an item that are still there. */
   const messagesOf = new Map<string, Set<string>>();
+  /** Items that Discord got in several messages, also after some were deleted. */
+  const split = new Set<string>();
   const runByInstance = new Map<string, string>();
-  /** Progress cards that were deleted: a late state must not bring one back. */
-  const goneRuns = new Set<string>();
 
+  const link = (key: string, messageId: string) => {
+    byMessage.set(messageId, key);
+    messagesOf.set(key, (messagesOf.get(key) ?? new Set()).add(messageId));
+  };
   const add = (item: ViewItem, messageId: string | null, extra: string[] = []) => {
     items.set(item.key, item);
     const ids = new Set([...(messageId ? [messageId] : []), ...extra]);
-    messagesOf.set(item.key, ids);
-    for (const id of ids) byMessage.set(id, item.key);
+    if (ids.size > 1) split.add(item.key);
+    for (const id of ids) link(item.key, id);
   };
   const target = (messageId: string | null): ViewItem | undefined => {
     const key = messageId === null ? undefined : byMessage.get(messageId);
@@ -236,11 +242,13 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       case "progress": {
         const { message_id: messageId, instance_id: instanceId, body } = event;
         const { state } = event.data;
-        if (messageId !== null && goneRuns.has(messageId)) break;
         // `started` has no instance id, so the message id joins first.
-        const known =
-          target(messageId) ??
-          items.get((instanceId !== null && runByInstance.get(instanceId)) || "");
+        const key =
+          (messageId === null ? undefined : byMessage.get(messageId)) ??
+          (instanceId === null ? undefined : runByInstance.get(instanceId));
+        const known = key === undefined ? undefined : items.get(key);
+        // Its card was deleted, and a late state must not bring it back.
+        if (key !== undefined && !known) break;
         const run: RunItem =
           known?.type === "run"
             ? known
@@ -255,6 +263,8 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
                 stalls: 0,
               };
         if (run !== known) add(run, messageId);
+        // Not again after a delete, or the run would outlive its last card.
+        else if (messageId !== null && !byMessage.has(messageId)) link(run.key, messageId);
         if (state === "started") run.startedAt = event.ts;
         if (state === "stalled") run.stalls += 1;
         if (isRunOver(state)) run.endedAt = event.ts;
@@ -295,7 +305,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         item.edited = true;
         // The new text is one Discord message. On an answer cut into several
         // it stands for a piece, and must not replace the whole.
-        if ((messagesOf.get(item.key)?.size ?? 0) <= 1) item.body = event.body;
+        if (!split.has(item.key)) item.body = event.body;
         break;
       }
 
@@ -303,9 +313,10 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         const item = target(event.message_id);
         if (!isContent(item)) break;
         const { prefix } = event.data;
+        const goes = (b: ButtonView) => b.data.startsWith(prefix);
         // Choices stay readable after the pick, the rest just goes.
-        item.buttons = item.buttons.filter((b) => b.choice || !b.data.startsWith(prefix));
-        if (isChoice(prefix)) item.buttonsOpen = false;
+        if (item.buttons.some((b) => b.choice && goes(b))) item.buttonsOpen = false;
+        item.buttons = item.buttons.filter((b) => b.choice || !goes(b));
         break;
       }
 
@@ -313,13 +324,14 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         const messageId = event.message_id;
         const item = target(messageId);
         if (!item || messageId === null) break;
-        byMessage.delete(messageId);
         const left = messagesOf.get(item.key);
         left?.delete(messageId);
+        // A run stays findable, so that a late state can tell its card is gone.
+        if (item.type !== "run") byMessage.delete(messageId);
+        if (left?.size) break;
         if (item.type === "run") {
           items.delete(item.key);
-          goneRuns.add(messageId);
-        } else if (isContent(item) && !left?.size) {
+        } else if (isContent(item)) {
           items.set(item.key, { type: "deleted", key: item.key, id: item.id, ts: item.ts });
         }
         break;
@@ -373,7 +385,8 @@ function hasSomethingToShow(item: ViewItem): boolean {
 
 /** A question the bot asked that nobody answered yet. */
 export function isOpenQuestion(item: ViewItem): boolean {
-  if (!isContent(item) || !item.buttonsOpen) return false;
+  // What never arrived cannot be answered.
+  if (!isContent(item) || !item.buttonsOpen || !item.delivered) return false;
   const choices = item.buttons.filter((b) => b.choice);
   return choices.length > 0 && !choices.some((b) => b.picked);
 }
