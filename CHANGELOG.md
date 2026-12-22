@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.46, The bot keeps its own record of every thread (2026-12-22)
+
 ### Added
 - **The bot keeps its own record of every thread** (step 1 of our own app, `docs/design/own-app.md`). What people typed or said, every answer whole instead of cut into Discord-sized pieces, cards, buttons, taps, edits and run progress go into `data/events.db`, append-only and with secrets filtered out. It runs in shadow: nothing reads it yet and nothing visible changes. A failing log never holds up a message. `EVENT_LOG_ENABLED=0` switches it off. Design and known gaps: `docs/design/event-log.md`. Harness: `scripts/test_event_log.py`.
 - `scripts/event_log.py` (read-only): `stats`, `thread <id>`, and `check <id>`, which compares a thread on Discord with the log and lists what is missing.
