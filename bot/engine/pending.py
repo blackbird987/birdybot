@@ -8,8 +8,10 @@ This module holds interactive pending entries: each has a message handle
 pointing at a visible "Queued" embed with [Steer] [Cancel] buttons.
 
 Entries are keyed by a short uuid and also indexed by channel_id.  They are
-serialized to ``data/pending_prompts.json`` so they survive reboots (independent
-of the drain queue, which uses replay semantics instead of interactive restore).
+serialized to ``data/pending_prompts.json`` so they survive reboots: the next boot
+moves the text ones into the restart queue, where they run on their own, and tells
+the thread that a waiting button press was lost (``bot/replay_queue.py``,
+``docs/design/drain-queue.md``).
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ import time
 from dataclasses import asdict, dataclass
 
 from bot import config
-from bot.fsutil import atomic_write_json
+from bot.fsutil import atomic_write_json, set_aside_corrupt
 
 log = logging.getLogger(__name__)
 
@@ -199,8 +201,9 @@ def _persist() -> None:
 
 
 def load_from_disk() -> list[PendingPrompt]:
-    """Read persisted entries.  Does NOT populate the registry — caller
-    decides per-entry whether to re-register (live instance) or drop (dead).
+    """Read persisted entries.  Does NOT populate the registry: the caller
+    decides what becomes of each one.  A file that is not JSON is moved aside,
+    because the next prompt to wait would overwrite it.
     """
     try:
         raw = config.PENDING_PROMPTS_FILE.read_text(encoding="utf-8")
@@ -212,7 +215,11 @@ def load_from_disk() -> list[PendingPrompt]:
     try:
         data = _json.loads(raw)
     except _json.JSONDecodeError:
-        log.warning("pending_prompts.json is not valid JSON — ignoring")
+        try:
+            log.error("pending_prompts.json is not valid JSON, moved to %s",
+                      set_aside_corrupt(config.PENDING_PROMPTS_FILE))
+        except OSError:
+            log.exception("pending_prompts.json is not valid JSON and could not be moved aside")
         return []
     if not isinstance(data, list):
         return []
@@ -226,8 +233,9 @@ def load_from_disk() -> list[PendingPrompt]:
 
 
 def clear_persisted_file() -> None:
-    """Delete the on-disk file (e.g. when no entries survived restore)."""
+    """Delete the on-disk file, once its entries are in the restart queue."""
     try:
         config.PENDING_PROMPTS_FILE.unlink(missing_ok=True)
-    except Exception:
-        pass
+    except OSError:
+        log.exception("Could not remove %s, its messages may run again after the next restart",
+                      config.PENDING_PROMPTS_FILE.name)

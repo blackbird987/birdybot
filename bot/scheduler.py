@@ -95,9 +95,9 @@ class Scheduler:
 
     async def _check_schedules(self) -> None:
         # A reboot drain holds new work for after the restart. A due schedule
-        # simply stays due and fires on the first tick after it, which is
-        # safer than queueing it for replay: an aborted reboot purges that
-        # queue. Starting it here instead would keep the drain from ending.
+        # simply stays due and fires on the first tick after it, or after a
+        # reboot that failed, so it needs no place in the restart queue.
+        # Starting it here instead would keep the drain from ending.
         if self._runner.is_draining:
             return
         self._store.reload_if_changed()
