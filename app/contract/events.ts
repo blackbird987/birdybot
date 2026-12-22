@@ -1,0 +1,231 @@
+/**
+ * The thread events, one to one with the `events` table the bot writes
+ * (docs/design/event-log.md). These types are the single source: the JSON
+ * Schema next to this file is generated from them (`npm run schema`).
+ */
+
+/** Who an event is by. `peer` is the other machine. */
+export type Actor = "owner" | "guest" | "bot" | "system" | "peer";
+
+/** One button as the bot offered it. `data` is its callback id. */
+export interface Button {
+  label: string;
+  data: string;
+}
+
+/** How a message went out. Every key is there only when it applies. */
+export interface SendData {
+  /** All messages that carry this event, when it took more than one. */
+  message_ids?: string[];
+  /** Only ever false: a send raised, or came back without an id. */
+  delivered?: false;
+  /** Type name of what a send raised. */
+  error?: string;
+  silent?: boolean;
+  mention?: boolean;
+  buttons?: Button[][];
+}
+
+interface EventBase<K extends string, D> {
+  /**
+   * The cursor. One sequence over all threads, so holes between the ids inside
+   * one thread are normal. Only a `gap` event means something is missing.
+   * @asType integer
+   * @minimum 1
+   */
+  id: number;
+  /** Unix time in seconds, with a fraction. */
+  ts: number;
+  /** Discord ids are strings everywhere, they do not fit a JS number. */
+  thread_id: string;
+  kind: K;
+  actor: Actor;
+  /** What started the turn: `user_message`, `wake`, ... Often empty. */
+  source: string;
+  message_id: string | null;
+  instance_id: string | null;
+  /** Unformatted markdown. */
+  body: string;
+  data: D;
+}
+
+/** What started a turn. A person's event holds only that person's own words. */
+export type InboundEvent = EventBase<
+  "inbound",
+  {
+    /** File names. */
+    attachments?: string[];
+    voice?: boolean;
+    /** The message brought a `/ref` block along. */
+    ref?: boolean;
+    /** The secret door's own account of a `.env` file: names, no values. */
+    env_summary?: string;
+    /** An armed test webhook passed as the owner. */
+    test_webhook?: boolean;
+    /** An automated prompt, not a person's words. */
+    prompt?: boolean;
+    /** Text from another machine. Always labelled as such. */
+    untrusted?: boolean;
+    /** The bot could not say who this was from. */
+    unattributed?: boolean;
+  }
+>;
+
+/** A button or menu pick. The body is empty: button words are not the person's. */
+export type TapEvent = EventBase<
+  "tap",
+  { callback: string; label?: string; values?: string[]; stale?: boolean }
+>;
+
+export type ResultShape = "summary" | "inline" | "preview" | "finalize";
+
+/** An answer, whole. */
+export type ResultEvent = EventBase<
+  "result",
+  SendData & {
+    /** `completed`, `failed`, `killed`, ... */
+    status?: string | null;
+    /** The step that answered: `direct`, `build`, `review_code`, ... */
+    origin?: string;
+    mode?: string;
+    /** File name only. The log has a path on the machine, the server cuts it. */
+    result_file?: string | null;
+    /** Ready-made strings such as Cost, Duration, Mode, Tokens, Turns, Branch. */
+    meta?: Record<string, string>;
+    shape?: ResultShape;
+    error_text?: string;
+    /** A short notice went out in place of the answer. */
+    fallback?: boolean;
+  }
+>;
+
+/** Any other text the bot sent. */
+export type MessageEvent = EventBase<"message", SendData>;
+
+export type CardColor = "green" | "gold" | "blurple" | "red";
+
+/** A card. The body is its description. */
+export type CardEvent = EventBase<
+  "card",
+  SendData & {
+    title: string;
+    fields: [name: string, value: string][];
+    color: CardColor;
+    footer: string;
+    /** File name of the picture on it. */
+    image?: string;
+  }
+>;
+
+export interface FileInfo {
+  name: string;
+  /** Bytes. */
+  size?: number;
+}
+
+/** Files the bot shared. The body is the caption. */
+export type FileEvent = EventBase<"file", SendData & { files: FileInfo[] }>;
+
+/**
+ * The run's progress card. `started` has no `instance_id`: join it to the later
+ * states by `message_id`. States today: started, stalled, recovered, finished,
+ * failed, killed, interrupted, updated. Others are legal.
+ */
+export type ProgressEvent = EventBase<"progress", SendData & { state: string }>;
+
+/** Means "attempted", like `delete` and `buttons_removed`. */
+export type EditEvent = EventBase<
+  "edit",
+  {
+    /** Replaces the buttons, so an empty list is news. */
+    buttons?: Button[][];
+    /** Only the buttons changed. The body is empty then. */
+    text_unchanged?: boolean;
+  }
+>;
+
+export type DeleteEvent = EventBase<"delete", Record<string, never>>;
+
+/** Button rows whose callback starts with `prefix` went away. */
+export type ButtonsRemovedEvent = EventBase<"buttons_removed", { prefix: string }>;
+
+/** The bot closed the thread. */
+export type ClosedEvent = EventBase<"closed", Record<string, never>>;
+
+interface FoldData extends SendData {
+  /** The first message is the answer's own, rewritten. */
+  in_place?: boolean;
+  /** Messages that went away with it. */
+  removed?: string[];
+}
+export type ExpandEvent = EventBase<"expand", FoldData>;
+export type CollapseEvent = EventBase<"collapse", FoldData>;
+
+/** The session list, as posted. */
+export type ListEvent = EventBase<"list", SendData>;
+
+/** Old turns copied in from a session file: a pointer and a count, no text. */
+export type HistoryLoadedEvent = EventBase<
+  "history_loaded",
+  SendData & { session_id?: string; count?: number }
+>;
+
+/**
+ * `dropped` events are missing here. The log has no thread for it, so
+ * `thread_id` is empty, and the server puts it on every thread page whose id
+ * range it falls in.
+ */
+export type GapEvent = EventBase<"gap", { dropped: number }>;
+
+/** Every kind this version of the app draws. */
+export type KnownEvent =
+  | InboundEvent
+  | TapEvent
+  | ResultEvent
+  | MessageEvent
+  | CardEvent
+  | FileEvent
+  | ProgressEvent
+  | EditEvent
+  | DeleteEvent
+  | ButtonsRemovedEvent
+  | ClosedEvent
+  | ExpandEvent
+  | CollapseEvent
+  | ListEvent
+  | HistoryLoadedEvent
+  | GapEvent;
+
+export type KnownKind = KnownEvent["kind"];
+
+/**
+ * A kind this app does not know yet. Legal, and drawn as a plain line. It also
+ * accepts a malformed event of a known kind, so check those against
+ * `KnownEvent`.
+ */
+export type UnknownEvent = EventBase<string, Record<string, unknown>>;
+
+export type ThreadEvent = KnownEvent | UnknownEvent;
+
+/** `satisfies` keeps this list and the union above in step. */
+const KNOWN_KINDS = {
+  inbound: true,
+  tap: true,
+  result: true,
+  message: true,
+  card: true,
+  file: true,
+  progress: true,
+  edit: true,
+  delete: true,
+  buttons_removed: true,
+  closed: true,
+  expand: true,
+  collapse: true,
+  list: true,
+  history_loaded: true,
+  gap: true,
+} satisfies Record<KnownKind, true>;
+
+export const isKnownEvent = (event: ThreadEvent): event is KnownEvent =>
+  Object.hasOwn(KNOWN_KINDS, event.kind);

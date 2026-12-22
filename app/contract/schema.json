@@ -1,0 +1,2360 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "WaitingItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "description": "Stable, for lists and dedup."
+        },
+        "repo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thread_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The thread it lives in. Null for things that have none."
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Its repo is hidden."
+        }
+      },
+      "required": [
+        "kind",
+        "key",
+        "repo",
+        "thread_id",
+        "title",
+        "detail",
+        "since",
+        "hidden"
+      ],
+      "additionalProperties": false,
+      "description": "Something that waits on the owner. `kind` is one of `WAITING_KINDS` in `src/lib/waiting.ts`. An unknown one is legal and gets a neutral row."
+    },
+    "ScopedUsage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "resets_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "pct",
+        "resets_at"
+      ],
+      "additionalProperties": false,
+      "description": "One model's own weekly limit."
+    },
+    "Usage": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "signed_out",
+            "expired",
+            "error"
+          ],
+          "description": "Without `ok` there are no fresh figures."
+        },
+        "session_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "session_resets_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "week_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "week_resets_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scoped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ScopedUsage"
+          }
+        },
+        "fetched_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "An older reading, because the last one failed."
+        }
+      },
+      "required": [
+        "label",
+        "state",
+        "session_pct",
+        "session_resets_at",
+        "week_pct",
+        "week_resets_at",
+        "scoped",
+        "fetched_at",
+        "stale"
+      ],
+      "additionalProperties": false
+    },
+    "RepoSummary": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "integer"
+        },
+        "waiting": {
+          "type": "integer"
+        },
+        "last_activity_at": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "hidden",
+        "running",
+        "waiting",
+        "last_activity_at"
+      ],
+      "additionalProperties": false
+    },
+    "LiveSession": {
+      "type": "object",
+      "properties": {
+        "instance_id": {
+          "type": "string"
+        },
+        "thread_id": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "headline": {
+          "type": "string",
+          "description": "What it is working on, one line."
+        },
+        "activity": {
+          "type": "string",
+          "description": "What it does at this moment: a file, a command."
+        },
+        "started_at": {
+          "type": "number"
+        },
+        "context_pct": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "stalled"
+          ]
+        }
+      },
+      "required": [
+        "instance_id",
+        "thread_id",
+        "repo",
+        "title",
+        "headline",
+        "activity",
+        "started_at",
+        "context_pct",
+        "state"
+      ],
+      "additionalProperties": false,
+      "description": "A run that is going right now."
+    },
+    "ThreadState": {
+      "type": "string",
+      "enum": [
+        "queued",
+        "running",
+        "waiting",
+        "completed",
+        "failed",
+        "killed",
+        "closed"
+      ]
+    },
+    "ThreadSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/ThreadState"
+        },
+        "last_line": {
+          "type": "string",
+          "description": "The last thing said, one line of plain text."
+        },
+        "last_activity_at": {
+          "type": "number"
+        },
+        "discord_url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "repo",
+        "state",
+        "last_line",
+        "last_activity_at",
+        "discord_url"
+      ],
+      "additionalProperties": false
+    },
+    "HomeResponse": {
+      "type": "object",
+      "properties": {
+        "generated_at": {
+          "type": "number"
+        },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaitingItem"
+          }
+        },
+        "running": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LiveSession"
+          }
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Usage"
+          }
+        },
+        "repos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RepoSummary"
+          }
+        },
+        "recent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          },
+          "description": "Newest first over all repos that are not hidden."
+        }
+      },
+      "required": [
+        "generated_at",
+        "waiting",
+        "running",
+        "usage",
+        "repos",
+        "recent"
+      ],
+      "additionalProperties": false
+    },
+    "RepoResponse": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "$ref": "#/definitions/RepoSummary"
+        },
+        "running": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LiveSession"
+          }
+        },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaitingItem"
+          }
+        },
+        "recent": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          }
+        }
+      },
+      "required": [
+        "repo",
+        "running",
+        "waiting",
+        "recent"
+      ],
+      "additionalProperties": false
+    },
+    "ThreadRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "after": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "after"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "before": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "before"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      ],
+      "description": "Newer than `after`, older than `before`, or with neither the newest page."
+    },
+    "ThreadResponse": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "$ref": "#/definitions/ThreadSummary"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadEvent"
+          },
+          "description": "Oldest first, with the gaps that fall inside the page's id range."
+        },
+        "next_after": {
+          "type": "number",
+          "description": "Send this as `after` next time. It moves on even when no event was new."
+        },
+        "has_more": {
+          "type": "boolean"
+        },
+        "has_earlier": {
+          "type": "boolean"
+        },
+        "latest_id": {
+          "type": "number",
+          "description": "The newest id in the whole log."
+        },
+        "log_started_at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When recording started, if this thread began before that. Null when the log has the whole thread."
+        },
+        "live": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LiveSession"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "thread",
+        "events",
+        "next_after",
+        "has_more",
+        "has_earlier",
+        "latest_id",
+        "log_started_at",
+        "live"
+      ],
+      "additionalProperties": false
+    },
+    "ThreadEvent": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/KnownEvent"
+        },
+        {
+          "$ref": "#/definitions/UnknownEvent"
+        }
+      ]
+    },
+    "KnownEvent": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/InboundEvent"
+        },
+        {
+          "$ref": "#/definitions/TapEvent"
+        },
+        {
+          "$ref": "#/definitions/ResultEvent"
+        },
+        {
+          "$ref": "#/definitions/MessageEvent"
+        },
+        {
+          "$ref": "#/definitions/CardEvent"
+        },
+        {
+          "$ref": "#/definitions/FileEvent"
+        },
+        {
+          "$ref": "#/definitions/ProgressEvent"
+        },
+        {
+          "$ref": "#/definitions/EditEvent"
+        },
+        {
+          "$ref": "#/definitions/DeleteEvent"
+        },
+        {
+          "$ref": "#/definitions/ButtonsRemovedEvent"
+        },
+        {
+          "$ref": "#/definitions/ClosedEvent"
+        },
+        {
+          "$ref": "#/definitions/ExpandEvent"
+        },
+        {
+          "$ref": "#/definitions/CollapseEvent"
+        },
+        {
+          "$ref": "#/definitions/ListEvent"
+        },
+        {
+          "$ref": "#/definitions/HistoryLoadedEvent"
+        },
+        {
+          "$ref": "#/definitions/GapEvent"
+        }
+      ],
+      "description": "Every kind this version of the app draws."
+    },
+    "InboundEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "inbound"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "attachments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "File names."
+            },
+            "voice": {
+              "type": "boolean"
+            },
+            "ref": {
+              "type": "boolean",
+              "description": "The message brought a `/ref` block along."
+            },
+            "env_summary": {
+              "type": "string",
+              "description": "The secret door's own account of a `.env` file: names, no values."
+            },
+            "test_webhook": {
+              "type": "boolean",
+              "description": "An armed test webhook passed as the owner."
+            },
+            "prompt": {
+              "type": "boolean",
+              "description": "An automated prompt, not a person's words."
+            },
+            "untrusted": {
+              "type": "boolean",
+              "description": "Text from another machine. Always labelled as such."
+            },
+            "unattributed": {
+              "type": "boolean",
+              "description": "The bot could not say who this was from."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "What started a turn. A person's event holds only that person's own words."
+    },
+    "Actor": {
+      "type": "string",
+      "enum": [
+        "owner",
+        "guest",
+        "bot",
+        "system",
+        "peer"
+      ],
+      "description": "Who an event is by. `peer` is the other machine."
+    },
+    "TapEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "tap"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "callback": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "values": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "stale": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "callback"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A button or menu pick. The body is empty: button words are not the person's."
+    },
+    "ResultEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "result"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "`completed`, `failed`, `killed`, ..."
+            },
+            "origin": {
+              "type": "string",
+              "description": "The step that answered: `direct`, `build`, `review_code`, ..."
+            },
+            "mode": {
+              "type": "string"
+            },
+            "result_file": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "File name only. The log has a path on the machine, the server cuts it."
+            },
+            "meta": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              },
+              "description": "Ready-made strings such as Cost, Duration, Mode, Tokens, Turns, Branch."
+            },
+            "shape": {
+              "$ref": "#/definitions/ResultShape"
+            },
+            "error_text": {
+              "type": "string"
+            },
+            "fallback": {
+              "type": "boolean",
+              "description": "A short notice went out in place of the answer."
+            },
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "All messages that carry this event, when it took more than one."
+            },
+            "delivered": {
+              "type": "boolean",
+              "const": false,
+              "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "error": {
+              "type": "string",
+              "description": "Type name of what a send raised."
+            },
+            "silent": {
+              "type": "boolean"
+            },
+            "mention": {
+              "type": "boolean"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "An answer, whole."
+    },
+    "ResultShape": {
+      "type": "string",
+      "enum": [
+        "summary",
+        "inline",
+        "preview",
+        "finalize"
+      ]
+    },
+    "Button": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "One button as the bot offered it. `data` is its callback id."
+    },
+    "MessageEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "message"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "$ref": "#/definitions/SendData"
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Any other text the bot sent."
+    },
+    "SendData": {
+      "type": "object",
+      "properties": {
+        "message_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "All messages that carry this event, when it took more than one."
+        },
+        "delivered": {
+          "type": "boolean",
+          "const": false,
+          "description": "Only ever false: a send raised, or came back without an id."
+        },
+        "error": {
+          "type": "string",
+          "description": "Type name of what a send raised."
+        },
+        "silent": {
+          "type": "boolean"
+        },
+        "mention": {
+          "type": "boolean"
+        },
+        "buttons": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/Button"
+            }
+          }
+        }
+      },
+      "additionalProperties": false,
+      "description": "How a message went out. Every key is there only when it applies."
+    },
+    "CardEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "card"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "title": {
+              "type": "string"
+            },
+            "fields": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "minItems": 2,
+                "items": [
+                  {
+                    "type": "string",
+                    "title": "name"
+                  },
+                  {
+                    "type": "string",
+                    "title": "value"
+                  }
+                ],
+                "maxItems": 2
+              }
+            },
+            "color": {
+              "$ref": "#/definitions/CardColor"
+            },
+            "footer": {
+              "type": "string"
+            },
+            "image": {
+              "type": "string",
+              "description": "File name of the picture on it."
+            },
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "All messages that carry this event, when it took more than one."
+            },
+            "delivered": {
+              "type": "boolean",
+              "const": false,
+              "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "error": {
+              "type": "string",
+              "description": "Type name of what a send raised."
+            },
+            "silent": {
+              "type": "boolean"
+            },
+            "mention": {
+              "type": "boolean"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              }
+            }
+          },
+          "required": [
+            "color",
+            "fields",
+            "footer",
+            "title"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A card. The body is its description."
+    },
+    "CardColor": {
+      "type": "string",
+      "enum": [
+        "green",
+        "gold",
+        "blurple",
+        "red"
+      ]
+    },
+    "FileEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "file"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/FileInfo"
+              }
+            },
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "All messages that carry this event, when it took more than one."
+            },
+            "delivered": {
+              "type": "boolean",
+              "const": false,
+              "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "error": {
+              "type": "string",
+              "description": "Type name of what a send raised."
+            },
+            "silent": {
+              "type": "boolean"
+            },
+            "mention": {
+              "type": "boolean"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              }
+            }
+          },
+          "required": [
+            "files"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Files the bot shared. The body is the caption."
+    },
+    "FileInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "number",
+          "description": "Bytes."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ProgressEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "progress"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "All messages that carry this event, when it took more than one."
+            },
+            "delivered": {
+              "type": "boolean",
+              "const": false,
+              "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "error": {
+              "type": "string",
+              "description": "Type name of what a send raised."
+            },
+            "silent": {
+              "type": "boolean"
+            },
+            "mention": {
+              "type": "boolean"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              }
+            }
+          },
+          "required": [
+            "state"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "The run's progress card. `started` has no `instance_id`: join it to the later states by `message_id`. States today: started, stalled, recovered, finished, failed, killed, interrupted, updated. Others are legal."
+    },
+    "EditEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "edit"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              },
+              "description": "Replaces the buttons, so an empty list is news."
+            },
+            "text_unchanged": {
+              "type": "boolean",
+              "description": "Only the buttons changed. The body is empty then."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Means \"attempted\", like `delete` and `buttons_removed`."
+    },
+    "DeleteEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "delete"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "ButtonsRemovedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "buttons_removed"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "prefix": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "prefix"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Button rows whose callback starts with `prefix` went away."
+    },
+    "ClosedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "closed"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {
+            "not": {}
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "The bot closed the thread."
+    },
+    "ExpandEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "expand"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "All messages that carry this event, when it took more than one."
+            },
+            "delivered": {
+              "type": "boolean",
+              "const": false,
+              "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "error": {
+              "type": "string",
+              "description": "Type name of what a send raised."
+            },
+            "silent": {
+              "type": "boolean"
+            },
+            "mention": {
+              "type": "boolean"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              }
+            },
+            "in_place": {
+              "type": "boolean",
+              "description": "The first message is the answer's own, rewritten."
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Messages that went away with it."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "CollapseEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "collapse"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "All messages that carry this event, when it took more than one."
+            },
+            "delivered": {
+              "type": "boolean",
+              "const": false,
+              "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "error": {
+              "type": "string",
+              "description": "Type name of what a send raised."
+            },
+            "silent": {
+              "type": "boolean"
+            },
+            "mention": {
+              "type": "boolean"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              }
+            },
+            "in_place": {
+              "type": "boolean",
+              "description": "The first message is the answer's own, rewritten."
+            },
+            "removed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Messages that went away with it."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "ListEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "list"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "$ref": "#/definitions/SendData"
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "The session list, as posted."
+    },
+    "HistoryLoadedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "history_loaded"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "session_id": {
+              "type": "string"
+            },
+            "count": {
+              "type": "number"
+            },
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "All messages that carry this event, when it took more than one."
+            },
+            "delivered": {
+              "type": "boolean",
+              "const": false,
+              "description": "Only ever false: a send raised, or came back without an id."
+            },
+            "error": {
+              "type": "string",
+              "description": "Type name of what a send raised."
+            },
+            "silent": {
+              "type": "boolean"
+            },
+            "mention": {
+              "type": "boolean"
+            },
+            "buttons": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Button"
+                }
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Old turns copied in from a session file: a pointer and a count, no text."
+    },
+    "GapEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "gap"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "properties": {
+            "dropped": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "dropped"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "`dropped` events are missing here. The log has no thread for it, so `thread_id` is empty, and the server puts it on every thread page whose id range it falls in."
+    },
+    "UnknownEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A kind this app does not know yet. Legal, and drawn as a plain line. It also accepts a malformed event of a known kind, so check those against `KnownEvent`."
+    },
+    "StreamMessage": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "hello"
+            },
+            "latest_id": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "latest_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "event"
+            },
+            "event": {
+              "$ref": "#/definitions/ThreadEvent"
+            }
+          },
+          "required": [
+            "type",
+            "event"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "live"
+            },
+            "thread_id": {
+              "type": "string"
+            },
+            "live": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/LiveSession"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "thread_id",
+            "live"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "home_changed"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "resync"
+            },
+            "latest_id": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "latest_id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "heartbeat"
+            },
+            "ts": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "type",
+            "ts"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "error"
+            },
+            "error": {
+              "$ref": "#/definitions/ErrorBody"
+            }
+          },
+          "required": [
+            "type",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "One message on the event stream. A reconnect sends the last event id."
+    },
+    "ErrorBody": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/definitions/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        },
+        "retry_after": {
+          "type": "number",
+          "description": "Seconds."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "unauthorized",
+        "not_found",
+        "bad_request",
+        "rate_limited",
+        "unavailable",
+        "internal"
+      ]
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "$ref": "#/definitions/ErrorBody"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "KnownKind": {
+      "type": "string",
+      "enum": [
+        "inbound",
+        "tap",
+        "result",
+        "message",
+        "card",
+        "file",
+        "progress",
+        "edit",
+        "delete",
+        "buttons_removed",
+        "closed",
+        "expand",
+        "collapse",
+        "list",
+        "history_loaded",
+        "gap"
+      ]
+    },
+    "isKnownEvent": {
+      "$comment": "(event: ThreadEvent) => event is KnownEvent",
+      "type": "object",
+      "properties": {
+        "namedArgs": {
+          "type": "object",
+          "properties": {
+            "event": {
+              "$ref": "#/definitions/ThreadEvent"
+            }
+          },
+          "required": [
+            "event"
+          ],
+          "additionalProperties": false
+        }
+      }
+    }
+  }
+}

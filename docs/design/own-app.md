@@ -138,6 +138,10 @@ Discord keeps working at every step.
    and phase 2 starts after it.
 2. **Read-only app on that log:** home, live sessions, chain pipelines,
    spawn-wave trees, search. Actions deep-link into the Discord thread.
+   **Status: foundation built 2026-12-22** (`app/README.md`): the data contract,
+   `scripts/app_build.py`, and three looks of the home and thread screens
+   (conversation, dashboard, dense list). All on invented sample data. The look
+   is not chosen yet, and there is no server, login or real data.
 3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
    Until the neutral store lands, a session started from the app still creates
    a Discord thread, so ids stay valid.
@@ -257,8 +261,9 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 ## 10. What this doc does not establish
 
-Only phase 1 has code. The usage numbers are one month of logs. The PWA limits
-(push buttons, widgets, background recording) are unverified on the owner's
-phone. The phase order comes from reading the code; phases 2 to 5 have not been
-sized or tried. The Telegram reading in section 3 is inferred from commit counts,
-since no reason for the strip was recorded.
+Phase 1 has code, and phase 2 has its foundation: screens on sample data that no
+real thread has been shown in. The usage numbers are one month of logs. The PWA
+limits (push buttons, widgets, background recording) are unverified on the
+owner's phone. The phase order comes from reading the code; the rest of phase 2
+and phases 3 to 5 have not been sized or tried. The Telegram reading in section 3
+is inferred from commit counts, since no reason for the strip was recorded.
