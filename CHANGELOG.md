@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## v0.102.47, Queued messages survive a reboot (2026-12-22)
+
+### Fixed
+- **Messages queued for a reboot are never lost, and no longer wait for each other.** They used to be deleted from disk before the first one ran, so a second restart or a slow Discord connection lost the rest, and each waited for the whole session before it (on 2026-11-16 the third of seven started ten minutes after the first). They now share the usage queue's file and releaser: one starts every 20 seconds (`DRAIN_REPLAY_STAGGER_SECS`) while a session slot is free, in order within a thread, and stays on disk until it starts. A queue file from an older version is still read. Design: `docs/design/drain-queue.md`. Harness: `scripts/test_drain_queue.py`.
+- Messages waiting behind a busy thread also survive a restart, instead of being marked "Lost on restart". A waiting button press does not, and its card says to tap again, also when Discord takes more than a minute to connect.
+- A reboot that fails now runs the messages it held up instead of discarding them, and a message that arrives in the last seconds before the bot exits is queued instead of starting a session that is killed.
+- A wake held up by a reboot runs as a wake afterwards, not as an ordinary message.
+- A tapped choice that waited through a reboot always goes to its session. A label like "Create repo foo" could run as a repo command instead.
+- A damaged queue file is moved aside with an error in the log instead of being overwritten, and if a message cannot be saved the sender is told to send it again.
+
 ## v0.102.46, The bot keeps its own record of every thread (2026-12-22)
 
 ### Added

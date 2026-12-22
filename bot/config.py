@@ -1291,6 +1291,9 @@ USAGE_PACE_LIGHT_TURNS: int = max(1, int(os.getenv("USAGE_PACE_LIGHT_TURNS", "10
 # of all in the minute the window reopens. This stays active with pacing and the
 # gate off: it is the one piece of the usage handling the owner kept.
 COOLDOWN_RETRY_STAGGER_SECS: int = int(os.getenv("COOLDOWN_RETRY_STAGGER_SECS", "180"))
+# The same spacing for messages a reboot left waiting. Shorter, because someone
+# is waiting for the answer and there are only ever a handful.
+DRAIN_REPLAY_STAGGER_SECS: int = max(1, int(os.getenv("DRAIN_REPLAY_STAGGER_SECS", "20")))
 
 # Claude plan settings (for usage percentage display)
 PLAN_NAME: str = os.getenv("PLAN_NAME", "Max 20x")
@@ -1430,6 +1433,7 @@ REBOOT_REQUEST_FILE: Path = DATA_DIR / "reboot_request.json"
 # after REBOOT_DEFERRED_TTL_SECS staleness threshold. Latest-wins on stacked
 # defers (intentional: each defer is a fresh intent that supersedes the prior).
 REBOOT_REQUEST_DEFERRED_FILE: Path = DATA_DIR / "reboot_request.deferred.json"
+# Only read, once at boot: what a version before the shared queue file wrote.
 DRAIN_QUEUE_FILE: Path = DATA_DIR / "drain_queue.json"
 PENDING_PROMPTS_FILE: Path = DATA_DIR / "pending_prompts.json"
 USAGE_QUEUE_FILE: Path = DATA_DIR / "usage_queue.json"

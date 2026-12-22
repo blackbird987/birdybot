@@ -5,6 +5,10 @@ Cancel instead of starting. A queued prompt is written to a lock-serialized
 JSON file and replayed when its slot comes due. The methods read ClaudeBot's
 own attributes.
 
+The same file holds what a reboot left waiting, as entries with ``lane: "drain"``
+(``bot/replay_queue.py``, ``docs/design/drain-queue.md``). They go first, one per
+``DRAIN_REPLAY_STAGGER_SECS``, in order within a thread.
+
 Due entries are released one at a time, each in its own task, on the cooldown
 retry loop's stagger (``COOLDOWN_RETRY_STAGGER_SECS``) and only while a run
 slot is free. Until then an entry stays in the file. On 2026-12-07 the old drain
@@ -21,7 +25,6 @@ and the buttons on an old prompt still answer.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 import uuid
@@ -31,9 +34,8 @@ from pathlib import Path
 import discord
 
 from bot.textutil import parse_iso_utc
-from bot import config
+from bot import config, replay_queue
 from bot.claude.types import InstanceStatus
-from bot.fsutil import atomic_write_json
 from bot.discord import interactions as interactions_mod
 from bot.discord.attachments import prepare_replayed_prompt, refresh_image_retention
 from bot.platform.base import RequestContext
@@ -282,16 +284,10 @@ class UsageGateMixin:
     # --- Persistent queue helpers (atomic, lock-serialized) ---
 
     def _read_usage_queue(self) -> list[dict]:
-        try:
-            data = json.loads(
-                config.USAGE_QUEUE_FILE.read_text(encoding="utf-8"),
-            )
-            return data if isinstance(data, list) else []
-        except (FileNotFoundError, json.JSONDecodeError):
-            return []
+        return replay_queue.read_queue()
 
     def _write_usage_queue_atomic(self, entries: list[dict]) -> None:
-        atomic_write_json(config.USAGE_QUEUE_FILE, entries, ensure_ascii=False)
+        replay_queue.write_queue(entries)
 
     async def _usage_queue_append(self, entry: dict) -> None:
         async with self._usage_queue_lock:
@@ -345,33 +341,79 @@ class UsageGateMixin:
             if changed:
                 self._write_usage_queue_atomic(entries)
 
-    async def _usage_queue_count_due(self, now_utc: datetime) -> int:
-        async with self._usage_queue_lock:
-            return len(_due_entries(self._read_usage_queue(), now_utc))
+    def _queue_may_release(self) -> bool:
+        """Would a replay started now reach its thread?
 
-    async def _usage_queue_pop_next_due(self, now_utc: datetime) -> dict | None:
-        """Remove and return the oldest due queued entry, or ``None``.
+        Before the forum map is loaded no thread can be found, and during a
+        reboot drain the turn would be refused. Either way the entry is safer in
+        the file.
+        """
+        return bool(
+            self._ready_event.is_set()
+            and self._forums.forum_projects
+            and not self._runner.is_draining
+        )
+
+    def _usage_queue_in_stagger(self, secs: float) -> bool:
+        """True while the last release, of either lane, is younger than *secs*."""
+        last = self._usage_queue_last_release
+        return last is not None and time.monotonic() - last < secs
+
+    def _replay_channel_busy(self, channel_id: str) -> bool:
+        """Is a turn running in this thread, or a replay on its way there?
+
+        The lock alone is not enough: a released entry edits its card and wakes
+        the forum before it reaches the lock.
+        """
+        from bot.engine.cmd_state import _get_channel_lock
+        return (
+            channel_id in self._replaying_channels.values()
+            or _get_channel_lock(channel_id).locked()
+        )
+
+    def _next_release(self, entries: list[dict], now_utc: datetime) -> tuple[int, int] | None:
+        """The entry to release now, and how many of its lane stay behind.
+
+        Messages a reboot left waiting go before usage entries, on their own
+        shorter interval. One whose thread is busy waits, and so does everything
+        behind it for that thread, so a thread's messages run in the order they
+        were sent. Other threads and the usage lane are not held up by it.
+        """
+        due = _due_entries(entries, now_utc)
+        drain = [(i, e) for i, e in due if replay_queue.is_drain(e)]
+        usage = [(i, e) for i, e in due if not replay_queue.is_drain(e)]
+        if not self._usage_queue_in_stagger(config.DRAIN_REPLAY_STAGGER_SECS):
+            for i, e in drain:
+                # The first entry of a busy thread is skipped, and its later
+                # ones see the same busy thread.
+                if not self._replay_channel_busy(str(e.get("channel_id"))):
+                    return i, len(drain) - 1
+        if usage and not self._usage_queue_in_stagger(config.COOLDOWN_RETRY_STAGGER_SECS):
+            return usage[0][0], len(usage) - 1
+        return None
+
+    async def _usage_queue_has_release(self, now_utc: datetime) -> bool:
+        async with self._usage_queue_lock:
+            return self._next_release(self._read_usage_queue(), now_utc) is not None
+
+    async def _usage_queue_pop_next(self, now_utc: datetime) -> tuple[dict, int] | None:
+        """Remove and return the entry to release, with the number still waiting.
 
         Only the entry about to be released leaves the file. The rest stay,
-        so a restart keeps them and the reaper keeps their uploads.
+        so a restart keeps them and the reaper keeps their uploads. Asks again
+        whether anything may be released: a drain can have begun since.
         """
         async with self._usage_queue_lock:
-            entries = self._read_usage_queue()
-            due = _due_entries(entries, now_utc)
-            if not due:
+            if not self._queue_may_release():
                 return None
-            index, entry = due[0]
-            del entries[index]
+            entries = self._read_usage_queue()
+            found = self._next_release(entries, now_utc)
+            if found is None:
+                return None
+            index, waiting = found
+            entry = entries.pop(index)
             self._write_usage_queue_atomic(entries)
-            return entry
-
-    def _usage_queue_in_stagger(self) -> bool:
-        """True while the last release is younger than the stagger."""
-        last = self._usage_queue_last_release
-        return (
-            last is not None
-            and time.monotonic() - last < config.COOLDOWN_RETRY_STAGGER_SECS
-        )
+            return entry, waiting
 
     async def _usage_queue_slot_free(self) -> bool:
         """Would a run started now go straight through? Fails open.
@@ -388,28 +430,29 @@ class UsageGateMixin:
     async def _fire_due_entries(self, now_utc: datetime) -> None:
         """Promote expired awaiting_choice entries, then release at most one due entry.
 
-        One release per ``COOLDOWN_RETRY_STAGGER_SECS``, and only while a run
-        slot is free, the rule ``cooldown_loop`` uses for parked cooldown
-        retries (on 2026-10-15 a whole backlog started in the minute a window
-        reopened and burned it in minutes). The released entry runs in its own
-        task, so a long session never holds the loop or the entries behind it.
-        A stale Retry (see ``stale_retry_reason``) is dropped without using up
-        the release.
+        Nothing goes while Discord is not ready or a reboot drain is on. One
+        release per interval of its lane (``DRAIN_REPLAY_STAGGER_SECS`` for what a
+        reboot left waiting, ``COOLDOWN_RETRY_STAGGER_SECS`` for usage entries),
+        and only while a run slot is free, the rule ``cooldown_loop`` uses for
+        parked cooldown retries (on 2026-10-15 a whole backlog started in the
+        minute a window reopened and burned it in minutes). The released entry
+        runs in its own task, so a long session never holds the loop or the
+        entries behind it. A stale Retry (see ``stale_retry_reason``) is dropped
+        without using up the release.
         """
-        await self._usage_queue_promote_expired(now_utc)
-        if self._usage_queue_in_stagger():
+        if not self._queue_may_release():
             return
-        waiting = await self._usage_queue_count_due(now_utc)
-        if not waiting:
+        await self._usage_queue_promote_expired(now_utc)
+        if not await self._usage_queue_has_release(now_utc):
             return
         if not await self._usage_queue_slot_free():
             return
         store = self._store
         while True:
-            entry = await self._usage_queue_pop_next_due(now_utc)
-            if entry is None:
+            popped = await self._usage_queue_pop_next(now_utc)
+            if popped is None:
                 return
-            waiting -= 1
+            entry, waiting = popped
             try:
                 reason = stale_retry_reason(entry, store)
             except Exception:
@@ -428,7 +471,7 @@ class UsageGateMixin:
                     entry, content=f"⏭ Retry skipped: {reason}.",
                 )
                 continue
-            self._release_usage_entry(entry, max(waiting, 0))
+            self._release_usage_entry(entry, waiting)
             return
 
     def _release_usage_entry(self, entry: dict, waiting: int) -> None:
@@ -441,10 +484,11 @@ class UsageGateMixin:
         """
         refresh_image_retention(entry.get("image_paths", []))
         self._usage_queue_last_release = time.monotonic()
+        drain = replay_queue.is_drain(entry)
         log.info(
-            "Usage queue: releasing %s in %s; %d more waiting, one every %ds",
-            entry.get("qid"), entry.get("channel_id"), waiting,
-            config.COOLDOWN_RETRY_STAGGER_SECS,
+            "%s queue: releasing %s in %s; %d more waiting, one every %ds",
+            "Restart" if drain else "Usage", entry.get("qid"), entry.get("channel_id"), waiting,
+            config.DRAIN_REPLAY_STAGGER_SECS if drain else config.COOLDOWN_RETRY_STAGGER_SECS,
         )
         task = asyncio.create_task(
             self._replay_usage_entry(entry),
@@ -452,6 +496,10 @@ class UsageGateMixin:
         )
         self._usage_queue_tasks.add(task)
         task.add_done_callback(self._usage_queue_tasks.discard)
+        # Keyed by task, so an earlier replay ending in the same thread does
+        # not end the hold of a later one.
+        self._replaying_channels[task] = str(entry.get("channel_id"))
+        task.add_done_callback(lambda t: self._replaying_channels.pop(t, None))
 
     async def _replay_usage_entry(self, entry: dict) -> None:
         """Replay one released entry. Dispatches by ``type``.
@@ -463,7 +511,10 @@ class UsageGateMixin:
         """
         # Clear the stale gate message (best-effort) so its buttons don't
         # linger as "already resolved" traps once the prompt is running.
-        await self._retire_gate_message(entry)
+        if replay_queue.is_drain(entry):
+            await self._retire_gate_message(entry, content="▶ Running now.")
+        else:
+            await self._retire_gate_message(entry)
         try:
             if entry.get("type", "text") == "callback":
                 await self._replay_callback(entry)
@@ -471,12 +522,16 @@ class UsageGateMixin:
                 prompt = prepare_replayed_prompt(
                     entry.get("prompt", ""), entry.get("image_paths", []),
                 )
-                await self._replay_to_thread(
+                found = await self._replay_to_thread(
                     entry["channel_id"], prompt,
                     repo_name=entry.get("repo_name"),
+                    source=replay_queue.replay_source(entry),
                     is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
                     user_name=entry.get("user_name"),
                 )
+                if found is False:
+                    log.warning("Queued message %s not run: thread %s is gone",
+                                entry.get("qid"), entry.get("channel_id"))
         except Exception:
             log.exception(
                 "usage_queue replay failed for %s", entry.get("qid"),
@@ -556,7 +611,8 @@ class UsageGateMixin:
 
         Same release path as the loop. The stagger clock starts at "never
         released", so the oldest due entry goes now and the rest follow one
-        per stagger from the loop.
+        per stagger from the loop. When Discord is not ready in time this gives
+        up and the loop releases once it is.
         """
         if not await self._wait_for_ready("usage_queue_startup_drain"):
             return
@@ -564,13 +620,22 @@ class UsageGateMixin:
         await self._fire_due_entries(datetime.now(timezone.utc))
         await self._sweep_pending_images()
 
+    def _usage_queue_tick_secs(self) -> float:
+        """A minute, or the drain interval while messages from a reboot wait."""
+        try:
+            if any(replay_queue.is_drain(e) for e in self._read_usage_queue()):
+                return min(60, config.DRAIN_REPLAY_STAGGER_SECS)
+        except Exception:
+            log.warning("Usage queue: could not read it for the next tick", exc_info=True)
+        return 60
+
     async def _usage_queue_replay_loop(self) -> None:
-        """Periodic tick (60s). Runs AFTER startup drain completes.
+        """Periodic tick. Runs AFTER startup drain completes, also when that gave up.
 
         Never awaits a session: ``_fire_due_entries`` only starts tasks.
         """
         while True:
-            await asyncio.sleep(60)
+            await asyncio.sleep(self._usage_queue_tick_secs())
             try:
                 await self._fire_due_entries(datetime.now(timezone.utc))
             except Exception:

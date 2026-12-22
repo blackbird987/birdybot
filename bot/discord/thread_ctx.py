@@ -621,38 +621,6 @@ class ThreadContextMixin:
         if await self._replay_to_thread(channel_id, prompt):
             asyncio.create_task(self._refresh_dashboard())
 
-    async def dispatch_drain_queue(self, queue: list[dict]) -> None:
-        """Replay messages that were queued during a reboot drain."""
-        if not queue:
-            return
-        if not await self._wait_for_ready("dispatch_drain_queue"):
-            return
-
-        log.info("Replaying %d drain-queued messages", len(queue))
-        for entry in queue:
-            channel_id = entry.get("channel_id")
-            if not channel_id:
-                continue
-
-            entry_type = entry.get("type", "text")
-            if entry_type == "callback":
-                await self._replay_callback(entry)
-            else:
-                prompt = entry.get("prompt")
-                if not prompt:
-                    continue
-                try:
-                    log.info("Replaying queued message in thread %s: %s",
-                             channel_id, prompt[:60])
-                    await self._replay_to_thread(
-                        channel_id, prompt, repo_name=entry.get("repo_name"),
-                        is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
-                        user_name=entry.get("user_name"),
-                    )
-                except Exception:
-                    log.exception("Failed to replay queued message in thread %s", channel_id)
-        asyncio.create_task(self._refresh_dashboard())
-
     async def _replay_callback(self, entry: dict) -> None:
         """Replay a button callback action that was interrupted by reboot."""
         channel_id = entry.get("channel_id")
@@ -692,8 +660,8 @@ class ThreadContextMixin:
         button_action = _ORIGIN_TO_ACTION.get(action, action)
 
         # source_msg_id was added in 0.87 for gated-button replay; pre-0.87
-        # entries (drain-queue) won't have it — .get() keeps that path
-        # backward-compatible (handle_callback tolerates None).
+        # entries won't have it. .get() keeps that path backward-compatible
+        # (handle_callback tolerates None).
         source_msg_id = entry.get("source_msg_id")
 
         log.info("Replaying callback %s:%s in thread %s",
