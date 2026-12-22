@@ -75,9 +75,9 @@ def private_things(text: str) -> list[str]:
 
 def test_nothing_private() -> None:
     print("what git would push from app/")
-    for bad in ("/home/" + "someone/x", "C:\\" + "Users\\x", "a.b@" + "example.com", "1" * 18, "a \u2014 b"):
+    for bad in ("/home/" + "someone/x", "C:\\" + "Users\\x", "a.b@" + "example.com", "1" * 18, "a \u2014 b"):  # portability: ok
         check(f"the scan sees {bad!r}", private_things(bad))
-    for good in ("#/dense/home/1", "90000000" + "0" * 11, "discord.com/channels/@me", "react@19.3.1"):
+    for good in ("#/dense/home/1", "90000000" + "0" * 11, "discord.com/channels/@me", "react@19.3.1"):  # portability: ok
         check(f"the scan lets {good!r} pass", not private_things(good))
 
     tracked = git("ls-files", "-z", "app").stdout.split("\0")
