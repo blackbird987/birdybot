@@ -613,8 +613,9 @@ async def test_attachments() -> None:
     check(not stored & {"WALLET_PRIVATE_KEY", "RECOVERY", "DEBUG", "PORT", "API_KEY", "EMPTY_TOKEN"}, "burned and plain lines not stored")
     check(msg.deleted and 10 in door.consumed, "message deleted, file consumed")
     for value in (OPENAI, ANTHROPIC, HEX64, "abandon", "hunter2hunter2", GITHUB):
-        check(value not in door.text and value not in bot.messenger.all_text, f"no value in the session text: {value[:6]}...")
-    check("WALLET_PRIVATE_KEY" in door.text and "PORT" in door.text and "STRIPE_API_KEY" in door.text, "names reach the session")
+        check(value not in door.text + door.env_summary and value not in bot.messenger.all_text, f"no value in the session text: {value[:6]}...")
+    check(all(n in door.env_summary for n in ("WALLET_PRIVATE_KEY", "PORT", "STRIPE_API_KEY")), "names reach the session")
+    check(door.text == "", "and are not passed off as what the person wrote")
     check("exposed" in bot.messenger.all_text, "burned lines warn")
 
     reset_vault()
@@ -622,8 +623,8 @@ async def test_attachments() -> None:
     env = FakeAtt(11, ".env", body)
     msg = FakeMessage("", attachments=[env])
     door = await secret_door.screen_message(bot, msg, GUEST)
-    check(not vault.list_entries() and msg.deleted and OPENAI not in door.text, "guest .env: deleted, names only, stored nothing")
-    check("STRIPE_API_KEY" in door.text, "guest .env: names reach the session")
+    check(not vault.list_entries() and msg.deleted and OPENAI not in door.text + door.env_summary, "guest .env: deleted, names only, stored nothing")
+    check("STRIPE_API_KEY" in door.env_summary, "guest .env: names reach the session")
 
     reset_vault()
     bot = FakeBot()
@@ -1839,7 +1840,7 @@ async def test_review_fixes() -> None:
     door = await secret_door.screen_message(bot, FakeMessage("", attachments=[FakeAtt(22, ".env", body)]), OWNER)
     names = {e["name"] for e in vault.list_entries()}
     check("SIGNING" not in names and "Z_TOKEN" in names, "a quoted PEM is burned, the next line still stored")
-    check("SIGNING" in door.text and "MIIE" not in door.text and "QUJD" not in door.text, "its lines never read as names")
+    check("SIGNING" in door.env_summary and not any(s in door.text + door.env_summary for s in ("MIIE", "QUJD")), "its lines never read as names")
     check("PRIVATE" not in json.dumps(vault._safe_read()), "not even its header is stored")
 
     print("a /secret request nobody saw")

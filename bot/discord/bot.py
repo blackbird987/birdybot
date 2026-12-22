@@ -52,7 +52,9 @@ from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import quiet as quiet_mod
 from bot.platform.base import RequestContext, delete_after
+from bot.platform.recording import RecordingMessenger, person, record_inbound
 from bot.services.twitter import enrich_with_tweets
+from bot.store import event_log
 
 if TYPE_CHECKING:
     from bot.claude.runner import ClaudeRunner
@@ -85,6 +87,30 @@ class _AutoDeleteMessenger:
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
+
+
+def _log_message(
+    ctx: RequestContext, message: discord.Message, door: secret_door.DoorResult,
+    typed: str, spoken: list[str], *, ref: bool = False,
+) -> None:
+    """Their words in the event log. Never the reason a message is lost."""
+    try:
+        data: dict = {}
+        if files := [a.filename for a in message.attachments if a.filename]:
+            data["attachments"] = files
+        if spoken:
+            data["voice"] = True
+        if ref:
+            data["ref"] = True
+        if door.env_summary:
+            data["env_summary"] = door.env_summary
+        if getattr(message, "webhook_id", None):
+            # An armed test webhook passes as the owner and is not them.
+            data["test_webhook"] = True
+        record_inbound(ctx, "\n\n".join(filter(None, [typed, *spoken])),
+                       actor=person(ctx.is_owner), message_id=str(message.id), data=data)
+    except Exception:
+        event_log.warn("inbound", "could not record a message", exc_info=True)
 
 
 class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesMixin, discord.Client):
@@ -120,7 +146,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._ready_event = asyncio.Event()
 
         self.tree = SecretDoorTree(self)
-        self._messenger: DiscordMessenger | None = None
+        self._messenger: RecordingMessenger | None = None
 
         # Forum manager — owns all forum/thread data and operations
         self._forums = ForumManager(
@@ -164,9 +190,10 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._setup_commands()
 
     @property
-    def messenger(self) -> DiscordMessenger:
+    def messenger(self) -> RecordingMessenger:
+        """The one place a messenger is built, so every engine send is logged."""
         if self._messenger is None:
-            self._messenger = DiscordMessenger(bot=self)
+            self._messenger = RecordingMessenger(DiscordMessenger(bot=self))
         return self._messenger
 
     def _is_owner(self, user_id: int) -> bool:
@@ -695,13 +722,25 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         elif await memes.handle(message):
             return
 
-        text = message.content.strip()
+        # ``typed`` and ``spoken`` are for the event log. ``text`` is what the
+        # session gets: it also holds the door's line about a .env, and is about
+        # to gain file contents, local paths, /ref context and tweets.
+        typed = message.content.strip()
+        spoken: list[str] = []
+        text = "\n\n".join(filter(None, [typed, door.env_summary]))
+        screen_transcript = secret_door.transcript_screen(self, message, door)
+
+        async def _screen_and_keep(transcript: str) -> str:
+            screened = await screen_transcript(transcript)
+            spoken.append(screened)
+            return screened
+
         text, _image_paths, _go_on = await attachments.ingest_attachments(
             message, text, voice_enabled=self._voice_enabled,
             quiet=message.channel.id in self._forums.archive_channel_ids,
             prefetched=door.prefetched, sanitized=door.sanitized,
             consumed=door.consumed,
-            transcript_screen=secret_door.transcript_screen(self, message, door),
+            transcript_screen=_screen_and_keep,
         )
         if not _go_on:
             return
@@ -827,10 +866,12 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
 
                         # Inject pending /ref context (wall-clock TTL — survives reboot)
                         ref = self._pending_refs.pop(channel_id, None)
+                        ref_used = False
                         if ref:
                             ref_text, ref_time = ref
                             if (_time.time() - ref_time) < self._PENDING_REFS_TTL_SECONDS:
                                 text = f"{ref_text}\n\n{text}"
+                                ref_used = True
                                 log.info("Injected /ref context into prompt in thread %s", ch_name)
                             self._save_pending_refs()
 
@@ -860,6 +901,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                         ctx.user_name = message.author.display_name
                         ctx.pending_image_paths = list(_image_paths)
                         self._forums.attach_session_callbacks(ctx, info, channel_id)
+                        _log_message(ctx, message, door, typed, spoken, ref=ref_used)
                         user_text = text  # preserve before tweet enrichment for title/topic
                         if door.deleted:
                             self._forums.current_message_gone.add(channel_id)
@@ -886,6 +928,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             ctx.user_id = str(message.author.id)
             ctx.user_name = message.author.display_name
             ctx.pending_image_paths = list(_image_paths)
+            _log_message(ctx, message, door, typed, spoken)
             try:
                 text = await enrich_with_tweets(text)
             except Exception:

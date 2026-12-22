@@ -24,6 +24,8 @@ from bot.engine.directives import choices as choices_mod
 from bot.platform.base import ButtonSpec
 from bot.platform.formatting import MODE_COLOR, VALID_EFFORTS, VALID_MODES, effort_name, mode_name
 from bot.platform.modes import cap_mode
+from bot.platform.recording import person
+from bot.store import event_log
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -280,6 +282,37 @@ async def _handle_update_card(
         )
 
 
+def _record_tap(
+    interaction: discord.Interaction, access: AccessResult, *,
+    label: str | None = None, stale: bool = False,
+) -> None:
+    """Log a tap. The words on a button are the bot's or a session's, so the
+    label goes in ``data`` and the body stays empty."""
+    if not event_log.active():
+        return
+    try:
+        raw = interaction.data or {}
+        custom_id = str(raw.get("custom_id") or "")
+        message = interaction.message
+        if label is None:
+            label = next(
+                (item.label for row in getattr(message, "components", None) or []
+                 for item in getattr(row, "children", None) or []
+                 if getattr(item, "custom_id", None) == custom_id
+                 and getattr(item, "label", None)), None)
+        data: dict = {"callback": custom_id}
+        if label:
+            data["label"] = label
+        if raw.get("values"):  # a select menu: the options picked, never typed
+            data["values"] = list(raw["values"])
+        if stale:
+            data["stale"] = True
+        event_log.record("tap", str(interaction.channel_id), actor=person(access.is_owner),
+                         message_id=str(message.id) if message else None, data=data)
+    except Exception:
+        event_log.warn("tap", "could not record a tap", exc_info=True)
+
+
 async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
     """Handle button/select/modal interactions (persistent views)."""
     btn_access = bot._check_access(
@@ -290,6 +323,8 @@ async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
         return
 
     custom_id = interaction.data.get("custom_id", "") if interaction.data else ""
+    if not custom_id.startswith("choice:"):  # logged with its label, see the handler
+        _record_tap(interaction, btn_access)
 
     # --- Select menu: repo switch (owner only). A long repo list is split
     # across several menus, ids repo_switch_select:<n> ---
@@ -532,6 +567,7 @@ async def _handle_choice_tap(
     )
     await _strip_choice_row(interaction)
     if offer is None or label is None:
+        _record_tap(interaction, btn_access, stale=True)
         try:
             await interaction.followup.send(choices_mod.STALE_TAP_TEXT, ephemeral=True)
         except Exception:
@@ -567,6 +603,8 @@ async def _handle_choice_tap(
     )
     ctx.user_id = str(interaction.user.id)
     ctx.user_name = interaction.user.display_name
+    _record_tap(interaction, btn_access, label=label)
+    ctx.inbound_logged = True  # the tap is what started this turn
     if t_info is not None:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
     bot._cancel_sleep(channel_id)

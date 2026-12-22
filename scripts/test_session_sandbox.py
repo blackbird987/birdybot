@@ -564,6 +564,39 @@ def test_run_refused() -> None:
         sandbox.finish_run(result)
 
 
+# --- The event log ----------------------------------------------------------
+
+def test_event_log_denied() -> None:
+    """events.db holds every thread's words, so no confined session may read it."""
+    repo = new_repo("event-log")
+    check("the log lives in the data folder", config.EVENT_LOG_FILE.name == "events.db"
+          and config.EVENT_LOG_FILE.parent.name == "data", config.EVENT_LOG_FILE)
+
+    # HOME is TMP here, so the second one is a data folder outside home.
+    outside = Path(tempfile.mkdtemp(prefix="sbx-data-"))
+    try:
+        for label, data_dir in (("in home", config.DATA_DIR), ("outside home", outside)):
+            with mock.patch.object(config, "DATA_DIR", data_dir):
+                run = prepare(repo)
+                settings = json.loads(Path(run.settings_file).read_text())
+                hook_cfg = json.loads((Path(run.settings_file).parent / "paths.json").read_text())
+                fs = settings["sandbox"]["filesystem"]
+                denied = [os.path.expanduser(p) for p in fs["denyRead"]]
+                opened = fs["allowRead"] + fs["allowWrite"] + settings["permissions"].get("additionalDirectories", [])
+                for end in ("", "-wal", "-shm"):
+                    name = str(data_dir / f"events.db{end}")
+                    check(f"{label}: events.db{end} is under a deny",
+                          any(sandbox.is_within(name, d) for d in denied), denied)
+                    check(f"{label}: and under nothing that is opened",
+                          not any(sandbox.is_within(name, o) for o in opened), opened)
+                    for tool, args in (("Read", {"file_path": name}), ("Edit", {"file_path": name}),
+                                       ("Grep", {"pattern": "x", "path": name}), ("Glob", {"pattern": name})):
+                        check(f"{label}: the hook refuses {tool}", sandbox_paths.check(tool, args, hook_cfg))
+                sandbox.finish_run(run)
+    finally:
+        shutil.rmtree(outside, ignore_errors=True)
+
+
 # --- The path hook ----------------------------------------------------------
 
 def test_hook() -> None:
@@ -1150,7 +1183,7 @@ def main() -> int:
         test_setting, test_repo_allowed, test_hosts, test_commands, test_settings,
         test_planted_tool_dirs, test_attachments_and_memory, test_env, test_instructions,
         test_env_files_never_read, test_provider_flags,
-        test_preflight, test_failure_wording, test_run_refused, test_hook, test_stubs,
+        test_preflight, test_failure_wording, test_run_refused, test_event_log_denied, test_hook, test_stubs,
         test_cleanup_waits_for_other_sessions, test_private_gitdir, test_private_gitdir_attacks,
         test_failed_checkin_keeps_the_commits, test_recovery_and_clearing,
         test_boot_kills_leftover_sessions, test_merge_gate, test_policy, test_deploy_fingerprint,

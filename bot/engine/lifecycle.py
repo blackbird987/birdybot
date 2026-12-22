@@ -26,7 +26,7 @@ from bot.claude.types import (
     CODE_CHANGE_TOOLS, PEER_ORIGINS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus,
     RunResult,
 )
-from bot.platform.base import ButtonSpec, MessageHandle, RequestContext
+from bot.platform.base import ButtonSpec, MessageHandle, Messenger, RequestContext
 from bot.platform.formatting import (
     action_button_specs,
     append_footer,
@@ -47,10 +47,11 @@ from bot.platform.formatting import (
     strip_summary_block,
     strip_verify_blocks,
 )
+from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
 from bot.engine import secret_scan, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
-from bot.store import history as history_mod
+from bot.store import event_log, history as history_mod
 from bot.textutil import directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration, parse_iso_utc
 
 if TYPE_CHECKING:
@@ -624,22 +625,24 @@ async def run_instance(
                 # "steered" only when a replacement run is already starting;
                 # a plain stop is a stop.
                 if result.kill_reason == "steer":
-                    icon, status = "", "steered"
+                    icon, status, state = "", "steered", "steered"
                 else:
-                    icon, status = "⏹", "stopped"
+                    icon, status, state = "⏹", "stopped", "killed"
             elif result.needs_input:
-                icon, status = "❓", "asking a question"
+                icon, status, state = "❓", "asking a question", "asking"
             elif result.is_error:
-                icon, status = "❌", "failed"
+                icon, status, state = "❌", "failed", "failed"
             else:
-                icon, status = "✅", "done"
+                icon, status, state = "✅", "done", "finished"
                 if inst.origin in _FINALIZE_ORIGINS:
                     status = finalize_status(result.result_text) or status
             origin_label = _origin_label(inst.origin)
             prefix = f"{icon} " if icon else ""
             try:
-                await ctx.messenger.edit_thinking(
-                    handle, f"{prefix}{escaped} {origin_label}{status} ({elapsed_str})",
+                await edit_progress(
+                    ctx.messenger, handle,
+                    f"{prefix}{escaped} {origin_label}{status} ({elapsed_str})",
+                    state, inst.id,
                 )
             except Exception:
                 pass
@@ -776,7 +779,7 @@ async def run_instance(
         # Only overwrite thinking message if result wasn't delivered,
         # otherwise it already shows the correct completion status.
         if not delivered:
-            await edit_interrupted_card(ctx, handle)
+            await edit_interrupted_card(ctx, handle, inst.id)
         raise
 
     except Exception as e:
@@ -796,11 +799,25 @@ def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
     ctx.store.update_instance(inst, critical=True)
 
 
-async def edit_interrupted_card(ctx: RequestContext, handle: dict | None) -> None:
+async def edit_progress(
+    messenger: Messenger, handle: MessageHandle, text: str, state: str, instance_id: str,
+) -> None:
+    """Rewrite a progress card because the run changed state, and log that
+    state. Heartbeats edit the card too and are left out of the event log."""
+    with one_event("progress", handle.get("channel_id"), text,
+                   instance_id=instance_id, data={"state": state}) as event:
+        event.ids.append(handle.get("message_id"))
+        await messenger.edit_thinking(handle, text)
+
+
+async def edit_interrupted_card(
+    ctx: RequestContext, handle: MessageHandle | None, instance_id: str,
+) -> None:
     if not handle:
         return
     try:
-        await ctx.messenger.edit_thinking(handle, "Interrupted by bot restart")
+        await edit_progress(ctx.messenger, handle, "Interrupted by bot restart",
+                            "interrupted", instance_id)
     except (asyncio.CancelledError, Exception):
         pass
 
@@ -830,8 +847,9 @@ async def fail_unfinalized(
     if handle:
         try:
             escaped = ctx.messenger.escape(inst.display_id())
-            await ctx.messenger.edit_thinking(
-                handle, f"❌ {escaped} {_origin_label(inst.origin)}failed",
+            await edit_progress(
+                ctx.messenger, handle,
+                f"❌ {escaped} {_origin_label(inst.origin)}failed", "failed", inst.id,
             )
         except Exception:
             pass
@@ -1203,6 +1221,10 @@ def make_progress_callbacks(
 
     stop_buttons = running_button_specs(inst.id)
 
+    def _log_state(state: str, text: str = "") -> None:
+        event_log.record("progress", handle.get("channel_id"), text, instance_id=inst.id,
+                         message_id=handle.get("message_id"), data={"state": state})
+
     async def _edit(text: str, buttons=None, *, footer=None, severity=None):
         # Skip an edit that would change nothing on the card. Buttons are part
         # of the comparison (ButtonSpec is a dataclass, so == is by value):
@@ -1217,9 +1239,11 @@ def make_progress_callbacks(
         previous = last_sent[0]
         last_sent[0] = edit
         try:
-            await ctx.messenger.edit_thinking(
-                handle, text, buttons, footer=footer, severity=severity,
-            )
+            # A heartbeat is not an event: only _log_state is.
+            with event_log.covered():
+                await ctx.messenger.edit_thinking(
+                    handle, text, buttons, footer=footer, severity=severity,
+                )
         except Exception:
             # Not sent, so forget it and let the next identical edit retry,
             # unless a newer edit has claimed the card since.
@@ -1258,6 +1282,8 @@ def make_progress_callbacks(
             await _maybe_pin_warning()
 
     async def on_progress(message: str, detail: str = "", *, usage: dict | None = None):
+        if is_stalled[0]:
+            _log_state("recovered")
         is_stalled[0] = False
         if usage is not None:
             latest_usage[0] = usage
@@ -1289,6 +1315,7 @@ def make_progress_callbacks(
         )
 
     async def on_stall(instance_id: str, snapshot=None):
+        newly_stalled = not is_stalled[0]
         is_stalled[0] = True
         escaped = ctx.messenger.escape(inst.display_id())
         footer, severity = _compute_footer()
@@ -1317,6 +1344,8 @@ def make_progress_callbacks(
         else:
             lines.append("Last activity: no events yet")
         text = "\n".join(lines)
+        if newly_stalled:
+            _log_state("stalled", text)
         await _edit(
             text,
             buttons=stall_button_specs(instance_id),
@@ -1545,6 +1574,20 @@ def _is_marker_only_unattended(
     return has_turn_complete_marker(result.result_text or "")
 
 
+def _result_event_data(
+    inst: Instance, meta: dict, buttons: list, silent: bool, mention_uid: str | None,
+) -> dict:
+    """What the event log keeps next to a result's text."""
+    data: dict = {
+        "status": inst.status.value if inst.status else None,
+        "origin": inst.origin.value, "mode": inst.mode,
+        "result_file": inst.result_file, "meta": public_meta(meta),
+    } | send_data(buttons, silent, mention_uid)
+    if inst.error:
+        data["error_text"] = inst.error
+    return data
+
+
 async def send_result(
     ctx: RequestContext,
     inst: Instance,
@@ -1580,8 +1623,10 @@ async def send_result(
     # locate the fork point.  Only the last chunk renders the button (buttons
     # are gated to is_last below), but stamping all chunks is harmless.
     last_uuid = result.last_assistant_uuid if result else None
+    sent: Pieces  # the one event for whatever goes out below
 
     def _record_msg(msg_id: str) -> None:
+        sent.ids.append(msg_id)
         inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
         if last_uuid and msg_id:
             inst.jsonl_uuid_by_msg_id[str(msg_id)] = last_uuid
@@ -1597,6 +1642,7 @@ async def send_result(
         result_text, hidden = redact_report(result_text, detail=_owner_detail(ctx, inst))
         if hidden:
             _remember_hidden(ctx, inst, hidden)
+    whole_text = result_text  # before a finalize card or a preview reduces it
 
     # Pass structured metadata for Discord embeds
     meta = {"_status": inst.status.value, "_mode": inst.mode} if inst.status else {}
@@ -1643,88 +1689,97 @@ async def send_result(
                 ctx.store.update_instance(inst)
                 return None
 
-    try:
-        if inst.status == InstanceStatus.FAILED or not result_text or finalize_info:
-            # Failed/empty results use summary embed; finalize results use rich embed
-            inst.result_collapsed = False   # no Expand button on this shape
-            formatted = format_result_md(inst)
-            markup = ctx.messenger.markdown_to_markup(formatted)
-            msg_id = await ctx.messenger.send_result(
-                ctx.channel_id, markup, metadata=meta,
-                buttons=buttons, silent=silent,
-                mention_user_id=mention_uid,
-            )
-            _record_msg(msg_id)
-            button_msg_id = msg_id
-
-        elif len(result_text) <= config.RESULT_INLINE_MAX:
-            inst.result_collapsed = False
-            result_text = append_footer(
-                result_text, format_inline_meta_line(inst, session_loc),
-            )
-            markup = ctx.messenger.markdown_to_markup(result_text)
-            chunks = ctx.messenger.chunk_message(markup)
-            # Prepend mention to first chunk so user gets pinged.
-            # Force non-silent only for the chunk carrying the mention.
-            mention = ctx.messenger.format_mention(mention_uid) if mention_uid else None
-            for i, chunk in enumerate(chunks):
-                is_last = i == len(chunks) - 1
-                text = chunk
-                chunk_silent = silent
-                # First choice is the top of the answer; failing that, the end
-                # of the last chunk. A chunk that filled to the 2000-char cap
-                # has no room for the mention, and that got likelier the moment
-                # the inline ceiling went up -- without the second try, a full
-                # first chunk means a message containing nothing but "@user".
-                if mention and (i == 0 or is_last):
-                    combined = (
-                        f"{mention}\n{chunk}" if i == 0 else f"{chunk}\n{mention}"
-                    )
-                    if len(combined) <= 2000:
-                        text = combined
-                        mention = None  # consumed
-                        chunk_silent = False
-                msg_id = await ctx.messenger.send_text(
-                    ctx.channel_id, text,
-                    buttons if is_last else None, chunk_silent,
+    with one_event(
+        "result", ctx.channel_id, whole_text or inst.error or inst.summary or "",
+        instance_id=inst.id, source=getattr(ctx, "source", ""),
+        data=_result_event_data(inst, meta, buttons, silent, mention_uid),
+    ) as sent:
+        try:
+            if inst.status == InstanceStatus.FAILED or not result_text or finalize_info:
+                # Failed/empty results use summary embed; finalize results use rich embed
+                inst.result_collapsed = False   # no Expand button on this shape
+                formatted = format_result_md(inst)
+                markup = ctx.messenger.markdown_to_markup(formatted)
+                msg_id = await ctx.messenger.send_result(
+                    ctx.channel_id, markup, metadata=meta,
+                    buttons=buttons, silent=silent,
+                    mention_user_id=mention_uid,
                 )
                 _record_msg(msg_id)
-                if is_last:
-                    button_msg_id = msg_id
-            # Mention fit in neither end — send separately
-            if mention:
-                await ctx.messenger.send_text(
-                    ctx.channel_id, mention, silent=False,
+                button_msg_id = msg_id
+                sent.data |= {"shape": "finalize" if finalize_info else "summary"}
+
+            elif len(result_text) <= config.RESULT_INLINE_MAX:
+                inst.result_collapsed = False
+                sent.data |= {"shape": "inline"}
+                result_text = append_footer(
+                    result_text, format_inline_meta_line(inst, session_loc),
                 )
+                markup = ctx.messenger.markdown_to_markup(result_text)
+                chunks = ctx.messenger.chunk_message(markup)
+                # Prepend mention to first chunk so user gets pinged.
+                # Force non-silent only for the chunk carrying the mention.
+                mention = ctx.messenger.format_mention(mention_uid) if mention_uid else None
+                for i, chunk in enumerate(chunks):
+                    is_last = i == len(chunks) - 1
+                    text = chunk
+                    chunk_silent = silent
+                    # First choice is the top of the answer; failing that, the end
+                    # of the last chunk. A chunk that filled to the 2000-char cap
+                    # has no room for the mention, and that got likelier the moment
+                    # the inline ceiling went up -- without the second try, a full
+                    # first chunk means a message containing nothing but "@user".
+                    if mention and (i == 0 or is_last):
+                        combined = (
+                            f"{mention}\n{chunk}" if i == 0 else f"{chunk}\n{mention}"
+                        )
+                        if len(combined) <= 2000:
+                            text = combined
+                            mention = None  # consumed
+                            chunk_silent = False
+                    msg_id = await ctx.messenger.send_text(
+                        ctx.channel_id, text,
+                        buttons if is_last else None, chunk_silent,
+                    )
+                    _record_msg(msg_id)
+                    if is_last:
+                        button_msg_id = msg_id
+                # Mention fit in neither end: send it separately
+                if mention:
+                    sent.ids.append(await ctx.messenger.send_text(
+                        ctx.channel_id, mention, silent=False,
+                    ))
 
-        else:
-            inst.result_collapsed = True
-            expand_buttons = action_button_specs(
-                inst, show_expand=True, choices=choices,
-            )
-            formatted = format_result_md(inst, preview=result_text)
-            markup = ctx.messenger.markdown_to_markup(formatted)
-            msg_id = await ctx.messenger.send_result(
-                ctx.channel_id, markup, metadata=meta,
-                buttons=expand_buttons, silent=silent,
-                mention_user_id=mention_uid,
-            )
-            _record_msg(msg_id)
-            button_msg_id = msg_id
+            else:
+                inst.result_collapsed = True
+                expand_buttons = action_button_specs(
+                    inst, show_expand=True, choices=choices,
+                )
+                sent.data |= {"shape": "preview", "buttons": buttons_data(expand_buttons)}
+                formatted = format_result_md(inst, preview=result_text)
+                markup = ctx.messenger.markdown_to_markup(formatted)
+                msg_id = await ctx.messenger.send_result(
+                    ctx.channel_id, markup, metadata=meta,
+                    buttons=expand_buttons, silent=silent,
+                    mention_user_id=mention_uid,
+                )
+                _record_msg(msg_id)
+                button_msg_id = msg_id
 
-    except Exception:
-        log.exception("Failed to send result for %s", inst.id)
-        try:
-            error_text = inst.error or inst.summary or "Result delivery failed"
-            msg_id = await ctx.messenger.send_text(
-                ctx.channel_id,
-                f"{inst.display_id()}: {error_text[:500]}",
-                silent=silent,
-            )
-            _record_msg(msg_id)
         except Exception:
-            log.exception("Last-resort notification also failed for %s", inst.id)
-        button_msg_id = None  # the fallback text carries no buttons
+            log.exception("Failed to send result for %s", inst.id)
+            sent.data |= {"delivered": False, "fallback": True}
+            try:
+                error_text = inst.error or inst.summary or "Result delivery failed"
+                msg_id = await ctx.messenger.send_text(
+                    ctx.channel_id,
+                    f"{inst.display_id()}: {error_text[:500]}",
+                    silent=silent,
+                )
+                _record_msg(msg_id)
+            except Exception:
+                log.exception("Last-resort notification also failed for %s", inst.id)
+            button_msg_id = None  # the fallback text carries no buttons
 
     ctx.store.update_instance(inst)
     return str(button_msg_id) if (choices and button_msg_id) else None

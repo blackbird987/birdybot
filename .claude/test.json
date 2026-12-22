@@ -186,7 +186,8 @@
     "session_metadata": "python scripts/test_session_metadata.py",
     "pending_persist": "python scripts/test_pending_persist.py",
     "verify_release_none": "python scripts/test_verify_release_none.py",
-    "test_gate": "python scripts/test_test_gate.py"
+    "test_gate": "python scripts/test_test_gate.py",
+    "event_log": "python scripts/test_event_log.py"
   },
 
   "auth": {

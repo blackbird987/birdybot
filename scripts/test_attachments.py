@@ -145,6 +145,8 @@ class FakeAuthor:
 
 
 class FakeMessage:
+    id = 7
+
     def __init__(self, content: str, attachments: list[FakeAttachment]):
         self.content = content
         self.attachments = attachments
@@ -177,6 +179,9 @@ class FakeCtx:
         self.pending_image_paths: list[str] = []
         self.user_id = ""
         self.user_name = ""
+        self.channel_id = "999000001"
+        self.source = "user_message"
+        self.is_owner = True
 
 
 class Harness:

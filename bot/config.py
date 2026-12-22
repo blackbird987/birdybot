@@ -1384,6 +1384,10 @@ DATA_DIR: Path = Path(
 RESULTS_DIR: Path = DATA_DIR / "results"
 LOGS_DIR: Path = DATA_DIR / "logs"
 STATE_FILE: Path = DATA_DIR / "state.json"
+# Append-only log of what happens in each thread, written and not read by the
+# bot. On unless switched off. docs/design/event-log.md
+EVENT_LOG_FILE: Path = DATA_DIR / "events.db"
+EVENT_LOG_ENABLED: bool = os.getenv("EVENT_LOG_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 LOG_FILE: Path = LOGS_DIR / "bot.log"
 
 # Where pasted secrets live (bot/vault.py). Per machine and outside data/, which

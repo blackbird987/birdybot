@@ -34,6 +34,7 @@ from bot.procutil import (
     stop_was_requested,
 )
 from bot.scheduler import Scheduler
+from bot.store import event_log
 from bot.store.state import StateStore
 
 log = logging.getLogger(__name__)
@@ -126,6 +127,16 @@ def _acquire_pid_lock() -> bool:
     # ten hours of unrelated runtime.
     log.info("Acquired PID lock (PID %d)", os.getpid())
     return True
+
+
+def _start_event_log() -> None:
+    """Begin logging thread events. The bot runs without the log if this fails."""
+    if not config.EVENT_LOG_ENABLED:
+        return
+    try:
+        event_log.start(config.EVENT_LOG_FILE)
+    except Exception:
+        log.exception("Event log could not start, running without it")
 
 
 def _release_pid_lock() -> None:
@@ -262,6 +273,8 @@ async def run() -> int | None:
         retention_days=config.INSTANCE_RETENTION_DAYS,
         max_retained=config.INSTANCE_MAX_RETAINED,
     )
+
+    _start_event_log()
 
     boot_recovery.audit_repo_portability(store)
 
@@ -787,6 +800,9 @@ async def run() -> int | None:
         except Exception:
             log.exception("Error shutting down Discord")
 
+    # After Discord, so the last messages are in it. Off the loop: a stuck disk
+    # costs the timeout, not the shutdown.
+    await asyncio.to_thread(event_log.stop, 5.0)
     _release_pid_lock()
     log.info("Shutdown complete")
 
