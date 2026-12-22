@@ -40,6 +40,23 @@ def buttons_data(buttons: Any) -> list[list[dict]]:
         return []
 
 
+def send_data(buttons: Any = None, silent: Any = False, mention: Any = None) -> dict:
+    """How a message went out, as event data. Only what applies is there."""
+    data: dict = {}
+    if buttons:
+        data["buttons"] = buttons_data(buttons)
+    if silent:
+        data["silent"] = True
+    if mention:
+        data["mention"] = True
+    return data
+
+
+def public_meta(metadata: Any) -> dict:
+    """Result metadata without the ``_`` keys, which steer rendering."""
+    return {k: v for k, v in (metadata or {}).items() if not str(k).startswith("_")}
+
+
 def record_sent(
     kind: str, thread_id: str | None, body: str, message_ids: Iterable[str | None], *,
     data: dict | None = None, **fields: Any,
@@ -145,19 +162,7 @@ class _Event:
 
 
 def _send_data(a: dict) -> dict:
-    data: dict = {}
-    if a.get("buttons"):
-        data["buttons"] = buttons_data(a["buttons"])
-    if a.get("silent"):
-        data["silent"] = True
-    if a.get("mention_user_id"):
-        data["mention"] = True
-    return data
-
-
-def _public(metadata: Any) -> dict:
-    """Result metadata without the ``_`` keys, which steer rendering."""
-    return {k: v for k, v in (metadata or {}).items() if not str(k).startswith("_")}
+    return send_data(a.get("buttons"), a.get("silent"), a.get("mention_user_id"))
 
 
 def _file_data(path: str, name: str | None = None) -> dict:
@@ -175,7 +180,7 @@ def _send_text(a: dict) -> _Event:
 
 def _send_result(a: dict) -> _Event:
     data = _send_data(a)
-    if meta := _public(a["metadata"]):
+    if meta := public_meta(a["metadata"]):
         data["meta"] = meta
     return _Event("result", a["channel_id"], a["text"], data, sends=True)
 
@@ -263,7 +268,7 @@ def _describe(name: str, args: tuple, kwargs: dict) -> _Event | None:
         bound.apply_defaults()
         return _DESCRIBE[name](bound.arguments)
     except Exception:
-        log.warning("Event log: could not describe a %s call", name, exc_info=True)
+        event_log.warn(f"describe {name}", "could not describe a %s call", name, exc_info=True)
         return None
 
 
@@ -288,7 +293,7 @@ def _finish(event: _Event | None, result: Any = None, error: BaseException | Non
             event_log.record(event.kind, event.thread_id, event.body,
                              message_id=event.message_id, data=event.data)
     except Exception:
-        log.warning("Event log: could not record a %s event", event.kind, exc_info=True)
+        event_log.warn("finish", "could not record a %s event", event.kind, exc_info=True)
 
 
 # --- The wrapper -------------------------------------------------------------

@@ -20,7 +20,8 @@ Why a log of its own and not a mirror of what goes to Discord:
 1. **Logging never delays, changes or breaks a message.** `record()` puts a
    tuple on a queue and returns. Redaction, JSON and disk happen on the writer
    thread. Every failure is caught, and a repeating one warns once per 5
-   minutes, so a full disk does not flood `bot.log`.
+   minutes, so a full disk does not flood `bot.log`. A hook point warns through
+   `event_log.warn` for the same reason.
 2. **Inert until started, and only `bot/app.py` starts it.** Harnesses and
    scripts import half the bot. None of them may create or write the file.
 3. **Everything goes through `redact_secrets`**, the filter Discord sends go
@@ -60,9 +61,9 @@ that do not block the writer, and full-text search within reach for phase 2.
 ## Kinds
 
 - `inbound`: what started a turn. From a person: their words, with
-  `attachments` (names), `voice`, `ref`, `bot_summary` (the door took a `.env`
-  file and its own summary ends the body) and `test_webhook` (an armed test
-  webhook passes as the owner and is not them). Anything else is the prompt as
+  `attachments` (names), `voice`, `ref`, `env_summary` (the door took a `.env`
+  file: its own account of it, names and no values) and `test_webhook` (an armed
+  test webhook passes as the owner and is not them). Anything else is the prompt as
   the session got it, with `prompt: true`, by `system` or `peer`.
 - `tap`: a button or menu pick: `callback`, `label`, `values`, `stale`. The body
   is empty, because the words on a button are not the person's.
@@ -73,10 +74,12 @@ that do not block the writer, and full-text search within reach for phase 2.
   its name and size.
 - `progress`: the run's progress card: `started`, `stalled`, `recovered`,
   `finished`, `failed`, `killed` and a few rarer states. Heartbeats and activity
-  edits are left out: an app reads live state for those.
+  edits are left out: an app reads live state for those. `started` has no
+  `instance_id`, join it to the later states by `message_id`.
 - `edit`, `delete`, `buttons_removed`, `closed`, `expand`, `collapse`: something
   happened to a message that already exists. They point at it and never repeat
-  its text, except an `edit` that brings new text.
+  its text, except an `edit` that brings new text. `in_place` on an expand or
+  collapse: the first message is the answer's own, rewritten.
 - `list`: `/list` output. `history_loaded`: old turns copied in from a session
   file, as a pointer and a count.
 - `gap`: `dropped` events are missing here (full queue, or a row that could not
@@ -91,7 +94,8 @@ means a short notice went out instead of the answer.
 - **Record in `_route_screened` before `ingest_attachments` changes the text.**
   `user_text` further down looks like the person's words and is not: file
   contents, image paths and the `/ref` block are already in it. Voice words are
-  caught from the RETURN value of the door's transcript screen.
+  caught from the RETURN value of the door's transcript screen, and the door's
+  own words about a `.env` are in `DoorResult.env_summary`, never in `text`.
 - **A caller of `on_text` that forgets `record_inbound` is still logged**, by
   `system` and with `unattributed: true`. `stats` counts those. The number
   should stay 0.
@@ -109,8 +113,8 @@ means a short notice went out instead of the answer.
 - The file cannot be opened at start: one error in `bot.log`, and the bot runs
   without the log.
 - Locked or full disk: the writer keeps its batch and retries, waiting up to a
-  minute. The queue holds 20,000 events or 16 million characters; past that,
-  events are dropped and one `gap` says how many.
+  minute. The queue holds 20,000 events or 16 million characters of text; past
+  that, events are dropped and one `gap` says how many.
 - Stop: everything queued is written, for at most 5 seconds.
 - A crash loses what was still queued, usually well under a second of events.
 
@@ -123,6 +127,9 @@ Not in the log yet. Phase 4 needs the first two.
 - Slash commands and the text typed into them.
 - Prompts that skip `on_text`: schedules, and the steps behind workflow buttons
   and chains. Their results are logged.
+- A person's message that starts no turn: one the secret door stopped or whose
+  question nobody answered, a voice note that could not be transcribed, a thread
+  that still needs a repo tag, a meme.
 - The owner editing or deleting an old message.
 - The Ark and Control Rooms. The app will draw those from bot state.
 - Buttons are logged as the engine offered them. The adapter hides some from

@@ -22,6 +22,7 @@ import ast
 import asyncio
 import contextlib
 import functools
+import inspect
 import json
 import logging
 import os
@@ -63,7 +64,7 @@ from bot.claude.types import (  # noqa: E402
     RunResult,
 )
 from bot.discord import bot as bot_mod  # noqa: E402
-from bot.discord import interactions, modals, peer_turns, secret_door  # noqa: E402
+from bot.discord import forums, interactions, modals, peer_turns, secret_door  # noqa: E402
 from bot.discord.access import AccessResult  # noqa: E402
 from bot.discord.adapter import DiscordMessenger  # noqa: E402
 from bot.discord.attachments import _append_attachment_text  # noqa: E402
@@ -628,6 +629,10 @@ async def test_wrapper() -> None:
         check(not hasattr(bare, name) and getattr(bare, name, None) is None, f"no {name} inside: none outside")
     real = DiscordMessenger(bot=MagicMock())
     outside = RecordingMessenger(real)
+    for name, wanted in recording._SIGNATURES.items():
+        has = inspect.signature(getattr(DiscordMessenger, name))
+        check(list(has.parameters) == list(wanted.parameters), f"{name}: takes what the protocol says",
+              (str(has), str(wanted)))
     names = {n for n in dir(real) if not n.startswith("__")}
     check(all(hasattr(outside, n) for n in names), "everything the Discord messenger has is there")
     check(isinstance(object.__new__(RecordingMessenger), RecordingMessenger)
@@ -746,6 +751,10 @@ async def test_results() -> None:
           "pointing at the result, not repeating it")
     check(ids_of(up) == ["4000", *more] and len(more) > 1 and up["data"]["removed"] == ["4001"]
           and down["data"]["removed"] == more, "with the messages that came and went", up)
+    known, gone = reader.logged_ids(log.events)
+    check(known == set(more) == gone - {"4001"}, "and neither one vouches for the answer's own message", (known, gone))
+    check(reader.logged_ids([{**up, "data": {**up["data"], "in_place": False}}])[0] == {"4000", *more},
+          "one posted afresh does")
 
     ctx = new_ctx(FakeMessenger(limit=200))
     for i in range(8):
@@ -765,7 +774,32 @@ async def test_results() -> None:
         check(len(arrived) == 1 and len(log.events) == len(refuse) + 1,
               f"end card with {len(refuse)} refusal(s): one that arrived", kinds(log.events))
 
+    await _loaded_history()
     await _peer_answer()
+
+
+async def _loaded_history() -> None:
+    old = [{"role": "user", "text": "an old question"}, {"role": "assistant", "text": "an old answer"}] * 2
+    manager = SimpleNamespace(thread_to_project=lambda _t: None)
+    fake = SimpleNamespace(find_session_file=lambda _s: TMP / "old.jsonl",
+                           read_session_messages=lambda _f, _n: old)
+    for fails_at, arrived in ((None, 4), (3, 2)):
+        inner = FakeMessenger()
+        send = inner.send_text
+
+        async def send_text(*args, **kw):
+            if fails_at and inner.n + 1 >= fails_at:
+                raise RuntimeError("Discord is down")
+            return await send(*args, **kw)
+
+        inner.send_text = send_text
+        with patched(forums, sessions_mod=fake), running() as log:
+            await forums.ForumManager.populate_thread_history(
+                manager, SimpleNamespace(id=THREAD), "sess-1", T, messenger=RecordingMessenger(inner))
+        e = log.events[0]
+        check(kinds(log.events) == ["history_loaded"] and e["body"] == "" and e["data"]["count"] == 4
+              and len(ids_of(e)) == arrived, f"old turns loaded, {arrived} of 4: one event, no text", e)
+        check((e["data"].get("delivered") is False) == bool(fails_at), "and it says whether all of them arrived", e)
 
 
 async def _peer_answer() -> None:
@@ -1098,14 +1132,31 @@ async def test_inbound() -> None:
     check(len(events) == 1 and events[0]["body"] == REMOVED, "a voice note the door removed is logged as removed", events)
     check(raw and not any(KEY in r for r in raw), "and its words were never queued")
 
-    door = secret_door.DoorResult(text=f"{typed}\n\n[.env received: 2 values stored]", consumed={1})
-    events, prompts = await route(new_bot(), new_message("", FakeAtt(1, ".env")), door=door)
-    is_theirs(events, door.text, "a .env the door took", attachments=[".env"], bot_summary=True)
+    # The real door on a real .env: its account of the file is not their words.
+    for words in (typed, ""):
+        reset_vault()
+        message = new_message(words, FakeAtt(1, ".env", f"STRIPE_KEY={KEY}\nPORT=80\n".encode()))
+        with sessions() as prompts, running() as log, captured(raw := []):
+            await new_bot().on_message(message)
+            await drain()
+        events = [e for e in log.events if e["kind"] == "inbound"]
+        label = "a .env with a line" if words else "a .env alone"
+        summary = events[0]["data"].get("env_summary", "") if events else ""
+        is_theirs(events, words, label, attachments=[".env"], env_summary=summary)
+        check("STRIPE_KEY" in summary and prompts == ["\n\n".join(filter(None, [words, summary]))],
+              f"{label}: the session still gets the door's account of it", (summary, prompts))
+        check(raw and not any(KEY in r for r in raw), f"{label}: and no value was queued")
+    reset_vault()
+
+    events, _ = await route(new_bot(), new_message(typed, FakeAtt(1, "gone.txt")),
+                            door=secret_door.DoorResult(text=typed, consumed={1}))
+    is_theirs(events, typed, "a file the door could not read", attachments=["gone.txt"])
 
     events, _ = await route(new_bot(), new_message(typed), access=GUEST)
     check(len(events) == 1 and events[0]["actor"] == "guest", "a guest is a guest", events)
     events, _ = await route(new_bot(), new_message(typed, webhook_id=5))
     is_theirs(events, typed, "the armed test webhook", test_webhook=True)
+
     def broken(*_a, **_kw):
         raise RuntimeError("the recorder broke")
 
@@ -1252,6 +1303,34 @@ def new_tap(*, custom_id: str, rows=()) -> SimpleNamespace:
         followup=SimpleNamespace(send=AsyncMock()), channel=SimpleNamespace(id=THREAD, name="t", send=AsyncMock()))
 
 
+async def test_warnings() -> None:
+    print("a hook that keeps failing")
+
+    def broken(*_a, **_kw):
+        raise RuntimeError("the recorder broke")
+
+    bot = new_bot()
+    inner = FakeMessenger()
+    messenger = RecordingMessenger(inner)
+    with sessions() as prompts, running(), log_lines("bot.store.event_log") as lines:
+        with patched(bot_mod, record_inbound=broken), patched(interactions, person=broken):
+            for _ in range(5):
+                await bot.on_message(new_message("hello"))
+                await interactions.handle(bot, new_tap(custom_id="nothing:1"))
+            await drain()
+        check(len(prompts) == 5, "every message still starts its turn", prompts)
+        check(sorted(lines) == ["Event log: could not record a message", "Event log: could not record a tap"],
+              "messages and taps: one warning each, not one per try", lines)
+        lines.clear()
+        with patched(recording, _DESCRIBE={**recording._DESCRIBE, "send_text": broken}):
+            for _ in range(5):
+                await messenger.send_text(T, "x")
+        with patched(recording, record_sent=broken):
+            for _ in range(5):
+                await messenger.send_text(T, "x")
+        check(inner.names() == ["send_text"] * 10 and len(lines) == 2, "sends: the same", lines)
+
+
 # --- 9. The read-only script -----------------------------------------------
 
 
@@ -1336,7 +1415,7 @@ async def test_script() -> None:
 
 def main() -> int:
     tests = [test_inert, test_store, test_trouble, test_wrapper, test_results, test_progress,
-             test_secrets, test_inbound, test_door, test_sources, test_script]
+             test_secrets, test_inbound, test_door, test_sources, test_warnings, test_script]
     try:
         for test in tests:
             try:

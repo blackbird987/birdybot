@@ -69,6 +69,11 @@ _REAL_EXT = re.compile(r"\.[A-Za-z0-9]{1,8}")
 class DoorResult:
     """What is left of a message after screening.
 
+    ``text`` is what the person wrote, minus the secrets. ``env_summary`` is the
+    door's own account of a .env file it took (names, never values): the session
+    needs it, and it is kept apart because the event log may only hold the
+    person's words as theirs.
+
     ``sanitized`` holds the final text of every body the door read, and
     ``prefetched`` the raw bytes of what it fetched because the message was
     about to go. Ingest uses both instead of reading the attachment again, so it
@@ -77,6 +82,7 @@ class DoorResult:
 
     proceed: bool = True
     text: str | None = None
+    env_summary: str = ""
     deleted: bool = False
     prefetched: dict[int, bytes] = field(default_factory=dict)
     sanitized: dict[int, str] = field(default_factory=dict)
@@ -598,9 +604,7 @@ async def screen_message(
         door.sanitized[att_id] = await _take_certain(
             door.sanitized[att_id], findings, is_owner, report, channel_id,
         )
-    if env_summaries:
-        joined = "\n".join(env_summaries)
-        door.text = f"{door.text}\n\n{joined}" if door.text else joined
+    door.env_summary = "\n".join(env_summaries)
 
     if delete:
         await _prefetch_rest(message, door)
@@ -799,6 +803,7 @@ async def resolve_hold(
                 mapping[f.value] = await _store(f.value, f.suggested_name, report, hold.channel_id)
         if door.text:
             door.text = _replace_values(door.text, mapping)
+        door.env_summary = _replace_values(door.env_summary, mapping)
         for att_id, body in door.sanitized.items():
             door.sanitized[att_id] = _replace_values(body, mapping)
         if hold.message is not None and not door.deleted:

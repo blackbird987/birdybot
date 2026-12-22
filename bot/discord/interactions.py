@@ -310,7 +310,7 @@ def _record_tap(
         event_log.record("tap", str(interaction.channel_id), actor=person(access.is_owner),
                          message_id=str(message.id) if message else None, data=data)
     except Exception:
-        log.warning("Event log: could not record a tap", exc_info=True)
+        event_log.warn("tap", "could not record a tap", exc_info=True)
 
 
 async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:

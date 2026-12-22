@@ -26,8 +26,7 @@ from bot.claude.types import (
     CODE_CHANGE_TOOLS, PEER_ORIGINS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus,
     RunResult,
 )
-from bot.platform.base import ButtonSpec, MessageHandle, RequestContext
-from bot.platform.recording import Pieces, buttons_data, one_event
+from bot.platform.base import ButtonSpec, MessageHandle, Messenger, RequestContext
 from bot.platform.formatting import (
     action_button_specs,
     append_footer,
@@ -48,6 +47,7 @@ from bot.platform.formatting import (
     strip_summary_block,
     strip_verify_blocks,
 )
+from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
 from bot.engine import secret_scan, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
@@ -800,7 +800,7 @@ def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
 
 
 async def edit_progress(
-    messenger, handle: MessageHandle, text: str, state: str, instance_id: str,
+    messenger: Messenger, handle: MessageHandle, text: str, state: str, instance_id: str,
 ) -> None:
     """Rewrite a progress card because the run changed state, and log that
     state. Heartbeats edit the card too and are left out of the event log."""
@@ -1581,15 +1581,10 @@ def _result_event_data(
     data: dict = {
         "status": inst.status.value if inst.status else None,
         "origin": inst.origin.value, "mode": inst.mode,
-        "result_file": inst.result_file, "buttons": buttons_data(buttons),
-        "meta": {k: v for k, v in meta.items() if not k.startswith("_")},
-    }
+        "result_file": inst.result_file, "meta": public_meta(meta),
+    } | send_data(buttons, silent, mention_uid)
     if inst.error:
         data["error_text"] = inst.error
-    if silent:
-        data["silent"] = True
-    if mention_uid:
-        data["mention"] = True
     return data
 
 

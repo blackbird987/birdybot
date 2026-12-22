@@ -56,9 +56,10 @@ guest cannot store anything and gets no hold.
 ## Invariants
 
 - **The door runs first.** `on_message` calls `secret_door.screen_message` before
-  routing, and everything downstream reads `door.text`. A door failure fails
-  closed: nothing routes and the channel is told. Do not add a reader of
-  `message.content` above the door.
+  routing, and everything downstream reads `door.text`. The door's own account
+  of a `.env` it took is in `door.env_summary`, kept apart because those are not
+  the person's words. A door failure fails closed: nothing routes and the channel
+  is told. Do not add a reader of `message.content` above the door.
 - **Bodies are read once.** Attachment bodies go through the door's dicts
   (`sanitized`, `prefetched`, `consumed`) and `ingest_attachments` never re-reads
   them. A deleted message's CDN URLs die, so what ingest still needs is fetched

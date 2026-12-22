@@ -44,8 +44,9 @@ log = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 1
 
-# What the queue may hold while the disk is slow or refusing. Characters are
-# bounded as well as events, because one result can be hundreds of kilobytes.
+# What the queue may hold while the disk is slow or refusing. The characters of
+# the bodies are bounded as well as the events, because one result can be
+# hundreds of kilobytes. ``data`` is small and not counted.
 MAX_EVENTS = 20_000
 MAX_CHARS = 16_000_000
 BATCH_EVENTS = 200
@@ -95,7 +96,10 @@ class EventLogError(RuntimeError):
 _warned: dict[str, float] = {}
 
 
-def _warn(key: str, message: str, *args: Any, exc_info: bool = False) -> None:
+def warn(key: str, message: str, *args: Any, exc_info: bool = False) -> None:
+    """Log a problem with the log itself. ``key`` names the problem: the same
+    one is repeated at most once per ``WARN_EVERY_SECS``. Hook points use this
+    too, since one that fails tends to fail on every message."""
     now = time.monotonic()
     last = _warned.get(key)
     if last is not None and now - last < WARN_EVERY_SECS:
@@ -209,7 +213,7 @@ class _Writer:
                 self._chars += size
                 self._cond.notify()
         if full:
-            _warn("full", "queue is full, dropping events until it drains")
+            warn("full", "queue is full, dropping events until it drains")
 
     def close(self, timeout: float) -> None:
         with self._cond:
@@ -254,7 +258,7 @@ class _Writer:
             try:
                 rows.append(_row(event))
             except Exception:
-                _warn("row", "could not prepare a %s event, dropped", event[2], exc_info=True)
+                warn("row", "could not prepare a %s event, dropped", event[2], exc_info=True)
                 with self._cond:
                     self._dropped += 1
         return rows
@@ -278,7 +282,7 @@ class _Writer:
                 self._insert(rows)
                 return True
             except Exception as exc:
-                _warn("write", "write failed (%s: %s), will retry", type(exc).__name__, exc)
+                warn("write", "write failed (%s: %s), will retry", type(exc).__name__, exc)
             if closing:
                 return False
             self._stop.wait(delay)
@@ -346,7 +350,7 @@ def record(
         writer.put((time.time(), thread_id, kind, actor, source, message_id,
                     instance_id, body or "", data))
     except Exception:
-        _warn("record", "could not queue a %s event", kind, exc_info=True)
+        warn("record", "could not queue a %s event", kind, exc_info=True)
 
 
 # --- covered() ---------------------------------------------------------------

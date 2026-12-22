@@ -569,7 +569,6 @@ def test_run_refused() -> None:
 def test_event_log_denied() -> None:
     """events.db holds every thread's words, so no confined session may read it."""
     repo = new_repo("event-log")
-    files = [str(config.DATA_DIR / f"events.db{end}") for end in ("", "-wal", "-shm")]
     check("the log lives in the data folder", config.EVENT_LOG_FILE.name == "events.db"
           and config.EVENT_LOG_FILE.parent.name == "data", config.EVENT_LOG_FILE)
 
@@ -584,8 +583,9 @@ def test_event_log_denied() -> None:
                 fs = settings["sandbox"]["filesystem"]
                 denied = [os.path.expanduser(p) for p in fs["denyRead"]]
                 opened = fs["allowRead"] + fs["allowWrite"] + settings["permissions"].get("additionalDirectories", [])
-                for name in (str(data_dir / Path(f).name) for f in files):
-                    check(f"{label}: {Path(name).name} is under a deny",
+                for end in ("", "-wal", "-shm"):
+                    name = str(data_dir / f"events.db{end}")
+                    check(f"{label}: events.db{end} is under a deny",
                           any(sandbox.is_within(name, d) for d in denied), denied)
                     check(f"{label}: and under nothing that is opened",
                           not any(sandbox.is_within(name, o) for o in opened), opened)

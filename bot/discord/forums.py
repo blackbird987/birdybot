@@ -2426,6 +2426,7 @@ class ForumManager:
                             event.ids.append(await messenger.send_text(
                                 ch_id, f"{role}:\n{text[:800]}", silent=True))
                         except Exception:
+                            event.ids.append(None)  # the rest did not arrive
                             break
         else:
             # Fallback: send raw via channel.send

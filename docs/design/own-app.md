@@ -260,5 +260,5 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 Only phase 1 has code. The usage numbers are one month of logs. The PWA limits
 (push buttons, widgets, background recording) are unverified on the owner's
 phone. The phase order comes from reading the code; phases 2 to 5 have not been
-sized or tried. The Telegram reading in section 3 is inferred from commit counts, since
-no reason for the strip was recorded.
+sized or tried. The Telegram reading in section 3 is inferred from commit counts,
+since no reason for the strip was recorded.

@@ -121,7 +121,7 @@ def _only_points_at_a_message(event: dict) -> bool:
     else posted, so they do not show that the log has the message itself."""
     if event["kind"] == "progress":
         return event["data"].get("state") != "started"
-    return event["kind"] in ("tap", "edit", "delete", "buttons_removed", "collapse")
+    return event["kind"] in ("tap", "edit", "delete", "buttons_removed")
 
 
 def logged_ids(events: Iterable[dict]) -> tuple[set[str], set[str]]:
@@ -131,7 +131,11 @@ def logged_ids(events: Iterable[dict]) -> tuple[set[str], set[str]]:
     for e in events:
         ids = {str(e["message_id"])} if e["message_id"] else set()
         ids |= {str(i) for i in e["data"].get("message_ids") or []}
-        if not _only_points_at_a_message(e):
+        if e["data"].get("in_place"):
+            # An expand rewrites the answer's own message: only the ones that
+            # it added are news.
+            known |= ids - {str(e["message_id"])}
+        elif not _only_points_at_a_message(e):
             known |= ids
         if e["kind"] == "delete":
             gone |= ids
