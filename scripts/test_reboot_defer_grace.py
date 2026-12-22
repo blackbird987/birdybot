@@ -58,13 +58,13 @@ class _Env:
         self.saved = {
             k: getattr(config, k) for k in (
                 "REBOOT_REQUEST_DEFERRED_FILE", "REBOOT_REQUEST_FILE",
-                "DRAIN_QUEUE_FILE", "REBOOT_DEFER_GRACE_SECS",
+                "USAGE_QUEUE_FILE", "REBOOT_DEFER_GRACE_SECS",
                 "REBOOT_DRAIN_TIMEOUT_SECS", "REBOOT_SOFT_DRAIN_ORPHAN_SECS",
             )
         }
         config.REBOOT_REQUEST_DEFERRED_FILE = self.dir / "reboot_request.deferred.json"
         config.REBOOT_REQUEST_FILE = self.dir / "reboot_request.json"
-        config.DRAIN_QUEUE_FILE = self.dir / "drain_queue.json"
+        config.USAGE_QUEUE_FILE = self.dir / "usage_queue.json"
         config.REBOOT_DEFER_GRACE_SECS = grace
         config.REBOOT_DRAIN_TIMEOUT_SECS = drain
 

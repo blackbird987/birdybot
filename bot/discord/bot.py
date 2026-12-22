@@ -182,6 +182,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         # replays it started, held so they are not garbage-collected mid-run.
         self._usage_queue_last_release: float | None = None
         self._usage_queue_tasks: set[asyncio.Task] = set()
+        # The thread each of those replays is for, until it ends.
+        self._replaying_channels: dict[asyncio.Task, str] = {}
         # channel_id -> window_end_utc; bypass the usage-limit gate while now < end.
         # In-memory by design — a reboot mid-window means one more prompt then quiet.
         self._usage_gate_bypass: dict[str, datetime] = {}

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 if TYPE_CHECKING:
     from bot.store.state import StateStore
 
-from bot import config, vault
+from bot import config, replay_queue, vault
 from bot.textutil import parse_iso_utc
 from bot.claude.auth_health import account_label
 from bot.claude import cgroups, memory, sandbox, usage_pacing
@@ -1918,9 +1918,11 @@ class ClaudeRunner(
     def clear_reboots(self) -> None:
         """Clear all pending reboot requests and reset draining flag.
 
-        Does NOT delete drain_queue.json — the new process needs it after
-        a successful reboot.  Call purge_drain_queue() explicitly when a
-        reboot is *aborted* and queued messages should be discarded.
+        Queued messages are left alone: after a failed reboot this process
+        replays them, after a successful one the next process does. A caller
+        about to shut down calls ``hold_new_work`` right after this, with no
+        await between, or a message landing in the gap starts a session that is
+        killed seconds later.
         """
         self._reboot_requests.clear()
         self._draining = False
@@ -1930,39 +1932,27 @@ class ClaudeRunner(
             self._drain_timer_task = None
         self._drain_timer_soft = False
 
-    @staticmethod
-    def purge_drain_queue() -> None:
-        """Delete the drain queue file (e.g. when reboot is aborted)."""
-        try:
-            config.DRAIN_QUEUE_FILE.unlink(missing_ok=True)
-        except Exception:
-            pass
+    def hold_new_work(self) -> None:
+        """Queue everything from here on: shutdown is certain.
 
-    def queue_for_replay(self, entry: dict) -> None:
-        """Persist a user request to be replayed after reboot completes."""
-        queue: list[dict] = []
+        No timer and no way back, unlike a reboot drain, which can still fail.
+        """
+        self._draining = True
+
+    def queue_for_replay(self, entry: dict) -> bool:
+        """Save a refused message or button press to run after the reboot.
+
+        False when it could not be saved, so the caller can tell the person.
+        """
         try:
-            data = _json_mod.loads(config.DRAIN_QUEUE_FILE.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                queue = data
-        except (FileNotFoundError, _json_mod.JSONDecodeError):
-            pass
-        queue.append(entry)
-        config.DRAIN_QUEUE_FILE.write_text(
-            _json_mod.dumps(queue, indent=2), encoding="utf-8",
-        )
+            replay_queue.append_drain_entry(entry)
+        except Exception:
+            log.exception("Could not queue a message for replay: channel=%s",
+                          entry.get("channel_id"))
+            return False
         log.info("Queued message for post-reboot replay: channel=%s prompt=%s",
                  entry.get("channel_id"), (entry.get("prompt") or "")[:60])
-
-    @staticmethod
-    def read_drain_queue() -> list[dict]:
-        """Read and delete the drain queue file. Returns [] if absent."""
-        try:
-            data = _json_mod.loads(config.DRAIN_QUEUE_FILE.read_text(encoding="utf-8"))
-            config.DRAIN_QUEUE_FILE.unlink(missing_ok=True)
-            return data if isinstance(data, list) else []
-        except (FileNotFoundError, _json_mod.JSONDecodeError):
-            return []
+        return True
 
     def set_on_idle_reboot(self, callback: Callable[[], Awaitable[None]]) -> None:
         """Register async callback invoked when last task ends and reboots are pending.

@@ -10,7 +10,7 @@ import sys
 import time
 from logging.handlers import RotatingFileHandler
 
-from bot import auto_update, autonomy, boot_recovery, config, sd_watchdog
+from bot import auto_update, autonomy, boot_recovery, config, replay_queue, sd_watchdog
 from bot.claude.auth_health import (
     REASON_NO_DIR,
     relogin_command,
@@ -171,6 +171,48 @@ def _write_reboot_msg_and_relaunch(reboot_data: dict) -> None:
         [sys.executable, str(launcher), str(config._PROJECT_ROOT)],
         **detached_kwargs(),
     )
+
+
+async def _execute_pending_reboots(runner, stop_event: asyncio.Event) -> None:
+    """Called by runner when idle + reboots pending. Runs at most once."""
+    reboots = runner.pending_reboots()
+    if not reboots:
+        runner._reboot_executing = False
+        return
+
+    try:
+        last = reboots[-1]
+        reason = last.get("message", "reboot requested")
+
+        # Reboot notification removed: control room embed already shows
+        # drain/reboot state, and ephemeral ack is sent by the button handler.
+        # Sending messages here created orphaned clutter in control rooms
+        # since _deploy_status_msgs is lost on restart.
+
+        # Merge resume prompts from all requesters
+        resume_parts = [r["resume_prompt"] for r in reboots if r.get("resume_prompt")]
+        merged_prompt = "\n---\n".join(resume_parts) if resume_parts else None
+
+        reboot_data = {
+            "channel_id": last.get("channel_id", ""),
+            "platform": last.get("platform", ""),
+            "message": reason,
+        }
+        if merged_prompt:
+            reboot_data["resume_prompt"] = merged_prompt
+
+        log.info("Executing coalesced reboot (%d requests merged)", len(reboots))
+        _write_reboot_msg_and_relaunch(reboot_data)
+        runner.clear_reboots()
+        # No await since the line above: a message arriving from here on is
+        # queued for the next process, not started and then killed.
+        runner.hold_new_work()
+        stop_event.set()
+    except Exception:
+        log.exception("Reboot executor failed, resetting for retry")
+        # Ends the drain, so what was queued meanwhile replays in this process.
+        runner.clear_reboots()
+        runner._reboot_executing = False
 
 
 async def run() -> int | None:
@@ -392,45 +434,7 @@ async def run() -> int | None:
     # Reboot coalescing: register idle callback that executes pending reboots
     # after all tasks finish. Multiple autopilots requesting reboots produce
     # a single reboot instead of racing.
-    async def _execute_pending_reboots() -> None:
-        """Called by runner when idle + reboots pending. Runs at most once."""
-        reboots = runner.pending_reboots()
-        if not reboots:
-            runner._reboot_executing = False
-            return
-
-        try:
-            last = reboots[-1]
-            reason = last.get("message", "reboot requested")
-
-            # Reboot notification removed — control room embed already shows
-            # drain/reboot state, and ephemeral ack is sent by the button handler.
-            # Sending messages here created orphaned clutter in control rooms
-            # since _deploy_status_msgs is lost on restart.
-
-            # Merge resume prompts from all requesters
-            resume_parts = [r["resume_prompt"] for r in reboots if r.get("resume_prompt")]
-            merged_prompt = "\n---\n".join(resume_parts) if resume_parts else None
-
-            reboot_data = {
-                "channel_id": last.get("channel_id", ""),
-                "platform": last.get("platform", ""),
-                "message": reason,
-            }
-            if merged_prompt:
-                reboot_data["resume_prompt"] = merged_prompt
-
-            log.info("Executing coalesced reboot (%d requests merged)", len(reboots))
-            _write_reboot_msg_and_relaunch(reboot_data)
-            runner.clear_reboots()
-            stop_event.set()
-        except Exception:
-            log.exception("Reboot executor failed — resetting for retry")
-            runner.clear_reboots()
-            runner.purge_drain_queue()  # discard stale queued messages
-            runner._reboot_executing = False
-
-    runner.set_on_idle_reboot(_execute_pending_reboots)
+    runner.set_on_idle_reboot(lambda: _execute_pending_reboots(runner, stop_event))
 
     # Schedule result callback
     async def on_schedule_result(instance, result, changed):
@@ -539,6 +543,13 @@ async def run() -> int | None:
 
     signal.signal(signal.SIGINT, signal_handler)
     signal.signal(signal.SIGTERM, signal_handler)
+
+    # What the reboot left waiting goes into the queue the bot releases from.
+    # Before Discord starts, because from then on an entry can be released and a
+    # new waiting prompt can overwrite the old ones. In this order, because the
+    # buttons among the imported entries count too.
+    restart = replay_queue.import_restart_entries()
+    drain_callback_channel_ids = replay_queue.waiting_button_channels()
 
     # Start platform tasks
     platform_tasks = []
@@ -709,18 +720,6 @@ async def run() -> int | None:
     # reboot note was left behind.
     await boot_recovery.announce_reboot(notifier, discord_bot)
 
-    # Replay messages that were queued during reboot drain
-    drain_queue = runner.read_drain_queue()
-    # Only callback entries substitute for chain work — text messages in a
-    # thread don't resume the autopilot chain, so exclude them from dedup
-    drain_callback_channel_ids: set[str] = {
-        e.get("channel_id") for e in drain_queue
-        if e.get("type") == "callback" and e.get("channel_id")
-    } if drain_queue else set()
-    if drain_queue and discord_bot:
-        asyncio.create_task(discord_bot.dispatch_drain_queue(drain_queue))
-        log.info("Dispatched %d drain-queued messages for replay", len(drain_queue))
-
     # Fleet ship: drain post-deploy verify prompts left pending by a
     # self-managed deploy (which reboots this process mid-pipeline) or a
     # crash between deploy and verify. Entries persist in platform_state.
@@ -759,14 +758,17 @@ async def run() -> int | None:
 
     await boot_recovery.post_oom_notice(discord_bot, orphans, oom_reason)
 
-    # Restore interactive pending-prompt entries (Steer/Queue embeds) from
-    # before the reboot.  Instances they reference are dead — we edit the
-    # embed to "Lost on restart" so the user knows to resend.
+    # The "Queued" cards of prompts that were waiting behind a busy thread:
+    # say which will still run and which are lost.
     if discord_bot:
-        asyncio.create_task(boot_recovery.restore_pending_prompts(discord_bot))
+        asyncio.create_task(boot_recovery.restore_pending_prompts(
+            discord_bot, restart.imported, restart.leftovers,
+        ))
 
     # Wait for shutdown
     await stop_event.wait()
+    # A signal or an update gets here without a reboot drain before it.
+    runner.hold_new_work()
 
     # Graceful shutdown
     log.info("Shutting down...")

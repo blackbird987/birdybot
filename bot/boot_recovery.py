@@ -11,10 +11,11 @@ import asyncio
 import logging
 from pathlib import Path
 
-from bot import config, paths
+from bot import config, paths, replay_queue
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
+from bot.engine.pending import PendingPrompt
 from bot.platform.base import NotificationService
 from bot.store.state import StateStore
 from bot.textutil import parse_iso_utc
@@ -76,33 +77,37 @@ async def read_reboot_note(notifier: NotificationService) -> dict | None:
     return data
 
 
-async def restore_pending_prompts(discord_bot) -> None:
-    """Reconcile persisted pending-prompt entries after a reboot.
+async def restore_pending_prompts(
+    discord_bot, imported: list[PendingPrompt], leftovers: list[PendingPrompt],
+) -> None:
+    """Say on each "Queued" card what the restart did to the prompt behind it.
 
-    At reboot all instances are gone — so every persisted pending entry is
-    stale (the run it was queued behind is dead).  For each entry: edit the
-    Queued embed to say "Lost on restart — please resend", then drop it from
-    disk.  If a live replacement is needed later, the user sends again.
+    The runs those prompts waited for are gone. *imported* ones are in the restart
+    queue and will run on their own; *leftovers* (button presses, see
+    ``docs/design/drain-queue.md``) are lost.
     """
-    from bot.engine import pending as pending_mod
-
+    if not imported and not leftovers:
+        return
     if not await discord_bot._wait_for_ready("restore_pending_prompts"):
         return
-    entries = pending_mod.load_from_disk()
-    if not entries:
-        return
-    log.info("Reconciling %d pending-prompt entries from prior run", len(entries))
-    for p in entries:
+    log.info("Updating %d kept and %d lost pending-prompt cards", len(imported), len(leftovers))
+
+    async def _say(p: PendingPrompt, text: str) -> None:
         if not p.message_id:
-            continue
+            return
         try:
-            await discord_bot.messenger.edit_text(
-                p.channel_id, p.message_id,
-                "Lost on restart — please resend your message.", None,
-            )
+            await discord_bot.messenger.edit_text(p.channel_id, p.message_id, text, None)
         except Exception:
             log.debug("Could not edit stale pending embed %s", p.message_id)
-    pending_mod.clear_persisted_file()
+
+    for p in leftovers:
+        await _say(p, "Lost on restart. Please tap the button again." if p.callback_action
+                   else "Lost on restart. Please send your message again.")
+    for p in imported:
+        # Already released: its card says "Running now" and must keep saying it.
+        waiting = {e.get("qid") for e in replay_queue.read_queue()}
+        if replay_queue.pending_qid(p) in waiting:
+            await _say(p, "Kept through the restart. Will run shortly.")
 
 
 async def cleanup_orphan_messages(
@@ -193,7 +198,7 @@ async def resume_interrupted_chains(
     do NOT suppress chain resume — they answer a user message but don't
     continue the autopilot chain.
 
-    Brief delay lets drain queue dispatch start first and acquire its locks.
+    Brief delay lets the first queued message start first and take its lock.
     """
     from datetime import datetime, timedelta, timezone
 
@@ -203,7 +208,7 @@ async def resume_interrupted_chains(
     if not await discord_bot._wait_for_ready("resume_interrupted_chains"):
         return
 
-    # Brief delay to let drain queue dispatch start and acquire channel locks
+    # Brief delay to let the first queued message start and take its lock
     await asyncio.sleep(5)
 
     all_chains = store.get_all_autopilot_chains()

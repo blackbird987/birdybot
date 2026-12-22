@@ -43,8 +43,9 @@ the stub class below lists them, one line each, in ``_REAL``):
   _offer_gate, _offer_usage_limit_choice, _offer_usage_limit_choice_for_callback,
   _read_usage_queue, _write_usage_queue_atomic, _usage_queue_append,
   _usage_queue_update, _usage_queue_remove, _usage_queue_promote_expired,
-  _usage_queue_count_due, _usage_queue_pop_next_due,
-  _usage_queue_in_stagger, _usage_queue_slot_free, _fire_due_entries,
+  _queue_may_release, _usage_queue_in_stagger, _replay_channel_busy,
+  _next_release, _usage_queue_has_release, _usage_queue_pop_next,
+  _usage_queue_slot_free, _fire_due_entries, _usage_queue_tick_secs,
   _release_usage_entry, _replay_usage_entry, _retire_gate_message,
   _migrate_relative_image_paths, _usage_queue_startup_drain,
   _usage_queue_replay_loop, _replay_to_thread, _replay_callback,
@@ -55,7 +56,8 @@ Methods replaced on the stub by recorders (the gate's outbound seams):
   get_channel / fetch_channel (Discord lookup)
 Bot attributes the gate reads or writes:
   _usage_queue_lock, _usage_gate_bypass, _forums.thread_to_project,
-  _usage_queue_last_release, _usage_queue_tasks,
+  _usage_queue_last_release, _usage_queue_tasks, _replaying_channels,
+  _ready_event, _forums.forum_projects, _runner.is_draining,
   _runner.usage_slot_free, _store.get_instance / list_instances (faked)
 Module level in bot.discord.bot:
   prepare_replayed_prompt, refresh_image_retention, unlink_image_paths
@@ -159,6 +161,7 @@ class _Channel:
 class _Forums:
     def __init__(self, threads: set[str]) -> None:
         self.threads = threads
+        self.forum_projects = {"Repo": object()}
         self.info = SimpleNamespace(session_id="sess-1", user_id=None, user_ids=set())
         self.proj = SimpleNamespace(repo_name="Repo")
         self.woken: list[str] = []
@@ -181,9 +184,10 @@ class _Forums:
 
 
 class _Runner:
-    """``usage_slot_free`` is the only runner call the queue makes."""
+    """``usage_slot_free`` and ``is_draining`` are all the queue asks a runner."""
 
     def __init__(self) -> None:
+        self.is_draining = False
         self.free: bool | str = True   # "raise" makes the check fail
         self.asked = 0
 
@@ -230,8 +234,9 @@ _REAL = (
     "_offer_usage_limit_choice_for_callback", "_read_usage_queue",
     "_write_usage_queue_atomic", "_usage_queue_append", "_usage_queue_update",
     "_usage_queue_remove", "_usage_queue_promote_expired",
-    "_usage_queue_count_due", "_usage_queue_pop_next_due",
-    "_usage_queue_in_stagger", "_usage_queue_slot_free", "_fire_due_entries",
+    "_queue_may_release", "_usage_queue_in_stagger", "_replay_channel_busy",
+    "_next_release", "_usage_queue_has_release", "_usage_queue_pop_next",
+    "_usage_queue_slot_free", "_fire_due_entries", "_usage_queue_tick_secs",
     "_release_usage_entry", "_replay_usage_entry", "_retire_gate_message",
     "_migrate_relative_image_paths", "_usage_queue_startup_drain",
     "_usage_queue_replay_loop", "_replay_to_thread", "_thread_guest_id", "_thread_guest_ids", "_thread_family", "_family_has_guest", "_replay_callback",
@@ -252,6 +257,9 @@ class _Bot:
         self._usage_queue_lock = asyncio.Lock()
         self._usage_queue_last_release: float | None = None
         self._usage_queue_tasks: set[asyncio.Task] = set()
+        self._replaying_channels: dict[asyncio.Task, str] = {}
+        self._ready_event = asyncio.Event()
+        self._ready_event.set()
         self._runner = _Runner()
         self._store = _Store()
         self._usage_gate_bypass: dict[str, datetime] = {}

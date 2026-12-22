@@ -218,7 +218,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     spawn_err = ctx.runner.check_spawn_allowed()
     if spawn_err:
         if ctx.runner.is_draining:
-            ctx.runner.queue_for_replay({
+            saved = ctx.runner.queue_for_replay({
                 "channel_id": ctx.channel_id,
                 "platform": ctx.platform,
                 "prompt": prompt,
@@ -226,10 +226,16 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
                 "user_id": ctx.user_id,
                 "user_name": ctx.user_name,
                 "is_owner": ctx.is_owner,
+                "source": ctx.source,
+                # Keeps the uploads from the reaper until the message runs.
+                "image_paths": list(ctx.pending_image_paths),
             })
             await ctx.messenger.send_text(
                 ctx.channel_id,
-                "Reboot in progress — your message will be replayed after restart.",
+                "Reboot in progress, and your message could not be saved. "
+                "Please send it again after the restart."
+                if saved is False else
+                "Reboot in progress. Your message will run after the restart.",
             )
         else:
             await ctx.messenger.send_text(ctx.channel_id, spawn_err)

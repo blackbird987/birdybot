@@ -159,8 +159,9 @@ async def spawn_from(
             # Queuing here would put the thread in drain_callback_channel_ids,
             # causing chain resume to skip it (replaying one step, not the chain).
             has_chain = check_session and ctx.store.get_autopilot_chain(check_session)
+            saved = None
             if not has_chain:
-                ctx.runner.queue_for_replay({
+                saved = ctx.runner.queue_for_replay({
                     "channel_id": ctx.channel_id,
                     "platform": ctx.platform,
                     "type": "callback",
@@ -174,7 +175,10 @@ async def spawn_from(
                 })
             await ctx.messenger.send_text(
                 ctx.channel_id,
-                "Reboot in progress — this action will auto-resume after restart.",
+                "Reboot in progress, and this action could not be saved. "
+                "Please tap the button again after the restart."
+                if saved is False else
+                "Reboot in progress. This action will auto-resume after restart.",
             )
         else:
             await ctx.messenger.send_text(ctx.channel_id, spawn_err)

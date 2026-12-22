@@ -77,7 +77,8 @@ Two things do stop the chain:
 - **A reboot drain.** The step stops with the chain's state kept at `plan_check`, so
   boot recovery runs the check again instead of building unchecked. `spawn_from` no
   longer gates `check_session` on `resume_session`: a replay queued for this fresh
-  session would put the thread in the drain queue and make boot recovery skip the chain.
+  session would put a button press for the thread in the restart queue
+  (`docs/design/drain-queue.md`) and make boot recovery skip the chain.
 
 That drain case exposed a bug in every step. A spawn refused during a drain returned
 None, the chain called it a failure, and the chain state was cleared. The chain now

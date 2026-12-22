@@ -22,6 +22,7 @@ import logging
 import os
 import stat
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -67,6 +68,19 @@ def atomic_write_json(
     if trailing_newline:
         text += "\n"
     atomic_write_text(path, text)
+
+
+def set_aside_corrupt(path: Path | str) -> Path:
+    """Move an unreadable file to ``<name>.corrupt-<time>`` and return where.
+
+    For a file whose content is lost if the next write replaces it. Raises
+    ``OSError`` when it cannot be moved, so the caller does not go on to write.
+    """
+    path = Path(path)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    target = path.with_name(f"{path.name}.corrupt-{stamp}")
+    os.replace(path, target)
+    return target
 
 
 def is_within(path: str | Path, root: str | Path) -> bool:
