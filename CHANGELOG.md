@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## v0.102.48, First version of our own app, in three looks (2026-12-22)
+
+### Added
+- **First version of our own app, in three looks to choose from** (start of step 2, `docs/design/own-app.md`). A new `app/` folder with the home and thread screens for a phone, built three ways: conversation first, dashboard first, and a dense list. A start page links to all three. Everything shown is invented sample data: there is no server, login or real thread in it yet, and actions are links to Discord. It also fixes the data contract the server will follow (`app/contract/`). Commands and rules: `app/README.md`.
+- `scripts/app_build.py` builds the app into `data/app/current`. A build that fails at any step leaves the previous one in place, and packages install without running their install scripts or seeing the stored keys. Harness: `scripts/test_app_build.py`, which also runs the app's own tests and scans `app/` for private data.
+
+### Fixed
+- Two test harnesses (`test_kill_shape.py`, `test_stop_sentinel.py`) could time out on a busy machine: a stop signal that landed just before their child's one long sleep had no effect until that sleep ended. The child now sleeps in short steps.
+
 ## v0.102.47, Queued messages survive a reboot (2026-12-22)
 
 ### Fixed

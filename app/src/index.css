@@ -1,0 +1,195 @@
+@import "tailwindcss";
+/* Streamdown brings its own class names, and Tailwind skips node_modules. */
+@source "../node_modules/streamdown/dist/*.js";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The names are shadcn's, because the copied components and Streamdown use them. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--foreground);
+  --color-muted: var(--raised);
+  --color-muted-foreground: var(--quiet);
+  --color-sidebar: var(--surface);
+  --color-border: var(--line);
+  --color-input: var(--line);
+  --color-ring: var(--accent-ink);
+  --color-primary: var(--accent-ink);
+  --color-primary-foreground: var(--background);
+  --color-bubble: var(--bubble);
+
+  /* Marks. */
+  --color-good: #0aac23;
+  --color-warning: #fbb315;
+  --color-critical: #dc3c3d;
+  /* The same as words: light enough to read on every surface here. */
+  --color-good-ink: #6fd580;
+  --color-warning-ink: #fcc64f;
+  --color-critical-ink: #ff9a97;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, "Roboto Mono", "Noto Sans Mono",
+    monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --background: #111317;
+  --surface: #191c22;
+  --raised: #232831;
+  --line: #2f353f;
+  --foreground: #e8eaed;
+  --quiet: #a3abb8;
+  --accent-ink: #84b9f7;
+  --bubble: #1e3b5f;
+}
+[data-look="conversation"] {
+  --background: #161413;
+  --surface: #1f1c1a;
+  --raised: #2b2724;
+  --line: #3a3430;
+  --foreground: #f0ebe6;
+  --quiet: #b3a89e;
+  --accent-ink: #f2b880;
+  --bubble: #4a3423;
+}
+[data-look="dense"] {
+  --background: #0a0b0d;
+  --surface: #121417;
+  --raised: #1c1f24;
+  --line: #262a30;
+  --foreground: #d9dde3;
+  --quiet: #979fab;
+  --accent-ink: #74cbbd;
+  --bubble: #17332f;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html {
+    background: var(--background);
+    /* The bars at the bottom must not hide what the keyboard moved to. */
+    scroll-padding-block: 5rem;
+  }
+  body {
+    min-height: 100dvh;
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-tap-highlight-color: transparent;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent-ink);
+    outline-offset: 2px;
+    border-radius: 0.25rem;
+  }
+  button,
+  summary,
+  select {
+    cursor: pointer;
+  }
+  summary {
+    list-style: none;
+  }
+  summary::-webkit-details-marker {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Markdown. Outside any layer, so it wins from Streamdown's own classes. */
+.md {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.md > * + *,
+.md > div > * + * {
+  margin-block: 0.75em 0;
+}
+.md pre {
+  margin: 0;
+}
+.md p {
+  /* A single line break counts in chat. */
+  white-space: pre-line;
+}
+.md :is([data-streamdown^="heading"]) {
+  margin-block: 1.4em 0.5em;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.md > div > :first-child,
+.md > :first-child {
+  margin-top: 0;
+}
+.md [data-streamdown="heading-1"] {
+  font-size: 1.3em;
+}
+.md [data-streamdown="heading-2"] {
+  font-size: 1.18em;
+}
+.md :is([data-streamdown="heading-3"], [data-streamdown="heading-4"]) {
+  font-size: 1.05em;
+}
+.md :is([data-streamdown="heading-5"], [data-streamdown="heading-6"]) {
+  font-size: 1em;
+}
+.md :is(ul, ol) {
+  margin-block: 0.6em;
+  padding-inline-start: 1.35em;
+  list-style-position: outside;
+}
+.md li {
+  padding-block: 0.15em;
+}
+.md li > p {
+  display: inline;
+}
+.md blockquote {
+  margin-block: 0.75em;
+  border-inline-start: 3px solid var(--line);
+  padding-inline-start: 0.9em;
+  color: var(--quiet);
+  font-style: normal;
+}
+.md [data-streamdown="inline-code"] {
+  border-radius: 0.25rem;
+  background: var(--raised);
+  padding: 0.1em 0.35em;
+  font-size: 0.88em;
+}
+.md hr {
+  margin-block: 1.25em;
+}
+.md th,
+.md td {
+  padding: 0.45em 0.8em;
+  font-size: 0.92em;
+  text-align: start;
+  white-space: nowrap;
+  border-block-end: 1px solid var(--line);
+}
+.md tr:last-child td {
+  border-block-end: 0;
+}
+.md thead {
+  background: var(--raised);
+}
+.md [align="right"],
+.md [style*="right"] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

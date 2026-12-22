@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""The web app in app/: nothing private in it, its build script, its own tests.
+
+Three parts, and only the first always runs:
+
+1. What git would push from app/: no home folders, e-mail addresses, real
+   Discord ids or em dashes, and no installed packages or build output.
+2. ``scripts/app_build.py`` against a tiny fake app without dependencies. Every
+   way a build can fail must leave the previous one live. Needs npm, no network.
+3. The app's type check and unit tests. Needs ``app/node_modules``.
+
+This never installs anything. Without npm, parts 2 and 3 are skipped. Without
+installed packages part 3 is skipped, unless this branch changes app/: then it
+fails and says what to run, because nothing else would test the change.
+
+Run: python scripts/test_app_build.py
+"""
+
+from __future__ import annotations
+
+import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+APP = ROOT / "app"
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import app_build  # noqa: E402
+
+_passed = 0
+_failed = 0
+
+
+def check(name: str, cond: object, detail: str = "") -> None:
+    global _passed, _failed
+    if cond:
+        _passed += 1
+        print(f"  [PASS] {name}")
+    else:
+        _failed += 1
+        print(f"  [FAIL] {name}  {detail}")
+
+
+def git(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+
+
+# --- 1. what would be pushed ------------------------------------------------
+
+PRIVATE = {
+    "home folder": re.compile(r"(?<!\w)/(?:home|Users)/[A-Za-z]|[A-Za-z]:\\+Users\\"),
+    "e-mail address": re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}"),
+    # Sample ids all start with 90000000, which no Discord id does.
+    "Discord id": re.compile(r"(?<!\d)(?!90000000)\d{17,20}(?!\d)"),
+    "em dash": re.compile("\u2014"),
+}
+
+
+def private_things(text: str) -> list[str]:
+    return [
+        f"line {n}: {what}"
+        for n, line in enumerate(text.splitlines(), 1)
+        for what, pattern in PRIVATE.items()
+        if pattern.search(line)
+    ]
+
+
+def test_nothing_private() -> None:
+    print("what git would push from app/")
+    for bad in ("/home/" + "someone/x", "C:\\" + "Users\\x", "a.b@" + "example.com", "1" * 18, "a \u2014 b"):  # portability: ok
+        check(f"the scan sees {bad!r}", private_things(bad))
+    for good in ("#/dense/home/1", "90000000" + "0" * 11, "discord.com/channels/@me", "react@19.3.1"):  # portability: ok
+        check(f"the scan lets {good!r} pass", not private_things(good))
+
+    tracked = git("ls-files", "-z", "app").stdout.split("\0")
+    # Files that are not committed yet count too, or this would only fail later.
+    fresh = git("ls-files", "-z", "--others", "--exclude-standard", "app").stdout.split("\0")
+    files = sorted({f for f in [*tracked, *fresh] if f and (ROOT / f).is_file()})
+    check("app/ has files", files)
+    found = []
+    for name in files:
+        # Other people's package names and addresses, written by npm.
+        if name == "app/package-lock.json":
+            continue
+        try:
+            text = (ROOT / name).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            found.append(f"{name}: not a text file")
+            continue
+        found += [f"{name} {thing}" for thing in private_things(text)]
+    check("nothing private and no em dash", not found, "; ".join(found[:10]))
+    output = [f for f in files if {"node_modules", "dist"} & set(Path(f).parts)]
+    check("no installed packages and no build output", not output, str(output[:5]))
+
+
+# --- 2. the build script ------------------------------------------------------
+
+FAKE_SECRET = "APP_BUILD_TEST_KEY"
+BUILD_OK = """
+import { mkdirSync, writeFileSync } from "node:fs";
+mkdirSync("dist");
+writeFileSync("dist/index.html", "ok");
+writeFileSync("dist/env.json", JSON.stringify(process.env));
+"""
+
+
+def fake_app(at: Path) -> Path:
+    at.mkdir()
+    package = {"name": "fake", "version": "0.0.0", "private": True}
+    (at / "package.json").write_text(json.dumps({
+        **package,
+        "scripts": {"typecheck": "node typecheck.mjs", "build": "node build.mjs"},
+    }), encoding="utf-8")
+    (at / "package-lock.json").write_text(json.dumps({
+        **package, "lockfileVersion": 3, "requires": True, "packages": {"": package},
+    }), encoding="utf-8")
+    (at / "typecheck.mjs").write_text("", encoding="utf-8")
+    (at / "build.mjs").write_text(BUILD_OK, encoding="utf-8")
+    # Must not come along: a stale dist would pass for a fresh one.
+    (at / "dist").mkdir()
+    (at / "dist" / "index.html").write_text("stale", encoding="utf-8")
+    return at
+
+
+def run_build(app: Path, out: Path) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "app_build.py"), "--app-dir", str(app), "--out", str(out)],
+        capture_output=True, text=True, encoding="utf-8", timeout=120,
+        env={**os.environ, FAKE_SECRET: "must-not-leak"},
+    )
+
+
+def test_build_script(tmp: Path) -> None:
+    print("app_build.py against a fake app")
+    app, out = fake_app(tmp / "app"), tmp / "out"
+    current = out / "current"
+
+    done = run_build(app, out)
+    check("a good build passes", done.returncode == 0, done.stderr)
+    if done.returncode != 0:
+        return
+    check("current is a relative link", current.is_symlink() and not os.path.isabs(os.readlink(current)))
+    check("it serves the fresh index.html", (current / "index.html").read_text(encoding="utf-8") == "ok")
+    check("it prints the path and the build id",
+          str(current) in done.stdout and current.resolve().name in done.stdout, done.stdout)
+    env = json.loads((current / "env.json").read_text(encoding="utf-8"))
+    check("a key in the environment does not reach npm", FAKE_SECRET not in env)
+    check("PATH does", any(k.upper() == "PATH" for k in env))
+
+    first = current.resolve()
+    good = {name: (app / name).read_text(encoding="utf-8") for name in ("typecheck.mjs", "build.mjs")}
+    failures = [
+        ("a failing type check", "typecheck.mjs", "console.log('type trouble'); process.exit(2)", "type trouble"),
+        ("a failing build", "build.mjs", "console.error('build trouble'); process.exit(1)", "build trouble"),
+        ("a build without index.html", "build.mjs", "import 'node:fs'", "index.html"),
+    ]
+    for name, file, source, words in failures:
+        (app / file).write_text(source, encoding="utf-8")
+        done = run_build(app, out)
+        check(f"{name} fails", done.returncode == 1, str(done.returncode))
+        check(f"{name} says why", words in done.stderr, done.stderr)
+        check(f"{name} leaves the old build live", current.resolve() == first and (current / "index.html").is_file())
+        left = [p.name for p in out.iterdir() if p.name not in ("builds", "current")]
+        check(f"{name} leaves nothing behind", not left and len(list((out / "builds").iterdir())) == 1, str(left))
+        (app / file).write_text(good[file], encoding="utf-8")
+
+    done = run_build(app, out)
+    check("the next good build takes over", done.returncode == 0 and current.resolve() != first, done.stderr)
+
+    second = current.resolve()
+    # A leftover that cannot be looked at, like one another build just removed.
+    (out / f"{app_build.SCRATCH_PREFIX}gone").symlink_to("nowhere")
+    done = run_build(app, out)
+    check("trouble with tidying up does not fail a finished build",
+          done.returncode == 0 and current.resolve() != second, done.stderr)
+    check("but is reported", "could not be cleaned up" in done.stderr, done.stderr)
+
+    real = tmp / "real"
+    (real / "current").mkdir(parents=True)
+    (real / "current" / "keep.txt").write_text("mine", encoding="utf-8")
+    done = run_build(app, real)
+    check("a real folder at current is refused", done.returncode == 1 and "real file or folder" in done.stderr, done.stderr)
+    check("and left alone", (real / "current" / "keep.txt").is_file() and len(list(real.iterdir())) == 1)
+
+
+def test_prune(tmp: Path) -> None:
+    print("pruning")
+    out = tmp / "prune"
+    names = [f"2026010{n}-120000-abcde{n}" for n in range(1, 7)]
+    for name in [*names, "my-own-folder"]:
+        (out / "builds" / name).mkdir(parents=True)
+    # Someone went back to the oldest one by hand.
+    try:
+        (out / "current").symlink_to(Path("builds") / names[0], target_is_directory=True)
+    except OSError as exc:
+        print(f"  [SKIP] this machine cannot make symlinks: {exc}")
+        return
+    app_build.prune(out)
+    left = {p.name for p in (out / "builds").iterdir()}
+    check("keeps the newest three, the live one and what is not ours",
+          left == {names[0], *names[-3:], "my-own-folder"}, str(sorted(left)))
+
+
+def test_default_out(tmp: Path) -> None:
+    print("where it goes without --out")
+    from bot import config
+
+    root, data = app_build.ROOT, config.DATA_DIR
+    worktree = tmp / "worktree"
+    worktree.mkdir()
+    (worktree / ".git").write_text("gitdir: elsewhere", encoding="utf-8")
+    try:
+        app_build.ROOT = worktree
+        config.DATA_DIR = Path("data")
+        check("a relative data folder is the checkout's own",
+              app_build.default_out() == (worktree / "data" / "app").resolve())
+        config.DATA_DIR = tmp / "live"
+        try:
+            app_build.default_out()
+            refused = False
+        except app_build.BuildError:
+            refused = True
+        check("a worktree does not write into the live data folder", refused)
+        (worktree / ".git").unlink()
+        check("the main checkout does", app_build.default_out() == (tmp / "live" / "app").resolve())
+    finally:
+        app_build.ROOT, config.DATA_DIR = root, data
+
+
+# --- 3. the app's own tests ---------------------------------------------------
+
+
+def app_changed() -> bool:
+    if git("status", "--porcelain", "app").stdout.strip():
+        return True
+    base = git("merge-base", "HEAD", "master").stdout.strip()
+    return bool(base) and git("diff", "--quiet", base, "HEAD", "--", "app").returncode == 1
+
+
+def test_app(npm: str) -> None:
+    print("the app's type check and unit tests")
+    if not (APP / "node_modules").is_dir():
+        how = "cd app && npm ci --ignore-scripts"
+        if app_changed():
+            check("packages are installed", False, f"this branch changes app/, so run: {how}")
+        else:
+            print(f"  [SKIP] app/node_modules is missing. To run these: {how}")
+        return
+    # Side by side. Output to files, so a full pipe cannot stop either one.
+    with tempfile.TemporaryDirectory() as logs:
+        running = []
+        for script in ("typecheck", "test"):
+            log = open(Path(logs) / script, "w+", encoding="utf-8", errors="replace")
+            proc = subprocess.Popen([npm, "run", script], cwd=APP, env=app_build.npm_env(),
+                                    stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                    start_new_session=os.name != "nt")
+            running.append((script, proc, log))
+        try:
+            for script, proc, log in running:
+                try:
+                    code: int | str = proc.wait(timeout=240)
+                except subprocess.TimeoutExpired:
+                    app_build.stop_tree(proc)
+                    code = "timeout"
+                log.seek(0)
+                check(f"npm run {script}", code == 0, f"({code})\n" + log.read()[-4000:])
+        finally:
+            for _, proc, log in running:
+                if proc.poll() is None:
+                    app_build.stop_tree(proc)
+                log.close()
+
+
+def main() -> int:
+    test_nothing_private()
+    with tempfile.TemporaryDirectory() as folder:
+        tmp = Path(folder).resolve()
+        test_default_out(tmp)
+        npm = shutil.which("npm")
+        if npm is None or shutil.which("node") is None:
+            print("  [SKIP] Node.js or npm is not installed: no build and no app tests")
+        else:
+            test_prune(tmp)
+            test_build_script(tmp)
+            test_app(npm)
+    print(f"\n{_passed} passed, {_failed} failed")
+    return 1 if _failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

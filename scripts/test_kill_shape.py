@@ -125,13 +125,16 @@ def _check_shape_table(failures: list[str]) -> None:
 # ---------------------------------------------------------------------------
 
 # Traps SIGTERM, cleans up, exits 128+15 — what the Claude CLI binary does.
+# Short sleeps on purpose: Python runs the handler between two instructions, so a
+# signal that lands just before a sleep starts waits until that sleep is over.
 _GRACEFUL_CHILD = """
 import signal, sys, time
 def bye(signum, frame):
     sys.exit(128 + signum)
 signal.signal(signal.SIGTERM, bye)
 print("ready", flush=True)
-time.sleep(60)
+while True:
+    time.sleep(0.05)
 """
 
 # Ignores SIGTERM entirely, so it has to be SIGKILLed — the escalation path
