@@ -105,6 +105,10 @@ accounts, else seven days), `on` switches it back on. All of it is in `platform_
 under `usage_brake` and needs no reboot. 50 is the most, because a larger reserve would
 hold work for most of the week. `USAGE_BRAKE_ENABLED=0` removes it altogether.
 
+The note on a thread that its held start went or was cancelled is saved with
+`save_forum_map`. A bare `store.save()` writes the forum map without it, and after a
+restart a cancelled child would keep its wave waiting.
+
 The Ark gets one post when a hold starts and one when it ends, with the reason. The open
 notice is kept in the state, so a restart repeats neither.
 
@@ -127,6 +131,9 @@ Record: `study/findings/`, "Unattended starts wait for the last part of the week
 
 - The line is on starts. Runs already going when it is reached go on, so usage can pass
   90% and does.
+- An access token lasts a few hours and only a running session renews it. With nothing
+  running for that long there is no reading, so the brake opens and The Ark says so. The
+  first held start renews the token, and the brake can hold again from the next reading.
 - An idle second account with an expired token can open the brake for a short time.
 - A chain the owner approved can use the whole reserve.
 - A cooldown retry of a spawned child is recorded as failed while it is parked, held or

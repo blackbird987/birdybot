@@ -529,9 +529,8 @@ async def drain_pending_verify(bot: ClaudeBot, repo_name: str | None = None) -> 
         for repo in repos:
             pending[repo]["held"] = True
             log.info(
-                "Usage brake: holding %d post-deploy check(s) of %s (weekly at %.0f%%, lifts %s)",
-                len(pending[repo]["entries"]), repo, decision.week_pct,
-                decision.lifts_at.isoformat(),
+                "Usage brake: holding %d post-deploy check(s) of %s (%s)",
+                len(pending[repo]["entries"]), repo, decision.why_held,
             )
         if repos:
             _set_pending(store, pending)

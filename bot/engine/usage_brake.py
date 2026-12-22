@@ -57,6 +57,11 @@ class Decision(NamedTuple):
     lifts_at: datetime | None = None
     resets_at: datetime | None = None
 
+    @property
+    def why_held(self) -> str:
+        """For the log line of something this decision holds."""
+        return f"weekly at {self.week_pct:.0f}%, lifts {self.lifts_at.isoformat()}"
+
 
 _OPEN_UNKNOWN = Decision(False, NO_READING)
 
@@ -213,8 +218,7 @@ async def may_start_unattended(store, what: str) -> bool:
     if decision.holding:
         if what not in _held:
             _held.add(what)
-            log.info("Usage brake: holding %s (weekly at %.0f%%, lifts %s)",
-                     what, decision.week_pct, decision.lifts_at.isoformat())
+            log.info("Usage brake: holding %s (%s)", what, decision.why_held)
         return False
     if what in _held:
         _held.discard(what)
@@ -226,8 +230,7 @@ async def skip_round(store, what: str) -> bool:
     """Skip this one, for work that is dropped while the brake holds, not kept."""
     decision = await evaluate(store)
     if decision.holding:
-        log.info("Usage brake: skipped %s (weekly at %.0f%%, lifts %s)",
-                 what, decision.week_pct, decision.lifts_at.isoformat())
+        log.info("Usage brake: skipped %s (%s)", what, decision.why_held)
     return decision.holding
 
 
@@ -246,9 +249,8 @@ def hold_entry(store, entry: dict, what: str) -> dict | None:
     except Exception:
         log.exception("Usage brake: could not hold %s, starting it", what)
         return None
-    log.info("Usage brake: holding %s in %s as %s (weekly at %.0f%%, lifts %s)",
-             what, saved.get("channel_id"), saved["qid"], decision.week_pct,
-             decision.lifts_at.isoformat())
+    log.info("Usage brake: holding %s in %s as %s (%s)",
+             what, saved.get("channel_id"), saved["qid"], decision.why_held)
     return saved
 
 

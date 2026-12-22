@@ -693,6 +693,8 @@ async def test_retries_stagger_with_defaults() -> None:
         clock = [0.0]
         last_release = [float("-inf")]
         due = [(0, str(i), _inst(f"q-{i}")) for i in range(50)]
+        for _, _, inst in due:
+            inst.cooldown_retry_at = "2026-10-15T00:00:00+00:00"
         namespace = {
             "due": due, "config": config, "runner": runner,
             "time": SimpleNamespace(monotonic=lambda: clock[0]),
@@ -727,6 +729,11 @@ async def test_retries_stagger_with_defaults() -> None:
         check(await released(), "a freed slot must release the next retry")
         runner._semaphore.release()
         check(not await released(), "the stagger must still space the next one")
+
+        # Retried or cancelled by hand while the loop was reading the usage.
+        clock[0] += stagger * 10
+        due[0][2].cooldown_retry_at = None
+        check(not await released(), "a retry no longer parked must not be released")
     finally:
         (config.CLAUDE_ACCOUNTS, config.MAX_CONCURRENT, config.USAGE_PACE_ENABLED) = saved
 

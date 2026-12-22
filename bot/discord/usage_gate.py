@@ -309,7 +309,13 @@ class UsageGateMixin:
             return None
         info = lookup[1]
         setattr(info, field, time.time())
-        self._store.save()
+        try:
+            # Not store.save(): that writes the forum map as it was last saved,
+            # without this stamp.
+            self._forums.save_forum_map()
+        except Exception:
+            # The start or cancel this notes already happened. It must go on.
+            log.warning("Usage brake: could not save %s of %s", field, channel_id, exc_info=True)
         return info.parent_thread_id
 
     # --- Persistent queue helpers (atomic, lock-serialized) ---

@@ -52,7 +52,7 @@ from bot.discord import (  # noqa: E402
     fleet, idle, interactions, orchestrator as orch, prompt_review, thread_ctx, usage_gate,
 )
 from bot.discord.bot import ClaudeBot  # noqa: E402
-from bot.discord.forums import ThreadInfo  # noqa: E402
+from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
 from bot.engine import (  # noqa: E402
     auto_fix, commands, instance_cmds, judge, pending, plan_usage, usage_brake, workflows,
 )
@@ -223,6 +223,9 @@ class _Forums:
         ctx.maybe_prime_briefing = lambda mode: None
 
     def persist_ctx_settings(self, ctx):
+        pass
+
+    def save_forum_map(self):
         pass
 
 
@@ -1088,8 +1091,27 @@ async def case_waves() -> None:
     await qbot.later(STAGGER)
     stamp = qbot._forums.threads["12"].brake_released_at
     check(stamp and abs(real_time.time() - stamp) < 60, "the queue notes when it let the child go", stamp)
-    reloaded = ThreadInfo.from_dict(qbot._forums.threads["12"].to_dict())
-    check(reloaded.brake_released_at == stamp, "and the note survives a restart")
+
+    # Through the real forum map and the real state file, as a restart reads them.
+    forums = ForumManager(None, qbot._store, 1)
+    forums._forum_projects["Repo"] = ForumProject(
+        repo_name="Repo", forum_channel_id="5",
+        threads={"12": ThreadInfo(thread_id="12", parent_thread_id="10")})
+    forums.save_forum_map()
+    qbot._forums = forums
+    for field in ("brake_released_at", "held_cancelled_at"):
+        check(qbot._stamp_brake_time("12", field) == "10", f"{field}: the parent is named")
+        after = ForumManager(None, StateStore(folder / "state.json", folder / "results"), 1)
+        after.load_forum_map()
+        info = after.thread_to_project("12")[1]
+        check(getattr(info, field) and getattr(info, field) == getattr(
+            forums.thread_to_project("12")[1], field), f"{field} survives a restart")
+
+    def broken(**_kw):
+        raise RuntimeError("disk")
+    forums.save_forum_map = broken
+    check(qbot._stamp_brake_time("12", "brake_released_at") == "10",
+          "a note that cannot be saved does not stop the start")
 
     bot, threads, insts = _wave({"hours": 13})
     threads["12"].brake_released_at = real_time.time() - 5 * 60

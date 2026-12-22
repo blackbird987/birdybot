@@ -103,8 +103,8 @@ class ThreadInfo:
     parent_thread_id: str | None = None
     # Orchestrator wave cap: count of children this thread has spawned in the
     # current orchestration run. Resets to 0 when the user types a fresh message
-    # (every other entry path — replay/schedule/autopilot/callback_resume/
-    # spawn_dispatch — leaves it intact so the cap survives across the loop).
+    # (every other entry path: replay/schedule/autopilot/callback_resume/
+    # wave_resume/spawn_dispatch, leaves it intact so the cap survives across the loop).
     spawn_wave_count: int = 0
     # Spawn-color slot index (0..6). Stamped on every family member by
     # spawn_colors helpers. Lets the family self-heal after state loss and

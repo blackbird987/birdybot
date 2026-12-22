@@ -664,7 +664,11 @@ async def run() -> int | None:
                 if due and (
                     time.monotonic() - _cooldown_last_release[0]
                     >= config.COOLDOWN_RETRY_STAGGER_SECS
-                ) and await runner.usage_slot_free(due[0][2]):
+                ) and await runner.usage_slot_free(due[0][2]) and (
+                    # The owner may have retried or cancelled it by hand while
+                    # the usage was being read.
+                    due[0][2].cooldown_retry_at
+                ):
                     inst = due[0][2]
                     if len(due) > 1:
                         log.info(
