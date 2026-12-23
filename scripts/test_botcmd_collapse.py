@@ -125,6 +125,13 @@ _wake_days = collapse_bot_directives(
 _check("3d renders as days, not hours", format_delay_secs(3 * 86400) == "3.0 d")
 _check("chip quotes the armed delay", "in 3.0 d" in _wake_days)
 _check("chip still carries the reason", "PR review lands" in _wake_days)
+for _args in ('delay=2h30m', 'delay="2h 30m"', 'delay=2h 30m'):
+    _check(f"chip quotes the armed compound delay ({_args})",
+           f"in {format_delay_secs(9000)}" in collapse_bot_directives(
+               f"[BOT_CMD: /wake {_args} reason=x]\n~~~wake\nx\n~~~\n"))
+_check("chip omits a delay it cannot read whole",
+       " in " not in _chips(collapse_bot_directives(
+           "[BOT_CMD: /wake delay=2 hours reason=x]\n~~~wake\nx\n~~~\n"))[0])
 _wake_bad = collapse_bot_directives(
     '[BOT_CMD: /wake delay=soon reason="garbage delay"]\n~~~wake\nx\n~~~\n'
 )

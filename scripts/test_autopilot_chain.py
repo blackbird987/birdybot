@@ -147,6 +147,7 @@ class FakeRunner:
         self.began: list[str] = []
         self.ended: list[str] = []
         self._last_merge_failure_kind: dict[str, str | None] = {}
+        self._last_merge_failure_note: dict[str, str] = {}
         self.rescue_sha: str | None = None
         self.rescued: list[str] = []
         self.discarded: list[str] = []

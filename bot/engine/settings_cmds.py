@@ -19,6 +19,7 @@ from bot.platform.formatting import (
     normalize_model,
     short_model_label,
 )
+from bot.textutil import read_duration
 
 log = logging.getLogger(__name__)
 
@@ -321,19 +322,34 @@ async def on_alias(ctx: RequestContext, text: str) -> None:
 
 # --- /schedule ---
 
+def _schedule_span(token: str, *, recurring: bool) -> int | None:
+    """A ``/schedule`` duration such as ``30m`` or ``2h30m``, else ``None``.
+
+    One word on purpose: with "every 1h 5m candles report" the prompt starts at
+    "5m". A unit is required, because a bare number here is a missing one.
+    ``recurring`` takes no seconds and nothing under a minute, so "0.5m" is no
+    way around that.
+    """
+    if not token[-1:].isalpha():
+        return None
+    secs = read_duration(token)
+    if recurring and secs is not None and (secs < 60 or "s" in token.lower()):
+        return None
+    return secs
+
+
 async def on_schedule(ctx: RequestContext, text: str) -> None:
     text = text.strip()
 
     if text.startswith("every "):
-        match = re.match(r'every\s+(\d+)([mhd])\s+(.*)', text, re.DOTALL)
-        if not match:
-            await ctx.messenger.send_text(ctx.channel_id, "Usage: /schedule every <N><m|h|d> <prompt>")
+        match = re.match(r'every\s+(\S+)\s+(.*)', text, re.DOTALL)
+        interval_secs = _schedule_span(match.group(1), recurring=True) if match else None
+        if interval_secs is None:
+            await ctx.messenger.send_text(
+                ctx.channel_id,
+                "Usage: /schedule every <N><m|h|d|w> <prompt> (or 2h30m, without spaces)")
             return
-        amount = int(match.group(1))
-        unit = match.group(2)
-        prompt = match.group(3).strip()
-        multiplier = {"m": 60, "h": 3600, "d": 86400}
-        interval_secs = amount * multiplier[unit]
+        prompt = match.group(2).strip()
         mode = "explore"
         if "--build" in prompt:
             mode = "build"
@@ -341,22 +357,19 @@ async def on_schedule(ctx: RequestContext, text: str) -> None:
         sched = ctx.store.add_schedule(prompt=prompt, interval_secs=interval_secs, mode=mode)
         await ctx.messenger.send_text(
             ctx.channel_id,
-            f"Schedule {sched.id} created: every {amount}{unit}\n"
+            f"Schedule {sched.id} created: every {match.group(1)}\n"
             f"Next run: {sched.next_run_at[:16] if sched.next_run_at else 'soon'}",
         )
 
     elif text.startswith("at "):
-        rel_match = re.match(r'at\s+\+(\d+)([smhd])\s+(.*)', text, re.DOTALL)
+        rel_match = re.match(r'at\s+\+(\S+)\s+(.*)', text, re.DOTALL)
+        delta_secs = _schedule_span(rel_match.group(1), recurring=False) if rel_match else None
         abs_match = re.match(r'at\s+(\d{1,2}:\d{2})\s+(.*)', text, re.DOTALL)
 
-        if rel_match:
-            amount = int(rel_match.group(1))
-            unit = rel_match.group(2)
-            prompt = rel_match.group(3).strip()
-            multiplier = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-            delta = timedelta(seconds=amount * multiplier[unit])
-            run_at = datetime.now(timezone.utc) + delta
-            time_label = f"+{amount}{unit}"
+        if delta_secs is not None:
+            prompt = rel_match.group(2).strip()
+            run_at = datetime.now(timezone.utc) + timedelta(seconds=delta_secs)
+            time_label = f"+{rel_match.group(1)}"
         elif abs_match:
             time_str = abs_match.group(1)
             prompt = abs_match.group(2).strip()
@@ -370,7 +383,9 @@ async def on_schedule(ctx: RequestContext, text: str) -> None:
                 run_at += timedelta(days=1)
             time_label = f"{time_str} UTC"
         else:
-            await ctx.messenger.send_text(ctx.channel_id, "Usage: /schedule at <HH:MM|+Nm|+Nh> <prompt>")
+            await ctx.messenger.send_text(
+                ctx.channel_id,
+                "Usage: /schedule at <HH:MM|+Nm|+Nh> <prompt> (or +2h30m, without spaces)")
             return
 
         mode = "explore"

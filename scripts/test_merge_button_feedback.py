@@ -108,6 +108,7 @@ class _Runner:
         self.merges = 0
         self.discards = 0
         self._last_merge_failure_kind: dict = {}
+        self._last_merge_failure_note: dict = {}
         self._processes: dict = {}
 
     def active_instance_for_session(self, _sid):  # noqa: ANN001

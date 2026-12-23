@@ -160,6 +160,31 @@ def _run(text, *, source="user_message", branch=None, warn=False, nudge=0,
 _PROMISE = "Tests are running. I'll report back when the tests finish."
 
 
+# ---- A duration that could not be read is said, once --------------------
+print("An unreadable wait is named in the one confirmation message")
+for _args, _arms, _parts in (
+    ("delay=2h3x", "wakes", ('"2h3x"', "the default", "I'll check back in ~3 min")),
+    ("delay=2 hours", "wakes", ('"2 hours"', "the default")),
+):
+    c = _run(f"[BOT_CMD: /wake {_args}]\n~~~wake\ngo\n~~~")
+    _check(f"/wake {_args}: armed", len(getattr(c.store, _arms)) == 1)
+    _check(f"/wake {_args}: exactly one message", len(c.messenger.sent) == 1)
+    _check(f"/wake {_args}: names the value and the default",
+           all(p in c.messenger.sent[0] for p in _parts))
+for _args, _shown in (("delay=2h30m", "2.5 h"), ("delay=2h 30m", "2.5 h"), ("reason=x", "3 min")):
+    c = _run(f"[BOT_CMD: /wake {_args}]\n~~~wake\ngo\n~~~")
+    _check(f"/wake {_args}: one plain confirmation",
+           len(c.messenger.sent) == 1 and _shown in c.messenger.sent[0]
+           and "couldn't read" not in c.messenger.sent[0])
+c = _run("[BOT_CMD: /watch pid=1 timeout=3days]\n~~~watch\ngo\n~~~")
+_check("/watch timeout=3days: armed, one message naming the value and what is used",
+       len(c.store.watches) == 1 and len(c.messenger.sent) == 1
+       and '"3days"' in c.messenger.sent[0] and "6.0 h" in c.messenger.sent[0])
+c = _run("[BOT_CMD: /watch pid=1 timeout=2h30m]\n~~~watch\ngo\n~~~")
+_check("/watch timeout=2h30m: no notice",
+       len(c.messenger.sent) == 1 and "couldn't read" not in c.messenger.sent[0])
+
+
 # ---- Detection: real promises ------------------------------------------
 print("A promise to continue after this turn must be detected")
 _detect("I'll report back when the tests finish", True)

@@ -69,6 +69,15 @@ def merge_failed_banner(failure_kind: str | None) -> str:
             "counts above). Nothing was changed. Run `git pull --rebase` "
             "in the main repo to reconcile, then tap **Try Merge Again**."
         )
+    if failure_kind == "stray_files":
+        # No Resolve with Claude here either: the file is in the main repo,
+        # and the resolver only works inside the build's own worktree.
+        return (
+            "Auto-merge stopped: untracked files in the main repo are where the "
+            "branch adds its own, and they could not be moved out of the way "
+            "safely. Move or rename what is named above, then tap **Try Merge "
+            "Again**. **Discard** drops the branch."
+        )
     return (
         "Auto-merge failed. Tap **Try Merge Again** to retry "
         "(useful if a parallel build just completed) or **Discard** "

@@ -34,7 +34,7 @@ from bot.claude.types import Watch
 from bot.fsutil import is_env_file, is_within, open_contained
 from bot.platform.base import ButtonSpec
 from bot.platform.formatting import format_delay_secs
-from bot.textutil import directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration, parse_iso_utc, text_bar
+from bot.textutil import directive_duration, directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration, parse_iso_utc, read_duration, text_bar, unreadable_duration_note
 
 if TYPE_CHECKING:
     from bot.platform.base import Messenger
@@ -123,8 +123,8 @@ def parse_watch_directive(text: str) -> dict | None:
             "log": log_path,
             "progress": (kv.get("progress") or "").strip(),
             "label": (kv.get("label") or "").strip(),
-            "timeout": kv.get("timeout"),
-            "every": kv.get("every"),
+            "timeout": directive_duration(m.group(1) or "", "timeout"),
+            "every": directive_duration(m.group(1) or "", "every"),
         }
     return None
 
@@ -352,16 +352,36 @@ def _stop_buttons(watch: Watch) -> list[list[ButtonSpec]]:
 
 # --- Arming -----------------------------------------------------------------
 
+def _timeout_secs(data: dict) -> int:
+    timeout = parse_duration(data.get("timeout"), config.WATCH_DEFAULT_TIMEOUT_SECS)
+    return max(60, min(timeout, config.WATCH_MAX_TIMEOUT_SECS))
+
+
+def _every_secs(data: dict) -> int:
+    every = parse_duration(data.get("every"), config.WATCH_HEARTBEAT_SECS)
+    return max(config.WATCH_MIN_HEARTBEAT_SECS, every)
+
+
+def unreadable_fields(data: dict) -> list[str]:
+    """One sentence per duration that was written but not understood.
+
+    Said once, in the message that confirms the watch, so it is not kept on
+    the Watch record.
+    """
+    return [
+        unreadable_duration_note(name, data[key], format_delay_secs(used(data)))
+        for key, name, used in (("timeout", "timeout", _timeout_secs),
+                                ("every", "update interval", _every_secs))
+        if data.get(key) and read_duration(data[key]) is None
+    ]
+
+
 def build_watch(
     data: dict, *, channel_id: str, repo_name: str = "", repo_path: str = "",
     now: datetime | None = None,
 ) -> Watch:
     """Turn a parsed directive into a Watch record (not yet stored)."""
     now = now or datetime.now(timezone.utc)
-    timeout = parse_duration(data.get("timeout"), config.WATCH_DEFAULT_TIMEOUT_SECS)
-    timeout = max(60, min(timeout, config.WATCH_MAX_TIMEOUT_SECS))
-    every = parse_duration(data.get("every"), config.WATCH_HEARTBEAT_SECS)
-    every = max(config.WATCH_MIN_HEARTBEAT_SECS, every)
     pid = data.get("pid")
     return Watch(
         id="",                    # assigned by store.add_watch
@@ -374,8 +394,8 @@ def build_watch(
         progress_re=data.get("progress", ""),
         done_re=data.get("done", ""),
         armed_at=now.isoformat(),
-        timeout_at=(now + timedelta(seconds=timeout)).isoformat(),
-        every_secs=every,
+        timeout_at=(now + timedelta(seconds=_timeout_secs(data))).isoformat(),
+        every_secs=_every_secs(data),
         repo_name=repo_name,
         repo_path=repo_path,
     )

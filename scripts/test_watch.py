@@ -202,6 +202,28 @@ check("a unit typo falls back, not its prefix",
       watches.parse_duration("3days", 777), 777)
 check("garbage falls back", watches.parse_duration("soonish", 777), 777)
 check("None falls back", watches.parse_duration(None, 777), 777)
+check("a compound", watches.parse_duration("2h30m", 0), 9000)
+
+
+def _armed(args: str):
+    data = watches.parse_watch_directive(
+        f"[BOT_CMD: /watch pid=1 {args}]\n~~~watch\ngo\n~~~")
+    at = datetime(2026, 12, 23, tzinfo=timezone.utc)
+    watch = watches.build_watch(data, channel_id="1", now=at)
+    span = datetime.fromisoformat(watch.timeout_at) - at
+    return int(span.total_seconds()), watch.every_secs, watches.unreadable_fields(data)
+
+
+check("an unquoted spaced timeout is read whole",
+      _armed("timeout=2h 30m every=1m 30s"), (9000, 90, []))
+check("absent durations give no notice",
+      _armed("label=x"), (config.WATCH_DEFAULT_TIMEOUT_SECS, config.WATCH_HEARTBEAT_SECS, []))
+_t, _e, _notes = _armed("timeout=3days every=soon")
+check("unreadable durations still arm with the defaults",
+      (_t, _e), (config.WATCH_DEFAULT_TIMEOUT_SECS, config.WATCH_HEARTBEAT_SECS))
+ok("both are named with the value used instead",
+   len(_notes) == 2 and '"3days"' in _notes[0] and "6.0 h" in _notes[0]
+   and '"soon"' in _notes[1] and "2 min" in _notes[1])
 
 
 # ------------------------------------------------------------- liveness ---

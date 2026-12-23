@@ -17,7 +17,7 @@ from bot.platform.formatting import (
     resolver_running_button_specs,
 )
 
-from bot.claude.runner import MERGE_FAIL_DIVERGED
+from bot.claude.runner import MERGE_FAIL_DIVERGED, MERGE_FAIL_STRAY_FILES
 
 log = logging.getLogger(__name__)
 
@@ -154,6 +154,16 @@ async def _on_resolve_merge(
             "have diverged, which the resolver can't fix. Run "
             "`git pull --rebase` in the main repo to reconcile, then tap "
             "Try Merge Again.",
+            buttons=merge_failed_button_specs(inst.id),
+        )
+        return
+    if pending.get("failure_kind") == MERGE_FAIL_STRAY_FILES:
+        # Same reasoning: the file sits in the main repo, not in the worktree.
+        await ctx.messenger.send_text(
+            ctx.channel_id,
+            "This failure isn't a merge conflict: untracked files in the main "
+            "repo are in the way, which the resolver can't fix. Move or rename "
+            "the files named in the failure message, then tap Try Merge Again.",
             buttons=merge_failed_button_specs(inst.id),
         )
         return

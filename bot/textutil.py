@@ -118,28 +118,79 @@ def parse_iso_utc(raw: object) -> datetime | None:
 # module is the only place all three can reach without closing a cycle.
 #
 # Anchored on purpose: "3days" is a typo, not three days, and must fall back
-# rather than silently parse as its "3d" prefix.
+# rather than silently parse as its "3d" prefix. The same goes for compounds
+# (`_read_compound`).
 _DURATION_RE = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*([smhdw]?)\s*$", re.IGNORECASE)
 _DURATION_MULT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+# One part of a compound such as "2h30m". Read part by part rather than with
+# one big pattern of optional groups, whose adjacent whitespace runs would
+# backtrack badly on a long unreadable value.
+_DURATION_PART_RE = re.compile(r"\s*(\d+)\s*([wdhms])", re.IGNORECASE)
+_DURATION_ORDER = "wdhms"
+
+
+def _read_compound(text: str) -> int | None:
+    """``"2h30m"`` / ``"1d 6h"`` -> seconds, or ``None``.
+
+    Whole numbers only, each unit at most once, largest unit first. Anything
+    looser is more likely a typo than a time: "30m2h" and "2h2h" have no one
+    obvious meaning, and "2h30" does not say thirty of what.
+    """
+    total, pos, last = 0, 0, -1
+    text = text.rstrip()
+    while pos < len(text):
+        m = _DURATION_PART_RE.match(text, pos)
+        if not m:
+            return None
+        unit = m.group(2).lower()
+        rank = _DURATION_ORDER.index(unit)
+        if rank <= last:
+            return None
+        total += int(m.group(1)) * _DURATION_MULT[unit]
+        pos, last = m.end(), rank
+    return total if last >= 0 else None
+
+
+def read_duration(raw: object) -> int | None:
+    """``"6h"`` / ``"2h30m"`` / ``"1d 6h"`` / ``"3600"`` -> seconds, else ``None``.
+
+    ``None`` means absent or unreadable, so a caller that has to say "I could
+    not read that" can tell it apart from a real value. A bare number is
+    seconds, so the older numeric-only spellings still parse identically.
+    """
+    if raw is None:
+        return None
+    text = str(raw)
+    try:
+        m = _DURATION_RE.match(text)
+        if m:
+            return int(float(m.group(1)) * _DURATION_MULT[m.group(2).lower()])
+        return _read_compound(text)
+    except (ValueError, KeyError, OverflowError):
+        return None
 
 
 def parse_duration(raw: str | None, default: int) -> int:
-    """``"6h"`` / ``"90m"`` / ``"2d"`` / ``"3600"`` -> seconds. Garbage -> ``default``.
+    """`read_duration`, with ``default`` for anything absent or unreadable.
 
-    Sessions write durations the way humans do, and a typo'd unit must not
-    silently drop the request that carried it — every caller falls back to its
-    own default instead. A bare number is seconds, so the older numeric-only
-    spellings of both directives still parse identically.
+    A typo'd unit must not drop the request that carried it, so every caller
+    falls back to its own default. The caller that arms something also has to
+    SAY it did (`unreadable_duration_note`): a silent fallback turned a wait of
+    hours into three minutes.
     """
-    if raw is None:
-        return default
-    m = _DURATION_RE.match(str(raw))
-    if not m:
-        return default
-    try:
-        return int(float(m.group(1)) * _DURATION_MULT[m.group(2).lower()])
-    except (ValueError, KeyError, OverflowError):
-        return default
+    secs = read_duration(raw)
+    return default if secs is None else secs
+
+
+def shown_value(raw: object, limit: int = 40) -> str:
+    """A value somebody typed, made safe to quote back inside one line of chat."""
+    text = flatten(flatten(raw).replace("`", ""))
+    return hard_clip(text, limit, "...").replace("@", "@\u200b")
+
+
+def unreadable_duration_note(name: str, raw: object, used: str) -> str:
+    """One sentence saying ``raw`` was not understood and what is used instead."""
+    return f'I couldn\'t read the {name} "{shown_value(raw)}", so I\'m using {used}.'
 
 
 # --- Tilde-fenced directive bodies -----------------------------------------
@@ -289,6 +340,41 @@ DIRECTIVE_KV_RE = re.compile(r'''(\w+)=(?:"([^"]*)"|'([^']*)'|(\S+))''')
 def directive_kv(args: str) -> dict[str, str]:
     """Every key=value pair in a directive's arguments; anything else is ignored."""
     return {k: (d or s or b or "") for k, d, s, b in DIRECTIVE_KV_RE.findall(args or "")}
+
+
+# What may follow an unquoted duration and still belong to it: "2h 30m",
+# "2 hours". A word with "=" in it is the next key.
+_BARE_WORD_RE = re.compile(r"\s+([^\s=]+)(?=\s|$)")
+_DURATION_WORD_RE = re.compile(
+    r"\d.*|s|m|h|d|w|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|weeks?",
+    re.IGNORECASE,
+)
+
+
+def directive_duration(args: str, *keys: str) -> str | None:
+    """The duration written for the first of ``keys`` that has one, as typed.
+
+    `directive_kv` ends an unquoted value at the first space, which read
+    ``delay=2h 30m`` as 2h and ``delay=2 hours`` as two seconds without a word.
+    This also takes the words after it that belong to the same duration, so it
+    is either read whole or reported as unreadable. A match inside another
+    key's quoted value is never seen, because the walk consumes that value.
+    """
+    args = args or ""
+    found: dict[str, str] = {}
+    for m in DIRECTIVE_KV_RE.finditer(args):
+        key, double, single, bare = m.groups()
+        if key not in keys:
+            continue
+        value = double or single or bare or ""
+        if bare:
+            pos = m.end()
+            while ((word := _BARE_WORD_RE.match(args, pos))
+                   and _DURATION_WORD_RE.fullmatch(word.group(1))):
+                value += " " + word.group(1)
+                pos = word.end()
+        found[key] = value.strip()
+    return next((found[k] for k in keys if found.get(k)), None)
 
 
 def directive_re(verb: str, *, args_optional: bool = False) -> re.Pattern[str]:

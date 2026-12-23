@@ -23,6 +23,7 @@ from bot.claude.types import (
 )
 from bot.claude.runner.common import _NOWND
 from bot.claude.runner.git_release import git_fail_reason, version_tags
+from bot.claude.runner.stray_files import StrayFiles, clean, is_refusal
 
 log = logging.getLogger(__name__)
 
@@ -52,6 +53,7 @@ MERGE_FAIL_ORPHANED_INDEX = "orphaned_index"
 MERGE_FAIL_RECOVERY_FAILED = "recovery_failed"
 MERGE_FAIL_DIVERGED = "diverged"
 MERGE_FAIL_SANDBOX_PROTECTED = "sandbox_protected"
+MERGE_FAIL_STRAY_FILES = "stray_files"
 
 
 class DiscardOutcome(NamedTuple):
@@ -354,6 +356,9 @@ class MergeMixin:
             # "Already merged (None → main)" over the first one's result.
             if not instance.branch:
                 return f"Already merged ({branch} → {instance.original_branch})"
+            # Here as well as in the merge itself: a sandbox refusal never gets
+            # that far, and must not show an earlier attempt's note.
+            self._last_merge_failure_note.pop(instance.id, None)
             if not owner_approved:
                 blocked = await asyncio.to_thread(self._sandbox_merge_block, instance)
                 if blocked:
@@ -368,6 +373,7 @@ class MergeMixin:
         # the platform layer on success, so the side-channel entry simply
         # ages out the next time merge_branch is invoked for this instance.
         self._last_merge_failure_kind.pop(instance.id, None)
+        self._last_merge_failure_note.pop(instance.id, None)
         # Idempotency: if the branch ref no longer exists, a prior run already
         # merged + cleaned it up — state just didn't persist before a restart.
         # Treat as success so the resume path doesn't surface a scary "failed"
@@ -408,10 +414,15 @@ class MergeMixin:
         recovery_suffix = f"\n{precheck.recovery_note}" if precheck.recovery_note else ""
         stash_sha: str | None = None
         merge_succeeded = False
+        stray = StrayFiles(repo, instance.repo_name, instance.id)
+
+        def stray_suffix() -> str:
+            note = stray.note()
+            return f"\n{note}" if note else ""
 
         def failed(detail: str) -> str:
             stash_status = self._restore_stash(repo, stash_sha) if stash_sha else ""
-            return f"Merge failed: {detail}{stash_status}{recovery_suffix}"
+            return f"Merge failed: {detail}{stray_suffix()}{stash_status}{recovery_suffix}"
 
         try:
             # Copy session files back before cleanup.  account_dir=None lets
@@ -446,7 +457,7 @@ class MergeMixin:
                 if diverged:
                     return failed(diverged)
 
-            auto_resolved, conflict = self._merge_or_abort(instance, repo, target)
+            auto_resolved, conflict = self._merge_or_abort(instance, repo, target, stray)
             if conflict is not None:
                 return failed(conflict)
 
@@ -486,11 +497,13 @@ class MergeMixin:
             return (
                 f"Merged into {target}{suffix}"
                 f"{self._dirty_note(dirty_files, dirty_total) if stash_sha else ''}"
+                f"{stray_suffix()}"
                 f"{sync_note}{tag_warning}{push_note}{stash_status}{recovery_suffix}"
             )
         except subprocess.CalledProcessError as e:
             # Abort any in-progress merge to keep main repo clean for other sessions
             run_capture(["git", "merge", "--abort"], cwd=instance.repo_path)
+            stray.put_back()
             self._last_merge_failure_kind[instance.id] = (
                 self._classify_post_abort_state(repo)
             )
@@ -519,6 +532,12 @@ class MergeMixin:
                     )
                 except Exception:
                     log.exception("git merge --abort raised during finally cleanup")
+            if not merge_succeeded:
+                # After the abort, never before it. A no-op unless something
+                # raised while the files were away.
+                stray.put_back()
+                if note := stray.note():
+                    self._last_merge_failure_note[instance.id] = note
 
     @staticmethod
     def _stash_dirty(repo: str, label: str) -> tuple[str | None, list[str], int]:
@@ -636,9 +655,31 @@ class MergeMixin:
         return "", None
 
     def _merge_or_abort(
-        self, instance: Instance, repo: str, target: str,
+        self, instance: Instance, repo: str, target: str, stray: StrayFiles,
     ) -> tuple[int, str | None]:
         """Merge the build branch; returns ``(auto_resolved, failure_detail)``.
+
+        Untracked files in the way are moved aside and the merge runs once
+        more, through the same path, so a conflict that only shows up now is
+        still auto-resolved. They go back when it does not land.
+        """
+        auto_resolved, detail = self._try_merge(instance, repo, target)
+        if detail is not None and stray.move_aside(detail):
+            self._last_merge_failure_kind.pop(instance.id, None)
+            auto_resolved, detail = self._try_merge(instance, repo, target)
+        if detail is None:
+            stray.settle()
+            return auto_resolved, None
+        stray.put_back()
+        if is_refusal(detail):
+            stray.ended_on(detail)
+            self._last_merge_failure_kind[instance.id] = MERGE_FAIL_STRAY_FILES
+        return auto_resolved, clean(detail)
+
+    def _try_merge(
+        self, instance: Instance, repo: str, target: str,
+    ) -> tuple[int, str | None]:
+        """One ``git merge``; returns ``(auto_resolved, failure_detail)``.
 
         No -X ours: real conflicts surface and flow through
         _auto_resolve_merge_conflicts, which tries three-way merge-file first
@@ -647,21 +688,34 @@ class MergeMixin:
         overlap. -X ours silently kept master's hunk on every conflict, which
         invisibly clobbered the second of two parallel builds touching the
         same file. A conflict that cannot be resolved is aborted and
-        classified, and its git output comes back as the failure detail.
+        classified, and its git output comes back as the failure detail, which
+        can hold surrogates: git prints file names raw. The C locale keeps its
+        wording readable for ``stray_files``.
         """
         merge_r = run_capture(
             ["git", "merge", instance.branch, "--no-ff",
              "-m", f"Merge {instance.branch} ({instance.display_id()})"],
-            cwd=repo,
+            cwd=repo, env={**os.environ, "LC_ALL": "C"},
+            encoding="utf-8", errors="surrogateescape",
         )
         if merge_r.returncode == 0:
             return 0, None
         detail = (merge_r.stderr or merge_r.stdout or "").strip()
+        if is_refusal(detail):
+            # Nothing was started, so there is no conflict to resolve. The
+            # abort is for a git that would leave something behind after all.
+            log.warning("Untracked files block the merge of %s into %s in %s: %s",
+                        instance.branch, target, repo, clean(detail))
+            run_capture(["git", "merge", "--abort"], cwd=repo)
+            self._last_merge_failure_kind[instance.id] = (
+                self._classify_post_abort_state(repo)
+            )
+            return -1, detail
         log.warning("Merge conflict for %s into %s: %s — attempting auto-resolve",
-                    instance.branch, target, detail)
+                    instance.branch, target, clean(detail))
         try:
             auto_resolved = self._auto_resolve_merge_conflicts(
-                repo, instance.branch, detail,
+                repo, instance.branch, clean(detail),
             )
         except Exception:
             log.warning("Auto-resolve raised unexpected error for %s",
@@ -674,7 +728,7 @@ class MergeMixin:
             self._classify_post_abort_state(repo)
         )
         log.error("Merge failed for %s into %s in %s: %s",
-                  instance.branch, target, repo, detail)
+                  instance.branch, target, repo, clean(detail))
         return auto_resolved, detail
 
     def _remove_worktree_and_branch(self, instance: Instance, repo: str) -> None:
