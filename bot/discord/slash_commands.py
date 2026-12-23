@@ -12,6 +12,7 @@ import discord
 from discord import app_commands
 
 from bot import vault
+from bot.app_server.service import AppProblem
 from bot.discord import access as access_mod
 from bot.discord import channels
 from bot.discord import secret_door
@@ -33,6 +34,7 @@ from bot.textutil import clip, match_name, parse_iso_utc
 from bot.fsutil import atomic_write_json, read_repo_config
 
 if TYPE_CHECKING:
+    from bot.app_server.service import AppServer
     from bot.discord.bot import ClaudeBot
 
 log = logging.getLogger(__name__)
@@ -1096,6 +1098,58 @@ def setup(bot: ClaudeBot) -> None:
         )
 
     bot.tree.add_command(secret_group)
+
+    # --- The own app: who may open it (docs/design/app-server.md) ---
+    app_group = app_commands.Group(
+        name="app", description="The own app: pair a phone, see who is in",
+        guild_ids=[bot._guild_id],
+    )
+
+    async def _app_reply(interaction: discord.Interaction, answer) -> None:
+        """Only ever shown to the owner: a pairing link lets a device in."""
+        if await _refused(interaction, owner_only=True):
+            return
+        await interaction.response.defer(ephemeral=True)
+        if bot._app_server is None:
+            text = "The app's server is not running in this bot."
+        else:
+            try:
+                text = await answer(bot._app_server)
+            except AppProblem as exc:
+                text = str(exc)
+        await interaction.followup.send(text[:2000], ephemeral=True, suppress_embeds=True)
+
+    @app_group.command(name="pair", description="A link that lets one device in, for five minutes")
+    async def cmd_app_pair(interaction: discord.Interaction):
+        async def answer(server: AppServer) -> str:
+            offer = await server.pair()
+            return (
+                f"Open this on the device you want to pair, with Tailscale on:\n{offer.link}\n"
+                f"Or type the code there: `{offer.code}`\n"
+                "It works once, for five minutes."
+                + ("\nA newer version of the app is being built. Reload in a few minutes."
+                   if offer.outdated else "")
+            )
+        await _app_reply(interaction, answer)
+
+    @app_group.command(name="devices", description="The devices that can open the app")
+    async def cmd_app_devices(interaction: discord.Interaction):
+        async def answer(server: AppServer) -> str:
+            devices, note = await server.devices()
+            lines = [f"`{d.name}`: paired <t:{int(d.created_at)}:R>, last seen <t:{int(d.last_seen_at)}:R>"
+                     for d in devices] or ["No device is paired. Run `/app pair`."]
+            return "\n".join([*lines, note] if note else lines)
+        await _app_reply(interaction, answer)
+
+    @app_group.command(name="forget", description="Lock a device out of the app")
+    @app_commands.describe(device="Its name in /app devices")
+    async def cmd_app_forget(interaction: discord.Interaction, device: str):
+        async def answer(server: AppServer) -> str:
+            gone = server.forget(device)
+            return "It can no longer open the app." if gone else "No paired device has that name. See `/app devices`."
+        await _app_reply(interaction, answer)
+
+    bot.tree.add_command(app_group)
 
     # --- Sandbox command group (owner-only) ---
     sandbox_group = app_commands.Group(
