@@ -1,0 +1,348 @@
+"""Take the text of events out of the event log, for a key that got into it.
+
+    python scripts/event_log_purge.py --secret NAME    # every event that holds this stored secret
+    python scripts/event_log_purge.py --event 1234     # one event, by its id
+
+    --yes    do not ask before removing
+
+Only with the bot stopped (systemctl --user stop claude-bot.service). The log
+is append-only for everything else, so this is run by hand and by nothing else.
+
+There is no option that takes a value, on purpose: a key on a command line ends
+up in the shell history and in the process list. Store it first (paste it in a
+thread, or ``/secret add``) and name it here. No value is ever printed.
+
+What it does: empties the text of each event, keeps its place in the thread
+(id, time, kind, message id), notes the removal as a ``removed`` event, rewrites
+the file so the old bytes are gone from it, and then looks for the value in the
+raw files. It can be run again: an interrupted run is finished by the next one.
+
+Exit 0 done, 1 not confirmed, 2 refused (nothing changed), 3 something is left:
+read the message. Limits, and what else may hold a copy: the "Purge" section of
+docs/design/event-log.md. Harness: scripts/test_event_log.py.
+"""
+
+import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
+
+import argparse
+import contextlib
+import json
+import os
+import sqlite3
+import sys
+import time
+from collections.abc import Callable, Iterator
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import quote
+
+_SCRIPT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(_SCRIPT_ROOT))
+
+# Nothing that imports bot.config up here: it resolves DATA_DIR against the
+# working directory and creates it. main() goes to the install root first.
+from bot.procutil import (  # noqa: E402
+    install_data_dir,
+    install_root,
+    is_bot_process,
+    is_process_alive,
+)
+
+UNIT = "claude-bot.service"
+DONE, DECLINED, REFUSED, LEFT_OVER = 0, 1, 2, 3
+
+# What stays of an event's data: how things hang together, never what was said.
+KEPT_KEYS = frozenset({
+    "message_ids", "removed", "in_place", "delivered", "error", "fallback", "silent",
+    "state", "status", "shape", "origin", "prompt", "untrusted", "unattributed",
+    "test_webhook", "stale", "text_unchanged", "dropped", "events", "count", "purged",
+})
+LISTED_IDS = 100    # ids named in the ``removed`` event; the count is always there
+SHOWN = 50          # lines printed before the question
+CHUNK = 1 << 20
+
+CLOSING = """\
+Also check, because this only cleaned the event log:
+- Revoke or replace the key anyway. The disk is btrfs, so old blocks and snapshots can outlive this.
+- A search index over the log, and the copy a phone keeps, need clearing too.
+- Not touched: the bot's logs, saved results, session transcripts, and Discord itself.
+- Do this before /secret forget, and before storing a new value under the same name. After that only --event can reach what is left."""
+
+
+class Refused(Exception):
+    """Exit 2 with this message, nothing changed."""
+
+
+# --- Finding ------------------------------------------------------------------
+
+
+def _strings(value: object) -> Iterator[str]:
+    """Every string in parsed JSON, keys included, and numbers as text."""
+    if isinstance(value, dict):
+        for k, v in value.items():
+            yield str(k)
+            yield from _strings(v)
+    elif isinstance(value, list):
+        for v in value:
+            yield from _strings(v)
+    elif value is not None and not isinstance(value, bool):
+        yield str(value)
+
+
+def _parsed(data: str) -> dict | None:
+    try:
+        out = json.loads(data)
+    except ValueError:
+        return None
+    return out if isinstance(out, dict) else None
+
+
+def _holds(row: sqlite3.Row, holds: Callable[[str], bool]) -> bool:
+    data = _parsed(row["data"])
+    return (holds(row["body"]) or holds(row["data"])
+            or (data is not None and any(map(holds, _strings(data)))))
+
+
+def _reduced(data: str, holds: Callable[[str], bool]) -> str:
+    kept = {k: v for k, v in (_parsed(data) or {}).items()
+            if k in KEPT_KEYS and not any(map(holds, _strings(v)))}
+    return json.dumps(kept | {"purged": True}, ensure_ascii=False)
+
+
+def _is_purged(row: sqlite3.Row) -> bool:
+    return not row["body"] and (_parsed(row["data"]) or {}).get("purged") is True
+
+
+def _matches(conn: sqlite3.Connection, holds: Callable[[str], bool],
+             event: int | None) -> list[sqlite3.Row]:
+    """The rows to empty, without their text."""
+    if event is not None:
+        row = conn.execute("SELECT * FROM events WHERE id = ?", (event,)).fetchone()
+        if row is None:
+            raise Refused("There is no event with that id.")
+        found = [] if _is_purged(row) else [row["id"]]
+    else:
+        found = [r["id"] for r in conn.execute("SELECT id, body, data FROM events ORDER BY id")
+                 if _holds(r, holds)]
+    return [conn.execute("SELECT id, ts, thread_id, kind FROM events WHERE id = ?", (i,)).fetchone()
+            for i in found]
+
+
+def _forms(value: str) -> list[str]:
+    """The value as it is, and as it looks inside JSON."""
+    return list({value, json.dumps(value, ensure_ascii=False)[1:-1]})
+
+
+def _matcher(forms: list[str]) -> Callable[[str], bool]:
+    """Does a text hold one of these, by the rule the outbound filter uses?"""
+    from bot.platform.redact import value_matcher
+
+    matchers = [value_matcher(f) for f in forms]
+    return lambda text: any(m(text) for m in matchers)
+
+
+def _found_in_files(db: Path, value: str) -> list[str]:
+    """Names of the raw files that still hold the value."""
+    # latin-1 maps every byte to one character, so the same rule works on bytes.
+    raw = [f.encode("utf-8", "replace").decode("latin-1") for f in _forms(value)]
+    holds = _matcher(raw)
+    overlap = max(map(len, raw)) + 2
+    hits = []
+    for path in (db, *(Path(f"{db}{end}") for end in ("-wal", "-shm", "-journal"))):
+        if not path.exists():
+            continue
+        with path.open("rb") as f:
+            tail = ""
+            while chunk := f.read(CHUNK):
+                text = tail + chunk.decode("latin-1")
+                if holds(text):
+                    hits.append(path.name)
+                    break
+                tail = text[-overlap:]
+    return hits
+
+
+# --- Changing -----------------------------------------------------------------
+
+
+def _refuse_if_running(db: Path, root: Path) -> None:
+    """A clear answer for the usual case. The lock is what really guards."""
+    try:
+        pid = int((db.parent / "bot.pid").read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return
+    if is_process_alive(pid) and is_bot_process(pid, root):
+        raise Refused(
+            f"The bot is running (pid {pid}). Stop it first: systemctl --user stop {UNIT}\n"
+            "Killing the process is not enough, it is started again after 10 seconds.")
+
+
+def _open_alone(db: Path) -> sqlite3.Connection:
+    """The database with the exclusive lock, held until the connection closes."""
+    from bot.store.event_log import SCHEMA_VERSION
+
+    conn = sqlite3.connect(f"file:{quote(str(db))}?mode=rw", uri=True,
+                           isolation_level=None, timeout=2)
+    try:
+        conn.row_factory = sqlite3.Row
+        # Before the first read. Refused while anything else has the file open,
+        # also when that does nothing.
+        conn.execute("PRAGMA locking_mode = EXCLUSIVE")
+        conn.execute("BEGIN EXCLUSIVE")
+        conn.execute("COMMIT")
+        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        if version != SCHEMA_VERSION:
+            raise Refused(f"The log has schema {version}, this script knows {SCHEMA_VERSION}.")
+    except sqlite3.Error as e:
+        conn.close()
+        raise Refused(f"Could not get the log to itself ({e}). Is something else reading it?") from None
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
+def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str], bool],
+                secret: str | None) -> None:
+    """One transaction: all of it or none, the trigger included."""
+    from bot.store import event_log
+
+    note: dict = {"count": len(ids)}
+    if len(ids) <= LISTED_IDS:
+        note["events"] = ids
+    if secret:
+        note["secret"] = secret
+    conn.execute("BEGIN EXCLUSIVE")
+    try:
+        conn.execute("DROP TRIGGER events_no_update")
+        for i in ids:
+            data = conn.execute("SELECT data FROM events WHERE id = ?", (i,)).fetchone()["data"]
+            conn.execute("UPDATE events SET body = '', data = ? WHERE id = ?",
+                         (_reduced(data, holds), i))
+        conn.execute(event_log.NO_UPDATE_TRIGGER)
+        conn.execute(event_log._INSERT, (time.time(), "", "removed", "system", "event_log_purge",
+                                         None, None, "", json.dumps(note, ensure_ascii=False)))
+        conn.execute("COMMIT")
+    except BaseException:
+        with contextlib.suppress(sqlite3.Error):
+            conn.execute("ROLLBACK")
+        raise
+
+
+def _rewrite_file(conn: sqlite3.Connection) -> None:
+    """Leave no old page behind: not in the WAL, not in the free space."""
+    for statement in ("PRAGMA wal_checkpoint(TRUNCATE)", "VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)"):
+        row = conn.execute(statement).fetchone()
+        if row is not None and row[0]:
+            raise sqlite3.OperationalError("the write-ahead file could not be emptied")
+
+
+# --- The run ------------------------------------------------------------------
+
+
+def _secret_value(name: str) -> str:
+    """The stored value. A bad name is not repeated: it may be a pasted key."""
+    from bot import vault
+
+    try:
+        value = vault.value_of(name)
+    except vault.VaultUnavailable:
+        raise Refused("The stored secrets cannot be read, so there is nothing to look for.") from None
+    if value is None:
+        raise Refused("No stored secret has that name. /secret list shows them. "
+                      "Give the name here, never the key itself.")
+    if len(value) < vault.LITERAL_MIN_LEN:
+        raise Refused(f"That value is under {vault.LITERAL_MIN_LEN} characters, too short to look "
+                      "for: it would match ordinary text. Use --event.")
+    return value
+
+
+def _confirmed(ask: Callable[[str], str]) -> bool:
+    try:
+        return ask("Remove the text of these events for good? Type yes: ").strip().lower() == "yes"
+    except EOFError:
+        return False
+
+
+def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: bool,
+           ask: Callable[[str], str]) -> int:
+    if not db.exists():
+        raise Refused(f"There is no event log at {db}.")
+    _refuse_if_running(db, root)
+    value = _secret_value(secret) if secret is not None else None
+    holds = _matcher(_forms(value)) if value is not None else lambda _text: False
+
+    with contextlib.closing(_open_alone(db)) as conn:
+        try:
+            rows = _matches(conn, holds, event)
+            print(f"{len(rows)} event(s) to empty")
+            for r in rows[:SHOWN]:
+                when = datetime.fromtimestamp(r["ts"]).strftime("%Y-%m-%d %H:%M")
+                print(f"  #{r['id']}  {when}  {r['kind']}  thread {r['thread_id'] or '-'}")
+            if len(rows) > SHOWN:
+                print(f"  and {len(rows) - SHOWN} more")
+            if rows and not yes and not _confirmed(ask):
+                print("Nothing was changed.")
+                return DECLINED
+            conn.execute("PRAGMA secure_delete = ON")
+            if rows:
+                _empty_rows(conn, [r["id"] for r in rows], holds, secret)
+        except sqlite3.Error as e:
+            raise Refused(f"The log could not be changed ({e}). Nothing was removed.") from None
+        try:
+            # With nothing to empty as well: that finishes an interrupted run.
+            _rewrite_file(conn)
+            left = len(_matches(conn, holds, event))
+        except sqlite3.Error as e:
+            print(f"The events are emptied, but the file still holds old copies ({e}). "
+                  "Run this again.", file=sys.stderr)
+            return LEFT_OVER
+    # Only now: opening and closing the file by hand drops SQLite's lock on it.
+    files = _found_in_files(db, value) if value is not None else []
+    if left or files:
+        where = ", ".join(files) or "the events"
+        print(f"NOT clean: something is still in {where}. The key may be split over two "
+              "pages or events, or sit in a field this does not empty.", file=sys.stderr)
+        return LEFT_OVER
+    print("Done. The events are empty" + (
+        " and the raw files no longer hold the value." if value is not None else "."))
+    print(CLOSING)
+    return DONE
+
+
+def run(db: Path, root: Path, *, secret: str | None = None, event: int | None = None,
+        yes: bool = False, ask: Callable[[str], str] = input) -> int:
+    """Purge the log at ``db``. ``root`` is the install the bot would run from."""
+    try:
+        return _purge(db, root, secret, event, yes, ask)
+    except Refused as e:
+        print(e, file=sys.stderr)
+        return REFUSED
+
+
+class _Parser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        """argparse quotes what it did not understand, and that may be a key."""
+        self.print_usage(sys.stderr)
+        self.exit(REFUSED, "Give either --secret NAME or --event ID (a number), and nothing else.\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = _Parser(
+        description="Take the text of events out of the bot's event log. Only with the bot stopped.",
+        epilog="No option takes a secret's value: store it first and give its name.",
+        allow_abbrev=False)
+    which = parser.add_mutually_exclusive_group(required=True)
+    which.add_argument("--secret", metavar="NAME", help="the name of a stored secret, never its value")
+    which.add_argument("--event", metavar="ID", type=int, help="the id of one event")
+    parser.add_argument("--yes", action="store_true", help="do not ask before removing")
+    args = parser.parse_args(argv)
+
+    root = install_root(_SCRIPT_ROOT)
+    db = install_data_dir(root) / "events.db"
+    os.chdir(root)
+    return run(db, root, secret=args.secret, event=args.event, yes=args.yes)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

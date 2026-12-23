@@ -308,16 +308,17 @@ def _epoch(value) -> float | None:  # noqa: ANN001
     return dt.timestamp() if dt is not None else None
 
 
-def _clip(text: str, n: int) -> str:
+def one_line(text: str, n: int) -> str:
+    """``text`` redacted, on one line, and only then cut to ``n`` characters."""
     s = " ".join(redact_secrets(text or "").split())
     return s if len(s) <= n else s[: n - 1].rstrip() + "…"
 
 
 def _title(ref: ThreadRef | None, inst=None) -> str:  # noqa: ANN001
     if ref is not None and ref.topic.strip():
-        return _clip(ref.topic, TITLE_CHARS)
+        return one_line(ref.topic, TITLE_CHARS)
     if inst is not None and getattr(inst, "prompt", None):
-        return _clip(inst.prompt, TITLE_CHARS)
+        return one_line(inst.prompt, TITLE_CHARS)
     return "session"
 
 
@@ -375,7 +376,7 @@ def _secret_requests(c: _Ctx) -> Iterable[WaitingItem]:
         ref = c.idx.threads.get(str(cid)) if cid else None
         yield c.item("secret_request", f"secret:{token}", repo=req.get("repo"),
                      thread_id=str(cid) if cid else None, title=_title(ref),
-                     detail=f"wants key {_clip(str(req.get('name') or ''), 40)}",
+                     detail=f"wants key {one_line(str(req.get('name') or ''), 40)}",
                      since=since)
 
 
@@ -456,7 +457,7 @@ def _choice_picks(c: _Ctx) -> Iterable[WaitingItem]:
         labels = " / ".join(str(x) for x in (offer.get("labels") or []))
         yield c.item("choice_pick", f"choice:{cid}:{offer.get('msg_id')}", repo=repo,
                      thread_id=str(cid), title=_title(ref),
-                     detail=_clip(labels, DETAIL_CHARS), since=_num(offer.get("offered_at")))
+                     detail=one_line(labels, DETAIL_CHARS), since=_num(offer.get("offered_at")))
 
 
 def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
@@ -475,7 +476,7 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
             if age <= FAILURE_MAX_AGE:
                 yield c.item("manual_recovery", f"recovery:{inst.id}", repo=repo,
                              thread_id=ref.thread_id, title=_title(ref, inst),
-                             detail=_clip(inst.manual_recovery_reason or "", DETAIL_CHARS),
+                             detail=one_line(inst.manual_recovery_reason or "", DETAIL_CHARS),
                              since=at)
             continue
         if child:
@@ -487,7 +488,7 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
               and inst.origin not in _FAILURE_NOT_SHOWN):
             yield c.item("failed_run", f"failed:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst),
-                         detail=_clip((inst.error or "").splitlines()[0] if inst.error else "",
+                         detail=one_line((inst.error or "").splitlines()[0] if inst.error else "",
                                       DETAIL_CHARS),
                          since=at)
         elif (getattr(inst, "decided_away", False) and age <= YOUR_TURN_MAX_AGE
@@ -622,8 +623,8 @@ def _open_items(c: _Ctx) -> Iterable[WaitingItem]:
         yield c.item("open_items", f"open:{cid}:{int(at)}",
                      repo=rec.get("repo") or (ref.repo if ref else None),
                      thread_id=str(cid), title=_title(ref) if ref else
-                     _clip(str(rec.get("headline") or "session"), TITLE_CHARS),
-                     detail=_clip(items[0], DETAIL_CHARS - len(more)) + more,
+                     one_line(str(rec.get("headline") or "session"), TITLE_CHARS),
+                     detail=one_line(items[0], DETAIL_CHARS - len(more)) + more,
                      since=at)
 
 
@@ -815,8 +816,8 @@ def render_ark(items: list[WaitingItem], *, max_lines: int = MAX_ARK_LINES,
                 n = sum(1 for x in listed if x.kind == it.kind)
                 lines.append(f"**{kind.header if kind else it.kind} ({n})**")
             if title_chars is not None:
-                it = replace(it, title=_clip(it.title, title_chars),
-                             detail=_clip(it.detail, title_chars))
+                it = replace(it, title=one_line(it.title, title_chars),
+                             detail=one_line(it.detail, title_chars))
             lines.append(item_line(it))
             shown += 1
         if rest:

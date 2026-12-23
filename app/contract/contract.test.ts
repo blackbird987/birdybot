@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
+import { isAboutTheLog } from "../fixtures/build";
 import { busyHome, emptyHome, threads } from "../fixtures/home";
 import { fixtureData } from "../fixtures/client";
 import { buildSchema, SCHEMA_PATH } from "./generate.mjs";
@@ -57,9 +58,9 @@ describe("sample data", () => {
     expect(emptyHome.waiting).toHaveLength(0);
   });
 
-  it("gaps carry no thread, everything else does", () => {
+  it("what is about the log itself carries no thread, everything else does", () => {
     for (const { thread, events } of allThreads) {
-      for (const e of events) expect(e.thread_id).toBe(e.kind === "gap" ? "" : thread.id);
+      for (const e of events) expect(e.thread_id).toBe(isAboutTheLog(e.kind) ? "" : thread.id);
     }
   });
 });

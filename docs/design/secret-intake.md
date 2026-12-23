@@ -118,6 +118,11 @@ guest cannot store anything and gets no hold.
   so a traceback is covered. It uses `scrub_known`, not `redact_secrets`, which would
   eat ordinary words.
 
+- **A key that got into the event log is taken out by hand**, with
+  `scripts/event_log_purge.py --secret NAME` and the bot stopped. Do that before
+  `/secret forget`: the script finds the key by its stored name
+  (`docs/design/event-log.md`, "Purge").
+
 ## Outbound filter
 
 What the bot posts goes through `bot/platform/redact.py` once more, at the Discord

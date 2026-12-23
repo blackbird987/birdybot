@@ -260,7 +260,7 @@ class DiscordMessenger:
         self, handle: MessageHandle, text: str,
         buttons: list[list[ButtonSpec]] | None = None,
         *, footer: str | None = None, severity: str | None = None,
-    ) -> None:
+    ) -> bool:
         """Edit a thinking/progress embed.
 
         *severity* controls color: None=blurple, "warn"=gold, "crit"=red.
@@ -269,11 +269,11 @@ class DiscordMessenger:
         channel_id = handle.get("channel_id")
         message_id = handle.get("message_id")
         if not channel_id or not message_id:
-            return
+            return False
 
         channel = await self._resolve_channel(channel_id)
         if not channel:
-            return
+            return False
 
         if severity == "crit":
             color = discord.Color.red()
@@ -292,8 +292,10 @@ class DiscordMessenger:
                 embed.set_footer(text=_redacted(footer)[:2048])
             view = _buttons_to_view(self._shown(channel_id, buttons))
             await msg.edit(embed=embed, view=view)
+            return True
         except Exception:
             log.debug("Failed to edit thinking message %s", message_id, exc_info=True)
+            return False
 
     async def send_text(
         self, channel_id: str, text: str,
@@ -511,13 +513,13 @@ class DiscordMessenger:
     async def edit_text(
         self, channel_id: str, msg_id: str | None, text: str | None,
         buttons: list[list[ButtonSpec]] | None = None,
-    ) -> None:
+    ) -> bool:
         """Edit a message."""
         if not msg_id:
-            return
+            return False
         channel = await self._resolve_channel(channel_id)
         if not channel:
-            return
+            return False
 
         try:
             msg = await channel.fetch_message(int(msg_id))
@@ -533,8 +535,10 @@ class DiscordMessenger:
                 await msg.edit(
                     content=_safe(text, limit=2000), view=view,
                 )
+            return True
         except Exception:
             log.debug("Failed to edit message %s", msg_id, exc_info=True)
+            return False
 
     def shows_buttons(self, channel_id: str) -> bool:
         """False only where ``_shown`` would drop a card's buttons. Fails open."""
@@ -543,7 +547,7 @@ class DiscordMessenger:
 
     async def strip_button_rows(
         self, channel_id: str, msg_id: str, prefix: str,
-    ) -> None:
+    ) -> bool:
         """Take away the rows holding a ``prefix`` button; every other row stays.
 
         Rebuilt from the message itself, never from specs, so a workflow row a
@@ -551,25 +555,31 @@ class DiscordMessenger:
         """
         channel = await self._resolve_channel(channel_id)
         if not channel:
-            return
+            return False
         try:
             msg = await channel.fetch_message(int(msg_id))
             view = view_without_rows(msg, prefix)
             if view is _UNCHANGED:
-                return
+                return True
             await msg.edit(view=view)
+            return True
         except Exception:
             log.debug("Failed to strip %s rows from %s", prefix, msg_id, exc_info=True)
+            return False
 
-    async def delete_message(self, channel_id: str, msg_id: str) -> None:
+    async def delete_message(self, channel_id: str, msg_id: str) -> bool:
         channel = await self._resolve_channel(channel_id)
         if not channel:
-            return
+            return False
         try:
             msg = await channel.fetch_message(int(msg_id))
             await msg.delete()
+            return True
+        except discord.NotFound:
+            return True  # already gone, which is what was asked for
         except Exception:
             log.debug("Failed to delete message %s", msg_id, exc_info=True)
+            return False
 
     async def send_file(
         self, channel_id: str, file_path: str, filename: str,
@@ -706,7 +716,7 @@ class DiscordMessenger:
             return bool(getattr(ch, "archived", False))
         return False
 
-    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False) -> None:
+    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False) -> bool:
         """Archive a Discord forum thread, optionally mentioning participants.
 
         If *skip_mention* is True, the result embed already pinged the user
@@ -715,9 +725,9 @@ class DiscordMessenger:
         """
         ch = await self._resolve_channel(channel_id)
         if not ch or not isinstance(ch, discord.Thread):
-            return
+            return False
         if ch.archived:
-            return
+            return True
         try:
             # Mention users who interacted with this thread (unless already pinged)
             if not skip_mention:
@@ -741,5 +751,7 @@ class DiscordMessenger:
 
             await ch.edit(archived=True)
             log.info("Closed (archived) thread %s", channel_id)
+            return True
         except Exception:
             log.debug("Failed to close thread %s", channel_id, exc_info=True)
+            return False

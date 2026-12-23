@@ -203,7 +203,8 @@ async def _on_expand(ctx: RequestContext, inst: Instance, source_msg_id: str | N
         head = ctx.messenger.markdown_to_markup(chunks[0])
         if source_msg_id:
             event.ids.append(source_msg_id)
-            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, head, buttons)
+            event.edited(await ctx.messenger.edit_text(
+                ctx.channel_id, source_msg_id, head, buttons))
         else:
             event.ids.append(await ctx.messenger.send_text(ctx.channel_id, head, buttons))
         for extra in chunks[1:]:
@@ -229,7 +230,8 @@ async def _on_collapse(ctx: RequestContext, inst: Instance, source_msg_id: str |
         markup = ctx.messenger.markdown_to_markup(collapsed)
         if source_msg_id:
             event.ids.append(source_msg_id)
-            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, markup, buttons)
+            event.edited(await ctx.messenger.edit_text(
+                ctx.channel_id, source_msg_id, markup, buttons))
         else:
             event.ids.append(await ctx.messenger.send_text(ctx.channel_id, markup, buttons))
 

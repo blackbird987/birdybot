@@ -345,6 +345,15 @@ def _safe_read() -> dict:
             return _empty()
 
 
+def value_of(name: str) -> str | None:
+    """The stored value, or None for an unknown name. ``VaultUnavailable`` when
+    the file cannot be read: "no such secret" would then be a wrong answer."""
+    with _lock:
+        entry = _find(_read_unlocked(), name)
+    value = entry.get("value") if entry else None
+    return value if isinstance(value, str) else None
+
+
 def has_name(name: str) -> bool:
     return _find(_safe_read(), name) is not None
 

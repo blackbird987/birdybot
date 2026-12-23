@@ -25,6 +25,7 @@ import logging
 import os
 import re
 import time
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 from bot import config, keyfiles, secret_detect, vault
@@ -242,6 +243,16 @@ class _Literals:
             )
         else:
             self.hex_re = None
+
+
+def value_matcher(value: str) -> Callable[[str], bool]:
+    """Does a text hold ``value``, by the rule the filter strips it with?"""
+    lits = _Literals([("", value)])
+
+    def holds(text: str) -> bool:
+        return (any(plain in text for _, plain in lits.plain)
+                or bool(lits.hex_re and lits.hex_re.search(text)))
+    return holds
 
 
 _literal_cache: tuple[tuple, _Literals] | None = None

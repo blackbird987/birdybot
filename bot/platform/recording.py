@@ -84,6 +84,11 @@ class Pieces:
     data: dict = field(default_factory=dict)
     ids: list[str | None] = field(default_factory=list)
 
+    def edited(self, result: Any) -> None:
+        """Note what an edit in the block returned: False is one that failed."""
+        if result is False:
+            self.data["delivered"] = False
+
 
 @contextlib.contextmanager
 def one_event(
@@ -156,8 +161,7 @@ class _Event:
     data: dict = field(default_factory=dict)
     message_id: str | None = None
     # A send returns the id of what it posted. Everything else acts on a
-    # message that exists, and the adapter swallows its own failures there, so
-    # those events mean "attempted".
+    # message that exists and returns whether that worked.
     sends: bool = False
 
 
@@ -290,6 +294,10 @@ def _finish(event: _Event | None, result: Any = None, error: BaseException | Non
             record_sent(event.kind, event.thread_id, event.body, _sent_ids(result),
                         data=event.data)
         else:
+            # Only a plain False: a messenger that reports nothing back (None)
+            # has not said that it failed.
+            if result is False:
+                event.data["delivered"] = False
             event_log.record(event.kind, event.thread_id, event.body,
                              message_id=event.message_id, data=event.data)
     except Exception:

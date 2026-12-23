@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- **The bot now keeps track of what each running session is doing right now**, for the coming app: what it works on, its current step, how full its context is, and whether it has gone quiet. Nothing shows it yet. It lives in memory only, follows the runner's own list of what runs, and holds only text that went through the secret filter. `bot/engine/live_state.py`. Harness: `scripts/test_live_state.py`.
+- **A leaked key can be taken out of the event log.** `scripts/event_log_purge.py --secret NAME` empties every event that holds that stored secret (`--event ID` empties one), rewrites the file, and then searches the raw files to confirm the key is gone. It takes the name and never the value, and refuses while the bot runs. Nothing is ever removed automatically. Design: `docs/design/event-log.md`.
+- `scripts/event_log.py stats` shows the growth per year next to the growth per day.
+
+### Fixed
+- **The event log no longer records a failed change as done.** Editing or deleting a message, removing its buttons and closing a thread now report whether Discord accepted it, and the log marks a refusal as not delivered. What the bot does after such a failure is unchanged. The app's data contract follows, and its thread view ignores changes that did not happen.
+
 ## v0.102.50, A stray file no longer blocks a merge (2026-12-23)
 
 ### Fixed

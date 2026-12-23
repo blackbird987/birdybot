@@ -26,6 +26,9 @@ interface Rest {
   run?: string;
 }
 
+/** Events the log has no thread for. */
+export const isAboutTheLog = (kind: string): boolean => kind === "gap" || kind === "removed";
+
 /** Collects the events of one thread. Ids skip a few, as in the real log. */
 export function recorder(threadId: string, firstId: number) {
   const events: ThreadEvent[] = [];
@@ -35,7 +38,7 @@ export function recorder(threadId: string, firstId: number) {
     events.push({
       id,
       ts: minutesAgo(ago),
-      thread_id: kind === "gap" ? "" : threadId,
+      thread_id: isAboutTheLog(kind) ? "" : threadId,
       kind,
       actor: rest.actor ?? "bot",
       source: rest.source ?? "",

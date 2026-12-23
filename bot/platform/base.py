@@ -93,7 +93,13 @@ class SpawnResult:
 
 @runtime_checkable
 class Messenger(Protocol):
-    """Protocol for platform-specific messaging."""
+    """Protocol for platform-specific messaging.
+
+    Calls that act on a message or conversation that already exists (the
+    edits, the button strip, the deletion, the close) return True when the
+    wanted state is in place, also when there was nothing left to do, and
+    False when it is not. They do not raise for a platform that refuses.
+    """
 
     @property
     def platform_name(self) -> str:
@@ -111,8 +117,8 @@ class Messenger(Protocol):
         self, handle: MessageHandle, text: str,
         buttons: list[list[ButtonSpec]] | None = None,
         *, footer: str | None = None, severity: str | None = None,
-    ) -> None:
-        """Edit a thinking message identified by handle.
+    ) -> bool:
+        """Edit a thinking message identified by handle. False: not edited.
 
         *footer* — optional short status line (e.g. context usage).  Adapters
         that support embeds render it in the footer slot; others may ignore.
@@ -155,12 +161,13 @@ class Messenger(Protocol):
     async def edit_text(
         self, channel_id: str, msg_id: str | None, text: str | None,
         buttons: list[list[ButtonSpec]] | None = None,
-    ) -> None:
-        """Edit a regular message. If text is None, only update buttons."""
+    ) -> bool:
+        """Edit a regular message. If text is None, only update buttons.
+        False: not edited."""
         ...
 
-    async def delete_message(self, channel_id: str, msg_id: str) -> None:
-        """Delete a message."""
+    async def delete_message(self, channel_id: str, msg_id: str) -> bool:
+        """Delete a message. False: it may still be there."""
         ...
 
     async def send_file(
@@ -241,8 +248,8 @@ class Messenger(Protocol):
         Default: no-op.
         """
 
-    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False) -> None:
-        """Close/archive a conversation.
+    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False) -> bool:
+        """Close/archive a conversation. False: it is not closed.
 
         If *skip_mention* is True, skip the participant mention (e.g., when
         the result embed already pinged the user).
@@ -277,14 +284,15 @@ class Messenger(Protocol):
 
     async def strip_button_rows(
         self, channel_id: str, msg_id: str, prefix: str,
-    ) -> None:
+    ) -> bool:
         """Remove every button row on one message that holds a button whose
         callback starts with *prefix*, leaving the other rows as they are.
 
         Used to close a /choices offer without redrawing the card from specs,
         which would bring back workflow buttons a later step already took
-        away. Default: no-op.
+        away. False: the rows may still be there. Default: no-op, True.
         """
+        return True
 
 
 # Sources that are a person answering in the thread: typed text, or a tap on

@@ -3,9 +3,10 @@
 The log runs in shadow: the bot writes it and nothing reads it. So what is
 pinned here is that it can do no harm (inert until started, never raises, never
 blocks, never holds a key or text the door is still asking about) and that what
-it holds is right: one event per answer with the whole text, and a person's
-event holding only that person's words. The table refuses UPDATE and DELETE,
-so an event written wrong stays wrong.
+it holds is right: one event per answer with the whole text, a person's event
+holding only that person's words, and a failed edit logged as failed. The table
+refuses UPDATE and DELETE, so an event written wrong stays wrong. The one way
+around that, the purge script for a leaked key, is run here on copies only.
 
 Every database is a temp file and every key is fake. Nothing here touches the
 running bot, its data folder or Discord.
@@ -23,6 +24,7 @@ import asyncio
 import contextlib
 import functools
 import inspect
+import io
 import json
 import logging
 import os
@@ -54,6 +56,7 @@ config.PENDING_IMAGES_DIR = TMP / "pending_images"
 config.PENDING_IMAGES_DIR.mkdir()
 
 import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only script
+import event_log_purge as purge  # noqa: E402
 
 from bot import app  # noqa: E402
 from bot.claude.types import (  # noqa: E402
@@ -61,6 +64,7 @@ from bot.claude.types import (  # noqa: E402
     InstanceOrigin,
     InstanceStatus,
     InstanceType,
+    KillOutcome,
     RunResult,
 )
 from bot.discord import bot as bot_mod  # noqa: E402
@@ -906,6 +910,111 @@ async def test_progress() -> None:
           "an edit that fails is logged as such", log.events)
 
 
+# --- 6b. Edits that fail ---------------------------------------------------
+
+
+class FakeHTTP(SimpleNamespace):
+    status = 500
+    reason = "x"
+
+
+def discord_messenger(*, message=None, channel="there", fetch_error=None) -> DiscordMessenger:
+    """The real adapter on a stand-in for Discord."""
+    if channel == "there":
+        channel = SimpleNamespace(
+            id=THREAD, fetch_message=AsyncMock(return_value=message, side_effect=fetch_error))
+    bot = MagicMock()
+    bot.get_channel = lambda _id: channel
+    bot.fetch_channel = AsyncMock(side_effect=discord.NotFound(FakeHTTP(), "gone"))
+    return DiscordMessenger(bot=bot)
+
+
+def posted_message(error=None, custom_id="choice:1") -> SimpleNamespace:
+    button = discord.ui.Button(label="x", custom_id=custom_id)
+    row = discord.ui.View(timeout=None).add_item(button).to_components()[0]
+    return SimpleNamespace(
+        embeds=[], components=[discord.components._component_factory(row)],
+        edit=AsyncMock(side_effect=error), delete=AsyncMock(side_effect=error))
+
+
+async def test_edit_results() -> None:
+    print("an edit says whether it worked")
+    refused = discord.HTTPException(FakeHTTP(), "refused")
+    gone = discord.NotFound(FakeHTTP(), "gone")
+    handle = MessageHandle(platform="discord", _data={"message_id": "77", "channel_id": T})
+    calls = {
+        "edit_text": (T, "77", "x"),
+        "edit_thinking": (handle, "x"),
+        "strip_button_rows": (T, "77", "choice:"),
+        "delete_message": (T, "77"),
+    }
+    for name, args in calls.items():
+        async def go(**kw):
+            return await getattr(discord_messenger(**kw), name)(*args)
+
+        check(await go(message=posted_message()) is True, f"{name}: True when Discord took it")
+        check(await go(message=posted_message(refused)) is False, f"{name}: False when Discord refused")
+        check(await go(channel=None) is False, f"{name}: False with no channel")
+        check(await go(fetch_error=refused) is False, f"{name}: False when the message cannot be fetched")
+        check(await go(fetch_error=gone) is (name == "delete_message"),
+              f"{name}: a message that is already gone")
+    check(await discord_messenger().edit_text(T, None, "x") is False, "no message id: not edited")
+    check(await discord_messenger().edit_thinking(MessageHandle(platform="discord", _data={}), "x") is False,
+          "an empty handle: not edited")
+    other = posted_message(custom_id="merge:1")
+    check(await discord_messenger(message=other).strip_button_rows(T, "77", "choice:") is True
+          and not other.edit.called, "no such row: nothing to do is not a failure")
+
+    async def close(thread):
+        messenger = discord_messenger(channel=thread)
+        messenger._bot._forums.post_archive_entry = AsyncMock()
+        return await messenger.close_conversation(T, skip_mention=True)
+
+    for archived, error, wanted, label in (
+            (False, None, True, "closed"), (True, None, True, "already closed"),
+            (False, refused, False, "refused")):
+        thread = FakeThread()
+        thread.archived = archived
+        with patched(FakeThread, edit=AsyncMock(side_effect=error)):
+            check(await close(thread) is wanted, f"close_conversation: {label}")
+    check(await close(None) is False and await close(SimpleNamespace(id=THREAD)) is False,
+          "close_conversation: no thread to close")
+
+    print("and the log records it")
+    calls["close_conversation"] = (T,)
+    for result, failed in ((False, True), (None, False), (True, False)):
+        inner = FakeMessenger()
+        with patched(inner, **{n: AsyncMock(return_value=result) for n in calls}), running() as log:
+            for name, args in calls.items():
+                back = await getattr(RecordingMessenger(inner), name)(*args)
+                check(back is result, f"{name}: {result} is handed back as it came")
+        said = [e["data"].get("delivered", "absent") for e in log.events]
+        check(said == [False if failed else "absent"] * 5,
+              f"{result}: {'every one logged as failed' if failed else 'nothing said about delivery'}", log.events)
+
+    print("so do the places that log an edit themselves")
+    for result in (False, True):
+        inner = FakeMessenger()
+        inner.edit_text = AsyncMock(return_value=result)
+        inner.edit_thinking = AsyncMock(return_value=result)
+        ctx = new_ctx(inner)
+        inst = new_inst()
+        ctx.store.get_instance = lambda _id: inst
+        ctx.runner.kill_and_wait = AsyncMock(return_value=KillOutcome.FINALIZED)
+        folder = Path(tempfile.mkdtemp(dir=TMP))
+        inst.result_file = str(folder / "r.md")
+        Path(inst.result_file).write_text("the whole answer")
+        with running() as log:
+            await callbacks._on_expand(ctx, inst, "77")
+            await callbacks._on_collapse(ctx, inst, "77")
+            await lifecycle.edit_progress(ctx.messenger, handle, "done", "finished", "q-1")
+            await instance_cmds.perform_kill(ctx, inst, "77")
+        said = [(e["kind"], e["data"].get("delivered", "absent")) for e in log.events]
+        want = "absent" if result else False
+        check([s for _, s in said] == [want] * 4 and inner.edit_text.await_count == 3,
+              f"Expand, Collapse, the progress card and Kill, edit {'worked' if result else 'failed'}", said)
+
+
 # --- 7. Secrets ------------------------------------------------------------
 
 
@@ -1397,6 +1506,18 @@ async def test_script() -> None:
             check(True, "a thread the log does not know is an error")
     check(abs(((reader.snowflake(now) >> 22) + reader.DISCORD_EPOCH_MS) / 1000 - now) < 0.01,
           "a time becomes the matching message id")
+    known, gone = reader.logged_ids([
+        {"kind": "delete", "message_id": "1", "data": {"delivered": False}},
+        {"kind": "delete", "message_id": "2", "data": {}},
+        {"kind": "removed", "message_id": None, "data": {"count": 1, "events": [3]}}])
+    check(gone == {"2"} and not known, "a delete that failed took nothing away", (known, gone))
+    # The rate is over the log's own span: these rows are from 1970 and from now.
+    old = leaky_log(("x", {}))
+    with contextlib.closing(reader.open_log(old)) as old_conn:
+        slow = reader.read_stats(old_conn, old, now)
+    check(slow["bytes_per_day"] and abs(slow["bytes_per_year"] - 365 * slow["bytes_per_day"]) <= 365
+          and "per year" in reader.render_stats(slow), "after a day there is a per-year figure", slow)
+    check(stats["bytes_per_year"] is None, "and none from a few seconds")
     text = "\n".join([reader.render_stats(stats), reader.render_check({**out, "since": now}),
                       *(reader.render_event(e) for e in log.events)])
     check("NOT DELIVERED" in text and "7 events dropped" in text, "the plain output shows the trouble")
@@ -1411,12 +1532,252 @@ async def test_script() -> None:
           "opened read-only, and Discord only ever gets GET")
 
 
+# --- 10. The purge ---------------------------------------------------------
+# Never through purge.main() without patching install_root and install_data_dir:
+# they find the installed bot, also from a worktree.
+
+PLAIN = "zebra-Quartz_7741-lantern"
+QUOTED = 'pa"ss\\wörd/9\tend'            # looks different inside JSON
+HEXED = "0x" + "9F3aC1e8" * 8
+SHORT = "abc1234"
+
+
+def schema_of(path: Path) -> list[tuple]:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        return conn.execute("SELECT type, name, sql FROM sqlite_master ORDER BY name").fetchall()
+
+
+def rows_of(path: Path) -> list[tuple]:
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        return conn.execute("SELECT * FROM events ORDER BY id").fetchall()
+
+
+def leaky_log(*rows: tuple[str, dict], in_wal: bool = False) -> Path:
+    """A log holding these (body, data) rows as given. Written around the
+    filter: through it, a key would not be there to remove."""
+    path = new_path()
+    with running(path):
+        event_log.record("message", T, "the first event")
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        conn.executemany(event_log._INSERT, [
+            (1000.0 + i, T, "message", "bot", "", str(7000 + i), "q-1", body, json.dumps(data, ensure_ascii=False))
+            for i, (body, data) in enumerate(rows)])
+        conn.commit()
+        if not in_wal:
+            return path
+        # As a killed bot leaves it: the rows only in the write-ahead file.
+        copy = new_path()
+        for end in ("", "-wal", "-shm"):
+            shutil.copy(f"{path}{end}", f"{copy}{end}")
+        return copy
+
+
+def run_purge(path: Path, root: Path | None = None, **kw) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = purge.run(path, root or path.parent, **{"yes": True, **kw})
+    SAID.append(out.getvalue() + err.getvalue())
+    return code, out.getvalue(), err.getvalue()
+
+
+SAID: list[str] = []
+
+
+def test_purge() -> None:
+    print("the purge: a key is gone from the raw files")
+    reset_vault()
+    for value, name in ((PLAIN, "PLAIN"), (QUOTED, "QUOTED"), (HEXED, "HEXED"), (SHORT, "SHORT")):
+        vault.add(value, name, "bot")
+    check(all(vault.has_name(n) for n in ("PLAIN", "QUOTED", "HEXED", "SHORT")), "the fake keys are stored")
+
+    in_json = json.dumps(QUOTED, ensure_ascii=False)[1:-1]
+    bare = HEXED[2:]
+    cases = {
+        "in a short text": ("PLAIN", (f"use {PLAIN} here", {}), [PLAIN]),
+        "in a text over several pages": ("PLAIN", ("a" * 9000 + PLAIN + "b" * 9000, {}), [PLAIN]),
+        "deep in the data": ("PLAIN", ("", {"fields": [["n", {"v": f"x{PLAIN}"}]]}), [PLAIN]),
+        "as a key in the data": ("PLAIN", ("", {"meta": {PLAIN: "x"}}), [PLAIN]),
+        "in a field that is otherwise kept": ("PLAIN", ("", {"error": PLAIN, "state": "x"}), [PLAIN]),
+        "with quotes, in a text": ("QUOTED", (f"use {QUOTED}", {}), [QUOTED]),
+        "with quotes, in the data": ("QUOTED", ("", {"title": f"use {QUOTED}"}), [in_json]),
+        "hex in another case": ("HEXED", (HEXED.upper().replace("0X", "0x"), {}), [bare.upper()]),
+        "hex without 0x": ("HEXED", (f"key {bare.lower()}", {"t": bare}), [bare.lower(), bare]),
+    }
+    for label, (name, row, traces) in cases.items():
+        for in_wal in (False, True):
+            path = leaky_log(("before", {}), row, ("after", {"state": "kept"}), in_wal=in_wal)
+            where = f"{label}{', still in the WAL' if in_wal else ''}"
+            shown = raw_bytes(path)
+            check(all(t.encode() in shown for t in traces), f"{where}: it is there first")
+            if in_wal:
+                check(not any(t.encode() in path.read_bytes() for t in traces), f"{where}: and only there")
+            schema = schema_of(path) if not in_wal else None
+            code, out, err = run_purge(path, secret=name)
+            left = raw_bytes(path)
+            check(code == purge.DONE and not any(t.encode() in left for t in traces), f"{where}: gone after", (code, err))
+            check(b"before" in left and b"after" in left, f"{where}: the search would have seen it")
+            if schema:
+                check(schema_of(path) == schema, f"{where}: tables and triggers are the same as before")
+
+    print("the purge: what stays")
+    path = leaky_log(
+        (f"use {PLAIN}", {"title": "a card", "message_ids": ["1", "2"], "state": "x", "error": PLAIN}),
+        ("innocent", {"title": "stays"}), (PLAIN, {}))
+    before = rows_of(path)
+    code, out, _ = run_purge(path, secret="PLAIN")
+    after = rows_of(path)
+    check(code == purge.DONE and [r[0] for r in after] == [1, 2, 3, 4, 5], "ids are kept and go on", after)
+    check(all(a[:8] == b[:8] for a, b in zip(after, before)), "time, thread, kind, actor and message stay")
+    check(after[1][8] == "" and json.loads(after[1][9]) == {"message_ids": ["1", "2"], "state": "x", "purged": True},
+          "the text goes, how it hangs together stays", after[1])
+    check(after[0] == before[0] and after[2] == before[2], "an event without the key is untouched")
+    note = after[4]
+    check(note[2:6] == ("", "removed", "system", "event_log_purge") and note[8] == ""
+          and json.loads(note[9]) == {"count": 2, "events": [2, 4], "secret": "PLAIN"}, "one event says so", note)
+    check("2 event(s)" in out and "snapshot" in out and "forget" in out, "it says what it did and what else to check", out)
+    with contextlib.closing(sqlite3.connect(path)) as conn:
+        for statement in ("UPDATE events SET body = 'x'", "DELETE FROM events"):
+            try:
+                conn.execute(statement)
+                check(False, f"still refused: {statement}")
+            except sqlite3.IntegrityError:
+                check(True, f"still refused: {statement}")
+        check(conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+              and conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok", "the file is sound")
+    check(stat.S_IMODE(path.stat().st_mode) == 0o600, "and still private")
+    events = read(path)
+    text = "\n".join(reader.render_event(e) for e in events)
+    check("TEXT REMOVED" in text and "2 event(s)" in text, "the reader shows it", text)
+    with running(path) as log:
+        event_log.record("message", T, "the bot is back")
+    check(log.events[-1]["id"] == 6, "the bot goes on writing", log.events[-1])
+
+    code, out, _ = run_purge(path, secret="PLAIN", ask=lambda _q: 1 / 0)
+    check(code == purge.DONE and len(rows_of(path)) == 6, "a second run finds nothing, asks nothing, notes nothing", out)
+    code, _, _ = run_purge(path, event=3)
+    check(code == purge.DONE and rows_of(path)[2][8] == "" and json.loads(rows_of(path)[-1][9]) == {
+        "count": 1, "events": [3]}, "one event by its id", rows_of(path))
+    many = leaky_log(*[(PLAIN, {})] * 120)
+    code, out, _ = run_purge(many, secret="PLAIN")
+    check(code == purge.DONE and json.loads(rows_of(many)[-1][9]) == {"count": 120, "secret": "PLAIN"}
+          and "and 70 more" in out, "many events: a count instead of a list", out)
+
+    print("the purge: refused, and nothing changed")
+    path = leaky_log((f"use {PLAIN} and {SHORT}", {}))
+    original = path.read_bytes()
+
+    def refused(label: str, says: str = "", code: int = purge.REFUSED, **kw) -> None:
+        got, out, err = run_purge(path, **{"secret": "PLAIN", **kw})
+        check(got == code and says in out + err, f"{label}: refused, and says why", (got, out, err))
+        check(path.read_bytes() == original, f"{label}: the file is the same")
+
+    refused("not confirmed", "Nothing was changed", purge.DECLINED, yes=False, ask=lambda _q: "y")
+
+    def no_terminal(_q):
+        raise EOFError
+
+    refused("nobody to ask", "Nothing was changed", purge.DECLINED, yes=False, ask=no_terminal)
+    refused("an unknown name", "No stored secret", secret="NOPE")
+    refused("a key given as the name", "never the key itself", secret=KEY)
+    refused("a value that is too short", "too short", secret="SHORT")
+    refused("an unknown event", "no event", secret=None, event=999)
+    got = run_purge(new_path(), secret="PLAIN")
+    check(got[0] == purge.REFUSED and "no event log" in got[2], "no database: refused", got)
+
+    for label, code in (("reading it", ""), ("in the middle of a write", "c.execute('BEGIN IMMEDIATE');")):
+        other = subprocess.Popen(
+            [sys.executable, "-c", "import sqlite3, sys, time; c = sqlite3.connect(sys.argv[1], isolation_level=None);"
+             f"c.execute('SELECT * FROM events').fetchall(); {code} print('open', flush=True); time.sleep(60)", str(path)],
+            stdout=subprocess.PIPE, text=True)
+        try:
+            other.stdout.readline()
+            refused(f"another process {label}", "to itself")
+        finally:
+            other.kill()
+            other.wait()
+            other.stdout.close()
+
+    pid_file = path.parent / "bot.pid"
+    bot = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "-m", "bot"], cwd=path.parent)
+    try:
+        pid_file.write_text(str(bot.pid))
+        for _ in range(100):    # until the child is past exec
+            if b"time.sleep" in Path(f"/proc/{bot.pid}/cmdline").read_bytes():
+                break
+            time.sleep(0.02)
+        refused("the bot is running", "systemctl --user stop")
+        refused("the bot is running, by event", "systemctl --user stop", secret=None, event=2)
+    finally:
+        bot.kill()
+        bot.wait()
+    vault_file = config.VAULT_DIR / "vault.json"
+    saved = vault_file.read_text()
+    vault_file.write_text("{ not json")
+    refused("the vault is unreadable", "cannot be read")
+    vault_file.write_text(saved)
+
+    print("the purge: interrupted")
+    original_rows, schema = rows_of(path), schema_of(path)
+    with patched(event_log, _INSERT="INSERT INTO nowhere VALUES (?,?,?,?,?,?,?,?,?)"):
+        code, _, err = run_purge(path, secret="PLAIN")
+    check(code == purge.REFUSED and rows_of(path) == original_rows and schema_of(path) == schema,
+          "a failure halfway: all of it is rolled back, the trigger too", (code, err))
+
+    def no_space(_conn):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with patched(purge, _rewrite_file=no_space):
+        code, _, err = run_purge(path, secret="PLAIN")
+    check(code == purge.LEFT_OVER and "Run this again" in err, "no room to rewrite the file: it says so", (code, err))
+    count = len(rows_of(path))
+    code, _, err = run_purge(path, secret="PLAIN")     # the stale bot.pid is still there, and does not matter
+    check(code == purge.DONE and PLAIN.encode() not in raw_bytes(path) and len(rows_of(path)) == count,
+          "a rerun finishes it", (code, err))
+    split = leaky_log((PLAIN[:10], {}), (PLAIN[10:], {}))
+    check(run_purge(split, secret="PLAIN")[0] == purge.DONE and PLAIN[:10].encode() in raw_bytes(split),
+          "a key split over two events is not found (documented)")
+    with contextlib.closing(sqlite3.connect(odd := leaky_log(("x", {})))) as conn:
+        conn.execute(event_log._INSERT, (1.0, T, "message", "bot", PLAIN, None, None, "", "{}"))
+        conn.commit()
+    code, _, err = run_purge(odd, secret="PLAIN")
+    check(code == purge.LEFT_OVER and "NOT clean" in err, "a key in a field it does not empty is reported", (code, err))
+
+    print("the purge: the command line")
+    home = Path(tempfile.mkdtemp(dir=TMP))
+    was = os.getcwd()
+
+    def command(*argv: str) -> int:
+        out = io.StringIO()
+        with (contextlib.redirect_stdout(out), contextlib.redirect_stderr(out),
+              patched(purge, install_root=lambda _r: home, install_data_dir=lambda _r: home)):
+            try:
+                code = purge.main(list(argv))
+            except SystemExit as e:
+                code = e.code
+            finally:
+                os.chdir(was)
+        SAID.append(out.getvalue())
+        return code
+
+    check(command("--secret", "PLAIN") == purge.REFUSED and "no event log" in SAID[-1], "it looks in the bot's data folder")
+    for argv in ([], [PLAIN], ["--event", PLAIN], ["--secret", "A", "--event", "1"], ["--secret", "PLAIN", PLAIN],
+                 [f"--value={PLAIN}"]):
+        check(command(*argv) == purge.REFUSED and "--secret NAME or --event ID" in SAID[-1],
+              f"refused: {len(argv)} argument(s)", SAID[-1])
+    check(command("--help") == 0 and "No option takes a secret's value" in SAID[-1], "the help says there is no such option")
+    shown = "\n".join(SAID)
+    check(not any(v in shown for v in (PLAIN, QUOTED, in_json, HEXED, bare, SHORT, KEY)) and len(SAID) > 40,
+          "no value was ever printed")
+    reset_vault()
+
+
 # --- Runner ----------------------------------------------------------------
 
 
 def main() -> int:
     tests = [test_inert, test_store, test_trouble, test_wrapper, test_results, test_progress,
-             test_secrets, test_inbound, test_door, test_sources, test_warnings, test_script]
+             test_edit_results, test_secrets, test_inbound, test_door, test_sources, test_warnings, test_script,
+             test_purge]
     try:
         for test in tests:
             try:
