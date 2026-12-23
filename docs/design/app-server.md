@@ -42,10 +42,11 @@ removes one. All three are owner-only and only the owner sees the answer.
    in a cookie: a cookie is shared by every port of a host, and other projects
    are served on other ports of the same name.
 6. **A wrong code never voids the right one.** It is slowed down instead (10
-   tries a minute for everybody together). Voiding would let anything that
-   reaches the port block pairing.
+   tries a minute for everybody together), so one bad guess does not send the
+   owner back for a new code. Somebody who keeps guessing can still hold up
+   pairing. That is accepted, because only the tailnet reaches the port.
 7. **A device file that cannot be read lets nobody in**, and nothing overwrites
-   it.
+   it. The log says so once, and the file is tried again every half minute.
 8. **Code and token never reach a log**: not `bot.log`, not the event log. The
    access log is off, because the addresses hold thread ids.
 9. **Bot state is copied on the event loop, in one step without an await**

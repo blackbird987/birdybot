@@ -79,7 +79,8 @@ def read() -> Tailnet:
         if status.get("BackendState") != "Running":
             raise TailnetDown("Tailscale is not connected on this machine.")
         full = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".").lower()
-        if full:
+        # The name is in there with MagicDNS off too, and then nothing finds it.
+        if full and (status.get("CurrentTailnet") or {}).get("MagicDNSEnabled", True):
             names = [full, full.split(".", 1)[0]]
     except (ValueError, AttributeError):
         pass  # the address alone will do

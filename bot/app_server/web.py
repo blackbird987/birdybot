@@ -37,8 +37,8 @@ from bot.fsutil import open_contained
 log = logging.getLogger(__name__)
 # aiohttp puts pieces of a broken request in its messages, so it gets a logger
 # that says nothing. What goes wrong in a handler is logged here, by type.
-_silent = logging.getLogger("bot.app_server.aiohttp")
-_silent.disabled = True
+SILENT_LOG = logging.getLogger("bot.app_server.aiohttp")
+SILENT_LOG.disabled = True
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
@@ -135,6 +135,15 @@ def _host_name(host: str) -> str:
         return ""
 
 
+def _from_the_app(request: web.Request) -> bool:
+    """Whether the page that asks came from this server."""
+    try:
+        origin = urlsplit(request.headers.get("Origin", ""))
+    except ValueError:
+        return False
+    return origin.scheme in ("http", "https") and origin.netloc.lower() == request.headers["Host"].lower()
+
+
 def _whole(query: Any, name: str, *, low: int, high: int) -> int | None:
     raw = query.get(name)
     if raw is None:
@@ -206,7 +215,7 @@ class Api:
         self._hosts = hosts
 
     def make_app(self) -> web.Application:
-        app = web.Application(middlewares=[self._guard], client_max_size=PAIR_BYTES, logger=_silent)
+        app = web.Application(middlewares=[self._guard], client_max_size=PAIR_BYTES, logger=SILENT_LOG)
         app.on_response_prepare.append(self._add_headers)
         for path, handler in {
             "/api/v1/home": self.home,
@@ -316,8 +325,7 @@ class Api:
         nothing here answers that question. The Origin says the same once more."""
         if request.content_type != "application/json":
             raise Refused(415, "bad_request", "Send JSON.")
-        origin = urlsplit(request.headers.get("Origin", ""))
-        if origin.scheme not in ("http", "https") or origin.netloc.lower() != request.headers["Host"].lower():
+        if not _from_the_app(request):
             raise Refused(403, "bad_request", "Pairing works from the app itself only.")
         try:
             asked = json.loads(await asyncio.wait_for(request.read(), PAIR_READ_SECS))

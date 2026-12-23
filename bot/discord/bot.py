@@ -57,8 +57,8 @@ from bot.services.twitter import enrich_with_tweets
 from bot.store import event_log
 
 if TYPE_CHECKING:
-    from bot.claude.runner import ClaudeRunner
     from bot.app_server.service import AppServer
+    from bot.claude.runner import ClaudeRunner
     from bot.monitor.service import MonitorService
     from bot.store.state import StateStore
 

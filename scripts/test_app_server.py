@@ -338,7 +338,12 @@ async def test_codes() -> None:
             refused = False
         except DevicesUnreadable:
             refused = True
-        check(refused and not shut.check(got[0]) and not shut.wanted() and path.read_text(encoding="utf-8") == broken,
+        try:
+            shut.wanted()
+            refused = False
+        except DevicesUnreadable:
+            pass
+        check(refused and not shut.check(got[0]) and path.read_text(encoding="utf-8") == broken,
               f"nobody gets in with an unreadable file, and it stays as it is ({broken[:12]}...)")
 
 
@@ -356,6 +361,9 @@ async def test_doors() -> None:
             check(status == 401 and got["error"]["code"] == "unauthorized", "no token, no answer", got)
             for path in ("home", "repos/harbor", "repos/harbor/archive", f"threads/{t['parent']}", f"threads/{t['parent']}/family", "nothing"):
                 check((await Phone(server, "wrong").get(path))[0] == 401, f"a wrong token gets a 401: {path.split('/')[0]}/...")
+            answer = await phone.raw(
+                f"GET /api/v1/home HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer \xff\xfe\r\nConnection: close\r\n\r\n")
+            check(answer.split(" ")[1] == "401", "a token that is no text gets a 401", answer[:80])
             status, _ = await phone.pair("ABCDEFGH")
             check(status == 401, "a wrong code gets a 401")
 
@@ -364,6 +372,7 @@ async def test_doors() -> None:
                 "another port of this machine": {"Origin": f"http://{HOST}:1"},
                 "no origin": {"Origin": ""},
                 "null": {"Origin": "null"},
+                "a broken origin": {"Origin": "http://["},
             }.items():
                 check((await phone.pair(offer.code, **headers))[0] == 403, f"no pairing from {label}")
             check((await phone.pair(offer.code, Content_Type="text/plain"))[0] == 415, "pairing takes JSON only")
@@ -845,6 +854,9 @@ async def test_secrets() -> None:
         check(half not in text and "sk-proj" not in text, "a key that is cut off in a row never shows its start", text[max(0, text.find("sk-proj") - 80):][:200])
         check(KEY[12:36] not in text, "nor its end")
         check(half not in plain_line("**" + "a " * 900 + KEY, 2000), "nor in a long text")
+        started = time.monotonic()
+        line = plain_line("\n" * 200_000 + "  ## Done\n  ```py\n- it works", 100)
+        check(line == "Done it works" and time.monotonic() - started < 1, "a text of blank lines is read quickly", line)
 
     with patched(history_mod, HISTORY_FILE=TMP / "history-secret.jsonl"):
         with stage(full=False) as (s, _):
@@ -933,6 +945,47 @@ async def test_service() -> None:
         await server.stop()
         await asyncio.wait_for(task, 5)
         check(not is_open(server), "stopped")
+
+        print("\nThe names of this machine")
+        for more, names in (({}, ("box.example.ts.net", "box")), ({"CurrentTailnet": {"MagicDNSEnabled": True}}, ("box.example.ts.net", "box")),
+                            ({"CurrentTailnet": {"MagicDNSEnabled": False}}, ())):
+            status = json.dumps({"BackendState": "Running", "Self": {"DNSName": "Box.example.ts.net."}, **more})
+            with patched(tailnet, _run=lambda *args, status=status: "100.64.0.7\n192.168.1.5\n" if args == ("ip",) else status):
+                net = tailnet.read()
+            check(net == tailnet.Tailnet(("100.64.0.7",), names) and net.link_host == (names or net.addresses)[0],
+                  "a link has the name, or the address when names do not work", net)
+
+        print("\nA list of devices that is broken")
+        path = folder / "devices-broken.json"
+        phones = Access(path)
+        SECRETS.append(phones.new_code())
+        SECRETS.append(phones.redeem(SECRETS[-1], "Phone")[0])
+        good = path.read_text(encoding="utf-8")
+        path.write_text("{", encoding="utf-8")
+        said = len(SEEN)
+        with patched(service, RETRY_SECS=0.05):
+            async with serving(s, access=Access(path)) as server:
+                await asyncio.sleep(0.3)
+                check(not is_open(server) and sum("can't be read" in line for line in SEEN[said:]) == 1,
+                      "keeps the port closed, and is said once", SEEN[said:])
+                path.write_text(good, encoding="utf-8")
+                check(await until(lambda: is_open(server)), "and the phone gets in again when it is repaired")
+
+        print("\nA slow look at the build")
+        with patched(service, OPEN_WAIT_SECS=0.2):
+            async with serving(s) as server:
+                calls, look = [], server._builds.is_current
+
+                def slowly() -> bool:
+                    # The first is for /app pair itself, the second when the port opens.
+                    calls.append(1)
+                    if len(calls) == 2:
+                        time.sleep(0.8)
+                    return look()
+
+                server._builds.is_current = slowly
+                SECRETS.append((await server.pair()).code)
+                check(len(calls) == 2 and is_open(server), "does not make /app pair say that the port is closed")
 
         print("\nA port that is taken")
         with socket.socket() as taken:

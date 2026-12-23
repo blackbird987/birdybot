@@ -21,7 +21,7 @@ from bot.app_server.access import Access, Device, DevicesFull, DevicesUnreadable
 from bot.app_server.builds import Builds
 from bot.app_server.source import Source
 from bot.app_server.tailnet import Tailnet, TailnetDown
-from bot.app_server.web import SHUTDOWN_SECS, Api, Files, _silent
+from bot.app_server.web import SHUTDOWN_SECS, SILENT_LOG, Api, Files
 
 log = logging.getLogger(__name__)
 
@@ -84,6 +84,8 @@ class AppServer:
                     await self._source.run(self._access.save_seen)
             except TailnetDown as exc:
                 self._say(str(exc))
+            except DevicesUnreadable:
+                self._say("The list of paired devices can't be read, so nobody gets in.")
             except Exception as exc:
                 self._say(f"The port could not be opened ({type(exc).__name__}).")
             async with self._changed:
@@ -105,7 +107,7 @@ class AppServer:
             await self._sites.pop(address).stop()
         if self._runner is None:
             self._runner = web.AppRunner(
-                self._api.make_app(), access_log=None, logger=_silent, shutdown_timeout=SHUTDOWN_SECS)
+                self._api.make_app(), access_log=None, logger=SILENT_LOG, shutdown_timeout=SHUTDOWN_SECS)
             await self._runner.setup()
         problem, fresh = None, False
         for address in net.addresses:
@@ -203,7 +205,8 @@ class AppServer:
         try:
             await asyncio.wait_for(opened(), OPEN_WAIT_SECS)
         except TimeoutError:
-            return False
+            # It can be open while the first look at the build still runs.
+            return bool(self._sites)
         return True
 
     async def devices(self) -> tuple[list[Device], str]:

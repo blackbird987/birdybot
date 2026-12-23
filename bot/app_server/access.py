@@ -1,8 +1,9 @@
 """Who gets in: one-time pairing codes, and the devices that used one.
 
 A code is good for five minutes and one use, and a new one replaces the old.
-Wrong tries are slowed down and never void a code, because that would let
-anything that reaches the port block pairing.
+Wrong tries are slowed down and never void a code: otherwise one bad guess would
+send the owner back for a new one. Somebody who keeps guessing can still hold up
+pairing, and only this tailnet reaches the port.
 
 A device keeps a 256-bit random token. Here only its sha256 is stored, in
 ``config.APP_DEVICES_FILE``. A file that is there but cannot be read means that
@@ -68,7 +69,8 @@ class Device:
 
 
 def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    # A header can hold bytes that are no text, and those must not raise here.
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _same(a: str, b: str) -> bool:
@@ -236,12 +238,9 @@ class Access:
             return True
 
     def wanted(self) -> bool:
-        """Whether anybody could use a listener now."""
+        """Whether anybody could use a listener now. Raises ``DevicesUnreadable``."""
         with self._lock:
-            try:
-                return bool(self._load()) or self.code_open()
-            except DevicesUnreadable:
-                return False
+            return bool(self._load()) or self.code_open()
 
 
 def _checked_hash(value: object) -> str:

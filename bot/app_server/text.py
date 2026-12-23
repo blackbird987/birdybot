@@ -8,8 +8,8 @@ from bot.engine.repo_desc import clean_text
 from bot.engine.waiting import one_line
 from bot.platform.redact import redact_secrets
 
-_FENCE = re.compile(r"^\s*(```|~~~).*$", re.M)
-_LINE_MARK = re.compile(r"^\s*(#{1,6}\s+|[-*+]\s+|>\s?|-#\s+)", re.M)
+_FENCE = re.compile(r"^[ \t]*(```|~~~).*$", re.M)
+_LINE_MARK = re.compile(r"^[ \t]*(#{1,6}\s+|[-*+]\s+|>\s?|-#\s+)", re.M)
 # Mentions and times as Discord writes them. Only the rest of the line is text.
 _DISCORD = re.compile(r"<(?:[@#][!&]?\d+|a?:\w+:\d+|t:-?\d+(?::\w)?)>")
 
