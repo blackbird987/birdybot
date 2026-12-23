@@ -1,8 +1,9 @@
 # Our own app: scope
 
 A scope for replacing Discord as the owner's daily front end with an app of our
-own. Nothing here is built yet. This is the reference a later session reads
-before starting any of it, so the reasons stay with the plan.
+own. Section 5 says what is built. This is the reference a later session reads
+before starting on the next part, so the reasons stay with the plan. Section 11
+holds the design rules the screens follow.
 
 ## 1. Goal
 
@@ -138,10 +139,11 @@ Discord keeps working at every step.
    and phase 2 starts after it.
 2. **Read-only app on that log:** home, live sessions, chain pipelines,
    spawn-wave trees, search. Actions deep-link into the Discord thread.
-   **Status: foundation built 2026-12-22** (`app/README.md`): the data contract,
-   `scripts/app_build.py`, and three looks of the home and thread screens
-   (conversation, dashboard, dense list). All on invented sample data. The look
-   is not chosen yet, and there is no server, login or real data.
+   **Status: screens built 2026-12-23** (`app/README.md`), on invented sample
+   data only. The foundation of 2026-12-22 had three looks to choose from. The
+   owner chose the Calm style on 2026-12-23, with a dashboard as home, a page
+   per project and sessions grouped in families, and the other looks were
+   removed. Next: the server with its login, then real data.
 3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
    Until the neutral store lands, a session started from the app still creates
    a Discord thread, so ids stay valid.
@@ -261,9 +263,65 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 ## 10. What this doc does not establish
 
-Phase 1 has code, and phase 2 has its foundation: screens on sample data that no
-real thread has been shown in. The usage numbers are one month of logs. The PWA
+Phase 1 has code, and phase 2 has its screens, on sample data: no real thread has
+been shown in them, and they have not been tried on the owner's phone. The usage numbers are one month of logs. The PWA
 limits (push buttons, widgets, background recording) are unverified on the
 owner's phone. The phase order comes from reading the code; the rest of phase 2
 and phases 3 to 5 have not been sized or tried. The Telegram reading in section 3
 is inferred from commit counts, since no reason for the strip was recorded.
+
+## 11. Design rules (agreed with the owner, 2026-12-23)
+
+**Colour**
+
+- A status colour has one meaning and is used for nothing else: amber needs the
+  owner, green runs, red failed, a white ring is the owner's turn, a grey check
+  is done. `app/src/components/status.tsx` is the only place that maps a state
+  to an icon, a colour and a word, and a state is never shown by colour alone.
+- A project colour is one of five and never amber, green or red. It follows from
+  the name (`app/src/lib/project.ts`), so it is the same everywhere. With 30+
+  projects the colours repeat, so the name always stands next to it.
+- Amber buttons only where something needs the owner.
+
+**Order** (`app/src/lib/sessions.ts`)
+
+- Active sessions are always on top: needs you, running, your turn. The owner
+  did not want them pushed down by finished work.
+- A failed session counts as "needs you" for 3 days. The waiting kind
+  `your_turn` goes to "your turn", every other kind to "needs you".
+- A row moves when its state changes, not on every new line of output.
+- The archive is what is done or closed, plus "your turn" older than 2 days. It
+  is folded, newest first, and says that nothing is deleted. A pinned session
+  stays out of it.
+
+**Families**
+
+- A family is a parent session with what it spawned and what was branched from
+  it, across projects, named after the parent. It is one row that opens on tap,
+  and stays active while any member runs or needs the owner.
+- The parent's project shows the whole family. A member's own project shows only
+  its own sessions, each with a line that names the parent and its project. No
+  session is listed twice on one page.
+- The biggest real family has 288 members (counted 2026-12-23). So active
+  members are sent in full and finished ones as counts per project, with a page
+  of them on request.
+
+**A branch is not a spawned child.** `ThreadInfo.branched_from`
+(`bot/discord/forums.py`) holds the thread a Branch button was tapped in. It is
+separate from `parent_thread_id` on purpose: `bot/engine/waiting.py`, the spawn
+wave join and others read that field as "a bot started this and waits for it",
+so a branch would vanish from "Needs you" and could join a wave. Threads
+branched before 2026-12-23 have no value, and nothing in the bot reads the field
+yet. `scripts/test_branched_from.py`
+
+**Motion**
+
+- Only position and opacity move, through React's own `<ViewTransition>`
+  (`app/src/components/motion.tsx`), with no animation library. No see-through
+  blur, it stutters on Android.
+- `prefers-reduced-motion` turns all of it off, and a browser without support
+  just switches pages. Back has to work with and without the animation.
+- A transition name is used once per page, also when a thread shows up twice.
+
+**Read-only is visible.** Until phase 4 every action is a link that says it goes
+to Discord. Nothing may look as if it sends from the app.
