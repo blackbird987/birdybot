@@ -1,69 +1,22 @@
-import type { HomeResponse, LiveSession, RepoSummary, ThreadState, ThreadSummary, WaitingItem } from "../contract";
+import type {
+  ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoSummary, ThreadSummary,
+} from "../contract";
+import { groupSessions, isFamilyActive, waitingGroup } from "../src/lib/sessions";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
+import { BOOKLET, branched, liveMembers, members, parents, thread } from "./families";
 import { MAIN_THREAD, mainThread } from "./main-thread";
 import { ODD_THREAD, oddThread } from "./odd-thread";
+import { waiting } from "./waiting";
 
 /** Older than the recording: its page has no events at all. */
 export const OLD_THREAD = fakeId(399);
 
-type Row = [kind: string, repo: string | null, title: string, detail: string, since: number | null];
-
-const rows: Row[] = [
-  ["secret_request", "kettle", "Boil alerts by text message", "Asks for SMS_GATEWAY_KEY", minutesAgo(18)],
-  ["update_ready", null, "2 new commits", "Queue order, quieter notices", hoursAgo(3)],
-  ["peer_run_once", "moss-atlas", "Question from the other machine", "Which map tiles are cached?", minutesAgo(41)],
-  ["deploy", "harbor", "Berth calendar", "3 commits since the last one", hoursAgo(2)],
-  ["account", null, "second", "Signed out since this morning", hoursAgo(6)],
-  ["choice_pick", "copper-fox", "Trail names on the map", "Short names, full names, or both?", minutesAgo(9)],
-  ["choice_pick", "harbor", "Double bookings in July", "Refuse the second, or put it on a waiting list?", minutesAgo(52)],
-  ["question", "tide-tables", "Yearly booklet", "Should the booklet get the new station too?", hoursAgo(1)],
-  ["question", "moss-atlas", "Photo licences", "May the 2019 photos be shown in public?", hoursAgo(5)],
-  ["question", "kettle", "Descale reminder", "Every 60 or every 90 days?", hoursAgo(20)],
-  ["chain_paused", "harbor", "Crane schedule import", "Needs your answer: two files share a date", hoursAgo(4)],
-  ["chain_paused", "copper-fox", "Night colours", "A step failed: the contrast check", hoursAgo(9)],
-  ["resume_parent", "moss-atlas", "Atlas rebuild", "All 4 helpers are done", minutesAgo(33)],
-  ["merge_failed", "harbor", "Quay lights dashboard", "Conflict in lights/schedule.py", hoursAgo(7)],
-  ["merge_held", "tide-tables", "Storm warnings page", "You asked to look first", hoursAgo(2)],
-  ["merge_held", "paper-lantern", "Gift cards", "Changes stored orders", daysAgo(1)],
-  ["failed_run", "copper-fox", "Import winter trails", "Ran out of memory after 14 minutes", minutesAgo(27)],
-  ["failed_run", "kettle", "Firmware 2.4 notes", "The page did not load", hoursAgo(8)],
-  ["failed_run", "moss-atlas", "Species list, letter Q to S", "Usage limit reached", hoursAgo(11)],
-  ["manual_recovery", "harbor", "Mooring fees 2027", "Unsaved work left after a restart", hoursAgo(13)],
-  ["ready_to_merge", "tide-tables", "Faster start page", "Review and tests passed", hoursAgo(3)],
-  ["ready_to_merge", "harbor", "Berth search by length", "Review and tests passed", hoursAgo(6)],
-  ["ready_to_merge", "paper-lantern", "Lantern size guide", "Review and tests passed", hoursAgo(10)],
-  ["ready_to_merge", "copper-fox", "Smaller map download", "Review and tests passed", daysAgo(1)],
-  ["ready_to_merge", "kettle", "Quiet hours for the whistle", "Review and tests passed", daysAgo(2)],
-  ["open_items", "harbor", "Winter storage list", "2 open: price per metre, end date", daysAgo(1)],
-  ["open_items", "moss-atlas", "Moss names in Dutch", "1 open: who checks the names?", daysAgo(2)],
-  ["open_items", "paper-lantern", "Spring newsletter", "3 open", daysAgo(3)],
-  ["decided_away", "tide-tables", "Old station names", "Kept the old names as aliases", hoursAgo(7)],
-  ["decided_away", "copper-fox", "Trail difficulty", "Merged with three levels instead of five", hoursAgo(8)],
-  ["your_turn", "harbor", "Which cranes are out of service", "Answered, 2 cranes", hoursAgo(1)],
-  ["your_turn", "tide-tables", "Moon phase on the chart", "Answered with a sketch", hoursAgo(4)],
-  ["your_turn", "paper-lantern", "Returns in December", "Answered, 11 returns", hoursAgo(12)],
-  ["your_turn", "moss-atlas", "Compare two map styles", "Answered with two pictures", hoursAgo(19)],
-  ["your_turn", "copper-fox", "Why the fox page is slow, and what the visitors on old phones notice of it", "Answered: one picture of 9 MB", daysAgo(1)],
-  ["your_turn", "kettle", "Water hardness table", "Answered", daysAgo(2)],
-  ["your_turn", "harbor", "Ferry times in spring", "Answered", daysAgo(4)],
-  ["your_turn", "paper-lantern", "Candle or bulb", "Answered", daysAgo(9)],
-  ["your_turn", "orchard-cam", "Count the apples", "Answered: 212 on camera 2", daysAgo(16)],
-  // A kind a later bot could send.
-  ["calendar_conflict", "harbor", "Two inspections on one morning", "Friday 9:00", minutesAgo(48)],
-];
-
-const NO_THREAD = new Set(["update_ready", "account"]);
-
-const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, since], n) => ({
-  kind,
-  key: `${kind}:${n}`,
-  repo,
-  thread_id: NO_THREAD.has(kind) ? null : fakeId(300 + n),
-  title,
-  detail,
-  since,
-  hidden: repo === "orchard-cam",
-}));
+/** Long enough to break a row that does not expect it. */
+export const LONG_REPO = "north-quay-lighthouse-restoration-and-visitor-planning";
+/** Nothing ever happened in it. */
+export const BLANK_REPO = "blank-slate";
+/** Its archive takes more than one page. */
+export const BUSY_REPO = "harbor";
 
 const running: LiveSession[] = [
   mainThread.live!,
@@ -77,63 +30,126 @@ const running: LiveSession[] = [
     headline: "Looking for 40 missing photos", activity: "No output for 9 minutes",
     started_at: minutesAgo(22), context_pct: null, state: "stalled",
   },
+  {
+    instance_id: "t-940", thread_id: fakeId(440), repo: LONG_REPO,
+    title: "Find out why the stairwell lighting plan of the second gallery floor disagrees with the drawing from 1931 and with stairwell_lighting_plan_second_gallery_floor_final_v7_checked_by_two_people.pdf",
+    headline: "Reading both drawings", activity: "Opening stairwell_lighting_plan_second_gallery_floor_final_v7_checked_by_two_people.pdf",
+    started_at: minutesAgo(51), context_pct: 55, state: "running",
+  },
+  ...liveMembers,
 ];
 
-const repo = (name: string, description: string, last: number | null, hidden = false): RepoSummary => ({
-  name,
-  description,
-  hidden,
-  running: running.filter((s) => s.repo === name).length,
-  waiting: waiting.filter((w) => w.repo === name).length,
-  last_activity_at: last,
-});
+/** What an old session was about, for an archive with some length. */
+const VERBS = ["Check", "Move", "Rename", "Clean up", "Count", "Compare", "Redraw"];
+const THINGS = ["the berth list", "the crane log", "the tide sign", "the ferry page", "the fee table", "the lock schedule", "the storm flags", "the visitor map", "the fuel prices"];
 
-const thread = (
-  n: number, repoName: string, title: string, state: ThreadState, lastLine: string, last: number,
-): ThreadSummary => ({
-  id: fakeId(n), title, repo: repoName, state, last_line: lastLine, last_activity_at: last,
-  discord_url: threadUrl(fakeId(n)),
-});
+const older: ThreadSummary[] = Array.from({ length: 63 }, (_, n) =>
+  thread(500 + n, BUSY_REPO, `${VERBS[n % VERBS.length]} ${THINGS[n % THINGS.length]}`, n % 11 === 7 ? "killed" : "completed",
+    n % 11 === 7 ? "Stopped, nothing was kept." : "Done and merged.", daysAgo(3 + n * 1.3)));
+
+/** The bot's own word for where a waiting thread stands. */
+const stateOf = (kind: string) => (kind === "failed_run" ? "failed" : kind === "your_turn" ? "your_turn" : "waiting");
 
 /** Every thread a link can lead to, newest first. */
 export const summaries: ThreadSummary[] = [
   mainThread.thread,
+  oddThread.thread,
   thread(401, "harbor", "Berth calendar for phones", "running", "Making the calendar fit a small screen", minutesAgo(1)),
   thread(402, "moss-atlas", "Where the north slope photos went", "running", "I have the folder list, now comparing it with the backup.", minutesAgo(9)),
+  thread(440, LONG_REPO, running.find((s) => s.repo === LONG_REPO)!.title, "running", "Reading both drawings", minutesAgo(4)),
+  thread(441, LONG_REPO, "Opening hours", "completed", "The new hours are on the site.", daysAgo(6)),
   thread(410, "kettle", "Lid sensor reads open", "completed", "Fixed: the sensor is read twice now, 50 ms apart.", minutesAgo(26)),
   thread(411, "paper-lantern", "Shipping prices for islands", "completed", "Merged. Six islands have their own price.", hoursAgo(1)),
+  thread(412, "tide-tables", "Station photos", "completed", "All six photos are on the site.", hoursAgo(15)),
+  thread(413, "copper-fox", "Fox sightings feed", "closed", "Thread closed after the merge.", hoursAgo(26)),
+  thread(414, "harbor", "Try a map without labels", "killed", "Stopped halfway, nothing was kept.", daysAgo(2)),
+  thread(415, "harbor", "House rules for berth names", "completed", "Letters for the quay, numbers from the lighthouse on.", daysAgo(20), { pinned: true }),
+  thread(416, "copper-fox", "Feed with closed trails", "failed", "The source is gone.", daysAgo(5)),
+  { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "A thread from before the recording.", daysAgo(11)), id: OLD_THREAD },
   ...waiting
     .filter((w) => w.thread_id !== null)
     .map((w): ThreadSummary => ({
       id: w.thread_id!,
       title: w.title,
       repo: w.repo ?? "",
-      state: w.kind === "failed_run" ? "failed" : "waiting",
+      state: stateOf(w.kind),
       last_line: w.detail,
       last_activity_at: w.since ?? NOW,
       discord_url: threadUrl(w.thread_id!),
+      pinned: w.title === "Ferry times in spring",
+      parent: w.title === "Moon phase on the chart" ? branched(BOOKLET) : null,
     })),
-  oddThread.thread,
-  thread(412, "tide-tables", "Station photos", "completed", "All six photos are on the site.", hoursAgo(15)),
-  thread(413, "copper-fox", "Fox sightings feed", "closed", "Thread closed after the merge.", hoursAgo(26)),
-  thread(414, "harbor", "Try a map without labels", "killed", "Stopped halfway, nothing was kept.", daysAgo(2)),
-  { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "A thread from before the recording.", daysAgo(11)), id: OLD_THREAD },
+  ...parents,
+  ...members,
+  ...older,
 ].sort((a, b) => b.last_activity_at - a.last_activity_at);
 
+const summaryOf = new Map(summaries.map((t) => [t.id, t]));
+
+/** The thread at the top: a member can have split off again. */
+function rootOf(t: ThreadSummary): ThreadSummary {
+  const parent = t.parent && summaryOf.get(t.parent.thread_id);
+  return parent ? rootOf(parent) : t;
+}
+
+const DONE = new Set<string>(["completed", "closed", "killed"]);
+
+/** Members that are only counted, newest first. */
+export const doneMembers = (family: FamilySummary): ThreadSummary[] =>
+  summaries.filter((t) => t.id !== family.parent.id && DONE.has(t.state) && rootOf(t).id === family.parent.id);
+
+const families: FamilySummary[] = [...Map.groupBy(summaries, rootOf)].filter(([, all]) => all.length > 1).map(([parent, all]) => {
+  const kids = all.filter((t) => t !== parent);
+  const count = (...states: string[]) => kids.filter((t) => states.includes(t.state)).length;
+  const done = new Map<string, FamilyDone>();
+  for (const { repo, parent: link } of kids.filter((t) => DONE.has(t.state))) {
+    const round = link?.round ?? null;
+    const group = done.get(`${round} ${repo}`) ?? { round, repo, count: 0 };
+    done.set(`${round} ${repo}`, { ...group, count: group.count + 1 });
+  }
+  return {
+    parent,
+    counts: {
+      running: count("running", "queued"), needs_you: count("waiting"), your_turn: count("your_turn"),
+      failed: count("failed"), done: count(...DONE),
+    },
+    active: kids.filter((t) => !DONE.has(t.state)),
+    done: [...done.values()],
+  };
+});
+
+export const familyOf = (id: string): FamilySummary | null => {
+  const summary = summaryOf.get(id);
+  const root = summary && rootOf(summary);
+  return families.find((f) => f.parent === root) ?? null;
+};
+
+const repo = (name: string, description: string, hidden = false): RepoSummary => ({
+  name,
+  description,
+  hidden,
+  running: running.filter((s) => s.repo === name).length,
+  waiting: waiting.filter((w) => w.repo === name && waitingGroup(w, NOW) === "needs_you").length,
+  last_activity_at: summaries.find((t) => t.repo === name)?.last_activity_at ?? null,
+});
+
 const repos: RepoSummary[] = [
-  repo("tide-tables", "High and low water for six stations, as charts and as a yearly booklet.", minutesAgo(1)),
-  repo("harbor", "Berths, cranes and mooring fees for a small harbour.", minutesAgo(1)),
-  repo("moss-atlas", "A field guide to mosses with maps and photos.", minutesAgo(9)),
-  repo("kettle", "Firmware and app for a kettle that knows when to stop.", minutesAgo(26)),
-  repo("copper-fox", "Trail maps for walkers, made to work offline.", minutesAgo(9)),
-  repo("paper-lantern", "Web shop for handmade paper lanterns.", hoursAgo(1)),
-  repo("orchard-cam", "Counts apples on two cameras.", daysAgo(16), true),
+  repo("tide-tables", "High and low water for six stations, as charts and as a yearly booklet."),
+  repo("harbor", "Berths, cranes and mooring fees for a small harbour."),
+  repo("moss-atlas", "A field guide to mosses with maps and photos."),
+  repo("kettle", "Firmware and app for a kettle that knows when to stop."),
+  repo("copper-fox", "Trail maps for walkers, made to work offline."),
+  repo("paper-lantern", "Web shop for handmade paper lanterns."),
+  repo(LONG_REPO, "Plans, permits and opening hours for a lighthouse that is being repaired while people still climb it, with a waiting list for the second gallery floor."),
+  repo(BLANK_REPO, ""),
+  repo("orchard-cam", "Counts apples on two cameras.", true),
 ];
 
+const everything: ActiveSessions = { generated_at: NOW, waiting, running, families };
+
 export const busyHome: HomeResponse = {
-  generated_at: NOW,
-  waiting,
-  running,
+  ...everything,
+  families: families.filter((f) => isFamilyActive(f, everything)),
   usage: [
     {
       label: "main", state: "ok",
@@ -150,18 +166,65 @@ export const busyHome: HomeResponse = {
     },
   ],
   repos,
-  // A hidden repo keeps its place among what waits, but not in this list.
-  recent: summaries.filter((t) => !repos.some((r) => r.hidden && r.name === t.repo)),
 };
 
 export const emptyHome: HomeResponse = {
   generated_at: NOW,
   waiting: [],
   running: [],
+  families: [],
   usage: [],
   repos: [],
-  recent: [],
 };
+
+const branches: Record<string, BranchEntry[]> = {
+  "tide-tables": [
+    { name: "work/t-906", title: "Wind term for the northern stations", state: "open", thread_id: MAIN_THREAD, at: minutesAgo(2) },
+    { name: "work/t-902", title: "Charts use the offset of their own day", state: "merged", thread_id: MAIN_THREAD, at: minutesAgo(170) },
+    { name: "work/t-880", title: "Station photos", state: "merged", thread_id: fakeId(412), at: hoursAgo(15) },
+    { name: "work/t-611", title: "Try the charts in colour", state: "open", thread_id: null, at: daysAgo(24) },
+  ],
+  harbor: [
+    { name: "work/t-931", title: "Berth calendar for phones", state: "open", thread_id: fakeId(401), at: minutesAgo(6) },
+    ...older.slice(0, 14).map((t, n): BranchEntry => ({
+      name: `work/t-${800 - n}`, title: t.title, state: "merged", thread_id: t.id, at: t.last_activity_at,
+    })),
+  ],
+};
+
+export interface RepoPage extends ActiveSessions {
+  repo: RepoSummary;
+  threads: ThreadSummary[];
+  archive: ArchiveEntry[];
+  branches: BranchEntry[];
+}
+
+/** One project's page with its whole archive. The client cuts that into pages. */
+export function repoPage(name: string): RepoPage | null {
+  const summary = repos.find((r) => r.name === name);
+  if (!summary) return null;
+  const own = summaries.filter((t) => t.repo === name);
+  const ownFamilies = families.filter((f) => f.parent.repo === name);
+  const inFamily = new Set(ownFamilies.flatMap((f) => [...f.active, ...doneMembers(f)]).map((t) => t.id));
+  const here = (item: { repo: string | null; thread_id: string | null }) =>
+    item.repo === name || (item.thread_id !== null && inFamily.has(item.thread_id));
+
+  const active: ActiveSessions = { generated_at: NOW, waiting: waiting.filter(here), running: running.filter(here), families: ownFamilies };
+  active.families = ownFamilies.filter((f) => isFamilyActive(f, active));
+
+  const busy = new Set([...active.waiting, ...active.running].map((i) => i.thread_id));
+  const threads = own.filter((t) => t.pinned || busy.has(t.id));
+  const shown = new Set(Object.values(groupSessions(active, threads)).flat().map((entry) => entry.key));
+  return {
+    ...active,
+    repo: summary,
+    threads,
+    archive: own
+      .filter((t) => !shown.has(t.id) && !inFamily.has(t.id))
+      .map((t) => ({ thread: t, family: families.find((f) => f.parent === t) ?? null })),
+    branches: branches[name] ?? [],
+  };
+}
 
 export const threads = [mainThread, oddThread];
 export { MAIN_THREAD, ODD_THREAD };

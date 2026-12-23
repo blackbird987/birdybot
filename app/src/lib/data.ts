@@ -1,12 +1,21 @@
 import { createContext, use, useCallback, useEffect, useMemo, useState } from "react";
-import type { HomeResponse, ThreadRequest, ThreadResponse } from "../../contract";
-import type { Sample } from "./router";
+import type {
+  ArchivePage, FamilyPage, FamilyRequest, HomeResponse, RepoResponse, ThreadRequest, ThreadResponse,
+} from "../../contract";
 import { foldThread, type ViewItem } from "./fold";
+import { usePageMemory } from "./pages";
+import type { Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
 export interface AppData {
   now(): number;
   home(sample: Sample): Promise<HomeResponse>;
+  /** Null when there is no such project. */
+  repo(name: string): Promise<RepoResponse | null>;
+  /** The archive after `cursor`. Null when there is no such project. */
+  archive(name: string, cursor: string): Promise<ArchivePage | null>;
+  /** The members of a family that are done. Null when it is no family's parent. */
+  family(parentId: string, request: FamilyRequest): Promise<FamilyPage | null>;
   /** Null when there is no such thread. */
   thread(id: string, request: ThreadRequest): Promise<ThreadResponse | null>;
 }
@@ -19,22 +28,60 @@ export function useData(): AppData {
   return data;
 }
 
-export type Loaded<T> = { state: "loading" } | { state: "failed" } | { state: "ready"; value: T };
+export type Loaded<T> =
+  | { state: "loading" }
+  | { state: "failed" }
+  /** `outdated`: this is what we had, asking again did not work. */
+  | { state: "ready"; value: T; outdated: boolean };
 
-export function useHome(sample: Sample): Loaded<HomeResponse> {
-  const data = useData();
-  const [loaded, setLoaded] = useState<Loaded<HomeResponse>>({ state: "loading" });
+/**
+ * Loads what a page shows. A page that was here before starts with what it had
+ * and asks again behind it. `load` has to stay the same function for the same
+ * page. Also gives a way to change the answer that is there.
+ */
+function usePage<T>(
+  load: () => Promise<T>,
+  merge: (old: T, fresh: T) => T = (_, fresh) => fresh,
+): [Loaded<T>, (change: (value: T) => T) => void] {
+  const page = usePageMemory();
+  const [loaded, setLoaded] = useState<Loaded<T>>(() =>
+    page.answer ? { state: "ready", value: page.answer.value as T, outdated: false } : { state: "loading" },
+  );
+  useEffect(() => {
+    if (loaded.state === "ready") page.answer = { value: loaded.value };
+  }, [page, loaded]);
+
   useEffect(() => {
     let stale = false;
-    data.home(sample).then(
-      (value) => !stale && setLoaded({ state: "ready", value }),
-      () => !stale && setLoaded({ state: "failed" }),
+    load().then(
+      (fresh) =>
+        !stale &&
+        setLoaded((now) => ({
+          state: "ready",
+          value: now.state === "ready" ? merge(now.value, fresh) : fresh,
+          outdated: false,
+        })),
+      () => !stale && setLoaded((now) => (now.state === "ready" ? { ...now, outdated: true } : { state: "failed" })),
     );
     return () => {
       stale = true;
     };
-  }, [data, sample]);
-  return loaded;
+  }, [load, merge]);
+
+  const change = useCallback((next: (value: T) => T) => {
+    setLoaded((now) => (now.state === "ready" ? { ...now, value: next(now.value) } : now));
+  }, []);
+  return [loaded, change];
+}
+
+export function useHome(sample: Sample): Loaded<HomeResponse> {
+  const data = useData();
+  return usePage(useCallback(() => data.home(sample), [data, sample]))[0];
+}
+
+export function useRepo(name: string): Loaded<RepoResponse | null> {
+  const data = useData();
+  return usePage(useCallback(() => data.repo(name), [data, name]))[0];
 }
 
 export interface ThreadView extends Omit<ThreadResponse, "events"> {
@@ -46,23 +93,22 @@ export interface ThreadView extends Omit<ThreadResponse, "events"> {
 const PAGE = 100;
 
 /**
- * The newest page of a thread, folded, growing upwards on request. Give the
- * component that uses this the thread id as `key`, so another thread starts
- * from nothing.
+ * The newest page of a thread on top of what was already there. The earlier
+ * pages stay only when the two touch: a gap between them would not show.
  */
+export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | null): ThreadResponse | null {
+  const first = fresh?.events[0]?.id;
+  if (!old || !fresh?.has_earlier || first === undefined) return fresh;
+  const at = old.events.findIndex((e) => e.id === first);
+  if (at < 0) return fresh;
+  return { ...fresh, events: [...old.events.slice(0, at), ...fresh.events], has_earlier: old.has_earlier };
+}
+
+/** The newest page of a thread, folded, growing upwards on request. */
 export function useThread(id: string): Loaded<ThreadView | null> {
   const data = useData();
-  const [loaded, setLoaded] = useState<Loaded<ThreadResponse | null>>({ state: "loading" });
-  useEffect(() => {
-    let stale = false;
-    data.thread(id, { limit: PAGE }).then(
-      (value) => !stale && setLoaded({ state: "ready", value }),
-      () => !stale && setLoaded({ state: "failed" }),
-    );
-    return () => {
-      stale = true;
-    };
-  }, [data, id]);
+  const load = useCallback(() => data.thread(id, { limit: PAGE }), [data, id]);
+  const [loaded, change] = usePage(load, mergeNewest);
 
   const page = loaded.state === "ready" ? loaded.value : null;
   const oldest = page?.events[0]?.id;
@@ -70,24 +116,18 @@ export function useThread(id: string): Loaded<ThreadView | null> {
     if (oldest === undefined) return;
     const earlier = await data.thread(id, { before: oldest, limit: PAGE });
     if (!earlier) throw new Error("The thread is gone");
-    setLoaded((now) =>
-      now.state === "ready" && now.value?.thread.id === id
-        ? {
-            state: "ready",
-            value: {
-              ...now.value,
-              events: [...earlier.events, ...now.value.events],
-              has_earlier: earlier.has_earlier,
-            },
-          }
+    change((now) =>
+      // Not when something else came in between.
+      now?.events[0]?.id === oldest
+        ? { ...now, events: [...earlier.events, ...now.events], has_earlier: earlier.has_earlier }
         : now,
     );
-  }, [data, id, oldest]);
+  }, [data, id, oldest, change]);
 
   const events = page?.events;
   const items = useMemo(() => foldThread(events ?? []), [events]);
   return useMemo(() => {
     if (loaded.state !== "ready") return loaded;
-    return { state: "ready", value: page && { ...page, items, loadEarlier } };
+    return { ...loaded, value: page && { ...page, items, loadEarlier } };
   }, [loaded, page, items, loadEarlier]);
 }

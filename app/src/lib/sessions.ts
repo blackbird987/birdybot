@@ -1,0 +1,161 @@
+import type {
+  ActiveSessions, FamilyDone, FamilySummary, LiveSession, Round, ThreadState, ThreadSummary, WaitingItem,
+} from "../../contract";
+import { sortWaiting } from "./waiting";
+
+/*
+ * Which session goes where, on the home screen and on a project's page.
+ *
+ * A row may only move when the state of its session changes. So nothing here
+ * looks at the last activity: a line of output must never reorder a list that
+ * somebody is about to tap.
+ */
+
+const DAY = 86_400;
+/** An answered session leaves the active ones after this many seconds. */
+export const YOUR_TURN_FOR = 2 * DAY;
+/** A failed one asks for attention for this many seconds. */
+export const FAILED_FOR = 3 * DAY;
+
+/** Where one waiting item counts. Null when it is too old to ask for anything. */
+export function waitingGroup(item: WaitingItem, now: number): "needs_you" | "your_turn" | null {
+  const age = item.since === null ? 0 : now - item.since;
+  if (item.kind === "your_turn") return age > YOUR_TURN_FOR ? null : "your_turn";
+  if (item.kind === "failed_run" && age > FAILED_FOR) return null;
+  return "needs_you";
+}
+
+/** One row: a session, a whole family, or something that has no thread. */
+export interface Entry {
+  key: string;
+  /** What it waits on, most pressing first. Empty when it is not waiting. */
+  waiting: WaitingItem[];
+  live: LiveSession[];
+  family: FamilySummary | null;
+  /** Null where the answer did not bring the thread along. */
+  thread: ThreadSummary | null;
+}
+
+export interface Groups {
+  needsYou: Entry[];
+  running: Entry[];
+  yourTurn: Entry[];
+  /** Pinned, and nothing else is going on. */
+  pinned: Entry[];
+}
+
+/**
+ * Sorts what is active into its groups. Each session is in one group, once: in
+ * the most pressing one that fits. A family is one entry, in the most pressing
+ * group of any of its members.
+ */
+export function groupSessions(
+  { generated_at: now, waiting, running, families }: ActiveSessions,
+  threads: readonly ThreadSummary[] = [],
+): Groups {
+  const familyOf = new Map(families.flatMap((f) => [f.parent, ...f.active].map((t) => [t.id, f] as const)));
+  const threadOf = new Map(threads.map((t) => [t.id, t]));
+
+  interface Unit extends Omit<Entry, "waiting"> {
+    needs: WaitingItem[];
+    turns: WaitingItem[];
+    pinned: boolean;
+  }
+  const units = new Map<string, Unit>();
+  const unit = (threadId: string | null, fallback: string): Unit => {
+    const family = (threadId !== null && familyOf.get(threadId)) || null;
+    const id = family?.parent.id ?? threadId;
+    const key = id ?? fallback;
+    let found = units.get(key);
+    if (!found) {
+      const thread = family?.parent ?? (id === null ? undefined : threadOf.get(id)) ?? null;
+      found = { key, needs: [], turns: [], live: [], family, thread, pinned: thread?.pinned ?? false };
+      units.set(key, found);
+    }
+    return found;
+  };
+
+  for (const item of sortWaiting(waiting)) {
+    const group = waitingGroup(item, now);
+    if (group === "needs_you") unit(item.thread_id, item.key).needs.push(item);
+    if (group === "your_turn") unit(item.thread_id, item.key).turns.push(item);
+  }
+  for (const live of running) unit(live.thread_id, live.thread_id).live.push(live);
+  for (const family of families) unit(family.parent.id, family.parent.id);
+  for (const thread of threads) if (thread.pinned) unit(thread.id, thread.id);
+
+  const groups: Groups = { needsYou: [], running: [], yourTurn: [], pinned: [] };
+  for (const { needs, turns, pinned, ...entry } of units.values()) {
+    const busy = entry.live.length > 0 || (entry.family?.counts.running ?? 0) > 0;
+    if (needs.length > 0) groups.needsYou.push({ ...entry, waiting: needs });
+    else if (busy) groups.running.push({ ...entry, waiting: [] });
+    else if (turns.length > 0) groups.yourTurn.push({ ...entry, waiting: turns });
+    else if (pinned) groups.pinned.push({ ...entry, waiting: [] });
+  }
+
+  const started = (e: Entry) => Math.max(0, ...e.live.map((s) => s.started_at));
+  const since = (e: Entry) => e.waiting[0]?.since ?? now;
+  groups.running.sort((a, b) => started(b) - started(a));
+  groups.yourTurn.sort((a, b) => since(b) - since(a));
+  return groups;
+}
+
+/** Whether anything in this family keeps it out of the archive. */
+export function isFamilyActive(family: FamilySummary, active: ActiveSessions): boolean {
+  const { needsYou, running, yourTurn } = groupSessions({ ...active, families: [family] });
+  return family.parent.pinned || [...needsYou, ...running, ...yourTurn].some((e) => e.family !== null);
+}
+
+/** `1 needs you, 2 running, 24 done`: only what there is. */
+export function familyText({ counts }: FamilySummary): string {
+  const parts = [
+    [counts.needs_you, counts.needs_you === 1 ? "needs you" : "need you"],
+    [counts.running, "running"],
+    [counts.your_turn, "your turn"],
+    [counts.failed, "failed"],
+    [counts.done, "done"],
+  ] as const;
+  return parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(", ") || "no members";
+}
+
+/** Done members per project, the biggest group first. */
+export function doneByRepo(done: readonly FamilyDone[]): { repo: string; count: number }[] {
+  const sums = new Map<string, number>();
+  for (const { repo, count } of done) sums.set(repo, (sums.get(repo) ?? 0) + count);
+  return [...sums]
+    .map(([repo, count]) => ({ repo, count }))
+    .sort((a, b) => b.count - a.count || a.repo.localeCompare(b.repo));
+}
+
+const PRESSING: ThreadState[] = ["waiting", "running", "queued", "your_turn", "failed"];
+const pressing = (state: ThreadState): number => {
+  const i = PRESSING.indexOf(state);
+  return i < 0 ? PRESSING.length : i;
+};
+
+/** What needs the owner first, then what runs. Inside a state the newest thread first. */
+export const sortMembers = (members: readonly ThreadSummary[]): ThreadSummary[] =>
+  [...members].sort(
+    (a, b) => pressing(a.state) - pressing(b.state) || b.id.length - a.id.length || (a.id < b.id ? 1 : -1),
+  );
+
+const roundOf = (member: ThreadSummary): Round | null => member.parent?.round ?? null;
+
+export interface RoundView {
+  /** Null for the branches. */
+  round: Round | null;
+  active: ThreadSummary[];
+  done: FamilyDone[];
+}
+
+/** The family wave by wave, the newest first and the branches last. */
+export function familyRounds(family: FamilySummary): RoundView[] {
+  const rounds = new Set([...family.active.map(roundOf), ...family.done.map((d) => d.round)]);
+  return [...rounds]
+    .sort((a, b) => (b ?? 0) - (a ?? 0))
+    .map((round) => ({
+      round,
+      active: sortMembers(family.active.filter((m) => roundOf(m) === round)),
+      done: family.done.filter((d) => d.round === round),
+    }));
+}

@@ -1,0 +1,28 @@
+import type { ThreadEvent } from "../contract";
+import { recorder } from "./build";
+import { ANSWER_THREAD } from "./families";
+import answer from "./texts/answer.md?raw";
+
+/** A short thread whose last answer holds a diff, a table, a list and headings. */
+const r = recorder(ANSWER_THREAD, 47_900);
+const brief = { actor: "system", source: "spawn" } as const;
+const owner = { actor: "owner", source: "user_message" } as const;
+
+r.add(120, "inbound", "Check the page numbers of the yearly booklet. The test print has none, and the contents page should point to the right ones.",
+  { prompt: true }, brief);
+r.add(120, "progress", "Thinking", { state: "started" }, { msg: 2301 });
+r.add(112, "progress", "Done in 7m 40s", { state: "finished" }, { msg: 2301, run: "t-961" });
+r.add(112, "result", "**The numbers are in the file, but not on the paper.** I can move them up. That makes the booklet two pages longer.", {
+  status: "completed", origin: "direct", mode: "build", result_file: "t-961.md", shape: "inline",
+  meta: { Cost: "$0.5210", Duration: "7m 40s" },
+}, { msg: 2302, run: "t-961" });
+r.add(61, "inbound", "Two more pages is fine. Move them.", {}, { ...owner, msg: 2303 });
+r.add(61, "progress", "Building", { state: "started" }, { msg: 2304 });
+r.add(52, "message", "Review running", { silent: true }, { msg: 2305 });
+r.add(47, "progress", "Done in 13m 12s", { state: "finished" }, { msg: 2304, run: "t-962" });
+r.add(47, "result", answer, {
+  status: "completed", origin: "build", mode: "build", result_file: "t-962.md", shape: "inline",
+  meta: { Cost: "$1.1040", Duration: "13m 12s", Branch: "work/t-962" },
+}, { msg: 2306, run: "t-962" });
+
+export const answerEvents: ThreadEvent[] = r.events;
