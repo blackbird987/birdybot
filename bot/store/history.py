@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from bot import config
+from bot.fsutil import atomic_write_text
 from bot.platform.formatting import format_age
 from bot.textutil import clip, flatten, parse_iso_utc
 
@@ -82,7 +83,9 @@ def clear_branch(branch_name: str) -> int:
     if count == 0:
         return 0
     try:
-        HISTORY_FILE.write_text("\n".join(updated) + "\n", encoding="utf-8")
+        # In one step: the app server reads this file while the bot runs, and a
+        # rewrite in place would show it half a file.
+        atomic_write_text(HISTORY_FILE, "\n".join(updated) + "\n")
     except Exception:
         log.warning("Failed to write history for clear_branch", exc_info=True)
         return 0

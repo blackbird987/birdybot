@@ -1403,10 +1403,18 @@ DATA_DIR: Path = Path(
 RESULTS_DIR: Path = DATA_DIR / "results"
 LOGS_DIR: Path = DATA_DIR / "logs"
 STATE_FILE: Path = DATA_DIR / "state.json"
-# Append-only log of what happens in each thread, written and not read by the
-# bot. On unless switched off. docs/design/event-log.md
+# Append-only log of what happens in each thread. The bot writes it, only the
+# app server below reads it. On unless switched off. docs/design/event-log.md
 EVENT_LOG_FILE: Path = DATA_DIR / "events.db"
 EVENT_LOG_ENABLED: bool = os.getenv("EVENT_LOG_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
+# The own app's server (bot/app_server/). It listens on this machine's tailnet
+# address, and only while a device is paired or a pairing code is open. Port 0
+# means never. APP_HOST replaces the address, for tests on 127.0.0.1.
+# docs/design/app-server.md
+APP_PORT: int = int(os.getenv("APP_PORT", "8082"))
+APP_HOST: str = os.getenv("APP_HOST", "").strip()
+APP_DIR: Path = DATA_DIR / "app"
+APP_DEVICES_FILE: Path = DATA_DIR / "app_devices.json"
 LOG_FILE: Path = LOGS_DIR / "bot.log"
 
 # Where pasted secrets live (bot/vault.py). Per machine and outside data/, which
