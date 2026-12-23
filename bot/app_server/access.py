@@ -1,0 +1,251 @@
+"""Who gets in: one-time pairing codes, and the devices that used one.
+
+A code is good for five minutes and one use, and a new one replaces the old.
+Wrong tries are slowed down and never void a code, because that would let
+anything that reaches the port block pairing.
+
+A device keeps a 256-bit random token. Here only its sha256 is stored, in
+``config.APP_DEVICES_FILE``. A file that is there but cannot be read means that
+nobody gets in, and that nothing overwrites it. Neither a code nor a token is
+ever logged.
+
+Everything here is synchronous and guarded by one lock, so the web handlers on
+the loop and the slash commands can share it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import logging
+import secrets
+import threading
+import time
+from collections import deque
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
+
+from bot.fsutil import atomic_write_json
+
+log = logging.getLogger(__name__)
+
+# Nothing in it looks like something else: no 0 and O, no 1, I and L, no U and V.
+CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTWXYZ"
+CODE_LENGTH = 8
+CODE_SECS = 300.0
+TRIES = 10
+TRIES_SECS = 60.0
+
+MAX_DEVICES = 10
+UNUSED_SECS = 90 * 86400.0
+# How often "last seen" is written. The clock of a device moves in memory.
+SEEN_EVERY_SECS = 3600.0
+NAME_CHARS = 40
+
+
+class DevicesUnreadable(Exception):
+    """The device file is there and cannot be read. Nobody gets in."""
+
+
+class TooManyTries(Exception):
+    def __init__(self, retry_after: int) -> None:
+        super().__init__("too many tries")
+        self.retry_after = retry_after
+
+
+class DevicesFull(Exception):
+    """There are ``MAX_DEVICES`` already."""
+
+
+@dataclass(frozen=True)
+class Device:
+    name: str
+    hash: str           # sha256 of the token, hex
+    created_at: float
+    last_seen_at: float
+
+
+def _digest(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _same(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode("ascii"), b.encode("ascii"))
+
+
+def tidy_code(raw: str) -> str:
+    """What was typed, without the spaces, dashes and small letters."""
+    return "".join(c for c in raw.upper() if c.isascii() and c.isalnum())
+
+
+def tidy_name(raw: str) -> str:
+    # Backticks and markup would break out of the line /app devices shows it in.
+    kept = "".join(c if c.isalnum() or c in " .-_()'" else " " for c in raw)
+    return " ".join(kept.split())[:NAME_CHARS].strip() or "Phone"
+
+
+class Access:
+    def __init__(self, path: Path, *, clock: Callable[[], float] = time.time) -> None:
+        self._path = path
+        self._clock = clock
+        self._lock = threading.RLock()
+        self._devices: list[Device] | None = None   # None: not read yet
+        self._saved_seen: dict[str, float] = {}
+        self._code: tuple[str, float] | None = None  # (digest, until)
+        self._tries: deque[float] = deque()
+
+    # --- The file ---
+
+    def _load(self) -> list[Device]:
+        if self._devices is None:
+            self._devices = self._read()
+            self._saved_seen = {d.hash: d.last_seen_at for d in self._devices}
+        self._drop_unused()
+        return self._devices
+
+    def _read(self) -> list[Device]:
+        try:
+            raw = json.loads(self._path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError) as exc:
+            raise DevicesUnreadable(type(exc).__name__) from None
+        try:
+            return [
+                Device(name=str(d["name"]), hash=_checked_hash(d["hash"]),
+                       created_at=float(d["created_at"]), last_seen_at=float(d["last_seen_at"]))
+                for d in raw["devices"]
+            ]
+        except (KeyError, TypeError, ValueError) as exc:
+            raise DevicesUnreadable(type(exc).__name__) from None
+
+    def _save(self, devices: list[Device]) -> None:
+        """Write first: what could not be saved did not happen."""
+        atomic_write_json(self._path, {"version": 1, "devices": [asdict(d) for d in devices]})
+        self._devices = devices
+        self._saved_seen = {d.hash: d.last_seen_at for d in devices}
+
+    def _drop_unused(self) -> None:
+        devices = self._devices or []
+        now = self._clock()
+        kept = [d for d in devices if now - d.last_seen_at <= UNUSED_SECS]
+        if len(kept) == len(devices):
+            return
+        try:
+            self._save(kept)
+        except OSError as exc:
+            log.warning("App devices: could not save (%s)", type(exc).__name__)
+            self._devices = kept
+
+    # --- Codes ---
+
+    def new_code(self) -> str:
+        """A fresh code, in place of an older one. Raises ``DevicesFull`` and
+        ``DevicesUnreadable``."""
+        with self._lock:
+            if len(self._load()) >= MAX_DEVICES:
+                raise DevicesFull
+            code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
+            self._code = (_digest(code), self._clock() + CODE_SECS)
+            return code
+
+    def code_open(self) -> bool:
+        with self._lock:
+            return self._code is not None and self._clock() < self._code[1]
+
+    def drop_code(self) -> None:
+        with self._lock:
+            self._code = None
+
+    def redeem(self, code: str, name: str) -> tuple[str, str] | None:
+        """``(token, name)`` for the right code, or None. The token is not kept.
+
+        Raises ``TooManyTries``, ``DevicesFull``, ``DevicesUnreadable`` and
+        ``OSError`` when the device could not be saved. The code stays good
+        after those.
+        """
+        with self._lock:
+            now = self._clock()
+            while self._tries and now - self._tries[0] >= TRIES_SECS:
+                self._tries.popleft()
+            if len(self._tries) >= TRIES:
+                raise TooManyTries(max(1, int(self._tries[0] + TRIES_SECS - now) + 1))
+            self._tries.append(now)
+
+            right = _same(_digest(tidy_code(code)), self._code[0] if self._code else _digest(""))
+            if not right or not self.code_open():
+                return None
+            devices = self._load()
+            if len(devices) >= MAX_DEVICES:
+                raise DevicesFull
+            token = secrets.token_urlsafe(32)
+            name = self._free_name(tidy_name(name), devices)
+            self._save([*devices, Device(name, _digest(token), now, now)])
+            self._code = None
+            return token, name
+
+    @staticmethod
+    def _free_name(name: str, devices: list[Device]) -> str:
+        taken = {d.name.lower() for d in devices}
+        free, n = name, 2
+        while free.lower() in taken:
+            free, n = f"{name} {n}", n + 1
+        return free
+
+    # --- Devices ---
+
+    def check(self, token: str) -> bool:
+        """Whether this token may come in. Reads the file only once."""
+        digest = _digest(token)
+        with self._lock:
+            try:
+                devices = self._load()
+            except DevicesUnreadable:
+                return False
+            # All of them, so the time says nothing about which one it was.
+            found = [i for i, d in enumerate(devices) if _same(d.hash, digest)]
+            if not found:
+                return False
+            devices[found[0]] = replace(devices[found[0]], last_seen_at=self._clock())
+            return True
+
+    def save_seen(self) -> None:
+        """Write "last seen", at most once an hour for each device. Does disk
+        work: call it off the loop."""
+        with self._lock:
+            devices = self._devices or []
+            if any(d.last_seen_at - self._saved_seen.get(d.hash, 0) >= SEEN_EVERY_SECS for d in devices):
+                try:
+                    self._save(list(devices))
+                except OSError as exc:
+                    log.warning("App devices: could not save (%s)", type(exc).__name__)
+
+    def devices(self) -> list[Device]:
+        with self._lock:
+            return list(self._load())
+
+    def forget(self, name: str) -> bool:
+        with self._lock:
+            devices = self._load()
+            kept = [d for d in devices if d.name.lower() != name.strip().lower()]
+            if len(kept) == len(devices):
+                return False
+            self._save(kept)
+            return True
+
+    def wanted(self) -> bool:
+        """Whether anybody could use a listener now."""
+        with self._lock:
+            try:
+                return bool(self._load()) or self.code_open()
+            except DevicesUnreadable:
+                return False
+
+
+def _checked_hash(value: object) -> str:
+    text = str(value)
+    if len(text) != 64 or not all(c in "0123456789abcdef" for c in text):
+        raise ValueError("not a sha256")
+    return text

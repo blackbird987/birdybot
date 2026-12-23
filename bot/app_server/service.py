@@ -1,0 +1,254 @@
+"""Opens and closes the app's port, and answers the ``/app`` commands.
+
+The port is open only while somebody could use it: a device is paired, or a
+pairing code is waiting. So a bot whose owner never ran ``/app pair`` listens on
+nothing at all. Nothing in here may hold up the bot or stop it, at the start, in
+between, or when it shuts down: what goes wrong is logged by its type, and tried
+again later.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from dataclasses import dataclass
+
+from aiohttp import web
+
+from bot.app_server import tailnet
+from bot.app_server.access import Access, Device, DevicesFull, DevicesUnreadable
+from bot.app_server.builds import Builds
+from bot.app_server.source import Source
+from bot.app_server.tailnet import Tailnet, TailnetDown
+from bot.app_server.web import SHUTDOWN_SECS, Api, Files, _silent
+
+log = logging.getLogger(__name__)
+
+# How often an address that is not there is tried again, and how often an open
+# port is checked for being needed at all.
+RETRY_SECS = 30.0
+# An address of this machine hardly ever changes.
+ADDRESS_SECS = 300.0
+OPEN_WAIT_SECS = 5.0
+STOP_SECS = 5.0
+
+
+class AppProblem(Exception):
+    """Why ``/app`` cannot do it, in words for the owner."""
+
+
+@dataclass(frozen=True)
+class Offer:
+    code: str
+    link: str
+    outdated: bool     # the app is being built again right now
+
+
+class AppServer:
+    """Made and used on the event loop only."""
+
+    def __init__(self, *, access: Access, source: Source, builds: Builds, files: Files,
+                 port: int, host: str = "") -> None:
+        self._access = access
+        self._source = source
+        self._builds = builds
+        self._api = Api(access, source, files, self._hosts)
+        self._port = port
+        self._host = host          # only for tests: instead of the tailnet
+        self._net: Tailnet | None = None
+        self._net_at = 0.0
+        self._runner: web.AppRunner | None = None
+        self._sites: dict[str, web.TCPSite] = {}
+        self._wake = asyncio.Event()
+        self._changed = asyncio.Condition()
+        self._stopping = False
+        self._said: str | None = None
+
+    # --- The port ---
+
+    async def run(self) -> None:
+        """Keeps the port as it should be until ``stop``. Never raises."""
+        if not self._port:
+            return
+        while not self._stopping:
+            self._wake.clear()
+            wanted = True
+            try:
+                wanted = self._access.wanted()
+                if wanted:
+                    await self._open()
+                else:
+                    await self._close()
+                if self._sites:
+                    await self._source.run(self._access.save_seen)
+            except TailnetDown as exc:
+                self._say(str(exc))
+            except Exception as exc:
+                self._say(f"The port could not be opened ({type(exc).__name__}).")
+            async with self._changed:
+                self._changed.notify_all()
+            try:
+                await asyncio.wait_for(self._wake.wait(), RETRY_SECS if wanted else None)
+            except TimeoutError:
+                pass
+
+    def _say(self, problem: str | None) -> None:
+        """Once, and not every half minute."""
+        if problem and problem != self._said:
+            log.warning("App: %s Trying again every %.0f s.", problem, RETRY_SECS)
+        self._said = problem
+
+    async def _open(self) -> None:
+        net = await self._read_net()
+        for address in set(self._sites) - set(net.addresses):
+            await self._sites.pop(address).stop()
+        if self._runner is None:
+            self._runner = web.AppRunner(
+                self._api.make_app(), access_log=None, logger=_silent, shutdown_timeout=SHUTDOWN_SECS)
+            await self._runner.setup()
+        problem, fresh = None, False
+        for address in net.addresses:
+            if address in self._sites or self._stopping:
+                continue
+            site = web.TCPSite(self._runner, address, self._port)
+            try:
+                await site.start()
+            except OSError as exc:
+                problem = f"Port {self._port} could not be opened on this machine (error {exc.errno})."
+                continue
+            self._sites[address] = site
+            if len(self._sites) == 1:
+                log.info("App: listening on port %d", self._port)
+                fresh = True
+        self._say(problem)
+        if fresh:
+            await self._builds.refresh()
+
+    async def _close(self) -> None:
+        runner, self._runner = self._runner, None
+        was_open, self._sites, self._said = bool(self._sites), {}, None
+        if runner is not None:
+            await runner.cleanup()
+        if was_open:
+            log.info("App: the port is closed")
+
+    async def _read_net(self, *, fresh: bool = False) -> Tailnet:
+        if self._host:
+            self._net = Tailnet((self._host,), ("localhost",))
+        elif fresh or self._net is None or time.monotonic() - self._net_at > ADDRESS_SECS:
+            try:
+                self._net = await asyncio.to_thread(tailnet.read)
+            except TailnetDown:
+                # A port that is open stays open: the address comes back.
+                if fresh or not self._sites:
+                    raise
+            self._net_at = time.monotonic()
+        return self._net
+
+    def _hosts(self) -> frozenset[str]:
+        return frozenset((*self._net.names, *self._net.addresses)) if self._net else frozenset()
+
+    async def stop(self) -> None:
+        """Takes seconds at most, and never raises."""
+        self._stopping = True
+        self._wake.set()
+        self._source.stop()
+        ends = [asyncio.create_task(self._close()), asyncio.create_task(self._builds.stop())]
+        done, late = await asyncio.wait(ends, timeout=STOP_SECS)
+        for task in late:
+            task.cancel()
+        for task in done:
+            if task.exception() is not None:
+                log.warning("App: did not close cleanly (%s)", type(task.exception()).__name__)
+
+    # --- The commands ---
+
+    async def pair(self) -> Offer:
+        """A code and the link that has it. Raises ``AppProblem``."""
+        if not self._port:
+            raise AppProblem("The app is turned off on this machine (`APP_PORT` is 0).")
+        try:
+            net = await self._read_net(fresh=True)
+        except TailnetDown as exc:
+            raise AppProblem(f"{exc} The app needs it, so turn it on and run `/app pair` again.") from None
+        failed_before = self._builds.failed
+        await self._builds.refresh()
+        if not await asyncio.to_thread(self._builds.exists):
+            raise AppProblem(self._no_build(failed_before))
+        try:
+            code = self._access.new_code()
+        except DevicesFull:
+            raise AppProblem("There are ten paired devices already. Remove one with `/app forget` first.") from None
+        except DevicesUnreadable:
+            raise AppProblem("The list of paired devices can't be read, so nobody gets in and nothing was changed.") from None
+        if not await self._wait_until_open():
+            self._access.drop_code()
+            raise AppProblem(f"{self._said or 'The port did not open.'} There is no code yet, run `/app pair` again later.")
+        return Offer(code, f"http://{net.link_host}:{self._port}/#/pair/{code}", self._builds.running)
+
+    def _no_build(self, failed_before: bool) -> str:
+        if not self._builds.running:
+            return "There is no app to open yet. Build it with `python scripts/app_build.py`."
+        again = "The last try to build the app failed, so I started another. " if failed_before else (
+            "There is no app to open yet, so I started building it. ")
+        return again + "Run `/app pair` again in a few minutes."
+
+    async def _wait_until_open(self) -> bool:
+        async def opened() -> None:
+            async with self._changed:
+                self._wake.set()
+                await self._changed.wait_for(lambda: bool(self._sites))
+
+        try:
+            await asyncio.wait_for(opened(), OPEN_WAIT_SECS)
+        except TimeoutError:
+            return False
+        return True
+
+    async def devices(self) -> tuple[list[Device], str]:
+        """The paired devices, and what there is to say about the app itself."""
+        try:
+            devices = self._access.devices()
+        except DevicesUnreadable:
+            raise AppProblem("The list of paired devices can't be read, so nobody gets in.") from None
+        note = ""
+        if self._builds.running:
+            note = "A newer version of the app is being built."
+        elif devices and not await asyncio.to_thread(self._builds.is_current):
+            note = "The app is older than the bot" + (
+                ": the last build failed." if self._builds.failed else ". It is built again at the next `/app pair`.")
+        if devices and not self._sites:
+            note = " ".join(filter(None, (self._said or "The port is not open yet.", note)))
+        return devices, note
+
+    def forget(self, name: str) -> bool:
+        """At once: the next request with its token is refused."""
+        try:
+            gone = self._access.forget(name)
+        except DevicesUnreadable:
+            raise AppProblem("The list of paired devices can't be read, so nothing changed.") from None
+        except OSError:
+            raise AppProblem("The change could not be saved, so the device can still get in.") from None
+        self._wake.set()
+        return gone
+
+
+def for_bot(bot, store, runner) -> AppServer:  # noqa: ANN001
+    """The server of the running bot. Reads its settings and opens nothing."""
+    from bot import config
+    from bot.app_server import capture
+    from bot.engine import plan_usage
+    from bot.store import history
+
+    def look() -> capture.Capture:
+        return capture.take(
+            store=store, runner=runner, forum_projects=bot._forums.forum_projects, now=time.time(),
+            guild_id=bot._guild_id, lobby_id=bot._lobby_channel_id)
+
+    return AppServer(
+        access=Access(config.APP_DEVICES_FILE),
+        source=Source(capture=look, store=store, history_file=history.HISTORY_FILE,
+                      events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage),
+        builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
+        port=config.APP_PORT, host=config.APP_HOST)

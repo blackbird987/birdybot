@@ -1,0 +1,515 @@
+"""What the app shows, worked out from copies of the bot's state.
+
+A ``World`` is made in a worker, from one ``Capture`` and what the history file
+and the event log said at that moment. It is shared by every request of the next
+few seconds and never changes, apart from what it remembers of its own answers.
+
+The shapes are those of app/contract/api.ts, and the app sorts sessions into
+groups by itself (app/src/lib/sessions.ts). So the rules here have to agree with
+the ones there, and ``scripts/test_app_server.py`` writes answers that the
+tests of the app read. The rules, and why they are what they are:
+``docs/design/app-server.md``.
+
+Text goes out redacted first and cut after, always.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
+from typing import Any
+
+from bot.app_server.branches import Git
+from bot.app_server.capture import Capture, Run
+from bot.app_server.events import LogIndex, Page
+from bot.app_server.history import History
+from bot.app_server.text import plain_line
+from bot.claude.types import InstanceStatus
+from bot.engine import waiting
+from bot.engine.waiting import ThreadRef, WaitingItem, one_line
+
+TITLE_CHARS = 140
+LINE_CHARS = 200
+HEADLINE_CHARS = 100
+ARCHIVE_PAGE = 20
+FAMILY_PAGE = 30
+# Helpers that were started within this time of each other are one round.
+ROUND_GAP_SECS = 60.0
+# A close is written just before or after the end of the turn that did it.
+CLOSE_SLACK_SECS = 60.0
+DISCORD_EPOCH_MS = 1_420_070_400_000
+
+DONE = frozenset({"completed", "closed", "killed", "unknown"})
+_BUSY = (InstanceStatus.RUNNING, InstanceStatus.QUEUED)
+_WAITS_FOR = {
+    "drain": "Waits for the restart",
+    "brake": "Waits for the weekly brake",
+    "": "Waits for the usage limit",
+}
+
+
+class BadCursor(ValueError):
+    """Not a cursor this server gave out."""
+
+
+@dataclass(frozen=True, slots=True)
+class _Record:
+    """The last finished turn of a thread, from its instance or the history."""
+    at: float
+    status: str
+    summary: str
+
+
+def created_at(thread_id: str) -> float:
+    """Discord ids hold the moment they were made."""
+    try:
+        return ((int(thread_id) >> 22) + DISCORD_EPOCH_MS) / 1000
+    except ValueError:
+        return 0.0
+
+
+def _number(thread_id: str) -> int:
+    try:
+        return int(thread_id)
+    except ValueError:
+        return 0
+
+
+def asks_for_owner(item: WaitingItem, now: float) -> str | None:
+    """``waitingGroup`` in app/src/lib/sessions.ts, to the letter."""
+    age = 0.0 if item.since is None else now - item.since
+    if item.kind == "your_turn":
+        return None if age > waiting.YOUR_TURN_MAX_AGE else "your_turn"
+    if item.kind == "failed_run" and age > waiting.FAILURE_MAX_AGE:
+        return None
+    return "needs_you"
+
+
+def public_usage(accounts: Iterable[Any]) -> list[dict]:
+    """``Usage[]``. Leaves out where an account lives and what went wrong."""
+    def at(moment: Any) -> float | None:
+        return moment.timestamp() if moment is not None else None
+
+    return [{
+        "label": one_line(a.label, 60), "state": a.state,
+        "session_pct": a.session_pct, "session_resets_at": at(a.session_resets_at),
+        "week_pct": a.week_pct, "week_resets_at": at(a.week_resets_at),
+        "scoped": [{"name": name, "pct": pct, "resets_at": at(resets)} for name, pct, resets in a.scoped],
+        "fetched_at": a.fetched_at or None, "stale": bool(a.stale),
+    } for a in accounts]
+
+
+class World:
+    def __init__(
+        self, cap: Capture, *, history: History, log: LogIndex, items: list[WaitingItem],
+        git: Git, bodies: Callable[[list[int]], dict[int, str]], usage: list[dict] | None = None,
+    ) -> None:
+        self.now = cap.now
+        self.log_on = cap.log_on
+        self._cap = cap
+        self._threads = cap.threads.threads
+        self._history = history
+        self._log = log
+        self._git = git
+        self._bodies = bodies
+        self._usage = usage or []
+        self._run_by_id = {r.id: r for r in cap.runs}
+        self._titles: dict[str, str] = {}
+        self._lines: dict[str, str] = {}
+        self._families: dict[str, dict] = {}
+        self._archives: dict[str, list[str]] = {}
+
+        self._records = self._find_records()
+        self._live = self._find_live()
+        self._items = [(i, self._known(i.thread_id)) for i in items if i.thread_id not in self._live]
+        self._item_of = {tid: item for item, tid in self._items if tid}
+        self._activity = {tid: self._last_activity(ref) for tid, ref in self._threads.items()}
+        self._states = {tid: self._find_state(ref) for tid, ref in self._threads.items()}
+        # A row and its thread must not say two things. The list looks at the
+        # last instance alone, the state also at the history and at a close.
+        self._items = [(i, tid) for i, tid in self._items if tid is None or self._fits(i, self._states[tid])]
+
+        self._up: dict[str, str] = {}          # thread -> where it came from
+        self._round: dict[str, int] = {}
+        self._root: dict[str, str] = {}
+        self._members: dict[str, list[str]] = {}
+        self._find_families()
+
+        self._by_repo: dict[str, list[str]] = defaultdict(list)
+        for tid in sorted(self._threads, key=self._order, reverse=True):
+            self._by_repo[self._repo_of(tid)].append(tid)
+        # Threads that keep themselves, or their family, out of the archive.
+        self._asking = {tid for i, tid in self._items if tid and asks_for_owner(i, self.now)}
+        self._asking.update(self._live)
+
+    # --- Facts about one thread ---
+
+    def _known(self, thread_id: str | None) -> str | None:
+        return thread_id if thread_id in self._threads else None
+
+    def _repo_of(self, tid: str) -> str:
+        return self._threads[tid].repo or ""
+
+    def _order(self, tid: str) -> tuple[float, int]:
+        return self._activity[tid], _number(tid)
+
+    def _thread_of_run(self, run: Run) -> str | None:
+        ref = self._cap.threads.by_session.get(run.session_id or "")
+        return ref.thread_id if ref else None
+
+    def _thread_of_id(self, instance_id: str) -> str | None:
+        run = self._run_by_id.get(instance_id)
+        return (self._thread_of_run(run) if run else None) or self._known(
+            self._history.thread_of.get(instance_id))
+
+    def _find_records(self) -> dict[str, _Record]:
+        found: dict[str, _Record] = {}
+        for run in self._cap.runs:
+            tid, at = self._thread_of_run(run), run.finished_at or run.created_at
+            if tid is None or at is None or run.status in _BUSY or run.origin in waiting._NOT_A_TURN:
+                continue
+            if tid not in found or at > found[tid].at:
+                found[tid] = _Record(at, run.status.value, run.summary)
+        for tid, past in self._history.newest.items():
+            if tid in self._threads and (tid not in found or past.finished_at > found[tid].at):
+                found[tid] = _Record(past.finished_at, past.status, past.summary)
+        return found
+
+    def _find_live(self) -> dict[str, dict]:
+        """Thread -> its ``LiveSession``. One for each, a run before a held start."""
+        found: dict[str, dict] = {}
+
+        def add(tid: str | None, id_: str, headline: str, activity: str, started: float,
+                state: str, context: int | None = None) -> None:
+            if tid is not None and tid not in found:
+                found[tid] = {
+                    "instance_id": id_, "thread_id": tid, "repo": self._repo_of(tid),
+                    "title": self.title(tid), "headline": headline, "activity": activity,
+                    "started_at": started, "context_pct": context, "state": state,
+                }
+
+        def rank(entry: Any) -> tuple[bool, float]:
+            run = self._run_by_id.get(entry.instance_id)
+            return run is not None and run.origin in waiting._NOT_A_TURN, -entry.started_at
+
+        for e in sorted(self._cap.live, key=rank):
+            run = self._run_by_id.get(e.instance_id)
+            queued = run is not None and run.status == InstanceStatus.QUEUED
+            state = "queued" if queued else "stalled" if e.stalled else "running"
+            add(self._known(e.thread_id), e.instance_id, one_line(e.headline, HEADLINE_CHARS),
+                plain_line(e.activity, HEADLINE_CHARS), e.started_at, state, e.context_pct)
+
+        # What the runner holds without an entry: a chain between two of its
+        # steps, and a run that has no thread of its own.
+        for tracked in sorted(self._cap.tracked - {e.instance_id for e in self._cap.live}):
+            chain = tracked.startswith("chain:")
+            id_ = tracked.removeprefix("chain:")
+            run, tid = self._run_by_id.get(id_), self._thread_of_id(id_)
+            if tid is None or not (chain or (run is not None and run.status in _BUSY)):
+                continue
+            last = self._records.get(tid)
+            started = (last.at if last else None) or (run.created_at if run else None) or self.now
+            headline = "Between two steps" if chain else "Working"
+            add(tid, id_, headline, "", started, "running")
+
+        for h in sorted(self._cap.held, key=lambda h: h.asked_at):
+            add(self._known(h.thread_id), h.id, one_line(h.prompt, HEADLINE_CHARS) or "A start that waits",
+                _WAITS_FOR.get(h.lane, "Waits for its turn"), h.asked_at, "queued")
+        return found
+
+    def _last_activity(self, ref: ThreadRef) -> float:
+        tid = ref.thread_id
+        record = self._records.get(tid)
+        return max(
+            created_at(tid), ref.last_turn_at or 0, ref.last_human_at or 0, record.at if record else 0,
+            self._history.last_at.get(tid, 0), self._log.last_at.get(tid, 0),
+        )
+
+    def _find_state(self, ref: ThreadRef) -> str:
+        """``ThreadState``. The order is a decision: docs/design/app-server.md."""
+        tid = ref.thread_id
+        live, item, record = self._live.get(tid), self._item_of.get(tid), self._records.get(tid)
+        if live:
+            return "queued" if live["state"] == "queued" else "running"
+        if item and item.kind not in ("your_turn", "failed_run"):
+            return "waiting"
+        if (item and item.kind == "failed_run") or (record and record.status == "failed"):
+            return "failed"
+        if record and record.status == "killed":
+            return "killed"
+        if item:
+            return "your_turn"
+        if self._is_closed(ref, record):
+            return "closed"
+        return "completed" if record else "unknown"
+
+    @staticmethod
+    def _fits(item: WaitingItem, state: str) -> bool:
+        return state == {"your_turn": "your_turn", "failed_run": "failed"}.get(item.kind, "waiting")
+
+    def _is_closed(self, ref: ThreadRef, record: _Record | None) -> bool:
+        recap = self._cap.recaps.get(ref.thread_id) or {}
+        at = max(waiting._epoch(recap.get("closed_at")) or 0, self._log.closed_at.get(ref.thread_id, 0))
+        if not at or (ref.last_human_at or 0) > at:
+            return False
+        return max(ref.last_turn_at or 0, record.at if record else 0) <= at + CLOSE_SLACK_SECS
+
+    # --- Families ---
+
+    def _find_families(self) -> None:
+        spawned: dict[str, list[str]] = defaultdict(list)
+        for tid in sorted(self._threads, key=_number):
+            ref = self._threads[tid]
+            parent = ref.parent_thread_id or ref.branched_from
+            # A parent is always older. Anything else is a broken record, and
+            # following it could go round in a circle.
+            if self._known(parent) and _number(parent) < _number(tid):
+                self._up[tid] = parent
+                if ref.parent_thread_id:
+                    spawned[parent].append(tid)
+            root = self._root[tid] = self._root[self._up[tid]] if tid in self._up else tid
+            self._members.setdefault(root, []).append(tid)
+        self._members = {root: [t for t in all_ if t != root]
+                         for root, all_ in self._members.items() if len(all_) > 1}
+
+        turn_of = {child: run.id for run in self._cap.runs for child in run.children}
+        for children in spawned.values():
+            number, last = 0, None
+            for tid in children:      # oldest first
+                if last is None or not self._same_round(turn_of, last, tid):
+                    number += 1
+                self._round[tid], last = number, tid
+
+    @staticmethod
+    def _same_round(turn_of: dict[str, str], a: str, b: str) -> bool:
+        """The turn that started them says it, for as long as it is on record.
+        After that the time between them has to do."""
+        if a in turn_of and b in turn_of:
+            return turn_of[a] == turn_of[b]
+        return created_at(b) - created_at(a) <= ROUND_GAP_SECS
+
+    def _round_in(self, root: str, tid: str) -> int | None:
+        """``roundIn`` in app/src/lib/sessions.ts."""
+        return self._round.get(tid) if self._up.get(tid) == root else None
+
+    def _family(self, tid: str) -> dict | None:
+        """The ``FamilySummary`` a thread is in, as the parent or as a member."""
+        root = self._root[tid]
+        members = self._members.get(root)
+        if not members:
+            return None
+        if root not in self._families:
+            counts = dict.fromkeys(("running", "needs_you", "your_turn", "failed", "done"), 0)
+            active: list[str] = []
+            done: dict[tuple[int | None, str], int] = defaultdict(int)
+            for member in sorted(members, key=self._order, reverse=True):
+                state = self._states[member]
+                if state in DONE:
+                    counts["done"] += 1
+                    done[self._round_in(root, member), self._repo_of(member)] += 1
+                    continue
+                active.append(member)
+                counts[{"queued": "running", "waiting": "needs_you"}.get(state, state)] += 1
+            self._families[root] = {
+                "parent": self._summary(root), "counts": counts, "active": self._summaries(active),
+                "done": [{"round": r, "repo": repo, "count": n} for (r, repo), n in done.items()],
+            }
+        return self._families[root]
+
+    def _is_active(self, root: str) -> bool:
+        """``isFamilyActive`` in app/src/lib/sessions.ts."""
+        return any(t in self._asking for t in (root, *self._members[root]))
+
+    # --- Text ---
+
+    def title(self, tid: str) -> str:
+        if tid not in self._titles:
+            self._titles[tid] = plain_line(self._threads[tid].topic, TITLE_CHARS) or "Untitled session"
+        return self._titles[tid]
+
+    def _load_lines(self, ids: Iterable[str]) -> None:
+        """The last lines of these threads, in one read of the log."""
+        missing = [t for t in ids if t not in self._lines]
+        said = {t: self._log.last_said[t] for t in missing if t in self._log.last_said}
+        bodies = self._bodies(list(said.values())) if said else {}
+        for tid in missing:
+            line = plain_line(bodies.get(said.get(tid, 0), ""), LINE_CHARS)
+            record = self._records.get(tid)
+            if not line and record and record.status == "completed":
+                line = plain_line(record.summary, LINE_CHARS)
+            self._lines[tid] = line
+
+    def _summary(self, tid: str) -> dict:
+        self._load_lines([tid])
+        up = self._up.get(tid)
+        return {
+            "id": tid, "title": self.title(tid), "repo": self._repo_of(tid),
+            "state": self._states[tid], "last_line": self._lines[tid],
+            "last_activity_at": self._activity[tid], "discord_url": self._link(tid), "pinned": False,
+            "parent": None if up is None else {
+                "thread_id": up, "title": self.title(up), "repo": self._repo_of(up),
+                "link": "spawn" if self._threads[tid].parent_thread_id else "branch",
+                "round": self._round.get(tid),
+            },
+        }
+
+    def _summaries(self, ids: list[str]) -> list[dict]:
+        self._load_lines(ids)
+        return [self._summary(t) for t in ids]
+
+    def _link(self, channel_id: str) -> str:
+        return f"https://discord.com/channels/{self._cap.guild_id}/{channel_id}"
+
+    # --- What is going on ---
+
+    def _public_item(self, item: WaitingItem, tid: str | None) -> dict:
+        ref = self._threads.get(tid or "")
+        # The list cuts a title for Discord. There is more room here.
+        full = ref is not None and item.title == waiting._title(ref)
+        channel = item.thread_id or self._cap.lobby_id
+        return {
+            "kind": item.kind, "key": item.key, "repo": self._item_repo(item, tid), "thread_id": tid,
+            "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
+            "detail": plain_line(item.detail, LINE_CHARS), "since": item.since, "hidden": item.hidden,
+            "discord_url": self._link(channel) if channel else None,
+        }
+
+    def _item_repo(self, item: WaitingItem, tid: str | None) -> str | None:
+        return self._repo_of(tid) if tid else item.repo
+
+    def _going_on(self, wanted: Callable[[str | None, str | None], bool]) -> dict:
+        """``ActiveSessions`` without its families. ``wanted`` gets repo and thread."""
+        return {
+            "generated_at": self.now,
+            "waiting": [self._public_item(i, tid) for i, tid in self._items
+                        if wanted(self._item_repo(i, tid), tid)],
+            "running": [s for tid, s in self._live.items() if wanted(s["repo"], tid)],
+        }
+
+    def _repo_summary(self, name: str) -> dict:
+        own = self._by_repo.get(name, [])
+        return {
+            "name": name, "description": one_line(self._cap.descriptions.get(name, ""), LINE_CHARS),
+            "hidden": name in self._cap.hidden,
+            "running": sum(s["repo"] == name for s in self._live.values()),
+            "waiting": sum(self._item_repo(i, tid) == name and asks_for_owner(i, self.now) == "needs_you"
+                           for i, tid in self._items),
+            "last_activity_at": self._activity[own[0]] if own else None,
+        }
+
+    # --- The answers ---
+
+    def home(self) -> dict:
+        return {
+            **self._going_on(lambda repo, tid: True),
+            "families": [self._family(root) for root in self._members if self._is_active(root)],
+            "usage": self._usage,
+            "repos": [self._repo_summary(name) for name in self._cap.repos],
+        }
+
+    def repo(self, name: str) -> dict | None:
+        if not self._has_repo(name):
+            return None
+        roots = [r for r in self._members if self._repo_of(r) == name]
+        in_family = {t for r in roots for t in self._members[r]}
+        active = [r for r in roots if self._is_active(r)]
+        in_active = {t for r in active for t in self._members[r]}
+        archive = self._archive(name)
+        return {
+            **self._going_on(lambda repo, tid: repo == name or tid in in_family),
+            "families": [self._family(r) for r in active],
+            "repo": self._repo_summary(name),
+            "threads": self._summaries([t for t in self._by_repo.get(name, ())
+                                        if t in self._asking and t not in in_active]),
+            "archive": {**self._archive_page(archive, None), "count": len(archive)},
+            "branches": self._branches(name),
+        }
+
+    def archive(self, name: str, cursor: str | None) -> dict | None:
+        return self._archive_page(self._archive(name), cursor) if self._has_repo(name) else None
+
+    def family(self, tid: str, *, any_round: bool, round_: int | None, cursor: str | None) -> dict | None:
+        """Done members of the family this thread is the parent of."""
+        if tid not in self._members:
+            return None
+        done = [t for t in self._members[tid] if self._states[t] in DONE
+                and (any_round or self._round_in(tid, t) == round_)]
+        some, cursor = self._page(sorted(done, key=self._order, reverse=True), cursor, FAMILY_PAGE)
+        return {"members": self._summaries(some), "cursor": cursor}
+
+    def has_thread(self, tid: str) -> bool:
+        return tid in self._threads
+
+    def thread(self, tid: str, page: Page) -> dict:
+        begun = self._log.started_at
+        return {
+            "thread": self._summary(tid), "events": page.events, "next_after": page.next_after,
+            "has_more": page.has_more, "has_earlier": page.has_earlier, "latest_id": page.latest_id,
+            "log_started_at": begun if begun is not None and created_at(tid) < begun else None,
+            "live": self._live.get(tid), "family": self._family(tid),
+        }
+
+    def _has_repo(self, name: str) -> bool:
+        return name in self._cap.repos or (bool(name) and name in self._by_repo)
+
+    def _archive(self, name: str) -> list[str]:
+        """What is not active, newest first. A member of a family from this
+        project is inside that family, and listed with it."""
+        if name not in self._archives:
+            def is_listed(tid: str) -> bool:
+                root = self._root[tid]
+                if root != tid and self._repo_of(root) == name:
+                    return False
+                return not (tid in self._asking or (tid in self._members and self._is_active(tid)))
+            self._archives[name] = [t for t in self._by_repo.get(name, ()) if is_listed(t)]
+        return self._archives[name]
+
+    def _archive_page(self, archive: list[str], cursor: str | None) -> dict:
+        some, cursor = self._page(archive, cursor, ARCHIVE_PAGE)
+        threads = self._summaries(some)
+        return {"cursor": cursor, "entries": [
+            {"thread": t, "family": self._family(t["id"]) if t["id"] in self._members else None}
+            for t in threads]}
+
+    def _page(self, ids: list[str], cursor: str | None, size: int) -> tuple[list[str], str | None]:
+        """The next ones after ``cursor``. That is a place in time, not a
+        number of rows: a thread that moves up in between shifts nothing."""
+        if cursor:
+            at, _, tid = cursor.partition("~")
+            try:
+                place = (float(at), int(tid))
+            except ValueError:
+                raise BadCursor from None
+            ids = [t for t in ids if self._order(t) < place]
+        some = ids[:size]
+        if len(ids) <= size:
+            return some, None
+        at, number = self._order(some[-1])
+        return some, f"{at!r}~{number}"
+
+    # --- Branches ---
+
+    def _branches(self, name: str) -> list[dict]:
+        """Open ones with work in them, and what was merged lately. Without the
+        ones whose thread is not known: there is nothing to say about those."""
+        path = self._cap.repos.get(name)
+        if not path:
+            return []
+        runs = {r.branch: r for r in reversed(self._cap.runs) if r.branch and r.repo == name}
+        found: dict[str, dict] = {}
+
+        def add(branch: str, tid: str | None, state: str, at: float) -> None:
+            if tid is not None and branch not in found:
+                found[branch] = {"name": branch, "title": self.title(tid), "state": state,
+                                 "thread_id": tid, "at": at}
+
+        for branch, at in self._git.heads(path).items():
+            run = runs.get(branch)
+            tid = (self._thread_of_id(run.id) if run else None) or self._known(
+                self._history.branches.get((name, branch)))
+            if tid and (self._git.ahead(path, (run.base if run else None) or "HEAD", branch) or 0) > 0:
+                add(branch, tid, "open", at)
+        for branch, by, at in self._git.merges(path):
+            add(branch, self._thread_of_id(by) or self._thread_of_id(branch.rpartition("/")[2]), "merged", at)
+        return sorted(found.values(), key=lambda b: b["at"], reverse=True)

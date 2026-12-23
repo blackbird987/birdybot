@@ -1,0 +1,207 @@
+"""Reads the event log for the app. Read-only, on connections of its own.
+
+Every read opens the file with ``mode=ro`` and closes it again, so nothing here
+can write to the log, keep its write-ahead file from being cleaned up, or hold
+on to a file that was replaced.
+
+A page is one read transaction: its events, the ``gap`` and ``removed`` events
+that fall inside it, and the newest id in the log. Read one by one, an event
+that is written in between would fall in a hole: newer than the page, and older
+than the place the app goes on from.
+
+Design note: ``docs/design/event-log.md``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import sqlite3
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any
+from urllib.parse import quote
+
+from bot.platform.redact import redact_secrets
+from bot.store.event_log import SCHEMA_VERSION
+
+TIMEOUT_SECS = 5.0
+MAX_LIMIT = 500
+# They change what is already there. They are no sign of life in a thread, and
+# a closed one stays closed after them.
+HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse"})
+_SPOKEN = frozenset({"inbound", "result", "message", "card"})
+_COLUMNS = "id, ts, thread_id, kind, actor, source, message_id, instance_id, body, data"
+
+
+class LogUnavailable(Exception):
+    """The log is off, missing, or from a newer version of the bot."""
+
+
+@dataclass
+class LogIndex:
+    """What the log says about every thread, without its text."""
+    started_at: float | None = None
+    last_at: dict[str, float] = field(default_factory=dict)
+    # The event with the last thing somebody said in the thread.
+    last_said: dict[str, int] = field(default_factory=dict)
+    # Threads whose last word was that the bot closed them, and when.
+    closed_at: dict[str, float] = field(default_factory=dict)
+
+    def add(self, id_: int, ts: float, thread: str, kind: str, has_text: int, data: str | None) -> None:
+        if self.started_at is None:
+            self.started_at = ts
+        if not thread or kind in HOUSEKEEPING:
+            return
+        self.last_at[thread] = ts
+        facts = _json(data) if data else {}
+        if kind == "closed" and facts.get("delivered") is not False:
+            self.closed_at[thread] = ts
+        elif kind != "closed":
+            self.closed_at.pop(thread, None)
+        if kind in _SPOKEN and has_text and not facts.get("prompt"):
+            self.last_said[thread] = id_
+
+
+@dataclass(frozen=True)
+class Page:
+    events: list[dict]
+    next_after: int
+    has_more: bool
+    has_earlier: bool
+    latest_id: int
+
+
+def _json(text: str) -> dict:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def file_name(path: Any) -> str:
+    """The last part of a path from either kind of machine."""
+    return PureWindowsPath(PurePosixPath(str(path)).name).name
+
+
+def _again(value: Any) -> Any:
+    """Redacted once more: a key that was stored later is hidden here too."""
+    if isinstance(value, str):
+        return redact_secrets(value) if value else value
+    if isinstance(value, dict):
+        return {k: _again(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_again(v) for v in value]
+    return value
+
+
+def public_event(row: tuple) -> dict:
+    """One row the way ``ThreadEvent`` in app/contract/events.ts has it."""
+    id_, ts, thread_id, kind, actor, source, message_id, instance_id, body, data = row
+    facts = _again(_json(data))
+    if facts.get("result_file"):
+        facts["result_file"] = file_name(facts["result_file"])
+    if facts.get("image"):
+        facts["image"] = file_name(facts["image"])
+    if kind == "file" and isinstance(facts.get("files"), list):
+        facts["files"] = [{**f, "name": file_name(f.get("name") or "")}
+                          for f in facts["files"] if isinstance(f, dict)]
+    return {
+        "id": id_, "ts": ts, "thread_id": thread_id, "kind": kind, "actor": actor,
+        "source": source, "message_id": message_id, "instance_id": instance_id,
+        "body": _again(body), "data": facts,
+    }
+
+
+class EventReader:
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._index = LogIndex()
+        self._read_to = 0
+        self._inode: int | None = None
+
+    @contextlib.contextmanager
+    def _open(self) -> Iterator[sqlite3.Connection]:
+        """One connection and one read transaction."""
+        conn = None
+        try:
+            if not self._path.is_file():
+                raise LogUnavailable("there is no log")
+            # No transactions of Python's own: the one below is the only one.
+            conn = sqlite3.connect(f"file:{quote(str(self._path))}?mode=ro", uri=True,
+                                   timeout=TIMEOUT_SECS, isolation_level=None)
+            conn.execute("BEGIN")
+            if conn.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                raise LogUnavailable("the log has another version")
+            yield conn
+        except (sqlite3.Error, OSError) as exc:
+            raise LogUnavailable(type(exc).__name__) from None
+        finally:
+            if conn is not None:
+                conn.close()
+
+    def index(self) -> LogIndex:
+        """Brought up to date with what is new. One worker at a time."""
+        with self._open() as conn:
+            inode = self._path.stat().st_ino
+            latest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+            if inode != self._inode or latest < self._read_to:
+                self._index, self._read_to, self._inode = LogIndex(), 0, inode
+            rows = conn.execute(
+                "SELECT id, ts, thread_id, kind, body != '',"
+                " CASE WHEN kind IN ('inbound', 'closed') THEN data END"
+                " FROM events WHERE id > ? ORDER BY id", (self._read_to,))
+            for row in rows:
+                self._index.add(*row)
+                self._read_to = row[0]
+        return self._index
+
+    def bodies(self, ids: list[int]) -> dict[int, str]:
+        """The text of these events, as it is in the log."""
+        found: dict[int, str] = {}
+        if ids:
+            with self._open() as conn:
+                for start in range(0, len(ids), 500):
+                    some = ids[start : start + 500]
+                    found.update(conn.execute(
+                        f"SELECT id, body FROM events WHERE id IN ({','.join('?' * len(some))})", some))
+        return found
+
+    def page(self, thread_id: str, *, after: int | None = None, before: int | None = None,
+             limit: int = 100) -> Page:
+        """See ``ThreadRequest`` and ``ThreadResponse`` in app/contract/api.ts."""
+        limit = max(1, min(limit, MAX_LIMIT))
+        with self._open() as conn:
+            latest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+
+            def exists(where: str, *args: Any) -> bool:
+                return conn.execute(
+                    f"SELECT 1 FROM events WHERE thread_id = ? AND {where} LIMIT 1", (thread_id, *args),
+                ).fetchone() is not None
+
+            if after is not None:
+                rows = conn.execute(
+                    f"SELECT {_COLUMNS} FROM events WHERE thread_id = ? AND id > ? ORDER BY id LIMIT ?",
+                    (thread_id, after, limit + 1)).fetchall()
+                has_more, rows = len(rows) > limit, rows[:limit]
+                has_earlier = exists("id <= ?", after)
+                low, high = after + 1, rows[-1][0] if has_more else latest
+                next_after = high if has_more else max(latest, after)
+            else:
+                rows = conn.execute(
+                    f"SELECT {_COLUMNS} FROM events WHERE thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
+                    (thread_id, before if before is not None else latest + 1, limit + 1)).fetchall()
+                has_earlier, rows = len(rows) > limit, rows[:limit][::-1]
+                has_more = before is not None and exists("id >= ?", before)
+                # A gap between the last event and now belongs to the newest page.
+                high = latest if before is None else before - 1
+                low = rows[0][0] if rows else high + 1
+                next_after = latest
+            holes = conn.execute(
+                f"SELECT {_COLUMNS} FROM events WHERE thread_id = '' AND kind IN ('gap', 'removed')"
+                " AND id BETWEEN ? AND ? ORDER BY id", (low, high)).fetchall()
+        # The filter runs on hundreds of texts, so not inside the transaction.
+        events = [public_event(row) for row in sorted(rows + holes)]
+        return Page(events, next_after, has_more, has_earlier, latest)
