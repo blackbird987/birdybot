@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.52, The own app gets its Calm design and project pages (2026-12-23)
+
 ### Added
 - **A project page in the own app.** What needs you, what runs and what is your turn come first, the archive is folded underneath with older sessions on request, then branches and merges.
 - **Sessions that belong together show as one family**, also when they are spread over several projects. A family is one row ("2 running, 24 done") that opens on tap. In a thread, a strip on top opens the parent and the other members.
