@@ -1,5 +1,5 @@
 import { ChevronRight, Network } from "lucide-react";
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { FamilySheet } from "../components/family-sheet";
 import { BackLink, DiscordLink, type Heading } from "../components/links";
@@ -82,9 +82,9 @@ const StepRow = ({ icon, children }: { icon: ReactNode; children: ReactNode }) =
 );
 
 /** What a run did on the way to its answer, step by step. */
-function Steps({ block, live, last }: { block: StepsBlock; live: LiveSession | null; last: boolean }) {
+function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSession | null; open: boolean }) {
   const now = useData().now();
-  const [open, toggle] = useFold(`steps:${block.key}`, last);
+  const [open, toggle] = useFold(`steps:${block.key}`, whole);
   const { run, steps, took } = block;
   const going = live && !isRunOver(run.state) ? live : null;
   const status = statusOf(going?.state ?? run.state);
@@ -195,14 +195,15 @@ function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
   }
 }
 
-function TurnBody({ turn, last, thread, live }: Around & { turn: Turn; last: boolean }) {
+/** `open`: with its steps, instead of one line for them. */
+function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boolean }) {
   const blocks = turnBlocks(turn.items);
   return (
     <div className="space-y-[1.125rem]">
       {turn.opener && <Item item={turn.opener} thread={thread} />}
       {blocks.map((block) =>
         block.type === "steps" ? (
-          <Steps key={block.key} block={block} last={last} live={last ? live : null} />
+          <Steps key={block.key} block={block} open={open} live={live} />
         ) : (
           <Item key={block.key} item={block.item} thread={thread} />
         ),
@@ -233,10 +234,26 @@ function OlderTurn({ turn, thread }: { turn: Turn; thread: ThreadSummary }) {
       {open && (
         <Unfold>
           <div className="bg-background pt-3 pb-5">
-            <TurnBody turn={turn} last={false} thread={thread} live={null} />
+            <TurnBody turn={turn} open={false} thread={thread} live={null} />
           </div>
         </Unfold>
       )}
+    </section>
+  );
+}
+
+/** A session from before the log, or one of which nothing came in: what is known, and where the rest is. */
+function NothingRecorded({ view: { thread, log_started_at: started } }: { view: ThreadView }) {
+  return (
+    <section className="space-y-3 py-3">
+      <h2 className="font-semibold">Nothing was recorded here</h2>
+      {thread.last_line && <p className="text-medium wrap-anywhere">{thread.last_line}</p>}
+      <p className="text-sm text-muted-foreground">
+        {started === null
+          ? "What was said is only in Discord."
+          : `Recording started on ${date(started)}. This session is older, so what was said is only in Discord.`}
+      </p>
+      <DiscordLink href={thread.discord_url}>Read it in Discord</DiscordLink>
     </section>
   );
 }
@@ -358,25 +375,40 @@ function Header({ heading, state, children }: { heading: Heading; state: string 
 
 const START = "[data-last-turn]";
 
+/**
+ * The first turn that is drawn whole. The last one is, and it stays that way
+ * when others come after it: it must not fold up while somebody reads it.
+ */
+function useFirstWhole(turns: readonly Turn[]): number {
+  const { kept } = usePageMemory();
+  const known = turns.findIndex((turn) => turn.key === kept.get("whole"));
+  const first = known < 0 ? turns.length - 1 : known;
+  const key = turns[first]?.key;
+  useEffect(() => {
+    if (key !== undefined) kept.set("whole", key);
+  }, [kept, key]);
+  return first;
+}
+
 function Thread({ view }: { view: ThreadView }) {
   const { thread, live } = view;
   const turns = groupTurns(view.items);
+  const whole = useFirstWhole(turns);
   const last = turns.at(-1);
   // It can have started on an earlier page, and then there is no run to put it with.
   const shown = last?.items.some((item) => item.type === "run" && !isRunOver(item.state));
   return (
     <main className="px-4 pt-3 pb-28">
-      <ThreadStart view={view} />
-      {turns.slice(0, -1).map((turn) => (
-        <OlderTurn key={turn.key} turn={turn} thread={thread} />
-      ))}
-      {last ? (
-        <section data-last-turn={turns.length > 1 ? "" : undefined} className="pt-3">
-          <h2 className="sr-only">{turnTitle(last)}</h2>
-          <TurnBody turn={last} last thread={thread} live={live} />
-        </section>
-      ) : (
-        <p className="py-6 text-center text-[0.9375rem] text-muted-foreground">Nothing was recorded here</p>
+      {last ? <ThreadStart view={view} /> : <NothingRecorded view={view} />}
+      {turns.map((turn, n) =>
+        n < whole ? (
+          <OlderTurn key={turn.key} turn={turn} thread={thread} />
+        ) : (
+          <section key={turn.key} data-last-turn={turn === last && n > 0 ? "" : undefined} className="pt-3">
+            <h2 className="sr-only">{turnTitle(turn)}</h2>
+            <TurnBody turn={turn} open thread={thread} live={turn === last ? live : null} />
+          </section>
+        ),
       )}
       {live && !shown && (
         <p className="mt-5 flex gap-3 rounded-[1.125rem] bg-card p-4 text-[0.9375rem]">
@@ -399,7 +431,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   const view = loaded.state === "ready" ? loaded.value : null;
   const heading = view?.thread ?? page.heading;
   useTitle(heading?.title ?? "Thread");
-  useScroll(loaded.state !== "loading", () => root.current?.querySelector(START) ?? null);
+  useScroll(loaded.state === "ready", () => root.current?.querySelector(START) ?? null);
   if (loaded.state === "ready" && !view) {
     return (
       <Message title="This thread does not exist">
@@ -414,7 +446,9 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
           {view?.family && <FamilyStrip family={view.family} id={id} />}
         </Header>
       )}
-      <Content loaded={loaded}>{(value) => value && <Thread view={value} />}</Content>
+      <Content loaded={loaded} footer>
+        {(value) => value && <Thread view={value} />}
+      </Content>
       {view && (
         <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-10 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           <DiscordLink

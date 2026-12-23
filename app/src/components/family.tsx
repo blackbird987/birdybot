@@ -102,7 +102,7 @@ function DoneMembers({ family, done, round, place, current }: DoneProps) {
       {open && (
         <Unfold>
           <div className="bg-card">
-            <DoneList family={family} round={round} name={name} place={place} current={current} />
+            <DoneList family={family} round={round} name={name} count={count} place={place} current={current} />
           </div>
         </Unfold>
       )}
@@ -110,7 +110,13 @@ function DoneMembers({ family, done, round, place, current }: DoneProps) {
   );
 }
 
-function DoneList({ family, round, name, place, current }: Omit<DoneProps, "done" | "round"> & { name: string; round: Round | null | undefined }) {
+interface DoneListProps extends Omit<DoneProps, "done" | "round"> {
+  name: string;
+  count: number;
+  round: Round | null | undefined;
+}
+
+function DoneList({ family, round, name, count, place, current }: DoneListProps) {
   const data = useData();
   const { id, repo } = family.parent;
   const load = useCallback(
@@ -124,8 +130,9 @@ function DoneList({ family, round, name, place, current }: Omit<DoneProps, "done
   const empty = paged.items.length === 0;
   useEffect(() => {
     if (empty) paged.loadMore();
-    // Once, when it opens. After that the button asks.
-  }, []);
+    else paged.refresh();
+    // When it opens, and when someone is done since. For the rest there is the button.
+  }, [count]);
   return (
     <div className="pb-1">
       <PagedRows name={`family:${name}`} paged={paged} first={30}>

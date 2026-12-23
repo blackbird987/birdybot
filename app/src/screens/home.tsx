@@ -137,7 +137,7 @@ function Home({ home }: { home: HomeResponse }) {
 export function HomeScreen({ sample }: { sample: Sample }) {
   const loaded = useHome(sample);
   useTitle("Home");
-  useScroll(loaded.state !== "loading");
+  useScroll(loaded.state === "ready");
   const week = loaded.state === "ready" ? fullestWeek(loaded.value.usage) : null;
   return (
     <main className="mx-auto max-w-5xl pb-10">

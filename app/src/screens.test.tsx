@@ -329,8 +329,17 @@ describe("a thread", () => {
 
   it("says when it is older than the log", async () => {
     const old = await open(threadHref(OLD_THREAD));
+    expect(old.textContent).toContain("Nothing was recorded here");
+    expect(old.textContent).toContain("A thread from before the recording.");
     expect(old.textContent).toContain("Recording started on");
-    expect(within(old).getByRole("link", { name: /Read the start in Discord/ })).toBeTruthy();
+    expect(within(old).getByRole("link", { name: /Read it in Discord/ })).toBeTruthy();
+    cleanup();
+    const half: AppData = {
+      ...fixtureData,
+      thread: async (id, r) => ({ ...(await fixtureData.thread(id, r))!, log_started_at: NOW - 3600 }),
+    };
+    await open(threadHref(MAIN_THREAD), half);
+    expect(screen.getByRole("link", { name: /Read the start in Discord/ })).toBeTruthy();
   });
 
   it("says when it does not exist", async () => {
@@ -349,7 +358,7 @@ describe("a thread", () => {
 
 describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
-  const broken: AppData = { now: () => NOW, home: down, repo: down, archive: down, family: down, thread: down };
+  const broken: AppData = { every: null, now: () => NOW, home: down, repo: down, archive: down, family: down, thread: down };
   it.each([homeHref(), repoHref("harbor"), threadHref(MAIN_THREAD)])("%s says so", async (hash) => {
     const container = await open(hash, broken);
     expect(container.textContent).toContain("This could not be loaded");

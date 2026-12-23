@@ -446,7 +446,7 @@ async def test_headers() -> None:
             s.now += 3
             status, _, body = await phone.ask("GET", "/api/v1/home", If_None_Match=headers["ETag"])
             check(status == 304 and not body, "three seconds later nothing is new", status)
-            s.say("", "gap", "", -1)
+            s.say("", "gap", "", -1, dropped=1)
             tid = s.projects["lantern"].threads.keys().__iter__().__next__()
             _, one, _ = await phone.ask("GET", f"/api/v1/threads/{tid}")
             s.say(next(iter(s.projects["harbor"].threads)), "result", "Something in another thread", -2)

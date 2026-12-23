@@ -8,6 +8,8 @@ import type { Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
 export interface AppData {
+  /** Milliseconds between two questions for the same page. Null when it never changes. */
+  every: { page: number; thread: number } | null;
   now(): number;
   home(sample: Sample): Promise<HomeResponse>;
   /** Null when there is no such project. */
@@ -36,14 +38,20 @@ export type Loaded<T> =
 
 const takeFresh = <T>(_: T, fresh: T): T => fresh;
 
+/** Without news a page is still drawn again this often, for the times on it. */
+const TICK = 20_000;
+/** The longest wait after failures. */
+const SLOWEST = 30_000;
+
 /**
- * Loads what a page shows. A page that was here before starts with what it had
- * and asks again behind it. `load` and `merge` have to stay the same functions
- * for the same page, a new one asks again. Also gives a way to change the
- * answer that is there.
+ * Loads what a page shows, and asks again every so many milliseconds while
+ * somebody can see it. A page that was here before starts with what it had.
+ * `load` and `merge` have to stay the same functions for the same page, a new
+ * one asks again. Also gives a way to change the answer that is there.
  */
 function usePage<T>(
   load: () => Promise<T>,
+  every: number | null,
   merge: (old: T, fresh: T) => T = takeFresh,
 ): [Loaded<T>, (change: (value: T) => T) => void] {
   const page = usePageMemory();
@@ -55,21 +63,66 @@ function usePage<T>(
   }, [page, loaded]);
 
   useEffect(() => {
-    let stale = false;
-    load().then(
-      (fresh) =>
-        !stale &&
-        setLoaded((now) => ({
-          state: "ready",
-          value: now.state === "ready" ? merge(now.value, fresh) : fresh,
-          outdated: false,
-        })),
-      () => !stale && setLoaded((now) => (now.state === "ready" ? { ...now, outdated: true } : { state: "failed" })),
-    );
-    return () => {
-      stale = true;
+    /** Counts the questions: only the answer to the last one is news. */
+    let asked = 0;
+    let failures = 0;
+    let timer: number | undefined;
+    let last: { fresh: T; drawn: number } | null = null;
+
+    const answer = (fresh: T) => {
+      const at = Date.now();
+      const same = last?.fresh === fresh;
+      const quiet = same && at - last!.drawn < TICK;
+      if (!quiet) last = { fresh, drawn: at };
+      setLoaded((now) => {
+        if (now.state !== "ready") return { state: "ready", value: fresh, outdated: false };
+        if (quiet && !now.outdated) return now;
+        return { state: "ready", value: same ? now.value : merge(now.value, fresh), outdated: false };
+      });
     };
-  }, [load, merge]);
+    const noAnswer = () =>
+      setLoaded((now) => (now.state === "ready" ? (now.outdated ? now : { ...now, outdated: true }) : { state: "failed" }));
+
+    const ask = () => {
+      window.clearTimeout(timer);
+      const mine = ++asked;
+      const then = (done: () => void) => {
+        if (mine !== asked) return;
+        done();
+        if (every !== null && !document.hidden) {
+          timer = window.setTimeout(ask, Math.min(every * 2 ** failures, Math.max(every, SLOWEST)));
+        }
+      };
+      load().then(
+        (fresh) =>
+          then(() => {
+            failures = 0;
+            answer(fresh);
+          }),
+        () =>
+          then(() => {
+            failures++;
+            noAnswer();
+          }),
+      );
+    };
+    // Also while a question is out: that one can be from before the phone slept.
+    const onReturn = () => {
+      if (document.hidden) window.clearTimeout(timer);
+      else ask();
+    };
+    ask();
+    if (every !== null) {
+      document.addEventListener("visibilitychange", onReturn);
+      window.addEventListener("online", onReturn);
+    }
+    return () => {
+      asked = -1;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("online", onReturn);
+    };
+  }, [load, every, merge]);
 
   const change = useCallback((next: (value: T) => T) => {
     setLoaded((now) => (now.state === "ready" ? { ...now, value: next(now.value) } : now));
@@ -79,12 +132,12 @@ function usePage<T>(
 
 export function useHome(sample: Sample): Loaded<HomeResponse> {
   const data = useData();
-  return usePage(useCallback(() => data.home(sample), [data, sample]))[0];
+  return usePage(useCallback(() => data.home(sample), [data, sample]), data.every?.page ?? null)[0];
 }
 
 export function useRepo(name: string): Loaded<RepoResponse | null> {
   const data = useData();
-  return usePage(useCallback(() => data.repo(name), [data, name]))[0];
+  return usePage(useCallback(() => data.repo(name), [data, name]), data.every?.page ?? null)[0];
 }
 
 export interface ThreadView extends Omit<ThreadResponse, "events"> {
@@ -93,17 +146,21 @@ export interface ThreadView extends Omit<ThreadResponse, "events"> {
   loadEarlier(): Promise<void>;
 }
 
-const PAGE = 100;
+/** About three in four events only change an earlier one, so this is not much to read. */
+const PAGE = 300;
 
 /**
  * The newest page of a thread on top of what was already there. The earlier
- * pages stay only when the two touch: a gap between them would not show.
+ * pages stay only when the two touch: a gap between them would not show. And
+ * not when text was taken out of the log since: what is here can still have it.
  */
 export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | null): ThreadResponse | null {
   const first = fresh?.events[0]?.id;
   if (!old || !fresh?.has_earlier || first === undefined) return fresh;
   const at = old.events.findIndex((e) => e.id === first);
   if (at < 0) return fresh;
+  const known = new Set(old.events.map((e) => e.id));
+  if (fresh.events.some((e) => e.kind === "removed" && !known.has(e.id))) return fresh;
   return { ...fresh, events: [...old.events.slice(0, at), ...fresh.events], has_earlier: old.has_earlier };
 }
 
@@ -111,7 +168,7 @@ export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | 
 export function useThread(id: string): Loaded<ThreadView | null> {
   const data = useData();
   const load = useCallback(() => data.thread(id, { limit: PAGE }), [data, id]);
-  const [loaded, change] = usePage(load, mergeNewest);
+  const [loaded, change] = usePage(load, data.every?.thread ?? null, mergeNewest);
 
   const page = loaded.state === "ready" ? loaded.value : null;
   const oldest = page?.events[0]?.id;
@@ -141,11 +198,25 @@ export interface Page<T> {
   cursor: string | null;
 }
 export interface Paged<T> {
-  items: T[];
+  items: readonly T[];
   /** Whether there can be more than what is here. */
   more: boolean;
   state: "idle" | "loading" | "failed";
   loadMore(): void;
+  /** Asks for the first page again, behind what is here. */
+  refresh(): void;
+}
+
+/**
+ * A new first page on top of what was loaded before. Like with a thread, that
+ * only stays when the two touch.
+ */
+export function joinPages<T>(first: Page<T>, before: Page<T> | null, keyOf: (item: T) => string): Page<T> {
+  const last = first.items.at(-1);
+  if (!before || !last || first.cursor === null) return first;
+  if (!before.items.some((item) => keyOf(item) === keyOf(last))) return first;
+  const fresh = new Set(first.items.map(keyOf));
+  return { items: [...first.items, ...before.items.filter((item) => !fresh.has(keyOf(item)))], cursor: before.cursor };
 }
 
 /**
@@ -158,22 +229,27 @@ export function usePaged<T>(
   load: (cursor: string | null) => Promise<Page<T> | null>,
   keyOf: (item: T) => string,
 ): Paged<T> {
-  const [older, setOlder] = useKept<Page<T> | null>(`pages:${name}`, null);
+  // With the first page as it was then: a newer one can end before that did.
+  const [before, setBefore] = useKept<Page<T> | null>(`pages:${name}`, null);
   const [state, setState] = useState<Paged<T>["state"]>("idle");
-  const last = older ?? first;
+  const all = first ? joinPages(first, before, keyOf) : before;
   const loadMore = async () => {
     if (state === "loading") return;
     setState("loading");
     try {
-      const page = await load(last?.cursor ?? null);
+      const page = await load(all?.cursor ?? null);
       if (!page) throw new Error("The list is gone");
-      setOlder({ items: [...(older?.items ?? []), ...page.items], cursor: page.cursor });
+      const here = all?.items ?? [];
+      const known = new Set(here.map(keyOf));
+      setBefore({ items: [...here, ...page.items.filter((item) => !known.has(keyOf(item)))], cursor: page.cursor });
       setState("idle");
     } catch {
       setState("failed");
     }
   };
-  // A newer first page can overlap with what was loaded after the old one.
-  const items = [...new Map([...(first?.items ?? []), ...(older?.items ?? [])].map((i) => [keyOf(i), i])).values()];
-  return { items, more: !last || last.cursor !== null, state, loadMore };
+  const refresh = async () => {
+    const page = await load(null).catch(() => null);
+    if (page) setBefore(joinPages(page, before, keyOf));
+  };
+  return { items: all?.items ?? [], more: !all || all.cursor !== null, state, loadMore, refresh };
 }

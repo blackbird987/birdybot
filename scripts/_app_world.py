@@ -282,11 +282,11 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:
     """The log starts ten hours ago, so older threads have nothing in it."""
-    s.say("", "gap", "", 9.5 * HOUR, events=3)
+    s.say("", "gap", "", 9.5 * HOUR, dropped=3)
     main = t["parent"]
     s.say(main, "inbound", "The calendar is unusable on my phone. Can it work with one thumb?", 8 * HOUR,
           actor="owner", source="user_message", message_id="11")
-    s.say(main, "progress", "Reading the calendar page", 8 * HOUR - 20)
+    s.say(main, "progress", "Reading the calendar page", 8 * HOUR - 20, state="started", message_id="12")
     s.say(main, "result", (
         "Yes. The weeks have to become one column, and that takes three things:\n\n"
         "1. **Swipe** between weeks\n2. One date picker for both projects\n3. Berths that overlap get their own row\n\n"

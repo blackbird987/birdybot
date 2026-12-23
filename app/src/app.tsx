@@ -1,9 +1,11 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, use, useState } from "react";
 import { GlideScope, PageMotion } from "./components/motion";
 import { UnknownRoute } from "./components/page";
+import { LoginContext, usePaired } from "./lib/login";
 import { PageContext, type Pages, PagesContext, usePages, visit } from "./lib/pages";
 import { pageAddress, parseRoute, type Route, useAddress } from "./lib/router";
 import { HomeScreen } from "./screens/home";
+import { PairScreen } from "./screens/pair";
 import { RepoScreen } from "./screens/repo";
 import { ThreadScreen } from "./screens/thread";
 
@@ -15,6 +17,8 @@ function screenOf(route: Route): ReactNode {
       return <RepoScreen name={route.name} />;
     case "thread":
       return <ThreadScreen id={route.id} family={route.family} />;
+    // With sample data there is nothing to connect to.
+    case "pair":
     case "unknown":
       return <UnknownRoute />;
   }
@@ -33,8 +37,8 @@ function Page({ address, children }: { address: string; children: ReactNode }) {
   );
 }
 
-export function App() {
-  const route = parseRoute(useAddress());
+/** Everything there is to read. What it remembers goes with it when this device is no longer let in. */
+function Reader({ route }: { route: Route }) {
   const [pages] = useState<Pages>(() => new Map());
   const address = pageAddress(route) ?? "unknown";
   return (
@@ -44,4 +48,13 @@ export function App() {
       </PageMotion>
     </PagesContext>
   );
+}
+
+export function App() {
+  const { hash, code } = useAddress();
+  const login = use(LoginContext);
+  const paired = usePaired();
+  const route = parseRoute(hash);
+  if (login && (!paired || route.page === "pair")) return <PairScreen key={code} code={code} />;
+  return <Reader route={route} />;
 }

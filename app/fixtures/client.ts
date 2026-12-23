@@ -56,8 +56,9 @@ function pageOf<T>(all: readonly T[], cursor: string | null | undefined, size: n
 const ARCHIVE_PAGE = 20;
 const FAMILY_PAGE = 30;
 
-/** The sample data behind the interface a server client will have. */
+/** The sample data behind the interface the real client has. */
 export const fixtureData: AppData = {
+  every: null,
   now: () => NOW,
   home: async (sample) => (sample === "empty" ? emptyHome : busyHome),
   async repo(name) {

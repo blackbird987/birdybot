@@ -1,6 +1,6 @@
 import { addTransitionType, startTransition, useEffect, useState } from "react";
 
-/** Which sample the home screen shows. Goes away with the sample data. */
+/** Which sample the home screen shows. Real data has only one home. */
 export type Sample = "busy" | "empty";
 
 export type Route =
@@ -8,6 +8,8 @@ export type Route =
   | { page: "repo"; name: string }
   /** `family`: the sheet with its family is open on top of it. */
   | { page: "thread"; id: string; family: boolean }
+  /** Connects this device. Its code is not in here, see `takeAddress`. */
+  | { page: "pair" }
   | { page: "unknown" };
 
 /** Addresses used to start with one of these, and may still be bookmarked. */
@@ -32,6 +34,7 @@ export function parseRoute(hash: string): Route {
   }
   const [page, arg, ...rest] = parts;
   if (page === undefined) return { page: "home", sample: params.get("sample") === "empty" ? "empty" : "busy" };
+  if (page === "pair") return { page: "pair" };
   if (arg !== undefined && rest.length === 0) {
     if (page === "thread" && /^\d+$/.test(arg)) return { page: "thread", id: arg, family: params.has("family") };
     const name = page === "repo" ? decode(arg) : null;
@@ -44,6 +47,7 @@ export const homeHref = (sample: Sample = "busy"): string => (sample === "empty"
 export const repoHref = (name: string): string => `#/repo/${encodeURIComponent(name)}`;
 export const threadHref = (id: string): string => `#/thread/${id}`;
 export const familyHref = (id: string): string => `${threadHref(id)}?family`;
+export const pairHref = (): string => "#/pair";
 
 /** One address per page, whatever is open on top of it. Null where there is no page. */
 export function pageAddress(route: Route): string | null {
@@ -54,6 +58,8 @@ export function pageAddress(route: Route): string | null {
       return repoHref(route.name);
     case "thread":
       return threadHref(route.id);
+    case "pair":
+      return pairHref();
     case "unknown":
       return null;
   }
@@ -113,13 +119,37 @@ function arrive(): Direction {
   return direction;
 }
 
+export interface Address {
+  hash: string;
+  /** From the link that led here, when that was one to connect a device. */
+  code: string;
+}
+
+let code = "";
+
+/**
+ * Reads the address, and takes the code of a pairing link out of it. That
+ * comes before anything else sees the address, so the code is not in the
+ * history, not in what this app writes there, and not there at the first request.
+ */
+function takeAddress(): Address {
+  const found = /^#\/pair\/([^/?]+)/.exec(window.location.hash)?.[1];
+  if (found !== undefined) {
+    code = decode(found) ?? "";
+    history.replaceState(history.state, "", pairHref());
+  } else if (window.location.hash !== pairHref()) {
+    code = "";
+  }
+  return { hash: window.location.hash, code };
+}
+
 /**
  * The address as the screens see it. A change is a React transition, that is
  * what makes `<ViewTransition>` animate it. It listens to `hashchange` and not
  * to `popstate`: React draws inside a `popstate` at once, without animation.
  */
-export function useAddress(): string {
-  const [hash, setHash] = useState(() => window.location.hash);
+export function useAddress(): Address {
+  const [address, setAddress] = useState(takeAddress);
   useEffect(() => {
     if (!entry()) history.replaceState({ at: 0, from: null } satisfies Entry, "");
     here = { at: entry()?.at ?? 0, hash: window.location.hash };
@@ -130,8 +160,9 @@ export function useAddress(): string {
       drawn = event.hasUAVisualTransition ?? false;
     };
     const onChange = () => {
+      const next = takeAddress();
       const direction = arrive();
-      const update = () => setHash(window.location.hash);
+      const update = () => setAddress(next);
       if (drawn) update();
       else {
         startTransition(() => {
@@ -148,5 +179,5 @@ export function useAddress(): string {
       window.removeEventListener("hashchange", onChange);
     };
   }, []);
-  return hash;
+  return address;
 }

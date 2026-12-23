@@ -1747,10 +1747,12 @@
      "kind": "progress",
      "actor": "bot",
      "source": "",
-     "message_id": null,
+     "message_id": "12",
      "instance_id": null,
      "body": "Reading the calendar page",
-     "data": {}
+     "data": {
+      "state": "started"
+     }
     },
     {
      "id": 4,

@@ -70,7 +70,8 @@ function ArchiveRow({ entry: { thread, family }, here }: { entry: ArchiveEntry; 
   );
 }
 
-function ArchiveList({ page }: { page: RepoResponse }) {
+/** `active`: a page of the archive from before can still hold what has moved up since. */
+function ArchiveList({ page, active }: { page: RepoResponse; active: ReadonlySet<string> }) {
   const data = useData();
   const { name } = page.repo;
   const load = useCallback(
@@ -81,7 +82,8 @@ function ArchiveList({ page }: { page: RepoResponse }) {
     [data, name],
   );
   const { entries, cursor } = page.archive;
-  const paged = usePaged("archive", { items: entries, cursor }, load, (e) => e.thread.id);
+  const all = usePaged("archive", { items: entries, cursor }, load, (e) => e.thread.id);
+  const paged = { ...all, items: all.items.filter((e) => !active.has(e.thread.id)) };
   return (
     <div className="pb-2">
       <p className="px-4 pb-1 text-sm text-muted-foreground">
@@ -129,8 +131,9 @@ function BranchRow({ branch, repo }: { branch: BranchEntry; repo: string }) {
 function Repo({ page }: { page: RepoResponse }) {
   const { repo, branches, archive } = page;
   const groups = groupSessions(page, page.threads);
-  const active = Object.values(groups).some((entries) => entries.length > 0);
-  const blank = !active && archive.count === 0 && branches.length === 0;
+  const { needsYou, running, yourTurn, pinned } = groups;
+  const active = new Set([...needsYou, ...running, ...yourTurn, ...pinned].map((entry) => entry.key));
+  const blank = active.size === 0 && archive.count === 0 && branches.length === 0;
   if (blank) {
     return (
       <div className="px-3 pt-[1.375rem]">
@@ -140,7 +143,7 @@ function Repo({ page }: { page: RepoResponse }) {
   }
   return (
     <>
-      {!active && (
+      {active.size === 0 && (
         <div className="px-3 pt-[1.375rem]">
           <Empty>Nothing is active here now</Empty>
         </div>
@@ -150,7 +153,7 @@ function Repo({ page }: { page: RepoResponse }) {
         <Slide>
           <Panel className="divided border">
             <Drawer name="archive" Icon={Archive} title="Archive" count={archive.count}>
-              <ArchiveList page={page} />
+              <ArchiveList page={page} active={active} />
             </Drawer>
             <Drawer name="branches" Icon={GitBranch} title="Branches and merges" count={branches.length}>
               {branches.length === 0 ? (
@@ -177,7 +180,7 @@ function Repo({ page }: { page: RepoResponse }) {
 export function RepoScreen({ name }: { name: string }) {
   const loaded = useRepo(name);
   useTitle(name);
-  useScroll(loaded.state !== "loading");
+  useScroll(loaded.state === "ready");
   if (loaded.state === "ready" && !loaded.value) {
     return (
       <Message title="This project does not exist">
