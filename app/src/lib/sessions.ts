@@ -82,7 +82,9 @@ export function groupSessions(
   }
   for (const live of running) unit(live.thread_id, live.thread_id).live.push(live);
   for (const family of families) unit(family.parent.id, family.parent.id);
-  for (const thread of threads) if (thread.pinned) unit(thread.id, thread.id);
+  // One that is in a family on this page has its row in there.
+  const shown = new Set(families.map((f) => f.parent.id));
+  for (const { id, pinned, parent } of threads) if (pinned && !shown.has(parent?.thread_id ?? "")) unit(id, id);
 
   const groups: Groups = { needsYou: [], running: [], yourTurn: [], pinned: [] };
   for (const { needs, turns, pinned, ...entry } of units.values()) {

@@ -1,26 +1,47 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import hostile from "../fixtures/texts/hostile.md?raw";
 import { NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
-import { busyHome, MAIN_THREAD, ODD_THREAD, OLD_THREAD, threads } from "../fixtures/home";
+import { ANSWER_THREAD, BOOKLET, MOSS_PAGES } from "../fixtures/families";
+import { BLANK_REPO, BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, ODD_THREAD, OLD_THREAD, repoPage, summaries, threads } from "../fixtures/home";
 import { App } from "./app";
 import { CopyButton } from "./components/copy-button";
 import { Markdown } from "./components/markdown";
 import { type AppData, DataContext } from "./lib/data";
-import { homeHref, LOOKS, threadHref } from "./lib/router";
+import { familyHref, homeHref, repoHref, threadHref } from "./lib/router";
+import { waitingGroup } from "./lib/sessions";
 
 window.scrollTo = vi.fn() as typeof window.scrollTo;
+Element.prototype.scrollIntoView = vi.fn();
+// Every test comes in as if the address was typed.
+beforeEach(() => history.replaceState(null, "", "#/"));
+
+const loaded = () => waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
 
 async function open(hash: string, data: AppData = fixtureData) {
-  window.location.hash = hash;
+  history.replaceState(null, "", hash);
   const { container } = render(
     <DataContext value={data}>
-      <App mainThread={MAIN_THREAD} oddThread={ODD_THREAD} />
+      <App />
     </DataContext>,
   );
-  await waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
+  await loaded();
   return container;
+}
+
+/** Long enough for whatever would still come. */
+const settle = () => act(() => new Promise((done) => setTimeout(done, 50)));
+
+async function follow(link: HTMLElement, title: string) {
+  fireEvent.click(link);
+  await screen.findByRole("heading", { level: 1, name: title });
+  await loaded();
+}
+
+const folded = (container: HTMLElement) => [...container.querySelectorAll<HTMLElement>("main button[aria-expanded=false]")];
+function openAll(container: HTMLElement) {
+  for (let next; (next = folded(container)[0]); ) fireEvent.click(next);
 }
 
 /** No markup from a message made it to the page. */
@@ -30,8 +51,13 @@ function expectHarmless(container: HTMLElement) {
     expect(a.getAttribute("href")).toMatch(/^(#\/|https?:|discord:)/);
     if (!a.getAttribute("href")!.startsWith("#")) expect(a.rel).toBe("noopener noreferrer");
   }
+  // This only reads. Whatever leaves the app says where it goes.
+  expect(container.querySelector("input, textarea, select, form, [contenteditable]")).toBeNull();
   expect("__pwned" in window).toBe(false);
 }
+
+const threadIds = (container: HTMLElement) =>
+  [...container.querySelectorAll("a[href*='#/thread/']")].map((a) => /\d+/.exec(a.getAttribute("href")!)![0]);
 
 describe("markdown", () => {
   it("draws hostile text as text", () => {
@@ -59,117 +85,277 @@ it("the copy button tells whether it worked", async () => {
   await screen.findByText("Copy failed");
 });
 
-it("the picker leads to every look", async () => {
-  await open("#/");
-  const hrefs = screen.getAllByRole("link").map((a) => a.getAttribute("href"));
-  for (const look of LOOKS) {
-    expect(hrefs).toContain(homeHref(look));
-    expect(hrefs).toContain(threadHref(look, MAIN_THREAD));
-  }
-});
-
-it.each(LOOKS)("%s: every thread on the home screen can be opened", async (look) => {
-  const container = await open(homeHref(look));
-  // What is behind "and N more" comes from the same lists.
-  const shown = [...container.querySelectorAll("a[href*='/thread/']")].map((a) => a.getAttribute("href")!.split("/").at(-1)!);
-  const ids = new Set([...shown, ...[...busyHome.waiting, ...busyHome.running].flatMap((x) => x.thread_id ?? [])]);
-  expect(shown.length).toBeGreaterThan(0);
-  for (const id of ids) expect(await fixtureData.thread(id, {}), id).not.toBeNull();
-});
-
-it("dense: the buttons walk through the answers one by one", async () => {
-  const container = await open(threadHref("dense", MAIN_THREAD));
-  // jsdom has no layout, so the answers get a place here: 500 px apart.
-  const answers = [...container.querySelectorAll("[data-answer]")];
-  let y = 0;
-  answers.forEach((el, n) => {
-    el.getBoundingClientRect = () => ({ top: 300 + n * 500 - y }) as DOMRect;
+describe("an answer", () => {
+  it("starts with its point in bold, once", () => {
+    const { container } = render(<Markdown text={"It works. The rest is detail.\n\nMore of it."} as="answer" />);
+    expect([...container.querySelectorAll("strong, [data-streamdown=strong]")].map((b) => b.textContent)).toEqual(["It works."]);
   });
-  window.scrollBy = ((_x: number, by: number) => {
-    y += by;
-  }) as typeof window.scrollBy;
-  const press = (name: string) => {
-    fireEvent.click(screen.getByRole("button", { name }));
-    return y;
-  };
-  const forward = answers.map(() => press("Next answer"));
-  expect(forward).toEqual(answers.map((_, n) => 236 + n * 500));
-  expect(answers.slice(1).map(() => press("Previous answer"))).toEqual(forward.slice(0, -1).reverse());
+
+  it("colours a diff, and never a list that only looks like one", () => {
+    const { container } = render(
+      <Markdown text={"```diff\n--- a/page.css\n+++ b/page.css\n-a\n+b\n+c\n```\n\n```yaml\nparts:\n- item\n+ other\n```"} />,
+    );
+    const [diff, yaml] = container.querySelectorAll("pre");
+    expect(diff!.textContent).toContain("-a\n+b\n+c");
+    expect(diff!.querySelectorAll(".bg-added-line")).toHaveLength(2);
+    expect(diff!.querySelectorAll(".bg-removed-line")).toHaveLength(1);
+    expect(yaml!.querySelectorAll("[class*=-line]")).toHaveLength(0);
+    expect(container.textContent).toContain("page.css");
+    expect(container.textContent).toContain("yaml");
+  });
+
+  it("has real headings under the page's own", async () => {
+    const container = await open(threadHref(ANSWER_THREAD));
+    const levels = [...container.querySelectorAll("h1, h2, h3, h4, h5, h6")].map((h) => Number(h.tagName[1]));
+    expect(levels[0]).toBe(1);
+    expect(levels.filter((l) => l === 1)).toHaveLength(1);
+    levels.slice(1).forEach((level, n) => expect(level - levels[n]!).toBeLessThanOrEqual(1));
+    expect(container.querySelector("table")!.closest(".overflow-x-auto")).not.toBeNull();
+  });
 });
 
-it("an unknown address says so and leads back", async () => {
-  await open("#/nope");
-  expect(screen.getByRole("link").getAttribute("href")).toBe("#/");
-});
-
-describe.each(LOOKS)("%s", (look) => {
-  it("shows home, and all 40 waiting items on request", async () => {
-    const container = await open(homeHref(look));
-    expect(container.textContent).toContain("40");
-    expect(screen.getByRole("link", { name: "Other looks" })).toBeTruthy();
-    const more = /^and \d+ more/;
-    for (let button; (button = screen.queryAllByRole("button", { name: more })[0]); ) fireEvent.click(button);
-    for (const item of busyHome.waiting) expect(container.textContent).toContain(item.title);
-    expect(container.textContent).toMatch(/calendar conflict/i);
+describe("home", () => {
+  it("shows all that waits on request, and what waits too long is in its archive", async () => {
+    const container = await open(homeHref());
+    for (let button; (button = screen.queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
+    openAll(container);
+    expect(busyHome.waiting).toHaveLength(40);
+    const text = container.textContent!;
+    for (const item of busyHome.waiting) {
+      if (waitingGroup(item, NOW)) expect(text).toContain(item.title);
+      else expect(repoPage(item.repo!)!.archive.map((e) => e.thread.id)).toContain(item.thread_id);
+    }
+    // A kind this version does not know.
+    expect(text).toMatch(/calendar conflict/i);
     expectHarmless(container);
   });
 
-  it("shows an empty home", async () => {
-    const container = await open(homeHref(look, "empty"));
-    expect(container.textContent!.length).toBeGreaterThan(20);
-    expect(screen.queryByRole("button", { name: /^and / })).toBeNull();
+  it("puts what needs you first, then what runs, then your turn", async () => {
+    await open(homeHref());
+    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
+    expect(names).toEqual(["Needs you", "Running", "Your turn", "Projects", "Usage"]);
   });
 
-  it.each(threads.map((t) => [t.thread.title, t.thread.id]))("shows thread: %s", async (title, id) => {
-    const container = await open(threadHref(look, id));
-    expect(container.textContent).toContain(title);
+  it("leads to every project", async () => {
+    const container = await open(homeHref());
+    fireEvent.click(screen.getByRole("button", { name: "See all" }));
+    const hrefs = [...container.querySelectorAll("a[href^='#/repo/']")].map((a) => a.getAttribute("href"));
+    expect(hrefs.sort()).toEqual(busyHome.repos.map((r) => repoHref(r.name)).sort());
+  });
+
+  it("has an empty state", async () => {
+    const container = await open(homeHref("empty"));
+    expect(container.textContent).toContain("Nothing needs you and nothing is running");
+    expect(screen.queryByRole("button", { name: /^and / })).toBeNull();
+  });
+});
+
+describe("a project", () => {
+  it.each(busyHome.repos.map((r) => r.name))("shows its page, and everything on it opens: %s", async (name) => {
+    const container = await open(repoHref(name));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(name);
+    openAll(container);
+    await waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
+    expectHarmless(container);
+    const ids = threadIds(container);
+    // A card has two ways in, its title and a button.
+    for (const id of new Set(ids)) expect(await fixtureData.thread(id, {}), id).not.toBeNull();
+  });
+
+  it("puts what is active above the archive and the branches", async () => {
+    await open(repoHref(BUSY_REPO));
+    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
+    expect(names.slice(-2)).toEqual(["Archive", "Branches and merges"]);
+    expect(names[0]).toBe("Needs you");
+    expect(names).toContain("Running");
+  });
+
+  it("says where a session from another project came from, and does not list that project's family", async () => {
+    const container = await open(repoHref("paper-lantern"));
+    expect(container.textContent).toContain(`from ${BOOKLET.title}, ${BOOKLET.repo}`);
+    expect(threadIds(container)).not.toContain(BOOKLET.thread_id);
+  });
+
+  it("opens a family: who is active, then who is done", async () => {
+    const container = await open(repoHref(BOOKLET.repo));
+    const family = (await fixtureData.thread(BOOKLET.thread_id, {}))!.family!;
+    const fold = screen.getByRole("button", { name: new RegExp(`${family.counts.running} running.*${family.counts.done} done`) });
+    expect(container.textContent).not.toContain("Print file for the booklet");
+    fireEvent.click(fold);
+    for (const { title } of family.active) expect(container.textContent).toContain(title);
+    // The name of the project is next to a member that lives elsewhere.
+    const elsewhere = screen.getByRole("link", { name: "Print file for the booklet" }).closest("li")!;
+    expect(elsewhere.textContent).toContain("paper-lantern");
+    expect(container.textContent).not.toContain("Tables for Westkade");
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${family.counts.done} done in 3 projects`) }));
+    await screen.findByText("Tables for Westkade");
+    const ids = threadIds(container.querySelector("main")!).filter((id) => id !== BOOKLET.thread_id);
+    const listed = ids.filter((id) => family.active.some((m) => m.id === id));
+    expect(listed).toHaveLength(family.active.length);
+  });
+
+  it("shows a big family in parts", async () => {
+    const container = await open(repoHref(MOSS_PAGES.repo));
+    fireEvent.click(screen.getByRole("button", { name: /running, .*2\d\d done/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^2\d\d done in \d projects/ }));
+    await screen.findAllByRole("button", { name: "Show older" });
+    expect(threadIds(container).length).toBeLessThan(80);
+    const before = threadIds(container).length;
+    fireEvent.click(screen.getAllByRole("button", { name: "Show older" })[0]!);
+    await waitFor(() => expect(threadIds(container).length).toBeGreaterThan(before));
+  });
+
+  it("goes through its whole archive, and tries again when a page fails", async () => {
+    let down = true;
+    const flaky: AppData = {
+      ...fixtureData,
+      archive: (name, cursor) => (down ? Promise.reject(new Error("down")) : fixtureData.archive(name, cursor)),
+    };
+    const container = await open(repoHref(BUSY_REPO), flaky);
+    const { count } = (await fixtureData.repo(BUSY_REPO))!.archive;
+    expect(count).toBeGreaterThan(40);
+    fireEvent.click(screen.getByRole("button", { name: /^Archive/ }));
+    expect(container.textContent).toContain("Nothing is deleted");
+    const rows = () => screen.getByRole("button", { name: /^Archive/ }).closest("section")!.querySelectorAll("li h3").length;
+    expect(rows()).toBe(6);
+    for (let n = 0; n < 3 && !screen.queryByRole("alert"); n++) {
+      fireEvent.click(await screen.findByRole("button", { name: "Show older" }));
+      await loaded();
+    }
+    down = false;
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await loaded();
+    for (let more; (more = screen.queryByRole("button", { name: "Show older" })); await loaded()) fireEvent.click(more);
+    expect(rows()).toBe(count);
+  });
+
+  it("with nothing in it says so", async () => {
+    const container = await open(repoHref(BLANK_REPO));
+    expect(container.textContent).toContain("Nothing has been done here yet");
+  });
+
+  it("that does not exist says so", async () => {
+    await open(repoHref("no/such?project"));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("This project does not exist");
+    expect(screen.getByRole("link", { name: "Back to home" })).toBeTruthy();
+  });
+});
+
+describe("addresses", () => {
+  it.each(["#/nope", "#/repo/%E0%A4%A", "#/thread/abc"])("an unknown one says so and leads back: %s", async (hash) => {
+    await open(hash);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("There is no page here");
+    expect(screen.getByRole("link").getAttribute("href")).toBe("#/");
+  });
+
+  it.each(["conversation", "dashboard", "dense"])("the old ones still work: %s", async (look) => {
+    await open(`#/${look}/thread/${MAIN_THREAD}`);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(threads[0]!.thread.title);
+  });
+
+  it("Back returns to the page as it was left", async () => {
+    let asked = 0;
+    const counting: AppData = { ...fixtureData, repo: (name) => (asked++, fixtureData.repo(name)) };
+    await open(repoHref(BOOKLET.repo), counting);
+    fireEvent.click(screen.getByRole("button", { name: /24 done|\d+ running/ }));
+    await follow(screen.getByRole("link", { name: "Print file for the booklet" }), "Print file for the booklet");
+    history.back();
+    await screen.findByRole("heading", { level: 1, name: BOOKLET.repo });
+    // Still open, and asked for again behind it.
+    expect(screen.getByRole("link", { name: "Print file for the booklet" })).toBeTruthy();
+    await settle();
+    expect(asked).toBe(2);
+  });
+
+  it("a page asks once, and not again for every answer", async () => {
+    const ask = vi.fn();
+    const counting: AppData = {
+      ...fixtureData,
+      home: (s) => (ask(s), fixtureData.home(s)),
+      repo: (n) => (ask(n), fixtureData.repo(n)),
+      thread: (id, r) => (ask(id), fixtureData.thread(id, r)),
+    };
+    for (const hash of [homeHref(), repoHref("harbor"), threadHref(MAIN_THREAD)]) {
+      await open(hash, counting);
+      await settle();
+      expect(ask, hash).toHaveBeenCalledTimes(1);
+      ask.mockClear();
+      cleanup();
+    }
+  });
+});
+
+describe("a thread", () => {
+  it.each([...threads.map((t) => t.thread), ...summaries.slice(0, 60)].map((t) => [t.title, t.id]))("shows: %s", async (title, id) => {
+    const container = await open(threadHref(id));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
     expectHarmless(container);
     expect(screen.getAllByRole("link", { name: /in Discord/ }).length).toBeGreaterThan(0);
   });
 
   it("draws the rare things", async () => {
-    const container = await open(threadHref(look, ODD_THREAD));
-    // One look folds its turns.
-    for (const folded of container.querySelectorAll("details")) folded.open = true;
-    const text = container.textContent!;
+    const container = await open(threadHref(ODD_THREAD));
+    openAll(container);
     for (const words of [
       "poll: Lantern colours for spring: 4 votes", "reaction_added", "Some messages were not recorded",
       "From the other machine, not trusted", "Automated prompt", "Not delivered: HTTPException",
       "Thread closed", "Recording started on",
     ]) {
-      expect(text).toContain(words);
+      expect(container.textContent).toContain(words);
     }
+    expectHarmless(container);
   });
 
-  it("says when a thread is older than the log", async () => {
-    const old = await open(threadHref(look, OLD_THREAD));
+  it("says when it is older than the log", async () => {
+    const old = await open(threadHref(OLD_THREAD));
     expect(old.textContent).toContain("Recording started on");
     expect(within(old).getByRole("link", { name: /Read the start in Discord/ })).toBeTruthy();
   });
 
-  it("says when there is no such thread", async () => {
-    const container = await open(threadHref(look, "404"));
+  it("says when it does not exist", async () => {
+    const container = await open(threadHref("404"));
     expect(container.textContent).toContain("This thread does not exist");
   });
 
-  it("says when loading failed", async () => {
-    const broken: AppData = {
-      now: () => NOW,
-      home: () => Promise.reject(new Error("down")),
-      thread: () => Promise.reject(new Error("down")),
-    };
-    const container = await open(homeHref(look), broken);
+  it("asks on an amber card, and answers go to Discord", async () => {
+    const asks = busyHome.waiting.find((w) => w.kind === "choice_pick" && w.thread_id)!;
+    await open(threadHref(asks.thread_id!));
+    const link = screen.getAllByRole("link", { name: /Answer in Discord/ })[0]!;
+    expect(link.getAttribute("href")).toMatch(/^(https:\/\/discord\.com|discord:)/);
+    expect(screen.queryByRole("button", { name: "The first" })).toBeNull();
+  });
+});
+
+describe("when loading fails", () => {
+  const down = () => Promise.reject(new Error("down"));
+  const broken: AppData = { now: () => NOW, home: down, repo: down, archive: down, family: down, thread: down };
+  it.each([homeHref(), repoHref("harbor"), threadHref(MAIN_THREAD)])("%s says so", async (hash) => {
+    const container = await open(hash, broken);
     expect(container.textContent).toContain("This could not be loaded");
   });
 
-  it("says when earlier messages could not be loaded, and tries again", async () => {
+  it("a page that was there stays, and says that it is old", async () => {
+    let fails = false;
+    const flaky: AppData = { ...fixtureData, home: (s) => (fails ? down() : fixtureData.home(s)) };
+    await open(homeHref(), flaky);
+    fireEvent.click(screen.getByRole("button", { name: "See all" }));
+    await follow(screen.getByRole("link", { name: LONG_REPO }), LONG_REPO);
+    fails = true;
+    history.back();
+    await screen.findByText(/This is from earlier/);
+    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toBeTruthy();
+  });
+});
+
+describe("earlier messages", () => {
+  const small: AppData = { ...fixtureData, thread: (id, r) => fixtureData.thread(id, { ...r, limit: 20 }) };
+  it("says when they could not be loaded, and tries again", async () => {
     let down = true;
     const flaky: AppData = {
-      ...fixtureData,
-      thread: (id, r) =>
-        "before" in r && down ? Promise.reject(new Error("down")) : fixtureData.thread(id, { ...r, limit: 20 }),
+      ...small,
+      thread: (id, r) => ("before" in r && down ? Promise.reject(new Error("down")) : small.thread(id, r)),
     };
-    await open(threadHref(look, MAIN_THREAD), flaky);
+    await open(threadHref(MAIN_THREAD), flaky);
     const button = screen.getByRole("button", { name: "Show earlier messages" });
     fireEvent.click(button);
     expect(button).toHaveProperty("disabled", true);
@@ -179,16 +365,72 @@ describe.each(LOOKS)("%s", (look) => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
-  it("grows upwards on request", async () => {
-    const small: AppData = { ...fixtureData, thread: (id, r) => fixtureData.thread(id, { ...r, limit: 20 }) };
-    const container = await open(threadHref(look, MAIN_THREAD), small);
+  it("grow upwards on request", async () => {
+    const container = await open(threadHref(MAIN_THREAD), small);
     const question = "The tide chart for Westkade reads an hour late";
     expect(container.textContent).not.toContain(question);
-    for (let n = 0; n < 5 && !container.textContent!.includes(question); n++) {
-      fireEvent.click(screen.getByRole("button", { name: "Show earlier messages" }));
-      await waitFor(() => expect(container.textContent).toBeTruthy());
-      await new Promise((done) => setTimeout(done, 0));
-    }
+    for (let more; (more = screen.queryByRole("button", { name: "Show earlier messages" })); await settle()) fireEvent.click(more);
+    openAll(container);
     expect(container.textContent).toContain(question);
+  });
+});
+
+describe("the family of a thread", () => {
+  const strip = () => screen.getByRole("link", { name: /^Part of|sessions? from here/ });
+  const sheet = () => screen.queryByRole("dialog");
+  const opened = async () => {
+    const container = await open(threadHref(ANSWER_THREAD));
+    expect(sheet()).toBeNull();
+    fireEvent.click(strip());
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    expect(window.location.hash).toBe(familyHref(ANSWER_THREAD));
+    return container;
+  };
+  const closed = async () => {
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(window.location.hash).toBe(threadHref(ANSWER_THREAD));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Page numbers in the booklet");
+  };
+
+  it("is one tap away: the parent, this round, earlier ones and the branches", async () => {
+    await opened();
+    const dialog = within(sheet()!);
+    expect(dialog.getAllByRole("heading").map((h) => h.textContent)).toEqual([
+      BOOKLET.title, "Started from", BOOKLET.title, "This round", "Round 1", "Branches",
+    ]);
+    expect(dialog.getByRole("link", { name: BOOKLET.title }).getAttribute("href")).toBe(threadHref(BOOKLET.thread_id));
+    expect(dialog.getByRole("link", { name: "Print file for the booklet" })).toBeTruthy();
+  });
+  it("closes with its button", async () => {
+    await opened();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await closed();
+  });
+  it("closes with Escape", async () => {
+    await opened();
+    fireEvent(sheet()!, new Event("cancel", { cancelable: true }));
+    await closed();
+  });
+  it("closes with a tap next to it, not with one in it", async () => {
+    await opened();
+    fireEvent.click(within(sheet()!).getByText("Started from"));
+    expect(window.location.hash).toBe(familyHref(ANSWER_THREAD));
+    fireEvent.click(sheet()!);
+    await closed();
+  });
+  it("closes with Back", async () => {
+    await opened();
+    history.back();
+    await closed();
+  });
+  it("can be opened by its address, and then closes too", async () => {
+    await open(familyHref(ANSWER_THREAD));
+    await screen.findByRole("dialog");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await closed();
+  });
+  it("says so when you are in the parent", async () => {
+    await open(familyHref(BOOKLET.thread_id));
+    expect(within(await screen.findByRole("dialog")).getByText("You are here")).toBeTruthy();
   });
 });

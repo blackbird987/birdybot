@@ -34,14 +34,17 @@ export type Loaded<T> =
   /** `outdated`: this is what we had, asking again did not work. */
   | { state: "ready"; value: T; outdated: boolean };
 
+const takeFresh = <T>(_: T, fresh: T): T => fresh;
+
 /**
  * Loads what a page shows. A page that was here before starts with what it had
- * and asks again behind it. `load` has to stay the same function for the same
- * page. Also gives a way to change the answer that is there.
+ * and asks again behind it. `load` and `merge` have to stay the same functions
+ * for the same page, a new one asks again. Also gives a way to change the
+ * answer that is there.
  */
 function usePage<T>(
   load: () => Promise<T>,
-  merge: (old: T, fresh: T) => T = (_, fresh) => fresh,
+  merge: (old: T, fresh: T) => T = takeFresh,
 ): [Loaded<T>, (change: (value: T) => T) => void] {
   const page = usePageMemory();
   const [loaded, setLoaded] = useState<Loaded<T>>(() =>

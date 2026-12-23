@@ -6,7 +6,7 @@ import { isAboutTheLog } from "../fixtures/build";
 import { busyHome, emptyHome, summaries, threads } from "../fixtures/home";
 import { fixtureData } from "../fixtures/client";
 import { buildSchema, SCHEMA_PATH } from "./generate.mjs";
-import { isKnownEvent, type ErrorResponse, type StreamMessage, type ThreadEvent } from ".";
+import { isKnownEvent, type ErrorResponse, type FamilyPage, type StreamMessage, type ThreadEvent } from ".";
 
 const committed = readFileSync(SCHEMA_PATH, "utf8");
 const ajv = new Ajv({ allErrors: true, allowUnionTypes: true });
@@ -68,7 +68,7 @@ describe("sample data", () => {
       const ids: string[] = [];
       let cursor: string | null = null;
       do {
-        const page = (await fixtureData.family(parent.id, { cursor }))!;
+        const page: FamilyPage = (await fixtureData.family(parent.id, { cursor }))!;
         expect(errorsOf("FamilyPage", page)).toEqual([]);
         ids.push(...page.members.map((m) => m.id));
         cursor = page.cursor;
