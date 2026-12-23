@@ -95,10 +95,13 @@ that do not block the writer, and full-text search within reach for phase 2.
 
 `data.message_ids` is there when more than one message carried the event.
 `delivered: false` on a send means it raised or came back without an id. On an
-`edit`, `delete`, `buttons_removed`, `closed`, `expand` or `collapse` it means
-Discord refused, so the message or thread is as it was. `error` is the type of
-what was raised, where that is known. `fallback` means a short notice went out
-instead of the answer.
+`edit`, `delete`, `buttons_removed` or `closed` it means Discord refused, so the
+message or thread is as it was. An `expand` or `collapse` is several messages,
+and there it means one of them failed: `unchanged: true` says it was the edit of
+the answer's own message, and `removed` lists only what really went away. A
+`progress` has `unchanged` too, when its card could not be rewritten. `error` is
+the type of what was raised, where that is known. `fallback` means a short
+notice went out instead of the answer.
 
 ## Things that are easy to get wrong
 

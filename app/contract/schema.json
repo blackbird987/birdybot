@@ -1337,6 +1337,11 @@
             "state": {
               "type": "string"
             },
+            "unchanged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The card on Discord still shows the state before. The run did move on."
+            },
             "message_ids": {
               "type": "array",
               "items": {
@@ -1811,6 +1816,11 @@
               "type": "boolean",
               "description": "The first message is the answer's own, rewritten."
             },
+            "unchanged": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord refused to rewrite the answer's own message: it is as it was."
+            },
             "removed": {
               "type": "array",
               "items": {
@@ -1921,6 +1931,11 @@
             "in_place": {
               "type": "boolean",
               "description": "The first message is the answer's own, rewritten."
+            },
+            "unchanged": {
+              "type": "boolean",
+              "const": true,
+              "description": "Discord refused to rewrite the answer's own message: it is as it was."
             },
             "removed": {
               "type": "array",

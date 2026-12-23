@@ -489,7 +489,7 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
             yield c.item("failed_run", f"failed:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst),
                          detail=one_line((inst.error or "").splitlines()[0] if inst.error else "",
-                                      DETAIL_CHARS),
+                                         DETAIL_CHARS),
                          since=at)
         elif (getattr(inst, "decided_away", False) and age <= YOUR_TURN_MAX_AGE
               and inst.status == InstanceStatus.COMPLETED

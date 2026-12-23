@@ -1013,6 +1013,24 @@ async def test_edit_results() -> None:
         want = "absent" if result else False
         check([s for _, s in said] == [want] * 4 and inner.edit_text.await_count == 3,
               f"Expand, Collapse, the progress card and Kill, edit {'worked' if result else 'failed'}", said)
+        check(all(("unchanged" in e["data"]) is not result for e in log.events),
+              "and it says whether that was the edit", log.events)
+
+    print("Expand is several messages, and each can fail")
+    inner = FakeMessenger()
+    inner.edit_text = AsyncMock(return_value=True)
+    inner.send_text = AsyncMock(return_value="")
+    inner.delete_message = AsyncMock(side_effect=[True, False, refused])
+    ctx, inst = new_ctx(inner), new_inst(expand_msg_ids=["1", "2", "3"])
+    inst.result_file = str(TMP / "long.md")
+    Path(inst.result_file).write_text("a line of the answer\n" * 1000)
+    with running() as log:
+        await callbacks._on_expand(ctx, inst, "77")
+    data = log.events[0]["data"]
+    check(inner.send_text.await_count > 0 and data["delivered"] is False and "unchanged" not in data,
+          "an extra message that did not arrive is not a failed edit", data)
+    check(data["removed"] == ["1"] and inst.expand_msg_ids == [],
+          "only what was really deleted counts as removed, and the instance forgets all three as before", data)
 
 
 # --- 7. Secrets ------------------------------------------------------------
@@ -1677,6 +1695,11 @@ def test_purge() -> None:
         raise EOFError
 
     refused("nobody to ask", "Nothing was changed", purge.DECLINED, yes=False, ask=no_terminal)
+
+    def ctrl_c(_q):
+        raise KeyboardInterrupt
+
+    refused("Ctrl+C at the question", "Nothing was changed", purge.DECLINED, yes=False, ask=ctrl_c)
     refused("an unknown name", "No stored secret", secret="NOPE")
     refused("a key given as the name", "never the key itself", secret=KEY)
     refused("a value that is too short", "too short", secret="SHORT")

@@ -148,7 +148,14 @@ export type FileEvent = EventBase<"file", SendData & { files: FileInfo[] }>;
  * states by `message_id`. States today: started, stalled, recovered, finished,
  * failed, killed, interrupted, updated. Others are legal.
  */
-export type ProgressEvent = EventBase<"progress", SendData & { state: string }>;
+export type ProgressEvent = EventBase<
+  "progress",
+  SendData & {
+    state: string;
+    /** The card on Discord still shows the state before. The run did move on. */
+    unchanged?: true;
+  }
+>;
 
 /**
  * With `delivered: false` it did not happen, like for `delete`,
@@ -172,9 +179,15 @@ export type ButtonsRemovedEvent = EventBase<"buttons_removed", Acted & { prefix:
 /** The bot closed the thread. */
 export type ClosedEvent = EventBase<"closed", Acted>;
 
+/**
+ * `delivered: false` means that some message of it did not arrive. The answer's
+ * own message can still have been rewritten, unless `unchanged` is there.
+ */
 interface FoldData extends SendData {
   /** The first message is the answer's own, rewritten. */
   in_place?: boolean;
+  /** Discord refused to rewrite the answer's own message: it is as it was. */
+  unchanged?: true;
   /** Messages that went away with it. */
   removed?: string[];
 }

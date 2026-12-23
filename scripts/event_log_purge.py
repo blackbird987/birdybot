@@ -53,8 +53,8 @@ DONE, DECLINED, REFUSED, LEFT_OVER = 0, 1, 2, 3
 
 # What stays of an event's data: how things hang together, never what was said.
 KEPT_KEYS = frozenset({
-    "message_ids", "removed", "in_place", "delivered", "error", "fallback", "silent",
-    "state", "status", "shape", "origin", "prompt", "untrusted", "unattributed",
+    "message_ids", "removed", "in_place", "delivered", "unchanged", "error", "fallback",
+    "silent", "state", "status", "shape", "origin", "prompt", "untrusted", "unattributed",
     "test_webhook", "stale", "text_unchanged", "dropped", "events", "count", "purged",
 })
 LISTED_IDS = 100    # ids named in the ``removed`` event; the count is always there
@@ -260,7 +260,8 @@ def _secret_value(name: str) -> str:
 def _confirmed(ask: Callable[[str], str]) -> bool:
     try:
         return ask("Remove the text of these events for good? Type yes: ").strip().lower() == "yes"
-    except EOFError:
+    except (EOFError, KeyboardInterrupt):
+        print()
         return False
 
 

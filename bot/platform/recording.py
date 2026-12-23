@@ -85,9 +85,13 @@ class Pieces:
     ids: list[str | None] = field(default_factory=list)
 
     def edited(self, result: Any) -> None:
-        """Note what an edit in the block returned: False is one that failed."""
+        """Note what an edit in the block returned: False is one that failed.
+
+        ``unchanged`` says it was the edit. ``delivered`` alone can also mean
+        that another message in the block did not arrive.
+        """
         if result is False:
-            self.data["delivered"] = False
+            self.data |= {"delivered": False, "unchanged": True}
 
 
 @contextlib.contextmanager

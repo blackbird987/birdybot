@@ -118,11 +118,19 @@ describe("messages", () => {
       add(7, "message", "old", { buttons }, { msg: 1 });
       add(6, "edit", "new", { ...failed, buttons: [] }, { msg: 1 });
       add(5, "buttons_removed", "", { ...failed, prefix: "merge:" }, { msg: 1 });
-      add(4, "collapse", "", { ...failed, in_place: true, buttons: [] }, { msg: 1 });
+      add(4, "collapse", "", { delivered: false, unchanged: true, in_place: true, buttons: [] }, { msg: 1 });
       add(3, "delete", "", failed, { msg: 1 });
       add(2, "closed", "", failed);
     }));
     expect(item).toMatchObject({ type: "note", body: "old", edited: false, buttons: [{ label: "Merge" }] });
+  });
+
+  it("follows an unfolded answer when only one of the extra messages failed", () => {
+    const item = only(fold((add) => {
+      add(2, "result", "whole", { buttons: [[{ label: "Full", data: "expand:1" }]] }, { msg: 1 });
+      add(1, "expand", "", { delivered: false, in_place: true, buttons: [[{ label: "Collapse", data: "collapse:1" }]] }, { msg: 1 });
+    }));
+    expect(item).toMatchObject({ type: "answer", body: "whole", buttons: [{ label: "Collapse" }] });
   });
 
   it("a failed update of the run's card is still news about the run", () => {

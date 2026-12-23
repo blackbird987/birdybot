@@ -389,9 +389,11 @@ function didNotHappen(event: KnownEvent): boolean {
     case "delete":
     case "buttons_removed":
     case "closed":
+      return event.data.delivered === false;
+    // `delivered` can be about one of the messages that carry the rest.
     case "expand":
     case "collapse":
-      return event.data.delivered === false;
+      return event.data.unchanged === true;
     default:
       return false;
   }
