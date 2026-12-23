@@ -115,7 +115,7 @@ describe("an answer", () => {
 });
 
 describe("home", () => {
-  it("shows all that waits on request, and what waits too long is in its archive", async () => {
+  it("shows all that waits on request, but for what waits too long", async () => {
     const container = await open(homeHref());
     for (let button; (button = screen.queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
     openAll(container);
@@ -123,7 +123,7 @@ describe("home", () => {
     const text = container.textContent!;
     for (const item of busyHome.waiting) {
       if (waitingGroup(item, NOW)) expect(text).toContain(item.title);
-      else expect(repoPage(item.repo!)!.archive.map((e) => e.thread.id)).toContain(item.thread_id);
+      else expect(text).not.toContain(item.title);
     }
     // A kind this version does not know.
     expect(text).toMatch(/calendar conflict/i);
@@ -168,6 +168,16 @@ describe("a project", () => {
     expect(names.slice(-2)).toEqual(["Archive", "Branches and merges"]);
     expect(names[0]).toBe("Needs you");
     expect(names).toContain("Running");
+  });
+
+  it("keeps a pinned session in sight, and out of the archive", async () => {
+    await open(repoHref(BUSY_REPO));
+    const pinned = summaries.filter((t) => t.repo === BUSY_REPO && t.pinned);
+    expect(pinned.length).toBeGreaterThan(1);
+    const section = within(screen.getByRole("heading", { level: 2, name: /^Pinned/ }).closest("section")!);
+    for (const { title } of pinned) expect(section.getByRole("link", { name: title })).toBeTruthy();
+    const archived = repoPage(BUSY_REPO)!.archive.map((e) => e.thread);
+    expect(archived.filter((t) => t.pinned)).toEqual([]);
   });
 
   it("says where a session from another project came from, and does not list that project's family", async () => {
