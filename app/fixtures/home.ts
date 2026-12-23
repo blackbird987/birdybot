@@ -1,5 +1,5 @@
 import type {
-  ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoSummary, ThreadSummary,
+  ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoSummary, ThreadState, ThreadSummary,
 } from "../contract";
 import { groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
@@ -43,9 +43,11 @@ const running: LiveSession[] = [
 const VERBS = ["Check", "Move", "Rename", "Clean up", "Count", "Compare", "Redraw"];
 const THINGS = ["the berth list", "the crane log", "the tide sign", "the ferry page", "the fee table", "the lock schedule", "the storm flags", "the visitor map", "the fuel prices"];
 
+/** The very old ones have nothing on record, not even how they ended. */
+const ended = (n: number): [ThreadState, string] =>
+  n > 50 && n % 3 === 0 ? ["unknown", ""] : n % 11 === 7 ? ["killed", "Stopped, nothing was kept."] : ["completed", "Done and merged."];
 const older: ThreadSummary[] = Array.from({ length: 63 }, (_, n) =>
-  thread(500 + n, BUSY_REPO, `${VERBS[n % VERBS.length]} ${THINGS[n % THINGS.length]}`, n % 11 === 7 ? "killed" : "completed",
-    n % 11 === 7 ? "Stopped, nothing was kept." : "Done and merged.", daysAgo(3 + n * 1.3)));
+  thread(500 + n, BUSY_REPO, `${VERBS[n % VERBS.length]} ${THINGS[n % THINGS.length]}`, ...ended(n), daysAgo(3 + n * 1.3)));
 
 /** The bot's own word for where a waiting thread stands. */
 const stateOf = (kind: string) => (kind === "failed_run" ? "failed" : kind === "your_turn" ? "your_turn" : "waiting");
@@ -92,7 +94,7 @@ function rootOf(t: ThreadSummary): ThreadSummary {
   return parent ? rootOf(parent) : t;
 }
 
-const DONE = new Set<string>(["completed", "closed", "killed"]);
+const DONE = new Set<string>(["completed", "closed", "killed", "unknown"]);
 
 /** Members that are only counted, newest first. */
 export const doneMembers = (family: FamilySummary): ThreadSummary[] =>

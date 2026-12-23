@@ -63,6 +63,7 @@ const STATES: Record<string, Status> = {
   interrupted: { tone: "quiet", label: "Interrupted", Icon: Unplug },
   unanswered: { tone: "quiet", label: "No answer", Icon: CircleDashed },
   closed: { tone: "quiet", label: "Closed", Icon: Lock },
+  unknown: { tone: "quiet", label: "No record", Icon: CircleDashed },
 };
 
 /** Of a thread, a run or a live session. An unknown one shows by its own name. */

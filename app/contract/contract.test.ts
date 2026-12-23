@@ -131,5 +131,7 @@ it("the answers without sample data have a schema too", () => {
   const error: ErrorResponse = { error: { code: "rate_limited", message: "slow down", retry_after: 3 } };
   for (const message of stream) expect(errorsOf("StreamMessage", message), message.type).toEqual([]);
   expect(errorsOf("ErrorResponse", error)).toEqual([]);
+  expect(errorsOf("PairRequest", { code: "ABCD2345" })).toEqual([]);
+  expect(errorsOf("PairResponse", { token: "t", name: "Phone" })).toEqual([]);
   expect(errorsOf("ErrorResponse", { error: { code: "nope", message: "" } })).not.toEqual([]);
 });

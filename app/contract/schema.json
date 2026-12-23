@@ -262,7 +262,8 @@
         "completed",
         "failed",
         "killed",
-        "closed"
+        "closed",
+        "unknown"
       ]
     },
     "Round": {
@@ -428,7 +429,7 @@
             "done"
           ],
           "additionalProperties": false,
-          "description": "Members by state, without the parent."
+          "description": "Members by state, without the parent. An unknown one counts as done."
         },
         "active": {
           "type": "array",
@@ -2796,6 +2797,40 @@
       ],
       "additionalProperties": false,
       "description": "A kind this app does not know yet. Legal, and drawn as a plain line. It also accepts a malformed event of a known kind, so check those against `KnownEvent`."
+    },
+    "PairRequest": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "What to call this device in the list, like \"iPhone\"."
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "description": "What a phone sends to get in: the code from `/app pair`, good for one use."
+    },
+    "PairResponse": {
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "token",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "The answer comes once. The server keeps only a hash of the token."
     },
     "StreamMessage": {
       "anyOf": [

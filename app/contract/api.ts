@@ -86,7 +86,9 @@ export type ThreadState =
   | "completed"
   | "failed"
   | "killed"
-  | "closed";
+  | "closed"
+  /** Nothing is on record about any run in it. Not the same as completed. */
+  | "unknown";
 
 /**
  * Which spawn wave of its parent, counted from 1.
@@ -136,7 +138,7 @@ export interface FamilyDone {
 export interface FamilySummary {
   /** The thread it all came from. The family has its name. */
   parent: ThreadSummary;
-  /** Members by state, without the parent. */
+  /** Members by state, without the parent. An unknown one counts as done. */
   counts: {
     /**
      * Queued ones too.
@@ -263,6 +265,19 @@ export interface ThreadResponse {
   live: LiveSession | null;
   /** The family it is in, as the parent or as a member. */
   family: FamilySummary | null;
+}
+
+/** What a phone sends to get in: the code from `/app pair`, good for one use. */
+export interface PairRequest {
+  code: string;
+  /** What to call this device in the list, like "iPhone". */
+  name?: string;
+}
+
+/** The answer comes once. The server keeps only a hash of the token. */
+export interface PairResponse {
+  token: string;
+  name: string;
 }
 
 /** One message on the event stream. A reconnect sends the last event id. */
