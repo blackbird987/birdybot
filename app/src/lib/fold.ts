@@ -1,5 +1,5 @@
 import { isKnownEvent } from "../../contract";
-import type { Actor, Button, CardColor, FileInfo, SendData, ThreadEvent } from "../../contract";
+import type { Actor, Button, CardColor, FileInfo, KnownEvent, SendData, ThreadEvent } from "../../contract";
 
 /** A button on a message. `choice` ones answer a question the bot asked. */
 export interface ButtonView {
@@ -105,6 +105,7 @@ export type ContentItem = SaidItem | AnswerItem | NoteItem | CardItem | FilesIte
 export type ViewItem = ContentItem | RunItem | TapItem | DeletedItem | GapItem | LineItem;
 
 export const GAP_TEXT = "Some messages were not recorded";
+export const PURGED_TEXT = "Text removed from the log";
 
 const RUN_OVER = new Set(["finished", "failed", "killed", "interrupted"]);
 export const isRunOver = (state: string): boolean => RUN_OVER.has(state);
@@ -160,6 +161,15 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       add({ ...base, type: "line", text: text ? `${event.kind}: ${text}` : event.kind }, event.message_id);
       continue;
     }
+
+    // Its text was taken out by hand, and with it keys the cases below count on.
+    // A run and a delete need none of those, and must still have their effect.
+    if (event.data.purged && event.kind !== "progress" && event.kind !== "delete") {
+      const known = event.message_id !== null && byMessage.has(event.message_id);
+      add({ ...base, type: "line", text: PURGED_TEXT }, known ? null : event.message_id);
+      continue;
+    }
+    if (didNotHappen(event)) continue;
 
     const message = (sent: SendData = {}): Omit<MessageItem, "type"> => ({
       ...base,
@@ -360,9 +370,33 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       case "gap":
         add({ ...base, type: "gap", dropped: event.data.dropped }, null);
         break;
+
+      case "removed": {
+        const { count } = event.data;
+        const what = count === 1 ? "The text of one event was" : `The text of ${count} events was`;
+        add({ ...base, type: "line", text: `${what} removed from the log` }, null);
+        break;
+      }
     }
   }
   return [...items.values()].filter(hasSomethingToShow);
+}
+
+/** A change that Discord refused: the message, or the thread, is as it was. */
+function didNotHappen(event: KnownEvent): boolean {
+  switch (event.kind) {
+    case "edit":
+    case "delete":
+    case "buttons_removed":
+    case "closed":
+      return event.data.delivered === false;
+    // `delivered` can be about one of the messages that carry the rest.
+    case "expand":
+    case "collapse":
+      return event.data.unchanged === true;
+    default:
+      return false;
+  }
 }
 
 /** New buttons on a message keep the pick that was made on the old ones. */

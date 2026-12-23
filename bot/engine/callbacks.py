@@ -50,22 +50,28 @@ log = logging.getLogger(__name__)
 
 # --- Callback dispatch ---
 
-async def _clear_expand_overflow(ctx: RequestContext, inst: Instance) -> None:
+async def _clear_expand_overflow(ctx: RequestContext, inst: Instance) -> list[str]:
     """Delete the follow-up messages a previous Expand posted.
 
     Expand spills a long result across extra messages; Collapse (or a second
     Expand) has to take them back down, or the thread accumulates orphaned
     halves of an answer nobody asked for twice.
+
+    Returns the ids that are gone, for the event log. One that Discord would
+    not delete is dropped from the instance all the same, and not in there.
     """
     if not inst.expand_msg_ids:
-        return
+        return []
+    gone: list[str] = []
     for msg_id in list(inst.expand_msg_ids):
         try:
-            await ctx.messenger.delete_message(ctx.channel_id, msg_id)
+            if await ctx.messenger.delete_message(ctx.channel_id, msg_id) is not False:
+                gone.append(msg_id)
         except Exception:
             log.debug("Could not delete expand overflow message %s", msg_id)
     inst.expand_msg_ids.clear()
     ctx.store.update_instance(inst)
+    return gone
 
 
 async def _on_kill(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
@@ -197,13 +203,14 @@ async def _on_expand(ctx: RequestContext, inst: Instance, source_msg_id: str | N
         inst, choices=offer_labels_for(ctx.store, ctx.channel_id, inst.id, source_msg_id))
     # The result's own event already holds the text, so this one has none.
     with one_event("expand", ctx.channel_id, instance_id=inst.id, data={
-            "removed": list(inst.expand_msg_ids), "buttons": buttons_data(buttons),
+            "removed": [], "buttons": buttons_data(buttons),
             "in_place": bool(source_msg_id)}) as event:
-        await _clear_expand_overflow(ctx, inst)
+        event.data["removed"] = await _clear_expand_overflow(ctx, inst)
         head = ctx.messenger.markdown_to_markup(chunks[0])
         if source_msg_id:
             event.ids.append(source_msg_id)
-            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, head, buttons)
+            event.edited(await ctx.messenger.edit_text(
+                ctx.channel_id, source_msg_id, head, buttons))
         else:
             event.ids.append(await ctx.messenger.send_text(ctx.channel_id, head, buttons))
         for extra in chunks[1:]:
@@ -219,8 +226,8 @@ async def _on_expand(ctx: RequestContext, inst: Instance, source_msg_id: str | N
 
 async def _on_collapse(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
     with one_event("collapse", ctx.channel_id, instance_id=inst.id, data={
-            "removed": list(inst.expand_msg_ids), "in_place": bool(source_msg_id)}) as event:
-        await _clear_expand_overflow(ctx, inst)
+            "removed": [], "in_place": bool(source_msg_id)}) as event:
+        event.data["removed"] = await _clear_expand_overflow(ctx, inst)
         collapsed = format_result_md(inst, preview=inst.read_result_text())
         buttons = action_button_specs(
             inst, show_expand=True,
@@ -229,7 +236,8 @@ async def _on_collapse(ctx: RequestContext, inst: Instance, source_msg_id: str |
         markup = ctx.messenger.markdown_to_markup(collapsed)
         if source_msg_id:
             event.ids.append(source_msg_id)
-            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, markup, buttons)
+            event.edited(await ctx.messenger.edit_text(
+                ctx.channel_id, source_msg_id, markup, buttons))
         else:
             event.ids.append(await ctx.messenger.send_text(ctx.channel_id, markup, buttons))
 

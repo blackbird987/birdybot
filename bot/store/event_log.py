@@ -17,7 +17,8 @@ Rules that must hold:
   on the writer thread, so a long result is not filtered twice on the event
   loop, and a filter that fails drops the event rather than storing it raw.
 - The table refuses UPDATE and DELETE. An edit or a deletion of a message is a
-  new event that points at its ``message_id``.
+  new event that points at its ``message_id``. The one way to take text out is
+  ``scripts/event_log_purge.py``, by hand and with the bot stopped.
 
 ``id`` is the cursor: one sequence over every thread, so a reader resumes with
 "everything after N".
@@ -61,6 +62,9 @@ WARN_EVERY_SECS = 300.0
 
 ACTORS = frozenset({"owner", "guest", "bot", "system", "peer"})
 
+# On its own because scripts/event_log_purge.py takes it off and puts it back.
+NO_UPDATE_TRIGGER = """CREATE TRIGGER events_no_update BEFORE UPDATE ON events
+       BEGIN SELECT RAISE(ABORT, 'events is append-only'); END"""
 _SCHEMA = (
     """CREATE TABLE events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,8 +80,7 @@ _SCHEMA = (
     )""",
     "CREATE INDEX events_thread ON events (thread_id, id)",
     "CREATE INDEX events_message ON events (message_id) WHERE message_id IS NOT NULL",
-    """CREATE TRIGGER events_no_update BEFORE UPDATE ON events
-       BEGIN SELECT RAISE(ABORT, 'events is append-only'); END""",
+    NO_UPDATE_TRIGGER,
     """CREATE TRIGGER events_no_delete BEFORE DELETE ON events
        BEGIN SELECT RAISE(ABORT, 'events is append-only'); END""",
 )

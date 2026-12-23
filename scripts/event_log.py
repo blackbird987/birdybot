@@ -105,6 +105,7 @@ def read_stats(conn: sqlite3.Connection, path: Path, now: float) -> dict:
             "SELECT actor, COUNT(*) FROM events GROUP BY actor ORDER BY COUNT(*) DESC").fetchall()),
         "size_bytes": size, "text_chars": chars,
         "bytes_per_day": round(size / days) if days >= 1 else None,
+        "bytes_per_year": round(size / days * 365) if days >= 1 else None,
         "gaps": len(gaps), "dropped": sum(gaps),
         "undelivered": conn.execute(
             "SELECT COUNT(*) FROM events WHERE json_extract(data, '$.delivered') = 0").fetchone()[0],
@@ -118,10 +119,11 @@ def read_stats(conn: sqlite3.Connection, path: Path, now: float) -> dict:
 
 def _only_points_at_a_message(event: dict) -> bool:
     """True for a tap, an edit and the like. Those name a message that something
-    else posted, so they do not show that the log has the message itself."""
+    else posted, so they do not show that the log has the message itself.
+    ``removed`` is about events, not messages."""
     if event["kind"] == "progress":
         return event["data"].get("state") != "started"
-    return event["kind"] in ("tap", "edit", "delete", "buttons_removed")
+    return event["kind"] in ("tap", "edit", "delete", "buttons_removed", "removed")
 
 
 def logged_ids(events: Iterable[dict]) -> tuple[set[str], set[str]]:
@@ -137,7 +139,8 @@ def logged_ids(events: Iterable[dict]) -> tuple[set[str], set[str]]:
             known |= ids - {str(e["message_id"])}
         elif not _only_points_at_a_message(e):
             known |= ids
-        if e["kind"] == "delete":
+        # A delete that failed left the message where it was.
+        if e["kind"] == "delete" and e["data"].get("delivered") is not False:
             gone |= ids
         gone |= {str(i) for i in e["data"].get("removed") or []}
     return known, gone
@@ -272,6 +275,12 @@ def render_event(e: dict, width: int = 160) -> str:
         head += "  NOT DELIVERED"
     if data.get("untrusted"):
         head += "  UNTRUSTED"
+    if data.get("purged"):
+        head += "  TEXT REMOVED"
+    if e["kind"] == "removed":
+        head += f"  text of {data.get('count', '?')} event(s) removed by hand"
+        if data.get("secret"):
+            head += f", secret {data['secret']}"
     body = " ".join(e["body"].split())
     if len(body) > width:
         body = f"{body[:width]}... ({len(e['body'])} characters)"
@@ -279,7 +288,8 @@ def render_event(e: dict, width: int = 160) -> str:
 
 
 def render_stats(s: dict) -> str:
-    rate = f"{_size(s['bytes_per_day'])} per day" if s["bytes_per_day"] else "under a day of history, no rate yet"
+    rate = (f"{_size(s['bytes_per_day'])} per day, {_size(s['bytes_per_year'])} per year at this rate"
+            if s["bytes_per_day"] else "under a day of history, no rate yet")
     lines = [
         f"{s['events']} events in {s['threads']} threads, {s['last_24h']} in the last 24 hours",
         f"first {_when(s['first'])}, last {_when(s['last'])}",

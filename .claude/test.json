@@ -190,6 +190,7 @@
     "verify_release_none": "python scripts/test_verify_release_none.py",
     "test_gate": "python scripts/test_test_gate.py",
     "event_log": "python scripts/test_event_log.py",
+    "live_state": "python scripts/test_live_state.py",
     "app_build": "python scripts/test_app_build.py",
     "drain_queue": "python scripts/test_drain_queue.py",
     "usage_brake": "python scripts/test_usage_brake.py"

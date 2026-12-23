@@ -1694,6 +1694,12 @@ class ClaudeRunner(
         return list(self._processes.keys())
 
     @property
+    def tracked_ids(self) -> frozenset[str]:
+        """Everything the runner holds as going on: tasks (a run between two
+        processes, a chain) and processes."""
+        return frozenset(self._active_tasks) | frozenset(self._processes)
+
+    @property
     def is_draining(self) -> bool:
         """Whether a reboot is pending and no new work should start."""
         return self._draining

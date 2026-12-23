@@ -26,6 +26,23 @@ export interface SendData {
   buttons?: Button[][];
 }
 
+/** How a change to something already posted went. Empty when it worked. */
+export interface Acted {
+  /** Only ever false: Discord refused it, so nothing changed there. */
+  delivered?: false;
+  /** Type name of what it raised, where that is known. */
+  error?: string;
+}
+
+export interface Purged {
+  /**
+   * The text was taken out of the log by hand, because it held a key. The body
+   * is empty, and of `data` only what holds the thread together is left: a key
+   * these types call required can be missing, so look at this one first.
+   */
+  purged?: true;
+}
+
 interface EventBase<K extends string, D> {
   /**
    * The cursor. One sequence over all threads, so holes between the ids inside
@@ -46,7 +63,7 @@ interface EventBase<K extends string, D> {
   instance_id: string | null;
   /** Unformatted markdown. */
   body: string;
-  data: D;
+  data: D & Purged;
 }
 
 /** What started a turn. A person's event holds only that person's own words. */
@@ -131,12 +148,22 @@ export type FileEvent = EventBase<"file", SendData & { files: FileInfo[] }>;
  * states by `message_id`. States today: started, stalled, recovered, finished,
  * failed, killed, interrupted, updated. Others are legal.
  */
-export type ProgressEvent = EventBase<"progress", SendData & { state: string }>;
+export type ProgressEvent = EventBase<
+  "progress",
+  SendData & {
+    state: string;
+    /** The card on Discord still shows the state before. The run did move on. */
+    unchanged?: true;
+  }
+>;
 
-/** Means "attempted", like `delete` and `buttons_removed`. */
+/**
+ * With `delivered: false` it did not happen, like for `delete`,
+ * `buttons_removed` and `closed`. Older events never say so.
+ */
 export type EditEvent = EventBase<
   "edit",
-  {
+  Acted & {
     /** Replaces the buttons, so an empty list is news. */
     buttons?: Button[][];
     /** Only the buttons changed. The body is empty then. */
@@ -144,17 +171,23 @@ export type EditEvent = EventBase<
   }
 >;
 
-export type DeleteEvent = EventBase<"delete", Record<string, never>>;
+export type DeleteEvent = EventBase<"delete", Acted>;
 
 /** Button rows whose callback starts with `prefix` went away. */
-export type ButtonsRemovedEvent = EventBase<"buttons_removed", { prefix: string }>;
+export type ButtonsRemovedEvent = EventBase<"buttons_removed", Acted & { prefix: string }>;
 
 /** The bot closed the thread. */
-export type ClosedEvent = EventBase<"closed", Record<string, never>>;
+export type ClosedEvent = EventBase<"closed", Acted>;
 
+/**
+ * `delivered: false` means that some message of it did not arrive. The answer's
+ * own message can still have been rewritten, unless `unchanged` is there.
+ */
 interface FoldData extends SendData {
   /** The first message is the answer's own, rewritten. */
   in_place?: boolean;
+  /** Discord refused to rewrite the answer's own message: it is as it was. */
+  unchanged?: true;
   /** Messages that went away with it. */
   removed?: string[];
 }
@@ -177,6 +210,23 @@ export type HistoryLoadedEvent = EventBase<
  */
 export type GapEvent = EventBase<"gap", { dropped: number }>;
 
+/**
+ * Someone took the text of `count` older events out of the log. `thread_id` is
+ * empty, like for a `gap`. Those events are `purged` now under the ids they
+ * always had, so an app that keeps copies drops the ones named here, and all
+ * of them when `events` is not there.
+ */
+export type RemovedEvent = EventBase<
+  "removed",
+  {
+    count: number;
+    /** Ids of those events. Left out when there are very many. */
+    events?: number[];
+    /** Name the key is stored under, never its value. */
+    secret?: string;
+  }
+>;
+
 /** Every kind this version of the app draws. */
 export type KnownEvent =
   | InboundEvent
@@ -194,7 +244,8 @@ export type KnownEvent =
   | CollapseEvent
   | ListEvent
   | HistoryLoadedEvent
-  | GapEvent;
+  | GapEvent
+  | RemovedEvent;
 
 export type KnownKind = KnownEvent["kind"];
 
@@ -225,6 +276,7 @@ const KNOWN_KINDS = {
   list: true,
   history_loaded: true,
   gap: true,
+  removed: true,
 } satisfies Record<KnownKind, true>;
 
 export const isKnownEvent = (event: ThreadEvent): event is KnownEvent =>

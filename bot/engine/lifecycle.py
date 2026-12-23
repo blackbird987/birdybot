@@ -48,7 +48,7 @@ from bot.platform.formatting import (
     strip_verify_blocks,
 )
 from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
-from bot.engine import secret_scan, watches
+from bot.engine import live_state, secret_scan, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
 from bot.store import event_log, history as history_mod
@@ -596,6 +596,7 @@ async def run_instance(
         inst.id, session_id=inst.session_id,
         channel_id=None if inst.origin in _NOT_A_TURN_ORIGINS else ctx.channel_id,
     )
+    live_state.begin(ctx.runner, inst, ctx.channel_id)
     try:
         try:
             result = await ctx.runner.run(
@@ -789,6 +790,7 @@ async def run_instance(
         raise
 
     finally:
+        live_state.end(inst.id)
         ctx.runner.end_task(inst.id)
 
 def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
@@ -807,7 +809,7 @@ async def edit_progress(
     with one_event("progress", handle.get("channel_id"), text,
                    instance_id=instance_id, data={"state": state}) as event:
         event.ids.append(handle.get("message_id"))
-        await messenger.edit_thinking(handle, text)
+        event.edited(await messenger.edit_thinking(handle, text))
 
 
 async def edit_interrupted_card(
@@ -1161,6 +1163,7 @@ def make_progress_callbacks(
     has_real_activity = [False]  # False until on_progress sees a real event
     latest_usage: list[dict | None] = [None]
     near_limit_applied = [False]  # tracks current near-limit tag state
+    context_pct: list[int | None] = [None]  # of the context window, 0-100
     mode_tag = f"[{inst.mode}] " if inst.mode and inst.mode != "explore" else ""
     # Model shown in the live header. Starts as the model the run *would*
     # use (last known from a prior resume, else the provider's own
@@ -1197,6 +1200,7 @@ def make_progress_callbacks(
         text, pct = format_context_footer(tokens, model, inst.repo_path)
         if not text:
             return None, None
+        context_pct[0] = round(pct * 100)
         severity = None
         if pct >= 0.95:
             severity = "crit"
@@ -1298,6 +1302,9 @@ def make_progress_callbacks(
         # warning) must fire regardless of display preference and must not
         # lag by up to 5s behind a rapid context spike.
         footer, severity = _compute_footer()
+        # Before the first await, the verbose gate and the throttle: the live
+        # state follows every step, whatever the card shows.
+        live_state.progress(inst.id, message, context_pct[0])
         await _dispatch_severity(severity)
         if verbose == 0:
             return
@@ -1315,6 +1322,7 @@ def make_progress_callbacks(
         )
 
     async def on_stall(instance_id: str, snapshot=None):
+        live_state.stalled(inst.id)
         newly_stalled = not is_stalled[0]
         is_stalled[0] = True
         escaped = ctx.messenger.escape(inst.display_id())

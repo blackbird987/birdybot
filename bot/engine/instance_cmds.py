@@ -365,7 +365,8 @@ async def perform_kill(
         with one_event("progress", ctx.channel_id, text, instance_id=inst.id,
                        data={"state": "killed", "buttons": buttons_data(buttons)}) as event:
             event.ids.append(source_msg_id)
-            await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, text, buttons)
+            event.edited(await ctx.messenger.edit_text(
+                ctx.channel_id, source_msg_id, text, buttons))
     else:
         await ctx.messenger.send_text(ctx.channel_id, text, buttons)
 

@@ -4,7 +4,7 @@ import { choices, fakeId, recorder } from "../../fixtures/build";
 import { mainThread } from "../../fixtures/main-thread";
 import { oddThread } from "../../fixtures/odd-thread";
 import { openPoints } from "./facts";
-import { foldThread, groupTurns, isOpenQuestion, type ViewItem } from "./fold";
+import { foldThread, groupTurns, isOpenQuestion, PURGED_TEXT, type ViewItem } from "./fold";
 
 type Add = ReturnType<typeof recorder>["add"];
 
@@ -109,6 +109,35 @@ describe("messages", () => {
       add(2, "buttons_removed", "", { prefix: "merge:" }, { msg: 7 });
       add(1, "collapse", "", { in_place: true, buttons: [] }, { msg: 7 });
     })).toEqual([]);
+  });
+
+  it("leaves everything as it was when Discord refused the change", () => {
+    const buttons = [[{ label: "Merge", data: "merge:1" }]];
+    const failed = { delivered: false, error: "Forbidden" } as const;
+    const item = only(fold((add) => {
+      add(7, "message", "old", { buttons }, { msg: 1 });
+      add(6, "edit", "new", { ...failed, buttons: [] }, { msg: 1 });
+      add(5, "buttons_removed", "", { ...failed, prefix: "merge:" }, { msg: 1 });
+      add(4, "collapse", "", { delivered: false, unchanged: true, in_place: true, buttons: [] }, { msg: 1 });
+      add(3, "delete", "", failed, { msg: 1 });
+      add(2, "closed", "", failed);
+    }));
+    expect(item).toMatchObject({ type: "note", body: "old", edited: false, buttons: [{ label: "Merge" }] });
+  });
+
+  it("follows an unfolded answer when only one of the extra messages failed", () => {
+    const item = only(fold((add) => {
+      add(2, "result", "whole", { buttons: [[{ label: "Full", data: "expand:1" }]] }, { msg: 1 });
+      add(1, "expand", "", { delivered: false, in_place: true, buttons: [[{ label: "Collapse", data: "collapse:1" }]] }, { msg: 1 });
+    }));
+    expect(item).toMatchObject({ type: "answer", body: "whole", buttons: [{ label: "Collapse" }] });
+  });
+
+  it("a failed update of the run's card is still news about the run", () => {
+    expect(only(fold((add) => {
+      add(2, "progress", "", { state: "started" }, { msg: 1 });
+      add(1, "progress", "Done", { state: "finished", delivered: false }, { msg: 1, run: "t-1" });
+    }))).toMatchObject({ type: "run", state: "finished" });
   });
 
   it("says when a message did not arrive", () => {
@@ -273,6 +302,36 @@ describe("plain lines", () => {
       { type: "line", text: "poll: 3 votes" },
       { type: "line", text: "constructor" },
     ]);
+  });
+
+  it("draws one line for a text that was removed, whatever is left of it", () => {
+    const items = fold((add, r) => {
+      add(9, "message", "old", {}, { msg: 1 });
+      r.addUnknown(8, "edit", "", { purged: true });
+      r.events.at(-1)!.message_id = fakeId(1);
+      // No title, fields or callback, as the purge leaves them.
+      r.addUnknown(7, "card", "", { purged: true });
+      r.addUnknown(6, "tap", "", { purged: true });
+      add(5, "removed", "", { count: 3, secret: "SHOP_TOKEN" });
+      add(4, "removed", "", { count: 1 });
+    });
+    expect(items).toMatchObject([
+      { type: "note", body: "old", edited: false },
+      { type: "line", text: PURGED_TEXT },
+      { type: "line", text: PURGED_TEXT },
+      { type: "line", text: PURGED_TEXT },
+      { type: "line", text: "The text of 3 events was removed from the log" },
+      { type: "line", text: "The text of one event was removed from the log" },
+    ]);
+  });
+
+  it("a purged run still ends, and a purged delete still deletes", () => {
+    expect(fold((add) => {
+      add(4, "progress", "", { state: "started", purged: true }, { msg: 1 });
+      add(3, "progress", "", { state: "finished", purged: true }, { msg: 1, run: "t-1" });
+      add(2, "message", "x", {}, { msg: 2 });
+      add(1, "delete", "", { purged: true }, { msg: 2 });
+    })).toMatchObject([{ type: "run", state: "finished" }, { type: "deleted" }]);
   });
 
   it("draws gaps, closing and loaded history", () => {

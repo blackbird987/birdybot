@@ -63,6 +63,10 @@ r.add(540, "card", "", {
   title: "Report", fields: [["AVeryLongFieldNameWithoutSpaces", "AVeryLongValueWithoutAnySpacesThatWouldPushThePageSidewaysIfNobodyBrokeItSomewhere"]],
   color: "red", footer: "",
 }, { msg: 2013 });
+r.add(538, "message", "", { purged: true }, { msg: 2014 });
+r.add(537, "removed", "", { count: 1, events: [r.events.at(-1)!.id], secret: "SHOP_TOKEN" }, { actor: "system", source: "event_log_purge" });
+r.add(536, "edit", "An edit Discord refused.", { delivered: false, error: "NotFound" }, { msg: 2012 });
+r.add(535, "closed", "", { delivered: false });
 r.add(530, "closed", "", {});
 
 const last = r.events.at(-1)!;

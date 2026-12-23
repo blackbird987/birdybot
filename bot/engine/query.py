@@ -12,6 +12,7 @@ from bot.claude import sandbox
 from bot.claude.types import InstanceStatus, InstanceType
 from bot.engine import (
     lifecycle,
+    live_state,
     pending as pending_mod,
     sessions as sessions_mod,
     usage_brake,
@@ -462,6 +463,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # message is its answer, anything else moved the conversation on.
     await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(ctx.source))
     ctx.runner.begin_task(inst.id, session_id=inst.session_id, channel_id=ctx.channel_id)
+    live_state.begin(ctx.runner, inst, ctx.channel_id)
     result = None
     finalized = False
     try:
@@ -617,4 +619,5 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         log.error("chat turn %s raised", inst.id, exc_info=True)
         raise
     finally:
+        live_state.end(inst.id)
         ctx.runner.end_task(inst.id)
