@@ -39,6 +39,13 @@
         "hidden": {
           "type": "boolean",
           "description": "Its repo is hidden."
+        },
+        "discord_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to answer it: its thread, or the card of something without one."
         }
       },
       "required": [
@@ -49,7 +56,8 @@
         "title",
         "detail",
         "since",
-        "hidden"
+        "hidden",
+        "discord_url"
       ],
       "additionalProperties": false,
       "description": "Something that waits on the owner. `kind` is one of `WAITING_KINDS` in `src/lib/waiting.ts`. An unknown one is legal and gets a neutral row."
@@ -164,10 +172,12 @@
           "type": "boolean"
         },
         "running": {
-          "type": "integer"
+          "type": "integer",
+          "description": "Live sessions in this repo, those of another repo's family too."
         },
         "waiting": {
-          "type": "integer"
+          "type": "integer",
+          "description": "What needs the owner here. `your_turn` is not in this count."
         },
         "last_activity_at": {
           "type": [
@@ -210,7 +220,8 @@
           "description": "What it does at this moment: a file, a command."
         },
         "started_at": {
-          "type": "number"
+          "type": "number",
+          "description": "For a queued one: when it was asked for."
         },
         "context_pct": {
           "type": [
@@ -221,6 +232,7 @@
         "state": {
           "type": "string",
           "enum": [
+            "queued",
             "running",
             "stalled"
           ]
@@ -238,7 +250,7 @@
         "state"
       ],
       "additionalProperties": false,
-      "description": "A run that is going right now."
+      "description": "A run that is going right now, or waits for its place."
     },
     "ThreadState": {
       "type": "string",
@@ -246,11 +258,58 @@
         "queued",
         "running",
         "waiting",
+        "your_turn",
         "completed",
         "failed",
         "killed",
         "closed"
       ]
+    },
+    "Round": {
+      "type": "integer",
+      "description": "Which spawn wave of its parent, counted from 1."
+    },
+    "ParentLink": {
+      "type": "object",
+      "properties": {
+        "thread_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "link": {
+          "type": "string",
+          "enum": [
+            "spawn",
+            "branch"
+          ],
+          "description": "`spawn`: the parent started it as a helper. `branch`: split off by the owner."
+        },
+        "round": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Round"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null for a branch."
+        }
+      },
+      "required": [
+        "thread_id",
+        "title",
+        "repo",
+        "link",
+        "round"
+      ],
+      "additionalProperties": false,
+      "description": "The thread another one came from."
     },
     "ThreadSummary": {
       "type": "object",
@@ -276,6 +335,20 @@
         },
         "discord_url": {
           "type": "string"
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "The owner keeps it at hand: it never moves to the archive."
+        },
+        "parent": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ParentLink"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -285,15 +358,154 @@
         "state",
         "last_line",
         "last_activity_at",
-        "discord_url"
+        "discord_url",
+        "pinned",
+        "parent"
       ],
       "additionalProperties": false
     },
-    "HomeResponse": {
+    "FamilyDone": {
+      "type": "object",
+      "properties": {
+        "round": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Round"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null for a branch, and for what another member started."
+        },
+        "repo": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "round",
+        "repo",
+        "count"
+      ],
+      "additionalProperties": false,
+      "description": "Done members that are only counted."
+    },
+    "FamilySummary": {
+      "type": "object",
+      "properties": {
+        "parent": {
+          "$ref": "#/definitions/ThreadSummary",
+          "description": "The thread it all came from. The family has its name."
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "running": {
+              "type": "integer",
+              "description": "Queued ones too."
+            },
+            "needs_you": {
+              "type": "integer"
+            },
+            "your_turn": {
+              "type": "integer"
+            },
+            "failed": {
+              "type": "integer"
+            },
+            "done": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "running",
+            "needs_you",
+            "your_turn",
+            "failed",
+            "done"
+          ],
+          "additionalProperties": false,
+          "description": "Members by state, without the parent."
+        },
+        "active": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          },
+          "description": "Every member that is not done, failed ones too."
+        },
+        "done": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FamilyDone"
+          }
+        }
+      },
+      "required": [
+        "parent",
+        "counts",
+        "active",
+        "done"
+      ],
+      "additionalProperties": false,
+      "description": "A thread and everything that came from it, also what a member split off. The biggest real one has almost 300 members, so `active` holds only those that are not done, and the rest is counted until somebody asks for it."
+    },
+    "FamilyRequest": {
+      "type": "object",
+      "properties": {
+        "round": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Round"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "With `round` only the members of that wave, null for those without one."
+    },
+    "FamilyPage": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          }
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Send it back for the next page. Null on the last one."
+        }
+      },
+      "required": [
+        "members",
+        "cursor"
+      ],
+      "additionalProperties": false,
+      "description": "Done members of one family, newest first."
+    },
+    "ActiveSessions": {
       "type": "object",
       "properties": {
         "generated_at": {
-          "type": "number"
+          "type": "number",
+          "description": "The groups are made as of this moment, see `src/lib/sessions.ts`."
         },
         "waiting": {
           "type": "array",
@@ -306,6 +518,49 @@
           "items": {
             "$ref": "#/definitions/LiveSession"
           }
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FamilySummary"
+          },
+          "description": "Families with a member, or a parent, that is in one of the two above."
+        }
+      },
+      "required": [
+        "generated_at",
+        "waiting",
+        "running",
+        "families"
+      ],
+      "additionalProperties": false,
+      "description": "What is going on now, on the home screen and on a project's page."
+    },
+    "HomeResponse": {
+      "type": "object",
+      "properties": {
+        "generated_at": {
+          "type": "number",
+          "description": "The groups are made as of this moment, see `src/lib/sessions.ts`."
+        },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaitingItem"
+          }
+        },
+        "running": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LiveSession"
+          }
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FamilySummary"
+          },
+          "description": "Families with a member, or a parent, that is in one of the two above."
         },
         "usage": {
           "type": "array",
@@ -318,36 +573,109 @@
           "items": {
             "$ref": "#/definitions/RepoSummary"
           }
-        },
-        "recent": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/ThreadSummary"
-          },
-          "description": "Newest first over all repos that are not hidden."
         }
       },
       "required": [
+        "families",
         "generated_at",
-        "waiting",
+        "repos",
         "running",
         "usage",
-        "repos",
-        "recent"
+        "waiting"
       ],
       "additionalProperties": false
+    },
+    "ArchiveEntry": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "$ref": "#/definitions/ThreadSummary"
+        },
+        "family": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FamilySummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set when the thread is the parent of a family that is done."
+        }
+      },
+      "required": [
+        "thread",
+        "family"
+      ],
+      "additionalProperties": false
+    },
+    "ArchivePage": {
+      "type": "object",
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArchiveEntry"
+          }
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Send it back for the next page. Null on the last one."
+        }
+      },
+      "required": [
+        "entries",
+        "cursor"
+      ],
+      "additionalProperties": false,
+      "description": "Newest first."
+    },
+    "BranchEntry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "open",
+            "merged"
+          ]
+        },
+        "thread_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": "number",
+          "description": "The last commit, or the merge."
+        }
+      },
+      "required": [
+        "name",
+        "title",
+        "state",
+        "thread_id",
+        "at"
+      ],
+      "additionalProperties": false,
+      "description": "A branch with work in it, or one that was merged."
     },
     "RepoResponse": {
       "type": "object",
       "properties": {
-        "repo": {
-          "$ref": "#/definitions/RepoSummary"
-        },
-        "running": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/LiveSession"
-          }
+        "generated_at": {
+          "type": "number",
+          "description": "The groups are made as of this moment, see `src/lib/sessions.ts`."
         },
         "waiting": {
           "type": "array",
@@ -355,20 +683,77 @@
             "$ref": "#/definitions/WaitingItem"
           }
         },
-        "recent": {
+        "running": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/LiveSession"
+          }
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FamilySummary"
+          },
+          "description": "Families with a member, or a parent, that is in one of the two above."
+        },
+        "repo": {
+          "$ref": "#/definitions/RepoSummary"
+        },
+        "threads": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/ThreadSummary"
-          }
+          },
+          "description": "The threads behind `waiting` and `running`, and those that are pinned. Members of a family in `families` are inside that family and not in here."
+        },
+        "archive": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "entries": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ArchiveEntry"
+              }
+            },
+            "cursor": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Send it back for the next page. Null on the last one."
+            }
+          },
+          "required": [
+            "count",
+            "cursor",
+            "entries"
+          ],
+          "description": "Everything that is not active. Nothing is ever deleted from it. Members of a family from this project are inside that family and not listed here."
+        },
+        "branches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BranchEntry"
+          },
+          "description": "Newest first."
         }
       },
       "required": [
+        "archive",
+        "branches",
+        "families",
+        "generated_at",
         "repo",
         "running",
-        "waiting",
-        "recent"
+        "threads",
+        "waiting"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "One project. `families` holds those whose parent lives here, with their members in other projects. A member of a family from elsewhere is a session like any other, and its `parent` says where it came from."
     },
     "ThreadRequest": {
       "anyOf": [
@@ -460,6 +845,17 @@
               "type": "null"
             }
           ]
+        },
+        "family": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FamilySummary"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The family it is in, as the parent or as a member."
         }
       },
       "required": [
@@ -470,7 +866,8 @@
         "has_earlier",
         "latest_id",
         "log_started_at",
-        "live"
+        "live",
+        "family"
       ],
       "additionalProperties": false
     },

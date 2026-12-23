@@ -1,0 +1,90 @@
+import { openActions, openPoints } from "./facts";
+import { isContent, isOpenQuestion, isRunOver, type RunItem, type Turn, type ViewItem } from "./fold";
+import { headline } from "./format";
+
+/** How a turn stands: its last run, unless something in it waits on the owner. */
+export function turnState(turn: Turn): string {
+  if (openPoints(turn.items).length > 0) return "waiting";
+  if (turn.answer?.status === "failed") return "failed";
+  const run = turn.items.findLast((item) => item.type === "run");
+  return run?.state ?? (turn.opener && !turn.answer ? "unanswered" : "completed");
+}
+
+export function turnTitle({ opener, items }: Turn): string {
+  if (opener?.type === "tap") return `Picked: ${opener.label}`;
+  const said = opener && headline(opener.body);
+  if (said) return said;
+  if (opener) return "A message without text";
+  const first = items[0];
+  return first?.type === "line" ? first.text : "Before the first question";
+}
+
+/** What a run did, for one panel. */
+export interface StepsBlock {
+  type: "steps";
+  key: string;
+  /** The last one, how it ended is how the panel reads. */
+  run: RunItem;
+  steps: ViewItem[];
+  /** Seconds over every run in it. Null while one of them is going. */
+  took: number | null;
+}
+export type Block = StepsBlock | { type: "item"; key: string; item: ViewItem };
+
+/** Whether this has to stand out, instead of being one step among others. */
+export const asksOwner = (item: ViewItem): boolean =>
+  isContent(item) && (isOpenQuestion(item) || openActions(item).length > 0);
+
+const isStep = (item: ViewItem): boolean => {
+  if (item.type === "note" || item.type === "files") return !asksOwner(item) && item.delivered;
+  return item.type === "run" || item.type === "line" || (item.type === "tap" && !item.choice);
+};
+
+/** A turn as it is drawn: what happened during a run together, the rest apart. */
+export function turnBlocks(items: readonly ViewItem[]): Block[] {
+  const blocks: Block[] = [];
+  const single = (item: ViewItem): Block => ({ type: "item", key: item.key, item });
+  let group: ViewItem[] = [];
+  const close = () => {
+    const runs = group.filter((item) => item.type === "run");
+    const run = runs.at(-1);
+    if (run) {
+      const over = runs.every((r) => isRunOver(r.state) && r.startedAt !== null && r.endedAt !== null);
+      blocks.push({
+        type: "steps",
+        key: group[0]!.key,
+        run,
+        steps: group.filter((item) => item !== run),
+        took: over ? runs.reduce((sum, r) => sum + r.endedAt! - r.startedAt!, 0) : null,
+      });
+    } else blocks.push(...group.map(single));
+    group = [];
+  };
+  for (const item of items) {
+    if (isStep(item)) group.push(item);
+    else {
+      close();
+      blocks.push(single(item));
+    }
+  }
+  close();
+  return blocks;
+}
+
+const QUESTION_MAX = 280;
+
+/**
+ * Takes the question off the end of an answer, so it can stand in the card
+ * with what there is to pick. Only a last paragraph of one plain line, any
+ * other ending stays where it is.
+ */
+export function splitQuestion(body: string): { before: string; question: string | null } {
+  const text = body.trimEnd();
+  const start = text.lastIndexOf("\n\n");
+  const last = text.slice(start < 0 ? 0 : start + 2);
+  const plain = /^[\p{L}\p{N}*"'`(].*\?[*"')]*$/u.test(last) && !/^(\d+[.)]|\*)\s/.test(last);
+  // An odd number of fences: this is a line of code.
+  const inCode = (text.match(/^\s*(```|~~~)/gm)?.length ?? 0) % 2 === 1;
+  if (!plain || inCode || last.length > QUESTION_MAX) return { before: body, question: null };
+  return { before: start < 0 ? "" : text.slice(0, start), question: last };
+}

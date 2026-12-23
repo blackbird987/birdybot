@@ -1,9 +1,12 @@
 import type { ThreadResponse, ThreadSummary } from "../contract";
 import type { AppData } from "../src/lib/data";
+import { roundIn } from "../src/lib/sessions";
+import { answerEvents } from "./answer-thread";
 import { choices, LOG_STARTED, NOW, recorder } from "./build";
-import { busyHome, emptyHome, OLD_THREAD, summaries, threads } from "./home";
+import { ANSWER_THREAD } from "./families";
+import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
 
-/** A short made-up exchange, so every row on the home screen leads somewhere. */
+/** A short made-up exchange, so every row on every screen leads somewhere. */
 function shortThread(summary: ThreadSummary): ThreadResponse {
   const live = busyHome.running.find((s) => s.thread_id === summary.id) ?? null;
   const old = summary.id === OLD_THREAD;
@@ -11,7 +14,11 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   const r = recorder(summary.id, 46_000);
   if (!old) {
     const begin = live ? (NOW - live.started_at) / 60 : minutes + 6;
-    r.add(begin, "inbound", summary.title, {}, { actor: "owner", source: "user_message", msg: 1 });
+    if (summary.parent?.link === "spawn") {
+      r.add(begin, "inbound", `${summary.title}. Say what you did in one line.`, { prompt: true }, { actor: "system", source: "spawn" });
+    } else {
+      r.add(begin, "inbound", summary.title, {}, { actor: "owner", source: "user_message", msg: 1 });
+    }
     r.add(begin, "progress", "Thinking", { state: "started" }, { msg: 2 });
     if (!live) {
       const failed = summary.state === "failed";
@@ -30,17 +37,48 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
       }
     }
   }
-  const latest = r.events.at(-1)?.id ?? 46_000;
+  const events = summary.id === ANSWER_THREAD ? answerEvents : r.events;
+  const latest = events.at(-1)?.id ?? 46_000;
   return {
-    thread: summary, events: r.events, next_after: latest, has_more: false, has_earlier: false,
+    thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live,
+    family: null,
   };
 }
+
+/** One page of a list. The cursor is the place to go on from. */
+function pageOf<T>(all: readonly T[], cursor: string | null | undefined, size: number) {
+  const start = Number(cursor ?? 0);
+  const end = start + size;
+  return { items: all.slice(start, end), cursor: end < all.length ? String(end) : null };
+}
+
+const ARCHIVE_PAGE = 20;
+const FAMILY_PAGE = 30;
 
 /** The sample data behind the interface a server client will have. */
 export const fixtureData: AppData = {
   now: () => NOW,
   home: async (sample) => (sample === "empty" ? emptyHome : busyHome),
+  async repo(name) {
+    const page = repoPage(name);
+    if (!page) return null;
+    const { items, cursor } = pageOf(page.archive, null, ARCHIVE_PAGE);
+    return { ...page, archive: { count: page.archive.length, entries: items, cursor } };
+  },
+  async archive(name, from) {
+    const page = repoPage(name);
+    if (!page) return null;
+    const { items, cursor } = pageOf(page.archive, from, ARCHIVE_PAGE);
+    return { entries: items, cursor };
+  },
+  async family(parentId, { round, cursor: from }) {
+    const family = familyOf(parentId);
+    if (!family || family.parent.id !== parentId) return null;
+    const done = doneMembers(family).filter((t) => round === undefined || roundIn(family, t) === round);
+    const { items, cursor } = pageOf(done, from, FAMILY_PAGE);
+    return { members: items, cursor };
+  },
   async thread(id, request) {
     const summary = summaries.find((t) => t.id === id);
     const full = threads.find((t) => t.thread.id === id) ?? (summary && shortThread(summary));
@@ -54,6 +92,7 @@ export const fixtureData: AppData = {
     const last = events.at(-1)?.id ?? after ?? 0;
     return {
       ...full,
+      family: familyOf(id),
       events,
       next_after: after !== undefined && events.length === limit ? last : full.latest_id,
       has_more: full.events.some((e) => e.id > last && last > 0),

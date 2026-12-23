@@ -3,107 +3,338 @@
 @source "../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:where(.dark, .dark *));
+/* Room for a bar that stays on the screen. Not on a phone on its side. */
+@custom-variant tall (@media (height >= 500px));
 
-/* The names are shadcn's, because the copied components and Streamdown use them. */
+/* The latin part only. Any other script falls back to the device's own font. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "JetBrains Mono Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 800;
+  src: url("../node_modules/@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-card: var(--surface);
-  --color-card-foreground: var(--foreground);
-  --color-muted: var(--raised);
-  --color-muted-foreground: var(--quiet);
-  --color-sidebar: var(--surface);
-  --color-border: var(--line);
-  --color-input: var(--line);
-  --color-ring: var(--accent-ink);
-  --color-primary: var(--accent-ink);
-  --color-primary-foreground: var(--background);
+  /* The first five are shadcn's names, because Streamdown uses them too. */
+  --color-background: #0b0c0e;
+  --color-foreground: #f1f2f4;
+  --color-muted: #1c1f25;
+  --color-muted-foreground: #8f96a3;
+  --color-border: #262a31;
+
+  --color-card: #15171b;
+  /* Under a card: a sheet, and code. */
+  --color-sunken: #101216;
+  --color-medium: #c3c8d1;
+  --color-code: #d5dae3;
+  --color-rail: #333943;
+
+  /*
+   * How something stands. One meaning each, on every screen, and never used
+   * for anything else. Only components/status.tsx picks one.
+   */
+  --color-need: #f7b84b;
+  --color-need-ink: #1d1404;
+  --color-need-text: #efe6d6;
+  --color-need-from: #2a2213;
+  --color-need-to: #1e1a13;
+  --color-run: #54d68a;
+  --color-fail: #ff7a76;
+  --color-fail-ink: #2a0807;
+  --color-fail-card: #22171a;
+  --color-turn: #f1f2f4;
+  --color-done: #6d7480;
+
+  /* A diff is the one other place with red and green, as everywhere. */
+  --color-added: #a5efc3;
+  --color-added-line: #54d68a17;
+  --color-removed: #ffb0ad;
+  --color-removed-line: #ff7a7617;
+
+  /* Set by `data-project`, see lib/project.ts. */
+  --color-project: var(--project);
   --color-bubble: var(--bubble);
+  --color-bubble-text: var(--bubble-text);
 
-  /* Marks. */
-  --color-good: #0aac23;
-  --color-warning: #fbb315;
-  --color-critical: #dc3c3d;
-  /* The same as words: light enough to read on every surface here. */
-  --color-good-ink: #6fd580;
-  --color-warning-ink: #fcc64f;
-  --color-critical-ink: #ff9a97;
+  --radius-panel: 1.25rem;
 
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --font-mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, "Roboto Mono", "Noto Sans Mono",
-    monospace;
+  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, "Noto Sans Mono", monospace;
 }
 
-:root {
-  color-scheme: dark;
-  --background: #111317;
-  --surface: #191c22;
-  --raised: #232831;
-  --line: #2f353f;
-  --foreground: #e8eaed;
-  --quiet: #a3abb8;
-  --accent-ink: #84b9f7;
-  --bubble: #1e3b5f;
+/* Never amber, green or red: those say how something stands. */
+[data-project="blue"] {
+  --project: #7db0ff;
+  --bubble: #1b2f52;
+  --bubble-text: #e9f1ff;
 }
-[data-look="conversation"] {
-  --background: #161413;
-  --surface: #1f1c1a;
-  --raised: #2b2724;
-  --line: #3a3430;
-  --foreground: #f0ebe6;
-  --quiet: #b3a89e;
-  --accent-ink: #f2b880;
-  --bubble: #4a3423;
+[data-project="cyan"] {
+  --project: #4fd0e6;
+  --bubble: #123c47;
+  --bubble-text: #e6fafd;
 }
-[data-look="dense"] {
-  --background: #0a0b0d;
-  --surface: #121417;
-  --raised: #1c1f24;
-  --line: #262a30;
-  --foreground: #d9dde3;
-  --quiet: #979fab;
-  --accent-ink: #74cbbd;
-  --bubble: #17332f;
+[data-project="violet"] {
+  --project: #b79bff;
+  --bubble: #30275a;
+  --bubble-text: #f2edff;
+}
+[data-project="pink"] {
+  --project: #f58cc8;
+  --bubble: #4a2140;
+  --bubble-text: #ffecf6;
+}
+[data-project="steel"] {
+  --project: #93a4c8;
+  --bubble: #283349;
+  --bubble-text: #edf1fa;
 }
 
 @layer base {
   * {
-    border-color: var(--line);
+    border-color: var(--color-border);
   }
   html {
-    background: var(--background);
-    /* The bars at the bottom must not hide what the keyboard moved to. */
-    scroll-padding-block: 5rem;
+    color-scheme: dark;
+    background: var(--color-background);
+    /* The bars must not hide what the keyboard moved to. */
+    scroll-padding-block: 8rem 6rem;
   }
   body {
     min-height: 100dvh;
-    background: var(--background);
-    color: var(--foreground);
+    background: var(--color-background);
+    color: var(--color-foreground);
     font-family: var(--font-sans);
+    letter-spacing: -0.011em;
     -webkit-tap-highlight-color: transparent;
   }
-  :focus-visible {
-    outline: 2px solid var(--accent-ink);
-    outline-offset: 2px;
-    border-radius: 0.25rem;
+  code,
+  pre {
+    letter-spacing: normal;
   }
-  button,
-  summary,
-  select {
+  :focus-visible {
+    outline: 2px solid var(--color-foreground);
+    outline-offset: 2px;
+    border-radius: 0.375rem;
+  }
+  button {
     cursor: pointer;
   }
-  summary {
-    list-style: none;
+}
+
+/* Rows inside a panel. The line between two of them lies on top, because a row
+   can have a background of its own. */
+@utility divided {
+  & > * + * {
+    position: relative;
   }
-  summary::-webkit-details-marker {
-    display: none;
+  & > * + *::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: #ffffff0f;
+    pointer-events: none;
   }
+}
+
+/* What came in after the page did. Not for a page that was still in memory. */
+@utility ease-content {
+  animation: ease-content 0.35s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@keyframes ease-content {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
+}
+/* Says nothing about a wait that is too short to notice. */
+@utility late {
+  animation: late 0.2s 0.3s backwards;
+}
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+ * What moves, drawn by the browser from React's <ViewTransition>. The class
+ * names are the ones components/motion.tsx gives. Only position and opacity
+ * move, and everything in one change takes as long, so it moves as one thing.
+ */
+:root {
+  --motion-ease: cubic-bezier(0.25, 0.8, 0.25, 1);
+  --motion-time: 0.4s;
+  --motion: var(--motion-time) var(--motion-ease);
+}
+::view-transition {
+  background: var(--color-background);
+}
+::view-transition-group(*) {
+  animation-duration: var(--motion-time);
+  animation-timing-function: var(--motion-ease);
+}
+
+::view-transition-new(.page-in) {
+  animation: from-right var(--motion) both;
+}
+::view-transition-old(.page-out) {
+  animation: to-left var(--motion) both;
+}
+::view-transition-new(.page-in-back) {
+  animation: from-left var(--motion) both;
+}
+::view-transition-old(.page-out-back) {
+  animation: to-right var(--motion) both;
+}
+/* The page you leave lies on top of the one under it. */
+::view-transition-group(.page-out-back) {
+  z-index: 1;
+}
+@keyframes from-right {
+  from {
+    transform: translateX(100vw);
+  }
+}
+@keyframes to-right {
+  to {
+    transform: translateX(100vw);
+  }
+}
+@keyframes from-left {
+  from {
+    opacity: 0.3;
+    transform: translateX(-25vw);
+  }
+}
+@keyframes to-left {
+  to {
+    opacity: 0.3;
+    transform: translateX(-25vw);
+  }
+}
+
+/* A title goes from its row to the header of its page, at its own size. */
+::view-transition-group(.glide) {
+  z-index: 2;
+}
+::view-transition-old(.glide),
+::view-transition-new(.glide) {
+  inline-size: auto;
+  block-size: auto;
+}
+
+/* What opens slides out from under what was tapped. */
+::view-transition-image-pair(.fold-in),
+::view-transition-image-pair(.fold-out) {
+  overflow: clip;
+}
+::view-transition-new(.fold-in) {
+  animation: from-above var(--motion) both;
+}
+::view-transition-old(.fold-out) {
+  animation: to-above var(--motion) both;
+}
+@keyframes from-above {
+  from {
+    transform: translateY(-100%);
+  }
+}
+@keyframes to-above {
+  to {
+    transform: translateY(-100%);
+  }
+}
+
+/* What makes room for it only moves. It is drawn as it will be from the start. */
+::view-transition-old(.slide) {
+  display: none;
+}
+::view-transition-new(.slide) {
+  inline-size: auto;
+  block-size: auto;
+  animation: none;
+}
+
+/* A sheet over the page: from below on a phone, in the middle where there is room. */
+.sheet {
+  position: fixed;
+  inset: auto 0 0;
+  width: 100%;
+  max-width: 32rem;
+  max-height: 82dvh;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: var(--color-sunken);
+  color: var(--color-foreground);
+  opacity: 0;
+  transform: translateY(4rem);
+  transition:
+    transform 0.3s var(--motion-ease),
+    opacity 0.2s,
+    overlay 0.3s allow-discrete,
+    display 0.3s allow-discrete;
+}
+.sheet::backdrop {
+  background: #000000a6;
+  opacity: 0;
+  transition:
+    opacity 0.3s,
+    overlay 0.3s allow-discrete,
+    display 0.3s allow-discrete;
+}
+.sheet[open] {
+  opacity: 1;
+  transform: none;
+}
+.sheet[open]::backdrop {
+  opacity: 1;
+}
+@starting-style {
+  .sheet[open] {
+    opacity: 0;
+    transform: translateY(4rem);
+  }
+  .sheet[open]::backdrop {
+    opacity: 0;
+  }
+}
+@media (width >= 40rem) {
+  .sheet {
+    inset: 0;
+    height: fit-content;
+    margin: auto;
+    border-radius: 1.5rem;
+  }
+}
+/* The page under it stays where it is. */
+html:has(.sheet[open]) {
+  overflow: hidden;
+  scrollbar-gutter: stable;
 }
 
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
-  ::after {
+  ::after,
+  ::backdrop,
+  ::view-transition-group(*),
+  ::view-transition-image-pair(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
@@ -113,7 +344,7 @@
 /* Markdown. Outside any layer, so it wins from Streamdown's own classes. */
 .md {
   overflow-wrap: anywhere;
-  line-height: 1.6;
+  line-height: 1.55;
 }
 .md > * + *,
 .md > div > * + * {
@@ -126,26 +357,28 @@
   /* A single line break counts in chat. */
   white-space: pre-line;
 }
-.md :is([data-streamdown^="heading"]) {
-  margin-block: 1.4em 0.5em;
+.md strong {
   font-weight: 650;
+}
+.md :is([data-streamdown^="heading"]) {
+  margin-block: 1.1em 0.4em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   line-height: 1.3;
 }
 .md > div > :first-child,
 .md > :first-child {
   margin-top: 0;
 }
-.md [data-streamdown="heading-1"] {
-  font-size: 1.3em;
+/* They start at 3, see lib/remark.ts. */
+.md [data-streamdown="heading-3"] {
+  font-size: 1.0625em;
 }
-.md [data-streamdown="heading-2"] {
-  font-size: 1.18em;
-}
-.md :is([data-streamdown="heading-3"], [data-streamdown="heading-4"]) {
-  font-size: 1.05em;
+.md [data-streamdown="heading-4"] {
+  font-size: 1em;
 }
 .md :is([data-streamdown="heading-5"], [data-streamdown="heading-6"]) {
-  font-size: 1em;
+  font-size: 0.9375em;
 }
 .md :is(ul, ol) {
   margin-block: 0.6em;
@@ -155,41 +388,51 @@
 .md li {
   padding-block: 0.15em;
 }
+.md li::marker {
+  color: var(--color-muted-foreground);
+}
 .md li > p {
   display: inline;
 }
-.md blockquote {
-  margin-block: 0.75em;
-  border-inline-start: 3px solid var(--line);
-  padding-inline-start: 0.9em;
-  color: var(--quiet);
-  font-style: normal;
-}
 .md [data-streamdown="inline-code"] {
-  border-radius: 0.25rem;
-  background: var(--raised);
-  padding: 0.1em 0.35em;
-  font-size: 0.88em;
+  border-radius: 0.375rem;
+  background: #22262e;
+  padding: 0.125em 0.4em;
+  color: var(--color-code);
+  font-size: 0.845em;
 }
 .md hr {
   margin-block: 1.25em;
 }
 .md th,
 .md td {
-  padding: 0.45em 0.8em;
-  font-size: 0.92em;
+  padding: 0.62em 0.95em;
+  font-size: 0.905em;
   text-align: start;
   white-space: nowrap;
-  border-block-end: 1px solid var(--line);
 }
-.md tr:last-child td {
-  border-block-end: 0;
+.md th {
+  background: var(--color-muted);
+  color: var(--color-muted-foreground);
+  font-size: 0.8125em;
+  font-weight: 500;
 }
-.md thead {
-  background: var(--raised);
+.md tbody tr {
+  background: none;
+  box-shadow: inset 0 1px 0 #ffffff0d;
 }
-.md [align="right"],
-.md [style*="right"] {
+.md td:first-child {
+  color: var(--color-medium);
+}
+.md :is(td, th):is([align="right"], [style*="right"]) {
   text-align: end;
   font-variant-numeric: tabular-nums;
+}
+.md td:is([align="right"], [style*="right"]) {
+  color: var(--color-muted-foreground);
+}
+/* A total, or what it was all about. */
+.md td:is([align="right"], [style*="right"]):last-child {
+  color: var(--color-foreground);
+  font-weight: 600;
 }

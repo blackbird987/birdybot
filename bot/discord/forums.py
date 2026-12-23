@@ -101,6 +101,11 @@ class ThreadInfo:
     # back at the parent so the child can ping the parent on finalize. Set when
     # the child thread is created; never changes after.
     parent_thread_id: str | None = None
+    # The thread whose Branch button made this one (docs/design/own-app.md).
+    # Not parent_thread_id: that one means "spawned", so the branch would drop
+    # out of "Needs you" and could join a spawn wave. The bot itself does not
+    # read it, it is recorded for the own app.
+    branched_from: str | None = None
     # Orchestrator wave cap: count of children this thread has spawned in the
     # current orchestration run. Resets to 0 when the user types a fresh message
     # (every other entry path: replay/schedule/autopilot/callback_resume/
@@ -163,6 +168,8 @@ class ThreadInfo:
             d["spawn_depth"] = self.spawn_depth
         if self.parent_thread_id:
             d["parent_thread_id"] = self.parent_thread_id
+        if self.branched_from:
+            d["branched_from"] = self.branched_from
         if self.spawn_wave_count:
             d["spawn_wave_count"] = self.spawn_wave_count
         if self.color_slot is not None:
@@ -200,6 +207,7 @@ class ThreadInfo:
             user_ids=set(data.get("user_ids", [])),
             spawn_depth=data.get("spawn_depth", 0),
             parent_thread_id=data.get("parent_thread_id"),
+            branched_from=data.get("branched_from"),
             spawn_wave_count=data.get("spawn_wave_count", 0),
             color_slot=data.get("color_slot"),
             wake_count=data.get("wake_count", 0),

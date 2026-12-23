@@ -18,6 +18,8 @@ export interface WaitingItem {
   since: number | null;
   /** Its repo is hidden. */
   hidden: boolean;
+  /** Where to answer it: its thread, or the card of something without one. */
+  discord_url: string | null;
 }
 
 /** One model's own weekly limit. */
@@ -45,14 +47,20 @@ export interface RepoSummary {
   name: string;
   description: string;
   hidden: boolean;
-  /** @asType integer */
+  /**
+   * Live sessions in this repo, those of another repo's family too.
+   * @asType integer
+   */
   running: number;
-  /** @asType integer */
+  /**
+   * What needs the owner here. `your_turn` is not in this count.
+   * @asType integer
+   */
   waiting: number;
   last_activity_at: number | null;
 }
 
-/** A run that is going right now. */
+/** A run that is going right now, or waits for its place. */
 export interface LiveSession {
   instance_id: string;
   thread_id: string;
@@ -62,19 +70,40 @@ export interface LiveSession {
   headline: string;
   /** What it does at this moment: a file, a command. */
   activity: string;
+  /** For a queued one: when it was asked for. */
   started_at: number;
   context_pct: number | null;
-  state: "running" | "stalled";
+  state: "queued" | "running" | "stalled";
 }
 
 export type ThreadState =
   | "queued"
   | "running"
+  /** Something in it needs the owner. */
   | "waiting"
+  /** It answered and nothing is open: the next word is the owner's. */
+  | "your_turn"
   | "completed"
   | "failed"
   | "killed"
   | "closed";
+
+/**
+ * Which spawn wave of its parent, counted from 1.
+ * @asType integer
+ */
+export type Round = number;
+
+/** The thread another one came from. */
+export interface ParentLink {
+  thread_id: string;
+  title: string;
+  repo: string;
+  /** `spawn`: the parent started it as a helper. `branch`: split off by the owner. */
+  link: "spawn" | "branch";
+  /** Null for a branch. */
+  round: Round | null;
+}
 
 export interface ThreadSummary {
   id: string;
@@ -85,23 +114,122 @@ export interface ThreadSummary {
   last_line: string;
   last_activity_at: number;
   discord_url: string;
+  /** The owner keeps it at hand: it never moves to the archive. */
+  pinned: boolean;
+  parent: ParentLink | null;
 }
 
-export interface HomeResponse {
+/** Done members that are only counted. */
+export interface FamilyDone {
+  /** Null for a branch, and for what another member started. */
+  round: Round | null;
+  repo: string;
+  /** @asType integer */
+  count: number;
+}
+
+/**
+ * A thread and everything that came from it, also what a member split off.
+ * The biggest real one has almost 300 members, so `active` holds only those
+ * that are not done, and the rest is counted until somebody asks for it.
+ */
+export interface FamilySummary {
+  /** The thread it all came from. The family has its name. */
+  parent: ThreadSummary;
+  /** Members by state, without the parent. */
+  counts: {
+    /**
+     * Queued ones too.
+     * @asType integer
+     */
+    running: number;
+    /** @asType integer */
+    needs_you: number;
+    /** @asType integer */
+    your_turn: number;
+    /** @asType integer */
+    failed: number;
+    /** @asType integer */
+    done: number;
+  };
+  /** Every member that is not done, failed ones too. */
+  active: ThreadSummary[];
+  done: FamilyDone[];
+}
+
+/** With `round` only the members of that wave, null for those without one. */
+export interface FamilyRequest {
+  round?: Round | null;
+  cursor?: string | null;
+}
+
+/** Done members of one family, newest first. */
+export interface FamilyPage {
+  members: ThreadSummary[];
+  /** Send it back for the next page. Null on the last one. */
+  cursor: string | null;
+}
+
+/** What is going on now, on the home screen and on a project's page. */
+export interface ActiveSessions {
+  /** The groups are made as of this moment, see `src/lib/sessions.ts`. */
   generated_at: number;
   waiting: WaitingItem[];
   running: LiveSession[];
-  usage: Usage[];
-  repos: RepoSummary[];
-  /** Newest first over all repos that are not hidden. */
-  recent: ThreadSummary[];
+  /** Families with a member, or a parent, that is in one of the two above. */
+  families: FamilySummary[];
 }
 
-export interface RepoResponse {
+export interface HomeResponse extends ActiveSessions {
+  usage: Usage[];
+  repos: RepoSummary[];
+}
+
+export interface ArchiveEntry {
+  thread: ThreadSummary;
+  /** Set when the thread is the parent of a family that is done. */
+  family: FamilySummary | null;
+}
+
+/** Newest first. */
+export interface ArchivePage {
+  entries: ArchiveEntry[];
+  /** Send it back for the next page. Null on the last one. */
+  cursor: string | null;
+}
+
+/** A branch with work in it, or one that was merged. */
+export interface BranchEntry {
+  name: string;
+  title: string;
+  state: "open" | "merged";
+  thread_id: string | null;
+  /** The last commit, or the merge. */
+  at: number;
+}
+
+/**
+ * One project. `families` holds those whose parent lives here, with their
+ * members in other projects. A member of a family from elsewhere is a session
+ * like any other, and its `parent` says where it came from.
+ */
+export interface RepoResponse extends ActiveSessions {
   repo: RepoSummary;
-  running: LiveSession[];
-  waiting: WaitingItem[];
-  recent: ThreadSummary[];
+  /**
+   * The threads behind `waiting` and `running`, and those that are pinned.
+   * Members of a family in `families` are inside that family and not in here.
+   */
+  threads: ThreadSummary[];
+  /**
+   * Everything that is not active. Nothing is ever deleted from it. Members of
+   * a family from this project are inside that family and not listed here.
+   */
+  archive: ArchivePage & {
+    /** @asType integer */
+    count: number;
+  };
+  /** Newest first. */
+  branches: BranchEntry[];
 }
 
 /** Newer than `after`, older than `before`, or with neither the newest page. */
@@ -133,6 +261,8 @@ export interface ThreadResponse {
    */
   log_started_at: number | null;
   live: LiveSession | null;
+  /** The family it is in, as the parent or as a member. */
+  family: FamilySummary | null;
 }
 
 /** One message on the event stream. A reconnect sends the last event id. */

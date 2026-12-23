@@ -1,44 +1,152 @@
-import { useSyncExternalStore } from "react";
-
-export const LOOKS = ["conversation", "dashboard", "dense"] as const;
-export type Look = (typeof LOOKS)[number];
+import { addTransitionType, startTransition, useEffect, useState } from "react";
 
 /** Which sample the home screen shows. Goes away with the sample data. */
 export type Sample = "busy" | "empty";
 
 export type Route =
-  | { page: "picker" }
-  | { page: "home"; look: Look; sample: Sample }
-  | { page: "thread"; look: Look; id: string }
+  | { page: "home"; sample: Sample }
+  | { page: "repo"; name: string }
+  /** `family`: the sheet with its family is open on top of it. */
+  | { page: "thread"; id: string; family: boolean }
   | { page: "unknown" };
 
-const isLook = (s: string | undefined): s is Look => LOOKS.some((look) => look === s);
+/** Addresses used to start with one of these, and may still be bookmarked. */
+const OLD_LOOKS = ["conversation", "dashboard", "dense"];
+
+function decode(part: string): string | null {
+  try {
+    return decodeURIComponent(part);
+  } catch {
+    return null;
+  }
+}
 
 /** Hash routes, so any static file server on any path will do. */
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#/, "").split("?");
-  const [look, page, id, ...rest] = path.split("/").filter(Boolean);
-  if (look === undefined) return { page: "picker" };
-  if (isLook(look) && rest.length === 0) {
-    if (page === "home" && id === undefined) {
-      const empty = new URLSearchParams(query).get("sample") === "empty";
-      return { page: "home", look, sample: empty ? "empty" : "busy" };
-    }
-    if (page === "thread" && id !== undefined && /^\d+$/.test(id)) {
-      return { page: "thread", look, id };
-    }
+  const params = new URLSearchParams(query);
+  // Split first and decode after, so a name with a slash in it stays whole.
+  let parts = path.split("/").filter(Boolean);
+  if (OLD_LOOKS.includes(parts[0] ?? "") && (parts[1] === "home" || parts[1] === "thread")) {
+    parts = parts.slice(parts[1] === "home" ? 2 : 1);
+  }
+  const [page, arg, ...rest] = parts;
+  if (page === undefined) return { page: "home", sample: params.get("sample") === "empty" ? "empty" : "busy" };
+  if (arg !== undefined && rest.length === 0) {
+    if (page === "thread" && /^\d+$/.test(arg)) return { page: "thread", id: arg, family: params.has("family") };
+    const name = page === "repo" ? decode(arg) : null;
+    if (name) return { page: "repo", name };
   }
   return { page: "unknown" };
 }
 
-export const homeHref = (look: Look, sample: Sample = "busy"): string =>
-  `#/${look}/home${sample === "empty" ? "?sample=empty" : ""}`;
-export const threadHref = (look: Look, id: string): string => `#/${look}/thread/${id}`;
-export const PICKER_HREF = "#/";
+export const homeHref = (sample: Sample = "busy"): string => (sample === "empty" ? "#/?sample=empty" : "#/");
+export const repoHref = (name: string): string => `#/repo/${encodeURIComponent(name)}`;
+export const threadHref = (id: string): string => `#/thread/${id}`;
+export const familyHref = (id: string): string => `${threadHref(id)}?family`;
 
-function subscribe(onChange: () => void) {
-  window.addEventListener("hashchange", onChange);
-  return () => window.removeEventListener("hashchange", onChange);
+/** One address per page, whatever is open on top of it. Null where there is no page. */
+export function pageAddress(route: Route): string | null {
+  switch (route.page) {
+    case "home":
+      return homeHref(route.sample);
+    case "repo":
+      return repoHref(route.name);
+    case "thread":
+      return threadHref(route.id);
+    case "unknown":
+      return null;
+  }
 }
 
-export const useHash = (): string => useSyncExternalStore(subscribe, () => window.location.hash);
+/** How a page change is drawn. `replace` is a change without a direction. */
+export type Direction = "forward" | "back" | "replace";
+
+/**
+ * What this app writes on every entry it adds to the browser's history: its
+ * place in it and the address before it. That tells back from forward, and
+ * whether going back stays inside the app.
+ */
+interface Entry {
+  at: number;
+  from: string | null;
+}
+const entry = (): Entry | null => {
+  const state = history.state as Partial<Entry> | null;
+  return typeof state?.at === "number" ? { at: state.at, from: state.from ?? null } : null;
+};
+
+/** Where we were before the change that is coming in. */
+let here = { at: 0, hash: "" };
+/** How the next change is drawn, when its place in the history does not say. */
+let drawAs: Direction | null = null;
+
+/** Goes to another address without leaving the current one behind. */
+export function replaceAddress(href: string, direction: Direction = "replace"): void {
+  history.replaceState(history.state, "", href);
+  drawAs = direction;
+  window.dispatchEvent(new Event("hashchange"));
+}
+
+/** Back where there is something of ours to go back to, otherwise up to `fallback`. */
+export function goBack(fallback: string): void {
+  if ((entry()?.at ?? 0) > 0) history.back();
+  else replaceAddress(fallback, "back");
+}
+
+/** Closes something that is open on top of `href`. */
+export function closeTo(href: string): void {
+  if (entry()?.from === href) history.back();
+  else replaceAddress(href);
+}
+
+/** Notes where in the history we are now, and how we got here. */
+function arrive(): Direction {
+  const before = here;
+  const known = entry();
+  const at = known?.at ?? before.at + 1;
+  // A link leaves an entry without our mark, that is how a new one shows.
+  if (!known) history.replaceState({ at, from: before.hash || homeHref() } satisfies Entry, "");
+  here = { at, hash: window.location.hash };
+  const direction = drawAs ?? (at === before.at ? "replace" : at > before.at ? "forward" : "back");
+  drawAs = null;
+  return direction;
+}
+
+/**
+ * The address as the screens see it. A change is a React transition, that is
+ * what makes `<ViewTransition>` animate it. It listens to `hashchange` and not
+ * to `popstate`: React draws inside a `popstate` at once, without animation.
+ */
+export function useAddress(): string {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    if (!entry()) history.replaceState({ at: 0, from: null } satisfies Entry, "");
+    here = { at: entry()?.at ?? 0, hash: window.location.hash };
+    // A swipe back is drawn by the browser itself. A second animation on top
+    // of that would show the page change twice.
+    let drawn = false;
+    const onPop = (event: PopStateEvent) => {
+      drawn = event.hasUAVisualTransition ?? false;
+    };
+    const onChange = () => {
+      const direction = arrive();
+      const update = () => setHash(window.location.hash);
+      if (drawn) update();
+      else {
+        startTransition(() => {
+          addTransitionType(direction);
+          update();
+        });
+      }
+      drawn = false;
+    };
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("hashchange", onChange);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("hashchange", onChange);
+    };
+  }, []);
+  return hash;
+}

@@ -27,22 +27,17 @@ export function openPoints(items: readonly ViewItem[]): string[] {
 }
 
 export interface ThreadFacts {
-  /** First line of the last answer. */
-  headline: string | null;
   /** Dollars over the loaded answers. Null when none names a cost. */
   cost: number | null;
   branch: string | null;
-  open: string[];
 }
 
 export function threadFacts(items: readonly ViewItem[]): ThreadFacts {
   const answers = items.filter((item) => item.type === "answer");
   const costs = answers.map(costOf).filter((c) => c !== null);
   return {
-    headline: answers.length > 0 ? headline(answers.at(-1)!.body) : null,
     cost: costs.length > 0 ? costs.reduce((sum, c) => sum + c, 0) : null,
     branch: answers.findLast((a) => a.meta.Branch)?.meta.Branch ?? null,
-    open: openPoints(items),
   };
 }
 

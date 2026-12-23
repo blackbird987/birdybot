@@ -6,10 +6,11 @@ import { mainThread } from "../../fixtures/main-thread";
 import { copyText } from "./copy";
 import { openPoints, threadFacts } from "./facts";
 import { foldThread } from "./fold";
-import { ago, bytes, duration, headline, shortAgo } from "./format";
+import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
-import { homeHref, parseRoute, threadHref } from "./router";
-import { groupWaiting, sortWaiting, WAITING_KINDS, waitingLabel } from "./waiting";
+import { PROJECT_COLORS, projectColor } from "./project";
+import { familyHref, homeHref, pageAddress, parseRoute, repoHref, threadHref } from "./router";
+import { sortWaiting, WAITING_KINDS, waitingLabel } from "./waiting";
 
 describe("copyText", () => {
   // jsdom has neither of the two ways.
@@ -60,15 +61,39 @@ it("only opens http, https and discord addresses", () => {
   }
 });
 
-it("routes there and back", () => {
-  expect(parseRoute("")).toEqual({ page: "picker" });
-  expect(parseRoute("#/")).toEqual({ page: "picker" });
-  expect(parseRoute(homeHref("dense"))).toEqual({ page: "home", look: "dense", sample: "busy" });
-  expect(parseRoute(homeHref("dense", "empty"))).toMatchObject({ sample: "empty" });
-  expect(parseRoute(threadHref("dashboard", "12"))).toEqual({ page: "thread", look: "dashboard", id: "12" });
-  for (const bad of ["#/nope/home", "#/dense", "#/dense/thread", "#/dense/thread/x", "#/dense/thread/1/2", "#/dense/home/1"]) {
-    expect(parseRoute(bad), bad).toEqual({ page: "unknown" });
-  }
+describe("addresses", () => {
+  it("leads there and back", () => {
+    expect(parseRoute("")).toEqual({ page: "home", sample: "busy" });
+    expect(parseRoute(homeHref())).toEqual({ page: "home", sample: "busy" });
+    expect(parseRoute(homeHref("empty"))).toEqual({ page: "home", sample: "empty" });
+    expect(parseRoute(threadHref("12"))).toEqual({ page: "thread", id: "12", family: false });
+    expect(parseRoute(familyHref("12"))).toEqual({ page: "thread", id: "12", family: true });
+  });
+  it.each(["harbor", "a b", "a/b", "50%", "what?", "#1", "ünï", "..", "home"])("keeps the name of a project whole: %s", (name) => {
+    expect(parseRoute(repoHref(name))).toEqual({ page: "repo", name });
+  });
+  it.each([
+    ["#/dense/home", "#/"], ["#/conversation/home?sample=empty", "#/?sample=empty"], ["#/dashboard/thread/12", "#/thread/12"],
+  ])("still knows the old one: %s", (old, now) => {
+    expect(pageAddress(parseRoute(old))).toBe(now);
+  });
+  it.each([
+    "#/nope", "#/home", "#/dense", "#/dense/thread", "#/dense/nope", "#/dense/home/1", "#/nope/home", "#/thread", "#/thread/x",
+    "#/thread/1/2", "#/repo", "#/repo/", "#/repo/a/b", "#/repo/%", "#/repo/%E0%A4%A",
+  ])("has no page for %s", (bad) => {
+    expect(parseRoute(bad)).toEqual({ page: "unknown" });
+  });
+  it("has one address for a thread, also with its family open", () => {
+    expect(pageAddress(parseRoute(familyHref("12")))).toBe(threadHref("12"));
+    expect(pageAddress({ page: "unknown" })).toBeNull();
+  });
+});
+
+it("gives a project one colour, whatever else there is", () => {
+  // Written out: a change here would repaint every project.
+  expect(["harbor", "tide-tables", "moss-atlas", ""].map(projectColor)).toEqual(["steel", "cyan", "blue", "cyan"]);
+  const all = new Set(Array.from({ length: 60 }, (_, n) => projectColor(`project-${n}`)));
+  expect([...all].sort()).toEqual([...PROJECT_COLORS].sort());
 });
 
 it("writes times, lengths and sizes", () => {
@@ -76,6 +101,7 @@ it("writes times, lengths and sizes", () => {
   expect(ago(NOW + 7200, NOW)).toBe("in 2h");
   expect(ago(NOW, NOW)).toBe("just now");
   expect([45, 725, 7800, -3].map(duration)).toEqual(["45s", "12m 05s", "2h 10m", "0s"]);
+  expect([45, 59.6, 725, 840, 3599.6, 7800].map(minutes)).toEqual(["45s", "1 min", "12 min", "14 min", "1h 00m", "2h 10m"]);
   expect([500, 2048, 3 * 1024 * 1024].map(bytes)).toEqual(["500 B", "2 KB", "3.0 MB"]);
 });
 
@@ -89,15 +115,17 @@ describe("waiting items", () => {
     const sorted = sortWaiting(busyHome.waiting);
     expect(sorted).toHaveLength(40);
     expect(sorted.at(-1)!.kind in WAITING_KINDS).toBe(false);
-    const groups = groupWaiting(busyHome.waiting);
-    expect(groups.flatMap((g) => g.items)).toEqual(sorted);
     const known = Object.keys(WAITING_KINDS);
-    const ranks = groups.slice(0, -1).map((g) => known.indexOf(g.kind));
+    const ranks = sorted.slice(0, -1).map((item) => known.indexOf(item.kind));
     expect(ranks).toEqual(ranks.toSorted((a, b) => a - b));
+    for (const kind of known) {
+      const since = sorted.filter((item) => item.kind === kind).map((item) => item.since!);
+      expect(since, kind).toEqual(since.toSorted((a, b) => a - b));
+    }
   });
   it("names a kind it does not know", () => {
-    expect(waitingLabel("calendar_conflict").label).toBe("Calendar conflict");
-    expect(waitingLabel("toString").label).toBe("ToString");
+    expect(waitingLabel("calendar_conflict")).toBe("Calendar conflict");
+    expect(waitingLabel("toString")).toBe("ToString");
   });
 });
 
@@ -106,7 +134,6 @@ describe("facts of a thread", () => {
     const facts = threadFacts(foldThread(mainThread.events));
     expect(facts.cost).toBeCloseTo(10.1435);
     expect(facts.branch).toBe("work/t-902");
-    expect(facts.open).toEqual([]);
   });
   it("lists what is open, without what only changes the view", () => {
     const r = recorder("1", 1);
@@ -115,7 +142,7 @@ describe("facts of a thread", () => {
     expect(openPoints(foldThread(r.events))).toEqual(["Pick one: A, B", "Merge or Discard: Held. Look first."]);
   });
   it("knows no cost when nobody named one", () => {
-    expect(threadFacts([])).toEqual({ headline: null, cost: null, branch: null, open: [] });
+    expect(threadFacts([])).toEqual({ cost: null, branch: null });
   });
 });
 

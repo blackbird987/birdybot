@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## v0.102.52, The own app gets its Calm design and project pages (2026-12-23)
+
+### Added
+- **A project page in the own app.** What needs you, what runs and what is your turn come first, the archive is folded underneath with older sessions on request, then branches and merges.
+- **Sessions that belong together show as one family**, also when they are spread over several projects. A family is one row ("2 running, 24 done") that opens on tap. In a thread, a strip on top opens the parent and the other members.
+- A thread made with the Branch button now remembers the thread it came from (`ThreadInfo.branched_from`), so the app can show it in that family. Nothing in Discord changes, and threads branched before this have no such link. Harness: `scripts/test_branched_from.py`.
+
+### Changed
+- **The own app now has one design, Calm.** The three looks to choose from are gone. Home shows what needs you, what runs, your turn, your projects and usage. Each status colour has one meaning everywhere and each project has the same colour on every screen. Answers get headings, full tables, code blocks with a copy button and red and green diff lines. Pages slide and rows open with a short animation, which the phone's reduced motion setting turns off. It is still invented sample data, with links to Discord for every action. Rules: `docs/design/own-app.md` section 11.
+
 ## v0.102.51, The event log tells the truth about failed edits (2026-12-23)
 
 ### Added

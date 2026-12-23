@@ -1,0 +1,64 @@
+import type { WaitingItem } from "../contract";
+import { daysAgo, fakeId, hoursAgo, minutesAgo, threadUrl } from "./build";
+
+type Row = [kind: string, repo: string | null, title: string, detail: string, since: number | null];
+
+const rows: Row[] = [
+  ["secret_request", "kettle", "Boil alerts by text message", "Asks for SMS_GATEWAY_KEY", minutesAgo(18)],
+  ["update_ready", null, "2 new commits", "Queue order, quieter notices", hoursAgo(3)],
+  ["peer_run_once", "moss-atlas", "Question from the other machine", "Which map tiles are cached?", minutesAgo(41)],
+  ["deploy", "harbor", "Berth calendar", "3 commits since the last one", hoursAgo(2)],
+  ["account", null, "second", "Signed out since this morning", hoursAgo(6)],
+  ["choice_pick", "copper-fox", "Trail names on the map", "Short names, full names, or both?", minutesAgo(9)],
+  ["choice_pick", "harbor", "Double bookings in July", "Refuse the second, or put it on a waiting list?", minutesAgo(52)],
+  ["question", "tide-tables", "Yearly booklet", "Should the booklet get the new station too?", hoursAgo(1)],
+  ["question", "moss-atlas", "Photo licences", "May the 2019 photos be shown in public?", hoursAgo(5)],
+  ["question", "kettle", "Descale reminder", "Every 60 or every 90 days?", hoursAgo(20)],
+  ["chain_paused", "harbor", "Crane schedule import", "Needs your answer: two files share a date", hoursAgo(4)],
+  ["chain_paused", "copper-fox", "Night colours", "A step failed: the contrast check", hoursAgo(9)],
+  ["resume_parent", "moss-atlas", "Atlas rebuild", "All 4 helpers are done", minutesAgo(33)],
+  ["merge_failed", "harbor", "Quay lights dashboard", "Conflict in lights/schedule.py", hoursAgo(7)],
+  ["merge_held", "tide-tables", "Storm warnings page", "You asked to look first", hoursAgo(2)],
+  ["merge_held", "paper-lantern", "Gift cards", "Changes stored orders", daysAgo(1)],
+  ["failed_run", "copper-fox", "Import winter trails", "Ran out of memory after 14 minutes", minutesAgo(27)],
+  ["failed_run", "kettle", "Firmware 2.4 notes", "The page did not load", hoursAgo(8)],
+  ["failed_run", "moss-atlas", "Species list, letter Q to S", "Usage limit reached", hoursAgo(11)],
+  ["manual_recovery", "harbor", "Mooring fees 2027", "Unsaved work left after a restart", hoursAgo(13)],
+  ["ready_to_merge", "tide-tables", "Faster start page", "Review and tests passed", hoursAgo(3)],
+  ["ready_to_merge", "harbor", "Berth search by length", "Review and tests passed", hoursAgo(6)],
+  ["ready_to_merge", "paper-lantern", "Lantern size guide", "Review and tests passed", hoursAgo(10)],
+  ["ready_to_merge", "copper-fox", "Smaller map download", "Review and tests passed", daysAgo(1)],
+  ["ready_to_merge", "kettle", "Quiet hours for the whistle", "Review and tests passed", daysAgo(2)],
+  ["open_items", "harbor", "Winter storage list", "2 open: price per metre, end date", daysAgo(1)],
+  ["open_items", "moss-atlas", "Moss names in Dutch", "1 open: who checks the names?", daysAgo(2)],
+  ["open_items", "paper-lantern", "Spring newsletter", "3 open", daysAgo(3)],
+  ["decided_away", "tide-tables", "Old station names", "Kept the old names as aliases", hoursAgo(7)],
+  ["decided_away", "copper-fox", "Trail difficulty", "Merged with three levels instead of five", hoursAgo(8)],
+  ["your_turn", "harbor", "Which cranes are out of service", "Answered, 2 cranes", hoursAgo(1)],
+  ["your_turn", "tide-tables", "Moon phase on the chart", "Answered with a sketch", hoursAgo(4)],
+  ["your_turn", "paper-lantern", "Returns in December", "Answered, 11 returns", hoursAgo(12)],
+  ["your_turn", "moss-atlas", "Compare two map styles", "Answered with two pictures", hoursAgo(19)],
+  ["your_turn", "copper-fox", "Why the fox page is slow, and what the visitors on old phones notice of it", "Answered: one picture of 9 MB", daysAgo(1)],
+  ["your_turn", "kettle", "Water hardness table", "Answered", daysAgo(2)],
+  ["your_turn", "harbor", "Ferry times in spring", "Answered", daysAgo(4)],
+  ["your_turn", "paper-lantern", "Candle or bulb", "Answered", daysAgo(9)],
+  ["your_turn", "orchard-cam", "Count the apples", "Answered: 212 on camera 2", daysAgo(16)],
+  // A kind a later bot could send.
+  ["calendar_conflict", "harbor", "Two inspections on one morning", "Friday 9:00", minutesAgo(48)],
+];
+
+const NO_THREAD = new Set(["update_ready", "account"]);
+
+/** What waits on the made-up owner: every known kind, and one that is not. */
+export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, since], n) => ({
+  kind,
+  key: `${kind}:${n}`,
+  repo,
+  thread_id: NO_THREAD.has(kind) ? null : fakeId(300 + n),
+  title,
+  detail,
+  since,
+  hidden: repo === "orchard-cam",
+  // The update has a card in the bot's own channel, the account has nothing.
+  discord_url: kind === "account" ? null : threadUrl(fakeId(kind === "update_ready" ? 99 : 300 + n)),
+}));

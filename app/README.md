@@ -3,9 +3,10 @@
 A web app for the bot's threads, next to Discord. Why and in which order:
 `docs/design/own-app.md`.
 
-So far it is the foundation: a data contract, invented sample data, and three
-looks of the home and thread screens to choose from. It reads no real data, has
-no server and no login, and every action is a link to the Discord thread.
+So far it has a data contract, invented sample data, and the home, project and
+thread screens in the Calm style. It reads no real data, has no server and no
+login, and every action is a link to the Discord thread. The rules for colour,
+order, families and motion are in section 11 of the design doc.
 
 ## Commands
 
@@ -40,15 +41,27 @@ slash (`.../current/`), because the page loads its files by relative address.
   Schema made from them.
 - `fixtures/`: the sample data and the client that serves it.
 - `src/lib/`: logic without a screen. `fold.ts` turns events into what a thread
-  shows, `waiting.ts` holds names and order for what waits on the owner,
-  `data.ts` is what the screens call for data, `router.ts` the addresses.
-- `src/components/`: what the looks share. `ui/` holds the shadcn-style parts,
-  copied in and only the ones in use. `markdown.tsx` is the only place that
-  renders message text.
-- `src/looks/`: `conversation`, `dashboard` and `dense`, each with its own home
-  and thread screen.
+  shows and `turns.ts` those into turns, `sessions.ts` decides what is active,
+  archived or a family, `waiting.ts` holds names and order for what waits on the
+  owner, `project.ts` picks a project's colour, `diff.ts` and `remark.ts` read
+  code blocks and headings. `data.ts` is what the screens call for data,
+  `pages.ts` the small memory that makes going back instant, `router.ts` the
+  addresses.
+- `src/components/`: what the screens share. `status.tsx` is the only place that
+  gives a state its icon, colour and word, `markdown.tsx` the only one that
+  renders message text, `motion.tsx` the only one that names a transition
+  between two views. How each of them moves is in `index.css`.
+  `ui/` holds the shadcn-style parts, copied in and only the ones in use.
+- `src/screens/`: home, project (`repo.tsx`) and thread.
+- `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 
-Addresses are `#/` (pick a look), `#/<look>/home` and `#/<look>/thread/<id>`.
+Addresses:
+
+- `#/` is home, `#/?sample=empty` the same with nothing in it
+- `#/repo/<name>` is a project
+- `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open
+- `#/<look>/home` and `#/<look>/thread/<id>`, from when there were three looks,
+  land on the matching page
 
 ## Rules of the contract
 

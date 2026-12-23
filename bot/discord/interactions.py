@@ -1379,9 +1379,13 @@ async def _handle_branch(
         )
         return
 
-    asyncio.create_task(bot._send_redirect(thread))
     lookup_info = bot._forums.thread_to_project(str(thread.id))
     ti = lookup_info[1] if lookup_info else None
+    if ti is not None:
+        ti.branched_from = str(interaction.channel_id)
+        bot._forums.save_forum_map()
+
+    asyncio.create_task(bot._send_redirect(thread))
     ctx = bot._ctx(
         str(thread.id), session_id=new_session_id,
         repo_name=repo_name if repo_name else None,

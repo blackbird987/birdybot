@@ -80,6 +80,8 @@ export const oddThread: ThreadResponse = {
     last_line: "Pick a colour for the spring lantern.",
     last_activity_at: minutesAgo(530),
     discord_url: threadUrl(ODD_THREAD),
+    pinned: false,
+    parent: null,
   },
   events: r.events,
   next_after: last.id,
@@ -88,4 +90,5 @@ export const oddThread: ThreadResponse = {
   latest_id: last.id + 1100,
   log_started_at: LOG_STARTED,
   live: null,
+  family: null,
 };

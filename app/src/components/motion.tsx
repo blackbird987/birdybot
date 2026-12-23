@@ -1,0 +1,85 @@
+import { ChevronDown } from "lucide-react";
+import {
+  addTransitionType, createContext, type ReactNode, startTransition, use, useCallback, useMemo, ViewTransition,
+} from "react";
+import { useKept } from "../lib/pages";
+import { cn } from "../lib/utils";
+
+/*
+ * Everything that moves, drawn by the browser from React's <ViewTransition>.
+ * The classes are in index.css. A browser that cannot do it switches at once,
+ * and so does one that is asked for less motion.
+ */
+
+/** A page slides in and out. `lib/router.ts` says in which direction. */
+export function PageMotion({ children }: { children: ReactNode }) {
+  return (
+    <ViewTransition
+      default="none"
+      enter={{ forward: "page-in", back: "page-in-back", default: "none" }}
+      exit={{ forward: "page-out", back: "page-out-back", default: "none" }}
+    >
+      {children}
+    </ViewTransition>
+  );
+}
+
+const FOLD = "fold";
+
+/** Something that opens in place, and is still open when you come back. */
+export function useFold(name: string, initial = false): [open: boolean, toggle: () => void] {
+  const [open, setOpen] = useKept(`fold:${name}`, initial);
+  const toggle = useCallback(() => {
+    startTransition(() => {
+      addTransitionType(FOLD);
+      setOpen(!open);
+    });
+  }, [open, setOpen]);
+  return [open, toggle];
+}
+
+/** On what you tap for it: down while closed, up while open. */
+export const FoldArrow = ({ open, className }: { open: boolean; className?: string }) => (
+  <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180", className)} />
+);
+
+/** What opens. */
+export const Unfold = ({ children }: { children: ReactNode }) => (
+  <ViewTransition default="none" enter={{ [FOLD]: "fold-in", default: "none" }} exit={{ [FOLD]: "fold-out", default: "none" }}>
+    {children}
+  </ViewTransition>
+);
+
+/** What makes room for it. */
+export const Slide = ({ children }: { children: ReactNode }) => (
+  <ViewTransition default="none" update={{ [FOLD]: "slide", default: "none" }}>
+    {children}
+  </ViewTransition>
+);
+
+/** The row whose title glides into the page it leads to, and back again. */
+const GlideContext = createContext<{ row: string | null; glide: (row: string) => void }>({
+  row: null,
+  glide: () => {},
+});
+
+/**
+ * One row per page at most. The browser drops the whole animation when two
+ * things on a page have the same name, and one thread can be in two places.
+ */
+export function GlideScope({ children }: { children: ReactNode }) {
+  const [row, glide] = useKept<string | null>("glide", null);
+  return <GlideContext value={useMemo(() => ({ row, glide }), [row, glide])}>{children}</GlideContext>;
+}
+
+export function useGlide(row: string): { on: boolean; start: () => void } {
+  const { row: gliding, glide } = use(GlideContext);
+  return { on: gliding === row, start: () => glide(row) };
+}
+
+/** A thread's title. `on` in the row that was tapped and in the thread's own header. */
+export const GlidingTitle = ({ id, on, children }: { id: string; on: boolean; children: ReactNode }) => (
+  <ViewTransition name={on ? `title-${id}` : undefined} default="none" share={on ? "glide" : "none"}>
+    {children}
+  </ViewTransition>
+);
