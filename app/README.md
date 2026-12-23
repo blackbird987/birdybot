@@ -3,10 +3,11 @@
 A web app for the bot's threads, next to Discord. Why and in which order:
 `docs/design/own-app.md`.
 
-So far it has a data contract, invented sample data, and the home, project and
-thread screens in the Calm style. It reads no real data, has no server and no
-login, and every action is a link to the Discord thread. The rules for colour,
-order, families and motion are in section 11 of the design doc.
+It has the home, project and thread screens in the Calm style. The bot serves it
+with its own data, read-only and behind a login (`docs/design/app-server.md`).
+`/app pair` in Discord lets a phone in. Every action is a link to the Discord
+thread. The rules for colour, order, families and motion are in section 11 of the
+design doc.
 
 ## Commands
 
@@ -14,7 +15,7 @@ Needs Node 22.22.2 or newer. Run these in `app/`.
 
 ```bash
 npm ci --ignore-scripts   # once, and after package-lock.json changes
-npm run dev               # local server with reload
+npm run dev               # local server with reload, open it with /?sample
 npm run typecheck
 npm run test
 npm run schema            # after a change in contract/, commit the result
@@ -32,27 +33,36 @@ passed, so a failed build leaves the old one up. The newest three builds are
 kept. `python scripts/test_app_build.py` tests this script, runs the type check
 and the unit tests here, and scans `app/` for anything private.
 
+`--from-head` builds the committed `app/` instead of the working folder. The bot
+does that by itself after an update, so this is only needed for a look at
+something that is not merged.
+
 `current` can be served as plain files from any path. Open it with a trailing
 slash (`.../current/`), because the page loads its files by relative address.
+Without the bot's server behind it there is only sample data: `.../current/?sample`.
 
 ## Layout
 
 - `contract/`: the types for events, pages and stream messages, and the JSON
-  Schema made from them.
-- `fixtures/`: the sample data and the client that serves it.
+  Schema made from them. `server-answers.json` is what the real server says about
+  an invented bot, written by `python scripts/test_app_server.py --write`, never
+  by hand.
+- `fixtures/`: the sample data and the client that serves it. Loaded only with
+  `/?sample`.
 - `src/lib/`: logic without a screen. `fold.ts` turns events into what a thread
   shows and `turns.ts` those into turns, `sessions.ts` decides what is active,
   archived or a family, `waiting.ts` holds names and order for what waits on the
   owner, `project.ts` picks a project's colour, `diff.ts` and `remark.ts` read
-  code blocks and headings. `data.ts` is what the screens call for data,
-  `pages.ts` the small memory that makes going back instant, `router.ts` the
-  addresses.
+  code blocks and headings. `data.ts` is what the screens call for data, and
+  asks again while the page is visible. `client.ts` asks the server, `login.ts`
+  keeps the token, `pages.ts` is the small memory that makes going back instant,
+  `router.ts` the addresses.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
-- `src/screens/`: home, project (`repo.tsx`) and thread.
+- `src/screens/`: home, project (`repo.tsx`), thread and pairing (`pair.tsx`).
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 
 Addresses:
@@ -60,6 +70,8 @@ Addresses:
 - `#/` is home, `#/?sample=empty` the same with nothing in it
 - `#/repo/<name>` is a project
 - `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open
+- `#/pair/<code>` fills in a pairing code. It leaves the address before the first
+  request
 - `#/<look>/home` and `#/<look>/thread/<id>`, from when there were three looks,
   land on the matching page
 
@@ -80,6 +92,8 @@ Addresses:
   states by `message_id`.
 - `edit`, `delete` and `buttons_removed` mean the bot tried, not that Discord
   did it.
+- A crash leaves a run without an end, so only a page's `live` says what runs
+  now.
 - The log's `result_file` is a path on the machine. The server sends the file
   name only.
 - Text marked `untrusted` comes from another machine and is labelled as such.

@@ -2,8 +2,8 @@
 
 One SQLite file, ``DATA_DIR/events.db``, one row per event: what a person said,
 what the engine sent (whole, before it is cut for Discord), cards, buttons,
-edits, deletions, taps and run progress. It runs in shadow: nothing in the bot
-reads it, and nothing visible depends on it.
+edits, deletions, taps and run progress. Only the own app's server reads it
+(``bot/app_server/events.py``, read-only), so nothing in Discord depends on it.
 
 Rules that must hold:
 
