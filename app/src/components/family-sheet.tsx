@@ -23,7 +23,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 function FamilyList({ family, thread }: { family: FamilySummary; thread: ThreadSummary }) {
   const { parent } = family;
   const isParent = parent.id === thread.id;
-  const rounds = familyRounds(family);
+  const rounds = familyRounds(family, thread);
   const mine = isParent ? rounds[0]?.round : thread.parent?.round;
   const nameOf = (round: number | null) => {
     if (round === null) return "Branches";

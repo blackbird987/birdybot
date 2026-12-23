@@ -106,7 +106,7 @@ const components: Components = {
       tabIndex={0}
       role="group"
       aria-label="Table"
-      className="w-full max-w-max min-w-0 overflow-x-auto rounded-[0.875rem] bg-card sm:min-w-[60%]"
+      className="w-full overflow-x-auto rounded-[0.875rem] bg-card"
     >
       <table className="w-full border-collapse">{children}</table>
     </div>

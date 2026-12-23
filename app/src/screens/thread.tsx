@@ -14,7 +14,7 @@ import { costOf, dollars, openPoints, threadFacts } from "../lib/facts";
 import {
   type AnswerItem, type ContentItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn, type ViewItem,
 } from "../lib/fold";
-import { date, duration, when } from "../lib/format";
+import { date, minutes, when } from "../lib/format";
 import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
 import { familyHref } from "../lib/router";
@@ -110,7 +110,7 @@ function Steps({ block, live, last }: { block: StepsBlock; live: LiveSession | n
         <span className="font-semibold">{status.label}</span>
         <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-muted-foreground">
           {count} {count === 1 ? "step" : "steps"}
-          {time !== null && ` in ${duration(time)}`}
+          {time !== null && ` in ${minutes(time)}`}
         </span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
       </button>
@@ -283,7 +283,7 @@ function Facts({ view }: { view: ThreadView }) {
   const { cost, branch } = threadFacts(items);
   const facts: [string, string][] = [
     [has_earlier ? "Cost, this part" : "Cost", cost === null ? "Unknown" : dollars(cost)],
-    live ? ["Running for", duration(now - live.started_at)] : ["Last activity", when(thread.last_activity_at, now)],
+    live ? ["Running for", minutes(now - live.started_at)] : ["Last activity", when(thread.last_activity_at, now)],
     ["Branch", branch ?? "None"],
   ];
   return (

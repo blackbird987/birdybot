@@ -136,11 +136,19 @@
   }
 }
 
-/* A row inside a panel. The line between two of them is a shadow, so it does
-   not take up a pixel and the first one has none. */
+/* Rows inside a panel. The line between two of them lies on top, because a row
+   can have a background of its own. */
 @utility divided {
   & > * + * {
-    box-shadow: inset 0 1px 0 #ffffff0a;
+    position: relative;
+  }
+  & > * + *::after {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto;
+    height: 1px;
+    background: #ffffff0f;
+    pointer-events: none;
   }
 }
 

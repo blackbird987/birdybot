@@ -30,6 +30,10 @@ export function duration(seconds: number): string {
   return `${Math.floor(s / HOUR)}h ${pad(Math.floor((s % HOUR) / MINUTE))}m`;
 }
 
+/** `45s`, `12 min`, `2h 10m`: where the seconds say nothing. */
+export const minutes = (seconds: number): string =>
+  seconds < MINUTE || seconds >= HOUR ? duration(seconds) : `${Math.floor(seconds / MINUTE)} min`;
+
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
   const kb = n / 1024;

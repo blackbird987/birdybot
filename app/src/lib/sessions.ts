@@ -152,14 +152,23 @@ export interface RoundView {
   done: FamilyDone[];
 }
 
-/** The family wave by wave, the newest first and the branches last. */
-export function familyRounds(family: FamilySummary): RoundView[] {
-  const rounds = new Set([...family.active.map(roundOf), ...family.done.map((d) => d.round)]);
+/**
+ * The family wave by wave, the newest first and the branches last. `here` is
+ * the member you are reading: it has a row of its own, also when it is done.
+ */
+export function familyRounds(family: FamilySummary, here: ThreadSummary): RoundView[] {
+  let { active, done } = family;
+  if (here.id !== family.parent.id && active.every((m) => m.id !== here.id)) {
+    const counted = done.find((d) => d.round === roundOf(here) && d.repo === here.repo);
+    active = [...active, here];
+    done = done.map((d) => (d === counted ? { ...d, count: d.count - 1 } : d)).filter((d) => d.count > 0);
+  }
+  const rounds = new Set([...active.map(roundOf), ...done.map((d) => d.round)]);
   return [...rounds]
     .sort((a, b) => (b ?? 0) - (a ?? 0))
     .map((round) => ({
       round,
-      active: sortMembers(family.active.filter((m) => roundOf(m) === round)),
-      done: family.done.filter((d) => d.round === round),
+      active: sortMembers(active.filter((m) => roundOf(m) === round)),
+      done: done.filter((d) => d.round === round),
     }));
 }

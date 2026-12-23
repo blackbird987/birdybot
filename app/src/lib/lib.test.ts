@@ -6,7 +6,7 @@ import { mainThread } from "../../fixtures/main-thread";
 import { copyText } from "./copy";
 import { openPoints, threadFacts } from "./facts";
 import { foldThread } from "./fold";
-import { ago, bytes, duration, headline, shortAgo } from "./format";
+import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
 import { PROJECT_COLORS, projectColor } from "./project";
 import { familyHref, homeHref, pageAddress, parseRoute, repoHref, threadHref } from "./router";
@@ -101,6 +101,7 @@ it("writes times, lengths and sizes", () => {
   expect(ago(NOW + 7200, NOW)).toBe("in 2h");
   expect(ago(NOW, NOW)).toBe("just now");
   expect([45, 725, 7800, -3].map(duration)).toEqual(["45s", "12m 05s", "2h 10m", "0s"]);
+  expect([45, 725, 840, 7800].map(minutes)).toEqual(["45s", "12 min", "14 min", "2h 10m"]);
   expect([500, 2048, 3 * 1024 * 1024].map(bytes)).toEqual(["500 B", "2 KB", "3.0 MB"]);
 });
 

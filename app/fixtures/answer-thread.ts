@@ -18,7 +18,15 @@ r.add(112, "result", "**The numbers are in the file, but not on the paper.** I c
 }, { msg: 2302, run: "t-961" });
 r.add(61, "inbound", "Two more pages is fine. Move them.", {}, { ...owner, msg: 2303 });
 r.add(61, "progress", "Building", { state: "started" }, { msg: 2304 });
-r.add(52, "message", "Review running", { silent: true }, { msg: 2305 });
+for (const [minutes, text] of [
+  [59, "Read the layout and the last test print"],
+  [56, "Moved the page numbers up on 40 pages"],
+  [54, "Built the contents page again"],
+  [52, "Printed three pages to compare"],
+  [49, "Review found nothing"],
+] as const) {
+  r.add(minutes, "message", text, { silent: true });
+}
 r.add(47, "progress", "Done in 13m 12s", { state: "finished" }, { msg: 2304, run: "t-962" });
 r.add(47, "result", answer, {
   status: "completed", origin: "build", mode: "build", result_file: "t-962.md", shape: "inline",

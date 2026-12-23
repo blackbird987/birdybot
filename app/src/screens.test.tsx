@@ -411,6 +411,15 @@ describe("the family of a thread", () => {
     expect(dialog.getByRole("link", { name: BOOKLET.title }).getAttribute("href")).toBe(threadHref(BOOKLET.thread_id));
     expect(dialog.getByRole("link", { name: "Print file for the booklet" })).toBeTruthy();
   });
+  it("shows where you are, once, also when that thread is done", async () => {
+    await opened();
+    const here = () => within(sheet()!).getAllByText("Page numbers in the booklet");
+    expect(here().map((e) => e.getAttribute("aria-current"))).toEqual(["page"]);
+    for (const fold of within(sheet()!).getAllByRole("button", { expanded: false })) fireEvent.click(fold);
+    await settle();
+    expect(within(sheet()!).getAllByRole("link").length).toBeGreaterThan(20);
+    expect(here()).toHaveLength(1);
+  });
   it("closes with its button", async () => {
     await opened();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));

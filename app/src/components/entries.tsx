@@ -127,7 +127,7 @@ function NeedCard({ entry, here }: Props) {
           {line && <p className="mt-2.5 line-clamp-4 text-[0.9375rem] text-need-text wrap-anywhere">{line}</p>}
           {more > 0 && <p className="mt-1 text-sm text-need-text/80">and {more} more open here</p>}
         </div>
-        <div className="grid auto-cols-fr grid-flow-col gap-[0.5625rem] px-4 pb-4">
+        <div className="flex flex-wrap gap-[0.5625rem] px-4 pb-4 *:flex-1 *:whitespace-nowrap">
           {item.discord_url && (
             <DiscordLink href={item.discord_url} variant="need">
               {wantsAnswer(item.kind) ? "Answer in Discord" : "Open in Discord"}

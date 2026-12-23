@@ -116,10 +116,23 @@ describe("a family", () => {
   });
   it("comes in rounds, the newest first and the branches last", () => {
     const done = [{ round: 1, repo: "harbor", count: 2 }, { round: 3, repo: "kettle", count: 1 }, { round: null, repo: "harbor", count: 1 }];
-    const rounds = familyRounds(family([...members, child("6", null, "running")], done));
+    const rounds = familyRounds(family([...members, child("6", null, "running")], done), thread("1"));
     expect(rounds.map(({ round, active, done: rest }) => [round, active.map((m) => m.id), rest.length])).toEqual([
       [3, [], 1], [2, ["4"], 0], [1, ["3", "2"], 1], [null, ["6"], 1],
     ]);
+  });
+  it("gives the member you are reading its own row, and counts it once", () => {
+    const one = family([child("5", 2, "running")], [
+      { round: 2, repo: "harbor", count: 1 }, { round: 2, repo: "kettle", count: 3 }, { round: 1, repo: "harbor", count: 2 },
+    ]);
+    const seen = (here: ThreadSummary) =>
+      familyRounds(one, here).map(({ active, done }) => [active.map((m) => m.id), doneByRepo(done)]);
+    const kettle = { repo: "kettle", count: 3 };
+    const harbor = (count: number) => ({ repo: "harbor", count });
+    expect(seen(thread("1"))).toEqual([[["5"], [kettle, harbor(1)]], [[], [harbor(2)]]]);
+    expect(seen(child("5", 2, "running"))).toEqual(seen(thread("1")));
+    expect(seen(child("4", 2))).toEqual([[["5", "4"], [kettle]], [[], [harbor(2)]]]);
+    expect(seen(child("3", 1))).toEqual([[["5"], [kettle, harbor(1)]], [["3"], [harbor(1)]]]);
   });
   it("counts what is done per project over all rounds", () => {
     expect(doneByRepo([

@@ -131,7 +131,8 @@ function DoneList({ family, round, name, place, current }: Omit<DoneProps, "done
       <PagedRows name={`family:${name}`} paged={paged} first={30}>
         {(items) => (
           <ul>
-            {items.map((member) => (
+            {/* The one you are reading has its own row above these. */}
+            {items.filter(({ id }) => id !== current).map((member) => (
               <li key={member.id}>
                 <Member member={member} home={repo} place={place} current={current} />
               </li>
@@ -184,9 +185,9 @@ export function FamilyFold({ family }: { family: FamilySummary }) {
         type="button"
         aria-expanded={open}
         onClick={toggle}
-        className="flex min-h-11 w-full items-center gap-3 bg-card px-4 py-[0.6875rem] text-start text-[0.90625rem] text-medium hover:bg-muted"
+        className="flex min-h-11 w-full items-center gap-[0.8125rem] bg-card px-4 py-[0.6875rem] text-start text-[0.90625rem] text-medium hover:bg-muted"
       >
-        <StatusIcon status={familyStatus(family)} hidden className="size-5" />
+        <StatusIcon status={familyStatus(family)} hidden className="mx-px size-5" />
         <span className="min-w-0 flex-1">{familyText(family)}</span>
         <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
       </button>
