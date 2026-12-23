@@ -57,6 +57,7 @@ from bot.claude.runner.git_merge import (  # noqa: F401
     MERGE_FAIL_GENERIC,
     MERGE_FAIL_ORPHANED_INDEX,
     MERGE_FAIL_RECOVERY_FAILED,
+    MERGE_FAIL_STRAY_FILES,
     PrecheckResult,
 )
 from bot.claude.runner.worktrees import (  # noqa: F401

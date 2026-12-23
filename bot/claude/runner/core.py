@@ -305,6 +305,9 @@ class ClaudeRunner(
         # session's in-flight merge. Values are MERGE_FAIL_* constants.
         # See §3 of the t-4114 orphaned-index plan.
         self._last_merge_failure_kind: dict[str, str] = {}
+        # Beside it: which untracked files were involved in a failed merge and
+        # where they are now. Absent when none were.
+        self._last_merge_failure_note: dict[str, str] = {}
 
         # Per-repo lock: serializes git-metadata-mutating operations
         # (worktree add/remove, merge, branch delete) to prevent lock file races

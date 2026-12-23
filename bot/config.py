@@ -1415,6 +1415,13 @@ VAULT_DIR: Path = Path(
     os.getenv("CLAUDE_BOT_VAULT_DIR") or str(Path.home() / ".config" / "claude-bot")
 ).expanduser()
 
+# Where a merge puts untracked files that were in its way. Outside data/, which
+# is inside the bot's own repo. docs/design/merge-stray-files.md
+MERGE_ASIDE_DIR: Path = Path(
+    os.getenv("CLAUDE_BOT_MERGE_ASIDE_DIR")
+    or str(Path.home() / ".local" / "share" / "claude-bot" / "moved-aside")
+).expanduser()
+
 # Declared nudges (bot/engine/nudges.py): recurring messages the bot sends into
 # a thread unprompted. Deliberately in the repo, not in DATA_DIR: data/ is
 # gitignored runtime state, and a habit engine that disappears on a state reset

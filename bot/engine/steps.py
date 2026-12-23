@@ -908,6 +908,21 @@ def merge_blocks_ship(msg: str) -> bool:
     return merge_msg_repo_unusable(msg) or merge_msg_release_orphaned(msg)
 
 
+def _merge_failure_text(
+    ctx: RequestContext, inst: Instance, *, for_post: bool = False,
+) -> str:
+    """The banner for this attempt's failure, after the note on untracked files.
+
+    The note goes first because a reader of the stored text clips it from the
+    end. In a post only the note is escaped: the banner's markup is meant.
+    """
+    banner = merge_failed_banner(ctx.runner._last_merge_failure_kind.get(inst.id))
+    note = ctx.runner._last_merge_failure_note.get(inst.id)
+    if not note:
+        return banner
+    return f"{ctx.messenger.escape(note) if for_post else note}\n\n{banner}"
+
+
 async def merge_and_record(
     ctx: RequestContext, inst: Instance, *, owner_approved: bool = False,
 ) -> str:
@@ -919,11 +934,11 @@ async def merge_and_record(
     set it to None, so they cleared nothing, and only the chain path stopped
     short of deploy bookkeeping on a tree missing a release.
 
-    On failure it refreshes the pending merge's failure kind, so the banner a
-    retry shows matches this attempt. On success it drops the pending merge,
-    clears the branch from every instance and from history, and refreshes
-    deploy state unless ``merge_blocks_ship``. Returns the runner's message;
-    tagging, posting and closing stay with the caller.
+    On failure it refreshes the pending merge's failure kind and text, so what
+    a retry leaves behind matches this attempt. On success it drops the pending
+    merge, clears the branch from every instance and from history, and
+    refreshes deploy state unless ``merge_blocks_ship``. Returns the runner's
+    message; tagging, posting and closing stay with the caller.
     """
     branch_name = inst.branch  # Save before the merge clears it
     if not branch_name:
@@ -936,6 +951,7 @@ async def merge_and_record(
     if merge_msg_is_failure(msg):
         ctx.store.set_pending_merge_failure_kind(
             inst.id, ctx.runner._last_merge_failure_kind.get(inst.id),
+            message=_merge_failure_text(ctx, inst),
         )
         return msg
     ctx.store.clear_pending_merge(inst.id)
@@ -984,17 +1000,17 @@ async def record_merge_failure(
     """
     channel_id = channel_id or ctx.channel_id
     failure_kind = ctx.runner._last_merge_failure_kind.get(inst.id)
-    msg = merge_failed_banner(failure_kind)
     try:
         await ctx.messenger.send_text(
-            channel_id, lead + msg,
+            channel_id, lead + _merge_failure_text(ctx, inst, for_post=True),
             buttons=merge_failed_button_specs(inst.id), silent=silent,
         )
     except Exception:
         log.debug("Failed to post the merge-failed banner for %s", inst.id, exc_info=True)
     ctx.store.set_pending_merge(
         inst.id, session_id=session_id, channel_id=channel_id,
-        repo_name=inst.repo_name, message=msg, failure_kind=failure_kind,
+        repo_name=inst.repo_name, message=_merge_failure_text(ctx, inst),
+        failure_kind=failure_kind,
         branch=inst.branch, target=inst.original_branch,
     )
     from bot.engine import waiting

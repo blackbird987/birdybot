@@ -201,8 +201,12 @@ class ChainsMixin:
 
     def set_pending_merge_failure_kind(
         self, instance_id: str, failure_kind: str | None,
+        message: str | None = None,
     ) -> None:
         """Update the failure_kind on an existing pending_merge entry.
+
+        ``message`` replaces the stored text with this attempt's, so it never
+        names a file that is no longer in the way. Omitted, the text stays.
 
         Used by Try-Merge-Again flows: the original set_pending_merge call
         already captured channel/session context; a follow-up merge attempt
@@ -214,6 +218,8 @@ class ChainsMixin:
         if not meta:
             return
         meta["failure_kind"] = failure_kind or ""
+        if message is not None:
+            meta["message"] = message
         self.save()
 
     def set_pending_merge_resolver(

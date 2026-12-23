@@ -30,15 +30,18 @@ import inspect
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import (  # noqa: E402
     RELEASE_ORPHANED_MARKER, REPO_UNUSABLE_MARKER, Instance, InstanceOrigin,
     InstanceStatus, InstanceType,
 )
 from bot.engine import branch_actions, deploy, resolver, steps  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
+from bot.store.chains import ChainsMixin  # noqa: E402
 
 FAILS: list[str] = []
 
@@ -72,9 +75,11 @@ class Store:
     def clear_pending_merge(self, iid):
         self.pending.pop(iid, None)
 
-    def set_pending_merge_failure_kind(self, iid, kind):
+    def set_pending_merge_failure_kind(self, iid, kind, message=None):
         if iid in self.pending:
             self.pending[iid]["failure_kind"] = kind or ""
+            if message is not None:
+                self.pending[iid]["message"] = message
 
     def set_pending_merge(self, iid, **kw):
         self.pending[iid] = kw
@@ -107,6 +112,7 @@ class Runner:
     def __init__(self, msg: str, kind: str | None = None):
         self.msg = msg
         self._last_merge_failure_kind = {}
+        self._last_merge_failure_note = {}
         self.kind = kind
 
     async def merge_branch(self, inst):
@@ -320,6 +326,85 @@ def test_finalize_reports_stopped_on_blocked_tree() -> None:
           src.count("return MergeOutcome.STOPPED") == 2)
 
 
+FOLDER = "~/.local/share/claude-bot/moved-aside/r/2026-12-23_101112-t-1"
+
+
+def test_stray_file_note() -> None:
+    """The unattended paths log the runner's message, so the note is all the user sees."""
+    names = ", ".join(f"some_long_folder/some_long_name_{i}.md" for i in range(5))
+    note = f"5 untracked files could not be put back, the copy is in {FOLDER}: {names}"
+    for kind in ("stray_files", "generic_failure"):
+        inst = make_inst("t-1")
+        store, messenger = Store(inst), Messenger()
+        messenger.escape = lambda text: text.replace("_", "\\_")
+        ctx, _ = make_ctx(Runner("Merge failed: x"), store, messenger)
+        ctx.runner._last_merge_failure_kind["t-1"] = kind
+        ctx.runner._last_merge_failure_note["t-1"] = note
+        run(steps.record_merge_failure(ctx, inst, session_id="s1", lead="Lead.\n\n"))
+        banner = steps.merge_failed_banner(kind)
+        check(f"{kind}: the post is lead, escaped note, banner",
+              messenger.sent[0]["text"] == f"Lead.\n\n{messenger.escape(note)}\n\n{banner}",
+              messenger.sent[0]["text"])
+        stored = store.pending["t-1"]
+        check(f"{kind}: the stored message is the plain note, then the banner",
+              stored["message"] == f"{note}\n\n{banner}", stored["message"])
+        prefix = resolver._merge_context_prefix(stored)
+        check(f"{kind}: the folder survives the clip in the session's prefix",
+              FOLDER in prefix and "\u2026" in prefix, prefix)
+
+    inst = make_inst("t-1")
+    store, messenger = Store(inst), Messenger()
+    ctx, _ = make_ctx(Runner("Merge failed: x"), store, messenger)
+    run(steps.record_merge_failure(ctx, inst, session_id="s1", lead="Lead.\n\n"))
+    banner = steps.merge_failed_banner(None)
+    check("without a note the post and the stored message are only the banner",
+          messenger.sent[0]["text"] == f"Lead.\n\n{banner}"
+          and store.pending["t-1"]["message"] == banner)
+
+
+def test_retry_replaces_old_note() -> None:
+    def body(deploys, cleared):
+        inst = make_inst("t-1")
+        store = Store(inst)
+        store.pending["t-1"] = {"failure_kind": "stray_files", "message": "old.md is in the way"}
+        ctx, _ = make_ctx(Runner("Merge failed: other", kind="generic_failure"), store)
+        text, _msg = run(steps.merge_from_user(ctx, inst))
+        check("a failed retry replaces the stored note",
+              store.pending["t-1"]["message"] == steps.merge_failed_banner("generic_failure"),
+              str(store.pending))
+        ctx.runner._last_merge_failure_note["t-1"] = "new.md is in the way"
+        text, _msg = run(steps.merge_from_user(ctx, inst))
+        check("a retry with its own note stores that one",
+              store.pending["t-1"]["message"].startswith("new.md is in the way\n\n"))
+        check("the card does not add the note to a message that has it",
+              "new.md" not in text, text)
+    patched(body)
+
+    # The real store, since the double above only copies its shape.
+    real = ChainsMixin()
+    real._pending_merges = {}
+    real.save = lambda: None
+    real.set_pending_merge_failure_kind("t-1", "x", message="m")
+    check("the store opens no entry on a retry", real._pending_merges == {})
+    real._pending_merges["t-1"] = {"failure_kind": "a", "message": "old"}
+    real.set_pending_merge_failure_kind("t-1", "b")
+    check("the store keeps the message when none is given",
+          real._pending_merges["t-1"] == {"failure_kind": "b", "message": "old"})
+    real.set_pending_merge_failure_kind("t-1", "b", message="new")
+    check("the store refreshes the message with the kind",
+          real._pending_merges["t-1"]["message"] == "new")
+
+
+def test_sandbox_refusal_drops_old_note() -> None:
+    runner = ClaudeRunner()
+    inst = make_inst("t-1")
+    runner._last_merge_failure_note["t-1"] = "old.md is in the way"
+    with mock.patch.object(runner, "_sandbox_merge_block", lambda _i: "Merge failed: sandboxed"):
+        msg = run(runner.merge_branch(inst))
+    check("a sandbox refusal shows no note from an earlier attempt",
+          msg == "Merge failed: sandboxed" and "t-1" not in runner._last_merge_failure_note)
+
+
 def test_every_path_uses_the_helper() -> None:
     src = inspect.getsource(resolver._on_resolve_merge)
     check("both resolver exits merge through merge_from_user",
@@ -340,6 +425,9 @@ def main() -> int:
     test_button_holds_thread_on_blocked_tree()
     test_unattended_failure_recorded_when_post_fails()
     test_finalize_reports_stopped_on_blocked_tree()
+    test_stray_file_note()
+    test_retry_replaces_old_note()
+    test_sandbox_refusal_drops_old_note()
     test_every_path_uses_the_helper()
     print()
     print(f"{len(FAILS)} failure(s)" if FAILS else "All checks passed")

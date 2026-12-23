@@ -112,6 +112,7 @@ class FakeRunner:
     def __init__(self, store):
         self.store = store
         self._last_merge_failure_kind: dict = {}
+        self._last_merge_failure_note: dict = {}
         self.reboots: list[dict] = []
 
     def request_reboot(self, data, **kw):

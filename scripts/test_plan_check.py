@@ -98,6 +98,7 @@ class Runner:
         self.is_draining = False
         self.replayed = []
         self._last_merge_failure_kind = {}
+        self._last_merge_failure_note = {}
 
     def begin_task(self, *a, **kw):
         pass

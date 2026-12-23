@@ -5,6 +5,8 @@
 ### Fixed
 - **A wait like `2h30m` is now read as two and a half hours.** The bot used to fall back to three minutes without a word. Waits (`/wake`), job watches (`/watch`), `/schedule` and `scripts/schedule.py` all take it, with the largest unit first. In a wait or a watch, `2h 30m` with a space works too, where the second half used to be dropped.
 - When a session writes a wait the bot cannot read, the confirmation names it and says which time is used instead. `scripts/schedule.py` now refuses such a value: it used to read `24hours` as 24 hours and `2h30m` as two. Design: `docs/design/watches.md`. Harness: `scripts/test_schedule_durations.py`.
+- **A stray file no longer blocks a merge.** When the main repo holds an untracked file at a path the branch adds, git refuses the merge, even for an identical file. The bot now moves such files to `~/.local/share/claude-bot/moved-aside/` and merges again, and the merge message names the files and the folder. A copy identical to the merged file is removed, any other is kept. If the merge still fails, the files go back and nothing is overwritten. Setting: `CLAUDE_BOT_MERGE_ASIDE_DIR`.
+- When untracked files do stop a merge (a stray folder where the branch adds a file, for example), the failure message now names them, also for merges nobody was watching. Design: `docs/design/merge-stray-files.md`. Harness: `scripts/test_merge_stray_files.py`.
 
 ## v0.102.49, The last 10% of the week stays for you (2026-12-22)
 
