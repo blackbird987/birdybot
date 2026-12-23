@@ -173,7 +173,7 @@
         },
         "running": {
           "type": "integer",
-          "description": "Sessions running in this repo, those of another repo's family too."
+          "description": "Live sessions in this repo, those of another repo's family too."
         },
         "waiting": {
           "type": "integer",
@@ -220,7 +220,8 @@
           "description": "What it does at this moment: a file, a command."
         },
         "started_at": {
-          "type": "number"
+          "type": "number",
+          "description": "For a queued one: when it was asked for."
         },
         "context_pct": {
           "type": [
@@ -231,6 +232,7 @@
         "state": {
           "type": "string",
           "enum": [
+            "queued",
             "running",
             "stalled"
           ]
@@ -248,7 +250,7 @@
         "state"
       ],
       "additionalProperties": false,
-      "description": "A run that is going right now."
+      "description": "A run that is going right now, or waits for its place."
     },
     "ThreadState": {
       "type": "string",
@@ -373,7 +375,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Null for a branch, and for what another member started."
         },
         "repo": {
           "type": "string"
@@ -401,7 +404,8 @@
           "type": "object",
           "properties": {
             "running": {
-              "type": "integer"
+              "type": "integer",
+              "description": "Queued ones too."
             },
             "needs_you": {
               "type": "integer"
@@ -470,7 +474,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "With `round` only the members of that wave, null for the branches."
+      "description": "With `round` only the members of that wave, null for those without one."
     },
     "FamilyPage": {
       "type": "object",
@@ -700,7 +704,7 @@
           "items": {
             "$ref": "#/definitions/ThreadSummary"
           },
-          "description": "The threads behind `waiting` and `running`, and those that are pinned."
+          "description": "The threads behind `waiting` and `running`, and those that are pinned. Members of a family in `families` are inside that family and not in here."
         },
         "archive": {
           "type": "object",

@@ -45,11 +45,16 @@ const bookletPages: [repo: string, title: string][] = [
   ["paper-lantern", "Ship to the harbour office"],
 ];
 
+/** Split off, then it started a helper of its own. That one's round is not a round of the booklet. */
+const PAGE_COLOUR = { thread_id: fakeId(424), title: "Colour of the page numbers", repo: "tide-tables" };
+
 const booklet: ThreadSummary[] = [
   thread(420, "paper-lantern", "Print file for the booklet", "running", "Laying out page 31 of 48", minutesAgo(3), { parent: spawned(BOOKLET, 2) }),
   thread(421, "harbor", "Berth table for the booklet", "running", "Comparing 64 berths with the map", minutesAgo(2), { parent: spawned(BOOKLET, 2) }),
   thread(422, "paper-lantern", "Cover photo in print quality", "failed", "The photo is too small to print, and there is no larger one.", minutesAgo(38), { parent: spawned(BOOKLET, 2) }),
   thread(423, "tide-tables", "Page numbers in the booklet", "completed", "Every page has its number again.", minutesAgo(47), { parent: spawned(BOOKLET, 2) }),
+  thread(424, "tide-tables", PAGE_COLOUR.title, "completed", "Grey, at 70 percent.", minutesAgo(33), { pinned: true, parent: branched({ thread_id: ANSWER_THREAD, title: "Page numbers in the booklet", repo: "tide-tables" }) }),
+  thread(425, "paper-lantern", "Test print in grey", "queued", "Waits for a free place", minutesAgo(1), { parent: spawned(PAGE_COLOUR, 2) }),
   ...bookletPages.map(([repo, title], n) =>
     thread(600 + n, repo, title, "completed", "Done, and in the booklet.", hoursAgo(n < 15 ? 26 + n / 3 : 2 + n / 5), {
       parent: spawned(BOOKLET, n < 15 ? 1 : 2),
@@ -83,17 +88,17 @@ export const parents: ThreadSummary[] = [
   thread(430, "harbor", SIGNS.title, "completed", "All signs are at the printer.", daysAgo(4)),
 ];
 
-const live = (n: number, headline: string, activity: string, started: number, context: number): LiveSession => {
+const live = (
+  n: number, headline: string, activity: string, started: number, context: number | null, state: LiveSession["state"] = "running",
+): LiveSession => {
   const { id, repo, title } = members.find((t) => t.id === fakeId(n))!;
-  return {
-    instance_id: `t-${n}`, thread_id: id, repo, title, headline, activity,
-    started_at: started, context_pct: context, state: "running",
-  };
+  return { instance_id: `t-${n}`, thread_id: id, repo, title, headline, activity, started_at: started, context_pct: context, state };
 };
 
 export const liveMembers: LiveSession[] = [
   live(420, "Laying out the booklet", "Laying out page 31 of 48", minutesAgo(16), 37),
   live(421, "Making the berth table", "Comparing 64 berths with the map", minutesAgo(9), 22),
+  live(425, "Printing one page in grey", "Waits for a free place", minutesAgo(1), null, "queued"),
   live(5288, "Writing a moss page", "Reading the field notes", minutesAgo(7), 12),
   live(5289, "Writing a moss page", "Choosing a photo", minutesAgo(6), 14),
   live(5290, "Writing a moss page", "Drawing the map", minutesAgo(5), 9),

@@ -28,8 +28,9 @@ describe("diffs", () => {
     expect(diff).toMatchObject({ added: 1, removed: 1, file: "x.sql" });
     expect(diff.lines.map((l) => l.text).join("\n")).toBe(text);
   });
-  it("has no name for a file that is gone", () => {
-    expect(readDiff("patch", "--- a/x\n+++ /dev/null\n-a")).toMatchObject({ file: null, removed: 1 });
+  it("names a file that is gone by what it was called", () => {
+    expect(readDiff("patch", "--- a/x\n+++ /dev/null\n-a")).toMatchObject({ file: "x", removed: 1 });
+    expect(readDiff("patch", "--- /dev/null\n+++ b/x\n+a")).toMatchObject({ file: "x", added: 1 });
   });
 });
 

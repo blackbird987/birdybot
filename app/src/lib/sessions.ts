@@ -82,9 +82,7 @@ export function groupSessions(
   }
   for (const live of running) unit(live.thread_id, live.thread_id).live.push(live);
   for (const family of families) unit(family.parent.id, family.parent.id);
-  // One that is in a family on this page has its row in there.
-  const shown = new Set(families.map((f) => f.parent.id));
-  for (const { id, pinned, parent } of threads) if (pinned && !shown.has(parent?.thread_id ?? "")) unit(id, id);
+  for (const { id, pinned } of threads) if (pinned) unit(id, id);
 
   const groups: Groups = { needsYou: [], running: [], yourTurn: [], pinned: [] };
   for (const { needs, turns, pinned, ...entry } of units.values()) {
@@ -143,10 +141,12 @@ export const sortMembers = (members: readonly ThreadSummary[]): ThreadSummary[] 
     (a, b) => pressing(a.state) - pressing(b.state) || b.id.length - a.id.length || (a.id < b.id ? 1 : -1),
   );
 
-const roundOf = (member: ThreadSummary): Round | null => member.parent?.round ?? null;
+/** Which wave of this family. A member counts its own waves, those say nothing here. */
+export const roundIn = (family: FamilySummary, { parent }: ThreadSummary): Round | null =>
+  parent?.thread_id === family.parent.id ? parent.round : null;
 
 export interface RoundView {
-  /** Null for the branches. */
+  /** Null for the branches, and for what another member started. */
   round: Round | null;
   active: ThreadSummary[];
   done: FamilyDone[];
@@ -158,6 +158,7 @@ export interface RoundView {
  */
 export function familyRounds(family: FamilySummary, here: ThreadSummary): RoundView[] {
   let { active, done } = family;
+  const roundOf = (member: ThreadSummary) => roundIn(family, member);
   if (here.id !== family.parent.id && active.every((m) => m.id !== here.id)) {
     const counted = done.find((d) => d.round === roundOf(here) && d.repo === here.repo);
     active = [...active, here];

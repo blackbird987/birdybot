@@ -101,7 +101,7 @@ it("writes times, lengths and sizes", () => {
   expect(ago(NOW + 7200, NOW)).toBe("in 2h");
   expect(ago(NOW, NOW)).toBe("just now");
   expect([45, 725, 7800, -3].map(duration)).toEqual(["45s", "12m 05s", "2h 10m", "0s"]);
-  expect([45, 725, 840, 7800].map(minutes)).toEqual(["45s", "12 min", "14 min", "2h 10m"]);
+  expect([45, 59.6, 725, 840, 3599.6, 7800].map(minutes)).toEqual(["45s", "1 min", "12 min", "14 min", "1h 00m", "2h 10m"]);
   expect([500, 2048, 3 * 1024 * 1024].map(bytes)).toEqual(["500 B", "2 KB", "3.0 MB"]);
 });
 

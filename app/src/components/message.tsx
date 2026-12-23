@@ -1,6 +1,5 @@
 import { Check, Circle, FileText, KeyRound, Paperclip } from "lucide-react";
 import type { ReactNode } from "react";
-import type { CardColor } from "../../contract";
 import { openActions } from "../lib/facts";
 import { type ContentItem, isOpenQuestion } from "../lib/fold";
 import { bytes } from "../lib/format";
@@ -10,7 +9,7 @@ import { Markdown } from "./markdown";
 import { statusOf, StatusIcon } from "./status";
 
 /** Everything about a message that its text does not say. `bad` is what went wrong. */
-export function flagsOf(item: ContentItem): { label: string; bad?: boolean }[] {
+function flagsOf(item: ContentItem): { label: string; bad?: boolean }[] {
   const flags: { label: string; bad?: boolean }[] = [];
   if (item.type === "said") {
     if (item.untrusted) flags.push({ label: "From the other machine, not trusted" });
@@ -50,13 +49,6 @@ export function Flags({ item, className }: { item: ContentItem; className?: stri
   );
 }
 
-const EDGE: Record<CardColor, string> = {
-  green: "border-rail",
-  gold: "border-rail",
-  blurple: "border-rail",
-  red: "border-fail",
-};
-
 function FileRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (
     <li className="flex items-start gap-2 text-[0.92em] opacity-80 [&_svg]:mt-[0.2em] [&_svg]:size-4 [&_svg]:shrink-0">
@@ -93,7 +85,13 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
   const titled = item.type === "card" && item.title !== "";
   return (
     <div className="min-w-0 space-y-3">
-      {titled && <h3 className="text-[1.0625rem] leading-snug font-bold tracking-[-0.02em] wrap-anywhere">{item.title}</h3>}
+      {titled && (
+        <h3 className="flex gap-2 text-[1.0625rem] leading-snug font-bold tracking-[-0.02em]">
+          {/* The only colour of a card that means something here. */}
+          {item.color === "red" && <StatusIcon status={statusOf("failed")} hidden className="mt-0.5 size-5" />}
+          <span className="min-w-0 wrap-anywhere">{item.title}</span>
+        </h3>
+      )}
       {text && <Markdown text={text} as={item.type === "answer" ? "answer" : titled ? "inside" : "plain"} />}
       {item.type === "answer" && item.errorText && (
         <pre
@@ -105,7 +103,7 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
         </pre>
       )}
       {item.type === "card" && item.fields.length > 0 && (
-        <dl className={cn("space-y-3 border-s-2 ps-3.5", EDGE[item.color])}>
+        <dl className="space-y-3 border-s-2 border-rail ps-3.5">
           {item.fields.map(([name, value], n) => (
             <div key={n}>
               <dt className="text-[0.8125rem] font-semibold text-muted-foreground wrap-anywhere">{name}</dt>

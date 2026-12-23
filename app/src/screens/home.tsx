@@ -1,5 +1,6 @@
 import type { HomeResponse, RepoSummary } from "../../contract";
 import { ActiveGroups } from "../components/entries";
+import { WHOLE_ROW } from "../components/links";
 import { useFold } from "../components/motion";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
@@ -9,10 +10,6 @@ import { fullestWeek, UsageAccount } from "../components/usage";
 import { useData, useHome } from "../lib/data";
 import { repoHref, type Sample } from "../lib/router";
 import { groupSessions } from "../lib/sessions";
-
-/** The whole card or row around it can be tapped. */
-const PROJECT_LINK =
-  "outline-none after:absolute after:inset-0 hover:after:bg-white/3 focus-visible:after:rounded-[inherit] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2";
 
 function Counts({ repo }: { repo: RepoSummary }) {
   if (repo.waiting === 0 && repo.running === 0) return null;
@@ -38,7 +35,7 @@ const ProjectCard = ({ repo }: { repo: RepoSummary }) => (
   <li className="relative min-w-0 overflow-hidden rounded-[1.125rem] bg-card p-[0.8125rem]">
     <ProjectMark name={repo.name} className="size-[2.125rem]" />
     <h3 className="mt-[0.5625rem] mb-1 text-sm leading-[1.35] font-semibold tracking-[-0.018em]">
-      <a href={repoHref(repo.name)} className={PROJECT_LINK}>
+      <a href={repoHref(repo.name)} className={WHOLE_ROW}>
         <span className="line-clamp-2 wrap-anywhere">{repo.name}</span>
       </a>
     </h3>
@@ -51,7 +48,7 @@ const ProjectRow = ({ repo }: { repo: RepoSummary }) => (
     <ProjectMark name={repo.name} />
     <div className="min-w-0 flex-1">
       <h3 className="leading-[1.35] font-semibold tracking-[-0.018em]">
-        <a href={repoHref(repo.name)} className={PROJECT_LINK}>
+        <a href={repoHref(repo.name)} className={WHOLE_ROW}>
           <span className="line-clamp-2 wrap-anywhere">{repo.name}</span>
         </a>
       </h3>

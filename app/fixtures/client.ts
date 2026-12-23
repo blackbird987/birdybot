@@ -1,5 +1,6 @@
 import type { ThreadResponse, ThreadSummary } from "../contract";
 import type { AppData } from "../src/lib/data";
+import { roundIn } from "../src/lib/sessions";
 import { answerEvents } from "./answer-thread";
 import { choices, LOG_STARTED, NOW, recorder } from "./build";
 import { ANSWER_THREAD } from "./families";
@@ -74,7 +75,7 @@ export const fixtureData: AppData = {
   async family(parentId, { round, cursor: from }) {
     const family = familyOf(parentId);
     if (!family || family.parent.id !== parentId) return null;
-    const done = doneMembers(family).filter((t) => round === undefined || (t.parent?.round ?? null) === round);
+    const done = doneMembers(family).filter((t) => round === undefined || roundIn(family, t) === round);
     const { items, cursor } = pageOf(done, from, FAMILY_PAGE);
     return { members: items, cursor };
   },

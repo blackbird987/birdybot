@@ -8,7 +8,7 @@
 - A thread made with the Branch button now remembers the thread it came from (`ThreadInfo.branched_from`), so the app can show it in that family. Nothing in Discord changes, and threads branched before this have no such link. Harness: `scripts/test_branched_from.py`.
 
 ### Changed
-- **The own app now has one design, Calm.** The three looks to choose from are gone. Home shows what needs you, what runs, your turn, your projects and usage. Each status colour has one meaning everywhere and each project keeps its own colour. Answers get headings, full tables, code blocks with a copy button and red and green diff lines. Pages slide and rows open with a short animation, which the phone's reduced motion setting turns off. It is still invented sample data, with links to Discord for every action. Rules: `docs/design/own-app.md` section 11.
+- **The own app now has one design, Calm.** The three looks to choose from are gone. Home shows what needs you, what runs, your turn, your projects and usage. Each status colour has one meaning everywhere and each project has the same colour on every screen. Answers get headings, full tables, code blocks with a copy button and red and green diff lines. Pages slide and rows open with a short animation, which the phone's reduced motion setting turns off. It is still invented sample data, with links to Discord for every action. Rules: `docs/design/own-app.md` section 11.
 
 ## v0.102.51, The event log tells the truth about failed edits (2026-12-23)
 

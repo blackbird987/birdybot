@@ -263,10 +263,10 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 ## 10. What this doc does not establish
 
-Phase 1 has code, and phase 2 has its screens, on sample data: no real thread has
-been shown in them, and they have not been tried on the owner's phone. The usage numbers are one month of logs. The PWA
-limits (push buttons, widgets, background recording) are unverified on the
-owner's phone. The phase order comes from reading the code; the rest of phase 2
+Phase 1 has code, and phase 2 has its screens, on sample data: no real thread
+has been shown in them, and they have not been tried on the owner's phone. The
+usage numbers are one month of logs. The PWA limits (push buttons, widgets,
+background recording) are unverified on the owner's phone. The phase order comes from reading the code; the rest of phase 2
 and phases 3 to 5 have not been sized or tried. The Telegram reading in section 3
 is inferred from commit counts, since no reason for the strip was recorded.
 
@@ -301,7 +301,11 @@ is inferred from commit counts, since no reason for the strip was recorded.
   and stays active while any member runs or needs the owner.
 - The parent's project shows the whole family. A member's own project shows only
   its own sessions, each with a line that names the parent and its project. No
-  session is listed twice on one page.
+  session is listed twice on one page, so a pinned member of a family that is
+  shown stays inside it. The server leaves such members out of `threads`.
+- Rounds are the parent's spawn waves. A branch has none, and neither has what
+  another member started: that one's rounds are its own.
+- A session that waits for its place counts as running, and says "Queued".
 - The biggest real family has 288 members (counted 2026-12-23). So active
   members are sent in full and finished ones as counts per project, with a page
   of them on request.

@@ -2,14 +2,13 @@ import { X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { FamilySummary, ThreadSummary } from "../../contract";
 import { closeTo, threadHref } from "../lib/router";
-import { familyRounds, familyText } from "../lib/sessions";
-import { cn } from "../lib/utils";
+import { familyRounds, familyText, roundIn } from "../lib/sessions";
 import { Members } from "./family";
 import { IN_SHEET } from "./links";
 import { Panel } from "./panel";
 import { Row } from "./row";
 import { statusOf } from "./status";
-import { buttonVariants } from "./ui/button";
+import { Button } from "./ui/button";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -24,7 +23,7 @@ function FamilyList({ family, thread }: { family: FamilySummary; thread: ThreadS
   const { parent } = family;
   const isParent = parent.id === thread.id;
   const rounds = familyRounds(family, thread);
-  const mine = isParent ? rounds[0]?.round : thread.parent?.round;
+  const mine = isParent ? rounds[0]?.round : roundIn(family, thread);
   const nameOf = (round: number | null) => {
     if (round === null) return "Branches";
     if (round !== mine) return `Round ${round}`;
@@ -106,9 +105,9 @@ export function FamilySheet({ family, thread, open }: { family: FamilySummary; t
               </h2>
               <p className="text-sm text-muted-foreground">{familyText(family)}</p>
             </div>
-            <button type="button" aria-label="Close" onClick={close} className={cn(buttonVariants({ variant: "icon" }))}>
+            <Button variant="icon" aria-label="Close" onClick={close}>
               <X aria-hidden />
-            </button>
+            </Button>
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <FamilyList family={family} thread={thread} />

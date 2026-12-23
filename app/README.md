@@ -49,7 +49,8 @@ slash (`.../current/`), because the page loads its files by relative address.
   addresses.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
-  renders message text, `motion.tsx` the only one that names an animation.
+  renders message text, `motion.tsx` the only one that names a transition
+  between two views. How each of them moves is in `index.css`.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`) and thread.
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.

@@ -1,10 +1,10 @@
-import { ChevronDown, ChevronRight, Network } from "lucide-react";
+import { ChevronRight, Network } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { FamilySheet } from "../components/family-sheet";
 import { BackLink, DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody } from "../components/message";
-import { GlidingTitle, Unfold, useFold } from "../components/motion";
+import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { ProjectMark, ProjectName } from "../components/project";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
@@ -98,6 +98,7 @@ function Steps({ block, live, last }: { block: StepsBlock; live: LiveSession | n
   }
   const count = steps.length + (going ? 1 : 0);
   const time = going ? now - going.started_at : took;
+  const waits = going?.state === "queued";
   return (
     <section aria-label="Steps" className="overflow-hidden rounded-[1.125rem]">
       <button
@@ -109,10 +110,10 @@ function Steps({ block, live, last }: { block: StepsBlock; live: LiveSession | n
         <StatusIcon status={status} hidden className="size-5" />
         <span className="font-semibold">{status.label}</span>
         <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-muted-foreground">
-          {count} {count === 1 ? "step" : "steps"}
-          {time !== null && ` in ${minutes(time)}`}
+          {!waits && `${count} ${count === 1 ? "step" : "steps"}`}
+          {time !== null && `${waits ? "for" : " in"} ${minutes(time)}`}
         </span>
-        <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
+        <FoldArrow open={open} />
       </button>
       {open && (
         <Unfold>
@@ -225,7 +226,7 @@ function OlderTurn({ turn, thread }: { turn: Turn; thread: ThreadSummary }) {
           <span className="flex min-w-0 items-center gap-2">
             <StatusIcon status={statusOf(turnState(turn))} className="size-[1.0625rem]" />
             <span className="truncate">{turnTitle(turn)}</span>
-            <ChevronDown aria-hidden className={cn("size-3.5 shrink-0", open && "rotate-180")} />
+            <FoldArrow open={open} className="size-3.5 text-current" />
           </span>
         </button>
       </h2>
@@ -283,7 +284,7 @@ function Facts({ view }: { view: ThreadView }) {
   const { cost, branch } = threadFacts(items);
   const facts: [string, string][] = [
     [has_earlier ? "Cost, this part" : "Cost", cost === null ? "Unknown" : dollars(cost)],
-    live ? ["Running for", minutes(now - live.started_at)] : ["Last activity", when(thread.last_activity_at, now)],
+    live ? [live.state === "queued" ? "Queued for" : "Running for", minutes(now - live.started_at)] : ["Last activity", when(thread.last_activity_at, now)],
     ["Branch", branch ?? "None"],
   ];
   return (
@@ -418,7 +419,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
         <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-10 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
           <DiscordLink
             href={view.thread.discord_url}
-            className="pointer-events-auto mx-auto flex min-h-12 max-w-2xl rounded-3xl bg-[#1b1e24] shadow-[inset_0_1px_0_#ffffff0f] hover:bg-muted"
+            className="pointer-events-auto mx-auto flex min-h-12 max-w-2xl rounded-3xl bg-muted shadow-[inset_0_1px_0_#ffffff0f] hover:bg-border"
           >
             Reply in Discord
           </DiscordLink>

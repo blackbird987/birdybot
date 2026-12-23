@@ -27,29 +27,32 @@ const saying = (to: RowTo, of: WaitingItem | LiveSession, text: string): string 
 type Props = { entry: Entry; here?: string | undefined };
 
 /** How an entry reads as a row. */
-function rowOf({ waiting: [item], live, ...entry }: Entry): Omit<RowProps, "place"> & { item?: WaitingItem } {
-  const from = entry.family ? null : entry.thread?.parent;
+function rowOf(entry: Entry): Omit<RowProps, "place"> {
+  const { waiting: [item], live, family, thread } = entry;
+  const from = family ? null : thread?.parent;
   if (item) {
     const status = waitingStatus(item.kind);
-    const to = about({ ...entry, waiting: [], live }, item);
+    const to = about(entry, item);
     const said = saying(to, item, item.detail);
     // Amber and white say what it is, these two do not.
     const line = status.tone === "fail" || status.tone === "quiet" ? [status.label, said].filter(Boolean).join(": ") : said;
-    return { item, status, to, line, time: item.since, from };
+    return { status, to, line, time: item.since, from };
   }
-  const run = live.find((s) => s.thread_id === entry.family?.parent.id) ?? live[0];
+  const run = live.find((s) => s.thread_id === family?.parent.id) ?? live[0];
   if (run) {
     const status = statusOf(run.state);
-    const to = about({ ...entry, waiting: [], live }, run);
-    const line = saying(to, run, run.headline);
-    return { status, to, line: run.state === "stalled" ? `${status.label}: ${line}` : line, time: run.started_at, from };
+    const to = about(entry, run);
+    const said = saying(to, run, run.headline);
+    // It is under Running, so only what is not quite that says so.
+    const line = run.state === "running" ? said : `${status.label}: ${said}`;
+    return { status, to, line, time: run.started_at, from };
   }
-  const thread = entry.family?.parent ?? entry.thread;
+  const shown = family?.parent ?? thread;
   return {
-    status: statusOf(thread?.state ?? "completed"),
-    to: about({ ...entry, waiting: [], live }),
-    line: thread?.last_line,
-    time: thread?.last_activity_at,
+    status: statusOf(shown?.state ?? "completed"),
+    to: about(entry),
+    line: shown?.last_line,
+    time: shown?.last_activity_at,
     from,
   };
 }
@@ -108,24 +111,24 @@ function ReadHere({ to }: { to: NonNullable<ReturnType<typeof leadsTo>> }) {
 
 /** Something that needs the owner, with room for what it asks. */
 function NeedCard({ entry, here }: Props) {
-  const { item, line, ...row } = rowOf(entry);
-  if (!item || row.status.tone !== "need") {
-    const { item: _, ...plain } = rowOf(entry);
+  const [item, ...more] = entry.waiting;
+  const row = rowOf(entry);
+  const { status, to, line } = row;
+  if (!item || status.tone !== "need") {
     return (
       <EntryPanel entry={entry}>
-        <Row {...plain} place={PLACE} here={here} className={row.status.tone === "fail" ? "bg-fail-card" : "bg-card"} />
+        <Row {...row} place={PLACE} here={here} className={status.tone === "fail" ? "bg-fail-card" : "bg-card"} />
       </EntryPanel>
     );
   }
-  const heading = leadsTo(row.to);
-  const more = entry.waiting.length - 1;
+  const heading = leadsTo(to);
   return (
     <EntryPanel entry={entry}>
       <div className="bg-linear-to-b from-need-from to-need-to">
         <div className="relative px-4 pt-[0.9375rem] pb-3.5">
-          <RowHead {...row} place={PLACE} here={here} line={row.status.label} />
+          <RowHead {...row} place={PLACE} here={here} line={status.label} />
           {line && <p className="mt-2.5 line-clamp-4 text-[0.9375rem] text-need-text wrap-anywhere">{line}</p>}
-          {more > 0 && <p className="mt-1 text-sm text-need-text/80">and {more} more open here</p>}
+          {more.length > 0 && <p className="mt-1 text-sm text-need-text/80">and {more.length} more open here</p>}
         </div>
         <div className="flex flex-wrap gap-[0.5625rem] px-4 pb-4 *:flex-1 *:whitespace-nowrap">
           {item.discord_url && (

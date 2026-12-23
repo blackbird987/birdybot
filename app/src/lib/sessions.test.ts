@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ActiveSessions, FamilySummary, LiveSession, ParentLink, ThreadState, ThreadSummary, WaitingItem } from "../../contract";
 import { NOW } from "../../fixtures/build";
-import { repoPage } from "../../fixtures/home";
+import { doneMembers, repoPage } from "../../fixtures/home";
 import {
-  doneByRepo, type Entry, FAILED_FOR, familyRounds, familyText, groupSessions, isFamilyActive, sortMembers, YOUR_TURN_FOR,
+  doneByRepo, type Entry, FAILED_FOR, familyRounds, familyText, groupSessions, isFamilyActive, roundIn, sortMembers, YOUR_TURN_FOR,
 } from "./sessions";
 
 const thread = (id: string, state: ThreadState = "completed", more: Partial<ThreadSummary> = {}): ThreadSummary => ({
@@ -64,6 +64,9 @@ describe("which group a session is in", () => {
     expect(group({ waiting: [waits(null, "update_ready"), { ...waits("7", "your_turn"), since: null }] }))
       .toEqual({ ...NONE, needsYou: ["update_ready:null"], yourTurn: ["7"] });
   });
+  it("one that waits for its place counts as running", () => {
+    expect(group({ running: [{ ...runs("7"), state: "queued" }] })).toEqual({ ...NONE, running: ["7"] });
+  });
   it("a pinned one has its own when nothing is going on", () => {
     const threads = [thread("7", "completed", { pinned: true }), thread("8", "running", { pinned: true }), thread("9")];
     expect(group({ running: [runs("8")] }, threads)).toEqual({ ...NONE, running: ["8"], pinned: ["7"] });
@@ -99,12 +102,6 @@ describe("a family", () => {
     // Another session that runs says nothing about this family.
     expect(isFamilyActive(over, { ...nothing, running: [runs("50")] })).toBe(false);
   });
-  it("a pinned member is not listed next to it", () => {
-    const pinned = { ...child("5", 1), pinned: true };
-    const over = family([], [{ round: 1, repo: "harbor", count: 1 }]);
-    expect(group({ families: [over], waiting: [waits("1", "question")] }, [pinned])).toEqual({ ...NONE, needsYou: ["1"] });
-    expect(group({}, [pinned])).toEqual({ ...NONE, pinned: ["5"] });
-  });
   it("says how it stands in one line, without what there is none of", () => {
     expect(familyText(family(members, [{ round: 1, repo: "harbor", count: 24 }]))).toBe("1 needs you, 1 running, 1 your turn, 24 done");
     expect(familyText(family([child("2", 1, "running"), child("3", 1, "running")]))).toBe("2 running");
@@ -134,6 +131,15 @@ describe("a family", () => {
     expect(seen(child("4", 2))).toEqual([[["5", "4"], [kettle]], [[], [harbor(2)]]]);
     expect(seen(child("3", 1))).toEqual([[["5"], [kettle, harbor(1)]], [["3"], [harbor(1)]]]);
   });
+  it("does not mix in the rounds of a member that started others itself", () => {
+    const parent: ParentLink = { thread_id: "2", title: "Thread 2", repo: "harbor", link: "spawn", round: 1 };
+    const helper = thread("20", "running", { parent });
+    const one = family([child("2", 1, "running"), helper]);
+    expect(roundIn(one, helper)).toBe(null);
+    expect(familyRounds(one, thread("1")).map(({ round, active }) => [round, active.map((m) => m.id)])).toEqual([
+      [1, ["2"]], [null, ["20"]],
+    ]);
+  });
   it("counts what is done per project over all rounds", () => {
     expect(doneByRepo([
       { round: 1, repo: "kettle", count: 2 }, { round: 1, repo: "harbor", count: 3 }, { round: 2, repo: "kettle", count: 2 },
@@ -146,7 +152,7 @@ it.each(["tide-tables", "harbor", "moss-atlas", "copper-fox", "paper-lantern", "
   const page = repoPage(name)!;
   const groups = groupSessions(page, page.threads);
   const rows = Object.values(groups).flat();
-  const inFamily = rows.flatMap((e) => e.family?.active ?? []).map((t) => t.id);
+  const inFamily = rows.flatMap((e) => (e.family ? [...e.family.active, ...doneMembers(e.family)] : [])).map((t) => t.id);
   const ids = [...rows.map((e) => e.key), ...inFamily, ...page.archive.map((e) => e.thread.id)];
   expect(ids.filter((id, n) => ids.indexOf(id) !== n)).toEqual([]);
 });

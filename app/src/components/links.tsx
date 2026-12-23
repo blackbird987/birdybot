@@ -27,7 +27,7 @@ export function DiscordLink({
 }
 
 /** A tap that stays on this page, not one that opens another tab. */
-export const isPlainTap = (event: MouseEvent): boolean =>
+const isPlainTap = (event: MouseEvent): boolean =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 /** Back to where you came from. Without that it leads home. */
@@ -75,18 +75,15 @@ export function useThreadLink(to: Heading, place: string) {
 /** For `place`: a tap takes the place of the sheet, so Back does not open it again. */
 export const IN_SHEET = "sheet";
 
-/**
- * The title of a thread, leading to it. The whole row around it can be tapped:
- * the nearest `relative` element. `place` tells two rows of one thread apart.
- */
+/** For a link in a row or a card: a tap anywhere on the nearest `relative` element counts. */
+export const WHOLE_ROW =
+  "outline-none after:absolute after:inset-0 hover:after:bg-white/3 focus-visible:after:rounded-[inherit] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 active:after:bg-white/5";
+
+/** The title of a thread, leading to it. `place` tells two rows of one thread apart. */
 export function ThreadLink({ to, place }: { to: Heading; place: string }) {
   const { on, href, onClick } = useThreadLink(to, place);
   return (
-    <a
-      href={href}
-      onClick={onClick}
-      className="outline-none after:absolute after:inset-0 hover:after:bg-white/3 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 active:after:bg-white/5"
-    >
+    <a href={href} onClick={onClick} className={WHOLE_ROW}>
       <GlidingTitle id={to.id} on={on}>
         <span className="line-clamp-2 w-fit max-w-full wrap-anywhere">{to.title}</span>
       </GlidingTitle>

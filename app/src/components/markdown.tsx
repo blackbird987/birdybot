@@ -55,8 +55,8 @@ function CodeBlock({ node }: ExtraProps) {
   const diff = readDiff(language, text);
   const file = (typeof metastring === "string" && fileNameIn(metastring)) || diff?.file;
   return (
-    <div className="overflow-hidden rounded-[0.875rem] border border-white/6 bg-[#101216]">
-      <div className="flex min-h-11 items-center gap-3 bg-[#171a1f] ps-4 text-[0.8125rem] text-muted-foreground">
+    <div className="overflow-hidden rounded-[0.875rem] border border-white/6 bg-sunken">
+      <div className="flex min-h-11 items-center gap-3 bg-card ps-4 text-[0.8125rem] text-muted-foreground">
         {file && <File aria-hidden className="-me-1 size-4 shrink-0" />}
         <span className={cn("min-w-0 flex-1 truncate", !file && "font-mono")}>{file || language || "text"}</span>
         {diff && diff.added + diff.removed > 0 && (
@@ -76,7 +76,7 @@ function CodeBlock({ node }: ExtraProps) {
       {/* Focusable, so a keyboard can scroll it sideways too. */}
       <pre
         tabIndex={0}
-        className="overflow-x-auto py-3 font-mono text-[0.8rem] leading-[1.7] text-[#d5dae3] focus-visible:-outline-offset-2"
+        className="overflow-x-auto py-3 font-mono text-[0.8rem] leading-[1.7] text-code focus-visible:-outline-offset-2"
       >
         {diff ? (
           // As wide as the longest line, so a coloured line runs on when it scrolls.

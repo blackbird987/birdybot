@@ -48,7 +48,7 @@ export interface RepoSummary {
   description: string;
   hidden: boolean;
   /**
-   * Sessions running in this repo, those of another repo's family too.
+   * Live sessions in this repo, those of another repo's family too.
    * @asType integer
    */
   running: number;
@@ -60,7 +60,7 @@ export interface RepoSummary {
   last_activity_at: number | null;
 }
 
-/** A run that is going right now. */
+/** A run that is going right now, or waits for its place. */
 export interface LiveSession {
   instance_id: string;
   thread_id: string;
@@ -70,9 +70,10 @@ export interface LiveSession {
   headline: string;
   /** What it does at this moment: a file, a command. */
   activity: string;
+  /** For a queued one: when it was asked for. */
   started_at: number;
   context_pct: number | null;
-  state: "running" | "stalled";
+  state: "queued" | "running" | "stalled";
 }
 
 export type ThreadState =
@@ -120,6 +121,7 @@ export interface ThreadSummary {
 
 /** Done members that are only counted. */
 export interface FamilyDone {
+  /** Null for a branch, and for what another member started. */
   round: Round | null;
   repo: string;
   /** @asType integer */
@@ -136,7 +138,10 @@ export interface FamilySummary {
   parent: ThreadSummary;
   /** Members by state, without the parent. */
   counts: {
-    /** @asType integer */
+    /**
+     * Queued ones too.
+     * @asType integer
+     */
     running: number;
     /** @asType integer */
     needs_you: number;
@@ -152,7 +157,7 @@ export interface FamilySummary {
   done: FamilyDone[];
 }
 
-/** With `round` only the members of that wave, null for the branches. */
+/** With `round` only the members of that wave, null for those without one. */
 export interface FamilyRequest {
   round?: Round | null;
   cursor?: string | null;
@@ -210,7 +215,10 @@ export interface BranchEntry {
  */
 export interface RepoResponse extends ActiveSessions {
   repo: RepoSummary;
-  /** The threads behind `waiting` and `running`, and those that are pinned. */
+  /**
+   * The threads behind `waiting` and `running`, and those that are pinned.
+   * Members of a family in `families` are inside that family and not in here.
+   */
   threads: ThreadSummary[];
   /**
    * Everything that is not active. Nothing is ever deleted from it. Members of

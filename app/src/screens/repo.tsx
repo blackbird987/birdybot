@@ -1,11 +1,11 @@
-import { Archive, ChevronDown, GitBranch, GitMerge, type LucideIcon } from "lucide-react";
+import { Archive, GitBranch, GitMerge, type LucideIcon } from "lucide-react";
 import { type ReactNode, useCallback } from "react";
 import type { ArchiveEntry, BranchEntry, RepoResponse } from "../../contract";
 import { ActiveGroups } from "../components/entries";
 import { FamilyFold } from "../components/family";
 import { BackLink } from "../components/links";
 import { More, PagedRows } from "../components/more";
-import { Slide, Unfold, useFold } from "../components/motion";
+import { FoldArrow, Slide, Unfold, useFold } from "../components/motion";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { Empty, Panel } from "../components/panel";
 import { ProjectMark } from "../components/project";
@@ -14,7 +14,6 @@ import { statusOf } from "../components/status";
 import { useData, usePaged, useRepo } from "../lib/data";
 import { shortAgo } from "../lib/format";
 import { groupSessions } from "../lib/sessions";
-import { cn } from "../lib/utils";
 
 /** One of the folds under everything that is active. */
 function Drawer({ name, Icon, title, count, children }: {
@@ -38,7 +37,7 @@ function Drawer({ name, Icon, title, count, children }: {
             <Icon aria-hidden className="size-[1.3125rem] shrink-0 text-muted-foreground" />
             <span className="flex-1">{title}</span>
             <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{count}</span>
-            <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
+            <FoldArrow open={open} />
           </button>
         </h2>
         {open && (

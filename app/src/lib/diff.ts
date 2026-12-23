@@ -31,11 +31,13 @@ export function readDiff(language: string | null, text: string): Diff | null {
     return { kind: "same", text: line };
   });
   const count = (kind: DiffLine["kind"]) => lines.filter((l) => l.kind === kind).length;
-  const named = lines.find((l) => l.kind === "head" && l.text.startsWith("+++ "))?.text.slice(4);
+  const name = (before: string) => lines.find((l) => l.kind === "head" && l.text.startsWith(before))?.text.slice(4);
+  // A file that is gone only has its old name.
+  const file = [name("+++ "), name("--- ")].find((n) => n !== "/dev/null");
   return {
     lines,
     added: count("add"),
     removed: count("del"),
-    file: named && named !== "/dev/null" ? named.replace(/^b\//, "") : null,
+    file: file?.replace(/^[ab]\//, "") ?? null,
   };
 }

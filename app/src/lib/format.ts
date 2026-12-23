@@ -31,8 +31,10 @@ export function duration(seconds: number): string {
 }
 
 /** `45s`, `12 min`, `2h 10m`: where the seconds say nothing. */
-export const minutes = (seconds: number): string =>
-  seconds < MINUTE || seconds >= HOUR ? duration(seconds) : `${Math.floor(seconds / MINUTE)} min`;
+export function minutes(seconds: number): string {
+  const s = Math.round(seconds);
+  return s < MINUTE || s >= HOUR ? duration(s) : `${Math.floor(s / MINUTE)} min`;
+}
 
 export function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -52,7 +54,7 @@ export const when = (ts: number, now: number): string =>
   date(ts) === date(now) ? clock(ts) : `${date(ts)}, ${clock(ts)}`;
 
 /** One line of markdown as plain text, for headlines and previews. */
-export function plainLine(markdown: string): string {
+function plainLine(markdown: string): string {
   return markdown
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/, "")

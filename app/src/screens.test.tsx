@@ -316,6 +316,17 @@ describe("a thread", () => {
     expectHarmless(container);
   });
 
+  it("says that it waits for its place, and not that it runs", async () => {
+    const waits = busyHome.running.find((s) => s.state === "queued")!;
+    const row = await open(repoHref(waits.repo!));
+    expect(row.textContent).toContain(`Queued: ${waits.headline}`);
+    cleanup();
+    const container = await open(threadHref(waits.thread_id));
+    expect(screen.getByRole("button", { name: /^Queued ?for 1 min$/ })).toBeTruthy();
+    expect(screen.getByText("Queued for")).toBeTruthy();
+    expect(container.textContent).not.toContain("Running for");
+  });
+
   it("says when it is older than the log", async () => {
     const old = await open(threadHref(OLD_THREAD));
     expect(old.textContent).toContain("Recording started on");

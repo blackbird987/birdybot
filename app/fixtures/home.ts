@@ -1,7 +1,7 @@
 import type {
   ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoSummary, ThreadSummary,
 } from "../contract";
-import { groupSessions, isFamilyActive, waitingGroup } from "../src/lib/sessions";
+import { groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
 import { BOOKLET, branched, liveMembers, members, parents, thread } from "./families";
 import { MAIN_THREAD, mainThread } from "./main-thread";
@@ -101,21 +101,23 @@ export const doneMembers = (family: FamilySummary): ThreadSummary[] =>
 const families: FamilySummary[] = [...Map.groupBy(summaries, rootOf)].filter(([, all]) => all.length > 1).map(([parent, all]) => {
   const kids = all.filter((t) => t !== parent);
   const count = (...states: string[]) => kids.filter((t) => states.includes(t.state)).length;
-  const done = new Map<string, FamilyDone>();
-  for (const { repo, parent: link } of kids.filter((t) => DONE.has(t.state))) {
-    const round = link?.round ?? null;
-    const group = done.get(`${round} ${repo}`) ?? { round, repo, count: 0 };
-    done.set(`${round} ${repo}`, { ...group, count: group.count + 1 });
-  }
-  return {
+  const family: FamilySummary = {
     parent,
     counts: {
       running: count("running", "queued"), needs_you: count("waiting"), your_turn: count("your_turn"),
       failed: count("failed"), done: count(...DONE),
     },
     active: kids.filter((t) => !DONE.has(t.state)),
-    done: [...done.values()],
+    done: [],
   };
+  const done = new Map<string, FamilyDone>();
+  for (const member of kids.filter((t) => DONE.has(t.state))) {
+    const { repo } = member;
+    const round = roundIn(family, member);
+    const group = done.get(`${round} ${repo}`) ?? { round, repo, count: 0 };
+    done.set(`${round} ${repo}`, { ...group, count: group.count + 1 });
+  }
+  return { ...family, done: [...done.values()] };
 });
 
 export const familyOf = (id: string): FamilySummary | null => {
@@ -205,7 +207,8 @@ export function repoPage(name: string): RepoPage | null {
   if (!summary) return null;
   const own = summaries.filter((t) => t.repo === name);
   const ownFamilies = families.filter((f) => f.parent.repo === name);
-  const inFamily = new Set(ownFamilies.flatMap((f) => [...f.active, ...doneMembers(f)]).map((t) => t.id));
+  const idsIn = (some: FamilySummary[]) => new Set(some.flatMap((f) => [...f.active, ...doneMembers(f)]).map((t) => t.id));
+  const inFamily = idsIn(ownFamilies);
   const here = (item: { repo: string | null; thread_id: string | null }) =>
     item.repo === name || (item.thread_id !== null && inFamily.has(item.thread_id));
 
@@ -213,7 +216,8 @@ export function repoPage(name: string): RepoPage | null {
   active.families = ownFamilies.filter((f) => isFamilyActive(f, active));
 
   const busy = new Set([...active.waiting, ...active.running].map((i) => i.thread_id));
-  const threads = own.filter((t) => t.pinned || busy.has(t.id));
+  const inActive = idsIn(active.families);
+  const threads = own.filter((t) => !inActive.has(t.id) && (t.pinned || busy.has(t.id)));
   const shown = new Set(Object.values(groupSessions(active, threads)).flat().map((entry) => entry.key));
   return {
     ...active,

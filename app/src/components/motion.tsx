@@ -1,7 +1,9 @@
+import { ChevronDown } from "lucide-react";
 import {
   addTransitionType, createContext, type ReactNode, startTransition, use, useCallback, useMemo, ViewTransition,
 } from "react";
 import { useKept } from "../lib/pages";
+import { cn } from "../lib/utils";
 
 /*
  * Everything that moves, drawn by the browser from React's <ViewTransition>.
@@ -35,6 +37,11 @@ export function useFold(name: string, initial = false): [open: boolean, toggle: 
   }, [open, setOpen]);
   return [open, toggle];
 }
+
+/** On what you tap for it: down while closed, up while open. */
+export const FoldArrow = ({ open, className }: { open: boolean; className?: string }) => (
+  <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180", className)} />
+);
 
 /** What opens. */
 export const Unfold = ({ children }: { children: ReactNode }) => (

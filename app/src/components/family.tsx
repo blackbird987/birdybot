@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect } from "react";
 import type { FamilyDone, FamilySummary, Round, ThreadSummary } from "../../contract";
 import { useData, usePaged } from "../lib/data";
@@ -6,7 +6,7 @@ import { projectColor } from "../lib/project";
 import { doneByRepo, familyText, sortMembers } from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { More, PagedRows } from "./more";
-import { Unfold, useFold } from "./motion";
+import { FoldArrow, Unfold, useFold } from "./motion";
 import { RowTitle, SubLine } from "./row";
 import { familyStatus, StatusIcon, statusOf } from "./status";
 
@@ -97,7 +97,7 @@ function DoneMembers({ family, done, round, place, current }: DoneProps) {
           {count} done{groups.length > 1 && ` in ${groups.length} projects`}
           <Dashes groups={groups} />
         </span>
-        <ChevronDown aria-hidden className={cn("mt-0.5 size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
+        <FoldArrow open={open} className="mt-0.5" />
       </button>
       {open && (
         <Unfold>
@@ -189,7 +189,7 @@ export function FamilyFold({ family }: { family: FamilySummary }) {
       >
         <StatusIcon status={familyStatus(family)} hidden className="mx-px size-5" />
         <span className="min-w-0 flex-1">{familyText(family)}</span>
-        <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
+        <FoldArrow open={open} />
       </button>
       {open && (
         <Unfold>
