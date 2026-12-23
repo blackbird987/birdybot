@@ -205,7 +205,7 @@ Slash commands are guild-synced, so they register instantly.
 **Scheduling**
 
 ```
-/schedule every <N>m|h|d <prompt>      recurring task
+/schedule every <N>m|h|d|w <prompt>    recurring task (also 2h30m)
 /schedule at <HH:MM> <prompt>          one-shot at a UTC time
 /schedule at +<duration> <prompt>      one-shot after a delay
 /schedule list | delete <id>

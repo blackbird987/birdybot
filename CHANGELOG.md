@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A wait like `2h30m` is now read as two and a half hours.** The bot used to fall back to three minutes without a word. Waits (`/wake`), job watches (`/watch`), `/schedule` and `scripts/schedule.py` all take it, with the largest unit first. In a wait or a watch, `2h 30m` with a space works too, where the second half used to be dropped.
+- When a session writes a wait the bot cannot read, the confirmation names it and says which time is used instead. `scripts/schedule.py` now refuses such a value: it used to read `24hours` as 24 hours and `2h30m` as two. Design: `docs/design/watches.md`. Harness: `scripts/test_schedule_durations.py`.
+
 ## v0.102.49, The last 10% of the week stays for you (2026-12-22)
 
 ### Added

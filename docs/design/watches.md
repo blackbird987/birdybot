@@ -23,8 +23,9 @@ a delay, and the thread stays visibly busy until the job actually ends.
   weeks later resumes a session whose CLI transcript may have been cleaned up by
   then — the runner recovers from "No conversation found" by running fresh, but
   the thread loses its history.
-  Both directives share **one** duration grammar (`45s`/`90m`/`6h`/`3d`/`2w`, or
-  a bare number of seconds), and so does the chip that renders them back. It
+  Both directives share **one** duration grammar (`45s`/`90m`/`6h`/`3d`/`2w`, a
+  compound such as `2h30m` or `1d 6h`, or a bare number of seconds), and so
+  does the chip that renders them back. It
   lives in `bot/textutil.py` rather than next to `/watch`, because the chip
   renderer is in `bot.platform`, upstream of `bot.engine`, and a leaf module is
   the only home all three can import without closing a cycle. It is anchored, so
@@ -32,6 +33,17 @@ a delay, and the thread stays visibly busy until the job actually ends.
   prefix. Before it was shared, `delay=3d` hit an `int(float(...))` and became
   the 180-second fallback in silence — the failure any new spelling here must
   not reintroduce.
+  A compound takes whole numbers, each unit at most once, largest first
+  (`30m2h`, `2h2h`, `2h30` and `1.5h30m` are unreadable). Read a duration key
+  with `textutil.directive_duration`, never from `directive_kv`: that ends an
+  unquoted value at the first space, so `delay=2h 30m` became 2h and `delay=2
+  hours` became two seconds.
+- **A duration that could not be read is said out loud.** The directive still
+  arms with the default, and the one confirmation message names the value as
+  typed and what is used instead (`textutil.unreadable_duration_note`). A key
+  that was not written gets no notice. This covers `/wake delay=` and `/watch
+  timeout=`/`every=`. `/schedule` and `scripts/schedule.py` read the same
+  grammar without spaces, require a unit, and refuse what they cannot read.
 - **Only an explicit directive arms a watch.** Heuristic wake-arming was ripped
   out twice for firing on prose that merely *discussed* a job — don't reintroduce
   it here.

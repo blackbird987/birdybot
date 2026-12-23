@@ -9,6 +9,7 @@ Usage:
     python scripts/schedule.py add --every 24h "Your prompt here"
     python scripts/schedule.py add --at 11:00 "Your prompt here"
     python scripts/schedule.py add --at +2h "Your prompt here"
+    python scripts/schedule.py add --at +2h30m "Your prompt here"
     python scripts/schedule.py delete sch-001
     python scripts/schedule.py update sch-001 --prompt "New prompt"
     python scripts/schedule.py update sch-001 --every 12h
@@ -24,6 +25,10 @@ import os
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from bot.textutil import read_duration  # noqa: E402  -- standard library only
 
 STATE_FILE = Path(__file__).parent.parent / "data" / "state.json"
 
@@ -48,23 +53,31 @@ def save_state(data: dict) -> None:
         raise
 
 
+def _span(s: str) -> int | None:
+    """Seconds in '24h' or '2h30m'; None without a unit or when unreadable.
+
+    The whole value has to read. Matching only its start turned '2h30m' into
+    two hours without a word.
+    """
+    return read_duration(s) if s.strip()[-1:].isalpha() else None
+
+
 def parse_interval(s: str) -> int:
-    """Parse '24h', '30m', '1d' etc. to seconds."""
-    m = re.match(r"(\d+)([smhd])", s)
-    if not m:
+    """Parse '24h', '30m', '1d', '2h30m' etc. to seconds."""
+    secs = _span(s)
+    if secs is None:
         raise ValueError(f"Invalid interval: {s}")
-    mult = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-    return int(m.group(1)) * mult[m.group(2)]
+    return secs
 
 
 def parse_at(s: str) -> str:
-    """Parse 'HH:MM' or '+2h' to ISO timestamp."""
+    """Parse 'HH:MM', '+2h' or '+2h30m' to ISO timestamp."""
     now = datetime.now(timezone.utc)
     # Relative: +2h, +30m
-    m = re.match(r"\+(\d+)([smhd])", s)
-    if m:
-        mult = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-        delta = int(m.group(1)) * mult[m.group(2)]
+    if s.startswith("+"):
+        delta = _span(s[1:])
+        if delta is None:
+            raise ValueError(f"Invalid time: {s}")
         return (now + timedelta(seconds=delta)).isoformat()
     # Absolute: HH:MM
     m = re.match(r"(\d{1,2}):(\d{2})", s)

@@ -19,7 +19,7 @@ from bot.platform.modes import (  # noqa: F401  -- re-exported
     VALID_MODES, effort_name, mode_label, mode_name, model_suggestions, normalize_model,
 )
 from bot.platform.redact import redact_secrets  # noqa: F401  -- re-exported
-from bot.textutil import DIRECTIVE_ARGS, directive_kv, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration
+from bot.textutil import DIRECTIVE_ARGS, directive_duration, directive_kv, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration
 
 if TYPE_CHECKING:
     pass
@@ -128,12 +128,12 @@ def _render_directive_chip(verb: str, args: str) -> str | None:
         # prose already names every option.
         return None
     if verb == "wake":
-        # Same duration grammar the directive parser applies ("3d", "90m",
+        # Same duration reader the directive parser uses ("3d", "2h 30m",
         # bare seconds), so the chip quotes the delay that was actually armed
         # rather than dropping the unit-suffixed spellings on the floor. A
         # missing/garbage delay yields the 0 sentinel and is simply omitted —
         # the reason still carries the why.
-        secs = parse_duration(kv.get("delay") or kv.get("delay_secs"), 0)
+        secs = parse_duration(directive_duration(args, "delay", "delay_secs"), 0)
         if secs > 0:
             parts.append(f"in {format_delay_secs(secs)}")
         if kv.get("reason"):

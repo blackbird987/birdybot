@@ -52,7 +52,7 @@ from bot.engine import secret_scan, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
 from bot.store import event_log, history as history_mod
-from bot.textutil import directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration, parse_iso_utc
+from bot.textutil import directive_duration, directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_iso_utc, read_duration, unreadable_duration_note
 
 if TYPE_CHECKING:
     from bot.engine.images import ImageFailure
@@ -2135,7 +2135,9 @@ def _parse_wake_directive(text: str) -> dict | None:
     prompt is present. The resume prompt comes from the adjacent
     ``~~~wake ... ~~~`` body (preferred) or an inline ``prompt=`` kv. A missing
     or non-numeric delay defaults to ``WAKE_FALLBACK_DELAY_SECS`` so a directive
-    that carries a prompt always arms with a sane delay rather than dropping. A
+    that carries a prompt always arms with a sane delay rather than dropping; a
+    delay that WAS written and could not be read is also returned as typed in
+    ``unreadable_delay``, so the confirmation can say so. A
     directive with no prompt is treated as absent (returns ``None``) so the
     claim notice can still surface it instead of a silent drop.
     """
@@ -2168,12 +2170,15 @@ def _parse_wake_directive(text: str) -> dict | None:
         # ("3d", "90m", bare seconds): once the ceiling moved past 24h a
         # session writing delay=3d was the obvious spelling, and the old
         # int(float(...)) turned it into the 180s fallback without a word.
-        raw_delay = kv.get("delay") or kv.get("delay_secs")
-        delay_secs = parse_duration(raw_delay, config.WAKE_FALLBACK_DELAY_SECS)
+        raw_delay = directive_duration(m.group(1) or "", "delay", "delay_secs")
+        delay_secs = read_duration(raw_delay)
+        unreadable = raw_delay if delay_secs is None else None
         return {
             "prompt": prompt,
-            "delay_secs": delay_secs,
+            "delay_secs": (config.WAKE_FALLBACK_DELAY_SECS
+                           if delay_secs is None else delay_secs),
             "reason": kv.get("reason", ""),
+            "unreadable_delay": unreadable,
         }
     return None
 
@@ -2508,6 +2513,8 @@ async def check_wake_request(
                    "wrapper. Picking it up now.")
         else:
             msg = f"⏳ Watching **{label}** — I'll pick this up the moment it finishes."
+        for note in watches.unreadable_fields(watch_data):
+            msg += f" {note}"
         await _notice(msg)
         log.info(
             "Armed watch %s for thread %s (pid=%s done=%r timeout=%s)",
@@ -2643,6 +2650,11 @@ async def check_wake_request(
     msg = f"I'll check back in ~{format_delay_secs(secs)}"
     if reason:
         msg += f" — {reason}"
+    if data.get("unreadable_delay"):
+        # Same message, said first: the time that follows is not the one the
+        # session asked for.
+        msg = (unreadable_duration_note(
+            "delay", data["unreadable_delay"], "the default") + " " + msg)
     await _notice(msg + ".")
     log.info(
         "Scheduled self-wake for thread %s in %ds (count=%d)",

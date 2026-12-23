@@ -13,13 +13,16 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import re
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from bot.textutil import hard_clip, parse_iso_utc  # noqa: E402
+from bot.textutil import (  # noqa: E402
+    directive_duration, hard_clip, parse_duration, parse_iso_utc, read_duration, shown_value,
+)
 
 FAILS: list[str] = []
 
@@ -52,6 +55,49 @@ def main() -> int:
     except TypeError:
         ok = False
     check("naive stamp subtracts from an aware now", ok)
+
+    # Durations. Every single form reads exactly as before compounds existed.
+    for raw, want in (("45s", 45), ("90m", 5400), ("6h", 21600), ("3d", 259200),
+                      ("2w", 1209600), ("300", 300), ("1.5h", 5400), ("2 h", 7200),
+                      (" 2H ", 7200), ("0", 0), (300, 300)):
+        check(f"duration {raw!r} -> {want}", read_duration(raw) == want, str(read_duration(raw)))
+    for raw, want in (("2h30m", 9000), ("2h 30m", 9000), ("1d6h", 108000),
+                      ("1w 2d 3h 4m 5s", 604800 + 172800 + 10800 + 245),
+                      ("1H30M", 5400), (" 2 h 30 m ", 9000), ("1h5s", 3605)):
+        check(f"compound {raw!r} -> {want}", read_duration(raw) == want, str(read_duration(raw)))
+    for raw in (None, "", " ", "3days", "30m2h", "2h2h", "2h30", "1.5h30m", "2h1.5m", "-5",
+                "soonish", "2h3x", "x2h", "2h,30m", "h", "2 hours", "9" * 5000 + "h30m",
+                "9" * 400 + "h"):
+        check(f"unreadable {str(raw)[:12]!r}", read_duration(raw) is None)
+        check(f"unreadable {str(raw)[:12]!r} gives the default", parse_duration(raw, 777) == 777)
+    started = time.monotonic()
+    read_duration("2h" + " " * 20000 + "x")
+    check("a long unreadable value is refused quickly", time.monotonic() - started < 2)
+
+    for args, want in (
+        ("delay=2h30m reason=x", "2h30m"),
+        ("delay=2h 30m reason=x", "2h 30m"),
+        ("delay=2 hours", "2 hours"),
+        ('delay="2h 30m" reason="y"', "2h 30m"),
+        ("delay='90m'", "90m"),
+        ("delay=2h reason=x 30m", "2h"),
+        ("delay=2h please", "2h"),
+        ("delay=2h 5=x", "2h"),
+        ('reason="use delay=9h next time"', None),
+        ('reason="was delay=9h" delay=1h', "1h"),
+        ("delay=1h delay=2h", "2h"),
+        ("delay_secs=600", "600"),
+        ("delay_secs=600 delay=1h", "1h"),
+        ('delay="" delay_secs=600', "600"),
+        ("reason=x", None), ("", None), (None, None),
+    ):
+        got = directive_duration(args, "delay", "delay_secs")
+        check(f"directive_duration({args!r}) -> {want!r}", got == want, repr(got))
+
+    shown = shown_value("`a`\n@everyone " + "z" * 90)
+    check("a quoted value is one short line with no backtick or live mention",
+          "\n" not in shown and "`" not in shown and "@everyone" not in shown
+          and len(shown) <= 41 and shown.endswith("..."), shown)
 
     # hard_clip is exact: Discord rejects one char over, so it must land on
     # the limit and never past it.

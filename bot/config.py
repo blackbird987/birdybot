@@ -3051,7 +3051,7 @@ emit a fresh [BOT_CMD: /wake] to keep polling>
 ~~~
 
 - delay is seconds by default, and accepts a unit suffix: 45s, 90m, 6h, 3d, \
-2w. Clamped to [30s, 30d]. Pick one that fits the job (~120-300s for a deploy \
+2w, or a compound such as 2h30m. Clamped to [30s, 30d]. Pick one that fits the job (~120-300s for a deploy \
 to land, hours for a long backtest, days for "check whether that PR got \
 reviewed"). A delay of days is fine and supported — do not shrink one into a \
 poll loop of short wakes just to stay under a day.
@@ -3101,7 +3101,7 @@ ends the watch.
 - log= is otherwise optional and only feeds the display; progress= is optional \
 too — one capture group is read as a percentage, two as current/total. Get it \
 wrong or omit it and the user still sees elapsed time and the log's last line.
-- timeout= (default 6h, max 30d; same units as delay=) is a safety net, not \
+- timeout= (default 6h, max 30d; same units as delay=, so 2h30m works) is a safety net, not \
 the plan: if it expires \
 you are resumed anyway and told the job did NOT finish, so you can decide \
 whether to keep waiting or report.

@@ -78,6 +78,21 @@ _dt = _parse_wake_directive("[BOT_CMD: /wake delay=3days]\n~~~wake\ngo\n~~~")
 _check("a unit typo falls back rather than parsing its prefix",
        _dt and _dt["delay_secs"] == config.WAKE_FALLBACK_DELAY_SECS)
 
+print("Compound delays, quoted or not")
+for _args, _want, _bad in (
+    ("delay=2h30m", 9000, None),
+    ('delay="2h 30m" reason="x"', 9000, None),
+    ("delay=2h 30m reason=x", 9000, None),
+    ('reason="was delay=9h before" delay=1h', 3600, None),
+    ("delay=2 hours", config.WAKE_FALLBACK_DELAY_SECS, "2 hours"),
+    ("delay=3days", config.WAKE_FALLBACK_DELAY_SECS, "3days"),
+    ('reason="use delay=9h"', config.WAKE_FALLBACK_DELAY_SECS, None),
+    ("reason=x", config.WAKE_FALLBACK_DELAY_SECS, None),
+):
+    _dc = _parse_wake_directive(f"[BOT_CMD: /wake {_args}]\n~~~wake\ngo\n~~~")
+    _check(f"{_args} -> {_want}s, unreadable={_bad!r}",
+           _dc and _dc["delay_secs"] == _want and _dc["unreadable_delay"] == _bad)
+
 print("A multi-day delay survives the clamp")
 _sched = lifecycle._wake_schedule_at({"delay_secs": 3 * 86400})
 _check("3d is scheduled as 3d, not truncated to 24h",
