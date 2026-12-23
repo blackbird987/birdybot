@@ -1,0 +1,93 @@
+import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
+import type { Loaded } from "../lib/data";
+import { usePageMemory } from "../lib/pages";
+import { homeHref } from "../lib/router";
+import { Button, buttonVariants } from "./ui/button";
+
+/** A screen with only a message on it. */
+export function Message({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-start justify-center gap-4 p-6">
+      <h1 className="text-xl font-bold tracking-[-0.02em]">{title}</h1>
+      {children}
+    </main>
+  );
+}
+
+export const HomeLink = () => (
+  <a href={homeHref()} className={buttonVariants({ variant: "primary" })}>
+    Back to home
+  </a>
+);
+
+export const UnknownRoute = () => {
+  useTitle("Not found");
+  return (
+    <Message title="There is no page here">
+      <HomeLink />
+    </Message>
+  );
+};
+
+/** Only shows when it takes long enough to wonder. */
+const Loading = () => (
+  <p role="status" className="late px-5 py-6 text-muted-foreground">
+    Loading
+  </p>
+);
+
+const Failed = () => (
+  <div role="alert" className="flex flex-col items-start gap-4 px-5 py-6">
+    <p className="font-semibold">This could not be loaded</p>
+    <Button variant="primary" onClick={() => window.location.reload()}>
+      Try again
+    </Button>
+  </div>
+);
+
+/** What a page shows, or why it does not yet. */
+export function Content<T>({ loaded, children }: { loaded: Loaded<T>; children: (value: T) => ReactNode }) {
+  // What was still in memory is there at once, only what comes later eases in.
+  const [late] = useState(loaded.state === "loading");
+  if (loaded.state === "loading") return <Loading />;
+  if (loaded.state === "failed") return <Failed />;
+  return (
+    <div className={late ? "ease-content" : undefined}>
+      {loaded.outdated && (
+        <p role="status" className="mx-3 mt-3 rounded-[0.875rem] bg-muted px-4 py-2.5 text-sm text-medium">
+          This is from earlier. The newest could not be loaded.
+        </p>
+      )}
+      {children(loaded.value)}
+    </div>
+  );
+}
+
+export function useTitle(title: string) {
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+}
+
+/**
+ * Where a page is scrolled to when it comes in: where you left it, and for a
+ * new one the top, or what `start` picks once there is something to see.
+ */
+export function useScroll(ready: boolean, start?: () => Element | null) {
+  const page = usePageMemory();
+  useLayoutEffect(() => {
+    if (!ready) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const to = page.scroll === null ? start?.() : null;
+    if (to) to.scrollIntoView();
+    else window.scrollTo(0, page.scroll ?? 0);
+    const save = () => {
+      page.scroll = window.scrollY;
+    };
+    window.addEventListener("scroll", save, { passive: true });
+    return () => window.removeEventListener("scroll", save);
+    // `start` is for the first time only.
+  }, [ready, page]);
+}

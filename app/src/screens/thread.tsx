@@ -1,0 +1,430 @@
+import { ChevronDown, ChevronRight, Network } from "lucide-react";
+import { type ReactNode, useRef, useState } from "react";
+import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
+import { FamilySheet } from "../components/family-sheet";
+import { BackLink, DiscordLink, type Heading } from "../components/links";
+import { Ask, Flags, MessageBody } from "../components/message";
+import { GlidingTitle, Unfold, useFold } from "../components/motion";
+import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
+import { ProjectMark, ProjectName } from "../components/project";
+import { lineText, runText, StatusIcon, statusOf } from "../components/status";
+import { Button } from "../components/ui/button";
+import { type ThreadView, useData, useThread } from "../lib/data";
+import { costOf, dollars, openPoints, threadFacts } from "../lib/facts";
+import {
+  type AnswerItem, type ContentItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn, type ViewItem,
+} from "../lib/fold";
+import { date, duration, when } from "../lib/format";
+import { usePageMemory } from "../lib/pages";
+import { projectColor } from "../lib/project";
+import { familyHref } from "../lib/router";
+import { familySize } from "../lib/sessions";
+import { asksOwner, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
+import { cn } from "../lib/utils";
+
+/** What every part of a thread needs to know about the thread it is in. */
+type Around = { thread: ThreadSummary; live: LiveSession | null };
+
+function Time({ ts, children }: { ts: number; children?: ReactNode }) {
+  return (
+    <p className="text-[0.8125rem] text-muted-foreground">
+      <time dateTime={new Date(ts * 1000).toISOString()}>{when(ts, useData().now())}</time>
+      {children}
+    </p>
+  );
+}
+
+/** What a person said, on the right. A prompt and a stranger get the other side. */
+function Bubble({ item, thread }: { item: SaidItem; thread: ThreadSummary }) {
+  const own = item.actor === "owner" && !item.automated;
+  return (
+    <div className={cn("flex flex-col gap-1.5", own ? "items-end ps-8" : "items-start pe-8")}>
+      {item.actor === "guest" && <p className="text-[0.8125rem] text-muted-foreground">Guest</p>}
+      <div
+        data-project={projectColor(thread.repo)}
+        className={cn(
+          "max-w-full px-[0.9375rem] py-2.5",
+          own
+            ? "rounded-[1.25rem_1.25rem_0.375rem_1.25rem] bg-bubble text-bubble-text"
+            : "rounded-[1.25rem_1.25rem_1.25rem_0.375rem] border bg-card",
+          item.untrusted && "border-dashed border-muted-foreground",
+        )}
+      >
+        <MessageBody item={item} />
+      </div>
+      <Flags item={item} />
+      <Time ts={item.ts} />
+    </div>
+  );
+}
+
+/** A quiet line between two rules. */
+const Between = ({ children }: { children: ReactNode }) => (
+  <p className="flex items-center gap-3 text-center text-sm text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+    <span className="max-w-[75%] wrap-anywhere">{children}</span>
+  </p>
+);
+
+function Step({ item }: { item: ViewItem }) {
+  const status = statusOf(item.type === "run" ? item.state : "completed");
+  return (
+    <StepRow icon={<StatusIcon status={status} hidden={item.type !== "run"} className="size-[1.375rem] bg-card p-0.5" />}>
+      {isContent(item) ? <MessageBody item={item} /> : <span className="wrap-anywhere">{lineText(item)}</span>}
+    </StepRow>
+  );
+}
+
+const StepRow = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => (
+  <li className="relative flex gap-3 py-[0.34375rem] text-[0.9375rem] text-medium before:absolute before:inset-y-0 before:start-2.5 before:w-0.5 before:bg-rail first:before:top-3 last:before:bottom-auto last:before:h-3">
+    <span className="relative">{icon}</span>
+    <div className="min-w-0 flex-1">{children}</div>
+  </li>
+);
+
+/** What a run did on the way to its answer, step by step. */
+function Steps({ block, live, last }: { block: StepsBlock; live: LiveSession | null; last: boolean }) {
+  const now = useData().now();
+  const [open, toggle] = useFold(`steps:${block.key}`, last);
+  const { run, steps, took } = block;
+  const going = live && !isRunOver(run.state) ? live : null;
+  const status = statusOf(going?.state ?? run.state);
+  if (steps.length === 0 && !going) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground">
+        <StatusIcon status={status} hidden className="size-4" />
+        <span className="min-w-0 wrap-anywhere">{runText(run)}</span>
+      </p>
+    );
+  }
+  const count = steps.length + (going ? 1 : 0);
+  const time = going ? now - going.started_at : took;
+  return (
+    <section aria-label="Steps" className="overflow-hidden rounded-[1.125rem]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="flex min-h-[3.125rem] w-full items-center gap-2.5 bg-card px-4 text-start hover:bg-muted"
+      >
+        <StatusIcon status={status} hidden className="size-5" />
+        <span className="font-semibold">{status.label}</span>
+        <span className="min-w-0 flex-1 truncate text-[0.8125rem] text-muted-foreground">
+          {count} {count === 1 ? "step" : "steps"}
+          {time !== null && ` in ${duration(time)}`}
+        </span>
+        <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", open && "rotate-180")} />
+      </button>
+      {open && (
+        <Unfold>
+          <ol className="bg-card px-4 pb-3">
+            {steps.map((item) => (
+              <Step key={item.key} item={item} />
+            ))}
+            {going && (
+              <StepRow
+                icon={<StatusIcon status={statusOf(going.state)} hidden className="size-[1.375rem] bg-card p-0.5" />}
+              >
+                <p className="font-semibold text-foreground wrap-anywhere">{going.headline}</p>
+                <p className="text-sm text-muted-foreground wrap-anywhere">{going.activity}</p>
+              </StepRow>
+            )}
+          </ol>
+        </Unfold>
+      )}
+    </section>
+  );
+}
+
+function Answer({ item, thread }: { item: AnswerItem; thread: ThreadSummary }) {
+  const asks = asksOwner(item);
+  const { before, question } = asks && isOpenQuestion(item) ? splitQuestion(item.body) : { before: item.body, question: null };
+  const cost = costOf(item);
+  return (
+    <article className="space-y-3">
+      <MessageBody item={item} text={before} />
+      <Flags item={item} />
+      <Time ts={item.ts}>
+        {item.meta.Duration && `, took ${item.meta.Duration}`}
+        {cost !== null && `, ${dollars(cost)}`}
+      </Time>
+      {asks && (
+        <Ask item={item} discordUrl={thread.discord_url}>
+          <p className="wrap-anywhere">{question ?? (isOpenQuestion(item) ? "Pick one" : "This waits for you")}</p>
+        </Ask>
+      )}
+    </article>
+  );
+}
+
+function Posted({ item, thread }: { item: ContentItem; thread: ThreadSummary }) {
+  if (asksOwner(item)) {
+    return (
+      <Ask item={item} discordUrl={thread.discord_url}>
+        <MessageBody item={item} />
+        <Flags item={item} />
+      </Ask>
+    );
+  }
+  return (
+    <div className={cn("space-y-3", item.type === "card" && "rounded-[1.125rem] bg-card p-4")}>
+      <MessageBody item={item} />
+      <Flags item={item} />
+    </div>
+  );
+}
+
+function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
+  switch (item.type) {
+    case "said":
+      return <Bubble item={item} thread={thread} />;
+    case "answer":
+      return <Answer item={item} thread={thread} />;
+    case "note":
+    case "card":
+    case "files":
+      return <Posted item={item} thread={thread} />;
+    case "tap":
+      return (
+        <p className="ms-auto w-fit max-w-[85%] rounded-[1.25rem_1.25rem_0.375rem_1.25rem] border px-[0.9375rem] py-2 text-[0.9375rem] text-medium wrap-anywhere">
+          {lineText(item)}
+        </p>
+      );
+    default:
+      return <Between>{lineText(item)}</Between>;
+  }
+}
+
+function TurnBody({ turn, last, thread, live }: Around & { turn: Turn; last: boolean }) {
+  const blocks = turnBlocks(turn.items);
+  return (
+    <div className="space-y-[1.125rem]">
+      {turn.opener && <Item item={turn.opener} thread={thread} />}
+      {blocks.map((block) =>
+        block.type === "steps" ? (
+          <Steps key={block.key} block={block} last={last} live={last ? live : null} />
+        ) : (
+          <Item key={block.key} item={block.item} thread={thread} />
+        ),
+      )}
+    </div>
+  );
+}
+
+/** An earlier turn: one line until you want to read it. */
+function OlderTurn({ turn, thread }: { turn: Turn; thread: ThreadSummary }) {
+  const [open, toggle] = useFold(`turn:${turn.key}`, openPoints(turn.items).length > 0);
+  return (
+    <section>
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={toggle}
+          className="flex min-h-11 w-full items-center gap-3 text-sm text-muted-foreground before:h-px before:min-w-4 before:flex-1 before:bg-border after:h-px after:min-w-4 after:flex-1 after:bg-border hover:text-foreground"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <StatusIcon status={statusOf(turnState(turn))} className="size-[1.0625rem]" />
+            <span className="truncate">{turnTitle(turn)}</span>
+            <ChevronDown aria-hidden className={cn("size-3.5 shrink-0", open && "rotate-180")} />
+          </span>
+        </button>
+      </h2>
+      {open && (
+        <Unfold>
+          <div className="bg-background pt-3 pb-5">
+            <TurnBody turn={turn} last={false} thread={thread} live={null} />
+          </div>
+        </Unfold>
+      )}
+    </section>
+  );
+}
+
+/** What is above the first message on the page. */
+function ThreadStart({ view }: { view: ThreadView }) {
+  const [loading, setLoading] = useState<"no" | "yes" | "failed">("no");
+  if (view.has_earlier) {
+    const load = () => {
+      setLoading("yes");
+      view.loadEarlier().then(
+        () => setLoading("no"),
+        () => setLoading("failed"),
+      );
+    };
+    return (
+      <div className="pb-3">
+        <Button className="w-full" disabled={loading === "yes"} onClick={load}>
+          Show earlier messages
+        </Button>
+        {loading === "failed" && (
+          <p role="alert" className="mt-2 text-sm text-medium">
+            They could not be loaded. Try again.
+          </p>
+        )}
+      </div>
+    );
+  }
+  if (view.log_started_at === null) return null;
+  return (
+    <div className="pb-3">
+      <p className="text-sm text-muted-foreground">
+        Recording started on {date(view.log_started_at)}. What was said before that is only in Discord.
+      </p>
+      <DiscordLink href={view.thread.discord_url} variant="ghost" className="-ms-3">
+        Read the start in Discord
+      </DiscordLink>
+    </div>
+  );
+}
+
+function Facts({ view }: { view: ThreadView }) {
+  const now = useData().now();
+  const { thread, live, items, has_earlier } = view;
+  const { cost, branch } = threadFacts(items);
+  const facts: [string, string][] = [
+    [has_earlier ? "Cost, this part" : "Cost", cost === null ? "Unknown" : dollars(cost)],
+    live ? ["Running for", duration(now - live.started_at)] : ["Last activity", when(thread.last_activity_at, now)],
+    ["Branch", branch ?? "None"],
+  ];
+  return (
+    <section aria-label="About this session" className="mt-6 border-t pt-4">
+      <dl className="grid grid-cols-3 gap-3 text-[0.8125rem]">
+        {facts.map(([name, value]) => (
+          <div key={name} className="min-w-0">
+            <dt className="text-muted-foreground">{name}</dt>
+            <dd className="text-medium wrap-anywhere">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+/** The family this thread is in, always in reach. Opens the sheet. */
+function FamilyStrip({ family, id }: { family: FamilySummary; id: string }) {
+  const { parent, counts } = family;
+  const size = familySize(family);
+  const running = counts.running > 0 && `${counts.running} running`;
+  return (
+    <a
+      href={familyHref(id)}
+      className="mx-3 mt-0.5 mb-2 flex min-h-11 items-center gap-2.5 rounded-[0.875rem] bg-card px-3.5 text-sm font-medium text-medium hover:bg-muted"
+    >
+      <Network aria-hidden className="size-[1.125rem] shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">
+        {parent.id === id ? (
+          `${size} ${size === 1 ? "session" : "sessions"} from here`
+        ) : (
+          <>
+            Part of <ProjectName name={parent.repo}>{parent.title}</ProjectName>
+          </>
+        )}
+      </span>
+      {running && <span className="shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums">{running}</span>}
+      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </a>
+  );
+}
+
+/** Also there while the messages are not, from what the row said that led here. */
+function Header({ heading, state, children }: { heading: Heading; state: string | null; children?: ReactNode }) {
+  return (
+    <header className="z-10 bg-background tall:sticky tall:top-0">
+      <div className="flex items-center gap-2 py-2.5 ps-1 pe-4">
+        <BackLink />
+        <ProjectMark name={heading.repo} className="me-1" />
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[1.03125rem] leading-[1.3] font-semibold tracking-[-0.02em]">
+            <GlidingTitle id={heading.id} on>
+              <span className="line-clamp-2 w-fit max-w-full wrap-anywhere">{heading.title}</span>
+            </GlidingTitle>
+          </h1>
+          <p className="flex min-w-0 gap-2 text-sm text-muted-foreground">
+            <ProjectName name={heading.repo} className="truncate" />
+            {state && (
+              <span className="inline-flex shrink-0 items-center gap-1.5">
+                <StatusIcon status={statusOf(state)} hidden className="size-3.5" />
+                {statusOf(state).label}
+              </span>
+            )}
+          </p>
+        </div>
+      </div>
+      {children}
+    </header>
+  );
+}
+
+const START = "[data-last-turn]";
+
+function Thread({ view }: { view: ThreadView }) {
+  const { thread, live } = view;
+  const turns = groupTurns(view.items);
+  const last = turns.at(-1);
+  // It can have started on an earlier page, and then there is no run to put it with.
+  const shown = last?.items.some((item) => item.type === "run" && !isRunOver(item.state));
+  return (
+    <main className="px-4 pt-3 pb-28">
+      <ThreadStart view={view} />
+      {turns.slice(0, -1).map((turn) => (
+        <OlderTurn key={turn.key} turn={turn} thread={thread} />
+      ))}
+      {last ? (
+        <section data-last-turn={turns.length > 1 ? "" : undefined} className="pt-3">
+          <h2 className="sr-only">{turnTitle(last)}</h2>
+          <TurnBody turn={last} last thread={thread} live={live} />
+        </section>
+      ) : (
+        <p className="py-6 text-center text-[0.9375rem] text-muted-foreground">Nothing was recorded here</p>
+      )}
+      {live && !shown && (
+        <p className="mt-5 flex gap-3 rounded-[1.125rem] bg-card p-4 text-[0.9375rem]">
+          <StatusIcon status={statusOf(live.state)} />
+          <span className="min-w-0 wrap-anywhere">
+            <span className="block font-semibold">{live.headline}</span>
+            <span className="text-sm text-muted-foreground">{live.activity}</span>
+          </span>
+        </p>
+      )}
+      <Facts view={view} />
+    </main>
+  );
+}
+
+export function ThreadScreen({ id, family: familyOpen }: { id: string; family: boolean }) {
+  const page = usePageMemory();
+  const root = useRef<HTMLDivElement>(null);
+  const loaded = useThread(id);
+  const view = loaded.state === "ready" ? loaded.value : null;
+  const heading = view?.thread ?? page.heading;
+  useTitle(heading?.title ?? "Thread");
+  useScroll(loaded.state !== "loading", () => root.current?.querySelector(START) ?? null);
+  if (loaded.state === "ready" && !view) {
+    return (
+      <Message title="This thread does not exist">
+        <HomeLink />
+      </Message>
+    );
+  }
+  return (
+    <div ref={root} className="mx-auto max-w-2xl">
+      {heading && (
+        <Header heading={heading} state={view && (view.live?.state ?? view.thread.state)}>
+          {view?.family && <FamilyStrip family={view.family} id={id} />}
+        </Header>
+      )}
+      <Content loaded={loaded}>{(value) => value && <Thread view={value} />}</Content>
+      {view && (
+        <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-10 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
+          <DiscordLink
+            href={view.thread.discord_url}
+            className="pointer-events-auto mx-auto flex min-h-12 max-w-2xl rounded-3xl bg-[#1b1e24] shadow-[inset_0_1px_0_#ffffff0f] hover:bg-muted"
+          >
+            Reply in Discord
+          </DiscordLink>
+        </footer>
+      )}
+      {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
+    </div>
+  );
+}

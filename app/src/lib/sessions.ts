@@ -118,6 +118,8 @@ export function familyText({ counts }: FamilySummary): string {
   return parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(", ") || "no members";
 }
 
+export const familySize = ({ counts }: FamilySummary): number => Object.values(counts).reduce((sum, n) => sum + n, 0);
+
 /** Done members per project, the biggest group first. */
 export function doneByRepo(done: readonly FamilyDone[]): { repo: string; count: number }[] {
   const sums = new Map<string, number>();

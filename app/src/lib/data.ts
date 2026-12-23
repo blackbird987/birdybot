@@ -3,7 +3,7 @@ import type {
   ArchivePage, FamilyPage, FamilyRequest, HomeResponse, RepoResponse, ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, type ViewItem } from "./fold";
-import { usePageMemory } from "./pages";
+import { useKept, usePageMemory } from "./pages";
 import type { Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
@@ -130,4 +130,47 @@ export function useThread(id: string): Loaded<ThreadView | null> {
     if (loaded.state !== "ready") return loaded;
     return { ...loaded, value: page && { ...page, items, loadEarlier } };
   }, [loaded, page, items, loadEarlier]);
+}
+
+/** A list that comes in pages. */
+export interface Page<T> {
+  items: readonly T[];
+  cursor: string | null;
+}
+export interface Paged<T> {
+  items: T[];
+  /** Whether there can be more than what is here. */
+  more: boolean;
+  state: "idle" | "loading" | "failed";
+  loadMore(): void;
+}
+
+/**
+ * The first page, when the answer brought it along, and the older ones on
+ * request. What was loaded stays with the page it is on, under `name`.
+ */
+export function usePaged<T>(
+  name: string,
+  first: Page<T> | null,
+  load: (cursor: string | null) => Promise<Page<T> | null>,
+  keyOf: (item: T) => string,
+): Paged<T> {
+  const [older, setOlder] = useKept<Page<T> | null>(`pages:${name}`, null);
+  const [state, setState] = useState<Paged<T>["state"]>("idle");
+  const last = older ?? first;
+  const loadMore = async () => {
+    if (state === "loading") return;
+    setState("loading");
+    try {
+      const page = await load(last?.cursor ?? null);
+      if (!page) throw new Error("The list is gone");
+      setOlder({ items: [...(older?.items ?? []), ...page.items], cursor: page.cursor });
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  };
+  // A newer first page can overlap with what was loaded after the old one.
+  const items = [...new Map([...(first?.items ?? []), ...(older?.items ?? [])].map((i) => [keyOf(i), i])).values()];
+  return { items, more: !last || last.cursor !== null, state, loadMore };
 }

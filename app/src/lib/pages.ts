@@ -13,14 +13,17 @@ export interface PageMemory {
   answer: { value: unknown } | null;
   scroll: number | null;
   kept: Map<string, unknown>;
+  /** Of a thread, from the row that led to it. For before there is an answer. */
+  heading: { id: string; title: string; repo: string } | null;
 }
+export type Pages = Map<string, PageMemory>;
 
 const KEEP = 20;
 
-const emptyPage = (): PageMemory => ({ answer: null, scroll: null, kept: new Map() });
+const emptyPage = (): PageMemory => ({ answer: null, scroll: null, kept: new Map(), heading: null });
 
 /** The memory of one page. Makes it the last one to be forgotten. */
-export function visit(pages: Map<string, PageMemory>, address: string): PageMemory {
+export function visit(pages: Pages, address: string): PageMemory {
   const page = pages.get(address) ?? emptyPage();
   pages.delete(address);
   pages.set(address, page);
@@ -30,6 +33,10 @@ export function visit(pages: Map<string, PageMemory>, address: string): PageMemo
   }
   return page;
 }
+
+export const PagesContext = createContext<Pages>(new Map());
+
+export const usePages = (): Pages => use(PagesContext);
 
 // A component outside of a page gets a memory of its own that nobody reads.
 export const PageContext = createContext<PageMemory>(emptyPage());

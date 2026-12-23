@@ -1,6 +1,7 @@
 import { Check, Copy, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { copyText } from "../lib/copy";
+import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
 const SHOWN = {
@@ -20,11 +21,14 @@ export function CopyButton({ text }: { text: string }) {
   return (
     <Button
       variant="ghost"
-      className="text-xs text-muted-foreground"
+      className="min-w-11 rounded-none px-3.5 text-[0.8125rem] text-muted-foreground focus-visible:-outline-offset-2"
       onClick={async () => setState((await copyText(text)) ? "copied" : "failed")}
     >
       <Icon aria-hidden />
-      <span aria-live="polite">{label}</span>
+      {/* The icon says it until there is something to tell. */}
+      <span aria-live="polite" className={cn(state === "idle" && "sr-only")}>
+        {label}
+      </span>
     </Button>
   );
 }
