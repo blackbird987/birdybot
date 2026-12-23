@@ -44,6 +44,7 @@ a delay, and the thread stays visibly busy until the job actually ends.
   that was not written gets no notice. This covers `/wake delay=` and `/watch
   timeout=`/`every=`. `/schedule` and `scripts/schedule.py` read the same
   grammar without spaces, require a unit, and refuse what they cannot read.
+  `/schedule every` also refuses seconds and anything under a minute.
 - **Only an explicit directive arms a watch.** Heuristic wake-arming was ripped
   out twice for firing on prose that merely *discussed* a job — don't reintroduce
   it here.

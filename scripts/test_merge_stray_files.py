@@ -342,6 +342,50 @@ def test_move_fails_partway() -> None:
         check("a move that fails partway: the stray kind", c.kind == MERGE_FAIL_STRAY_FILES, c.kind)
 
 
+def test_copy_dies_halfway() -> None:
+    """The folder on another disk: a move is then a copy, which can stop midway."""
+    real = shutil.move
+
+    def half_copy(_src, dst, **_k):
+        Path(dst).write_text("mi")
+        raise OSError("disk full")
+
+    def other_disk(src, dst):
+        with mock.patch.object(shutil.os, "rename", side_effect=OSError("cross-device")):
+            return real(src, dst, copy_function=half_copy)
+
+    with Case() as c:
+        c.branch_files({"new.md": "branch\n"})
+        c.stray("new.md", "mine\n")
+        with mock.patch.object(stray_files.shutil, "move", other_disk):
+            msg = c.merge()
+        check("a copy that dies on the way out: the file never left, no half copy stays",
+              refused(msg) and (c.top / "new.md").read_text() == "mine\n" and not c.copies(), msg)
+        check("and the message does not claim otherwise",
+              "could not be put back" not in msg and "every file is where it was" in msg, msg)
+    with Case() as c:
+        conflict_case(c)
+        moves = iter([real, other_disk])
+        with mock.patch.object(c.runner, "_auto_resolve_merge_conflicts", return_value=-1), \
+                mock.patch.object(stray_files.shutil, "move", lambda s, d: next(moves)(s, d)):
+            msg = c.merge()
+        check("a copy that dies on the way back: no half file in the repo, the copy is whole",
+              refused(msg) and not (c.top / "new.md").exists()
+              and c.copies()["new.md"].read_text() == "mine\n", msg)
+        check("and the message says where it is", "could not be put back" in msg, msg)
+
+
+def test_git_advice_off() -> None:
+    with Case() as c:
+        git(c.top, "config", "advice.commitBeforeMerge", "false")
+        c.branch_files({"a.md": "branch\n", "b.md": "branch\n"})
+        c.stray("a.md", "mine a\n")
+        c.stray("b.md", "mine b\n")
+        msg = c.merge()
+        check("git without its 'Please move' line: merged, both kept",
+              landed(msg) and set(c.copies()) == {"a.md", "b.md"}, msg)
+
+
 def test_unexpected_exception() -> None:
     with Case() as c:
         c.branch_files({"new.md": "branch\n"})
@@ -438,6 +482,8 @@ def main() -> int:
     test_conflict_after_move()
     test_path_taken()
     test_move_fails_partway()
+    test_copy_dies_halfway()
+    test_git_advice_off()
     test_unexpected_exception()
     test_folder_inside_repo()
     test_name_checks()

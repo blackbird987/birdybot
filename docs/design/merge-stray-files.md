@@ -28,6 +28,9 @@ Code: `bot/claude/runner/stray_files.py` (`StrayFiles`), driven by
   path that is free. After a merge that landed, a copy is removed only when
   type, exec bit and bytes (or link target) match the merged file. A copy that
   could not be compared is kept.
+- **No half files.** When the folder is on another disk, a move is a copy and
+  then a delete. A copy that dies midway is removed again (`_move`), in either
+  direction, so the only file left is the whole one and the note is true.
 
 ## What the user sees
 
@@ -54,7 +57,8 @@ cannot reach a file in the main repo.
 ## Measured on git 2.56.1, with LC_ALL=C
 
 - The refusal is a header, one `\t<name>` line per file, then `Please move or
-  remove them before you merge.` There is no MERGE_HEAD afterwards.
+  remove them before you merge.` There is no MERGE_HEAD afterwards. With
+  `advice.commitBeforeMerge` off that last line is a blank one instead.
 - Names are raw and never quoted, and relative to the top of the repo even from
   a subfolder. Hence the split on newline plus tab, `surrogateescape`, and
   resolving from `git_toplevel`.

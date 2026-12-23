@@ -44,11 +44,13 @@ def _names_under(detail: str, header: str) -> list[str]:
     if start < 0:
         return []
     block = detail[start + len(header):]
-    ends = [i for i in (block.find("\nPlease "), block.find("\nAborting")) if i >= 0]
-    if ends:
-        block = block[:min(ends)]
-    if header == _DIRS_HEADER:
-        block = block.rstrip("\n")  # a blank line follows this list
+    please, aborting = block.find("\nPlease "), block.find("\nAborting")
+    if please >= 0:
+        block = block[:please]
+    elif aborting >= 0:
+        # A list without advice under it ends on a blank line: always for
+        # folders, and for files with advice.commitBeforeMerge off.
+        block = block[:aborting].removesuffix("\n")
     return list(dict.fromkeys(block.split("\n\t")[1:]))
 
 
@@ -103,6 +105,20 @@ def _same(a: str, b: str) -> bool:
         return False
 
 
+def _move(src: str, dst: str) -> None:
+    """Move to a free path. When it fails, ``src`` is whole and ``dst`` is gone.
+
+    Across filesystems a move is a copy and then a delete, and a copy that dies
+    halfway leaves a cut-off ``dst`` that would pass for the file.
+    """
+    try:
+        shutil.move(src, dst)
+    except Exception:
+        if os.path.lexists(src) and os.path.lexists(dst):
+            os.unlink(dst)
+        raise
+
+
 class StrayFiles:
     """What one merge attempt did with the untracked files in its way."""
 
@@ -142,7 +158,7 @@ class StrayFiles:
             self._aside.append(name)  # first, so a move that dies halfway is undone too
             try:
                 os.makedirs(os.path.dirname(dst), exist_ok=True)
-                shutil.move(src, dst)
+                _move(src, dst)
             except Exception:
                 log.exception("Could not move %s aside, putting everything back", clean(src))
                 self.put_back()
@@ -219,7 +235,7 @@ class StrayFiles:
                 if _under_symlink(self._top, name):
                     raise OSError("a parent folder is a symlink now")
                 os.makedirs(os.path.dirname(src), exist_ok=True)
-                shutil.move(dst, src)
+                _move(dst, src)
                 self._returned.append(name)
                 log.info("Put %s back", clean(src))
             except Exception:

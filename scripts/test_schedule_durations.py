@@ -75,13 +75,14 @@ def main() -> int:
         ("every 1d check mail", 86400, "check mail"),
         ("every 2w check mail", 1209600, "check mail"),
         ("every 2h30m check mail", 9000, "check mail"),
+        ("every 1.5h check mail", 5400, "check mail"),
         ("every 1h 5m candles report", 3600, "5m candles report"),
     ):
         got, said = schedule(text)
         check(f"{text!r} -> {secs}s, prompt {prompt!r}",
               got and got["interval_secs"] == secs and got["prompt"] == prompt, got)
         check(f"{text!r} echoes the duration as typed", f"every {text.split()[1]}\n" in said, said)
-    for text in ("every 30s x", "every 1h30s x", "every 5 x", "every 5 minutes x",
+    for text in ("every 30s x", "every 1h30s x", "every 5 x", "every 0.5m x", "every 0m x", "every 5 minutes x",
                  "every 3days x", "every 30m2h x", "every soon x", "every 2h30m"):
         got, said = schedule(text)
         check(f"{text!r} is refused with the usage line",

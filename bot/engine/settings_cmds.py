@@ -322,15 +322,20 @@ async def on_alias(ctx: RequestContext, text: str) -> None:
 
 # --- /schedule ---
 
-def _schedule_span(token: str, *, seconds: bool) -> int | None:
+def _schedule_span(token: str, *, recurring: bool) -> int | None:
     """A ``/schedule`` duration such as ``30m`` or ``2h30m``, else ``None``.
 
     One word on purpose: with "every 1h 5m candles report" the prompt starts at
     "5m". A unit is required, because a bare number here is a missing one.
+    ``recurring`` takes no seconds and nothing under a minute, so "0.5m" is no
+    way around that.
     """
-    if not token[-1:].isalpha() or (not seconds and "s" in token.lower()):
+    if not token[-1:].isalpha():
         return None
-    return read_duration(token)
+    secs = read_duration(token)
+    if recurring and secs is not None and (secs < 60 or "s" in token.lower()):
+        return None
+    return secs
 
 
 async def on_schedule(ctx: RequestContext, text: str) -> None:
@@ -338,7 +343,7 @@ async def on_schedule(ctx: RequestContext, text: str) -> None:
 
     if text.startswith("every "):
         match = re.match(r'every\s+(\S+)\s+(.*)', text, re.DOTALL)
-        interval_secs = _schedule_span(match.group(1), seconds=False) if match else None
+        interval_secs = _schedule_span(match.group(1), recurring=True) if match else None
         if interval_secs is None:
             await ctx.messenger.send_text(
                 ctx.channel_id,
@@ -358,7 +363,7 @@ async def on_schedule(ctx: RequestContext, text: str) -> None:
 
     elif text.startswith("at "):
         rel_match = re.match(r'at\s+\+(\S+)\s+(.*)', text, re.DOTALL)
-        delta_secs = _schedule_span(rel_match.group(1), seconds=True) if rel_match else None
+        delta_secs = _schedule_span(rel_match.group(1), recurring=False) if rel_match else None
         abs_match = re.match(r'at\s+(\d{1,2}:\d{2})\s+(.*)', text, re.DOTALL)
 
         if delta_secs is not None:
