@@ -107,7 +107,7 @@ export type ViewItem = ContentItem | RunItem | TapItem | DeletedItem | GapItem |
 export const GAP_TEXT = "Some messages were not recorded";
 export const PURGED_TEXT = "Text removed from the log";
 
-const RUN_OVER = new Set(["finished", "failed", "killed", "interrupted"]);
+const RUN_OVER = new Set(["finished", "asking", "failed", "killed", "steered", "interrupted"]);
 export const isRunOver = (state: string): boolean => RUN_OVER.has(state);
 
 const isChoice = (callback: string): boolean => callback.startsWith("choice:");
@@ -435,11 +435,37 @@ export interface Turn {
   answer: AnswerItem | null;
 }
 
+const opensTurn = (item: ViewItem): item is SaidItem | TapItem =>
+  item.type === "said" || (item.type === "tap" && item.choice && !item.stale);
+
+/**
+ * Ends the runs that nobody ended. A crash or a hard restart leaves a run
+ * without an end in the log, and it would spin for ever. What goes on now is
+ * known from `live` alone: that is the last run, and every other one is over.
+ */
+export function settleRuns(items: readonly ViewItem[], live: { instance_id: string } | null): ViewItem[] {
+  const last = items.findLast((item) => item.type === "run");
+  // A run that only started has no instance id yet.
+  const going = live && last && (last.instanceId ?? live.instance_id) === live.instance_id ? last : null;
+  let answer: AnswerItem | null = null;
+  return items
+    .toReversed()
+    .map((item) => {
+      if (item.type === "answer") answer = item;
+      else if (opensTurn(item)) answer = null;
+      if (item.type !== "run") return item;
+      const state = !answer ? "interrupted" : answer.status === "failed" ? "failed" : "finished";
+      answer = null;
+      return item === going || isRunOver(item.state) ? item : { ...item, state };
+    })
+    .toReversed();
+}
+
 /** Splits a thread where someone says something or picks an answer. */
 export function groupTurns(items: readonly ViewItem[]): Turn[] {
   const turns: Turn[] = [];
   for (const item of items) {
-    const opens = item.type === "said" || (item.type === "tap" && item.choice && !item.stale);
+    const opens = opensTurn(item);
     let turn = turns.at(-1);
     if (opens || !turn) {
       turn = { key: item.key, opener: opens ? item : null, items: [], answer: null };

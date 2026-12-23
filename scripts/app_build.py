@@ -6,11 +6,16 @@ Usage::
     python scripts/app_build.py                       # this checkout -> data/app
     python scripts/app_build.py --out some/folder     # somewhere else
     python scripts/app_build.py --app-dir other/app
+    python scripts/app_build.py --from-head           # what is committed, not what lies here
 
 The result is a folder of static files that any web server can serve, on any
 path: ``<out>/current/``. That is a symlink to ``<out>/builds/<id>/``, and it
 only moves when everything passed, so a failing build leaves the running app
 alone. The newest three builds stay, for going back by hand.
+
+``--from-head`` is what the bot itself runs. It writes down which version of
+``app/`` the build came from, in ``builds/<id>.json`` next to the build, so the bot
+can tell when there is a newer one. That file is not served.
 
 It installs from the lock file into a scratch copy and never touches
 ``app/node_modules``. No package gets to run an install script, and npm sees a
@@ -25,6 +30,7 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import argparse
+import json
 import os
 import re
 import secrets
@@ -32,6 +38,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from pathlib import Path
@@ -146,6 +153,24 @@ def switch(current: Path, build_id: str) -> None:
         ) from exc
 
 
+def committed_app(root: Path, into: Path) -> tuple[Path, str]:
+    """The committed ``app/`` of a checkout, unpacked, and its tree hash."""
+    def git(*args: str) -> bytes:
+        done = subprocess.run(["git", "-C", str(root), *args], capture_output=True, timeout=60)
+        if done.returncode:
+            raise BuildError(f"git {args[0]} failed: {done.stderr.decode(errors='replace').strip()}")
+        return done.stdout
+
+    # One commit for both, also when somebody commits in between.
+    commit = git("rev-parse", "--verify", "HEAD").decode().strip()
+    tree = git("rev-parse", "--verify", f"{commit}:app").decode().strip()
+    packed = into / "app.tar"
+    git("archive", "--format=tar", f"--output={packed}", commit, "app")
+    with tarfile.open(packed) as tar:
+        tar.extractall(into / "committed", filter="data")
+    return into / "committed" / "app", tree
+
+
 def prune(out: Path) -> None:
     """Old builds and leftover scratch folders, only what this script named."""
     live = (out / "current").resolve()
@@ -157,12 +182,15 @@ def prune(out: Path) -> None:
     for old in builds[KEEP_BUILDS:]:
         if old.resolve() != live:
             shutil.rmtree(old, ignore_errors=True)
+    for note in (out / "builds").glob("*.json"):
+        if BUILD_ID_RE.fullmatch(note.stem) and not note.with_suffix("").is_dir():
+            note.unlink(missing_ok=True)
     for left in out.glob(f"{SCRATCH_PREFIX}*"):
         if time.time() - left.stat().st_mtime > STALE_SCRATCH_S:
             shutil.rmtree(left, ignore_errors=True)
 
 
-def build(app_dir: Path, out: Path) -> Path:
+def build(app_dir: Path, out: Path, tree: str | None = None) -> Path:
     if not (app_dir / "package-lock.json").is_file():
         raise BuildError(f"{app_dir} has no package-lock.json, so it is not the app")
     if out.is_relative_to(app_dir):
@@ -184,11 +212,15 @@ def build(app_dir: Path, out: Path) -> Path:
         if not (work / "dist" / "index.html").is_file():
             raise BuildError("the build passed but made no dist/index.html")
         target = out / "builds" / build_id
+        note = target.with_name(f"{build_id}.json")
         os.replace(work / "dist", target)
         try:
+            if tree:
+                note.write_text(json.dumps({"tree": tree}) + "\n", encoding="utf-8")
             switch(current, build_id)
-        except BuildError:
+        except (BuildError, OSError):
             shutil.rmtree(target, ignore_errors=True)
+            note.unlink(missing_ok=True)
             raise
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
@@ -202,14 +234,21 @@ def build(app_dir: Path, out: Path) -> Path:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").split("\n", 1)[0])
-    ap.add_argument("--app-dir", type=Path, default=ROOT / "app", help="the app's source (default: app/)")
+    where = ap.add_mutually_exclusive_group()
+    where.add_argument("--app-dir", type=Path, default=ROOT / "app", help="the app's source (default: app/)")
+    where.add_argument("--from-head", action="store_true", help="build the committed app/ of this checkout")
     ap.add_argument("--out", type=Path, help="where builds go (default: app/ in the data folder)")
     args = ap.parse_args()
     # So a plain kill cleans up too.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     try:
         out = args.out.resolve() if args.out else default_out()
-        target = build(args.app_dir.resolve(), out)
+        if args.from_head:
+            with tempfile.TemporaryDirectory(prefix="app-build-") as folder:
+                app_dir, tree = committed_app(ROOT, Path(folder))
+                target = build(app_dir, out, tree)
+        else:
+            target = build(args.app_dir.resolve(), out)
     except (BuildError, OSError) as exc:
         print(f"\nBuild failed, the current one is untouched.\n{exc}", file=sys.stderr)
         return 1

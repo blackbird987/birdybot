@@ -1,0 +1,2173 @@
+{
+ "about": "Written by scripts/test_app_server.py --write. Every name and word in it is invented.",
+ "home": {
+  "generated_at": 1800000000.0,
+  "waiting": [
+   {
+    "kind": "question",
+    "key": "question:q-11",
+    "repo": "harbor",
+    "thread_id": "9000000000000000069",
+    "title": "Which harbors come first",
+    "detail": "",
+    "since": 1799994000.0,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000069"
+   },
+   {
+    "kind": "failed_run",
+    "key": "failed:q-14",
+    "repo": "orchard",
+    "thread_id": "9000000000000000063",
+    "title": "Photos from the drone",
+    "detail": "The drone folder is empty.",
+    "since": 1799902800.0,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000063"
+   },
+   {
+    "kind": "ready_to_merge",
+    "key": "ready:t-80",
+    "repo": "harbor",
+    "thread_id": "9000000000000000065",
+    "title": "Ships by length",
+    "detail": "claude-bot/t-80 is built, not merged",
+    "since": 1799931600.0,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000065"
+   },
+   {
+    "kind": "open_items",
+    "key": "open:9000000000000000061:1799823600",
+    "repo": "orchard",
+    "thread_id": "9000000000000000061",
+    "title": "A page for the harvest",
+    "detail": "Add the weights (+1 more)",
+    "since": 1799823600.0,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000061"
+   },
+   {
+    "kind": "your_turn",
+    "key": "turn:9000000000000000066",
+    "repo": "harbor",
+    "thread_id": "9000000000000000066",
+    "title": "A calendar that works on a phone",
+    "detail": "",
+    "since": 1799998800.0,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000066"
+   },
+   {
+    "kind": "your_turn",
+    "key": "turn:9000000000000000062",
+    "repo": "harbor",
+    "thread_id": "9000000000000000062",
+    "title": "Ships that arrive at night",
+    "detail": "",
+    "since": 1799906400.0,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000062"
+   }
+  ],
+  "running": [
+   {
+    "instance_id": "q-7",
+    "thread_id": "9000000000000000073",
+    "repo": "orchard",
+    "title": "One date picker for both projects",
+    "headline": "Move the date picker into its own part",
+    "activity": "Editing the date picker",
+    "started_at": 1799999640.0,
+    "context_pct": 41,
+    "state": "running"
+   },
+   {
+    "instance_id": "q-8",
+    "thread_id": "9000000000000000071",
+    "repo": "orchard",
+    "title": "Count apples behind leaves",
+    "headline": "Count apples behind leaves",
+    "activity": "Running the photo set",
+    "started_at": 1799997600.0,
+    "context_pct": 72,
+    "state": "stalled"
+   },
+   {
+    "instance_id": "t-70",
+    "thread_id": "9000000000000000070",
+    "repo": "harbor",
+    "title": "Tides in the berth list",
+    "headline": "Between two steps",
+    "activity": "",
+    "started_at": 1799999880.0,
+    "context_pct": null,
+    "state": "running"
+   },
+   {
+    "instance_id": "ab12",
+    "thread_id": "9000000000000000064",
+    "repo": "harbor",
+    "title": "Print the week on one page",
+    "headline": "Make it fit on A4",
+    "activity": "Waits for the restart",
+    "started_at": 1799999700.0,
+    "context_pct": null,
+    "state": "queued"
+   }
+  ],
+  "families": [
+   {
+    "parent": {
+     "id": "9000000000000000066",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "last_activity_at": 1799998800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000066",
+     "pinned": false,
+     "parent": null
+    },
+    "counts": {
+     "running": 1,
+     "needs_you": 0,
+     "your_turn": 0,
+     "failed": 1,
+     "done": 4
+    },
+    "active": [
+     {
+      "id": "9000000000000000073",
+      "title": "One date picker for both projects",
+      "repo": "orchard",
+      "state": "running",
+      "last_line": "First half done: the picker is one component now.",
+      "last_activity_at": 1799999760.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000073",
+      "pinned": false,
+      "parent": {
+       "thread_id": "9000000000000000066",
+       "title": "A calendar that works on a phone",
+       "repo": "harbor",
+       "link": "spawn",
+       "round": 2
+      }
+     },
+     {
+      "id": "9000000000000000074",
+      "title": "Berths that overlap",
+      "repo": "harbor",
+      "state": "failed",
+      "last_line": "",
+      "last_activity_at": 1799997000.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "pinned": false,
+      "parent": {
+       "thread_id": "9000000000000000066",
+       "title": "A calendar that works on a phone",
+       "repo": "harbor",
+       "link": "spawn",
+       "round": 2
+      }
+     }
+    ],
+    "done": [
+     {
+      "round": 2,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": null,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": 1,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": 1,
+      "repo": "orchard",
+      "count": 1
+     }
+    ]
+   }
+  ],
+  "usage": [
+   {
+    "label": "Main",
+    "state": "ok",
+    "session_pct": 34.0,
+    "session_resets_at": 1800007200.0,
+    "week_pct": 61.0,
+    "week_resets_at": 1800259200.0,
+    "scoped": [
+     {
+      "name": "Largest model",
+      "pct": 80.0,
+      "resets_at": null
+     }
+    ],
+    "fetched_at": 1799999960.0,
+    "stale": false
+   }
+  ],
+  "repos": [
+   {
+    "name": "harbor",
+    "description": "Berth planning for a small harbor: who lies where, and until when.",
+    "hidden": false,
+    "running": 2,
+    "waiting": 2,
+    "last_activity_at": 1799999880.0
+   },
+   {
+    "name": "orchard",
+    "description": "Counts apples from photos of the trees.",
+    "hidden": false,
+    "running": 2,
+    "waiting": 2,
+    "last_activity_at": 1799999760.0
+   },
+   {
+    "name": "lantern",
+    "description": "A lamp that follows the sun.",
+    "hidden": true,
+    "running": 0,
+    "waiting": 0,
+    "last_activity_at": 1797494400.0
+   }
+  ]
+ },
+ "repos": {
+  "harbor": {
+   "generated_at": 1800000000.0,
+   "waiting": [
+    {
+     "kind": "question",
+     "key": "question:q-11",
+     "repo": "harbor",
+     "thread_id": "9000000000000000069",
+     "title": "Which harbors come first",
+     "detail": "",
+     "since": 1799994000.0,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000069"
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:t-80",
+     "repo": "harbor",
+     "thread_id": "9000000000000000065",
+     "title": "Ships by length",
+     "detail": "claude-bot/t-80 is built, not merged",
+     "since": 1799931600.0,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000065"
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000066",
+     "repo": "harbor",
+     "thread_id": "9000000000000000066",
+     "title": "A calendar that works on a phone",
+     "detail": "",
+     "since": 1799998800.0,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000066"
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000062",
+     "repo": "harbor",
+     "thread_id": "9000000000000000062",
+     "title": "Ships that arrive at night",
+     "detail": "",
+     "since": 1799906400.0,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000062"
+    }
+   ],
+   "running": [
+    {
+     "instance_id": "q-7",
+     "thread_id": "9000000000000000073",
+     "repo": "orchard",
+     "title": "One date picker for both projects",
+     "headline": "Move the date picker into its own part",
+     "activity": "Editing the date picker",
+     "started_at": 1799999640.0,
+     "context_pct": 41,
+     "state": "running"
+    },
+    {
+     "instance_id": "t-70",
+     "thread_id": "9000000000000000070",
+     "repo": "harbor",
+     "title": "Tides in the berth list",
+     "headline": "Between two steps",
+     "activity": "",
+     "started_at": 1799999880.0,
+     "context_pct": null,
+     "state": "running"
+    },
+    {
+     "instance_id": "ab12",
+     "thread_id": "9000000000000000064",
+     "repo": "harbor",
+     "title": "Print the week on one page",
+     "headline": "Make it fit on A4",
+     "activity": "Waits for the restart",
+     "started_at": 1799999700.0,
+     "context_pct": null,
+     "state": "queued"
+    }
+   ],
+   "families": [
+    {
+     "parent": {
+      "id": "9000000000000000066",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "state": "your_turn",
+      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+      "last_activity_at": 1799998800.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000066",
+      "pinned": false,
+      "parent": null
+     },
+     "counts": {
+      "running": 1,
+      "needs_you": 0,
+      "your_turn": 0,
+      "failed": 1,
+      "done": 4
+     },
+     "active": [
+      {
+       "id": "9000000000000000073",
+       "title": "One date picker for both projects",
+       "repo": "orchard",
+       "state": "running",
+       "last_line": "First half done: the picker is one component now.",
+       "last_activity_at": 1799999760.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000073",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000066",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      },
+      {
+       "id": "9000000000000000074",
+       "title": "Berths that overlap",
+       "repo": "harbor",
+       "state": "failed",
+       "last_line": "",
+       "last_activity_at": 1799997000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000074",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000066",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      }
+     ],
+     "done": [
+      {
+       "round": 2,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": null,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "orchard",
+       "count": 1
+      }
+     ]
+    }
+   ],
+   "repo": {
+    "name": "harbor",
+    "description": "Berth planning for a small harbor: who lies where, and until when.",
+    "hidden": false,
+    "running": 2,
+    "waiting": 2,
+    "last_activity_at": 1799999880.0
+   },
+   "threads": [
+    {
+     "id": "9000000000000000070",
+     "title": "Tides in the berth list",
+     "repo": "harbor",
+     "state": "running",
+     "last_line": "Built.",
+     "last_activity_at": 1799999880.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000070",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000064",
+     "title": "Print the week on one page",
+     "repo": "harbor",
+     "state": "queued",
+     "last_line": "The page is too wide for A4.",
+     "last_activity_at": 1799999700.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000064",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000066",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "last_activity_at": 1799998800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000066",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000069",
+     "title": "Which harbors come first",
+     "repo": "harbor",
+     "state": "waiting",
+     "last_line": "Start with the three nearest ones?",
+     "last_activity_at": 1799994000.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000069",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000062",
+     "title": "Ships that arrive at night",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "Wait, show me the moon first.",
+     "last_activity_at": 1799969400.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000062",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000065",
+     "title": "Ships by length",
+     "repo": "harbor",
+     "state": "waiting",
+     "last_line": "Ships can be sorted by length.",
+     "last_activity_at": 1799935200.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000065",
+     "pinned": false,
+     "parent": null
+    }
+   ],
+   "archive": {
+    "cursor": "1796932800.0~9000000000000000010",
+    "entries": [
+     {
+      "thread": {
+       "id": "9000000000000000001",
+       "title": "Quay 24 on the map",
+       "repo": "harbor",
+       "state": "closed",
+       "last_line": "Quay 24 is drawn.",
+       "last_activity_at": 1799974800.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000001",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000060",
+       "title": "Colours for each quay",
+       "repo": "harbor",
+       "state": "killed",
+       "last_line": "",
+       "last_activity_at": 1799568000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000060",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000059",
+       "title": "Names on the map",
+       "repo": "harbor",
+       "state": "closed",
+       "last_line": "Every quay has its name.",
+       "last_activity_at": 1799222400.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000059",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000058",
+       "title": "Weather from a second source",
+       "repo": "harbor",
+       "state": "failed",
+       "last_line": "",
+       "last_activity_at": 1799049600.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000058",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000026",
+       "title": "Quay 1 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 1 is drawn.",
+       "last_activity_at": 1798228800.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000026",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000025",
+       "title": "Quay 2 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 2 is drawn.",
+       "last_activity_at": 1798142400.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000025",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000024",
+       "title": "Quay 3 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 3 is drawn.",
+       "last_activity_at": 1798056000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000024",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000023",
+       "title": "Quay 4 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 4 is drawn.",
+       "last_activity_at": 1797969600.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000023",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000022",
+       "title": "Quay 5 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 5 is drawn.",
+       "last_activity_at": 1797883200.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000022",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000021",
+       "title": "Quay 6 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 6 is drawn.",
+       "last_activity_at": 1797796800.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000021",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000020",
+       "title": "Quay 7 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 7 is drawn.",
+       "last_activity_at": 1797710400.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000020",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000019",
+       "title": "Quay 8 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 8 is drawn.",
+       "last_activity_at": 1797624000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000019",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000018",
+       "title": "Quay 9 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 9 is drawn.",
+       "last_activity_at": 1797537600.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000018",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000017",
+       "title": "Quay 10 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 10 is drawn.",
+       "last_activity_at": 1797451200.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000017",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000015",
+       "title": "Quay 11 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 11 is drawn.",
+       "last_activity_at": 1797364800.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000015",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000014",
+       "title": "Quay 12 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 12 is drawn.",
+       "last_activity_at": 1797278400.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000014",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000013",
+       "title": "Quay 13 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 13 is drawn.",
+       "last_activity_at": 1797192000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000013",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000012",
+       "title": "Quay 14 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 14 is drawn.",
+       "last_activity_at": 1797105600.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000012",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000011",
+       "title": "Quay 15 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 15 is drawn.",
+       "last_activity_at": 1797019200.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000011",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000010",
+       "title": "Quay 16 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 16 is drawn.",
+       "last_activity_at": 1796932800.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000010",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     }
+    ],
+    "count": 28
+   },
+   "branches": [
+    {
+     "name": "claude-bot/t-80",
+     "title": "Ships by length",
+     "state": "open",
+     "thread_id": "9000000000000000065",
+     "at": 1799931600.0
+    },
+    {
+     "name": "claude-bot/t-60",
+     "title": "Names on the map",
+     "state": "merged",
+     "thread_id": "9000000000000000059",
+     "at": 1799222400.0
+    }
+   ]
+  },
+  "orchard": {
+   "generated_at": 1800000000.0,
+   "waiting": [
+    {
+     "kind": "failed_run",
+     "key": "failed:q-14",
+     "repo": "orchard",
+     "thread_id": "9000000000000000063",
+     "title": "Photos from the drone",
+     "detail": "The drone folder is empty.",
+     "since": 1799902800.0,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000063"
+    },
+    {
+     "kind": "open_items",
+     "key": "open:9000000000000000061:1799823600",
+     "repo": "orchard",
+     "thread_id": "9000000000000000061",
+     "title": "A page for the harvest",
+     "detail": "Add the weights (+1 more)",
+     "since": 1799823600.0,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000061"
+    }
+   ],
+   "running": [
+    {
+     "instance_id": "q-7",
+     "thread_id": "9000000000000000073",
+     "repo": "orchard",
+     "title": "One date picker for both projects",
+     "headline": "Move the date picker into its own part",
+     "activity": "Editing the date picker",
+     "started_at": 1799999640.0,
+     "context_pct": 41,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-8",
+     "thread_id": "9000000000000000071",
+     "repo": "orchard",
+     "title": "Count apples behind leaves",
+     "headline": "Count apples behind leaves",
+     "activity": "Running the photo set",
+     "started_at": 1799997600.0,
+     "context_pct": 72,
+     "state": "stalled"
+    }
+   ],
+   "families": [],
+   "repo": {
+    "name": "orchard",
+    "description": "Counts apples from photos of the trees.",
+    "hidden": false,
+    "running": 2,
+    "waiting": 2,
+    "last_activity_at": 1799999760.0
+   },
+   "threads": [
+    {
+     "id": "9000000000000000073",
+     "title": "One date picker for both projects",
+     "repo": "orchard",
+     "state": "running",
+     "last_line": "First half done: the picker is one component now.",
+     "last_activity_at": 1799999760.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000073",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000066",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "link": "spawn",
+      "round": 2
+     }
+    },
+    {
+     "id": "9000000000000000071",
+     "title": "Count apples behind leaves",
+     "repo": "orchard",
+     "state": "running",
+     "last_line": "",
+     "last_activity_at": 1799997600.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000071",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000063",
+     "title": "Photos from the drone",
+     "repo": "orchard",
+     "state": "failed",
+     "last_line": "",
+     "last_activity_at": 1799902800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000063",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000061",
+     "title": "A page for the harvest",
+     "repo": "orchard",
+     "state": "waiting",
+     "last_line": "The harvest page is live.",
+     "last_activity_at": 1799823600.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000061",
+     "pinned": false,
+     "parent": null
+    }
+   ],
+   "archive": {
+    "cursor": null,
+    "entries": [
+     {
+      "thread": {
+       "id": "9000000000000000068",
+       "title": "How the photo page does its swiping",
+       "repo": "orchard",
+       "state": "completed",
+       "last_line": "It uses the browser's own scrolling.",
+       "last_activity_at": 1799972640.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000068",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000066",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 1
+       }
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000027",
+       "title": "Every tree gets a number",
+       "repo": "orchard",
+       "state": "completed",
+       "last_line": "All rows are numbered.",
+       "last_activity_at": 1798876800.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000027",
+       "pinned": false,
+       "parent": null
+      },
+      "family": {
+       "parent": {
+        "id": "9000000000000000027",
+        "title": "Every tree gets a number",
+        "repo": "orchard",
+        "state": "completed",
+        "last_line": "All rows are numbered.",
+        "last_activity_at": 1798876800.0,
+        "discord_url": "https://discord.com/channels/1/9000000000000000027",
+        "pinned": false,
+        "parent": null
+       },
+       "counts": {
+        "running": 0,
+        "needs_you": 0,
+        "your_turn": 0,
+        "failed": 0,
+        "done": 33
+       },
+       "active": [],
+       "done": [
+        {
+         "round": 1,
+         "repo": "orchard",
+         "count": 33
+        }
+       ]
+      }
+     }
+    ],
+    "count": 2
+   },
+   "branches": []
+  },
+  "lantern": {
+   "generated_at": 1800000000.0,
+   "waiting": [],
+   "running": [],
+   "families": [],
+   "repo": {
+    "name": "lantern",
+    "description": "A lamp that follows the sun.",
+    "hidden": true,
+    "running": 0,
+    "waiting": 0,
+    "last_activity_at": 1797494400.0
+   },
+   "threads": [],
+   "archive": {
+    "cursor": null,
+    "entries": [
+     {
+      "thread": {
+       "id": "9000000000000000016",
+       "title": "Follow the sun in winter",
+       "repo": "lantern",
+       "state": "completed",
+       "last_line": "It works down to a sun of ten degrees.",
+       "last_activity_at": 1797494400.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000016",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     }
+    ],
+    "count": 1
+   },
+   "branches": []
+  }
+ },
+ "archive": {
+  "harbor": [
+   {
+    "cursor": null,
+    "entries": [
+     {
+      "thread": {
+       "id": "9000000000000000009",
+       "title": "Quay 17 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 17 is drawn.",
+       "last_activity_at": 1796846400.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000009",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000008",
+       "title": "Quay 18 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 18 is drawn.",
+       "last_activity_at": 1796760000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000008",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000007",
+       "title": "Quay 19 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 19 is drawn.",
+       "last_activity_at": 1796673600.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000007",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000006",
+       "title": "Quay 20 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 20 is drawn.",
+       "last_activity_at": 1796587200.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000006",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000005",
+       "title": "Ideas for the harbor",
+       "repo": "harbor",
+       "state": "unknown",
+       "last_line": "",
+       "last_activity_at": 1796544000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000005",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000004",
+       "title": "Quay 21 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 21 is drawn.",
+       "last_activity_at": 1796500800.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000004",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000003",
+       "title": "Quay 22 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 22 is drawn.",
+       "last_activity_at": 1796414400.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000003",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000002",
+       "title": "Quay 23 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 23 is drawn.",
+       "last_activity_at": 1796328000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000002",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     }
+    ]
+   }
+  ],
+  "orchard": []
+ },
+ "families": {
+  "9000000000000000066": {
+   "members": [
+    {
+     "id": "9000000000000000072",
+     "title": "Swipe between weeks",
+     "repo": "harbor",
+     "state": "completed",
+     "last_line": "Should a swipe skip empty weeks?",
+     "last_activity_at": 1799998200.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000072",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000066",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "link": "spawn",
+      "round": 2
+     }
+    },
+    {
+     "id": "9000000000000000075",
+     "title": "What if weeks start on Sunday",
+     "repo": "harbor",
+     "state": "completed",
+     "last_line": "Four places assume Monday.",
+     "last_activity_at": 1799995800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000075",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000066",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "link": "branch",
+      "round": null
+     }
+    },
+    {
+     "id": "9000000000000000067",
+     "title": "What the harbor master asks for",
+     "repo": "harbor",
+     "state": "completed",
+     "last_line": "They need the length of the ship first.",
+     "last_activity_at": 1799973000.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000067",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000066",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000068",
+     "title": "How the photo page does its swiping",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "It uses the browser's own scrolling.",
+     "last_activity_at": 1799972640.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000068",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000066",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "link": "spawn",
+      "round": 1
+     }
+    }
+   ],
+   "cursor": null
+  },
+  "9000000000000000027": {
+   "members": [
+    {
+     "id": "9000000000000000057",
+     "title": "Row 33 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 33 has its numbers.",
+     "last_activity_at": 1798792380.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000057",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000056",
+     "title": "Row 32 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 32 has its numbers.",
+     "last_activity_at": 1798792320.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000056",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000055",
+     "title": "Row 31 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 31 has its numbers.",
+     "last_activity_at": 1798792260.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000055",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000054",
+     "title": "Row 30 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 30 has its numbers.",
+     "last_activity_at": 1798792200.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000054",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000053",
+     "title": "Row 29 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 29 has its numbers.",
+     "last_activity_at": 1798792140.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000053",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000052",
+     "title": "Row 28 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 28 has its numbers.",
+     "last_activity_at": 1798792080.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000052",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000051",
+     "title": "Row 27 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 27 has its numbers.",
+     "last_activity_at": 1798792020.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000051",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000050",
+     "title": "Row 26 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 26 has its numbers.",
+     "last_activity_at": 1798791960.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000050",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000049",
+     "title": "Row 25 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 25 has its numbers.",
+     "last_activity_at": 1798791900.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000049",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000048",
+     "title": "Row 24 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 24 has its numbers.",
+     "last_activity_at": 1798791840.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000048",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000047",
+     "title": "Row 23 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 23 has its numbers.",
+     "last_activity_at": 1798791780.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000047",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000046",
+     "title": "Row 22 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 22 has its numbers.",
+     "last_activity_at": 1798791720.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000046",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000045",
+     "title": "Row 21 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 21 has its numbers.",
+     "last_activity_at": 1798791660.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000045",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000044",
+     "title": "Row 20 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 20 has its numbers.",
+     "last_activity_at": 1798791600.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000044",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000043",
+     "title": "Row 19 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 19 has its numbers.",
+     "last_activity_at": 1798791540.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000043",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000042",
+     "title": "Row 18 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 18 has its numbers.",
+     "last_activity_at": 1798791480.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000042",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000041",
+     "title": "Row 17 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 17 has its numbers.",
+     "last_activity_at": 1798791420.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000041",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000040",
+     "title": "Row 16 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 16 has its numbers.",
+     "last_activity_at": 1798791360.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000040",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000039",
+     "title": "Row 15 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 15 has its numbers.",
+     "last_activity_at": 1798791300.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000039",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000038",
+     "title": "Row 14 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 14 has its numbers.",
+     "last_activity_at": 1798791240.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000038",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000037",
+     "title": "Row 13 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 13 has its numbers.",
+     "last_activity_at": 1798791180.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000037",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000036",
+     "title": "Row 12 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 12 has its numbers.",
+     "last_activity_at": 1798791120.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000036",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000035",
+     "title": "Row 11 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 11 has its numbers.",
+     "last_activity_at": 1798791060.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000035",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000034",
+     "title": "Row 10 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 10 has its numbers.",
+     "last_activity_at": 1798791000.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000034",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000033",
+     "title": "Row 9 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 9 has its numbers.",
+     "last_activity_at": 1798790940.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000033",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000032",
+     "title": "Row 8 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 8 has its numbers.",
+     "last_activity_at": 1798790880.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000032",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000031",
+     "title": "Row 7 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 7 has its numbers.",
+     "last_activity_at": 1798790820.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000031",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000030",
+     "title": "Row 6 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 6 has its numbers.",
+     "last_activity_at": 1798790760.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000030",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000029",
+     "title": "Row 5 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 5 has its numbers.",
+     "last_activity_at": 1798790700.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000029",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000028",
+     "title": "Row 4 of the trees",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "Row 4 has its numbers.",
+     "last_activity_at": 1798790640.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000028",
+     "pinned": false,
+     "parent": {
+      "thread_id": "9000000000000000027",
+      "title": "Every tree gets a number",
+      "repo": "orchard",
+      "link": "spawn",
+      "round": 1
+     }
+    }
+   ],
+   "cursor": "1798790640.0~9000000000000000028"
+  }
+ },
+ "threads": [
+  {
+   "thread": {
+    "id": "9000000000000000066",
+    "title": "A calendar that works on a phone",
+    "repo": "harbor",
+    "state": "your_turn",
+    "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+    "last_activity_at": 1799998800.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000066",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 2,
+     "ts": 1799971200.0,
+     "thread_id": "9000000000000000066",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "11",
+     "instance_id": null,
+     "body": "The calendar is unusable on my phone. Can it work with one thumb?",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1799971220.0,
+     "thread_id": "9000000000000000066",
+     "kind": "progress",
+     "actor": "bot",
+     "source": "",
+     "message_id": "12",
+     "instance_id": null,
+     "body": "Reading the calendar page",
+     "data": {
+      "state": "started"
+     }
+    },
+    {
+     "id": 4,
+     "ts": 1799971560.0,
+     "thread_id": "9000000000000000066",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "12",
+     "instance_id": "q-1",
+     "body": "Yes. The weeks have to become one column, and that takes three things:\n\n1. **Swipe** between weeks\n2. One date picker for both projects\n3. Berths that overlap get their own row\n\n```python\ndef weeks(first, last):\n    while first <= last:\n        yield first\n        first += WEEK\n```\n\n| Width | Columns |\n| --- | --- |\n| under 600 | 1 |\n| 600 and up | 7 |\n",
+     "data": {
+      "status": "completed",
+      "origin": "direct",
+      "mode": "explore",
+      "shape": "inline",
+      "result_file": "q-1.md",
+      "meta": {
+       "Duration": "1m 12s",
+       "Turns": "4"
+      }
+     }
+    },
+    {
+     "id": 5,
+     "ts": 1799992440.0,
+     "thread_id": "9000000000000000066",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "13",
+     "instance_id": null,
+     "body": "Do it, with helpers.",
+     "data": {}
+    },
+    {
+     "id": 6,
+     "ts": 1799992800.0,
+     "thread_id": "9000000000000000066",
+     "kind": "card",
+     "actor": "bot",
+     "source": "",
+     "message_id": "14",
+     "instance_id": null,
+     "body": "Three helpers are at work.",
+     "data": {
+      "title": "Helpers started",
+      "fields": [
+       [
+        "Projects",
+        "harbor, orchard"
+       ]
+      ],
+      "color": "blurple",
+      "footer": ""
+     }
+    },
+    {
+     "id": 7,
+     "ts": 1799994600.0,
+     "thread_id": "",
+     "kind": "removed",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "count": 2
+     }
+    },
+    {
+     "id": 8,
+     "ts": 1799998800.0,
+     "thread_id": "9000000000000000066",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "15",
+     "instance_id": "q-9",
+     "body": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "data": {
+      "status": "completed",
+      "origin": "direct",
+      "shape": "inline"
+     }
+    }
+   ],
+   "next_after": 13,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 13,
+   "log_started_at": null,
+   "live": null,
+   "family": {
+    "parent": {
+     "id": "9000000000000000066",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "last_activity_at": 1799998800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000066",
+     "pinned": false,
+     "parent": null
+    },
+    "counts": {
+     "running": 1,
+     "needs_you": 0,
+     "your_turn": 0,
+     "failed": 1,
+     "done": 4
+    },
+    "active": [
+     {
+      "id": "9000000000000000073",
+      "title": "One date picker for both projects",
+      "repo": "orchard",
+      "state": "running",
+      "last_line": "First half done: the picker is one component now.",
+      "last_activity_at": 1799999760.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000073",
+      "pinned": false,
+      "parent": {
+       "thread_id": "9000000000000000066",
+       "title": "A calendar that works on a phone",
+       "repo": "harbor",
+       "link": "spawn",
+       "round": 2
+      }
+     },
+     {
+      "id": "9000000000000000074",
+      "title": "Berths that overlap",
+      "repo": "harbor",
+      "state": "failed",
+      "last_line": "",
+      "last_activity_at": 1799997000.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "pinned": false,
+      "parent": {
+       "thread_id": "9000000000000000066",
+       "title": "A calendar that works on a phone",
+       "repo": "harbor",
+       "link": "spawn",
+       "round": 2
+      }
+     }
+    ],
+    "done": [
+     {
+      "round": 2,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": null,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": 1,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": 1,
+      "repo": "orchard",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "thread": {
+    "id": "9000000000000000073",
+    "title": "One date picker for both projects",
+    "repo": "orchard",
+    "state": "running",
+    "last_line": "First half done: the picker is one component now.",
+    "last_activity_at": 1799999760.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000073",
+    "pinned": false,
+    "parent": {
+     "thread_id": "9000000000000000066",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "link": "spawn",
+     "round": 2
+    }
+   },
+   "events": [
+    {
+     "id": 9,
+     "ts": 1799999640.0,
+     "thread_id": "9000000000000000073",
+     "kind": "inbound",
+     "actor": "bot",
+     "source": "spawn_dispatch",
+     "message_id": null,
+     "instance_id": null,
+     "body": "Move the date picker into its own part",
+     "data": {
+      "prompt": true
+     }
+    },
+    {
+     "id": 10,
+     "ts": 1799999760.0,
+     "thread_id": "9000000000000000073",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "21",
+     "instance_id": null,
+     "body": "First half done: the picker is **one component** now.",
+     "data": {}
+    }
+   ],
+   "next_after": 13,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 13,
+   "log_started_at": null,
+   "live": {
+    "instance_id": "q-7",
+    "thread_id": "9000000000000000073",
+    "repo": "orchard",
+    "title": "One date picker for both projects",
+    "headline": "Move the date picker into its own part",
+    "activity": "Editing the date picker",
+    "started_at": 1799999640.0,
+    "context_pct": 41,
+    "state": "running"
+   },
+   "family": {
+    "parent": {
+     "id": "9000000000000000066",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "last_activity_at": 1799998800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000066",
+     "pinned": false,
+     "parent": null
+    },
+    "counts": {
+     "running": 1,
+     "needs_you": 0,
+     "your_turn": 0,
+     "failed": 1,
+     "done": 4
+    },
+    "active": [
+     {
+      "id": "9000000000000000073",
+      "title": "One date picker for both projects",
+      "repo": "orchard",
+      "state": "running",
+      "last_line": "First half done: the picker is one component now.",
+      "last_activity_at": 1799999760.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000073",
+      "pinned": false,
+      "parent": {
+       "thread_id": "9000000000000000066",
+       "title": "A calendar that works on a phone",
+       "repo": "harbor",
+       "link": "spawn",
+       "round": 2
+      }
+     },
+     {
+      "id": "9000000000000000074",
+      "title": "Berths that overlap",
+      "repo": "harbor",
+      "state": "failed",
+      "last_line": "",
+      "last_activity_at": 1799997000.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "pinned": false,
+      "parent": {
+       "thread_id": "9000000000000000066",
+       "title": "A calendar that works on a phone",
+       "repo": "harbor",
+       "link": "spawn",
+       "round": 2
+      }
+     }
+    ],
+    "done": [
+     {
+      "round": 2,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": null,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": 1,
+      "repo": "harbor",
+      "count": 1
+     },
+     {
+      "round": 1,
+      "repo": "orchard",
+      "count": 1
+     }
+    ]
+   }
+  },
+  {
+   "thread": {
+    "id": "9000000000000000059",
+    "title": "Names on the map",
+    "repo": "harbor",
+    "state": "closed",
+    "last_line": "Every quay has its name.",
+    "last_activity_at": 1799222400.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000059",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [],
+   "next_after": 13,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 13,
+   "log_started_at": 1799965800.0,
+   "live": null,
+   "family": null
+  },
+  {
+   "thread": {
+    "id": "9000000000000000005",
+    "title": "Ideas for the harbor",
+    "repo": "harbor",
+    "state": "unknown",
+    "last_line": "",
+    "last_activity_at": 1796544000.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000005",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [],
+   "next_after": 13,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 13,
+   "log_started_at": 1799965800.0,
+   "live": null,
+   "family": null
+  },
+  {
+   "thread": {
+    "id": "9000000000000000062",
+    "title": "Ships that arrive at night",
+    "repo": "harbor",
+    "state": "your_turn",
+    "last_line": "Wait, show me the moon first.",
+    "last_activity_at": 1799969400.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000062",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 11,
+     "ts": 1799967600.0,
+     "thread_id": "9000000000000000062",
+     "kind": "closed",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {}
+    },
+    {
+     "id": 12,
+     "ts": 1799969400.0,
+     "thread_id": "9000000000000000062",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": null,
+     "instance_id": null,
+     "body": "Wait, show me the moon first.",
+     "data": {}
+    }
+   ],
+   "next_after": 13,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 13,
+   "log_started_at": 1799965800.0,
+   "live": null,
+   "family": null
+  }
+ ],
+ "errors": [
+  {
+   "error": {
+    "code": "unauthorized",
+    "message": "This device is not paired. Run /app pair in Discord."
+   }
+  },
+  {
+   "error": {
+    "code": "not_found",
+    "message": "The bot does not know this one."
+   }
+  }
+ ]
+}

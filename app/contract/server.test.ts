@@ -1,0 +1,102 @@
+// @vitest-environment node
+import { readFileSync } from "node:fs";
+import Ajv from "ajv";
+import { describe, expect, it } from "vitest";
+import { foldThread } from "../src/lib/fold";
+import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/lib/sessions";
+import { SCHEMA_PATH } from "./generate.mjs";
+import {
+  type ActiveSessions, type ArchivePage, type ErrorResponse, type FamilyPage, type HomeResponse, isKnownEvent,
+  type RepoResponse, type ThreadResponse,
+} from ".";
+
+/*
+ * What the real server answers about an invented bot. `scripts/test_app_server.py
+ * --write` makes the file and that harness fails when it is out of date, so
+ * Python and these functions are held to the same cases.
+ */
+interface Answers {
+  home: HomeResponse;
+  repos: Record<string, RepoResponse>;
+  archive: Record<string, ArchivePage[]>;
+  families: Record<string, FamilyPage>;
+  threads: ThreadResponse[];
+  errors: ErrorResponse[];
+}
+const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
+const repos = Object.entries(answers.repos);
+
+const ajv = new Ajv({ allErrors: true, allowUnionTypes: true });
+ajv.addSchema(JSON.parse(readFileSync(SCHEMA_PATH, "utf8")), "contract");
+function errorsOf(type: string, value: unknown): string[] {
+  const validate = ajv.getSchema(`contract#/definitions/${type}`);
+  if (!validate) throw new Error(`no ${type} in the schema`);
+  return validate(value) ? [] : (validate.errors ?? []).map((e) => `${e.instancePath} ${e.message}`);
+}
+
+const entriesOf = ({ needsYou, running, yourTurn, pinned }: Groups): Entry[] => [...needsYou, ...running, ...yourTurn, ...pinned];
+/** Every thread that shows among what is active. */
+const activeIds = (entries: readonly Entry[]) =>
+  new Set(entries.flatMap(({ key, family }) => (family ? [family.parent, ...family.active].map((t) => t.id) : [key])));
+
+describe("the server's answers", () => {
+  it("fit the contract", () => {
+    expect(errorsOf("HomeResponse", answers.home)).toEqual([]);
+    for (const [name, page] of repos) expect(errorsOf("RepoResponse", page), name).toEqual([]);
+    for (const [name, pages] of Object.entries(answers.archive)) {
+      for (const page of pages) expect(errorsOf("ArchivePage", page), name).toEqual([]);
+    }
+    for (const [id, page] of Object.entries(answers.families)) expect(errorsOf("FamilyPage", page), id).toEqual([]);
+    for (const page of answers.threads) {
+      expect(errorsOf("ThreadResponse", page), page.thread.title).toEqual([]);
+      for (const event of page.events.filter(isKnownEvent)) {
+        expect(errorsOf("KnownEvent", event), `${page.thread.title}: ${event.kind} ${event.id}`).toEqual([]);
+      }
+      expect(() => foldThread(page.events), page.thread.title).not.toThrow();
+    }
+    for (const error of answers.errors) expect(errorsOf("ErrorResponse", error)).toEqual([]);
+  });
+
+  it("have something of everything, so the rest of this file is about something", () => {
+    const { needsYou, running, yourTurn } = groupSessions(answers.home);
+    for (const group of [needsYou, running, yourTurn]) expect(group.length).toBeGreaterThan(0);
+    expect(answers.home.families.length).toBeGreaterThan(0);
+    expect(Object.values(answers.archive).flat().length).toBeGreaterThan(0);
+    const states = answers.threads.map((page) => page.thread.state);
+    expect(states).toContain("unknown");
+  });
+
+  const active: [string, ActiveSessions][] = [["home", answers.home], ...repos];
+  it.each(active)("%s only brings families that are active", (_, page) => {
+    for (const family of page.families) expect(isFamilyActive(family, page), family.parent.title).toBe(true);
+  });
+
+  it.each(active)("%s says the same about a session as its waiting list does", (_, page) => {
+    const asks = new Set(page.waiting.filter((w) => w.kind !== "your_turn" && w.kind !== "failed_run").map((w) => w.thread_id));
+    const threads = page.families.flatMap((family) => [family.parent, ...family.active]);
+    for (const thread of threads.filter((t) => t.state === "waiting")) expect(asks, thread.title).toContain(thread.id);
+    const live = new Set(page.running.map((session) => session.thread_id));
+    for (const item of page.waiting) if (item.thread_id !== null) expect(live).not.toContain(item.thread_id);
+  });
+
+  it.each(repos)("%s has every session once: active or in the archive", (name, page) => {
+    const listed = [...page.archive.entries, ...(answers.archive[name] ?? []).flatMap((older) => older.entries)];
+    const ids = listed.map((entry) => entry.thread.id);
+    expect(ids.length).toBe(new Set(ids).size);
+    // The other pages are only in the file for some projects.
+    if (page.archive.cursor === null || answers.archive[name]) expect(ids.length).toBe(page.archive.count);
+    const shown = activeIds(entriesOf(groupSessions(page, page.threads)));
+    for (const { thread, family } of listed) {
+      expect(shown, thread.title).not.toContain(thread.id);
+      if (family) expect(isFamilyActive(family, page), thread.title).toBe(false);
+    }
+  });
+
+  it("list the members of a family once, and only those that are done", () => {
+    for (const page of Object.values(answers.families)) {
+      const ids = page.members.map((member) => member.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const member of page.members) expect(["running", "queued", "waiting"]).not.toContain(member.state);
+    }
+  });
+});

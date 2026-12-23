@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import type { Loaded } from "../lib/data";
 import { usePageMemory } from "../lib/pages";
 import { homeHref } from "../lib/router";
+import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./ui/button";
 
 /** A screen with only a message on it. */
@@ -45,20 +46,31 @@ const Failed = () => (
   </div>
 );
 
-/** What a page shows, or why it does not yet. */
-export function Content<T>({ loaded, children }: { loaded: Loaded<T>; children: (value: T) => ReactNode }) {
+/** What a page shows, or why it does not yet. `footer`: a bar lies over the bottom of the page. */
+export function Content<T>({ loaded, footer = false, children }: {
+  loaded: Loaded<T>;
+  footer?: boolean;
+  children: (value: T) => ReactNode;
+}) {
   // What was still in memory is there at once, only what comes later eases in.
   const [late] = useState(loaded.state === "loading");
   if (loaded.state === "loading") return <Loading />;
   if (loaded.state === "failed") return <Failed />;
   return (
     <div className={late ? "ease-content" : undefined}>
+      {children(loaded.value)}
+      {/* Last, and stuck to the bottom of the screen: it comes and goes without moving what you read. */}
       {loaded.outdated && (
-        <p role="status" className="mx-3 mt-3 rounded-[0.875rem] bg-muted px-4 py-2.5 text-sm text-medium">
+        <p
+          role="status"
+          className={cn(
+            "sticky z-10 mx-3 mt-3 rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium",
+            footer ? "bottom-22" : "bottom-[max(0.75rem,env(safe-area-inset-bottom))]",
+          )}
+        >
           This is from earlier. The newest could not be loaded.
         </p>
       )}
-      {children(loaded.value)}
     </div>
   );
 }

@@ -57,6 +57,7 @@ from bot.services.twitter import enrich_with_tweets
 from bot.store import event_log
 
 if TYPE_CHECKING:
+    from bot.app_server.service import AppServer
     from bot.claude.runner import ClaudeRunner
     from bot.monitor.service import MonitorService
     from bot.store.state import StateStore
@@ -173,6 +174,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._load_pending_refs()
 
         self._monitor_service: MonitorService | None = None
+        # The own app's server, for /app. Set by bot/app.py once it is made.
+        self._app_server: AppServer | None = None
         self._monitor_started: bool = False
         self._notifier = None  # set by app.py after notifier is created
         self._voice_enabled: bool = bool(config.OPENAI_API_KEY)

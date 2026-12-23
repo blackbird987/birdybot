@@ -1,0 +1,88 @@
+import { createContext, use, useSyncExternalStore } from "react";
+
+/*
+ * What lets this device in: a token the server gives once, in return for a
+ * code from Discord. It is in localStorage and not in a cookie, because a
+ * cookie goes to every port of a machine and other things are served there.
+ */
+
+const KEY = "own-app:device";
+
+export interface Device {
+  token(): string | null;
+  keep(token: string): void;
+  /** Only while it is still the one in use: an old request can be refused late. */
+  drop(token: string): void;
+  subscribe(listener: () => void): () => void;
+}
+
+export function createDevice(): Device {
+  const read = () => {
+    try {
+      return localStorage.getItem(KEY);
+    } catch {
+      return null;
+    }
+  };
+  // Also in here, for a browser that keeps nothing.
+  let token = read();
+  const listeners = new Set<() => void>();
+  const change = (next: string | null) => {
+    token = next;
+    for (const listener of listeners) listener();
+  };
+  const store = (next: string | null) => {
+    try {
+      if (next === null) localStorage.removeItem(KEY);
+      else localStorage.setItem(KEY, next);
+    } catch {
+      // Then it lasts as long as this page does.
+    }
+    change(next);
+  };
+  // Another tab was connected, or is no longer.
+  window.addEventListener("storage", (event) => {
+    if (event.key === KEY || event.key === null) change(read());
+  });
+  return {
+    token: () => token,
+    keep: store,
+    drop: (refused) => {
+      if (refused === token) store(null);
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
+
+export interface Login {
+  device: Device;
+  /** Hands in a code. Rejects when it is not taken, see `Refused` in client.ts. */
+  pair(code: string): Promise<void>;
+}
+
+/** Null where there is nothing to log in to, like with sample data. */
+export const LoginContext = createContext<Login | null>(null);
+
+const never = () => () => {};
+
+export function usePaired(): boolean {
+  const device = use(LoginContext)?.device;
+  return useSyncExternalStore(device?.subscribe ?? never, () => !device || device.token() !== null);
+}
+
+/** What `/app devices` calls this one. */
+export function deviceName(agent: string): string {
+  const kinds: [RegExp, string][] = [
+    [/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/Windows/, "Windows"],
+    [/Macintosh/, "Mac"], [/CrOS/, "Chromebook"], [/Linux/, "Linux"],
+  ];
+  const browsers: [RegExp, string][] = [
+    [/Firefox|FxiOS/, "Firefox"], [/Edg/, "Edge"], [/SamsungBrowser/, "Samsung"], [/OPR/, "Opera"],
+    [/Chrome|CriOS/, "Chrome"], [/Safari/, "Safari"],
+  ];
+  const find = (all: [RegExp, string][]) => all.find(([pattern]) => pattern.test(agent))?.[1];
+  return [find(kinds) ?? "Device", find(browsers)].filter(Boolean).join(" ");
+}

@@ -717,6 +717,15 @@ async def run() -> int | None:
             _bg_tasks.append(asyncio.create_task(
                 run_peer_reader(discord_bot, stop_event),
             ))
+    app_server = None
+    if discord_bot:
+        # Opens no port before the owner pairs a device (docs/design/app-server.md).
+        try:
+            from bot.app_server import service as app_service
+            app_server = discord_bot._app_server = app_service.for_bot(discord_bot, store, runner)
+            _bg_tasks.append(asyncio.create_task(app_server.run()))
+        except Exception as exc:
+            log.warning("App: the server could not be made (%s)", type(exc).__name__)
     if config.LOG_TRIAGE_ENABLED and discord_bot:
         from bot.discord.log_triage import run_triage_service
         _bg_tasks.append(asyncio.create_task(
@@ -789,6 +798,9 @@ async def run() -> int | None:
     # Graceful shutdown
     log.info("Shutting down...")
     scheduler.stop()
+    # Before the drain: an open page asks every few seconds and would go on.
+    if app_server is not None:
+        await app_server.stop()
 
     # Drain active queries before tearing down platforms.
     # After kill_all(), the run_instance coroutines process the killed-process

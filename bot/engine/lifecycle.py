@@ -1104,17 +1104,18 @@ def _log_history(
             and inst.status != InstanceStatus.FAILED):
         return
 
+    # Redact before cutting, everywhere below: half a key is no longer
+    # recognised as one, and this file is read again by the app and by prompts.
     # Build summary: prefer error for failures, result text for successes
     summary = ""
     if inst.status == InstanceStatus.FAILED:
-        summary = (inst.error or "")[:300]
+        summary = redact_secrets(inst.error or "")[:300]
     elif result_text:
-        # Redact secrets before persisting to history file
         summary = redact_secrets(result_text.strip())[:300]
 
     # For workflow steps (build, done, etc.), the prompt is a canned string.
     # Traverse parent chain to find the root instance's prompt (the user's question).
-    topic = inst.prompt[:200] if inst.prompt else ""
+    topic = redact_secrets(inst.prompt or "")[:200]
     if inst.origin != InstanceOrigin.DIRECT and inst.parent_id:
         parent = ctx.store.get_instance(inst.parent_id)
         for _ in range(10):  # max chain depth
@@ -1122,7 +1123,7 @@ def _log_history(
                 break
             parent = ctx.store.get_instance(parent.parent_id)
         if parent and parent.prompt:
-            topic = parent.prompt[:200]
+            topic = redact_secrets(parent.prompt)[:200]
 
     entry = {
         "id": inst.id,

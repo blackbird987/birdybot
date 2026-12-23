@@ -5,7 +5,7 @@ import { MAIN_THREAD, threads } from "../../fixtures/home";
 import type { ThreadResponse } from "../../contract";
 import { mergeNewest } from "./data";
 import { readDiff } from "./diff";
-import { foldThread, groupTurns, type Turn } from "./fold";
+import { foldThread, groupTurns, settleRuns, type Turn } from "./fold";
 import { type Pages, visit } from "./pages";
 import { splitQuestion, turnBlocks, turnState, turnTitle } from "./turns";
 
@@ -67,6 +67,34 @@ describe("turns", () => {
       r.add(5, "result", "Which?", { status: "completed", buttons: [choices("q-2", "A", "B")] }, { msg: 5, run: "q-2" });
     });
     expect([failed, silent, asks].map((t) => turnState(t!))).toEqual(["failed", "unanswered", "waiting"]);
+  });
+  it("ends a run that has no end in the log, unless it is the one that is live", () => {
+    const r = recorder("1", 1);
+    r.add(9, "inbound", "a", {}, { ...you, msg: 1 });
+    r.add(8, "progress", "Thinking", { state: "started" }, { msg: 2 });
+    r.add(7, "inbound", "b", {}, { ...you, msg: 3 });
+    r.add(6, "progress", "Thinking", { state: "started" }, { msg: 4 });
+    r.add(5, "progress", "", { state: "recovered" }, { msg: 4, run: "q-1" });
+    r.add(4, "result", "Done.", { status: "completed" }, { msg: 5, run: "q-1" });
+    r.add(3, "progress", "Thinking", { state: "started" }, { msg: 6 });
+    const items = foldThread(r.events);
+    const states = (live: { instance_id: string } | null) =>
+      settleRuns(items, live).flatMap((item) => (item.type === "run" ? [item.state] : []));
+    expect(states(null)).toEqual(["interrupted", "finished", "interrupted"]);
+    expect(states({ instance_id: "q-2" })).toEqual(["interrupted", "finished", "started"]);
+    expect(settleRuns(items, null).map((item) => item.key)).toEqual(items.map((item) => item.key));
+    // A start that waits behind it is not this run.
+    const known = foldThread(r.events.slice(0, 5));
+    expect(settleRuns(known, { instance_id: "q-9" }).at(-1)).toMatchObject({ state: "interrupted" });
+    expect(settleRuns(known, { instance_id: "q-1" }).at(-1)).toMatchObject({ state: "recovered" });
+  });
+  it("keeps the end a run had", () => {
+    for (const state of ["finished", "asking", "failed", "killed", "steered", "interrupted"]) {
+      const r = recorder("1", 1);
+      r.add(2, "progress", "Thinking", { state: "started" }, { msg: 1 });
+      r.add(1, "progress", "", { state }, { msg: 1, run: "q-1" });
+      expect(settleRuns(foldThread(r.events), { instance_id: "q-1" })).toMatchObject([{ state }]);
+    }
   });
   it("draws every item of a thread once, in order", () => {
     for (const { events } of threads) {

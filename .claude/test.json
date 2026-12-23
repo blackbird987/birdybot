@@ -193,7 +193,8 @@
     "live_state": "python scripts/test_live_state.py",
     "app_build": "python scripts/test_app_build.py",
     "drain_queue": "python scripts/test_drain_queue.py",
-    "usage_brake": "python scripts/test_usage_brake.py"
+    "usage_brake": "python scripts/test_usage_brake.py",
+    "app_server": "python scripts/test_app_server.py"
   },
 
   "auth": {

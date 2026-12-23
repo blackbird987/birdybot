@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## v0.102.53, The own app shows your real sessions (2026-12-23)
+
+### Added
+- **The own app shows your real sessions.** The bot now serves it on this machine's Tailscale address, read-only: home, projects, archive, branches, families and threads. `/app pair` gives a link that connects a phone with a code good for five minutes and one use, `/app devices` lists what is paired, `/app forget` removes one at once. The port is open only while a device is paired or a code is waiting, so nothing opens before you ask. An open page keeps itself up to date without moving what you read, and keeps the last answer when the connection drops. Actions are still links to Discord. `APP_PORT` moves the port (8082), 0 turns it off. After an update the bot rebuilds the app by itself. Design and limits: `docs/design/app-server.md`. Harness: `scripts/test_app_server.py`.
+- The app has a quiet "No record" for a session the bot knows nothing about, instead of calling it done.
+
+### Changed
+- The sample data is only shown with `/?sample` in the app's address.
+
+### Fixed
+- History lines could keep half a key: topic and error text were cut first and filtered after. They are filtered first now.
+- Cleaning up a branch in the history rewrote the file in place, so a reader could see half of it. It is replaced in one step now.
+
 ## v0.102.52, The own app gets its Calm design and project pages (2026-12-23)
 
 ### Added

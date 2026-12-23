@@ -229,6 +229,8 @@ class ThreadRef:
     parent_thread_id: str | None
     last_turn_at: float | None
     last_human_at: float | None
+    # The thread the owner split it off from, with the Branch button.
+    branched_from: str | None = None
 
 
 @dataclass
@@ -279,6 +281,7 @@ def thread_index(forum_projects) -> ThreadIndex:  # noqa: ANN001
                 parent_thread_id=_get(info, "parent_thread_id") or None,
                 last_turn_at=_num(_get(info, "last_turn_at")),
                 last_human_at=_num(_get(info, "last_human_at")),
+                branched_from=_get(info, "branched_from") or None,
             )
             idx.threads[tid] = ref
             if ref.session_id:

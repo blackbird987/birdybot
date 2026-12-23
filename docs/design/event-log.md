@@ -1,8 +1,9 @@
 # Event log
 
 The bot writes down what happens in every thread, in the order it happened, in
-`data/events.db`. It is step 1 of our own app (`own-app.md` section 5), and it
-runs in shadow: nothing in the bot reads it, so nothing visible depends on it.
+`data/events.db`. It is step 1 of our own app (`own-app.md` section 5). The app's
+server reads it, read-only (`app-server.md`). Nothing else in the bot does, so
+nothing in Discord depends on it.
 Why a log of its own and not a mirror of what goes to Discord:
 `study/findings/2026-12-16-a-second-front-end-gets-its-own-event-log-not-a.md`.
 
@@ -36,8 +37,9 @@ Why a log of its own and not a mirror of what goes to Discord:
    Triggers make the table refuse UPDATE and DELETE, so a mistake here stays.
    The one exception is the purge, by hand and with the bot stopped.
 5. **Text from the other machine is marked untrusted** (`data.untrusted`), and
-   nothing feeds the log into a prompt. The first reader that does has to deal
-   with that flag and with rule 4 first (`peer-link.md`).
+   nothing feeds the log into a prompt. The app labels such text on the screen.
+   The first reader that puts it in a prompt has to deal with that flag and with
+   rule 4 first (`peer-link.md`).
 6. **One answer is one event.** Code that cuts a text into messages logs the
    whole text once and sends the pieces inside `covered()`.
 

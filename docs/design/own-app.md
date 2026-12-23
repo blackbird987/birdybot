@@ -102,10 +102,13 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
 - **One inbound path** for text, voice, attachments and taps, used by both front
   ends. The secret door runs first. Access is keyed on owner identity rather
   than a Discord id. Quiet-hours presence is recorded from any front end.
-- **Server:** aiohttp inside the bot on 127.0.0.1, with `tailscale serve` in
-  front, plus a per-device pairing token (store only its hash). Never trust
-  Tailscale identity headers alone: any session on this machine can reach
-  127.0.0.1 and forge them.
+- **Server:** aiohttp inside the bot, plus a per-device pairing token (store
+  only its hash). Never trust Tailscale identity headers alone: any session on
+  this machine can reach the port and forge them. Built without `tailscale
+  serve` in front, which was the first plan: changing that needs root on this
+  machine (no operator is set). The bot listens on its own tailnet address
+  instead (`app-server.md`). The price is plain http, so no service worker, push
+  or microphone until https comes, and then every device pairs again.
 - **Client:** an installable web app (PWA). React, Vite, Tailwind with shadcn,
   and Streamdown for streaming markdown. It keeps a local copy of threads on
   the phone and shows it first, then syncs. It resumes from a log cursor after
@@ -134,16 +137,20 @@ Discord keeps working at every step.
    from bot state, and the cards that wait for a tap (the usage-gate card in a
    session thread, the peer link's Run once card) have to reach the log before
    phase 4.
-   **Status: built 2026-12-22** (`docs/design/event-log.md`). Not yet compared
-   with real threads: `python scripts/event_log.py check <thread_id>` does that,
-   and phase 2 starts after it.
+   **Status: built 2026-12-22** (`docs/design/event-log.md`), and compared with
+   the 12 busiest real threads on 2026-12-23 (`python scripts/event_log.py check
+   <thread_id>`). Answers, messages, cards and taps are in the log. Missing are
+   lines about a renamed thread, the "picked" notes, the post that says a wave is
+   complete with its progress card, the first post of a thread, and one message
+   without text.
 2. **Read-only app on that log:** home, live sessions, chain pipelines,
    spawn-wave trees, search. Actions deep-link into the Discord thread.
-   **Status: screens built 2026-12-23** (`app/README.md`), on invented sample
-   data only. The foundation of 2026-12-22 had three looks to choose from. The
-   owner chose the Calm style on 2026-12-23, with a dashboard as home, a page
-   per project and sessions grouped in families, and the other looks were
-   removed. Next: the server with its login, then real data.
+   **Status: built 2026-12-23**, except search. The foundation of 2026-12-22 had
+   three looks to choose from. The owner chose the Calm style on 2026-12-23, with
+   a dashboard as home, a page per project and sessions grouped in families, and
+   the other looks were removed (`app/README.md`). The server, the login and the
+   real data came the same day (`docs/design/app-server.md`). The app asks again
+   every few seconds while it is on screen. It keeps no copy on the phone yet.
 3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
    Until the neutral store lands, a session started from the app still creates
    a Discord thread, so ids stay valid.
@@ -263,12 +270,14 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 ## 10. What this doc does not establish
 
-Phase 1 has code, and phase 2 has its screens, on sample data: no real thread
-has been shown in them, and they have not been tried on the owner's phone. The
-usage numbers are one month of logs. The PWA limits (push buttons, widgets,
-background recording) are unverified on the owner's phone. The phase order comes from reading the code; the rest of phase 2
-and phases 3 to 5 have not been sized or tried. The Telegram reading in section 3
-is inferred from commit counts, since no reason for the strip was recorded.
+Phases 1 and 2 have code. The server was checked on a copy of the live data
+(counts, timings and the shape of every answer) and the app in a desktop browser
+at phone size with an invented bot, not on the owner's phone. The usage numbers
+are one month of logs. The PWA limits (push buttons, widgets, background
+recording) are unverified on the owner's phone. The phase order comes from
+reading the code; phases 3 to 5 have not been sized or tried. The Telegram
+reading in section 3 is inferred from commit counts, since no reason for the
+strip was recorded.
 
 ## 11. Design rules (agreed with the owner, 2026-12-23)
 
@@ -290,6 +299,8 @@ is inferred from commit counts, since no reason for the strip was recorded.
 - A failed session counts as "needs you" for 3 days. The waiting kind
   `your_turn` goes to "your turn", every other kind to "needs you".
 - A row moves when its state changes, not on every new line of output.
+- A session without any run on record says "No record". It goes to the archive
+  and is never called done.
 - The archive is what is done or closed, plus "your turn" older than 2 days. It
   is folded, newest first, and says that nothing is deleted. A pinned session
   stays out of it.
@@ -315,8 +326,8 @@ is inferred from commit counts, since no reason for the strip was recorded.
 separate from `parent_thread_id` on purpose: `bot/engine/waiting.py`, the spawn
 wave join and others read that field as "a bot started this and waits for it",
 so a branch would vanish from "Needs you" and could join a wave. Threads
-branched before 2026-12-23 have no value, and nothing in the bot reads the field
-yet. `scripts/test_branched_from.py`
+branched before 2026-12-23 have no value, and only the app's server reads the
+field. `scripts/test_branched_from.py`
 
 **Motion**
 
@@ -326,6 +337,11 @@ yet. `scripts/test_branched_from.py`
 - `prefers-reduced-motion` turns all of it off, and a browser without support
   just switches pages. Back has to work with and without the animation.
 - A transition name is used once per page, also when a thread shows up twice.
+
+**Refreshing is quiet.** New data never moves what is on screen, closes what is
+open or folds a turn while somebody reads it. When asking again fails, the page
+keeps what it had and says "This is from earlier". Text that was removed from the
+log goes from the phone at the next answer.
 
 **Read-only is visible.** Until phase 4 every action is a link that says it goes
 to Discord. Nothing may look as if it sends from the app.

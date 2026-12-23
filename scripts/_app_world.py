@@ -1,0 +1,307 @@
+"""An invented bot for the harness of the own app's server.
+
+``Stage`` holds everything the server reads: projects with real git folders,
+threads, runs, a history file, a queue file and an event log, all in one scratch
+folder. ``invented`` fills it with one of every case that has a rule. Nothing in
+here is anybody's: the projects, the people and the words are made up.
+
+Times are given as "seconds ago", so the same stage works on a frozen clock (the
+harness) and on the real one (``test_app_server.py --serve``).
+"""
+
+from __future__ import annotations
+
+import _bootstrap  # noqa: F401
+
+import json
+import os
+import sqlite3
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+from types import SimpleNamespace
+
+from bot import config
+from bot.app_server import capture
+from bot.app_server.model import DISCORD_EPOCH_MS
+from bot.app_server.source import Source
+from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
+from bot.discord.forums import ForumProject, ThreadInfo
+from bot.engine import live_state
+from bot.engine.plan_usage import AccountUsage
+from bot.store import event_log
+from bot.store.state import StateStore
+
+MIN, HOUR, DAY = 60.0, 3600.0, 86400.0
+GUILD, LOBBY = "1", "2"
+
+
+def iso(at: float) -> str:
+    return datetime.fromtimestamp(at, tz=timezone.utc).isoformat()
+
+
+class Stage:
+    """One at a time: the live state, the log and the queue file are the bot's own."""
+
+    def __init__(self, folder: Path, now: float) -> None:
+        self.folder, self.now = folder, now
+        self.store = StateStore(folder / "state.json", folder / "results")
+        self.projects: dict[str, ForumProject] = {}
+        self.runner = SimpleNamespace(tracked_ids=frozenset())
+        self.history_file = folder / "history.jsonl"
+        self.log_file = folder / "events.db"
+        self.usage: list[AccountUsage] = []
+        self._ids = 0
+        self._runs = 0
+        self._old_queue = config.USAGE_QUEUE_FILE
+        config.USAGE_QUEUE_FILE = folder / "queue.json"
+        live_state._entries.clear()
+        event_log.stop()
+        event_log.start(self.log_file)
+
+    def close(self) -> None:
+        event_log.stop()
+        live_state._entries.clear()
+        config.USAGE_QUEUE_FILE = self._old_queue
+
+    # --- Building blocks ---
+
+    def project(self, name: str, about: str = "", *, hidden: bool = False) -> Path:
+        path = self.folder / name
+        path.mkdir()
+        self.store.add_repo(name, str(path))
+        self.store.set_repo_description(name, about, "test", "", 0.0, "")
+        if hidden:
+            self.store.set_repo_dormant(name, True)
+        self.projects[name] = ForumProject(name, str(1000 + len(self.projects)))
+        return path
+
+    def git(self, name: str, *args: str, ago: float = 0.0) -> str:
+        """Git in the project's folder, with nothing of this machine's settings."""
+        at = f"{int(self.now - ago)} +0000"
+        env = {
+            **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+            "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_DATE": at, "GIT_COMMITTER_DATE": at,
+            "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid",
+            "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.invalid",
+        }
+        return subprocess.run(["git", *args], cwd=self.folder / name, env=env, check=True,
+                              capture_output=True, text=True).stdout
+
+    def id_at(self, ago: float) -> str:
+        """A Discord id made that long ago. The later one is always the higher."""
+        self._ids += 1
+        return str((int((self.now - ago) * 1000 - DISCORD_EPOCH_MS) << 22) + self._ids)
+
+    def thread(self, project: str, topic: str, ago: float, **fields: object) -> str:
+        """``turn`` and ``human`` are the last turn and the last word of a person, in
+        seconds ago."""
+        tid = self.id_at(ago)
+        for field, name in (("turn", "last_turn_at"), ("human", "last_human_at")):
+            if field in fields:
+                fields[name] = self.now - float(fields.pop(field))  # type: ignore[arg-type]
+        self.projects[project].threads[tid] = ThreadInfo(tid, session_id=f"s-{tid}", topic=topic, **fields)
+        return tid
+
+    def info(self, tid: str) -> tuple[str, ThreadInfo]:
+        return next((name, p.threads[tid]) for name, p in self.projects.items() if tid in p.threads)
+
+    def run(self, tid: str, status: str = "completed", ago: float = HOUR, *, id: str | None = None,  # noqa: A002
+            origin: InstanceOrigin = InstanceOrigin.DIRECT, prompt: str = "", **fields: object) -> Instance:
+        """An instance that is still on record. ``ago`` is its end."""
+        self._runs += 1
+        project, info = self.info(tid)
+        over = status not in ("running", "queued")
+        inst = Instance(
+            id=id or f"q-{self._runs}", name=None, instance_type=InstanceType.QUERY,
+            prompt=prompt or info.topic, repo_name=project, repo_path=str(self.folder / project),
+            status=InstanceStatus(status))
+        inst.session_id, inst.origin = info.session_id, origin
+        inst.created_at = iso(self.now - ago - (5 * MIN if over else 0))
+        inst.finished_at = iso(self.now - ago) if over else None
+        for name, value in fields.items():
+            setattr(inst, name, value)
+        self.store.update_instance(inst)
+        return inst
+
+    def past(self, tid: str, ago: float, status: str = "completed", summary: str = "", **fields: object) -> str:
+        """A line in the history, of a run that is not on record any more."""
+        self._runs += 1
+        id_ = str(fields.pop("id", f"q-{self._runs}"))
+        entry = {"id": id_, "status": status, "origin": "direct", "repo": self.info(tid)[0],
+                 "thread_id": tid, "summary": summary, "started": iso(self.now - ago - 5 * MIN),
+                 "finished": iso(self.now - ago), **fields}
+        with self.history_file.open("a", encoding="utf-8", newline="\n") as file:
+            file.write(json.dumps(entry) + "\n")
+        return id_
+
+    def say(self, tid: str, kind: str, body: str, ago: float, *, actor: str = "bot", source: str = "",
+            message_id: str | None = None, instance_id: str | None = None, **data: object) -> int:
+        """Straight into the log, because ``record`` puts the real time on it."""
+        conn = sqlite3.connect(self.log_file, timeout=5)
+        try:
+            with conn:
+                return conn.execute(
+                    "INSERT INTO events (ts, thread_id, kind, actor, source, message_id, instance_id, body, data)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (self.now - ago, tid, kind, actor, source, message_id, instance_id, body, json.dumps(data)),
+                ).lastrowid or 0
+        finally:
+            conn.close()
+
+    def track(self, *ids: str) -> None:
+        self.runner.tracked_ids |= frozenset(ids)
+
+    def live(self, inst: Instance, tid: str, ago: float, activity: str = "", context: int | None = None,
+             stalled: bool = False) -> None:
+        self.track(inst.id)
+        live_state.begin(self.runner, inst, tid)
+        live_state.progress(inst.id, activity, context)
+        if stalled:
+            live_state.stalled(inst.id)
+        live_state._entries[inst.id].started_at = self.now - ago
+
+    def queue(self, *entries: dict) -> None:
+        config.USAGE_QUEUE_FILE.write_text(json.dumps(entries), encoding="utf-8")
+
+    # --- What the server gets ---
+
+    def look(self) -> capture.Capture:
+        return capture.take(store=self.store, runner=self.runner, forum_projects=self.projects,
+                            now=self.now, guild_id=GUILD, lobby_id=LOBBY)
+
+    async def read_usage(self) -> list[AccountUsage]:
+        return self.usage
+
+    def source(self, world_secs: float = 0.0) -> Source:
+        return Source(capture=self.look, store=self.store, history_file=self.history_file,
+                      events_file=self.log_file, usage=self.read_usage, world_secs=world_secs)
+
+
+def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
+    """The stage, and the threads in it by what they are there for."""
+    s = Stage(folder, now)
+    t: dict[str, str] = {}
+
+    s.project("harbor", "Berth planning for a small harbor: who lies where, and until when.")
+    s.project("orchard", "Counts apples from photos of the trees.")
+    s.project("lantern", "A lamp that follows the sun.", hidden=True)
+
+    # Out of one thread: two rounds of helpers in two projects, and a branch.
+    t["parent"] = s.thread("harbor", "A calendar that works on a phone", 9 * HOUR, turn=20 * MIN, human=8 * HOUR)
+    t["old_a"] = s.thread("harbor", "What the harbor master asks for", 8 * HOUR, parent_thread_id=t["parent"])
+    t["old_b"] = s.thread("orchard", "How the photo page does its swiping", 8 * HOUR - 10, parent_thread_id=t["parent"])
+    t["asks"] = s.thread("harbor", "Swipe between weeks", 2 * HOUR, parent_thread_id=t["parent"])
+    t["busy_child"] = s.thread("orchard", "One date picker for both projects", 2 * HOUR - 5, parent_thread_id=t["parent"])
+    t["failed_child"] = s.thread("harbor", "Berths that overlap", 2 * HOUR - 10, parent_thread_id=t["parent"])
+    t["branch"] = s.thread("harbor", "What if weeks start on Sunday", 90 * MIN, branched_from=t["parent"],
+                           turn=80 * MIN, human=70 * MIN)
+    s.run(t["parent"], ago=20 * MIN, summary="Started three helpers for the calendar.",
+          spawn_dispatched_thread_ids=[t["asks"], t["busy_child"], t["failed_child"]])
+    s.past(t["old_a"], 7.5 * HOUR, summary="They need the length of the ship first.")
+    s.past(t["old_b"], 7.6 * HOUR, summary="It uses the browser's own scrolling.")
+    # It asks its parent. That is no question to the owner.
+    s.run(t["asks"], ago=30 * MIN, needs_input=True, summary="Should a swipe skip empty weeks?")
+    s.run(t["failed_child"], "failed", ago=50 * MIN, error="The tests did not start.")
+    s.run(t["branch"], ago=80 * MIN, summary="Four places assume Monday.")
+    s.live(s.run(t["busy_child"], "running", ago=6 * MIN, prompt="Move the date picker into its own part"),
+           t["busy_child"], 6 * MIN, "Editing the date picker", 41)
+
+    # Busy, each in its own way.
+    t["stalled"] = s.thread("orchard", "Count apples behind leaves", 3 * HOUR, human=40 * MIN)
+    s.live(s.run(t["stalled"], "running", ago=40 * MIN), t["stalled"], 40 * MIN, "Running the photo set", 72, True)
+    t["between"] = s.thread("harbor", "Tides in the berth list", 5 * HOUR, human=4 * HOUR)
+    s.run(t["between"], ago=2 * MIN, id="t-70", origin=InstanceOrigin.BUILD, summary="Built.")
+    s.track("chain:t-70")
+    t["held"] = s.thread("harbor", "Print the week on one page", 26 * HOUR, human=5 * MIN)
+    s.past(t["held"], 25 * HOUR, summary="The page is too wide for A4.")
+    s.queue({"qid": "ab12", "channel_id": t["held"], "lane": "drain", "status": "queued", "source": "user_message",
+             "prompt": "Make it fit on A4", "created_at": iso(now - 5 * MIN), "run_at": iso(now)})
+
+    # Waiting for the owner.
+    t["question"] = s.thread("harbor", "Which harbors come first", 7 * HOUR, turn=100 * MIN, human=3 * HOUR)
+    s.run(t["question"], ago=100 * MIN, needs_input=True, summary="Start with the three nearest ones?")
+    t["turn"] = s.thread("harbor", "Ships that arrive at night", 30 * HOUR, turn=26 * HOUR, human=29 * HOUR)
+    s.run(t["turn"], ago=26 * HOUR, summary="Night arrivals are marked with a moon.")
+    t["open_items"] = s.thread("orchard", "A page for the harvest", 50 * HOUR, turn=49 * HOUR, human=49.5 * HOUR)
+    s.run(t["open_items"], ago=49 * HOUR, summary="The harvest page is live.")
+    s.store.put_recap(t["open_items"], {"repo": "orchard", "headline": "The harvest page is live",
+                                        "open_items": ["Add the weights", "Ask for a logo"],
+                                        "posted_at": now - 49 * HOUR})
+    t["failed"] = s.thread("orchard", "Photos from the drone", 28 * HOUR, turn=27 * HOUR, human=27.5 * HOUR)
+    s.run(t["failed"], "failed", ago=27 * HOUR, error="The drone folder is empty.")
+
+    # Over.
+    t["old_failure"] = s.thread("harbor", "Weather from a second source", 12 * DAY, turn=11 * DAY, human=11.5 * DAY)
+    s.past(t["old_failure"], 11 * DAY, "failed", summary="The second source needs a contract.")
+    t["killed"] = s.thread("harbor", "Colours for each quay", 6 * DAY, turn=5 * DAY, human=5.5 * DAY)
+    s.run(t["killed"], "killed", ago=5 * DAY)
+    t["closed"] = s.thread("harbor", "Names on the map", 10 * DAY, turn=9 * DAY, human=9.5 * DAY)
+    s.past(t["closed"], 9 * DAY, summary="Every quay has its name.")
+    s.store.put_recap(t["closed"], {"repo": "harbor", "headline": "Every quay has its name", "open_items": [],
+                                    "posted_at": now - 9 * DAY, "closed_at": iso(now - 9 * DAY + 30)})
+    t["no_record"] = s.thread("harbor", "Ideas for the harbor", 40 * DAY)
+    t["resting"] = s.thread("lantern", "Follow the sun in winter", 30 * DAY)
+    s.past(t["resting"], 29 * DAY, summary="It works down to a sun of ten degrees.")
+    for n in range(1, 25):
+        tid = s.thread("harbor", f"Quay {n} on the map", (20 + n) * DAY)
+        s.past(tid, (19.5 + n) * DAY, summary=f"Quay {n} is drawn.")
+    t["finished"] = tid
+    t["family"] = s.thread("orchard", "Every tree gets a number", 15 * DAY)
+    s.past(t["family"], 13 * DAY, summary="All rows are numbered.")
+    for n in range(1, 34):
+        tid = s.thread("orchard", f"Row {n} of the trees", 15 * DAY - HOUR - n, parent_thread_id=t["family"])
+        s.past(tid, 14 * DAY - n * MIN, summary=f"Row {n} has its numbers.")
+
+    # Git: one branch to merge, one that is still open, one that was merged.
+    s.git("harbor", "init", "-q", "-b", "master")
+    s.git("harbor", "commit", "-q", "--allow-empty", "-m", "Start", ago=60 * DAY)
+    t["ready"] = s.thread("harbor", "Ships by length", 20 * HOUR, turn=19 * HOUR, human=18 * HOUR)
+    tree = folder / "harbor" / ".worktrees" / "t-80"
+    s.git("harbor", "worktree", "add", "-q", "-b", "claude-bot/t-80", str(tree))
+    s.git("harbor", "-C", str(tree), "commit", "-q", "--allow-empty", "-m", "Sort by length", ago=19 * HOUR)
+    s.run(t["ready"], ago=19 * HOUR, id="t-80", origin=InstanceOrigin.BUILD, branch="claude-bot/t-80",
+          original_branch="master", worktree_path=str(tree), summary="Ships can be sorted by length.")
+    s.git("harbor", "branch", "claude-bot/t-81", "master")          # nothing in it
+    s.git("harbor", "checkout", "-q", "-b", "claude-bot/t-60")
+    s.git("harbor", "commit", "-q", "--allow-empty", "-m", "Draw the names", ago=9.2 * DAY)
+    s.git("harbor", "checkout", "-q", "master")
+    s.git("harbor", "merge", "-q", "--no-ff", "-m", "Merge claude-bot/t-60 ([t-61:names])", "claude-bot/t-60", ago=9 * DAY)
+    s.git("harbor", "branch", "-q", "-D", "claude-bot/t-60")
+    s.past(t["closed"], 9 * DAY, id="t-61", summary="Every quay has its name.")
+
+    _conversations(s, t)
+    s.usage = [AccountUsage(
+        label="Main", config_dir="/somewhere/private", state="ok", session_pct=34.0,
+        session_resets_at=datetime.fromtimestamp(now + 2 * HOUR, tz=timezone.utc), week_pct=61.0,
+        week_resets_at=datetime.fromtimestamp(now + 3 * DAY, tz=timezone.utc),
+        scoped=[("Largest model", 80.0, None)], error="an address in here", fetched_at=now - 40)]
+    return s, t
+
+
+def _conversations(s: Stage, t: dict[str, str]) -> None:
+    """The log starts ten hours ago, so older threads have nothing in it."""
+    s.say("", "gap", "", 9.5 * HOUR, dropped=3)
+    main = t["parent"]
+    s.say(main, "inbound", "The calendar is unusable on my phone. Can it work with one thumb?", 8 * HOUR,
+          actor="owner", source="user_message", message_id="11")
+    s.say(main, "progress", "Reading the calendar page", 8 * HOUR - 20, state="started", message_id="12")
+    s.say(main, "result", (
+        "Yes. The weeks have to become one column, and that takes three things:\n\n"
+        "1. **Swipe** between weeks\n2. One date picker for both projects\n3. Berths that overlap get their own row\n\n"
+        "```python\ndef weeks(first, last):\n    while first <= last:\n        yield first\n        first += WEEK\n```\n\n"
+        "| Width | Columns |\n| --- | --- |\n| under 600 | 1 |\n| 600 and up | 7 |\n"), 7.9 * HOUR,
+        message_id="12", instance_id="q-1", status="completed", origin="direct", mode="explore", shape="inline",
+        result_file=str(s.folder / "results" / "q-1.md"), meta={"Duration": "1m 12s", "Turns": "4"})
+    s.say(main, "inbound", "Do it, with helpers.", 2.1 * HOUR, actor="owner", source="user_message", message_id="13")
+    s.say(main, "card", "Three helpers are at work.", 2 * HOUR, message_id="14", title="Helpers started",
+          fields=[["Projects", "harbor, orchard"]], color="blurple", footer="")
+    s.say("", "removed", "", 1.5 * HOUR, count=2)
+    s.say(main, "result", "One helper failed and one asks something. I answered it, and started the failed one again.",
+          20 * MIN, message_id="15", instance_id="q-9", status="completed", origin="direct", shape="inline")
+    s.say(t["busy_child"], "inbound", "Move the date picker into its own part", 6 * MIN, source="spawn_dispatch", prompt=True)
+    s.say(t["busy_child"], "result", "First half done: the picker is **one component** now.", 4 * MIN, message_id="21")
+    s.say(t["turn"], "closed", "", 9 * HOUR)
+    s.say(t["turn"], "inbound", "Wait, show me the moon first.", 8.5 * HOUR, actor="owner", source="user_message")
+    s.say(t["finished"], "closed", "", 7 * HOUR)
