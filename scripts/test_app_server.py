@@ -1119,7 +1119,8 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
             for n in range(1, 10_000):
                 await asyncio.sleep(3)
                 if grow:
-                    s.say(t["busy_child"], "message", f"Step {n} is done.\n\nThe picker takes a day now.", time.time() * 0)
+                    s.say(t["busy_child"], "message", f"Step {n} is done.\n\nThe picker takes a day now.",
+                          s.now - time.time())
                 if not server._access.wanted():
                     print((await server.pair()).link, flush=True)
         finally:
@@ -1140,7 +1141,7 @@ if __name__ == "__main__":
     args = argparse.ArgumentParser()
     args.add_argument("--write", action="store_true")
     args.add_argument("--serve", type=int, nargs="?", const=8092, metavar="PORT")
-    args.add_argument("--app-dir", type=Path, default=config.APP_DIR)
+    args.add_argument("--app-dir", type=Path, default=config.APP_DIR, help="what `app_build.py --out` was given")
     args.add_argument("--grow", action="store_true", help="something is said in the running thread every 3 s")
     options = args.parse_args()
     handler = logging.Handler(logging.DEBUG)

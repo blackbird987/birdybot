@@ -2,7 +2,7 @@ import { createContext, use, useCallback, useEffect, useMemo, useState } from "r
 import type {
   ArchivePage, FamilyPage, FamilyRequest, HomeResponse, RepoResponse, ThreadRequest, ThreadResponse,
 } from "../../contract";
-import { foldThread, type ViewItem } from "./fold";
+import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { useKept, usePageMemory } from "./pages";
 import type { Sample } from "./router";
 
@@ -185,7 +185,8 @@ export function useThread(id: string): Loaded<ThreadView | null> {
   }, [data, id, oldest, change]);
 
   const events = page?.events;
-  const items = useMemo(() => foldThread(events ?? []), [events]);
+  const live = page?.live ?? null;
+  const items = useMemo(() => settleRuns(foldThread(events ?? []), live), [events, live]);
   return useMemo(() => {
     if (loaded.state !== "ready") return loaded;
     return { ...loaded, value: page && { ...page, items, loadEarlier } };

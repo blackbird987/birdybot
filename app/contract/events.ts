@@ -146,7 +146,8 @@ export type FileEvent = EventBase<"file", SendData & { files: FileInfo[] }>;
 /**
  * The run's progress card. `started` has no `instance_id`: join it to the later
  * states by `message_id`. States today: started, stalled, recovered, finished,
- * failed, killed, interrupted, updated. Others are legal.
+ * asking, failed, killed, steered, interrupted, updated. Others are legal. A
+ * crash leaves a run without an end, so only `live` says what runs now.
  */
 export type ProgressEvent = EventBase<
   "progress",
