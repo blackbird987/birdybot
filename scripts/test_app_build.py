@@ -191,12 +191,51 @@ def test_build_script(tmp: Path) -> None:
     check("and left alone", (real / "current" / "keep.txt").is_file() and len(list(real.iterdir())) == 1)
 
 
+def test_from_head(tmp: Path) -> None:
+    print("a build of what is committed")
+    repo, out = tmp / "repo", tmp / "from-head"
+    repo.mkdir()
+    fake_app(repo / "app")
+    (repo / ".gitignore").write_text("dist/\n", encoding="utf-8")
+
+    def in_repo(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test", "-c", "commit.gpgsign=false", *args],
+            cwd=repo, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+
+    in_repo("init", "-q")
+    in_repo("add", "-A")
+    in_repo("commit", "-q", "-m", "One")
+    first = in_repo("rev-parse", "HEAD:app")
+    # Work that is not committed must not go live.
+    (repo / "app" / "build.mjs").write_text("process.exit(1)", encoding="utf-8")
+    (repo / "app" / "extra.txt").write_text("x", encoding="utf-8")
+
+    (tmp / "one").mkdir()
+    app_dir, tree = app_build.committed_app(repo, tmp / "one")
+    check("it is the committed app", (app_dir / "build.mjs").read_text(encoding="utf-8") == BUILD_OK
+          and not (app_dir / "extra.txt").exists())
+    check("and the hash is the one git has for it", tree == first, tree)
+    built = app_build.build(app_dir, out, tree)
+    note = built.with_name(f"{built.name}.json")
+    check("the build is live", (out / "current").resolve() == built)
+    check("its source is written down next to it", json.loads(note.read_text(encoding="utf-8")) == {"tree": first})
+    check("and not inside it, where it would be served", not list(built.glob("*tree*")) and note.parent == out / "builds")
+    try:
+        app_build.committed_app(tmp / "one", tmp / "one")
+        check("a folder that is no checkout is refused", False)
+    except app_build.BuildError:
+        check("a folder that is no checkout is refused", True)
+
+
 def test_prune(tmp: Path) -> None:
     print("pruning")
     out = tmp / "prune"
     names = [f"2026010{n}-120000-abcde{n}" for n in range(1, 7)]
     for name in [*names, "my-own-folder"]:
         (out / "builds" / name).mkdir(parents=True)
+        (out / "builds" / f"{name}.json").write_text("{}", encoding="utf-8")
     # Someone went back to the oldest one by hand.
     try:
         (out / "current").symlink_to(Path("builds") / names[0], target_is_directory=True)
@@ -205,8 +244,9 @@ def test_prune(tmp: Path) -> None:
         return
     app_build.prune(out)
     left = {p.name for p in (out / "builds").iterdir()}
-    check("keeps the newest three, the live one and what is not ours",
-          left == {names[0], *names[-3:], "my-own-folder"}, str(sorted(left)))
+    kept = {names[0], *names[-3:], "my-own-folder"}
+    check("keeps the newest three, the live one and what is not ours, each with its note",
+          left == kept | {f"{name}.json" for name in kept}, str(sorted(left)))
 
 
 def test_default_out(tmp: Path) -> None:
@@ -290,6 +330,7 @@ def main() -> int:
         else:
             test_prune(tmp)
             test_build_script(tmp)
+            test_from_head(tmp)
             test_app(npm)
     print(f"\n{_passed} passed, {_failed} failed")
     return 1 if _failed else 0

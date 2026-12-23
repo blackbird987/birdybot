@@ -1,0 +1,1164 @@
+"""Regression test for the own app's server (docs/design/app-server.md).
+
+Pinned here: who gets in and who does not, that neither a code nor a token is
+ever written down, what state a thread is in and in which order that is decided,
+families, rounds and the archive, that no half key goes out, and that nothing
+about this server can hold up the bot.
+
+The bot in it is invented (``_app_world.py``), on a frozen clock. The server is
+the real one, on 127.0.0.1. Some of its answers are kept in
+``app/contract/server-answers.json``, where the tests of the app check them
+against the contract and run them through the app's own sorting. This harness
+fails when that file is not what the server answers.
+
+Run:  python scripts/test_app_server.py            exit 0 = all pass
+      python scripts/test_app_server.py --write    write the answers again
+      python scripts/test_app_server.py --serve [PORT] [--app-dir DIR]
+          the invented bot on the real clock, to look at in a browser
+"""
+
+from __future__ import annotations
+
+import _bootstrap  # noqa: F401
+
+import argparse
+import asyncio
+import contextlib
+import gzip
+import json
+import logging
+import re
+import shutil
+import socket
+import sqlite3
+import stat
+import sys
+import tempfile
+import time
+import traceback
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from bot import config  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="app_server_"))
+config.VAULT_DIR = TMP / "vault"
+
+import aiohttp  # noqa: E402
+
+from _app_world import DAY, HOUR, MIN, Stage, invented, iso  # noqa: E402
+
+from bot.app_server import builds as builds_mod  # noqa: E402
+from bot.app_server import service, tailnet, web  # noqa: E402
+from bot.app_server.access import (  # noqa: E402
+    CODE_LENGTH,
+    CODE_SECS,
+    MAX_DEVICES,
+    SEEN_EVERY_SECS,
+    TRIES,
+    TRIES_SECS,
+    UNUSED_SECS,
+    Access,
+    DevicesFull,
+    DevicesUnreadable,
+    TooManyTries,
+)
+from bot.app_server.builds import Builds  # noqa: E402
+from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
+from bot.app_server.history import HistoryReader  # noqa: E402
+from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, created_at  # noqa: E402
+from bot.app_server.service import AppProblem, AppServer  # noqa: E402
+from bot.app_server.text import plain_line  # noqa: E402
+from bot.claude.types import InstanceOrigin  # noqa: E402
+from bot.engine import lifecycle, waiting  # noqa: E402
+from bot.store import event_log  # noqa: E402
+from bot.store import history as history_mod  # noqa: E402
+
+ANSWERS = ROOT / "app" / "contract" / "server-answers.json"
+NOW = 1_800_000_000.0
+HOST = "127.0.0.1"
+# Fake, and put together here so that no scanner takes this file for a leak.
+KEY = "sk-proj-" + "a1B2c3D4e5F6g7H8" * 3
+
+FAILS: list[str] = []
+SEEN: list[str] = []      # everything any logger said during the whole run
+SECRETS: list[str] = []   # codes and tokens that were handed out
+
+
+def check(cond: object, label: str, detail: object = "") -> None:
+    print(f"  {'PASS' if cond else 'FAIL'}  {label}")
+    if not cond:
+        if detail != "":
+            print(f"        {detail!r}"[:1500])
+        FAILS.append(label)
+
+
+# --- Helpers ---------------------------------------------------------------
+
+
+@contextlib.contextmanager
+def patched(target: object, **values: object):
+    saved = {k: getattr(target, k) for k in values}
+    for k, v in values.items():
+        setattr(target, k, v)
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            setattr(target, k, v)
+
+
+@contextlib.contextmanager
+def stage(full: bool = True, now: float = NOW):
+    folder = Path(tempfile.mkdtemp(dir=TMP))
+    s, t = invented(folder, now) if full else (Stage(folder, now), {})
+    s.sources = []
+    try:
+        yield s, t
+    finally:
+        for source in s.sources:
+            source.stop()
+        s.close()
+
+
+async def world(s: Stage):
+    """What the server would answer from. Its source stops with the stage: a
+    stopped one asks git nothing."""
+    s.sources.append(s.source())
+    return await s.sources[-1].ask(lambda w: w)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = NOW
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def app_folder(folder: Path) -> Path:
+    """A build the way scripts/app_build.py leaves it, and an older one."""
+    app = folder / "app"
+    for build, script in (("1-old", "old"), ("2-new", "new")):
+        assets = app / "builds" / build / "assets"
+        assets.mkdir(parents=True)
+        (assets.parent / "index.html").write_text(f"<!doctype html><title>{build}</title>", encoding="utf-8")
+        (assets / f"index-{script}12345.js").write_text(f"// {script}\n" * 400, encoding="utf-8")
+    (app / "builds" / "2-new.json").write_text(json.dumps({"tree": "abc"}), encoding="utf-8")
+    (folder / "private.txt").write_text("not for you", encoding="utf-8")
+    (app / "current").symlink_to(Path("builds") / "2-new", target_is_directory=True)
+    return app
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind((HOST, 0))
+        return s.getsockname()[1]
+
+
+class Build(Builds):
+    """Never runs a real build."""
+
+    def __init__(self, app_dir: Path) -> None:
+        super().__init__(app_dir)
+        self.current, self.runs, self.code, self.hold = True, 0, 0, asyncio.Event()
+
+    def is_current(self) -> bool:
+        return self.current
+
+    async def _run(self) -> int:
+        self.runs += 1
+        await self.hold.wait()
+        return self.code
+
+
+@contextlib.asynccontextmanager
+async def serving(s: Stage, *, access: Access | None = None, world_secs: float = 0.0, app_dir: Path | None = None):
+    """The whole server, running."""
+    folder = Path(tempfile.mkdtemp(dir=TMP))
+    app_dir = app_dir or app_folder(folder)
+    server = AppServer(
+        access=access or Access(folder / "devices.json"), source=s.source(world_secs),
+        builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
+    server.folder = folder
+    task = asyncio.create_task(server.run())
+    try:
+        yield server
+    finally:
+        await server.stop()
+        await asyncio.wait_for(task, 5)
+
+
+def is_open(server: AppServer) -> bool:
+    with socket.socket() as s:
+        s.settimeout(1)
+        return s.connect_ex((HOST, server._port)) == 0
+
+
+async def until(is_so, secs: float = 5.0) -> bool:
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        if is_so():
+            return True
+        await asyncio.sleep(0.01)
+    return False
+
+
+class Phone:
+    """A client that says what it wants to say, also what a browser would not."""
+
+    def __init__(self, server: AppServer, token: str = "") -> None:
+        self.base = f"http://{HOST}:{server._port}"
+        self.port, self.token = server._port, token
+
+    async def ask(self, method: str, path: str, *, body: object = None, **headers: str):
+        """``(status, headers, body)``."""
+        sent = {"Accept-Encoding": "identity"} | ({"Authorization": f"Bearer {self.token}"} if self.token else {})
+        sent |= {k.replace("_", "-"): v for k, v in headers.items()}
+        data = json.dumps(body).encode() if body is not None else None
+        async with (aiohttp.ClientSession(auto_decompress=False) as session,
+                    session.request(method, self.base + path, data=data, headers=sent) as r):
+            return r.status, r.headers, await r.read()
+
+    async def get(self, path: str, **headers: str):
+        """``(status, value)``."""
+        status, _, body = await self.ask("GET", "/api/v1/" + path, **headers)
+        return status, json.loads(body) if body else None
+
+    async def pair(self, code: str, name: str = "Phone", **headers: str):
+        headers = {"Content_Type": "application/json", "Origin": self.base} | headers
+        status, _, body = await self.ask("POST", "/api/v1/pair", body={"code": code, "name": name}, **headers)
+        got = json.loads(body)
+        if status == 200:
+            self.token = got["token"]
+            SECRETS.append(got["token"])
+        return status, got
+
+    async def raw(self, request: str) -> str:
+        reader, writer = await asyncio.open_connection(HOST, self.port)
+        writer.write(request.encode("latin-1"))
+        await writer.drain()
+        got = await asyncio.wait_for(reader.read(), 5)
+        writer.close()
+        return got.decode("utf-8", "replace")
+
+
+async def paired(server: AppServer, name: str = "Phone") -> Phone:
+    offer = await server.pair()
+    SECRETS.append(offer.code)
+    phone = Phone(server)
+    status, got = await phone.pair(offer.code, name)
+    assert status == 200, got
+    return phone
+
+
+# --- Login -----------------------------------------------------------------
+
+
+async def test_codes() -> None:
+    print("\nPairing codes")
+    clock, path = Clock(), TMP / "codes.json"
+    access = Access(path, clock=clock)
+    check(not access.wanted(), "nobody wants the port at first")
+    old, code = access.new_code(), access.new_code()
+    SECRETS.extend((old, code))
+    check(len(code) == CODE_LENGTH and not set(code) & set("0O1ILUV"), "a code has no look-alike letters", code)
+    check(access.wanted() and access.redeem(old, "x") is None, "a new code replaces the old one")
+    typed = f" {code[:4].lower()}-{code[4:].lower()} "
+    token, name = access.redeem(typed, "  My `phone`\n<b> ")
+    SECRETS.append(token)
+    check(name == "My phone b", "a name is one tidy line", name)
+    check(access.redeem(code, "x") is None, "a code works once")
+    check(access.check(token) and not access.check(token[:-1]) and not access.check(""), "only the whole token gets in")
+
+    late = access.new_code()
+    SECRETS.append(late)
+    clock.now += CODE_SECS
+    check(access.redeem(late, "x") is None, "a code is over after five minutes")
+
+    clock.now += TRIES_SECS
+    good = access.new_code()
+    SECRETS.append(good)
+    for _ in range(TRIES):
+        access.redeem("WRONG", "x")
+    try:
+        access.redeem(good, "x")
+        check(False, "too many tries are slowed down")
+    except TooManyTries as exc:
+        check(0 < exc.retry_after <= TRIES_SECS + 1, "too many tries are slowed down", exc.retry_after)
+    clock.now += TRIES_SECS
+    check(access.redeem(good, "x") is not None, "wrong tries never use up the code")
+
+    print("\nThe device file")
+    text = path.read_text(encoding="utf-8")
+    check(not any(x in text for x in SECRETS), "only a hash of the token is on disk")
+    if sys.platform != "win32":
+        check(stat.S_IMODE(path.stat().st_mode) == 0o600, "the file is for this user only")
+    check(Access(path, clock=clock).check(token), "a device gets in after a restart")
+
+    before = path.read_text(encoding="utf-8")
+    clock.now += SEEN_EVERY_SECS - TRIES_SECS * 3 - CODE_SECS
+    access.check(token)
+    access.save_seen()
+    check(path.read_text(encoding="utf-8") == before, "last seen is not written all the time")
+    clock.now += SEEN_EVERY_SECS
+    access.check(token)
+    access.save_seen()
+    saved = {d["name"]: d["last_seen_at"] for d in json.loads(path.read_text(encoding="utf-8"))["devices"]}
+    check(saved["My phone b"] == clock.now, "last seen is written once an hour", saved)
+
+    check(access.forget("my PHONE b") and not access.check(token), "a forgotten device is out at once")
+    check(not access.forget("nobody"), "forgetting an unknown name says so")
+    clock.now += UNUSED_SECS + 1
+    check(not access.wanted() and access.devices() == [], "a device that was not used for 90 days is dropped")
+
+    for n in range(MAX_DEVICES):
+        clock.now += TRIES_SECS
+        fresh = access.new_code()
+        SECRETS.append(fresh)
+        got = access.redeem(fresh, "Phone")
+        SECRETS.append(got[0])
+    check(got[1] == f"Phone {MAX_DEVICES}", "a second device with the same name gets a number", got[1])
+    try:
+        access.new_code()
+        check(False, "there is a limit on devices")
+    except DevicesFull:
+        check(True, "there is a limit on devices")
+
+    for broken in ("{", "[]", '{"devices": [{"name": "x"}]}', '{"devices": [{"name": "x", "hash": "é", '
+                   '"created_at": 1, "last_seen_at": 1}]}'):
+        path.write_text(broken, encoding="utf-8")
+        shut = Access(path, clock=clock)
+        try:
+            shut.new_code()
+            refused = False
+        except DevicesUnreadable:
+            refused = True
+        check(refused and not shut.check(got[0]) and not shut.wanted() and path.read_text(encoding="utf-8") == broken,
+              f"nobody gets in with an unreadable file, and it stays as it is ({broken[:12]}...)")
+
+
+async def test_doors() -> None:
+    print("\nWho may ask")
+    with stage() as (s, t):
+        async with serving(s) as server:
+            check(not is_open(server), "nothing listens before the first /app pair")
+            offer = await server.pair()
+            SECRETS.append(offer.code)
+            check(offer.link == f"http://localhost:{server._port}/#/pair/{offer.code}", "the link has the code behind the #", offer.link)
+            check(is_open(server), "the port opens with a code")
+            phone = Phone(server)
+            status, got = await phone.get("home")
+            check(status == 401 and got["error"]["code"] == "unauthorized", "no token, no answer", got)
+            for path in ("home", "repos/harbor", "repos/harbor/archive", f"threads/{t['parent']}", f"threads/{t['parent']}/family", "nothing"):
+                check((await Phone(server, "wrong").get(path))[0] == 401, f"a wrong token gets a 401: {path.split('/')[0]}/...")
+            status, _ = await phone.pair("ABCDEFGH")
+            check(status == 401, "a wrong code gets a 401")
+
+            for label, headers in {
+                "another site's page": {"Origin": "http://evil.example"},
+                "another port of this machine": {"Origin": f"http://{HOST}:1"},
+                "no origin": {"Origin": ""},
+                "null": {"Origin": "null"},
+            }.items():
+                check((await phone.pair(offer.code, **headers))[0] == 403, f"no pairing from {label}")
+            check((await phone.pair(offer.code, Content_Type="text/plain"))[0] == 415, "pairing takes JSON only")
+            for body in ([], {}, {"code": 5}, {"code": "x", "name": 5}):
+                status, _, _ = await phone.ask("POST", "/api/v1/pair", body=body, Content_Type="application/json", Origin=phone.base)
+                check(status == 400, f"pairing refuses {body}")
+            status, _, _ = await phone.ask("POST", "/api/v1/pair", body={"code": "x" * 5000}, Content_Type="application/json", Origin=phone.base)
+            check(status in (400, 413), "pairing refuses a big body", status)
+            status, got = await phone.pair(offer.code, "Test phone")
+            check(status == 200 and got["name"] == "Test phone", "the right code gets in after all that", got)
+            check((await phone.get("home"))[0] == 200, "and the token works")
+            check((await Phone(server).pair(offer.code))[0] == 401, "the code is used up")
+
+            print("\nThe address of the asker, and of this machine")
+            for host in ("evil.example", "", f"evil.example:{server._port}", "localhost.evil.example", "[::1", "0.0.0.0"):
+                status, _, body = await phone.ask("GET", "/api/v1/home", Host=host)
+                check(status in (400, 403) and b"harbor" not in body, f"refused for Host {host!r}", status)
+            for host in ("localhost", f"LOCALHOST:{server._port}", "localhost."):
+                check((await phone.ask("GET", "/api/v1/home", Host=host))[0] == 200, f"answers as {host}")
+            with patched(web, may_connect=lambda peer: False):
+                for path in ("/", "/api/v1/home"):
+                    status, _, body = await phone.ask("GET", path)
+                    check(status == 403 and b"not on the tailnet" in body, f"refused for a peer from elsewhere: {path}")
+            for peer, ok in {
+                "100.64.0.1": True, "100.127.255.254": True, "fd7a:115c:a1e0::5": True, "127.0.0.1": True, "::1": True,
+                "::ffff:100.64.0.1": True, "100.128.0.1": False, "192.168.1.5": False, "10.0.0.1": False,
+                "::ffff:192.168.1.5": False, "fe80::1%eth0": False, "8.8.8.8": False, "": False, "x": False,
+            }.items():
+                check(tailnet.may_connect(peer) is ok, f"{'lets in' if ok else 'refuses'} {peer or 'no address'}")
+            status, _, _ = await Phone(server).ask("GET", "/api/v1/home", Tailscale_User_Login="owner@example.invalid")
+            check(status == 401, "an identity header is not a login")
+
+            print("\nOnly questions")
+            for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"):
+                for path in ("/api/v1/home", "/"):
+                    status, _, _ = await phone.ask(method, path)
+                    check(status in (404, 405), f"{method} {path} is refused", status)
+            status, _, _ = await phone.ask("GET", "/api/v1/pair")
+            check(status in (404, 405), "GET pair is refused", status)
+
+            check(server.forget("Test phone"), "the device is forgotten")
+            check(await until(lambda: not is_open(server)), "with the last device gone the port closes")
+
+
+async def test_headers() -> None:
+    print("\nHeaders and files")
+    with stage() as (s, _):
+        async with serving(s) as server:
+            phone = await paired(server)
+            for path, status in (("/", 200), ("/api/v1/home", 200), ("/nothing", 404), ("/api/nothing", 401), ("/api/v1/repos/none", 404)):
+                got, headers, _ = await phone.ask("GET", path) if path != "/api/nothing" else await Phone(server).ask("GET", path)
+                csp = headers.get("Content-Security-Policy", "")
+                check(got == status and csp == web.HEADERS["Content-Security-Policy"] and "'unsafe" not in csp.partition("style-src")[0]
+                      and headers["X-Content-Type-Options"] == "nosniff" and headers["Referrer-Policy"] == "no-referrer"
+                      and "Server" not in headers and not any(h.startswith("Access-Control") for h in headers)
+                      and "Set-Cookie" not in headers, f"every answer has the safe headers: {path} {status}", (got, dict(headers)))
+            _, headers, body = await phone.ask("GET", "/")
+            check(headers["Cache-Control"] == "no-cache" and b"2-new" in body, "the page is the current build")
+            _, headers, body = await phone.ask("GET", "/assets/index-new12345.js", Accept_Encoding="gzip")
+            check("immutable" in headers["Cache-Control"] and headers["Content-Encoding"] == "gzip"
+                  and gzip.decompress(body).startswith(b"// new") and headers["Content-Type"].startswith("text/javascript"),
+                  "a file with its content in the name may be kept for good", dict(headers))
+            status, _, body = await phone.ask("GET", "/assets/index-old12345.js")
+            check(status == 200 and body.startswith(b"// old"), "a page of the last build still finds its files")
+            _, headers, _ = await phone.ask("GET", "/")
+            status, _, body = await phone.ask("GET", "/", If_None_Match=headers["ETag"])
+            check(status == 304 and not body, "the same page is not sent again")
+            for path in ("/../private.txt", "/%2e%2e/private.txt", "/..%2f..%2fprivate.txt", "/assets/../../2-new.json",
+                         "/assets/%2e%2e/%2e%2e/2-new.json", "//private.txt", "/%2Fetc/hostname", "/..%5cprivate.txt", "/a%00b"):
+                got = await phone.raw(f"GET {path} HTTP/1.1\r\nHost: {HOST}\r\nConnection: close\r\n\r\n")
+                check(got.split(" ")[1] in ("400", "404") and "not for you" not in got and "abc" not in got, f"nothing outside the build: {path}", got[:200])
+            if sys.platform != "win32":
+                (server.folder / "app" / "current" / "link.txt").symlink_to(server.folder / "private.txt")
+                check((await phone.ask("GET", "/link.txt"))[0] == 404, "a link out of the build is not followed")
+
+            print("\nSame answer, no answer")
+            status, headers, body = await phone.ask("GET", "/api/v1/home", Accept_Encoding="gzip")
+            check(headers["Cache-Control"] == "no-store" and headers["Content-Encoding"] == "gzip" and json.loads(gzip.decompress(body)), "answers are packed, and never stored")
+            check("Date" in headers, "and say what time it is here")
+            s.now += 3
+            status, _, body = await phone.ask("GET", "/api/v1/home", If_None_Match=headers["ETag"])
+            check(status == 304 and not body, "three seconds later nothing is new", status)
+            s.say("", "gap", "", -1)
+            tid = s.projects["lantern"].threads.keys().__iter__().__next__()
+            _, one, _ = await phone.ask("GET", f"/api/v1/threads/{tid}")
+            s.say(next(iter(s.projects["harbor"].threads)), "result", "Something in another thread", -2)
+            status, _, _ = await phone.ask("GET", f"/api/v1/threads/{tid}", If_None_Match=one["ETag"])
+            check(status == 304, "a word in another thread is no news in this one", status)
+            status, _, _ = await phone.ask("GET", "/api/v1/home", If_None_Match=headers["ETag"])
+            check(status == 200, "and it is news at home", status)
+
+
+async def test_questions() -> None:
+    print("\nQuestions that make no sense")
+    with stage() as (s, t):
+        async with serving(s) as server:
+            phone = await paired(server)
+            for path, want in {
+                "repos/none": 404, "repos/none/archive": 404, "threads/5": 404, "threads/5/family": 404, "threads/x": 404,
+                f"threads/{t['question']}/family": 404, "repos/harbor/archive?cursor=x": 400, "repos/harbor/archive?cursor=nan~x": 400,
+                f"threads/{t['parent']}?after=1&before=5": 400, f"threads/{t['parent']}?limit=0": 400, f"threads/{t['parent']}?limit=501": 400,
+                f"threads/{t['parent']}?after=-1": 400, f"threads/{t['parent']}?after=1_0": 400, f"threads/{t['parent']}?limit=500": 200,
+                f"threads/{t['parent']}/family?round=0": 400, f"threads/{t['parent']}/family?round=none": 200, "repos/harbor%2Farchive": 404,
+            }.items():
+                status, got = await phone.get(path)
+                ok = status == want and (want == 200 or set(got["error"]) == {"code", "message"})
+                check(ok, f"{want} for {re.sub(r'[0-9]{17,}', 'ID', path)}", (status, got))
+            with patched(server._source, ask=broken_question):
+                status, got = await phone.get("home")
+                check(status == 500 and got["error"]["code"] == "internal" and KEY not in json.dumps(got), "what breaks inside stays inside", got)
+            event_log.stop()
+            status, got = await phone.get(f"threads/{t['parent']}")
+            check(status == 503 and got["error"]["code"] == "unavailable", "without the log a thread is unavailable", got)
+            status, got = await phone.get("home")
+            check(status == 200 and got["families"], "and home still works")
+
+
+async def broken_question(*_a: object) -> None:
+    raise RuntimeError(f"a path and a key: {KEY}")
+
+
+# --- What it says ----------------------------------------------------------
+
+
+async def test_states() -> None:
+    print("\nThe state of a thread")
+    with stage() as (s, t):
+        w = await world(s)
+        states = {name: w._states[tid] for name, tid in t.items()}
+        want = {
+            "parent": "your_turn", "old_a": "completed", "asks": "completed", "busy_child": "running", "failed_child": "failed",
+            "branch": "completed", "stalled": "running", "between": "running", "held": "queued", "question": "waiting", "turn": "your_turn",
+            "open_items": "waiting", "failed": "failed", "ready": "waiting", "old_failure": "failed", "killed": "killed", "closed": "closed",
+            "finished": "closed", "no_record": "unknown", "resting": "completed", "family": "completed",
+        }
+        for name, state in want.items():
+            check(states[name] == state, f"{name}: {state}", states[name])
+
+        home = w.home()
+        rows = {i["thread_id"]: i for i in home["waiting"]}
+        check(t["asks"] not in rows, "a helper that asks its parent does not ask the owner")
+        check(rows[t["ready"]]["kind"] == "ready_to_merge", "built work asks to be merged", rows.get(t["ready"]))
+        check(rows[t["open_items"]]["detail"] == "Add the weights (+1 more)", "open items are named")
+        live = {x["thread_id"]: x for x in home["running"]}
+        check(set(live) == {t[n] for n in ("busy_child", "stalled", "between", "held")}, "all that runs, and nothing else", live)
+        check(live[t["stalled"]]["state"] == "stalled" and live[t["stalled"]]["context_pct"] == 72, "a stalled run says so")
+        check(live[t["between"]]["headline"] == "Between two steps", "a chain between two steps is running", live[t["between"]])
+        check(live[t["held"]] | {"repo": "", "title": ""} == {
+            "instance_id": "ab12", "thread_id": t["held"], "repo": "", "title": "", "headline": "Make it fit on A4",
+            "activity": "Waits for the restart", "started_at": NOW - 5 * MIN, "context_pct": None, "state": "queued"},
+            "a start that waits is queued, under the id it has in the queue", live[t["held"]])
+        for item in home["waiting"]:
+            want_state = {"your_turn": "your_turn", "failed_run": "failed"}.get(item["kind"], "waiting")
+            check(item["thread_id"] is None or w._states[item["thread_id"]] == want_state, f"a row and its thread agree: {item['kind']}")
+
+        # The history can know of a turn that the list does not.
+        s.past(t["failed"], HOUR, summary="It went well the second time.")
+        w = await world(s)
+        check(w._states[t["failed"]] == "failed" and t["failed"] in {i["thread_id"] for i in w.home()["waiting"]},
+              "a row and its thread agree, also when the history knows more")
+
+        print("\nThe order in which that is decided")
+        one = t["turn"]
+        s.store.put_recap(one, {"open_items": [], "posted_at": NOW - 25 * HOUR, "closed_at": iso(NOW - 25 * HOUR)})
+        check((await world(s))._states[one] == "your_turn", "an unread answer before a close")
+        s.run(one, "failed", ago=25 * HOUR)
+        check((await world(s))._states[one] == "failed", "a failure before an unread answer")
+        s.run(one, ago=24 * HOUR, needs_input=True)
+        check((await world(s))._states[one] == "waiting", "a question before a close")
+        s.live(s.run(one, "running", ago=1), one, 1)
+        check((await world(s))._states[one] == "running", "a run before a question")
+        s.runner.tracked_ids -= {"chain:t-70"}
+        check((await world(s))._states[t["between"]] == "completed", "a chain that ended is not running")
+
+        closed = s.thread("harbor", "Closed and opened again", 5 * DAY, turn=5 * DAY, human=5 * DAY)
+        s.past(closed, 5 * DAY)
+        s.store.put_recap(closed, {"open_items": [], "posted_at": NOW - 4 * DAY, "closed_at": iso(NOW - 4 * DAY)})
+        check((await world(s))._states[closed] == "closed", "closed by its end card")
+        s.projects["harbor"].threads[closed].last_human_at = NOW - 3 * DAY
+        check((await world(s))._states[closed] == "completed", "not closed any more after a word from a person")
+
+        tldr = s.thread("harbor", "With a summary at the end", 5 * DAY)
+        s.past(tldr, 4 * DAY, "failed")
+        s.past(tldr, 3 * DAY, "completed", origin="tldr")
+        w = await world(s)
+        check(w._states[tldr] == "failed" and w._activity[tldr] == NOW - 3 * DAY, "a summary is no turn, and still a sign of life")
+
+        parked = s.thread("harbor", "Hit the limit", HOUR)
+        s.run(parked, "failed", ago=10 * MIN, cooldown_retry_at=iso(NOW + HOUR), cooldown_channel_id=parked)
+        w = await world(s)
+        check(w._states[parked] == "queued" and w._live[parked]["activity"] == "Waits for the usage limit", "a run that starts again after the limit is queued")
+
+    print("\nToo old to ask for anything")
+    for kind, age, group in (("your_turn", waiting.YOUR_TURN_MAX_AGE, "your_turn"), ("your_turn", waiting.YOUR_TURN_MAX_AGE + 1, None),
+                             ("failed_run", waiting.FAILURE_MAX_AGE, "needs_you"), ("failed_run", waiting.FAILURE_MAX_AGE + 1, None),
+                             ("question", 30 * DAY, "needs_you")):
+        check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - age), NOW) == group, f"{kind} of {age:.0f} s: {group}")
+
+
+async def test_families() -> None:
+    print("\nFamilies")
+    with stage() as (s, t):
+        w = await world(s)
+        family = next(f for f in w.home()["families"] if f["parent"]["id"] == t["parent"])
+        check(family["counts"] == {"running": 1, "needs_you": 0, "your_turn": 0, "failed": 1, "done": 4}, "its members are counted by state", family["counts"])
+        check({m["id"] for m in family["active"]} == {t["busy_child"], t["failed_child"]}, "what is going on is listed")
+        check(sorted(family["done"], key=str) == sorted([
+            {"round": 1, "repo": "harbor", "count": 1}, {"round": 1, "repo": "orchard", "count": 1},
+            {"round": 2, "repo": "harbor", "count": 1}, {"round": None, "repo": "harbor", "count": 1}], key=str),
+            "what is done is counted by round and project", family["done"])
+        parent = w._summary(t["branch"])["parent"]
+        check(parent["link"] == "branch" and parent["round"] is None and parent["thread_id"] == t["parent"], "a branch is no round", parent)
+        check(w._summary(t["busy_child"])["parent"]["round"] == 2, "the turn that started them says what is a round")
+        orchard = w.repo("orchard")
+        check(t["parent"] not in {f["parent"]["id"] for f in orchard["families"]}, "a family is in its parent's project")
+        check(t["busy_child"] in {x["thread_id"] for x in orchard["running"]} and t["busy_child"] in {x["id"] for x in orchard["threads"]},
+              "a helper elsewhere is in its own project too")
+        harbor = w.repo("harbor")
+        check(t["busy_child"] in {x["thread_id"] for x in harbor["running"]}, "and its run is in the parent's project")
+        check(w.thread(t["busy_child"], page())["family"]["parent"]["id"] == t["parent"], "a member knows its family")
+        check(w.thread(t["question"], page())["family"] is None, "a session alone has none")
+
+        members = w.family(t["parent"], any_round=True, round_=None, cursor=None)["members"]
+        check([m["id"] for m in members] == [t["asks"], t["branch"], t["old_a"], t["old_b"]], "done members, the last one first", [m["title"] for m in members])
+        for number, ids in ((1, {"old_a", "old_b"}), (2, {"asks"}), (None, {"branch"}), (3, set())):
+            got = w.family(t["parent"], any_round=False, round_=number, cursor=None)["members"]
+            check({m["id"] for m in got} == {t[i] for i in ids}, f"round {number}", got)
+
+        # A branch off a helper is in the same family, two levels down.
+        deep = s.thread("lantern", "Out of a helper", HOUR, branched_from=t["busy_child"])
+        # And records that make no sense: a parent that is younger, and one that is gone.
+        broken = s.thread("harbor", "Its own grandparent", 2 * DAY, parent_thread_id=deep)
+        lost = s.thread("harbor", "Without its parent", 2 * DAY, parent_thread_id="5")
+        w = await world(s)
+        check(w._root[deep] == t["parent"] and w._summary(deep)["parent"]["thread_id"] == t["busy_child"], "a branch off a helper is in the same family")
+        check(w._summary(broken)["parent"] is None and w._summary(lost)["parent"] is None, "a parent that cannot be is left out")
+
+        print("\nRounds without the turn that started them")
+        solo = s.thread("harbor", "Two rounds long ago", 20 * DAY)
+        kids = [s.thread("harbor", f"Helper {n}", ago, parent_thread_id=solo)
+                for n, ago in enumerate((19 * DAY, 19 * DAY - 40, 19 * DAY - 95, 19 * DAY - 200, 18 * DAY))]
+        w = await world(s)
+        check([w._round[k] for k in kids] == [1, 1, 1, 2, 3], "more than a minute apart is a new round", [w._round[k] for k in kids])
+
+        print("\nA big family")
+        big = t["family"]
+        first = w.family(big, any_round=True, round_=None, cursor=None)
+        second = w.family(big, any_round=True, round_=None, cursor=first["cursor"])
+        ids = [m["id"] for m in first["members"] + second["members"]]
+        check(len(first["members"]) == FAMILY_PAGE and len(ids) == len(set(ids)) == 33 and second["cursor"] is None, "its done members come in pages", len(ids))
+        entry = next(e for e in all_archive(w, "orchard") if e["thread"]["id"] == big)
+        check(entry["family"]["counts"]["done"] == 33, "a family at rest is one line in the archive")
+
+
+def page():  # noqa: ANN201
+    from bot.app_server.events import Page
+    return Page([], 0, False, False, 0)
+
+
+def all_archive(w, name: str) -> list[dict]:  # noqa: ANN001
+    entries, cursor = [], None
+    while True:
+        got = w.archive(name, cursor)
+        entries += got["entries"]
+        cursor = got["cursor"]
+        if cursor is None:
+            return entries
+
+
+async def test_archive() -> None:
+    print("\nThe archive")
+    with stage() as (s, t):
+        w = await world(s)
+        for name in s.projects:
+            repo = w.repo(name)
+            entries = all_archive(w, name)
+            ids = [e["thread"]["id"] for e in entries]
+            shown = {i["thread_id"] for i in repo["waiting"]} | {x["thread_id"] for x in repo["running"]} | {f["parent"]["id"] for f in repo["families"]}
+            inside = {m for r, all_ in w._members.items() if w._repo_of(r) == name for m in all_}
+            own = {tid for tid in s.projects[name].threads}
+            check(len(ids) == len(set(ids)) == repo["archive"]["count"], f"{name}: every line once, and the count is right", len(ids))
+            check(own <= set(ids) | shown | inside, f"{name}: no session is lost", own - set(ids) - shown - inside)
+            check(not set(ids) & shown, f"{name}: nothing is active and in the archive")
+        entries = all_archive(w, "harbor")
+        times = [e["thread"]["last_activity_at"] for e in entries]
+        check(times == sorted(times, reverse=True) and entries[0]["thread"]["id"] == t["finished"], "the last one first")
+        check(t["old_failure"] in {e["thread"]["id"] for e in entries}, "a failure of last week is in the archive")
+        check(t["no_record"] in {e["thread"]["id"] for e in entries}, "and so is a thread without a record")
+
+        print("\nThe archive while something moves")
+        first = w.archive("harbor", None)
+        shown = [e["thread"]["id"] for e in first["entries"]]
+        rest = [e["thread"]["id"] for e in entries[ARCHIVE_PAGE:]]
+        # One from the first page goes to the top, and one that was not shown yet too.
+        s.past(shown[5], 60, summary="Once more.")
+        s.past(rest[-1], 30, summary="Once more.")
+        w = await world(s)
+        second = [e["thread"]["id"] for e in w.archive("harbor", first["cursor"])["entries"]]
+        check(second == [r for r in rest if r != rest[-1]][:ARCHIVE_PAGE], "the next page goes on where the last one ended", (len(second), len(rest)))
+
+    print("\nBranches")
+    with stage() as (s, t):
+        w = await world(s)
+        got = {b["name"]: b for b in w.repo("harbor")["branches"]}
+        check(set(got) == {"claude-bot/t-80", "claude-bot/t-60"}, "open work and merged work, and not the empty one", got)
+        check(got["claude-bot/t-80"]["state"] == "open" and got["claude-bot/t-80"]["thread_id"] == t["ready"], "an open branch leads to its thread")
+        check(got["claude-bot/t-60"]["state"] == "merged" and got["claude-bot/t-60"]["thread_id"] == t["closed"], "a merged one too, over the run that merged it")
+        check(w.repo("orchard")["branches"] == [], "a folder without git has none")
+
+    print("\nProjects")
+    with stage() as (s, t):
+        w = await world(s)
+        repos = {r["name"]: r for r in w.home()["repos"]}
+        check(repos["lantern"]["hidden"] and not repos["harbor"]["hidden"], "hidden is said, not left out")
+        check(repos["harbor"]["description"].startswith("Berth planning"), "a project says what it is")
+        check(repos["orchard"]["running"] == 2 and repos["orchard"]["waiting"] == 2, "what is going on is counted", repos["orchard"])
+        usage = w.home()["usage"][0]
+        check(usage["scoped"] == [{"name": "Largest model", "pct": 80.0, "resets_at": None}] and usage["session_resets_at"] == NOW + 2 * HOUR,
+              "the limits are in the answer", usage)
+        check("private" not in json.dumps(usage) and "address" not in json.dumps(usage), "without folders and error texts")
+
+
+async def test_items_elsewhere() -> None:
+    print("\nItems that are not a session")
+    with stage(full=False) as (s, _):
+        s.project("harbor")
+        tid = s.thread("harbor", "One", HOUR)
+        items = [waiting.WaitingItem("deploy", "deploy:harbor", "harbor", "77", "Deploy", "approve deploy"),
+                 waiting.WaitingItem("account", "account:1", None, None, "Main", "signed out")]
+        with patched(waiting, collect=lambda *a, **k: items):
+            got = (await world(s)).home()["waiting"]
+        check(got[0]["thread_id"] is None and got[0]["discord_url"] == "https://discord.com/channels/1/77", "a deploy opens its Control Room", got[0])
+        check(got[1]["thread_id"] is None and got[1]["repo"] is None and got[1]["discord_url"] == "https://discord.com/channels/1/2", "an account opens The Ark", got[1])
+        check((await world(s))._states[tid] == "unknown", "and no thread changes")
+
+
+# --- Conversations ---------------------------------------------------------
+
+
+async def test_events() -> None:
+    print("\nThe conversation")
+    with stage() as (s, t):
+        reader, main = EventReader(s.log_file), t["parent"]
+        whole = reader.page(main)
+        kinds = [e["kind"] for e in whole.events]
+        check(kinds == ["inbound", "progress", "result", "inbound", "card", "removed", "result"], "a thread, with the removal that falls in it", kinds)
+        result = whole.events[2]
+        check(result["data"]["result_file"] == "q-1.md" and str(s.folder) not in json.dumps(whole.events), "a file is a name, not a path", result["data"])
+        check(public_event((1, 0.0, "1", "file", "bot", "", None, None, "", json.dumps(
+            {"files": [{"name": r"C:\x\a.png"}, 5], "result_file": None})))["data"]["files"] == [{"name": "a.png"}], "from either kind of machine")  # portability: ok
+        check(not whole.has_more and not whole.has_earlier and whole.next_after == whole.latest_id == s_latest(s), "the newest page")
+        last = reader.page(main, limit=2)
+        check([e["kind"] for e in last.events] == ["card", "removed", "result"] and last.has_earlier, "the last two, and what falls between them")
+        before = reader.page(main, before=last.events[0]["id"], limit=3)
+        check([e["body"][:2] for e in before.events] == ["Re", "Ye", "Do"] and before.has_earlier and before.has_more, "the ones before", before.events)
+        after = reader.page(main, after=whole.events[0]["id"], limit=2)
+        check(len(after.events) == 2 and after.has_more and after.has_earlier and after.next_after == after.events[-1]["id"], "the ones after")
+        after = reader.page(main, after=whole.latest_id)
+        check(after.events == [] and after.next_after == whole.latest_id and not after.has_more, "nothing after the last")
+        check(reader.page(main, after=10**9).next_after == 10**9, "a place in the future stays where it is")
+
+        w = await world(s)
+        got = w.thread(main, whole)
+        check(got["log_started_at"] is None, "a thread as old as the log has all of itself", got["log_started_at"])
+        got = w.thread(t["closed"], reader.page(t["closed"]))
+        check(got["log_started_at"] == NOW - 9.5 * HOUR and got["events"] == [] and got["thread"]["last_line"] == "Every quay has its name.",
+              "an older one says since when there is a log, and what its last turn was", got)
+        check(w._summary(t["busy_child"])["last_line"] == "First half done: the picker is one component now.", "the last line is the last thing said")
+        check(w._summary(t["failed_child"])["last_line"] == "" and w._summary(t["old_failure"])["last_line"] == "", "a failure from the history is not quoted")
+
+        print("\nThe log is only read")
+        with reader._open() as conn:
+            for sql in ("INSERT INTO events (ts, thread_id, kind, actor, source, body, data) VALUES (0, '1', 'x', '', '', '', '')",
+                        "CREATE TABLE x (y)", "PRAGMA user_version = 9"):
+                try:
+                    conn.execute(sql)
+                    check(False, f"refused: {sql[:20]}")
+                except sqlite3.OperationalError as exc:
+                    check("readonly" in str(exc), f"refused: {sql[:20]}", str(exc))
+
+        print("\nAn event that is written during a read")
+        seen_latest = reader.page(main).latest_id
+        steps: list[int] = []
+
+        class Slow(EventReader):
+            """Something is written after its first question."""
+
+            @contextlib.contextmanager
+            def _open(self):
+                with super()._open() as real:
+                    class Conn:
+                        def execute(self, sql: str, *args: object):
+                            got = real.execute(sql, *args)
+                            if "MAX(id)" in sql:
+                                got = SimpleNamespace(fetchone=lambda row=got.fetchone(): row)
+                                steps.append(s.say(main, "message", "Written in between", 0))
+                            return got
+                    yield Conn()
+
+        got = Slow(s.log_file).page(main)
+        check(steps and got.latest_id == seen_latest and steps[0] not in {e["id"] for e in got.events}, "it is not in this page")
+        nxt = reader.page(main, after=got.next_after)
+        check([e["id"] for e in nxt.events] == steps, "and it is in the next one", nxt)
+
+        index = EventReader(s.log_file)
+        one = index.index().last_at[main]
+        s.say(main, "edit", "Something changed", -5)
+        s.say(t["resting"], "message", "Awake", -6)
+        index.index()
+        check(index._index.last_at[main] == one and index._index.last_at[t["resting"]] == NOW + 6, "an edit is no sign of life, and new events are added")
+        (s.folder / "elsewhere.db").write_bytes(b"not a database")
+        for path in (s.folder / "missing.db", s.folder / "elsewhere.db", s.folder):
+            try:
+                EventReader(path).page(main)
+                check(False, "no log, no page")
+            except LogUnavailable as exc:
+                check(str(s.folder) not in str(exc), f"no log, no page: {exc}")
+        check(not (s.folder / "missing.db").exists(), "and none is made")
+
+
+def s_latest(s: Stage) -> int:
+    conn = sqlite3.connect(s.log_file)
+    try:
+        return conn.execute("SELECT MAX(id) FROM events").fetchone()[0]
+    finally:
+        conn.close()
+
+
+async def test_history() -> None:
+    print("\nThe history file")
+    path = TMP / "history-read.jsonl"
+    reader = HistoryReader(path)
+
+    def line(id_: str, **fields: object) -> str:
+        return json.dumps({"id": id_, "thread_id": "1", "repo": "harbor", "status": "completed",
+                           "finished": iso(NOW), "summary": id_} | fields) + "\n"
+
+    check(reader.read().newest == {}, "no file, no history")
+    path.write_text(line("a") + line("b", finished=iso(NOW + 5), branch="x/1"), encoding="utf-8")
+    check(reader.read().newest["1"].summary == "b" and reader.read().branches == {("harbor", "x/1"): "1"}, "the last turn of a thread")
+    with path.open("a", encoding="utf-8") as file:
+        file.write(line("c", finished=iso(NOW + 9)) + line("d", finished=iso(NOW + 99))[:30])
+    check(reader.read().newest["1"].summary == "c" and reader.full_reads == 1, "only the new part is read, without a half line")
+    with path.open("a", encoding="utf-8") as file:
+        file.write(line("d", finished=iso(NOW + 99))[30:] + "not json\n[1]\n")
+    check(reader.read().newest["1"].summary == "d" and reader.full_reads == 1, "the half line counts once it is whole")
+    with patched(history_mod, HISTORY_FILE=path):
+        history_mod.clear_branch("x/1")
+    got = reader.read()
+    check(reader.full_reads == 2 and got.branches == {} and got.newest["1"].summary == "d", "after a rewrite everything is read again", reader.full_reads)
+    # The same inode with other content, and longer than before.
+    text = path.read_text(encoding="utf-8").replace('"thread_id": "1"', '"thread_id": "2"') + line("e", thread_id="3")
+    with path.open("r+", encoding="utf-8") as file:
+        file.write(text)
+    got = reader.read()
+    check(reader.full_reads == 3 and set(got.newest) == {"2", "3"}, "also when it was rewritten in place", (reader.full_reads, set(got.newest)))
+    path.unlink()
+    check(reader.read().newest == {}, "and forgotten when it is gone")
+
+
+# --- Secrets ---------------------------------------------------------------
+
+
+async def test_secrets() -> None:
+    print("\nHalf a key")
+    half = KEY[:24]
+    with stage(full=False) as (s, _):
+        s.project("harbor")
+        for chars in range(100, 150, 7):
+            tid = s.thread("harbor", "x" * chars + " " + KEY, HOUR, turn=HOUR, human=2 * HOUR)
+            s.run(tid, "failed", ago=HOUR, error="y" * (chars - 50) + " " + KEY, summary="z" * (chars + 40) + " " + KEY)
+            s.say(tid, "result", "w" * (chars + 40) + " " + KEY, HOUR, meta={"Note": KEY}, result_file=f"/x/{KEY}")
+        running = s.thread("harbor", "Run", HOUR)
+        s.live(s.run(running, "running", prompt="v" * 80 + " " + KEY), running, 5, "u" * 150 + " " + KEY)
+        s.queue({"qid": "1", "channel_id": s.thread("harbor", "Held", HOUR), "source": "user_message", "prompt": "t" * 90 + " " + KEY, "created_at": iso(NOW)})
+        w = await world(s)
+        reader = EventReader(s.log_file)
+        text = json.dumps([w.home(), w.repo("harbor"), *(w.thread(x, reader.page(x)) for x in w._threads)])
+        check(half not in text and "sk-proj" not in text, "a key that is cut off in a row never shows its start", text[max(0, text.find("sk-proj") - 80):][:200])
+        check(KEY[12:36] not in text, "nor its end")
+        check(half not in plain_line("**" + "a " * 900 + KEY, 2000), "nor in a long text")
+
+    with patched(history_mod, HISTORY_FILE=TMP / "history-secret.jsonl"):
+        with stage(full=False) as (s, _):
+            s.project("harbor")
+            tid = s.thread("harbor", "x", HOUR)
+            for chars in range(30, 200, 12):
+                one = s.run(tid, "failed", ago=5, error="e" * chars + " " + KEY, prompt="p" * chars + " " + KEY)
+                write_history(one, tid)
+        text = history_mod.HISTORY_FILE.read_text(encoding="utf-8")
+        check(text.count("\n") > 5 and "sk-proj" not in text, "the history never gets half a key", text[:300])
+
+
+def write_history(inst, tid: str) -> None:  # noqa: ANN001
+    lifecycle._log_history(SimpleNamespace(channel_id=tid, platform="discord", repo_name="harbor"), inst)
+
+
+# --- Around the bot --------------------------------------------------------
+
+
+async def test_service() -> None:
+    print("\nThe port")
+    with stage(full=False) as (s, _):
+        s.project("harbor")
+        clock = Clock()
+        with patched(service, RETRY_SECS=0.05):
+            async with serving(s, access=Access(TMP / "service.json", clock=clock)) as server:
+                SECRETS.append((await server.pair()).code)
+                check(is_open(server), "open while a code waits")
+                clock.now += CODE_SECS
+                check(await until(lambda: not is_open(server)), "closed again when nobody used it")
+                phone = await paired(server)
+                devices, note = await server.devices()
+                check([d.name for d in devices] == ["Phone"] and note == "", "/app devices has the phone, and nothing to say", note)
+                check((await phone.get("home"))[0] == 200, "the phone gets in")
+                server._builds.current = False
+                await server._builds.refresh()
+                await server._builds.refresh()
+                await asyncio.sleep(0)
+                check(server._builds.runs == 1 and "being built" in (await server.devices())[1], "one build at a time")
+                server._builds.code = 1
+                server._builds.hold.set()
+                await until(lambda: not server._builds.running)
+                check("older than the bot: the last build failed" in (await server.devices())[1], "a failed build is said", (await server.devices())[1])
+                check((await phone.ask("GET", "/"))[0] == 200, "and the old one stays")
+                started = time.monotonic()
+                slow = asyncio.create_task(phone.get("home"))
+            check(time.monotonic() - started < 4, "stopping takes no time")
+            with contextlib.suppress(Exception):
+                await slow
+
+        print("\nWithout a build")
+        async with serving(s, app_dir=TMP / "no-app") as server:
+            for current, said in ((False, "started building"), (True, "app_build.py")):
+                server._builds.current = current
+                try:
+                    await server.pair()
+                    check(False, "no code without an app")
+                except AppProblem as exc:
+                    check(said in str(exc) and not server._access.code_open(), "no code without an app", str(exc))
+                server._builds.hold.set()
+                await until(lambda: not server._builds.running)
+
+        print("\nA tailnet that is down")
+        folder = Path(tempfile.mkdtemp(dir=TMP))
+        app_dir = app_folder(folder)
+        access = Access(folder / "devices.json")
+        server = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=free_port())
+
+        def down() -> tailnet.Tailnet:
+            raise tailnet.TailnetDown("Tailscale is not running on this machine, or is signed out.")
+
+        with patched(service, RETRY_SECS=0.05), patched(tailnet, read=down):
+            task = asyncio.create_task(server.run())
+            try:
+                await server.pair()
+                check(False, "/app pair says that Tailscale is off")
+            except AppProblem as exc:
+                check("Tailscale is not running" in str(exc) and not access.code_open(), "/app pair says that Tailscale is off", str(exc))
+            SECRETS.append(access.new_code())
+            server._wake.set()
+            await asyncio.sleep(0.2)
+            check(not task.done() and not server._sites, "the bot goes on without it")
+            with patched(tailnet, read=lambda: tailnet.Tailnet((HOST,), ("harbor.example", "harbor"))):
+                check(await until(lambda: is_open(server)), "and the port opens when it is back")
+                check(server._hosts() == {HOST, "harbor.example", "harbor"}, "under the names of this machine")
+        await server.stop()
+        await asyncio.wait_for(task, 5)
+        check(not is_open(server), "stopped")
+
+        print("\nA port that is taken")
+        with socket.socket() as taken:
+            taken.bind((HOST, 0))
+            taken.listen()
+            access = Access(folder / "devices2.json")
+            server = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=taken.getsockname()[1], host=HOST)
+            with patched(service, OPEN_WAIT_SECS=0.3):
+                task = asyncio.create_task(server.run())
+                try:
+                    await server.pair()
+                    check(False, "/app pair says why")
+                except AppProblem as exc:
+                    check("could not be opened" in str(exc) and not access.code_open(), "/app pair says why, and leaves no code", str(exc))
+            await server.stop()
+            await asyncio.wait_for(task, 5)
+
+        print("\nEverything else that breaks")
+        access = Access(folder / "devices3.json")
+        server = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
+
+        def broken() -> bool:
+            raise RuntimeError(KEY)
+
+        with patched(access, wanted=broken), patched(service, RETRY_SECS=0.02):
+            task = asyncio.create_task(server.run())
+            await asyncio.sleep(0.1)
+            check(not task.done(), "a server that breaks does not stop")
+            await server.stop()
+            await asyncio.wait_for(task, 5)
+        off = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=0)
+        await asyncio.wait_for(off.run(), 1)
+        try:
+            await off.pair()
+            check(False, "APP_PORT=0 is off")
+        except AppProblem as exc:
+            check("turned off" in str(exc), "APP_PORT=0 is off")
+        await off.stop()
+
+        print("\nA shutdown with a slow question")
+        async with serving(s) as server:
+            phone = await paired(server)
+            with patched(server._source, _build=lambda *a: time.sleep(3)):
+                slow = asyncio.create_task(phone.get("home"))
+                await asyncio.sleep(0.2)
+                started = time.monotonic()
+                await server.stop()
+                took = time.monotonic() - started
+            check(took < service.STOP_SECS + 0.5, f"the bot waits {took:.1f} s at most for it")
+            slow.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await slow
+
+
+async def test_loop() -> None:
+    print("\nThe bot's own loop")
+    with stage() as (s, _):
+        source = s.source(world_secs=60)
+        looks, real = [], source._capture
+        source._capture = lambda: looks.append(1) or real()
+        gaps, last = [], time.monotonic()
+
+        async def beat() -> None:
+            nonlocal last
+            while True:
+                await asyncio.sleep(0.002)
+                now = time.monotonic()
+                gaps.append(now - last)
+                last = now
+
+        beating = asyncio.create_task(beat())
+        with patched(source, _build=lambda *a, real=source._build: (time.sleep(0.4), real(*a))[1]):
+            got = await asyncio.gather(*(source.ask(lambda w: w) for _ in range(8)))
+        beating.cancel()
+        check(len(looks) == 1 and len({id(w) for w in got}) == 1, "eight questions at once make one world")
+        check(max(gaps) < 0.3, f"and the loop goes on meanwhile (longest gap {max(gaps) * 1000:.0f} ms)")
+        source.stop()
+
+    with stage() as (s, _):
+        source = s.source(world_secs=60)
+        source._read_usage = lambda: asyncio.sleep(30)
+        started = time.monotonic()
+        w = await source.ask(lambda w: w)
+        check(time.monotonic() - started < 3 and w.home()["usage"] == [], "slow usage figures hold up nothing")
+        source.stop()
+
+
+async def test_builds() -> None:
+    print("\nBuilds")
+    folder = Path(tempfile.mkdtemp(dir=TMP))
+    builds = Builds(app_folder(folder), folder)
+    with patched(builds, _committed=lambda: "abc"):
+        check(builds.exists() and builds.is_current(), "a build of the committed app is current")
+    with patched(builds, _committed=lambda: "def"):
+        check(not builds.is_current(), "one of another version is not")
+        (folder / "app" / "builds" / "2-new.json").unlink()
+        check(not builds.is_current(), "and one that nobody wrote anything down for neither")
+    check(builds.is_current(), "outside a checkout there is nothing to compare with")
+    commands: list[tuple] = []
+
+    async def start(*command: str, **_kw: object):
+        commands.append(command)
+        return SimpleNamespace(returncode=0, wait=lambda: asyncio.sleep(0, 0))
+
+    with patched(builds_mod.asyncio, create_subprocess_exec=start), patched(builds, is_current=lambda: False):
+        await builds.refresh()
+        await until(lambda: not builds.running)
+    command = [str(c) for c in commands[0]]
+    check("--from-head" in command and not builds.failed and command[command.index("--out") + 1] == str((folder / "app").resolve()),
+          "a build is made of what is committed", command)
+
+
+# --- The answers that the app's own tests read ------------------------------
+
+
+async def answers() -> str:
+    """The same text every time: a frozen clock, and ids that are nobody's."""
+    with stage() as (s, t):
+        async with serving(s) as server:
+            phone = await paired(server)
+
+            async def get(path: str) -> dict:
+                status, got = await phone.get(path)
+                assert status == 200, (path, got)
+                return got
+
+            pages = {"harbor": [], "orchard": []}
+            for name, found in pages.items():
+                cursor = (await get(f"repos/{name}"))["archive"]["cursor"]
+                while cursor:
+                    found.append(await get(f"repos/{name}/archive?cursor={cursor}"))
+                    cursor = found[-1]["cursor"]
+            value = {
+                "about": "Written by scripts/test_app_server.py --write. Every name and word in it is invented.",
+                "home": await get("home"),
+                "repos": {name: await get(f"repos/{name}") for name in s.projects},
+                "archive": pages,
+                "families": {t["parent"]: await get(f"threads/{t['parent']}/family"), t["family"]: await get(f"threads/{t['family']}/family")},
+                "threads": [await get(f"threads/{t[name]}") for name in ("parent", "busy_child", "closed", "no_record", "turn")],
+                "errors": [(await Phone(server).get("home"))[1], (await phone.get("threads/5"))[1]],
+            }
+    text = json.dumps(value, indent=1, ensure_ascii=False) + "\n"
+    numbers = {id_: f"90000000{n:011d}" for n, id_ in enumerate(sorted(set(re.findall(r"(?<!\d)\d{17,20}(?!\d)", text)), key=int), 1)}
+    return re.sub(r"(?<!\d)\d{17,20}(?!\d)", lambda m: numbers[m[0]], text)
+
+
+async def test_answers() -> None:
+    print("\nThe answers in app/contract/server-answers.json")
+    got = await answers()
+    kept = ANSWERS.read_text(encoding="utf-8") if ANSWERS.exists() else ""
+    check(got == await answers(), "the same bot gives the same answers")
+    check(got == kept, "the file is what the server answers (else: python scripts/test_app_server.py --write)")
+
+
+async def test_nothing_written_down() -> None:
+    print("\nCodes and tokens")
+    text = "\n".join(SEEN)
+    check(len(SECRETS) > 20 and not any(x in text for x in SECRETS), "none of them is in the log", len(SECRETS))
+    check(KEY not in text, "and no text of an error either")
+    check("/api/v1" not in text and "GET " not in text, "requests are not logged")
+    logged = b"".join(p.read_bytes() for p in TMP.rglob("events.db*"))
+    check(logged and not any(x.encode() in logged for x in SECRETS), "none of them is in an event log")
+
+
+TESTS = [
+    test_codes, test_doors, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
+]
+
+
+# --- To look at ------------------------------------------------------------
+
+
+async def serve(port: int, app_dir: Path, grow: bool) -> None:
+    with stage(now=time.time()) as (s, t):
+        real_look = s.look
+        s.look = lambda: replace(real_look(), now=time.time())  # type: ignore[method-assign]
+        server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), builds=Build(app_dir),
+                           files=web.Files(app_dir), port=port, host=HOST)
+        task = asyncio.create_task(server.run())
+        print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
+        print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
+        try:
+            for n in range(1, 10_000):
+                await asyncio.sleep(3)
+                if grow:
+                    s.say(t["busy_child"], "message", f"Step {n} is done.\n\nThe picker takes a day now.", time.time() * 0)
+                if not server._access.wanted():
+                    print((await server.pair()).link, flush=True)
+        finally:
+            await server.stop()
+            await task
+
+
+async def main() -> None:
+    for test in TESTS:
+        try:
+            await test()
+        except Exception:
+            traceback.print_exc()
+            check(False, f"{test.__name__} ran to its end")
+
+
+if __name__ == "__main__":
+    args = argparse.ArgumentParser()
+    args.add_argument("--write", action="store_true")
+    args.add_argument("--serve", type=int, nargs="?", const=8092, metavar="PORT")
+    args.add_argument("--app-dir", type=Path, default=config.APP_DIR)
+    args.add_argument("--grow", action="store_true", help="something is said in the running thread every 3 s")
+    options = args.parse_args()
+    handler = logging.Handler(logging.DEBUG)
+    handler.emit = lambda r: SEEN.append(logging.Formatter().format(r))  # type: ignore[method-assign]
+    logging.getLogger().addHandler(handler)
+    logging.getLogger("bot").setLevel(logging.DEBUG)
+    try:
+        if options.serve:
+            with contextlib.suppress(KeyboardInterrupt, asyncio.CancelledError):
+                asyncio.run(serve(options.serve, options.app_dir, options.grow))
+        elif options.write:
+            ANSWERS.write_text(asyncio.run(answers()), encoding="utf-8", newline="\n")
+            print(f"Wrote {ANSWERS.relative_to(ROOT)}")
+        else:
+            asyncio.run(main())
+            print(f"\n{'FAIL' if FAILS else 'OK'}: {len(FAILS)} failure(s)")
+            for label in FAILS:
+                print(f"  - {label}")
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)
+    sys.exit(1 if FAILS else 0)
