@@ -1032,6 +1032,7 @@ async def test_edits() -> None:
 
 class FakeHistoryMsg:
     def __init__(self, content, *, is_bot=False):
+        self.id = id(self)
         self.content = content
         self.webhook_id = None
         self.author = SimpleNamespace(id=999 if is_bot else 1, bot=is_bot)

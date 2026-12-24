@@ -38,6 +38,10 @@ CODE_LENGTH = 8
 CODE_SECS = 300.0
 TRIES = 10
 TRIES_SECS = 60.0
+# Messages and taps from one device. Far above what a person sends, and low
+# enough that a page gone wrong cannot start hundreds of turns.
+SENDS = 20
+SENDS_SECS = 60.0
 
 MAX_DEVICES = 10
 UNUSED_SECS = 90 * 86400.0
@@ -88,6 +92,22 @@ def tidy_name(raw: str) -> str:
     return " ".join(kept.split())[:NAME_CHARS].strip() or "Phone"
 
 
+class Pace:
+    """So many times in so many seconds. Raises ``TooManyTries`` past that."""
+
+    def __init__(self, times: int, secs: float, clock: Callable[[], float]) -> None:
+        self._times, self._secs, self._clock = times, secs, clock
+        self._taken: deque[float] = deque()
+
+    def take(self) -> None:
+        now = self._clock()
+        while self._taken and now - self._taken[0] >= self._secs:
+            self._taken.popleft()
+        if len(self._taken) >= self._times:
+            raise TooManyTries(max(1, int(self._taken[0] + self._secs - now) + 1))
+        self._taken.append(now)
+
+
 class Access:
     def __init__(self, path: Path, *, clock: Callable[[], float] = time.time) -> None:
         self._path = path
@@ -96,7 +116,8 @@ class Access:
         self._devices: list[Device] | None = None   # None: not read yet
         self._saved_seen: dict[str, float] = {}
         self._code: tuple[str, float] | None = None  # (digest, until)
-        self._tries: deque[float] = deque()
+        self._tries = Pace(TRIES, TRIES_SECS, clock)
+        self._sends: dict[str, Pace] = {}            # by the device's hash
 
     # --- The file ---
 
@@ -169,12 +190,8 @@ class Access:
         after those.
         """
         with self._lock:
+            self._tries.take()
             now = self._clock()
-            while self._tries and now - self._tries[0] >= TRIES_SECS:
-                self._tries.popleft()
-            if len(self._tries) >= TRIES:
-                raise TooManyTries(max(1, int(self._tries[0] + TRIES_SECS - now) + 1))
-            self._tries.append(now)
 
             right = _same(_digest(tidy_code(code)), self._code[0] if self._code else _digest(""))
             if not right or not self.code_open():
@@ -198,20 +215,26 @@ class Access:
 
     # --- Devices ---
 
-    def check(self, token: str) -> bool:
-        """Whether this token may come in. Reads the file only once."""
+    def check(self, token: str) -> str | None:
+        """Which device this token lets in (its hash), or None. Reads the file
+        only once."""
         digest = _digest(token)
         with self._lock:
             try:
                 devices = self._load()
             except DevicesUnreadable:
-                return False
+                return None
             # All of them, so the time says nothing about which one it was.
             found = [i for i, d in enumerate(devices) if _same(d.hash, digest)]
             if not found:
-                return False
+                return None
             devices[found[0]] = replace(devices[found[0]], last_seen_at=self._clock())
-            return True
+            return digest
+
+    def count_send(self, device: str) -> None:
+        """One more message or tap from this device. Raises ``TooManyTries``."""
+        with self._lock:
+            self._sends.setdefault(device, Pace(SENDS, SENDS_SECS, self._clock)).take()
 
     def save_seen(self) -> None:
         """Write "last seen", at most once an hour for each device. Does disk

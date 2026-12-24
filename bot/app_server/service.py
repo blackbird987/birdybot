@@ -19,6 +19,7 @@ from aiohttp import web
 from bot.app_server import tailnet
 from bot.app_server.access import Access, Device, DevicesFull, DevicesUnreadable
 from bot.app_server.builds import Builds
+from bot.app_server.inbox import Inbox
 from bot.app_server.source import Source
 from bot.app_server.tailnet import Tailnet, TailnetDown
 from bot.app_server.web import SHUTDOWN_SECS, SILENT_LOG, Api, Files
@@ -48,12 +49,13 @@ class Offer:
 class AppServer:
     """Made and used on the event loop only."""
 
-    def __init__(self, *, access: Access, source: Source, builds: Builds, files: Files,
-                 port: int, host: str = "") -> None:
+    def __init__(self, *, access: Access, source: Source, inbox: Inbox, builds: Builds,
+                 files: Files, port: int, host: str = "") -> None:
         self._access = access
         self._source = source
+        self._inbox = inbox
         self._builds = builds
-        self._api = Api(access, source, files, self._hosts)
+        self._api = Api(access, source, inbox, files, self._hosts)
         self._port = port
         self._host = host          # only for tests: instead of the tailnet
         self._net: Tailnet | None = None
@@ -155,6 +157,12 @@ class AppServer:
         """Takes seconds at most, and never raises."""
         self._stopping = True
         self._wake.set()
+        # First: a message that is half way has to reach the session or the
+        # restart queue, and the bot drains right after this.
+        try:
+            await self._inbox.stop()
+        except Exception as exc:
+            log.warning("App: messages did not end cleanly (%s)", type(exc).__name__)
         self._source.stop()
         ends = [asyncio.create_task(self._close()), asyncio.create_task(self._builds.stop())]
         done, late = await asyncio.wait(ends, timeout=STOP_SECS)
@@ -237,8 +245,9 @@ class AppServer:
         return gone
 
 
-def for_bot(bot, store, runner) -> AppServer:  # noqa: ANN001
-    """The server of the running bot. Reads its settings and opens nothing."""
+def for_bot(bot, store, runner, inbox: Inbox) -> AppServer:  # noqa: ANN001
+    """The server of the running bot. Reads its settings and opens nothing.
+    ``inbox`` comes from the Discord layer, which this package never imports."""
     from bot import config
     from bot.app_server import capture
     from bot.engine import plan_usage
@@ -253,5 +262,6 @@ def for_bot(bot, store, runner) -> AppServer:  # noqa: ANN001
         access=Access(config.APP_DEVICES_FILE),
         source=Source(capture=look, store=store, history_file=history.HISTORY_FILE,
                       events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage),
+        inbox=inbox,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
         port=config.APP_PORT, host=config.APP_HOST)

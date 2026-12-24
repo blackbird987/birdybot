@@ -23,6 +23,7 @@ from bot import config, secret_detect, vault
 from bot import test_webhook_gate as webhook_gate
 from bot.procutil import run_capture
 from bot.discord import channels
+from bot.discord import mirror
 from bot.discord import spawn_colors
 from bot.discord import access as access_mod
 from bot.discord.access import load_access_config
@@ -2253,8 +2254,12 @@ class ForumManager:
         # quoting it as a prior user message would hand whoever holds the
         # webhook's link the owner's voice in the next session's briefing.
         trust_test_webhooks = webhook_gate.is_armed()
+        # The bot posted these for the owner, who sent them from the own app.
+        from_app = mirror.sent_from_app(self._store, thread_id)
 
         def _is_user_msg(m: discord.Message) -> bool:
+            if str(m.id) in from_app:
+                return True
             if trust_test_webhooks and webhook_gate.is_listed_test_webhook(m.webhook_id):
                 return True
             if self._client.user and m.author.id == self._client.user.id:
@@ -2270,10 +2275,12 @@ class ForumManager:
             HARD_BYTE_BUDGET = 64 * 1024
             history_limit = 50
         msgs: list[tuple[str, str]] = []
+        at: dict[str, int] = {}  # where each app message sits in ``msgs``
         total_bytes = 0
         try:
             async for m in ch.history(limit=history_limit, oldest_first=False):
-                text = (m.content or "").strip()
+                sent = from_app.get(str(m.id))
+                text = mirror.words(m.content or "") if sent else (m.content or "").strip()
                 if not text:
                     continue
                 # Strip BOT_CMD-shaped lines so quoted content cannot replay
@@ -2299,6 +2306,13 @@ class ForumManager:
                 if total_bytes + size > HARD_BYTE_BUDGET:
                     break
                 total_bytes += size
+                if sent in at:
+                    # An earlier piece of one long message: the loop runs
+                    # backwards, and all of it is one thing they said.
+                    msgs[at[sent]] = ("user", f"{text}\n{msgs[at[sent]][1]}")
+                    continue
+                if sent:
+                    at[sent] = len(msgs)
                 msgs.append((role, text))
         except (discord.HTTPException, discord.Forbidden):
             log.warning("Failed to read thread history for priming %s", thread_id, exc_info=True)

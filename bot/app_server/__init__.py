@@ -1,9 +1,10 @@
-"""The own app's server: the owner's sessions, read-only, on their own phone.
+"""The own app's server: the owner's sessions on their own phone.
 
 It runs inside the bot, listens only on this machine's Tailscale address and
-only while a device is paired or a pairing code is open. Nothing in here can
-start, stop or answer anything: what the owner wants done still goes through
-Discord.
+only while a device is paired or a pairing code is open. It can do two things
+besides reading: send a message to a session, and pick one of the answers a
+session offers. Both go to the Discord layer through ``inbox``. Everything else
+the owner wants done still goes through Discord.
 
 - ``access``: pairing codes and the devices that got in
 - ``tailnet``: this machine's own addresses and names
@@ -13,6 +14,7 @@ Discord.
 - ``text``: one line of somebody's text, without keys
 - ``model``: what the app shows, worked out from all that
 - ``source``: runs the readers and the model in a worker, once for everybody
+- ``inbox``: what is needed from whoever takes a message in
 - ``web``: the HTTP side
 - ``builds``: keeps the served app as new as the bot
 - ``service``: starts and stops all of it

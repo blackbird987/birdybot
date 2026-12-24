@@ -1126,7 +1126,8 @@ def setup(bot: ClaudeBot) -> None:
             return (
                 f"Open this on the device you want to pair, with Tailscale on:\n{offer.link}\n"
                 f"Or type the code there: `{offer.code}`\n"
-                "It works once, for five minutes."
+                "It works once, for five minutes. That device can then read your sessions and "
+                "write to them as you, until you lock it out with `/app forget`."
                 + ("\nA newer version of the app is being built. Reload in a few minutes."
                    if offer.outdated else "")
             )
@@ -1138,6 +1139,8 @@ def setup(bot: ClaudeBot) -> None:
             devices, note = await server.devices()
             lines = [f"`{d.name}`: paired <t:{int(d.created_at)}:R>, last seen <t:{int(d.last_seen_at)}:R>"
                      for d in devices] or ["No device is paired. Run `/app pair`."]
+            if devices:
+                lines.append("They can read your sessions and write to them as you.")
             return "\n".join([*lines, note] if note else lines)
         await _app_reply(interaction, answer)
 

@@ -260,6 +260,7 @@ async def test_priming_label() -> None:
 
     class Msg:
         def __init__(self, content, webhook_id=None, bot=False):
+            self.id = id(self)
             self.content = content
             self.webhook_id = webhook_id
             self.author = SimpleNamespace(id=50 if bot else 1, bot=bot)

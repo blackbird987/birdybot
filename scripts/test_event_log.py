@@ -319,7 +319,7 @@ def test_inert() -> None:
     starters = []
     for path in [*(ROOT / "bot").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]:
         # The harnesses that start it, each on a temp file.
-        if path.name in ("test_event_log.py", "test_drain_queue.py", "_app_world.py"):
+        if path.name in ("test_event_log.py", "test_drain_queue.py", "test_app_inbox.py", "_app_world.py"):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)

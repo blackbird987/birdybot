@@ -50,7 +50,7 @@ config.VAULT_DIR = TMP / "vault"
 
 import aiohttp  # noqa: E402
 
-from _app_world import DAY, HOUR, MIN, Stage, invented, iso  # noqa: E402
+from _app_world import DAY, HOUR, MIN, Postbox, Stage, invented, iso  # noqa: E402
 
 from bot.app_server import builds as builds_mod  # noqa: E402
 from bot.app_server import service, tailnet, web  # noqa: E402
@@ -59,6 +59,8 @@ from bot.app_server.access import (  # noqa: E402
     CODE_SECS,
     MAX_DEVICES,
     SEEN_EVERY_SECS,
+    SENDS,
+    SENDS_SECS,
     TRIES,
     TRIES_SECS,
     UNUSED_SECS,
@@ -70,11 +72,13 @@ from bot.app_server.access import (  # noqa: E402
 from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
+from bot.app_server.inbox import NotSent  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
 from bot.engine import lifecycle, waiting  # noqa: E402
+from bot.engine.directives import choices  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
 
@@ -87,6 +91,8 @@ KEY = "sk-proj-" + "a1B2c3D4e5F6g7H8" * 3
 FAILS: list[str] = []
 SEEN: list[str] = []      # everything any logger said during the whole run
 SECRETS: list[str] = []   # codes and tokens that were handed out
+# What the tests write to a session starts with this, so the log can be searched.
+WORDS = "Quayside words"
 
 
 def check(cond: object, label: str, detail: object = "") -> None:
@@ -177,13 +183,14 @@ class Build(Builds):
 
 
 @contextlib.asynccontextmanager
-async def serving(s: Stage, *, access: Access | None = None, world_secs: float = 0.0, app_dir: Path | None = None):
+async def serving(s: Stage, *, access: Access | None = None, world_secs: float = 0.0, app_dir: Path | None = None,
+                  inbox: Postbox | None = None):
     """The whole server, running."""
     folder = Path(tempfile.mkdtemp(dir=TMP))
     app_dir = app_dir or app_folder(folder)
     server = AppServer(
         access=access or Access(folder / "devices.json"), source=s.source(world_secs),
-        builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
+        inbox=inbox or Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
     server.folder = folder
     task = asyncio.create_task(server.run())
     try:
@@ -219,7 +226,8 @@ class Phone:
         """``(status, headers, body)``."""
         sent = {"Accept-Encoding": "identity"} | ({"Authorization": f"Bearer {self.token}"} if self.token else {})
         sent |= {k.replace("_", "-"): v for k, v in headers.items()}
-        data = json.dumps(body).encode() if body is not None else None
+        # The way JSON.stringify writes it: only half a character is escaped.
+        data = re.sub(r"[\ud800-\udfff]", lambda m: f"\\u{ord(m[0]):04x}", json.dumps(body, ensure_ascii=False)).encode() if body is not None else None
         async with (aiohttp.ClientSession(auto_decompress=False) as session,
                     session.request(method, self.base + path, data=data, headers=sent) as r):
             return r.status, r.headers, await r.read()
@@ -237,6 +245,12 @@ class Phone:
             self.token = got["token"]
             SECRETS.append(got["token"])
         return status, got
+
+    async def send(self, path: str, body: object, **headers: str):
+        """``(status, value)`` of a message (``<thread>/messages``) or a tap (``<thread>/choice``)."""
+        headers = {"Content_Type": "application/json", "Origin": self.base} | headers
+        status, _, body = await self.ask("POST", "/api/v1/threads/" + path, body=body, **headers)
+        return status, json.loads(body)
 
     async def raw(self, request: str) -> str:
         reader, writer = await asyncio.open_connection(HOST, self.port)
@@ -405,16 +419,164 @@ async def test_doors() -> None:
             status, _, _ = await Phone(server).ask("GET", "/api/v1/home", Tailscale_User_Login="owner@example.invalid")
             check(status == 401, "an identity header is not a login")
 
-            print("\nOnly questions")
+            print("\nOnly what it knows")
             for method in ("POST", "PUT", "DELETE", "PATCH", "OPTIONS", "HEAD"):
-                for path in ("/api/v1/home", "/"):
+                for path in ("/api/v1/home", "/", f"/api/v1/threads/{t['parent']}"):
                     status, _, _ = await phone.ask(method, path)
                     check(status in (404, 405), f"{method} {path} is refused", status)
             status, _, _ = await phone.ask("GET", "/api/v1/pair")
             check(status in (404, 405), "GET pair is refused", status)
+            status, _, _ = await phone.ask("GET", f"/api/v1/threads/{t['parent']}/messages")
+            check(status in (404, 405), "and so is GET messages", status)
 
             check(server.forget("Test phone"), "the device is forgotten")
             check(await until(lambda: not is_open(server)), "with the last device gone the port closes")
+
+
+async def test_sending() -> None:
+    print("\nA message")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        # A world that is kept for a minute, so that only a dropped one is new.
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, words, one = f"{t['parent']}/messages", f"{WORDS}: carry on.\n\n@everyone \U0001f9ed", "message-0000000001"
+            await phone.get("home")
+
+            def body(id_: str = one, text: object = words) -> dict:
+                return {"id": id_, "text": text}
+
+            for label, asker in {"no token": Phone(server), "a wrong token": Phone(server, "wrong")}.items():
+                status, got = await asker.send(to, body())
+                check(status == 401 and got["error"]["code"] == "unauthorized", f"{label}, no message", got)
+            for label, headers in {
+                "another site's page": {"Origin": "http://evil.example"},
+                "another port of this machine": {"Origin": f"http://{HOST}:1"},
+                "no origin": {"Origin": ""},
+            }.items():
+                check((await phone.send(to, body(), **headers))[0] == 403, f"no message from {label}")
+            check((await phone.send(to, body(), Content_Type="text/plain"))[0] == 415, "a message is JSON")
+            for bad in ([], {}, {"text": words}, body(text=5), body(5), body("short"), body("x" * 65), body("message 000000001"),
+                        body("message-000000000\n"), body("m\u00e9ssage-0000000001"), body(text=""), body(text=" \n\0 ")):
+                status, got = await phone.send(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:60]}", got)
+            status, got = await phone.send(to, body(text=WORDS + "x" * web.SAY_CHARS))
+            check(status == 413 and "16,000" in got["error"]["message"], "a message that is too long says how long it may be", got)
+            status, got = await phone.send(to, body(text=WORDS + "x" * web.SAY_BYTES))
+            check(status == 413 and "16,000" in got["error"]["message"], "and so does one that is far too long", got)
+            check(inbox.got == [], "none of these reached a session")
+            for missing in ("5", "x", "none"):
+                status, got = await phone.send(f"{missing}/messages", body())
+                check(status == 404 and got["error"]["code"] == "not_found", f"no session {missing}", got)
+
+            clock.now += SENDS_SECS
+            most = (WORDS + "\U0001f9ed" * web.SAY_CHARS)[:web.SAY_CHARS]
+            check((await phone.send(to, body("message-most-0001", most)))[0] == 200, "the longest message fits, in any script")
+            check((await phone.send(to, body("message-half-0001", f"  {WORDS} \ud83d and \0 on "))) == (200, {"state": "sent"})
+                  and inbox.got[-1][1] == f"{WORDS} ? and  on", "half a character and a NUL do not get through", inbox.got[-1])
+            inbox.got.clear()
+
+            status, headers, raw = await phone.ask("POST", f"/api/v1/threads/{to}", body=body(),
+                                                   Content_Type="application/json", Origin=phone.base)
+            check(status == 200 and json.loads(raw) == {"state": "sent"} and headers["Cache-Control"] == "no-store", "a message is sent", raw)
+            check(inbox.got == [(t["parent"], words)], "with the words as they were written", inbox.got)
+            last = (await phone.get(f"threads/{t['parent']}"))[1]["events"][-1]
+            check(last["kind"] == "inbound" and last["body"] == words and last["data"]["client_id"] == one,
+                  "the conversation has it right away, with the id of the app", last)
+
+            print("\nThe same message again")
+            check(await phone.send(to, body()) == (200, {"state": "sent"}) and len(inbox.got) == 1, "a retry gets the same answer and is no second message")
+            got = await asyncio.gather(*(phone.send(to, body("message-0000000002")) for _ in range(4)))
+            check(got == [(200, {"state": "sent"})] * 4 and len(inbox.got) == 2, "and four at once are one", got)
+            status, got = await phone.send(f"{t['resting']}/messages", body())
+            check(status == 400 and len(inbox.got) == 2, "an id of one session is not for another", got)
+            likely = body("message-0000000003", f"{WORDS} with {Postbox.LIKELY_KEY}")
+            check(await phone.send(to, likely) == (200, {"state": "held"}) and len(inbox.got) == 2, "a message that may hold a key waits")
+
+            print("\nAn answer")
+            clock.now += SENDS_SECS
+            to, tap = f"{t['question']}/choice", {"id": "tap-000000000001", "button": "choice:q-50:1"}
+            home = (await phone.get("home"))[1]
+            check(any(i["thread_id"] == t["question"] for i in home["waiting"]), "a question waits", home["waiting"])
+            for bad in ({}, {"id": "tap-000000000001"}, tap | {"button": 5}, tap | {"id": "x"}, tap | {"button": "merge:q-50"}, tap | {"button": "choice:q-50:x"}):
+                check((await phone.send(to, bad))[0] == 400, f"refused: {bad}")
+            check((await phone.send(to, tap | {"button": "x" * 5000}))[0] == 413, "a button is short")
+            check((await Phone(server).send(to, tap))[0] == 401, "no token, no answer")
+            clock.now += SENDS_SECS
+            for label, button in {"another question": "choice:q-49:0", "an answer that is not there": "choice:q-50:7"}.items():
+                status, got = await phone.send(to, tap | {"button": button})
+                check(status == 409 and got["error"] == {"code": "stale", "message": choices.STALE_TAP_TEXT}, f"{label} is out of date", got)
+            check(await phone.send(to, tap) == (200, {"state": "sent"}), "an answer is taken")
+            check(await phone.send(to, tap) == (200, {"state": "sent"}) and inbox.got[-2:] != [inbox.got[-1]] * 2, "and once, also when it is sent again")
+            status, got = await phone.send(to, tap | {"id": "tap-000000000002", "button": "choice:q-50:0"})
+            check(status == 409, "after that the question is closed", got)
+            kinds = [e["kind"] for e in (await phone.get(f"threads/{t['question']}"))[1]["events"]]
+            check(kinds == ["inbound", "result", "buttons_removed", "tap"], "and the conversation says so", kinds)
+
+            print("\nToo many, and not now")
+            clock.now += SENDS_SECS
+            got = [await phone.send(f"{t['parent']}/messages", body(f"message-many-{n:04}")) for n in range(SENDS + 1)]
+            check([g[0] for g in got] == [200] * SENDS + [429], "one device sends so many a minute", [g[0] for g in got])
+            check(0 < got[-1][1]["error"]["retry_after"] <= SENDS_SECS + 1 and got[-1][1]["error"]["code"] == "rate_limited", "and hears when it can go on", got[-1])
+            other = await paired(server, "Tablet")
+            check((await other.send(f"{t['parent']}/messages", body("message-tablet-01")))[0] == 200, "another device has its own count")
+            clock.now += SENDS_SECS
+            to = f"{t['parent']}/messages"
+            check((await phone.send(to, body("message-0000000004")))[0] == 200, "a minute later it goes on")
+
+            count = len(inbox.got)
+            for exc, status, code in ((NotSent("unavailable"), 503, "unavailable"), (NotSent("bad_request", "Said so."), 400, "bad_request"),
+                                      (RuntimeError(words), 500, "internal")):
+                async def refuse(*_args: str, exc: Exception = exc) -> str:
+                    raise exc
+
+                with patched(inbox, say=refuse):
+                    got = await phone.send(to, body("message-0000000005"))
+                check(got[0] == status and got[1]["error"]["code"] == code and WORDS not in str(got), f"not sent: {code}", got)
+            await inbox.stop()
+            check((await phone.send(to, body("message-0000000005")))[0] == 503 and len(inbox.got) == count, "nothing is taken while the bot stops")
+            inbox.stopped = False
+
+            check(server.forget("Phone"), "the phone is forgotten")
+            check((await phone.send(to, body("message-0000000006")))[0] == 401 and len(inbox.got) == count, "and can't send any more")
+
+    print("\nWhile a world is made")
+    with stage() as (s, t):
+        source = s.source(world_secs=60)
+        real, first = source._build, asyncio.Event()
+        loop = asyncio.get_running_loop()
+
+        def slowly(*args: object) -> object:
+            made = real(*args)
+            if not first.is_set():
+                loop.call_soon_threadsafe(first.set)
+                time.sleep(0.3)
+            return made
+
+        with patched(source, _build=slowly):
+            old = asyncio.create_task(source.ask(lambda w: w))
+            await first.wait()
+            source.drop()
+            new = await source.ask(lambda w: w)
+            check(await old is not new and await source.ask(lambda w: w) is new, "one from before the message is not kept")
+        source.stop()
+
+    print("\nThe end")
+    with stage() as (s, t):
+        order: list[str] = []
+
+        class Last(Postbox):
+            async def stop(self) -> None:
+                order.append("open" if is_open(server) else "closed")
+                await super().stop()
+                raise RuntimeError(KEY)
+
+        async with serving(s, inbox=Last(s)) as server:
+            await paired(server)
+            await server.stop()
+            check(order == ["open"] and not is_open(server), "messages that are half way come first, and nothing holds up the stop", order)
 
 
 async def test_headers() -> None:
@@ -923,7 +1085,7 @@ async def test_service() -> None:
         folder = Path(tempfile.mkdtemp(dir=TMP))
         app_dir = app_folder(folder)
         access = Access(folder / "devices.json")
-        server = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=free_port())
+        server = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port())
 
         def down() -> tailnet.Tailnet:
             raise tailnet.TailnetDown("Tailscale is not running on this machine, or is signed out.")
@@ -992,7 +1154,7 @@ async def test_service() -> None:
             taken.bind((HOST, 0))
             taken.listen()
             access = Access(folder / "devices2.json")
-            server = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=taken.getsockname()[1], host=HOST)
+            server = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=taken.getsockname()[1], host=HOST)
             with patched(service, OPEN_WAIT_SECS=0.3):
                 task = asyncio.create_task(server.run())
                 try:
@@ -1005,7 +1167,7 @@ async def test_service() -> None:
 
         print("\nEverything else that breaks")
         access = Access(folder / "devices3.json")
-        server = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
+        server = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
 
         def broken() -> bool:
             raise RuntimeError(KEY)
@@ -1016,7 +1178,7 @@ async def test_service() -> None:
             check(not task.done(), "a server that breaks does not stop")
             await server.stop()
             await asyncio.wait_for(task, 5)
-        off = AppServer(access=access, source=s.source(), builds=Build(app_dir), files=web.Files(app_dir), port=0)
+        off = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=0)
         await asyncio.wait_for(off.run(), 1)
         try:
             await off.pair()
@@ -1106,6 +1268,7 @@ async def answers() -> str:
     with stage() as (s, t):
         async with serving(s) as server:
             phone = await paired(server)
+            to = f"{t['question']}/messages"
 
             async def get(path: str) -> dict:
                 status, got = await phone.get(path)
@@ -1124,9 +1287,13 @@ async def answers() -> str:
                 "repos": {name: await get(f"repos/{name}") for name in s.projects},
                 "archive": pages,
                 "families": {t["parent"]: await get(f"threads/{t['parent']}/family"), t["family"]: await get(f"threads/{t['family']}/family")},
-                "threads": [await get(f"threads/{t[name]}") for name in ("parent", "busy_child", "closed", "no_record", "turn")],
-                "errors": [(await Phone(server).get("home"))[1], (await phone.get("threads/5"))[1]],
+                "threads": [await get(f"threads/{t[name]}") for name in ("parent", "busy_child", "closed", "no_record", "turn", "question")],
+                "errors": [(await Phone(server).get("home"))[1], (await phone.get("threads/5"))[1],
+                           (await phone.send(f"{t['question']}/choice", {"id": "tap-000000000001", "button": "choice:q-49:0"}))[1]],
+                "sent": [(await phone.send(to, {"id": f"message-000000000{n}", "text": text}))[1]
+                         for n, text in enumerate(("The three nearest, please.", f"Here is {Postbox.LIKELY_KEY}."))],
             }
+            value["after_sending"] = await get(f"threads/{t['question']}")
     text = json.dumps(value, indent=1, ensure_ascii=False) + "\n"
     numbers = {id_: f"90000000{n:011d}" for n, id_ in enumerate(sorted(set(re.findall(r"(?<!\d)\d{17,20}(?!\d)", text)), key=int), 1)}
     return re.sub(r"(?<!\d)\d{17,20}(?!\d)", lambda m: numbers[m[0]], text)
@@ -1145,13 +1312,14 @@ async def test_nothing_written_down() -> None:
     text = "\n".join(SEEN)
     check(len(SECRETS) > 20 and not any(x in text for x in SECRETS), "none of them is in the log", len(SECRETS))
     check(KEY not in text, "and no text of an error either")
-    check("/api/v1" not in text and "GET " not in text, "requests are not logged")
+    check("/api/v1" not in text and "GET " not in text and "POST " not in text, "requests are not logged")
+    check(WORDS not in text, "and neither is a message")
     logged = b"".join(p.read_bytes() for p in TMP.rglob("events.db*"))
     check(logged and not any(x.encode() in logged for x in SECRETS), "none of them is in an event log")
 
 
 TESTS = [
-    test_codes, test_doors, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_sending, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -1163,17 +1331,18 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
     with stage(now=time.time()) as (s, t):
         real_look = s.look
         s.look = lambda: replace(real_look(), now=time.time())  # type: ignore[method-assign]
-        server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), builds=Build(app_dir),
+        s.ago = lambda: s.now - time.time()
+        server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), inbox=Postbox(s), builds=Build(app_dir),
                            files=web.Files(app_dir), port=port, host=HOST)
         task = asyncio.create_task(server.run())
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
+        print(f"A thread with a question: #/thread/{t['question']}", flush=True)
         try:
             for n in range(1, 10_000):
                 await asyncio.sleep(3)
                 if grow:
-                    s.say(t["busy_child"], "message", f"Step {n} is done.\n\nThe picker takes a day now.",
-                          s.now - time.time())
+                    s.say(t["busy_child"], "message", f"Step {n} is done.\n\nThe picker takes a day now.", s.ago())
                 if not server._access.wanted():
                     print((await server.pair()).link, flush=True)
         finally:

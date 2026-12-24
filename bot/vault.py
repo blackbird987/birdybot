@@ -502,11 +502,14 @@ def pop_request(token: str) -> dict | None:
     return req
 
 
-def add_hold_marker(channel_id: str, hold_msg_id: str) -> None:
+def add_hold_marker(channel_id: str, hold_msg_id: str, *, from_app: bool = False) -> None:
     """Note that a held message exists. Ids only: the text stays in memory."""
+    marker: dict = {"channel_id": channel_id, "hold_msg_id": hold_msg_id}
+    if from_app:
+        marker["from_app"] = True
     with _lock:
         data = _read_unlocked()
-        data["hold_markers"].append({"channel_id": channel_id, "hold_msg_id": hold_msg_id})
+        data["hold_markers"].append(marker)
         _write_unlocked(data)
 
 

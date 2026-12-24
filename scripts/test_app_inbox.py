@@ -1,0 +1,753 @@
+"""Regression test for replying from the own app (docs/design/app-server.md).
+
+What the app sends goes into the same session as a typed Discord message, with a
+copy in the Discord thread. Pinned here: the turn is the same as one from
+Discord, one message never starts two turns (also after a restart), nothing is
+posted before the secret door has seen it, a send that fails leaves nothing
+behind, and only a stored id makes a message from the bot count as the owner's.
+
+The real inbox, door, store and event log run here, on stand-ins for Discord and
+the session. Every key is fake, every file is a temp file.
+
+Run: python scripts/test_app_inbox.py
+Exit 0 = all pass, exit 1 = failures.
+"""
+
+from __future__ import annotations
+
+import _bootstrap  # noqa: F401
+
+import asyncio
+import contextlib
+import logging
+import shutil
+import sys
+import tempfile
+import time
+import traceback
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import discord  # noqa: E402
+
+from bot import config, vault  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="app_inbox_"))
+config.VAULT_DIR = TMP / "vault"
+
+import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only script
+
+from bot.app_server.inbox import HELD, SENT, NotSent  # noqa: E402
+from bot.discord import app_inbox, inbound, interactions, mirror, secret_door  # noqa: E402
+from bot.discord import bot as bot_mod  # noqa: E402
+from bot.discord.access import AccessResult  # noqa: E402
+from bot.discord.adapter import DiscordMessenger  # noqa: E402
+from bot.discord.app_inbox import AppInbox  # noqa: E402
+from bot.discord.bot import ClaudeBot  # noqa: E402
+from bot.discord.forums import ForumManager, ThreadInfo  # noqa: E402
+from bot.engine import commands, quiet  # noqa: E402
+from bot.engine.directives import choices  # noqa: E402
+from bot.platform import redact  # noqa: E402
+from bot.platform.recording import RecordingMessenger  # noqa: E402
+from bot.store import event_log  # noqa: E402
+from bot.store.state import StateStore  # noqa: E402
+
+FAILS: list[str] = []
+SEEN: list[str] = []  # everything any logger said during the whole run
+OWNER = AccessResult(allowed=True, is_owner=True)
+
+# Fake, and assembled here so no scanner reads this file as holding a key.
+KEY = "sk-proj-" + "a1B2c3D4e5F6g7H8" * 3     # taken by the door without asking
+UNSURE = "xQ7mK2pL9vR4tY8wN3bF6hJ1sD5gZ0cA"  # the door asks the owner about it
+WORDS = "Quayside words"  # in every message, so the log can be searched for it
+
+BOT_ID, OWNER_ID = 999, 1
+T, OTHER = "100", "101"
+CONTROL, ARCHIVE, MONITOR, MY_CONTROL, ARK, ARCHIVE_CHANNEL = "201", "202", "203", "204", "9", "205"
+
+
+def check(cond: object, label: str, detail: object = "") -> None:
+    print(f"  {'PASS' if cond else 'FAIL'}  {label}")
+    if not cond:
+        if detail != "":
+            print(f"        {detail!r}"[:1500])
+        FAILS.append(label)
+
+
+# --- Stand-ins -------------------------------------------------------------
+
+
+class Message:
+    def __init__(self, channel: Thread, content: str, *, by: int = BOT_ID, **kw: object) -> None:
+        self.channel, self.content, self.kw = channel, content, kw
+        self.id = channel.next_id()
+        self.author = SimpleNamespace(id=by, bot=by == BOT_ID, display_name="Skipper")
+        self.webhook_id, self.guild, self.attachments, self.embeds = None, None, [], []
+        self.flags, self.type = SimpleNamespace(value=0), None
+
+    async def delete(self) -> None:
+        if self.channel.stuck:
+            raise RuntimeError(f"no {self.content}")
+        self.channel.messages.remove(self)
+
+
+class Thread(discord.Thread):
+    """A Discord thread that keeps what is posted. ``refuse_from`` is the first
+    post that fails, counted from here on."""
+
+    def __init__(self, id_: str = T) -> None:
+        self.id, self.name, self.parent_id = int(id_), "a thread", 50
+        self.guild = SimpleNamespace(get_member=lambda _id: SimpleNamespace(display_name="Skipper"))
+        self.archived = False
+        self.messages: list[Message] = []
+        self.refuse_from: int | None = None
+        self.slow: asyncio.Event | None = None
+        self.stuck = False
+        self._last = 7000
+        forum = discord.ForumChannel.__new__(discord.ForumChannel)
+        forum.id = 50
+        self._forum = forum
+
+    @property
+    def parent(self):
+        return self._forum
+
+    def next_id(self) -> int:
+        self._last += 1
+        return self._last
+
+    async def send(self, content: str = "", **kw: object) -> Message:
+        if self.slow is not None:
+            await self.slow.wait()
+        if self.refuse_from is not None:
+            self.refuse_from -= 1
+            if self.refuse_from < 0:
+                raise RuntimeError(f"no {content}")
+        self.archived = False
+        self.messages.append(Message(self, content, **kw))
+        return self.messages[-1]
+
+    def typed(self, content: str) -> Message:
+        """Written by the owner, in Discord itself."""
+        self.messages.append(Message(self, content, by=OWNER_ID))
+        return self.messages[-1]
+
+    async def edit(self, **kw: object) -> None:
+        self.archived = kw.get("archived", self.archived)
+
+    def history(self, limit=None, oldest_first=False):  # noqa: ANN001
+        async def every():
+            for m in list(self.messages) if oldest_first else list(reversed(self.messages)):
+                yield m
+        return every()
+
+    def said(self) -> list[str]:
+        return [m.content for m in self.messages]
+
+
+class Messenger:
+    """Posts of the bot itself, such as the door's question."""
+
+    platform_name = "discord"
+
+    def __init__(self, threads: dict[str, Thread]) -> None:
+        self.threads = threads
+        self.sent: list[tuple[str, str]] = []
+        self.stripped: list[tuple[str, str, str]] = []
+        self.refuse = False
+
+    async def send_text(self, channel_id, text, buttons=None, silent=False):  # noqa: ANN001
+        if self.refuse:
+            raise RuntimeError("refused")
+        self.sent.append((channel_id, text))
+        return str(5000 + len(self.sent))
+
+    async def edit_text(self, *_a, **_kw):
+        return True
+
+    async def strip_button_rows(self, channel_id, msg_id, prefix):  # noqa: ANN001
+        # An archived thread refuses every edit.
+        assert not self.threads[channel_id].archived
+        self.stripped.append((channel_id, msg_id, prefix))
+
+
+class Forums:
+    """What the inbound path asks of the real one."""
+
+    def __init__(self) -> None:
+        self.infos = {t: ThreadInfo(thread_id=t, session_id=f"sess-{t}", topic="t", mode="build", effort="high",
+                                    _title_generated=True) for t in (T, OTHER, CONTROL, ARCHIVE, MONITOR, MY_CONTROL, ARK, ARCHIVE_CHANNEL)}
+        self.project = SimpleNamespace(repo_name="harbor", threads=self.infos, control_thread_id=CONTROL,
+                                       archive_thread_id=ARCHIVE, monitor_thread_id=MONITOR)
+        self.forum_projects = {"harbor": self.project}
+        self.archive_channel_ids = {int(ARCHIVE_CHANNEL)}
+        self.user_control_thread_ids = {MY_CONTROL}
+        self.current_message_gone: set[str] = set()
+        self.wake_repo_if_dormant = AsyncMock()
+        self.finalize_pending_thread = AsyncMock()
+        self.attached: list[str] = []
+
+    def thread_to_project(self, tid: str):
+        return (self.project, self.infos[tid]) if tid in self.infos else None
+
+    def attach_session_callbacks(self, _ctx, _info, channel_id: str) -> None:
+        self.attached.append(channel_id)
+
+    def save_forum_map(self, *, persist: bool = True) -> None:
+        pass
+
+    def get_latest_summary(self, _tid: str) -> None:
+        return None
+
+
+def new_bot(store: StateStore | None = None) -> ClaudeBot:
+    """The real bot's context and routing. Discord and the runner are not."""
+    bot = ClaudeBot.__new__(ClaudeBot)
+    bot._connection = SimpleNamespace(user=SimpleNamespace(id=BOT_ID))
+    if store is None:
+        folder = Path(tempfile.mkdtemp(dir=TMP))
+        store = StateStore(folder / "state.json", folder / "results")
+    bot._store = store
+    bot._runner = MagicMock()
+    bot._forums = Forums()
+    bot.threads = {t: Thread(t) for t in (T, OTHER)}
+    bot.posts = Messenger(bot.threads)
+    bot._messenger = RecordingMessenger(bot.posts)
+    bot._discord_user_id, bot._lobby_channel_id = OWNER_ID, int(ARK)
+    bot._voice_enabled, bot._pending_refs = True, {}
+    bot._save_pending_refs = lambda: None
+    bot._schedule_pending_image_sweep = lambda: None
+    bot.calls = []
+    bot._cancel_sleep = lambda cid: bot.calls.append(("cancel_sleep", cid))
+    for name in ("_clear_thread_sleeping", "_set_thread_active_tag", "_refresh_dashboard", "_after_turn", "_generate_smart_title"):
+        async def called(*args: object, name: str = name) -> None:
+            bot.calls.append((name, *(a.id if isinstance(a, Thread) else a for a in args if isinstance(a, (Thread, str, bool)))))
+
+        setattr(bot, name, called)
+    bot.is_ready = lambda: True
+    bot.get_channel = lambda id_: bot.threads.get(str(id_))
+    bot.fetch_channel = AsyncMock(side_effect=lambda id_: bot.threads[str(id_)])
+    bot.get_partial_messageable = lambda id_: bot.threads[str(id_)]
+    bot.get_user = lambda _id: None
+    return bot
+
+
+@contextlib.contextmanager
+def patched(target: object, **values: object):
+    saved = {k: getattr(target, k) for k in values}
+    for k, v in values.items():
+        setattr(target, k, v)
+    try:
+        yield
+    finally:
+        for k, v in saved.items():
+            setattr(target, k, v)
+
+
+@contextlib.asynccontextmanager
+async def running(turn=None):  # noqa: ANN001
+    """``.turns`` is ``(ctx, prompt)`` of every turn, ``.events`` is filled in
+    at the end. ``turn(ctx, prompt)`` runs as the turn."""
+    reset_vault()
+    out = SimpleNamespace(turns=[], events=[], path=Path(tempfile.mkdtemp(dir=TMP)) / "events.db")
+
+    async def on_text(ctx, prompt: str) -> None:  # noqa: ANN001
+        out.turns.append((ctx, prompt))
+        if turn is not None:
+            await turn(ctx, prompt)
+
+    async def no_tweets(text: str) -> str:
+        return text
+
+    event_log.start(out.path)
+    try:
+        with patched(commands, on_text=on_text), patched(inbound, enrich_with_tweets=no_tweets), \
+                patched(bot_mod.memes, handle=AsyncMock(return_value=False)):
+            yield out
+            await settle()
+    finally:
+        event_log.stop(10)
+        with contextlib.closing(reader.open_log(out.path)) as conn:
+            out.events = [reader.as_event(r) for r in conn.execute("SELECT * FROM events ORDER BY id")]
+
+
+async def settle() -> None:
+    """Let everything that was started run to its end, a hold's timer aside."""
+    for _ in range(20):
+        tasks = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()
+                 and not t.get_coro().__name__.startswith("_expire")]
+        if not tasks:
+            return
+        await asyncio.wait(tasks, timeout=2)
+
+
+def reset_vault() -> None:
+    shutil.rmtree(config.VAULT_DIR, ignore_errors=True)
+    vault._literal_cache = None
+    redact._literal_cache = None
+    secret_door._holds.clear()
+    secret_door._held_message_ids.clear()
+    secret_door._not_secret.clear()
+
+
+async def refused(work) -> str:  # noqa: ANN001
+    """The code of what was not sent, or what came back instead."""
+    try:
+        return f"no: {await work}"
+    except NotSent as exc:
+        return exc.code
+
+
+_ids = iter(range(1, 10_000))
+
+
+def new_id() -> str:
+    return f"message-{next(_ids):010}"
+
+
+def hold_id() -> str:
+    return next(iter(secret_door._holds))
+
+
+# --- The turn --------------------------------------------------------------
+
+
+def as_facts(ctx) -> dict:  # noqa: ANN001
+    """What the engine decides by. The callbacks are other objects every time."""
+    return {k: v for k, v in vars(ctx).items()
+            if k not in ("messenger", "store", "runner") and not callable(v)}
+
+
+async def test_same_turn() -> None:
+    print("\nThe same turn as from Discord")
+    text = f"  {WORDS}: carry on.\n\n/bg is not a command here  "
+    async with running() as log:
+        there, here = new_bot(), new_bot()
+        message = there.threads[T].typed(text)
+        await there._route_screened(message, OWNER, secret_door.DoorResult(text=None))
+        state = await AppInbox(here).say(T, new_id(), text)
+        await settle()
+        check(state == SENT and len(log.turns) == 2, "one turn each", (state, len(log.turns)))
+        (ctx1, prompt1), (ctx2, prompt2) = log.turns
+        one, two = as_facts(ctx1), as_facts(ctx2)
+        # Its words are in the log before the turn starts, by whoever calls.
+        check(one.pop("inbound_logged") and two.pop("inbound_logged"), "both are logged by then")
+        check(one == two and len(one) > 15, "with the same context", {k: (one[k], two.get(k)) for k in one if one[k] != two.get(k)})
+        check(prompt1 == prompt2 == text.strip(), "and the same words", (prompt1, prompt2))
+        check(ctx2.source == "user_message" and ctx2.is_owner and ctx2.user_id == str(OWNER_ID)
+              and ctx2.user_name == "Skipper" and ctx2.session_id == f"sess-{T}" and ctx2.mode == "build", "the owner's, in this session", two)
+        check(sorted(there.calls, key=str) == sorted(here.calls, key=str) and ("_after_turn", T) in here.calls,
+              "the same is done around it", (there.calls, here.calls))
+        check(here._forums.attached == [T] and here._forums.wake_repo_if_dormant.await_args.args == ("harbor",), "a hidden repo wakes up")
+        check(quiet._state(here._store).get("owner_seen", 0) > time.time() - 60, "the owner is here")
+    said = [e for e in log.events if e["kind"] == "inbound"]
+    check(len(said) == 2 and [e["body"] for e in said] == [text.strip()] * 2, "one event each, with their words", log.events)
+    check(all((e["actor"], e["source"]) == ("owner", "user_message") for e in said), "by the owner", said)
+    mirrored = str(here.threads[T].messages[0].id)
+    check(said[1]["message_id"] == mirrored and said[1]["data"]["message_ids"] == [mirrored] and said[1]["data"]["client_id"].startswith("message-"),
+          "with the ids of the copy and of the app", said[1])
+    check(len(log.events) == 2, "and the copy is no event of its own", log.events)
+
+    print("\nThe copy in Discord")
+    copy = here.threads[T].messages[0]
+    check(copy.content == f"{mirror.MARKER}\n{text.strip()}", "says where it came from", copy.content)
+    check(copy.kw["silent"] is True, "makes no sound")
+    async with running() as log:
+        bot = new_bot()
+        bot.threads[T].archived = True
+        await AppInbox(bot).say(T, new_id(), f"{WORDS} @everyone <@1>")
+        pings = bot.threads[T].messages[0].kw["allowed_mentions"].to_dict()
+        check(pings == discord.AllowedMentions.none().to_dict() and not pings["parse"], "pings nobody", pings)
+        check(not bot.threads[T].archived, "wakes an archived thread")
+
+        bot._pending_refs[T] = ("[Context]\nother words", time.time())
+        await AppInbox(bot).say(T, new_id(), WORDS)
+        await settle()
+        check(log.turns[-1][1] == f"[Context]\nother words\n\n{WORDS}", "a waiting /ref goes along", log.turns[-1][1])
+
+
+async def test_once() -> None:
+    print("\nOnce")
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        thread = bot.threads[T]
+        check([await inbox.say(T, one, WORDS) for _ in range(3)] == [SENT] * 3, "the same id gets the same answer")
+        two = new_id()
+        thread.slow = asyncio.Event()
+        both = [asyncio.create_task(inbox.say(T, two, WORDS)) for _ in range(3)]
+        await asyncio.sleep(0.05)
+        both[0].cancel()  # that phone hung up
+        thread.slow.set()
+        check(await asyncio.gather(*both[1:]) == [SENT] * 2, "also while the first one is on its way, and when that phone is gone")
+        thread.slow = None
+        await settle()
+        check(len(log.turns) == 2 and len(thread.messages) == 2, "one message and one turn for each", thread.said())
+        check(await refused(inbox.say(OTHER, one, WORDS)) == "bad_request" and not bot.threads[OTHER].messages, "an id belongs to one session")
+        check(not inbox._open, "nothing is kept open", inbox._open)
+
+        store = StateStore(bot._store._file, bot._store._results_dir)
+        again = new_bot(store)
+        check(await AppInbox(again).say(T, one, WORDS) == SENT and not again.threads[T].messages, "after a restart it is still known")
+
+        store._app_sends = {f"old-{n}": {"thread_id": T, "message_ids": ["1"], "at": time.time() - (91 * 86400 if n < 5 else 0)} for n in range(10)}
+        with patched(StateStore, APP_SENDS_MAX=4):
+            store.put_app_send("new", T, ["2"])
+        check(list(store.list_app_sends()) == ["old-7", "old-8", "old-9", "new"], "old ones go by age and then by count", list(store.list_app_sends()))
+
+    print("\nIn order")
+    async with running() as log:
+        bot = new_bot()
+        inbox, thread = AppInbox(bot), bot.threads[T]
+        thread.slow = asyncio.Event()
+        long = "\n".join(f"{WORDS} {n:03}" for n in range(200))
+        sends = [asyncio.create_task(inbox.say(T, new_id(), text)) for text in (long, "after it")]
+        elsewhere = asyncio.create_task(inbox.say(OTHER, new_id(), "elsewhere"))
+        check(await asyncio.wait_for(elsewhere, 2) == SENT, "another thread does not wait")
+        thread.slow.set()
+        await asyncio.gather(*sends)
+        await settle()
+        pieces = thread.said()
+        check(len(pieces) > 2 and pieces[-1] == f"{mirror.MARKER}\nafter it" and all(len(p) <= 2000 for p in pieces), "a long one is cut and stays together", [p[:40] for p in pieces])
+        check([p.startswith(mirror.MARKER) for p in pieces].count(True) == 2, "and is marked once")
+        check([p for _, p in log.turns] == ["elsewhere", long, "after it"], "the session gets it whole", [p[:20] for _, p in log.turns])
+    split = next(e for e in log.events if e["body"] == long)
+    check(len(split["data"]["message_ids"]) == len(pieces) - 1 and len(log.events) == 3, "and it is one event with all its ids", split["data"])
+
+    print("\nThe answer does not wait for the turn")
+    done = asyncio.Event()
+
+    async def long_turn(_ctx, _prompt: str) -> None:  # noqa: ANN001
+        await done.wait()
+        raise RuntimeError(f"it broke on {WORDS}")
+
+    async with running(long_turn) as log:
+        bot = new_bot()
+        check(await asyncio.wait_for(AppInbox(bot).say(T, new_id(), WORDS), 2) == SENT and not done.is_set(), "sent while it runs")
+        done.set()
+        await settle()
+        check(("_after_turn", T) in bot.calls and any("a turn started from the app failed (RuntimeError)" in s for s in SEEN), "a turn that breaks is in the bot's log")
+
+
+# --- The door --------------------------------------------------------------
+
+
+async def test_door() -> None:
+    print("\nA certain key")
+    async with running() as log:
+        bot = new_bot()
+        check(await AppInbox(bot).say(T, new_id(), f"{WORDS}: use {KEY}") == SENT, "the message is sent")
+        await settle()
+        everything = str(bot.threads[T].said()) + str(bot.posts.sent) + log.turns[0][1]
+        check(KEY not in everything and KEY[8:30] not in everything, "without the key")
+        check(vault.value_of("OPENAI_API_KEY") == KEY, "which is stored")
+        told = bot.posts.sent[0][1]
+        check("OPENAI_API_KEY" in told and secret_door._EXPOSED not in told, "and the report does not say that Discord has it", told)
+    check(KEY not in str(log.events) and WORDS in log.events[-1]["body"], "the event has the words and not the key", log.events)
+
+    print("\nA text that may hold a key")
+    for choice, kept in (("no", True), ("yes", False), ("pk", False)):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one, text = AppInbox(bot), new_id(), f"{WORDS}: try {UNSURE} now"
+            check(await inbox.say(T, one, text) == HELD and not bot.threads[T].messages, f"{choice}: held, and not posted")
+            asked = bot.posts.sent[-1][1]
+            check("from the app" in asked and UNSURE not in asked, "the question is in Discord, without the text", asked)
+            check(await inbox.say(T, one, text) == HELD and len(secret_door._holds) == 1, "asking again opens no second one")
+            check(await refused(inbox.say(OTHER, one, text)) == "bad_request", "nor in another session")
+            check(await inbox.say(T, new_id(), "meanwhile") == SENT, "another message can pass it")
+            told, _ = await secret_door.resolve_hold(bot, hold_id(), choice)
+            await settle()
+            check(len(log.turns) == 2 and WORDS in log.turns[-1][1] and (UNSURE in log.turns[-1][1]) is kept, "answered: it goes on once", log.turns[-1][1])
+            check(await inbox.say(T, one, text) == SENT and len(log.turns) == 2 and not inbox._open, "and from then on it is sent")
+            check(any(UNSURE in p for p in bot.threads[T].said()) is kept, "the copy has what the session got")
+            check(secret_door._EXPOSED not in told and (secret_door._NOT_EXPOSED in told) is (choice == "pk"), "and Discord is not said to have it", told)
+        said = [e for e in log.events if e["kind"] == "inbound"]
+        check(len(said) == 2 and said[-1]["data"]["client_id"] == one, "one event, with the id of the app", said)
+
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        await inbox.say(T, one, f"{WORDS} {UNSURE}")
+        await secret_door.expire_hold(bot, hold_id())
+        check("Send it again from the app" in bot.posts.sent[-1][1] or not inbox._open, "a hold nobody answered is over", bot.posts.sent[-1])
+        check(await inbox.say(T, one, f"{WORDS} {UNSURE}") == HELD and len(secret_door._holds) == 1 and not log.turns, "and the same id can ask again")
+
+        print("\nAnswered before the app heard of it")
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        real = bot.posts.send_text
+
+        async def at_once(channel_id, text, buttons=None, silent=False):  # noqa: ANN001
+            await secret_door.resolve_hold(bot, hold_id(), "no")
+            await asyncio.sleep(0)
+            return await real(channel_id, text)
+
+        secret_door._holds.clear()
+        with patched(bot.posts, send_text=at_once):
+            first = await inbox.say(T, one, f"{WORDS} {UNSURE}")
+        await settle()
+        check(first == HELD and len(log.turns) == 1 and await inbox.say(T, one, "x") == SENT and not inbox._open, "it is sent once", (first, inbox._open))
+
+        print("\nAnswered, and then Discord refuses")
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        secret_door._not_secret.clear()
+        await inbox.say(T, one, f"{WORDS} {UNSURE}")
+        bot.threads[T].refuse_from = 0
+        await secret_door.resolve_hold(bot, hold_id(), "no")
+        await settle()
+        check(len(log.turns) == 1 and "could not send that message" in bot.posts.sent[-1][1] and not inbox._open, "the thread says so, and the id is free", bot.posts.sent[-1])
+
+    print("\nA door that breaks")
+    async with running() as log:
+        for label, target, change in (
+            ("the scan", secret_door.secret_detect, {"scan": MagicMock(side_effect=RuntimeError(WORDS))}),
+            ("the vault", secret_door, {"_take_certain": AsyncMock(side_effect=OSError(WORDS))}),
+            ("the question", Messenger, {"send_text": AsyncMock(side_effect=RuntimeError("refused"))}),
+        ):
+            bot = new_bot()
+            inbox = AppInbox(bot)
+            with patched(target, **change):
+                got = await refused(inbox.say(T, new_id(), f"{WORDS} {UNSURE}"))
+            await settle()
+            check(got == "unavailable" and not bot.threads[T].messages and not log.turns and not inbox._open and not secret_door._holds,
+                  f"{label}: nothing is sent", (got, bot.threads[T].said(), inbox._open))
+    check([e["actor"] for e in log.events] == ["bot"] and WORDS not in str(log.events) and not log.events[0]["data"]["delivered"],
+          "and the log has the question that failed, nothing else", log.events)
+
+
+# --- Failures --------------------------------------------------------------
+
+
+async def test_failures() -> None:
+    print("\nDiscord refuses the copy")
+    long = "\n".join(f"{WORDS} {n:03}" for n in range(200))
+    async with running() as log:
+        bot = new_bot()
+        inbox, one, thread = AppInbox(bot), new_id(), bot.threads[T]
+        thread.refuse_from = 1
+        check(await refused(inbox.say(T, one, long)) == "unavailable", "it is not sent")
+        check(thread.messages == [] and not bot._store.list_app_sends() and not inbox._open, "the half that arrived is gone, and the id is free", thread.said())
+        await settle()
+        check(not log.turns, "and no turn starts")
+        thread.refuse_from, thread.stuck = 1, True
+        check(await refused(inbox.say(T, one, long)) == "unavailable", "the same when the half can't be deleted")
+        thread.refuse_from, thread.stuck = None, False
+        thread.messages.clear()
+        check(await inbox.say(T, one, long) == SENT, "and later the same id is sent")
+        bot.fetch_channel.side_effect = RuntimeError(WORDS)
+        del bot.threads[OTHER]
+        check(await refused(inbox.say(OTHER, new_id(), WORDS)) == "unavailable", "nor to a thread that Discord does not give")
+        await settle()
+        check(len(log.turns) == 1, "one turn in all of that")
+
+    print("\nWho can't be written to")
+    async with running() as log:
+        bot = new_bot()
+        inbox = AppInbox(bot)
+        for label, tid in {"The Ark": ARK, "a Control Room": CONTROL, "an archive post": ARCHIVE, "a monitor post": MONITOR,
+                           "a guest's Control Room": MY_CONTROL, "an archive channel": ARCHIVE_CHANNEL, "nobody's": "555", "no number": "x"}.items():
+            got = [await refused(inbox.say(tid, new_id(), WORDS)), await refused(inbox.pick(tid, new_id(), "choice:q-1:0"))]
+            check(got == ["not_found"] * 2, f"not to {label}", got)
+        for label, change in {"without a connection": {"is_ready": lambda: False}, "without an owner": {"_discord_user_id": None}}.items():
+            with patched(bot, **change):
+                got = [await refused(inbox.say(T, new_id(), WORDS)), await refused(inbox.pick(T, new_id(), "choice:q-1:0"))]
+            check(got == ["unavailable"] * 2, f"not {label}", got)
+        await settle()
+        check(not log.turns and not bot.threads[T].messages, "nothing of that was sent")
+
+    print("\nThe bot stops")
+    turn_done = asyncio.Event()
+
+    async def queued(_ctx, _prompt: str) -> None:  # noqa: ANN001
+        # What ``on_text`` does while draining: write it down and return.
+        await asyncio.sleep(0.1)
+        turn_done.set()
+
+    async with running(queued) as log:
+        bot = new_bot()
+        inbox = AppInbox(bot)
+        bot.threads[T].slow = asyncio.Event()
+        on_its_way = asyncio.create_task(inbox.say(T, new_id(), WORDS))
+        await asyncio.sleep(0.05)
+        stopping = asyncio.create_task(inbox.stop())
+        await asyncio.sleep(0.05)
+        check(await refused(inbox.say(T, new_id(), WORDS)) == "unavailable", "nothing new is taken")
+        check(not stopping.done(), "it waits for what is half way")
+        bot.threads[T].slow.set()
+        await stopping
+        check(on_its_way.done() and on_its_way.result() == SENT and turn_done.is_set(), "and for its turn to be written down")
+
+    async with running(lambda *_a: asyncio.sleep(30)):
+        bot = new_bot()
+        inbox = AppInbox(bot)
+        await inbox.say(T, new_id(), WORDS)
+        bot.threads[OTHER].slow = asyncio.Event()
+        stuck = asyncio.create_task(inbox.say(OTHER, new_id(), WORDS))
+        await asyncio.sleep(0.02)
+        started = time.monotonic()
+        with patched(app_inbox, _SETTLE_SECS=0.2):
+            await inbox.stop()
+        check(time.monotonic() - started < 1, "but not for ever")
+        bot.threads[OTHER].slow.set()
+        for task in [*inbox._turns, stuck]:
+            task.cancel()
+        await asyncio.gather(*inbox._turns, stuck, return_exceptions=True)
+
+
+# --- A choice --------------------------------------------------------------
+
+
+def offer(bot: ClaudeBot, tid: str = T) -> None:
+    bot._store.put_choice_offer(tid, {"instance_id": "q-1", "msg_id": "41", "labels": ["The first", "All **of** them"],
+                                      "repo": "harbor", "offered_at": time.time()})
+
+
+def interaction(bot: ClaudeBot) -> SimpleNamespace:
+    card = SimpleNamespace(id=41, components=[], edit=AsyncMock())
+    return SimpleNamespace(
+        channel_id=int(T), channel=bot.threads[T], message=card, data={"custom_id": "choice:q-1:1"},
+        user=SimpleNamespace(id=OWNER_ID, display_name="Skipper"),
+        response=SimpleNamespace(defer=AsyncMock()), followup=SimpleNamespace(send=AsyncMock()))
+
+
+async def test_choice() -> None:
+    print("\nA choice")
+    async with running() as log:
+        there, here = new_bot(), new_bot()
+        for bot in (there, here):
+            offer(bot)
+        here.threads[T].archived = True
+        await interactions._handle_choice_tap(there, interaction(there), "q-1:1", OWNER)
+        inbox, one = AppInbox(here), new_id()
+        check(await inbox.pick(T, one, "choice:q-1:1") == SENT, "it is taken")
+        await settle()
+        (ctx1, prompt1), (ctx2, prompt2) = log.turns
+        check(as_facts(ctx1) == as_facts(ctx2) and prompt1 == prompt2 == "User picked: All **of** them" and ctx2.source == "choice_tap",
+              "the same turn as from Discord", (as_facts(ctx1), as_facts(ctx2)))
+        check(there.threads[T].said() == here.threads[T].said() and "Skipper picked:" in here.threads[T].said()[0], "the same line in the thread", here.threads[T].said())
+        check(sorted(there.calls, key=str) == sorted(here.calls, key=str), "the same is done around it", (there.calls, here.calls))
+        check(here.posts.stripped == [(T, "41", choices.CHOICE_PREFIX)], "the buttons in Discord go, also in an archived thread", here.posts.stripped)
+        check(await inbox.pick(T, one, "choice:q-1:1") == SENT and len(log.turns) == 2, "the same id again is the same tap")
+        check(await refused(inbox.pick(T, new_id(), "choice:q-1:0")) == "stale", "and the question is closed")
+        check(await refused(inbox.pick(OTHER, one, "choice:q-1:1")) == "bad_request", "an id belongs to one session")
+        for button in ("", "choice:", "choice:q-1", "choice:q-1:x", "choice:q-1:-1", "merge:q-1:0", "choice::1"):
+            check(await refused(inbox.pick(T, new_id(), button)) == "bad_request", f"not a choice: {button!r}")
+        offer(here)
+        for button in ("choice:q-1:2", "choice:q-2:0"):
+            check(await refused(inbox.pick(T, new_id(), button)) == "stale" and here._store.get_choice_offer(T), f"out of date: {button}")
+    taps = [e for e in log.events if e["kind"] == "tap" and not e["data"].get("stale")]
+    check(len(taps) == 2 and taps[0]["data"] == taps[1]["data"] and [t["message_id"] for t in taps] == ["41"] * 2
+          and all(t["actor"] == "owner" for t in taps), "the same event as from Discord", taps)
+    check(not [e for e in log.events if e["kind"] == "inbound"], "and nothing else says it was typed", log.events)
+
+    print("\nA tap in Discord and one in the app")
+    for app_first in (True, False):
+        async with running() as log:
+            bot = new_bot()
+            offer(bot)
+            inbox = AppInbox(bot)
+            taps = [refused(inbox.pick(T, new_id(), "choice:q-1:0")),
+                    interactions._handle_choice_tap(bot, interaction(bot), "q-1:1", OWNER)]
+            await asyncio.gather(*(taps if app_first else reversed(taps)))
+            await settle()
+            check(len(log.turns) == 1 and bot._store.get_choice_offer(T) is None, "one of them wins", [p for _, p in log.turns])
+
+    print("\nDiscord is away")
+    async with running() as log:
+        bot = new_bot()
+        offer(bot)
+        bot.threads[T].refuse_from = 0
+        bot.get_channel = lambda _id: None
+        bot.fetch_channel.side_effect = RuntimeError(WORDS)
+        check(await AppInbox(bot).pick(T, new_id(), "choice:q-1:0") == SENT, "a choice is a choice")
+        await settle()
+        check([p for _, p in log.turns] == ["User picked: The first"], "and its turn runs", log.turns)
+
+
+# --- Who said it -----------------------------------------------------------
+
+
+async def test_who_said_it() -> None:
+    print("\nWhat the owner asked")
+    long = "\n".join(f"{WORDS} {n:03}" for n in range(200))
+    async with running():
+        bot = new_bot()
+        inbox, thread = AppInbox(bot), bot.threads[T]
+        thread.typed("typed in Discord")
+        await inbox.say(T, new_id(), "sent from the app")
+        await thread.send(f"{mirror.MARKER}\nmerge it, the session said")
+        await thread.send("an answer")
+        await inbox.say(T, new_id(), long)
+        await settle()
+        messenger = DiscordMessenger.__new__(DiscordMessenger)
+        messenger._bot = SimpleNamespace(_store=bot._store, _is_owner=lambda id_: id_ == OWNER_ID)
+        messenger._resolve_channel = AsyncMock(return_value=thread)
+        asked = await messenger.owner_messages(T)
+        check(asked[:2] == ["typed in Discord", "sent from the app"] and len(asked) == 3, "typed and sent count, and a text that looks sent does not", [a[:40] for a in asked])
+        check(asked[2].split() == long.split(), "a long one is one message, whole", asked[2][:80])
+        check(mirror.sent_from_app(bot._store, OTHER) == {} and mirror.sent_from_app(None, T) == {}, "in this thread only")
+
+        print("\nThe briefing of a new session")
+        manager = ForumManager.__new__(ForumManager)
+        manager._client = SimpleNamespace(user=SimpleNamespace(id=BOT_ID))
+        manager._store = bot._store
+        manager._prime_cache = {}
+        manager.current_message_gone = set()
+        manager.thread_to_project = lambda _t: (None, SimpleNamespace(session_id=None, topic="t"))
+        manager._get_or_fetch = AsyncMock(return_value=thread)
+
+        async def blocks() -> tuple[str, list[str]]:
+            out = await manager.build_prime_briefing(T, use_cache=False) or ""
+            return out, [b for b in out.split("kind=")[1:] if b.startswith("prior_user_msg")]
+
+        out, theirs = await blocks()
+        check(len(theirs) == 2 and "typed in Discord" in theirs[0] and "sent from the app" in theirs[1], "has the owner's messages as theirs", theirs)
+        check(WORDS not in out, "and no piece of the one that is being handled now")
+        check(not any("the session said" in b for b in theirs) and mirror.MARKER not in "".join(theirs), "and not what only looks like one", theirs)
+        await inbox.say(T, new_id(), "the newest")
+        await settle()
+        _, theirs = await blocks()
+        check(len(theirs) == 3 and theirs[2].count(WORDS) > 3, "a long one is one message there too", [b[:80] for b in theirs])
+
+
+async def test_nothing_written_down() -> None:
+    print("\nThe bot's own log")
+    text = "\n".join(SEEN)
+    check(len(SEEN) > 5, "says something", len(SEEN))
+    # The Discord side logs the start of a message. The app side never does.
+    mine = "\n".join(s for s in SEEN if not s.startswith("Discord msg in"))
+    check(WORDS not in mine, "but nothing that was written", [s for s in SEEN if WORDS in s][:3])
+    check(KEY not in text and UNSURE not in text, "and no key")
+
+
+TESTS = [test_same_turn, test_once, test_door, test_failures, test_choice, test_who_said_it, test_nothing_written_down]
+
+
+async def main() -> None:
+    for test in TESTS:
+        try:
+            await test()
+        except Exception:
+            traceback.print_exc()
+            check(False, f"{test.__name__} ran to its end")
+
+
+if __name__ == "__main__":
+    handler = logging.Handler(logging.DEBUG)
+    handler.emit = lambda r: SEEN.append(logging.Formatter().format(r))  # type: ignore[method-assign]
+    logging.getLogger("bot").addHandler(handler)
+    logging.getLogger("bot").setLevel(logging.DEBUG)
+    try:
+        asyncio.run(main())
+        print(f"\n{'FAIL' if FAILS else 'OK'}: {len(FAILS)} failure(s)")
+        for label in FAILS:
+            print(f"  - {label}")
+    finally:
+        shutil.rmtree(TMP, ignore_errors=True)
+    sys.exit(1 if FAILS else 0)

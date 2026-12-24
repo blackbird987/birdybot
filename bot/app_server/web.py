@@ -3,12 +3,14 @@
 Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
-it carry the token of a paired device. Tailscale's identity headers are never
-looked at: without ``tailscale serve`` in front anybody can send them.
+it carry the token of a paired device. What sends something (a message, a tap,
+the pairing) must also be JSON and come from a page of this server. Tailscale's
+identity headers are never looked at: without ``tailscale serve`` in front
+anybody can send them.
 
 Errors are ``ErrorResponse`` in app/contract/api.ts. Only a 401 means "pair
-again", so a refused address gets a 403. The path of a request, the code and the
-token never reach a log.
+again", so a refused address gets a 403. The path of a request, the code, the
+token and what somebody wrote never reach a log.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from aiohttp import web
 
 from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
+from bot.app_server.inbox import Inbox, NotSent, State
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import may_connect
@@ -42,7 +45,10 @@ SILENT_LOG.disabled = True
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
-PAIR_READ_SECS = 10.0
+# A long message in a script that takes four bytes for each character, and JSON.
+SAY_CHARS = 16_000
+SAY_BYTES = 80_000
+READ_SECS = 10.0
 GZIP_FROM = 1024
 DEFAULT_LIMIT = 100
 
@@ -65,6 +71,15 @@ _HASHED = re.compile(r"assets/[\w.-]+-[\w-]{8,}\.\w+")
 # They change on every read, or with every event in any thread. An answer that
 # is otherwise the same is not news.
 _NOT_NEWS = ("generated_at", "latest_id", "next_after")
+
+# The app makes one for every message, and sends it again with every retry.
+_CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
+_NOT_SENT = {
+    "not_found": (404, "The bot does not know this session."),
+    "unavailable": (503, "The bot can't take messages right now. Try again in a moment."),
+    "stale": (409, "That is out of date."),
+    "bad_request": (400, "That is not something this session takes."),
+}
 
 
 class Refused(Exception):
@@ -144,6 +159,36 @@ def _from_the_app(request: web.Request) -> bool:
     return origin.scheme in ("http", "https") and origin.netloc.lower() == request.headers["Host"].lower()
 
 
+async def _sent_json(request: web.Request, limit: int, *, too_long: str = "That is too long.") -> dict:
+    """The body of a request that changes something.
+
+    A browser sends JSON to another site only after asking, and nothing here
+    answers that question. The Origin says the same once more.
+    """
+    if request.content_type != "application/json":
+        raise Refused(415, "bad_request", "Send JSON.")
+    if not _from_the_app(request):
+        raise Refused(403, "bad_request", "This works from the app itself only.")
+    refused = Refused(413, "bad_request", too_long)
+    if (request.content_length or 0) > limit:
+        raise refused
+    try:
+        body = await asyncio.wait_for(request.read(), READ_SECS)
+    except web.HTTPRequestEntityTooLarge:
+        raise refused from None
+    except TimeoutError:
+        raise Refused(400, "bad_request", "The message did not arrive in time.") from None
+    if len(body) > limit:
+        raise refused
+    try:
+        value = json.loads(body)
+    except (ValueError, RecursionError):
+        value = None
+    if not isinstance(value, dict):
+        raise Refused(400, "bad_request", "Send a JSON object.")
+    return value
+
+
 def _whole(query: Any, name: str, *, low: int, high: int) -> int | None:
     raw = query.get(name)
     if raw is None:
@@ -208,14 +253,16 @@ class Files:
 
 
 class Api:
-    def __init__(self, access: Access, source: Source, files: Files, hosts: Callable[[], frozenset[str]]) -> None:
+    def __init__(self, access: Access, source: Source, inbox: Inbox, files: Files,
+                 hosts: Callable[[], frozenset[str]]) -> None:
         self._access = access
         self._source = source
+        self._inbox = inbox
         self._files = files
         self._hosts = hosts
 
     def make_app(self) -> web.Application:
-        app = web.Application(middlewares=[self._guard], client_max_size=PAIR_BYTES, logger=SILENT_LOG)
+        app = web.Application(middlewares=[self._guard], client_max_size=SAY_BYTES, logger=SILENT_LOG)
         app.on_response_prepare.append(self._add_headers)
         for path, handler in {
             "/api/v1/home": self.home,
@@ -226,6 +273,8 @@ class Api:
         }.items():
             app.router.add_get(path, handler, allow_head=False)
         app.router.add_post("/api/v1/pair", self.pair)
+        app.router.add_post("/api/v1/threads/{id}/messages", self.say)
+        app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
         return app
 
@@ -260,8 +309,10 @@ class Api:
 
     def _authorize(self, request: web.Request) -> None:
         kind, _, token = request.headers.get("Authorization", "").partition(" ")
-        if kind.lower() != "bearer" or not self._access.check(token.strip()):
+        device = self._access.check(token.strip()) if kind.lower() == "bearer" else None
+        if device is None:
             raise Refused(401, "unauthorized", "This device is not paired. Run /app pair in Discord.")
+        request["device"] = device
 
     async def _ask(self, request: web.Request, question: Callable[[World], dict | None]) -> web.Response:
         known = request.headers.get("If-None-Match", "")
@@ -314,6 +365,48 @@ class Api:
 
         return await self._ask(request, question)
 
+    # --- What the owner sends ---
+
+    async def say(self, request: web.Request) -> web.Response:
+        too_long = f"That message is too long. {SAY_CHARS:,} characters is the most."
+        asked = await _sent_json(request, SAY_BYTES, too_long=too_long)
+        text = asked.get("text")
+        if not isinstance(text, str):
+            raise Refused(400, "bad_request", "Send a text.")
+        # Half an emoji cannot be written to a file, and a NUL ends an argument.
+        text = text.encode("utf-8", "replace").decode("utf-8").replace("\0", "").strip()
+        if not text:
+            raise Refused(400, "bad_request", "There is nothing in that message.")
+        if len(text) > SAY_CHARS:
+            raise Refused(413, "bad_request", too_long)
+        return await self._send(request, asked, lambda tid, cid: self._inbox.say(tid, cid, text))
+
+    async def pick(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, PAIR_BYTES)
+        button = asked.get("button")
+        if not isinstance(button, str):
+            raise Refused(400, "bad_request", "Send a button.")
+        return await self._send(request, asked, lambda tid, cid: self._inbox.pick(tid, cid, button))
+
+    async def _send(self, request: web.Request, asked: dict,
+                    send: Callable[[str, str], Awaitable[State]]) -> web.Response:
+        client_id = asked.get("id")
+        if not (isinstance(client_id, str) and _CLIENT_ID.fullmatch(client_id)):
+            raise Refused(400, "bad_request", "Send an id.")
+        try:
+            self._access.count_send(request["device"])
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot of messages. Wait a moment.", exc.retry_after) from None
+        try:
+            state = await send(request.match_info["id"], client_id)
+        except NotSent as exc:
+            status, message = _NOT_SENT[exc.code]
+            raise Refused(status, exc.code, exc.message or message) from None
+        finally:
+            # The page asks again right away and should see what this changed.
+            self._source.drop()
+        return web.json_response({"state": state}, headers={"Cache-Control": "no-store"})
+
     async def file(self, request: web.Request) -> web.Response:
         answer = await self._source.run(self._files.get, request.match_info["file"])
         if answer is None:
@@ -321,17 +414,8 @@ class Api:
         return _respond(request, answer)
 
     async def pair(self, request: web.Request) -> web.Response:
-        """A browser sends a JSON body to another site only after asking, and
-        nothing here answers that question. The Origin says the same once more."""
-        if request.content_type != "application/json":
-            raise Refused(415, "bad_request", "Send JSON.")
-        if not _from_the_app(request):
-            raise Refused(403, "bad_request", "Pairing works from the app itself only.")
-        try:
-            asked = json.loads(await asyncio.wait_for(request.read(), PAIR_READ_SECS))
-            code, name = asked["code"], asked.get("name") or ""
-        except (ValueError, KeyError, TypeError, AttributeError, TimeoutError):
-            raise Refused(400, "bad_request", "Send a code.") from None
+        asked = await _sent_json(request, PAIR_BYTES)
+        code, name = asked.get("code"), asked.get("name") or ""
         if not (isinstance(code, str) and isinstance(name, str)):
             raise Refused(400, "bad_request", "Send a code.")
         try:
