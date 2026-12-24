@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.56, A Live page per project in the own app (2026-12-24)
+
 ### Added
 - **A Live page per project in the own app.** A second tab next to the sessions shows what the project itself puts out: a scan, the figures of a week, events, who is on a server. It is built from six blocks (figures, chart, list, status, text, link), looks the same for every project, and a row in a list can open a page of its own. Every section says how old it is, and one that should have been written again by now is dimmed and says so. No project is on it yet.
 - **"Set up Live" lets a project's own agent hook it up.** The project writes one file per section into its `.live/` folder, nothing has to be registered. The guide is `docs/live-page-guide.md`, and `python3 scripts/live_page.py guide|check|show` prints it, says what is wrong with the files, and shows the page as text. Once a phone is paired, your own sessions know that the guide exists.
