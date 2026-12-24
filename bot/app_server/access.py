@@ -92,6 +92,14 @@ def tidy_name(raw: str) -> str:
     return " ".join(kept.split())[:NAME_CHARS].strip() or "Phone"
 
 
+def anybody_paired(path: Path) -> bool:
+    """Whether the app is in use. Reads only, and a file it can't read is a no."""
+    try:
+        return any(time.time() - d.last_seen_at <= UNUSED_SECS for d in Access(path)._read())
+    except DevicesUnreadable:
+        return False
+
+
 class Pace:
     """So many times in so many seconds. Raises ``TooManyTries`` past that."""
 

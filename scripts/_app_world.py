@@ -13,18 +13,20 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401
 
+import asyncio
 import json
 import os
 import sqlite3
 import subprocess
 import time
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 from bot import config
 from bot.app_server import capture
-from bot.app_server.inbox import HELD, SENT, NotSent, State
+from bot.app_server.inbox import HELD, SENT, NotSent, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
@@ -170,6 +172,14 @@ class Stage:
     def queue(self, *entries: dict) -> None:
         config.USAGE_QUEUE_FILE.write_text(json.dumps(entries), encoding="utf-8")
 
+    def result(self, project: str, card: str, ago: float, every: float | None = None, **fields: object) -> Path:
+        """A section of the project's Live page. ``ago`` is the age of what is in it."""
+        folder = self.folder / project / ".live"
+        folder.mkdir(exist_ok=True)
+        file = folder / f"{card}.json"
+        file.write_text(json.dumps({"v": 1, "updated_at": int(self.now - ago), "every": every} | fields), encoding="utf-8")
+        return file
+
     # --- What the server gets ---
 
     def look(self) -> capture.Capture:
@@ -195,6 +205,9 @@ class Postbox:
         self._stage = stage
         self.taken: dict[str, str] = {}        # client id -> thread
         self.got: list[tuple[str, str]] = []   # (thread, words or button), each once
+        self.started: list[Start] = []
+        self._held: set[str] = set()
+        self._one_start = asyncio.Lock()
         self.stopped = False
 
     def _check(self, tid: str, client_id: str) -> None:
@@ -237,6 +250,22 @@ class Postbox:
                         callback=button, label=label)
         return SENT
 
+    async def start(self, repo: str, client_id: str, find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if repo not in self._stage.projects:
+            raise NotSent("not_found")
+        async with self._one_start:
+            if client_id not in self.taken:
+                start = await find()
+                self.started.append(start)
+                tid = self._stage.thread(repo, "new-session", self._stage.ago(), human=self._stage.ago())
+                self._stage.say(tid, "message", f"-# About: {start.about}", self._stage.ago(), silent=True)
+                if await self.say(tid, client_id, start.text) == HELD:
+                    self.taken[client_id] = tid
+                    self._held.add(client_id)
+        return HELD if client_id in self._held else SENT, self.taken[client_id]
+
     async def stop(self) -> None:
         self.stopped = True
 
@@ -249,6 +278,8 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
     s.project("harbor", "Berth planning for a small harbor: who lies where, and until when.")
     s.project("orchard", "Counts apples from photos of the trees.")
     s.project("lantern", "A lamp that follows the sun.", hidden=True)
+    s.project("magpie", "Trades made-up coins on paper, to see whether its rules are any good.")
+    s.project("driftwood", "A world for six friends to build in. It sleeps when nobody is there.")
 
     # Out of one thread: two rounds of helpers in two projects, and a branch.
     t["parent"] = s.thread("harbor", "A calendar that works on a phone", 9 * HOUR, turn=20 * MIN, human=8 * HOUR)
@@ -337,6 +368,7 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
     s.past(t["closed"], 9 * DAY, id="t-61", summary="Every quay has its name.")
 
     _conversations(s, t)
+    _live_pages(s, t)
     s.usage = [AccountUsage(
         label="Main", config_dir="/somewhere/private", state="ok", session_pct=34.0,
         session_resets_at=datetime.fromtimestamp(now + 2 * HOUR, tz=timezone.utc), week_pct=61.0,
@@ -374,3 +406,66 @@ def _conversations(s: Stage, t: dict[str, str]) -> None:
     s.say(t["turn"], "closed", "", 9 * HOUR)
     s.say(t["turn"], "inbound", "Wait, show me the moon first.", 8.5 * HOUR, actor="owner", source="user_message")
     s.say(t["finished"], "closed", "", 7 * HOUR)
+
+
+def _live_pages(s: Stage, t: dict[str, str]) -> None:
+    """Two projects that show what they put out, and one card for each way in
+    which that goes wrong. Nothing has ever been done in the second one."""
+    t["with_results"] = s.thread("magpie", "Sell sooner when a coin falls", 8 * DAY, turn=7 * DAY, human=7.5 * DAY)
+    s.past(t["with_results"], 7 * DAY, summary="It sells at a loss of eight percent.")
+
+    s.result("magpie", "results", 4 * MIN, 300, title="Trades on paper", scope="7 days", order=1, blocks=[
+        {"kind": "stats", "stats": [{"value": "+$63.20", "label": "made in 7 days"}]},
+        {"kind": "chart", "form": "bars", "prefix": "$", "decimals": 2, "points": [
+            {"label": day, "value": value} for day, value in zip(
+                ("Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Thu"), (12.4, -8.1, None, 41.3, -19.75, 6.05, 31.3), strict=True)]},
+        {"kind": "stats", "stats": [
+            {"value": "23", "label": "trades"}, {"value": "57%", "label": "won"}, {"value": "$4.10", "label": "in fees"}]},
+    ])
+
+    def looked_at(n: int, name: str, bought: bool, why: str) -> dict:
+        checks = [
+            ("Age", "3 days" if bought else "11 minutes", "ok" if bought else "problem"),
+            ("Held by the ten largest", "14%", "ok"),
+            ("Traded in an hour", f"${n * 310:,}", "ok"),
+            ("Can be sold again", "Yes" if bought else "Not looked at", "ok" if bought else "off"),
+        ]
+        return {
+            "id": f"scan-{n}", "title": name, "tag": f"No. {n}", "text": why, "value": "Bought" if bought else "Left",
+            "at": int(s.now - n * 7 * MIN), "tone": "ok" if bought else "off", "detail": [
+                {"kind": "status", "word": "Bought for $20" if bought else "Left alone", "tone": "ok" if bought else "off", "text": why},
+                {"kind": "list", "title": "Checks", "rows": [
+                    {"id": f"check-{i}", "title": title, "value": value, "tone": tone} for i, (title, value, tone) in enumerate(checks)]},
+                {"kind": "text", "title": "What it was going by", "text": "Four checks have to pass before it buys. The first that fails decides."},
+                {"kind": "link", "label": "Its page on the invented exchange", "url": f"https://example.com/coins/{n}"},
+            ]}
+
+    names = ("Acorn", "Biscuit", "Candle", "Dormouse", "Eiderdown", "Fiddle", "Gumboot", "Hazelnut", "Inkwell", "Jamjar", "Kettle", "Lantern")
+    s.result("magpie", "scans", 40, 60, title="Coins it looked at", scope="today", order=2, blocks=[
+        {"kind": "list", "total": 86, "rows": [
+            looked_at(n, name, n % 5 == 2, "All four checks passed." if n % 5 == 2 else "Too new: it buys nothing younger than an hour.")
+            for n, name in enumerate(names, 1)]}])
+    s.result("magpie", "week", 9 * DAY, title="The test on old prices", order=3, blocks=[
+        {"kind": "text", "text": "Over the prices of last spring the same rules would have lost a little."},
+        {"kind": "stats", "stats": [{"value": "\u22122.3%", "label": "over 90 days", "tone": "problem"}]}])
+    s.result("magpie", "newer", 2 * MIN, 300, title="Where it trades", order=4, blocks=[
+        {"kind": "map", "places": 3}, {"kind": "text", "text": "A block of a kind that this app does not know is above this line."},
+        {"kind": "status", "word": "Fine", "tone": "green"}])
+    (s.folder / "magpie" / ".live" / "torn.json").write_text('{"v": 1, "title": "Half a fi', encoding="utf-8")
+
+    s.result("driftwood", "server", 30, 60, title="Server", order=1, blocks=[
+        {"kind": "status", "word": "Awake", "tone": "ok", "text": "Two are building.", "at": int(s.now - 2.2 * HOUR)}])
+    s.result("driftwood", "players", 30, 60, title="Who is there", order=2, blocks=[
+        {"kind": "list", "empty": "Nobody is there.", "total": 2, "rows": [
+            {"id": "wren", "title": "Wren", "text": "In the harbor", "at": int(s.now - 2.2 * HOUR), "tone": "ok"},
+            {"id": "tuck", "title": "Tuck", "text": "Under the hill", "at": int(s.now - 50 * MIN), "tone": "ok"}]},
+        {"kind": "chart", "title": "The most at the same time", "form": "line", "caption": "For each day of last week.", "points": [
+            {"label": day, "value": value} for day, value in zip(
+                ("Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"), (1, 3, 6, 5, None, 0, 2), strict=True)]}])
+    s.result("driftwood", "events", 30, 60, title="What happened", order=3, blocks=[
+        {"kind": "list", "rows": [
+            {"id": f"event-{n}", "title": title, "at": int(s.now - ago * MIN)} for n, (title, ago) in enumerate((
+                ("Tuck found an old mine", 12), ("Tuck came in", 50), ("Wren drowned", 71), ("Wren came in", 132),
+                ("The server woke up", 133), ("The server went to sleep", 640), ("Pip went out", 641), ("Pip finished the bridge", 655)))]}])
+    s.result("driftwood", "backup", 3 * HOUR, 300, title="Copies of the world", order=4, blocks=[
+        {"kind": "stats", "stats": [{"value": "14", "label": "copies kept"}, {"value": "1.2 GB", "label": "for all of them"}]}])

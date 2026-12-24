@@ -14,6 +14,8 @@ from bot.platform.redact import redact_secrets
 
 # Discord's small grey text, so it reads as a note and not as their words.
 MARKER = "-# Sent from the app"
+# The bot's own line above it in a session that was started from a page.
+ABOUT = "-# About: "
 _DISCORD_LIMIT = 2000
 
 

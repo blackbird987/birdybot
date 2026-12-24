@@ -7,73 +7,73 @@
     "kind": "question",
     "key": "question:q-50",
     "repo": "harbor",
-    "thread_id": "9000000000000000069",
+    "thread_id": "9000000000000000070",
     "title": "Which harbors come first",
     "detail": "",
     "since": 1799994000.0,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000069"
+    "discord_url": "https://discord.com/channels/1/9000000000000000070"
    },
    {
     "kind": "failed_run",
     "key": "failed:q-14",
     "repo": "orchard",
-    "thread_id": "9000000000000000063",
+    "thread_id": "9000000000000000064",
     "title": "Photos from the drone",
     "detail": "The drone folder is empty.",
     "since": 1799902800.0,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000063"
+    "discord_url": "https://discord.com/channels/1/9000000000000000064"
    },
    {
     "kind": "ready_to_merge",
     "key": "ready:t-80",
     "repo": "harbor",
-    "thread_id": "9000000000000000065",
+    "thread_id": "9000000000000000066",
     "title": "Ships by length",
     "detail": "claude-bot/t-80 is built, not merged",
     "since": 1799931600.0,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000065"
+    "discord_url": "https://discord.com/channels/1/9000000000000000066"
    },
    {
     "kind": "open_items",
-    "key": "open:9000000000000000061:1799823600",
+    "key": "open:9000000000000000062:1799823600",
     "repo": "orchard",
-    "thread_id": "9000000000000000061",
+    "thread_id": "9000000000000000062",
     "title": "A page for the harvest",
     "detail": "Add the weights (+1 more)",
     "since": 1799823600.0,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000061"
+    "discord_url": "https://discord.com/channels/1/9000000000000000062"
    },
    {
     "kind": "your_turn",
-    "key": "turn:9000000000000000066",
+    "key": "turn:9000000000000000067",
     "repo": "harbor",
-    "thread_id": "9000000000000000066",
+    "thread_id": "9000000000000000067",
     "title": "A calendar that works on a phone",
     "detail": "",
     "since": 1799998800.0,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000066"
+    "discord_url": "https://discord.com/channels/1/9000000000000000067"
    },
    {
     "kind": "your_turn",
-    "key": "turn:9000000000000000062",
+    "key": "turn:9000000000000000063",
     "repo": "harbor",
-    "thread_id": "9000000000000000062",
+    "thread_id": "9000000000000000063",
     "title": "Ships that arrive at night",
     "detail": "",
     "since": 1799906400.0,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000062"
+    "discord_url": "https://discord.com/channels/1/9000000000000000063"
    }
   ],
   "running": [
    {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000073",
+    "thread_id": "9000000000000000074",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -84,7 +84,7 @@
    },
    {
     "instance_id": "q-8",
-    "thread_id": "9000000000000000071",
+    "thread_id": "9000000000000000072",
     "repo": "orchard",
     "title": "Count apples behind leaves",
     "headline": "Count apples behind leaves",
@@ -95,7 +95,7 @@
    },
    {
     "instance_id": "t-70",
-    "thread_id": "9000000000000000070",
+    "thread_id": "9000000000000000071",
     "repo": "harbor",
     "title": "Tides in the berth list",
     "headline": "Between two steps",
@@ -106,7 +106,7 @@
    },
    {
     "instance_id": "ab12",
-    "thread_id": "9000000000000000064",
+    "thread_id": "9000000000000000065",
     "repo": "harbor",
     "title": "Print the week on one page",
     "headline": "Make it fit on A4",
@@ -119,13 +119,13 @@
   "families": [
    {
     "parent": {
-     "id": "9000000000000000066",
+     "id": "9000000000000000067",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "your_turn",
      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
      "last_activity_at": 1799998800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000066",
+     "discord_url": "https://discord.com/channels/1/9000000000000000067",
      "pinned": false,
      "parent": null
     },
@@ -138,16 +138,16 @@
     },
     "active": [
      {
-      "id": "9000000000000000073",
+      "id": "9000000000000000074",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000073",
+      "discord_url": "https://discord.com/channels/1/9000000000000000074",
       "pinned": false,
       "parent": {
-       "thread_id": "9000000000000000066",
+       "thread_id": "9000000000000000067",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -155,16 +155,16 @@
       }
      },
      {
-      "id": "9000000000000000074",
+      "id": "9000000000000000075",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "discord_url": "https://discord.com/channels/1/9000000000000000075",
       "pinned": false,
       "parent": {
-       "thread_id": "9000000000000000066",
+       "thread_id": "9000000000000000067",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -239,6 +239,22 @@
     "running": 0,
     "waiting": 0,
     "last_activity_at": 1797494400.0
+   },
+   {
+    "name": "magpie",
+    "description": "Trades made-up coins on paper, to see whether its rules are any good.",
+    "hidden": false,
+    "running": 0,
+    "waiting": 0,
+    "last_activity_at": 1799395200.0
+   },
+   {
+    "name": "driftwood",
+    "description": "A world for six friends to build in. It sleeps when nobody is there.",
+    "hidden": false,
+    "running": 0,
+    "waiting": 0,
+    "last_activity_at": null
    }
   ]
  },
@@ -250,51 +266,51 @@
      "kind": "question",
      "key": "question:q-50",
      "repo": "harbor",
-     "thread_id": "9000000000000000069",
+     "thread_id": "9000000000000000070",
      "title": "Which harbors come first",
      "detail": "",
      "since": 1799994000.0,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000069"
+     "discord_url": "https://discord.com/channels/1/9000000000000000070"
     },
     {
      "kind": "ready_to_merge",
      "key": "ready:t-80",
      "repo": "harbor",
-     "thread_id": "9000000000000000065",
+     "thread_id": "9000000000000000066",
      "title": "Ships by length",
      "detail": "claude-bot/t-80 is built, not merged",
      "since": 1799931600.0,
-     "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000065"
-    },
-    {
-     "kind": "your_turn",
-     "key": "turn:9000000000000000066",
-     "repo": "harbor",
-     "thread_id": "9000000000000000066",
-     "title": "A calendar that works on a phone",
-     "detail": "",
-     "since": 1799998800.0,
      "hidden": false,
      "discord_url": "https://discord.com/channels/1/9000000000000000066"
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000062",
+     "key": "turn:9000000000000000067",
      "repo": "harbor",
-     "thread_id": "9000000000000000062",
+     "thread_id": "9000000000000000067",
+     "title": "A calendar that works on a phone",
+     "detail": "",
+     "since": 1799998800.0,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000067"
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000063",
+     "repo": "harbor",
+     "thread_id": "9000000000000000063",
      "title": "Ships that arrive at night",
      "detail": "",
      "since": 1799906400.0,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000062"
+     "discord_url": "https://discord.com/channels/1/9000000000000000063"
     }
    ],
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000073",
+     "thread_id": "9000000000000000074",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -305,7 +321,7 @@
     },
     {
      "instance_id": "t-70",
-     "thread_id": "9000000000000000070",
+     "thread_id": "9000000000000000071",
      "repo": "harbor",
      "title": "Tides in the berth list",
      "headline": "Between two steps",
@@ -316,7 +332,7 @@
     },
     {
      "instance_id": "ab12",
-     "thread_id": "9000000000000000064",
+     "thread_id": "9000000000000000065",
      "repo": "harbor",
      "title": "Print the week on one page",
      "headline": "Make it fit on A4",
@@ -329,13 +345,13 @@
    "families": [
     {
      "parent": {
-      "id": "9000000000000000066",
+      "id": "9000000000000000067",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "state": "your_turn",
       "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
       "last_activity_at": 1799998800.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000066",
+      "discord_url": "https://discord.com/channels/1/9000000000000000067",
       "pinned": false,
       "parent": null
      },
@@ -348,16 +364,16 @@
      },
      "active": [
       {
-       "id": "9000000000000000073",
+       "id": "9000000000000000074",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000073",
+       "discord_url": "https://discord.com/channels/1/9000000000000000074",
        "pinned": false,
        "parent": {
-        "thread_id": "9000000000000000066",
+        "thread_id": "9000000000000000067",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -365,16 +381,16 @@
        }
       },
       {
-       "id": "9000000000000000074",
+       "id": "9000000000000000075",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
        "last_line": "",
        "last_activity_at": 1799997000.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000074",
+       "discord_url": "https://discord.com/channels/1/9000000000000000075",
        "pinned": false,
        "parent": {
-        "thread_id": "9000000000000000066",
+        "thread_id": "9000000000000000067",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -416,68 +432,68 @@
    },
    "threads": [
     {
-     "id": "9000000000000000070",
+     "id": "9000000000000000071",
      "title": "Tides in the berth list",
      "repo": "harbor",
      "state": "running",
      "last_line": "Built.",
      "last_activity_at": 1799999880.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000070",
-     "pinned": false,
-     "parent": null
-    },
-    {
-     "id": "9000000000000000064",
-     "title": "Print the week on one page",
-     "repo": "harbor",
-     "state": "queued",
-     "last_line": "The page is too wide for A4.",
-     "last_activity_at": 1799999700.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000064",
-     "pinned": false,
-     "parent": null
-    },
-    {
-     "id": "9000000000000000066",
-     "title": "A calendar that works on a phone",
-     "repo": "harbor",
-     "state": "your_turn",
-     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
-     "last_activity_at": 1799998800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000066",
-     "pinned": false,
-     "parent": null
-    },
-    {
-     "id": "9000000000000000069",
-     "title": "Which harbors come first",
-     "repo": "harbor",
-     "state": "waiting",
-     "last_line": "Start with the three nearest ones, or with all of them?",
-     "last_activity_at": 1799994000.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000069",
-     "pinned": false,
-     "parent": null
-    },
-    {
-     "id": "9000000000000000062",
-     "title": "Ships that arrive at night",
-     "repo": "harbor",
-     "state": "your_turn",
-     "last_line": "Wait, show me the moon first.",
-     "last_activity_at": 1799969400.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000062",
+     "discord_url": "https://discord.com/channels/1/9000000000000000071",
      "pinned": false,
      "parent": null
     },
     {
      "id": "9000000000000000065",
+     "title": "Print the week on one page",
+     "repo": "harbor",
+     "state": "queued",
+     "last_line": "The page is too wide for A4.",
+     "last_activity_at": 1799999700.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000065",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000067",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "last_activity_at": 1799998800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000067",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000070",
+     "title": "Which harbors come first",
+     "repo": "harbor",
+     "state": "waiting",
+     "last_line": "Start with the three nearest ones, or with all of them?",
+     "last_activity_at": 1799994000.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000070",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000063",
+     "title": "Ships that arrive at night",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "Wait, show me the moon first.",
+     "last_activity_at": 1799969400.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000063",
+     "pinned": false,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000066",
      "title": "Ships by length",
      "repo": "harbor",
      "state": "waiting",
      "last_line": "Ships can be sorted by length.",
      "last_activity_at": 1799935200.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000065",
+     "discord_url": "https://discord.com/channels/1/9000000000000000066",
      "pinned": false,
      "parent": null
     }
@@ -501,13 +517,13 @@
      },
      {
       "thread": {
-       "id": "9000000000000000060",
+       "id": "9000000000000000061",
        "title": "Colours for each quay",
        "repo": "harbor",
        "state": "killed",
        "last_line": "",
        "last_activity_at": 1799568000.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000060",
+       "discord_url": "https://discord.com/channels/1/9000000000000000061",
        "pinned": false,
        "parent": null
       },
@@ -773,7 +789,7 @@
      "name": "claude-bot/t-80",
      "title": "Ships by length",
      "state": "open",
-     "thread_id": "9000000000000000065",
+     "thread_id": "9000000000000000066",
      "at": 1799931600.0
     },
     {
@@ -783,7 +799,8 @@
      "thread_id": "9000000000000000059",
      "at": 1799222400.0
     }
-   ]
+   ],
+   "live_page": null
   },
   "orchard": {
    "generated_at": 1800000000.0,
@@ -792,29 +809,29 @@
      "kind": "failed_run",
      "key": "failed:q-14",
      "repo": "orchard",
-     "thread_id": "9000000000000000063",
+     "thread_id": "9000000000000000064",
      "title": "Photos from the drone",
      "detail": "The drone folder is empty.",
      "since": 1799902800.0,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000063"
+     "discord_url": "https://discord.com/channels/1/9000000000000000064"
     },
     {
      "kind": "open_items",
-     "key": "open:9000000000000000061:1799823600",
+     "key": "open:9000000000000000062:1799823600",
      "repo": "orchard",
-     "thread_id": "9000000000000000061",
+     "thread_id": "9000000000000000062",
      "title": "A page for the harvest",
      "detail": "Add the weights (+1 more)",
      "since": 1799823600.0,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000061"
+     "discord_url": "https://discord.com/channels/1/9000000000000000062"
     }
    ],
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000073",
+     "thread_id": "9000000000000000074",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -825,7 +842,7 @@
     },
     {
      "instance_id": "q-8",
-     "thread_id": "9000000000000000071",
+     "thread_id": "9000000000000000072",
      "repo": "orchard",
      "title": "Count apples behind leaves",
      "headline": "Count apples behind leaves",
@@ -846,16 +863,16 @@
    },
    "threads": [
     {
-     "id": "9000000000000000073",
+     "id": "9000000000000000074",
      "title": "One date picker for both projects",
      "repo": "orchard",
      "state": "running",
      "last_line": "First half done: the picker is one component now.",
      "last_activity_at": 1799999760.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000073",
+     "discord_url": "https://discord.com/channels/1/9000000000000000074",
      "pinned": false,
      "parent": {
-      "thread_id": "9000000000000000066",
+      "thread_id": "9000000000000000067",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -863,35 +880,35 @@
      }
     },
     {
-     "id": "9000000000000000071",
+     "id": "9000000000000000072",
      "title": "Count apples behind leaves",
      "repo": "orchard",
      "state": "running",
      "last_line": "",
      "last_activity_at": 1799997600.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000071",
+     "discord_url": "https://discord.com/channels/1/9000000000000000072",
      "pinned": false,
      "parent": null
     },
     {
-     "id": "9000000000000000063",
+     "id": "9000000000000000064",
      "title": "Photos from the drone",
      "repo": "orchard",
      "state": "failed",
      "last_line": "",
      "last_activity_at": 1799902800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000063",
+     "discord_url": "https://discord.com/channels/1/9000000000000000064",
      "pinned": false,
      "parent": null
     },
     {
-     "id": "9000000000000000061",
+     "id": "9000000000000000062",
      "title": "A page for the harvest",
      "repo": "orchard",
      "state": "waiting",
      "last_line": "The harvest page is live.",
      "last_activity_at": 1799823600.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000061",
+     "discord_url": "https://discord.com/channels/1/9000000000000000062",
      "pinned": false,
      "parent": null
     }
@@ -901,16 +918,16 @@
     "entries": [
      {
       "thread": {
-       "id": "9000000000000000068",
+       "id": "9000000000000000069",
        "title": "How the photo page does its swiping",
        "repo": "orchard",
        "state": "completed",
        "last_line": "It uses the browser's own scrolling.",
        "last_activity_at": 1799972640.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000068",
+       "discord_url": "https://discord.com/channels/1/9000000000000000069",
        "pinned": false,
        "parent": {
-        "thread_id": "9000000000000000066",
+        "thread_id": "9000000000000000067",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -963,7 +980,8 @@
     ],
     "count": 2
    },
-   "branches": []
+   "branches": [],
+   "live_page": null
   },
   "lantern": {
    "generated_at": 1800000000.0,
@@ -999,7 +1017,73 @@
     ],
     "count": 1
    },
-   "branches": []
+   "branches": [],
+   "live_page": null
+  },
+  "magpie": {
+   "generated_at": 1800000000.0,
+   "waiting": [],
+   "running": [],
+   "families": [],
+   "repo": {
+    "name": "magpie",
+    "description": "Trades made-up coins on paper, to see whether its rules are any good.",
+    "hidden": false,
+    "running": 0,
+    "waiting": 0,
+    "last_activity_at": 1799395200.0
+   },
+   "threads": [],
+   "archive": {
+    "cursor": null,
+    "entries": [
+     {
+      "thread": {
+       "id": "9000000000000000060",
+       "title": "Sell sooner when a coin falls",
+       "repo": "magpie",
+       "state": "completed",
+       "last_line": "It sells at a loss of eight percent.",
+       "last_activity_at": 1799395200.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000060",
+       "pinned": false,
+       "parent": null
+      },
+      "family": null
+     }
+    ],
+    "count": 1
+   },
+   "branches": [],
+   "live_page": {
+    "cards": 5,
+    "problems": 0
+   }
+  },
+  "driftwood": {
+   "generated_at": 1800000000.0,
+   "waiting": [],
+   "running": [],
+   "families": [],
+   "repo": {
+    "name": "driftwood",
+    "description": "A world for six friends to build in. It sleeps when nobody is there.",
+    "hidden": false,
+    "running": 0,
+    "waiting": 0,
+    "last_activity_at": null
+   },
+   "threads": [],
+   "archive": {
+    "cursor": null,
+    "entries": [],
+    "count": 0
+   },
+   "branches": [],
+   "live_page": {
+    "cards": 4,
+    "problems": 0
+   }
   }
  },
  "archive": {
@@ -1125,19 +1209,19 @@
   "orchard": []
  },
  "families": {
-  "9000000000000000066": {
+  "9000000000000000067": {
    "members": [
     {
-     "id": "9000000000000000072",
+     "id": "9000000000000000073",
      "title": "Swipe between weeks",
      "repo": "harbor",
      "state": "completed",
      "last_line": "Should a swipe skip empty weeks?",
      "last_activity_at": 1799998200.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000072",
+     "discord_url": "https://discord.com/channels/1/9000000000000000073",
      "pinned": false,
      "parent": {
-      "thread_id": "9000000000000000066",
+      "thread_id": "9000000000000000067",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -1145,16 +1229,16 @@
      }
     },
     {
-     "id": "9000000000000000075",
+     "id": "9000000000000000076",
      "title": "What if weeks start on Sunday",
      "repo": "harbor",
      "state": "completed",
      "last_line": "Four places assume Monday.",
      "last_activity_at": 1799995800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000075",
+     "discord_url": "https://discord.com/channels/1/9000000000000000076",
      "pinned": false,
      "parent": {
-      "thread_id": "9000000000000000066",
+      "thread_id": "9000000000000000067",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "branch",
@@ -1162,16 +1246,16 @@
      }
     },
     {
-     "id": "9000000000000000067",
+     "id": "9000000000000000068",
      "title": "What the harbor master asks for",
      "repo": "harbor",
      "state": "completed",
      "last_line": "They need the length of the ship first.",
      "last_activity_at": 1799973000.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000067",
+     "discord_url": "https://discord.com/channels/1/9000000000000000068",
      "pinned": false,
      "parent": {
-      "thread_id": "9000000000000000066",
+      "thread_id": "9000000000000000067",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -1179,16 +1263,16 @@
      }
     },
     {
-     "id": "9000000000000000068",
+     "id": "9000000000000000069",
      "title": "How the photo page does its swiping",
      "repo": "orchard",
      "state": "completed",
      "last_line": "It uses the browser's own scrolling.",
      "last_activity_at": 1799972640.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000068",
+     "discord_url": "https://discord.com/channels/1/9000000000000000069",
      "pinned": false,
      "parent": {
-      "thread_id": "9000000000000000066",
+      "thread_id": "9000000000000000067",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -1717,13 +1801,13 @@
  "threads": [
   {
    "thread": {
-    "id": "9000000000000000066",
+    "id": "9000000000000000067",
     "title": "A calendar that works on a phone",
     "repo": "harbor",
     "state": "your_turn",
     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
     "last_activity_at": 1799998800.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000066",
+    "discord_url": "https://discord.com/channels/1/9000000000000000067",
     "pinned": false,
     "parent": null
    },
@@ -1731,7 +1815,7 @@
     {
      "id": 2,
      "ts": 1799971200.0,
-     "thread_id": "9000000000000000066",
+     "thread_id": "9000000000000000067",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -1743,7 +1827,7 @@
     {
      "id": 3,
      "ts": 1799971220.0,
-     "thread_id": "9000000000000000066",
+     "thread_id": "9000000000000000067",
      "kind": "progress",
      "actor": "bot",
      "source": "",
@@ -1757,7 +1841,7 @@
     {
      "id": 4,
      "ts": 1799971560.0,
-     "thread_id": "9000000000000000066",
+     "thread_id": "9000000000000000067",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -1779,7 +1863,7 @@
     {
      "id": 5,
      "ts": 1799992440.0,
-     "thread_id": "9000000000000000066",
+     "thread_id": "9000000000000000067",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -1791,7 +1875,7 @@
     {
      "id": 6,
      "ts": 1799992800.0,
-     "thread_id": "9000000000000000066",
+     "thread_id": "9000000000000000067",
      "kind": "card",
      "actor": "bot",
      "source": "",
@@ -1827,7 +1911,7 @@
     {
      "id": 8,
      "ts": 1799998800.0,
-     "thread_id": "9000000000000000066",
+     "thread_id": "9000000000000000067",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -1849,13 +1933,13 @@
    "live": null,
    "family": {
     "parent": {
-     "id": "9000000000000000066",
+     "id": "9000000000000000067",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "your_turn",
      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
      "last_activity_at": 1799998800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000066",
+     "discord_url": "https://discord.com/channels/1/9000000000000000067",
      "pinned": false,
      "parent": null
     },
@@ -1868,16 +1952,16 @@
     },
     "active": [
      {
-      "id": "9000000000000000073",
+      "id": "9000000000000000074",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000073",
+      "discord_url": "https://discord.com/channels/1/9000000000000000074",
       "pinned": false,
       "parent": {
-       "thread_id": "9000000000000000066",
+       "thread_id": "9000000000000000067",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -1885,16 +1969,16 @@
       }
      },
      {
-      "id": "9000000000000000074",
+      "id": "9000000000000000075",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "discord_url": "https://discord.com/channels/1/9000000000000000075",
       "pinned": false,
       "parent": {
-       "thread_id": "9000000000000000066",
+       "thread_id": "9000000000000000067",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -1924,20 +2008,21 @@
       "count": 1
      }
     ]
-   }
+   },
+   "live_page": false
   },
   {
    "thread": {
-    "id": "9000000000000000073",
+    "id": "9000000000000000074",
     "title": "One date picker for both projects",
     "repo": "orchard",
     "state": "running",
     "last_line": "First half done: the picker is one component now.",
     "last_activity_at": 1799999760.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000073",
+    "discord_url": "https://discord.com/channels/1/9000000000000000074",
     "pinned": false,
     "parent": {
-     "thread_id": "9000000000000000066",
+     "thread_id": "9000000000000000067",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "link": "spawn",
@@ -1948,7 +2033,7 @@
     {
      "id": 9,
      "ts": 1799999640.0,
-     "thread_id": "9000000000000000073",
+     "thread_id": "9000000000000000074",
      "kind": "inbound",
      "actor": "bot",
      "source": "spawn_dispatch",
@@ -1962,7 +2047,7 @@
     {
      "id": 10,
      "ts": 1799999760.0,
-     "thread_id": "9000000000000000073",
+     "thread_id": "9000000000000000074",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -1979,7 +2064,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000073",
+    "thread_id": "9000000000000000074",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -1990,13 +2075,13 @@
    },
    "family": {
     "parent": {
-     "id": "9000000000000000066",
+     "id": "9000000000000000067",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "your_turn",
      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
      "last_activity_at": 1799998800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000066",
+     "discord_url": "https://discord.com/channels/1/9000000000000000067",
      "pinned": false,
      "parent": null
     },
@@ -2009,16 +2094,16 @@
     },
     "active": [
      {
-      "id": "9000000000000000073",
+      "id": "9000000000000000074",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000073",
+      "discord_url": "https://discord.com/channels/1/9000000000000000074",
       "pinned": false,
       "parent": {
-       "thread_id": "9000000000000000066",
+       "thread_id": "9000000000000000067",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -2026,16 +2111,16 @@
       }
      },
      {
-      "id": "9000000000000000074",
+      "id": "9000000000000000075",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "discord_url": "https://discord.com/channels/1/9000000000000000075",
       "pinned": false,
       "parent": {
-       "thread_id": "9000000000000000066",
+       "thread_id": "9000000000000000067",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -2065,7 +2150,8 @@
       "count": 1
      }
     ]
-   }
+   },
+   "live_page": false
   },
   {
    "thread": {
@@ -2086,7 +2172,8 @@
    "latest_id": 15,
    "log_started_at": 1799965800.0,
    "live": null,
-   "family": null
+   "family": null,
+   "live_page": false
   },
   {
    "thread": {
@@ -2107,17 +2194,18 @@
    "latest_id": 15,
    "log_started_at": 1799965800.0,
    "live": null,
-   "family": null
+   "family": null,
+   "live_page": false
   },
   {
    "thread": {
-    "id": "9000000000000000062",
+    "id": "9000000000000000063",
     "title": "Ships that arrive at night",
     "repo": "harbor",
     "state": "your_turn",
     "last_line": "Wait, show me the moon first.",
     "last_activity_at": 1799969400.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000062",
+    "discord_url": "https://discord.com/channels/1/9000000000000000063",
     "pinned": false,
     "parent": null
    },
@@ -2125,7 +2213,7 @@
     {
      "id": 13,
      "ts": 1799967600.0,
-     "thread_id": "9000000000000000062",
+     "thread_id": "9000000000000000063",
      "kind": "closed",
      "actor": "bot",
      "source": "",
@@ -2137,7 +2225,7 @@
     {
      "id": 14,
      "ts": 1799969400.0,
-     "thread_id": "9000000000000000062",
+     "thread_id": "9000000000000000063",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -2153,17 +2241,18 @@
    "latest_id": 15,
    "log_started_at": 1799965800.0,
    "live": null,
-   "family": null
+   "family": null,
+   "live_page": false
   },
   {
    "thread": {
-    "id": "9000000000000000069",
+    "id": "9000000000000000070",
     "title": "Which harbors come first",
     "repo": "harbor",
     "state": "waiting",
     "last_line": "Start with the three nearest ones, or with all of them?",
     "last_activity_at": 1799994000.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000069",
+    "discord_url": "https://discord.com/channels/1/9000000000000000070",
     "pinned": false,
     "parent": null
    },
@@ -2171,7 +2260,7 @@
     {
      "id": 11,
      "ts": 1799989200.0,
-     "thread_id": "9000000000000000069",
+     "thread_id": "9000000000000000070",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -2183,7 +2272,7 @@
     {
      "id": 12,
      "ts": 1799994000.0,
-     "thread_id": "9000000000000000069",
+     "thread_id": "9000000000000000070",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -2217,7 +2306,757 @@
    "latest_id": 15,
    "log_started_at": null,
    "live": null,
-   "family": null
+   "family": null,
+   "live_page": false
+  },
+  {
+   "thread": {
+    "id": "9000000000000000060",
+    "title": "Sell sooner when a coin falls",
+    "repo": "magpie",
+    "state": "completed",
+    "last_line": "It sells at a loss of eight percent.",
+    "last_activity_at": 1799395200.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000060",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [],
+   "next_after": 15,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 15,
+   "log_started_at": 1799965800.0,
+   "live": null,
+   "family": null,
+   "live_page": true
+  }
+ ],
+ "live": {
+  "magpie": {
+   "generated_at": 1800000000.0,
+   "problems": [],
+   "cards": [
+    {
+     "name": "results",
+     "title": "Trades on paper",
+     "updated_at": 1799999760,
+     "every": 300,
+     "scope": "7 days",
+     "problem": null,
+     "stale": false,
+     "blocks": [
+      {
+       "kind": "stats",
+       "title": null,
+       "stats": [
+        {
+         "value": "+$63.20",
+         "label": "made in 7 days",
+         "tone": null
+        }
+       ]
+      },
+      {
+       "kind": "chart",
+       "title": null,
+       "form": "bars",
+       "points": [
+        {
+         "label": "Fri",
+         "value": 12.4
+        },
+        {
+         "label": "Sat",
+         "value": -8.1
+        },
+        {
+         "label": "Sun",
+         "value": null
+        },
+        {
+         "label": "Mon",
+         "value": 41.3
+        },
+        {
+         "label": "Tue",
+         "value": -19.75
+        },
+        {
+         "label": "Wed",
+         "value": 6.05
+        },
+        {
+         "label": "Thu",
+         "value": 31.3
+        }
+       ],
+       "prefix": "$",
+       "suffix": "",
+       "decimals": 2,
+       "caption": null
+      },
+      {
+       "kind": "stats",
+       "title": null,
+       "stats": [
+        {
+         "value": "23",
+         "label": "trades",
+         "tone": null
+        },
+        {
+         "value": "57%",
+         "label": "won",
+         "tone": null
+        },
+        {
+         "value": "$4.10",
+         "label": "in fees",
+         "tone": null
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "scans",
+     "title": "Coins it looked at",
+     "updated_at": 1799999960,
+     "every": 60,
+     "scope": "today",
+     "problem": null,
+     "stale": false,
+     "blocks": [
+      {
+       "kind": "list",
+       "title": null,
+       "rows": [
+        {
+         "id": "scan-1",
+         "title": "Acorn",
+         "tag": "No. 1",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799999580,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-2",
+         "title": "Biscuit",
+         "tag": "No. 2",
+         "text": "All four checks passed.",
+         "value": "Bought",
+         "at": 1799999160,
+         "tone": "ok",
+         "has_detail": true
+        },
+        {
+         "id": "scan-3",
+         "title": "Candle",
+         "tag": "No. 3",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799998740,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-4",
+         "title": "Dormouse",
+         "tag": "No. 4",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799998320,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-5",
+         "title": "Eiderdown",
+         "tag": "No. 5",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799997900,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-6",
+         "title": "Fiddle",
+         "tag": "No. 6",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799997480,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-7",
+         "title": "Gumboot",
+         "tag": "No. 7",
+         "text": "All four checks passed.",
+         "value": "Bought",
+         "at": 1799997060,
+         "tone": "ok",
+         "has_detail": true
+        },
+        {
+         "id": "scan-8",
+         "title": "Hazelnut",
+         "tag": "No. 8",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799996640,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-9",
+         "title": "Inkwell",
+         "tag": "No. 9",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799996220,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-10",
+         "title": "Jamjar",
+         "tag": "No. 10",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799995800,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-11",
+         "title": "Kettle",
+         "tag": "No. 11",
+         "text": "Too new: it buys nothing younger than an hour.",
+         "value": "Left",
+         "at": 1799995380,
+         "tone": "off",
+         "has_detail": true
+        },
+        {
+         "id": "scan-12",
+         "title": "Lantern",
+         "tag": "No. 12",
+         "text": "All four checks passed.",
+         "value": "Bought",
+         "at": 1799994960,
+         "tone": "ok",
+         "has_detail": true
+        }
+       ],
+       "total": 86,
+       "empty": null
+      }
+     ]
+    },
+    {
+     "name": "week",
+     "title": "The test on old prices",
+     "updated_at": 1799222400,
+     "every": null,
+     "scope": null,
+     "problem": null,
+     "stale": false,
+     "blocks": [
+      {
+       "kind": "text",
+       "title": null,
+       "text": "Over the prices of last spring the same rules would have lost a little."
+      },
+      {
+       "kind": "stats",
+       "title": null,
+       "stats": [
+        {
+         "value": "−2.3%",
+         "label": "over 90 days",
+         "tone": "problem"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "newer",
+     "title": "Where it trades",
+     "updated_at": 1799999880,
+     "every": 300,
+     "scope": null,
+     "problem": "blocks[2].tone has to be one of ok, problem, off",
+     "stale": false,
+     "blocks": [
+      {
+       "kind": "unknown",
+       "name": "map"
+      },
+      {
+       "kind": "text",
+       "title": null,
+       "text": "A block of a kind that this app does not know is above this line."
+      }
+     ]
+    },
+    {
+     "name": "torn",
+     "title": "torn",
+     "updated_at": null,
+     "every": null,
+     "scope": null,
+     "problem": "The file is not valid JSON (line 1)",
+     "stale": false,
+     "blocks": []
+    }
+   ]
+  },
+  "driftwood": {
+   "generated_at": 1800000000.0,
+   "problems": [],
+   "cards": [
+    {
+     "name": "server",
+     "title": "Server",
+     "updated_at": 1799999970,
+     "every": 60,
+     "scope": null,
+     "problem": null,
+     "stale": false,
+     "blocks": [
+      {
+       "kind": "status",
+       "title": null,
+       "word": "Awake",
+       "tone": "ok",
+       "text": "Two are building.",
+       "at": 1799992080
+      }
+     ]
+    },
+    {
+     "name": "players",
+     "title": "Who is there",
+     "updated_at": 1799999970,
+     "every": 60,
+     "scope": null,
+     "problem": null,
+     "stale": false,
+     "blocks": [
+      {
+       "kind": "list",
+       "title": null,
+       "rows": [
+        {
+         "id": "wren",
+         "title": "Wren",
+         "tag": null,
+         "text": "In the harbor",
+         "value": null,
+         "at": 1799992080,
+         "tone": "ok",
+         "has_detail": false
+        },
+        {
+         "id": "tuck",
+         "title": "Tuck",
+         "tag": null,
+         "text": "Under the hill",
+         "value": null,
+         "at": 1799997000,
+         "tone": "ok",
+         "has_detail": false
+        }
+       ],
+       "total": 2,
+       "empty": "Nobody is there."
+      },
+      {
+       "kind": "chart",
+       "title": "The most at the same time",
+       "form": "line",
+       "points": [
+        {
+         "label": "Thu",
+         "value": 1
+        },
+        {
+         "label": "Fri",
+         "value": 3
+        },
+        {
+         "label": "Sat",
+         "value": 6
+        },
+        {
+         "label": "Sun",
+         "value": 5
+        },
+        {
+         "label": "Mon",
+         "value": null
+        },
+        {
+         "label": "Tue",
+         "value": 0
+        },
+        {
+         "label": "Wed",
+         "value": 2
+        }
+       ],
+       "prefix": "",
+       "suffix": "",
+       "decimals": null,
+       "caption": "For each day of last week."
+      }
+     ]
+    },
+    {
+     "name": "events",
+     "title": "What happened",
+     "updated_at": 1799999970,
+     "every": 60,
+     "scope": null,
+     "problem": null,
+     "stale": false,
+     "blocks": [
+      {
+       "kind": "list",
+       "title": null,
+       "rows": [
+        {
+         "id": "event-0",
+         "title": "Tuck found an old mine",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799999280,
+         "tone": null,
+         "has_detail": false
+        },
+        {
+         "id": "event-1",
+         "title": "Tuck came in",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799997000,
+         "tone": null,
+         "has_detail": false
+        },
+        {
+         "id": "event-2",
+         "title": "Wren drowned",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799995740,
+         "tone": null,
+         "has_detail": false
+        },
+        {
+         "id": "event-3",
+         "title": "Wren came in",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799992080,
+         "tone": null,
+         "has_detail": false
+        },
+        {
+         "id": "event-4",
+         "title": "The server woke up",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799992020,
+         "tone": null,
+         "has_detail": false
+        },
+        {
+         "id": "event-5",
+         "title": "The server went to sleep",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799961600,
+         "tone": null,
+         "has_detail": false
+        },
+        {
+         "id": "event-6",
+         "title": "Pip went out",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799961540,
+         "tone": null,
+         "has_detail": false
+        },
+        {
+         "id": "event-7",
+         "title": "Pip finished the bridge",
+         "tag": null,
+         "text": null,
+         "value": null,
+         "at": 1799960700,
+         "tone": null,
+         "has_detail": false
+        }
+       ],
+       "total": null,
+       "empty": null
+      }
+     ]
+    },
+    {
+     "name": "backup",
+     "title": "Copies of the world",
+     "updated_at": 1799989200,
+     "every": 300,
+     "scope": null,
+     "problem": null,
+     "stale": true,
+     "blocks": [
+      {
+       "kind": "stats",
+       "title": null,
+       "stats": [
+        {
+         "value": "14",
+         "label": "copies kept",
+         "tone": null
+        },
+        {
+         "value": "1.2 GB",
+         "label": "for all of them",
+         "tone": null
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  "harbor": {
+   "generated_at": 1800000000.0,
+   "problems": [],
+   "cards": []
+  }
+ },
+ "live_rows": [
+  {
+   "generated_at": 1800000000.0,
+   "card": {
+    "name": "scans",
+    "title": "Coins it looked at",
+    "updated_at": 1799999960,
+    "every": 60,
+    "scope": "today",
+    "problem": null,
+    "stale": false
+   },
+   "row": {
+    "id": "scan-1",
+    "title": "Acorn",
+    "tag": "No. 1",
+    "text": "Too new: it buys nothing younger than an hour.",
+    "value": "Left",
+    "at": 1799999580,
+    "tone": "off",
+    "has_detail": true
+   },
+   "detail": [
+    {
+     "kind": "status",
+     "title": null,
+     "word": "Left alone",
+     "tone": "off",
+     "text": "Too new: it buys nothing younger than an hour.",
+     "at": null
+    },
+    {
+     "kind": "list",
+     "title": "Checks",
+     "rows": [
+      {
+       "id": "check-0",
+       "title": "Age",
+       "tag": null,
+       "text": null,
+       "value": "11 minutes",
+       "at": null,
+       "tone": "problem",
+       "has_detail": false
+      },
+      {
+       "id": "check-1",
+       "title": "Held by the ten largest",
+       "tag": null,
+       "text": null,
+       "value": "14%",
+       "at": null,
+       "tone": "ok",
+       "has_detail": false
+      },
+      {
+       "id": "check-2",
+       "title": "Traded in an hour",
+       "tag": null,
+       "text": null,
+       "value": "$310",
+       "at": null,
+       "tone": "ok",
+       "has_detail": false
+      },
+      {
+       "id": "check-3",
+       "title": "Can be sold again",
+       "tag": null,
+       "text": null,
+       "value": "Not looked at",
+       "at": null,
+       "tone": "off",
+       "has_detail": false
+      }
+     ],
+     "total": null,
+     "empty": null
+    },
+    {
+     "kind": "text",
+     "title": "What it was going by",
+     "text": "Four checks have to pass before it buys. The first that fails decides."
+    },
+    {
+     "kind": "link",
+     "title": null,
+     "label": "Its page on the invented exchange",
+     "url": "https://example.com/coins/1"
+    }
+   ]
+  },
+  {
+   "generated_at": 1800000000.0,
+   "card": {
+    "name": "scans",
+    "title": "Coins it looked at",
+    "updated_at": 1799999960,
+    "every": 60,
+    "scope": "today",
+    "problem": null,
+    "stale": false
+   },
+   "row": {
+    "id": "scan-2",
+    "title": "Biscuit",
+    "tag": "No. 2",
+    "text": "All four checks passed.",
+    "value": "Bought",
+    "at": 1799999160,
+    "tone": "ok",
+    "has_detail": true
+   },
+   "detail": [
+    {
+     "kind": "status",
+     "title": null,
+     "word": "Bought for $20",
+     "tone": "ok",
+     "text": "All four checks passed.",
+     "at": null
+    },
+    {
+     "kind": "list",
+     "title": "Checks",
+     "rows": [
+      {
+       "id": "check-0",
+       "title": "Age",
+       "tag": null,
+       "text": null,
+       "value": "3 days",
+       "at": null,
+       "tone": "ok",
+       "has_detail": false
+      },
+      {
+       "id": "check-1",
+       "title": "Held by the ten largest",
+       "tag": null,
+       "text": null,
+       "value": "14%",
+       "at": null,
+       "tone": "ok",
+       "has_detail": false
+      },
+      {
+       "id": "check-2",
+       "title": "Traded in an hour",
+       "tag": null,
+       "text": null,
+       "value": "$620",
+       "at": null,
+       "tone": "ok",
+       "has_detail": false
+      },
+      {
+       "id": "check-3",
+       "title": "Can be sold again",
+       "tag": null,
+       "text": null,
+       "value": "Yes",
+       "at": null,
+       "tone": "ok",
+       "has_detail": false
+      }
+     ],
+     "total": null,
+     "empty": null
+    },
+    {
+     "kind": "text",
+     "title": "What it was going by",
+     "text": "Four checks have to pass before it buys. The first that fails decides."
+    },
+    {
+     "kind": "link",
+     "title": null,
+     "label": "Its page on the invented exchange",
+     "url": "https://example.com/coins/2"
+    }
+   ]
+  },
+  {
+   "generated_at": 1800000000.0,
+   "card": {
+    "name": "players",
+    "title": "Who is there",
+    "updated_at": 1799999970,
+    "every": 60,
+    "scope": null,
+    "problem": null,
+    "stale": false
+   },
+   "row": {
+    "id": "wren",
+    "title": "Wren",
+    "tag": null,
+    "text": "In the harbor",
+    "value": null,
+    "at": 1799992080,
+    "tone": "ok",
+    "has_detail": false
+   },
+   "detail": []
   }
  ],
  "errors": [
@@ -2250,13 +3089,13 @@
  ],
  "after_sending": {
   "thread": {
-   "id": "9000000000000000069",
+   "id": "9000000000000000070",
    "title": "Which harbors come first",
    "repo": "harbor",
    "state": "waiting",
    "last_line": "The three nearest, please.",
    "last_activity_at": 1800000000.0,
-   "discord_url": "https://discord.com/channels/1/9000000000000000069",
+   "discord_url": "https://discord.com/channels/1/9000000000000000070",
    "pinned": false,
    "parent": null
   },
@@ -2264,7 +3103,7 @@
    {
     "id": 11,
     "ts": 1799989200.0,
-    "thread_id": "9000000000000000069",
+    "thread_id": "9000000000000000070",
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
@@ -2276,7 +3115,7 @@
    {
     "id": 12,
     "ts": 1799994000.0,
-    "thread_id": "9000000000000000069",
+    "thread_id": "9000000000000000070",
     "kind": "result",
     "actor": "bot",
     "source": "",
@@ -2306,7 +3145,7 @@
    {
     "id": 16,
     "ts": 1800000000.0,
-    "thread_id": "9000000000000000069",
+    "thread_id": "9000000000000000070",
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
@@ -2327,6 +3166,17 @@
   "latest_id": 16,
   "log_started_at": null,
   "live": null,
-  "family": null
- }
+  "family": null,
+  "live_page": false
+ },
+ "started": [
+  {
+   "state": "sent",
+   "thread_id": "9000000000000000077"
+  },
+  {
+   "state": "held",
+   "thread_id": "9000000000000000078"
+  }
+ ]
 }

@@ -7,7 +7,8 @@ import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/l
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type ErrorResponse, type FamilyPage, type HomeResponse, isKnownEvent,
-  type RepoResponse, type SentResponse, type ThreadResponse,
+  type LivePageResponse, type LiveRowResponse, type RepoResponse, type SentResponse, type StartResponse,
+  type ThreadResponse,
 } from ".";
 
 /*
@@ -25,6 +26,9 @@ interface Answers {
   sent: SentResponse[];
   /** A thread right after something was sent to it from here. */
   after_sending: ThreadResponse;
+  live: Record<string, LivePageResponse>;
+  live_rows: LiveRowResponse[];
+  started: StartResponse[];
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -60,6 +64,17 @@ describe("the server's answers", () => {
     for (const error of answers.errors) expect(errorsOf("ErrorResponse", error)).toEqual([]);
     for (const sent of answers.sent) expect(errorsOf("SentResponse", sent)).toEqual([]);
     expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held"]);
+    for (const [name, page] of Object.entries(answers.live)) expect(errorsOf("LivePageResponse", page), name).toEqual([]);
+    for (const row of answers.live_rows) expect(errorsOf("LiveRowResponse", row), row.row.title).toEqual([]);
+    for (const started of answers.started) expect(errorsOf("StartResponse", started)).toEqual([]);
+    expect(answers.started.map((started) => started.state)).toEqual(["sent", "held"]);
+  });
+
+  it("say on the project's page what its Live page holds", () => {
+    for (const [name, { cards, problems }] of Object.entries(answers.live)) {
+      const holds = cards.length + problems.length > 0 ? { cards: cards.length, problems: problems.length } : null;
+      expect(answers.repos[name]?.live_page, name).toEqual(holds);
+    }
   });
 
   it("know a message that was sent from here by the id it got here", () => {

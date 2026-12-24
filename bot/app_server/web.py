@@ -3,10 +3,10 @@
 Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
-it carry the token of a paired device. What sends something (a message, a tap,
-the pairing) must also be JSON and come from a page of this server. Tailscale's
-identity headers are never looked at: without ``tailscale serve`` in front
-anybody can send them.
+it carry the token of a paired device. What sends something (a message, a tap, a
+new session, the pairing) must also be JSON and come from a page of this server.
+Tailscale's identity headers are never looked at: without ``tailscale serve`` in
+front anybody can send them.
 
 Errors are ``ErrorResponse`` in app/contract/api.ts. Only a 401 means "pair
 again", so a refused address gets a 403. The path of a request, the code, the
@@ -29,9 +29,10 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from bot.app_server import live_page
 from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
-from bot.app_server.inbox import Inbox, NotSent, State
+from bot.app_server.inbox import Inbox, NotSent, Start
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import may_connect
@@ -42,6 +43,8 @@ log = logging.getLogger(__name__)
 # that says nothing. What goes wrong in a handler is logged here, by type.
 SILENT_LOG = logging.getLogger("bot.app_server.aiohttp")
 SILENT_LOG.disabled = True
+
+LIVE_PAGE_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "live_page.py"
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
@@ -189,6 +192,38 @@ async def _sent_json(request: web.Request, limit: int, *, too_long: str = "That 
     return value
 
 
+async def _sent_text(request: web.Request) -> tuple[dict, str]:
+    """The body of a request that sends something the owner typed, and those words."""
+    too_long = f"That message is too long. {SAY_CHARS:,} characters is the most."
+    asked = await _sent_json(request, SAY_BYTES, too_long=too_long)
+    text = asked.get("text")
+    if not isinstance(text, str):
+        raise Refused(400, "bad_request", "Send a text.")
+    # Half an emoji cannot be written to a file, and a NUL ends an argument.
+    text = text.encode("utf-8", "replace").decode("utf-8").replace("\0", "").strip()
+    if not text:
+        raise Refused(400, "bad_request", "There is nothing in that message.")
+    if len(text) > SAY_CHARS:
+        raise Refused(413, "bad_request", too_long)
+    return asked, text
+
+
+def _about(value: Any) -> tuple[str, str] | None:
+    """The card and the row a new session is about, or None for the page."""
+    if isinstance(value, dict):
+        card, row = value.get("card"), value.get("row")
+        if value.get("kind") == "page":
+            return None
+        if value.get("kind") == "row" and isinstance(card, str) and isinstance(row, str):
+            return card, row
+    raise Refused(400, "bad_request", "Say what it is about.")
+
+
+def _live_page(world: World, repo: str) -> dict | None:
+    path = world.repo_path(repo)
+    return live_page.count(path) if path else None
+
+
 def _whole(query: Any, name: str, *, low: int, high: int) -> int | None:
     raw = query.get(name)
     if raw is None:
@@ -268,11 +303,14 @@ class Api:
             "/api/v1/home": self.home,
             "/api/v1/repos/{name}": self.repo,
             "/api/v1/repos/{name}/archive": self.archive,
+            "/api/v1/repos/{name}/live": self.live_page,
+            "/api/v1/repos/{name}/live/{card}/{row}": self.live_row,
             "/api/v1/threads/{id}": self.thread,
             "/api/v1/threads/{id}/family": self.family,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
         app.router.add_post("/api/v1/pair", self.pair)
+        app.router.add_post("/api/v1/repos/{name}/sessions", self.start)
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
@@ -334,7 +372,12 @@ class Api:
 
     async def repo(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
-        return await self._ask(request, lambda world: world.repo(name))
+
+        def question(world: World) -> dict | None:
+            found = world.repo(name)
+            return found and found | {"live_page": _live_page(world, name)}
+
+        return await self._ask(request, question)
 
     async def archive(self, request: web.Request) -> web.Response:
         name, cursor = request.match_info["name"], request.query.get("cursor")
@@ -361,35 +404,78 @@ class Api:
                 return None
             if not world.log_on:
                 raise LogUnavailable("the log is off")
-            return world.thread(tid, self._source.events.page(tid, after=after, before=before, limit=limit))
+            found = world.thread(tid, self._source.events.page(tid, after=after, before=before, limit=limit))
+            return found | {"live_page": _live_page(world, world.repo_of(tid)) is not None}
+
+        return await self._ask(request, question)
+
+    async def live_page(self, request: web.Request) -> web.Response:
+        name = request.match_info["name"]
+
+        def question(world: World) -> dict | None:
+            path = world.repo_path(name)
+            return path and self._source.live_pages.page(path, world.now)
+
+        return await self._ask(request, question)
+
+    async def live_row(self, request: web.Request) -> web.Response:
+        name, card, row = (request.match_info[k] for k in ("name", "card", "row"))
+
+        def question(world: World) -> dict | None:
+            path = world.repo_path(name)
+            return path and self._source.live_pages.row(path, card, row, world.now)
 
         return await self._ask(request, question)
 
     # --- What the owner sends ---
 
     async def say(self, request: web.Request) -> web.Response:
-        too_long = f"That message is too long. {SAY_CHARS:,} characters is the most."
-        asked = await _sent_json(request, SAY_BYTES, too_long=too_long)
-        text = asked.get("text")
-        if not isinstance(text, str):
-            raise Refused(400, "bad_request", "Send a text.")
-        # Half an emoji cannot be written to a file, and a NUL ends an argument.
-        text = text.encode("utf-8", "replace").decode("utf-8").replace("\0", "").strip()
-        if not text:
-            raise Refused(400, "bad_request", "There is nothing in that message.")
-        if len(text) > SAY_CHARS:
-            raise Refused(413, "bad_request", too_long)
-        return await self._send(request, asked, lambda tid, cid: self._inbox.say(tid, cid, text))
+        asked, text = await _sent_text(request)
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            return {"state": await self._inbox.say(tid, client_id, text)}
+
+        return await self._send(request, asked, send)
 
     async def pick(self, request: web.Request) -> web.Response:
         asked = await _sent_json(request, PAIR_BYTES)
         button = asked.get("button")
         if not isinstance(button, str):
             raise Refused(400, "bad_request", "Send a button.")
-        return await self._send(request, asked, lambda tid, cid: self._inbox.pick(tid, cid, button))
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            return {"state": await self._inbox.pick(tid, client_id, button)}
+
+        return await self._send(request, asked, send)
+
+    async def start(self, request: web.Request) -> web.Response:
+        """A new session about a project's Live page, or about one row on it."""
+        asked, text = await _sent_text(request)
+        repo, about = request.match_info["name"], _about(asked.get("about"))
+
+        def find(world: World) -> Start:
+            """From the file, never from what the client says is in it."""
+            path = world.repo_path(repo)
+            if path is None:
+                raise NotSent("not_found", "The bot does not know this project.")
+            if about is None:
+                return Start(text, live_page.about_page(LIVE_PAGE_SCRIPT), "Live")
+            found = self._source.live_pages.row(path, *about, world.now)
+            if found is None:
+                raise NotSent("stale", "This result is no longer on the page, so nothing was sent.")
+            return Start(text, live_page.about_row(LIVE_PAGE_SCRIPT, path, found),
+                         ", ".join(("Live", found["card"]["title"], found["row"]["title"])))
+
+        async def send(client_id: str) -> dict:
+            state, thread_id = await self._inbox.start(repo, client_id, lambda: self._source.ask(find))
+            return {"state": state, "thread_id": thread_id}
+
+        return await self._send(request, asked, send)
 
     async def _send(self, request: web.Request, asked: dict,
-                    send: Callable[[str, str], Awaitable[State]]) -> web.Response:
+                    send: Callable[[str], Awaitable[dict]]) -> web.Response:
         client_id = asked.get("id")
         if not (isinstance(client_id, str) and _CLIENT_ID.fullmatch(client_id)):
             raise Refused(400, "bad_request", "Send an id.")
@@ -398,14 +484,14 @@ class Api:
         except TooManyTries as exc:
             raise Refused(429, "rate_limited", "That is a lot of messages. Wait a moment.", exc.retry_after) from None
         try:
-            state = await send(request.match_info["id"], client_id)
+            answer = await send(client_id)
         except NotSent as exc:
             status, message = _NOT_SENT[exc.code]
             raise Refused(status, exc.code, exc.message or message) from None
         finally:
             # The page asks again right away and should see what this changed.
             self._source.drop()
-        return web.json_response({"state": state}, headers={"Cache-Control": "no-store"})
+        return web.json_response(answer, headers={"Cache-Control": "no-store"})
 
     async def file(self, request: web.Request) -> web.Response:
         answer = await self._source.run(self._files.get, request.match_info["file"])

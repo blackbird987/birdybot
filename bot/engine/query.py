@@ -189,7 +189,9 @@ async def on_text(ctx: RequestContext, text: str) -> None:
     # A tapped choice is a label the session wrote, not something the person
     # typed, so it never short-circuits into a repo command. A replay can be a
     # tapped choice that waited (replay_queue.replay_source), so neither does it.
-    await _run_query(ctx, text, fast_repo_commands=ctx.source not in ("choice_tap", "replay"))
+    # Nor does a text with a note behind it, where a stranger can have a say.
+    await _run_query(ctx, text, fast_repo_commands=(
+        ctx.source not in ("choice_tap", "replay") and not ctx.has_note))
 
 
 async def _run_query(

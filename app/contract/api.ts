@@ -232,6 +232,17 @@ export interface RepoResponse extends ActiveSessions {
   };
   /** Newest first. */
   branches: BranchEntry[];
+  /** What the Live page of this project holds. Null when it puts out nothing. */
+  live_page: {
+    /** @asType integer */
+    cards: number;
+    /**
+     * What is wrong with its files as a whole. A card that is old or could not
+     * be read is not counted: that takes reading them.
+     * @asType integer
+     */
+    problems: number;
+  } | null;
 }
 
 /** Newer than `after`, older than `before`, or with neither the newest page. */
@@ -265,6 +276,131 @@ export interface ThreadResponse {
   live: LiveSession | null;
   /** The family it is in, as the parent or as a member. */
   family: FamilySummary | null;
+  /** Whether its project has a Live page. */
+  live_page: boolean;
+}
+
+/** @asType integer */
+export type WholeNumber = number;
+
+/** Always drawn as an icon with words, never as colour alone. */
+export type LiveTone = "ok" | "problem" | "off";
+
+export interface LiveStats {
+  kind: "stats";
+  title: string | null;
+  /** 1 to 12. One on its own is the headline of its card. */
+  stats: { value: string; label: string; tone: LiveTone | null }[];
+}
+
+export interface LiveChart {
+  kind: "chart";
+  title: string | null;
+  form: "bars" | "line";
+  /** In order. Null is a gap: nothing was measured, which is not zero. */
+  points: { label: string; value: number | null }[];
+  /** Goes around every number, like "$" or "%". Empty for none. */
+  prefix: string;
+  suffix: string;
+  /** Digits behind the decimal point. Null leaves it to the app. */
+  decimals: WholeNumber | null;
+  caption: string | null;
+}
+
+export interface LiveRow {
+  /** Chosen by the project, and free text: encode it in an address. */
+  id: string;
+  title: string;
+  tag: string | null;
+  text: string | null;
+  value: string | null;
+  at: number | null;
+  tone: LiveTone | null;
+  /** Whether `GET repos/{name}/live/{card}/{row}` has more about it. */
+  has_detail: boolean;
+}
+
+export interface LiveList {
+  kind: "list";
+  title: string | null;
+  rows: LiveRow[];
+  /** How many there are, when that is more than the rows given here. */
+  total: WholeNumber | null;
+  /** What to say when there are no rows. */
+  empty: string | null;
+}
+
+export interface LiveStatus {
+  kind: "status";
+  title: string | null;
+  word: string;
+  tone: LiveTone;
+  text: string | null;
+  /** Since when. */
+  at: number | null;
+}
+
+export interface LiveText {
+  kind: "text";
+  title: string | null;
+  text: string;
+}
+
+export interface LiveLink {
+  kind: "link";
+  title: string | null;
+  label: string;
+  /** http or https. */
+  url: string;
+}
+
+/** A kind the server does not know. The rest of the card is still good. */
+export interface LiveUnknown {
+  kind: "unknown";
+  name: string;
+}
+
+/**
+ * What a project's results are made of. A new kind needs an entry in `KINDS` of
+ * bot/live_page.py, a type here, a component in `BLOCKS` and a part of
+ * docs/live-page-guide.md.
+ */
+export type LiveBlock = LiveStats | LiveChart | LiveList | LiveStatus | LiveText | LiveLink | LiveUnknown;
+
+export interface LiveCardHead {
+  /** The name of its file, without the ending. */
+  name: string;
+  title: string;
+  /** The moment the data is from. Null when the card could not be read. */
+  updated_at: number | null;
+  /** Seconds between two updates. Null for something that was made once. */
+  every: number | null;
+  /** What the figures cover, like "7 days". */
+  scope: string | null;
+  /** What could not be read. The blocks are what is left, and often there are none. */
+  problem: string | null;
+  /** It should have been updated since. The server's clock decides. */
+  stale: boolean;
+}
+
+export interface LiveCard extends LiveCardHead {
+  blocks: LiveBlock[];
+}
+
+/** What a project puts out: its results, not how its jobs are doing. */
+export interface LivePageResponse {
+  generated_at: number;
+  /** About the page as a whole, like more cards than fit. */
+  problems: string[];
+  cards: LiveCard[];
+}
+
+/** One row of a list, with what the project has to say about it. */
+export interface LiveRowResponse {
+  generated_at: number;
+  card: LiveCardHead;
+  row: LiveRow;
+  detail: LiveBlock[];
 }
 
 /** What a phone sends to get in: the code from `/app pair`, good for one use. */
@@ -308,6 +444,23 @@ export interface SentResponse {
    * on from there when the owner says so.
    */
   state: "sent" | "held";
+}
+
+/** Starts a session in a project, about its Live page or one row of it. */
+export interface StartRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  text: string;
+  /** Which row, not what it says: the server reads that itself. */
+  about: { kind: "page" } | { kind: "row"; card: string; row: string };
+}
+
+export interface StartResponse extends SentResponse {
+  /** The session that was started, also when what was typed is held. */
+  thread_id: string;
 }
 
 /** One message on the event stream. A reconnect sends the last event id. */
