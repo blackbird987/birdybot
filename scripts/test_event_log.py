@@ -1458,6 +1458,98 @@ def new_tap(*, custom_id: str, rows=()) -> SimpleNamespace:
         followup=SimpleNamespace(send=AsyncMock()), channel=SimpleNamespace(id=THREAD, name="t", send=AsyncMock()))
 
 
+async def test_direct_lines() -> None:
+    """Lines posted on the channel itself, past the messenger."""
+    print("lines that skip the messenger")
+
+    def new_thread(send) -> FakeThread:
+        thread = FakeThread()
+        thread.send = send
+        return thread
+
+    async def picked(send):
+        bot = new_bot()
+        tap = new_tap(custom_id="choice:q-1:1")
+        tap.channel.send = send
+        with patched(interactions, _strip_choice_row=AsyncMock()), sessions() as prompts:
+            choices.open_offer(bot._ctx(T), new_inst(), ["Keep it", "Rename it"], "900")
+            await interactions.handle(bot, tap)
+            await drain()
+        return len(prompts) == 1
+
+    async def attachment_notice(send):
+        message = new_message("look", FakeAtt(1, "tool.exe", b"x"))
+        message.channel.send = send
+        with sessions() as prompts:
+            await new_bot()._route_screened(message, OWNER, secret_door.DoorResult(text="look"))
+            await drain()
+        return prompts == ["look"]
+
+    async def unscreened(send):
+        message = new_message("hello")
+        message.channel.send = send
+        with sessions() as prompts, patched(secret_door, screen_message=AsyncMock(side_effect=RuntimeError("bug"))):
+            await new_bot().on_message(message)
+        return prompts == []
+
+    async def dropped_retry(send):
+        inst = SimpleNamespace(id="q-1", cooldown_channel_id=T, cooldown_retry_at="soon")
+        client = SimpleNamespace(get_channel=lambda _cid: new_thread(send))
+        await app._drop_cooldown_retry(MagicMock(), inst, client)
+        return inst.cooldown_retry_at is None
+
+    async def unhidden(send):
+        manager = forums.ForumManager.__new__(forums.ForumManager)
+        manager._store = MagicMock()
+        manager._client = SimpleNamespace(get_channel=lambda _cid: new_thread(send))
+        manager.unhide_repo_forum = AsyncMock()
+        return await manager.wake_repo_if_dormant("myrepo", T)
+
+    async def archived(send):
+        # As the bot calls it, inside the recorded close.
+        thread = new_thread(send)
+        thread.archived, thread.edit = False, AsyncMock()
+        adapter = DiscordMessenger.__new__(DiscordMessenger)
+        info = SimpleNamespace(user_ids={"1"})
+        adapter._bot = SimpleNamespace(user=None, _forums=SimpleNamespace(
+            thread_to_project=lambda _cid: (None, info), post_archive_entry=AsyncMock()))
+        adapter._resolve_channel = AsyncMock(return_value=thread)
+        with patched(asyncio, sleep=AsyncMock()):
+            return await RecordingMessenger(adapter).close_conversation(T)
+
+    cases = [
+        (picked, "owner picked: **Rename it**", {"silent": True}),
+        (attachment_notice, "tool.exe", {}),
+        (unscreened, "couldn't screen that message", {}),
+        (dropped_retry, "I skipped it to save usage", {"silent": True}),
+        (unhidden, "`myrepo` was hidden", {}),
+        (archived, "Thread archived. <@1>", {}),
+    ]
+    for case, words, data in cases:
+        name = case.__name__
+        send = AsyncMock(return_value=SimpleNamespace(id=4242))
+        with running() as log:
+            ok = await case(send)
+        lines = [e for e in log.events if e["kind"] == "message"]
+        check(ok and send.await_count == 1 and len(lines) == 1, f"{name}: one line sent, one event", log.events)
+        line = lines[0] if lines else {}
+        check(line.get("message_id") == "4242" and line.get("thread_id") == T and line.get("actor") == "bot"
+              and words in line.get("body", "") and line.get("body") == send.await_args.args[0]
+              and line.get("data") == data, f"{name}: the text as sent, with its message id", line)
+        if case is picked:
+            check([k for k in kinds(log.events) if k in ("tap", "message")] == ["tap", "message"],
+                  "picked: after the tap that caused it", kinds(log.events))
+        for label, send in (("a send that fails", AsyncMock(side_effect=RuntimeError("discord down"))),
+                            ("a send that returns nothing", AsyncMock(return_value=None))):
+            with running() as log:
+                ok = await case(send)
+            lines = [e for e in log.events if e["kind"] == "message"]
+            check(len(lines) == 1 and lines[0]["data"].get("delivered") is False and lines[0]["message_id"] is None,
+                  f"{name}: {label} is logged as not delivered", lines)
+            # A thread that could not be told still stays open, as before.
+            check(ok or (case is archived and send.side_effect), f"{name}: {label} breaks nothing", ok)
+
+
 async def test_warnings() -> None:
     print("a hook that keeps failing")
 
@@ -1826,7 +1918,8 @@ def test_purge() -> None:
 
 def main() -> int:
     tests = [test_inert, test_store, test_trouble, test_wrapper, test_results, test_progress,
-             test_edit_results, test_secrets, test_inbound, test_door, test_held_voice, test_sources, test_warnings, test_script,
+             test_edit_results, test_secrets, test_inbound, test_door, test_held_voice, test_sources, test_direct_lines,
+             test_warnings, test_script,
              test_purge]
     try:
         for test in tests:

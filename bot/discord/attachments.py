@@ -24,6 +24,7 @@ from typing import Awaitable, Callable
 import discord
 
 from bot import config
+from bot.platform.recording import send_line
 
 log = logging.getLogger(__name__)
 
@@ -422,7 +423,7 @@ async def ingest_attachments(
         if quiet:
             return
         try:
-            await message.channel.send("\n".join(_attach_problems))
+            await send_line(message.channel, "\n".join(_attach_problems))
         except Exception:
             log.warning("Failed to send attachment notice", exc_info=True)
         _attach_problems.clear()

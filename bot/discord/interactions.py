@@ -24,7 +24,7 @@ from bot.engine.directives import choices as choices_mod
 from bot.platform.base import ButtonSpec
 from bot.platform.formatting import MODE_COLOR, VALID_EFFORTS, VALID_MODES, effort_name, mode_name
 from bot.platform.modes import cap_mode
-from bot.platform.recording import person
+from bot.platform.recording import person, send_line
 from bot.store import event_log
 
 if TYPE_CHECKING:
@@ -578,12 +578,13 @@ async def _handle_choice_tap(
         repo=offer.get("repo"), index=idx,
         seconds=choices_mod._age(offer),
     )
+    _record_tap(interaction, btn_access, label=label)  # before the line it causes
     name = discord.utils.escape_mentions(
         discord.utils.escape_markdown(interaction.user.display_name))
     shown = discord.utils.escape_mentions(discord.utils.escape_markdown(label))
     try:
-        await interaction.channel.send(
-            f"{name} picked: **{shown}**", silent=True,
+        await send_line(
+            interaction.channel, f"{name} picked: **{shown}**", silent=True,
             allowed_mentions=discord.AllowedMentions.none(),
         )
     except Exception:
@@ -603,7 +604,6 @@ async def _handle_choice_tap(
     )
     ctx.user_id = str(interaction.user.id)
     ctx.user_name = interaction.user.display_name
-    _record_tap(interaction, btn_access, label=label)
     ctx.inbound_logged = True  # the tap is what started this turn
     if t_info is not None:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)

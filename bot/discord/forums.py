@@ -30,7 +30,7 @@ from bot.discord.titles import is_limit_message_title, read_ai_title
 from bot.engine import repo_desc
 from bot.engine import sessions as sessions_mod
 from bot.platform.base import RequestContext
-from bot.platform.recording import one_event
+from bot.platform.recording import one_event, send_line
 from bot.platform.redact import redact_secrets
 
 if TYPE_CHECKING:
@@ -733,7 +733,8 @@ class ForumManager:
             try:
                 ch = self._client.get_channel(int(notify_channel_id))
                 if isinstance(ch, (discord.TextChannel, discord.Thread)):
-                    await ch.send(
+                    await send_line(
+                        ch,
                         f"-# `{repo_name}` was hidden; un-hiding it, work "
                         f"just started here.")
             except Exception:

@@ -52,7 +52,7 @@ from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import quiet as quiet_mod
 from bot.platform.base import RequestContext, delete_after
-from bot.platform.recording import RecordingMessenger, person, record_inbound
+from bot.platform.recording import RecordingMessenger, person, record_inbound, send_line
 from bot.services.twitter import enrich_with_tweets
 from bot.store import event_log
 
@@ -652,7 +652,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         except Exception:
             log.exception("Secret door failed on a message in %s", message.channel.id)
             try:
-                await message.channel.send(
+                await send_line(
+                    message.channel,
                     "I couldn't screen that message for secrets, so I did not "
                     "send it to the session. Try again.",
                 )

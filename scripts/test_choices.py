@@ -536,6 +536,7 @@ def case_tap_handler(tmp: Path) -> None:
     stripped: list[int] = []
     followups: list[tuple[str, bool]] = []
     posted: list[str] = []
+    order: list[str] = []
     saved: list[int] = []
 
     info = types.SimpleNamespace(session_id="sess-1", user_ids=set())
@@ -593,7 +594,13 @@ def case_tap_handler(tmp: Path) -> None:
             followups.append((text, ephemeral))
 
     class _Channel:
+        id = 777
+        fails = False
+
         async def send(self, text, **_kw):  # noqa: ANN001
+            order.append("line")
+            if self.fails:
+                raise RuntimeError("discord down")
             posted.append(text)
 
     def interaction(msg_id: int, uid: int = 42):
@@ -612,6 +619,9 @@ def case_tap_handler(tmp: Path) -> None:
     access = types.SimpleNamespace(is_owner=False, allowed=True)
     orig_on_text = commands.on_text
     orig_strip = interactions._strip_choice_row
+    orig_record = interactions._record_tap
+    interactions._record_tap = lambda _i, _a, *, label=None, stale=False: order.append(
+        "stale tap" if stale else f"tap {label}")
     commands.on_text = fake_on_text
     interactions._strip_choice_row = fake_strip
     try:
@@ -635,6 +645,8 @@ def case_tap_handler(tmp: Path) -> None:
                followups == [(choices.STALE_TAP_TEXT, True)], repr(followups))
         _check("both taps strip the row", len(stripped) == 2, repr(stripped))
         _check("picked line posted, escaped", posted == ["Guest\\* picked: **Rename it**"], repr(posted))
+        _check("tap recorded once, ahead of its line",
+               [o for o in order if o != "stale tap"] == ["tap Rename it", "line"], repr(order))
         _check("tapped logged", any(e["event"] == "tapped" and e["index"] == 1 for e in _events(tmp)))
 
         # A tap on another card with an offer open elsewhere.
@@ -647,7 +659,17 @@ def case_tap_handler(tmp: Path) -> None:
         asyncio.run(interactions._handle_choice_tap(_Bot(), interaction(901), "q-1:0", access))
         _check("tap on the live card runs", ran and ran[0][1] == "User picked: Keep it", repr(ran))
         _check("a repeat tracker save is skipped", saved == [1], repr(saved))
+
+        # A picked line that cannot be posted costs the line, not the turn.
+        ran.clear()
+        order.clear()
+        choices.open_offer(ctx, _inst(), ["Keep it", "Rename it"], "902")
+        _Channel.fails = True
+        asyncio.run(interactions._handle_choice_tap(_Bot(), interaction(902), "q-1:0", access))
+        _check("tap runs when the picked line fails", len(ran) == 1, repr(ran))
+        _check("and is still recorded once", order == ["tap Keep it", "line"], repr(order))
     finally:
+        interactions._record_tap = orig_record
         commands.on_text = orig_on_text
         interactions._strip_choice_row = orig_strip
 
