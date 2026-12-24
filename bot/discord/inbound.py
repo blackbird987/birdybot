@@ -25,7 +25,7 @@ import discord
 from bot.engine import commands
 from bot.engine.directives import choices as choices_mod
 from bot.platform.base import RequestContext
-from bot.platform.recording import person, record_inbound
+from bot.platform.recording import person, record_inbound, send_line
 from bot.services.twitter import enrich_with_tweets
 from bot.store import event_log
 
@@ -195,7 +195,7 @@ class Picked:
     offer: dict
     idx: int
     label: str
-    # Writes the tap event. Called once, right before the turn starts.
+    # Writes the tap event. Called once, before anything else the tap leads to.
     log_tap: Callable[[], None]
 
 
@@ -209,11 +209,12 @@ async def run_choice(bot: ClaudeBot, picked: Picked) -> None:
         repo=offer.get("repo"), index=idx,
         seconds=choices_mod._age(offer),
     )
+    picked.log_tap()  # before the line it causes
     name = discord.utils.escape_mentions(discord.utils.escape_markdown(picked.user_name))
     shown = discord.utils.escape_mentions(discord.utils.escape_markdown(label))
     try:
-        await channel.send(
-            f"{name} picked: **{shown}**", silent=True,
+        await send_line(
+            channel, f"{name} picked: **{shown}**", silent=True, repeats="tap",
             allowed_mentions=discord.AllowedMentions.none(),
         )
     except Exception:
@@ -233,7 +234,6 @@ async def run_choice(bot: ClaudeBot, picked: Picked) -> None:
     )
     ctx.user_id = str(picked.user_id)
     ctx.user_name = picked.user_name
-    picked.log_tap()
     ctx.inbound_logged = True  # the tap is what started this turn
     if t_info is not None:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)

@@ -1369,6 +1369,11 @@
               "const": true,
               "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
             },
+            "repeats": {
+              "type": "string",
+              "const": "tap",
+              "description": "The line only says again, for Discord, what an event of this kind in the same thread says."
+            },
             "message_ids": {
               "type": "array",
               "items": {

@@ -116,6 +116,24 @@ def one_event(
         record_sent(kind, thread_id, pieces.body, pieces.ids, data=pieces.data, **fields)
 
 
+async def send_line(channel: Any, text: str, *, repeats: str | None = None, **kwargs: Any) -> Any:
+    """``channel.send`` for a line that skips the messenger, logged as one event.
+
+    Raises what the send raises, so callers keep their own ``try``. A channel
+    that returns no message is logged as not delivered and breaks nothing.
+    ``repeats`` is the kind of event this line only says again for Discord, so
+    a reader that shows that event can leave the line out.
+    """
+    data = send_data(silent=kwargs.get("silent"))
+    if repeats:
+        data["repeats"] = repeats
+    with one_event("message", str(getattr(channel, "id", "")) or None, text, data=data) as sent:
+        message = await channel.send(text, **kwargs)
+        if (message_id := getattr(message, "id", None)) is not None:
+            sent.ids.append(str(message_id))
+    return message
+
+
 def person(is_owner: bool) -> str:
     return "owner" if is_owner else "guest"
 

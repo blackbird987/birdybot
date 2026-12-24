@@ -159,6 +159,7 @@ EXPECTED_KEYS = frozenset({
     "watch_counter",
     "sandboxed_repos",
     "choice_offers",
+    "app_sends",
     "recaps",
     "hidden_notes",
 })
@@ -469,6 +470,9 @@ def fixture_state() -> dict:
             "instance_id": "q-77", "msg_id": "msg-901",
             "labels": ["Keep it", "Rename it"], "offered_at": 1760000000.25,
             "repo": "alpha"}},
+        "app_sends": {"client-1": {
+            "thread_id": "chan-choice", "message_ids": ["msg-910", "msg-911"],
+            "at": 1760000000.125}},
         "recaps": {"chan-card": {
             "msg_id": "msg-902", "posted_at": 1760000000.5, "repo": "alpha",
             "headline": "Login fixed", "open_items": ["Log in on a phone"],
@@ -595,6 +599,7 @@ def _check_fixture_getters(store: StateStore) -> None:
     _eq("account alerts", store.get_account_alerts(), fx["account_alerts"])
     _eq("sandboxed repos", store.sandbox_entries(), fx["sandboxed_repos"])
     _eq("choice offers", store.list_choice_offers(), fx["choice_offers"])
+    _eq("messages sent from the app", store.list_app_sends(), fx["app_sends"])
     _eq("end card records", store.list_recaps(), fx["recaps"])
     _eq("hidden notes", store.get_hidden_note("chan-note"),
         fx["hidden_notes"]["chan-note"])
@@ -745,6 +750,7 @@ def _populate_through_api(store: StateStore) -> None:
                                            "labels": ["A", "B"], "offered_at": 1.0})
     store.put_recap("chan-card", {"msg_id": "m-2", "posted_at": time.time(),
                                   "open_items": ["A"], "held": False})
+    store.put_app_send("client-1", "chan-choice", ["m-910"])
     store.put_hidden_note("chan-note", {"hits": ["password"], "at": time.time()})
     store.set_account_alert(work, "logged_out", "2026-10-10T00:00:00+00:00",
                             "fp-work-2")

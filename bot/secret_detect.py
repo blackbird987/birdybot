@@ -582,6 +582,118 @@ def scan(text: str, *, attachment: bool = False) -> list[Finding]:
     return _with_names(text, _settle(found))
 
 
+# --- Speech ----------------------------------------------------------------
+
+# What a password *is* in ordinary talk. The transcriber adds the comma or full
+# stop, and typed text counts that as the symbol of a password value.
+_SPOKEN_STATES = frozenset(
+    "wrong correct incorrect invalid valid required optional missing expired unknown "
+    "different changed rejected accepted needed hidden visible broken public private "
+    "secure insecure weak strong stored saved empty stale outdated shared random unique "
+    "hashed encrypted "
+    "verkeerd ongeldig geldig verplicht optioneel verlopen onbekend anders gewijzigd "
+    "veranderd geweigerd nodig verborgen zichtbaar kapot openbaar onveilig veilig "
+    "opgeslagen vergeten willekeurig juist".split()
+)
+_SPOKEN_DIGITS = frozenset(
+    "zero one two three four five six seven eight nine "
+    "nul een twee drie vier vijf zes zeven acht negen".split()
+)
+_SPOKEN_SYMBOLS = frozenset(
+    "dash hyphen underscore dot slash capital uppercase lowercase letter "
+    "streepje koppelteken liggend punt hoofdletter kleine".split()
+)
+_NL_PASSWORD_PATTERN = re.compile(
+    r"(?i)(?<![\w-])(?:[a-z-]*wachtwoord|wachtzin|wachtwoordzin)[ \t]*(?:is\b|:|=)[ \t]*"
+    r"[\"'`]?([^\s\"'`]{6,512})"
+)
+_NL_KEY_PATTERN = re.compile(
+    r"(?i)(?<![\w-])[a-z-]*sleutel[ \t]*(?:is\b|:|=)[ \t]*[\"'`]?([A-Za-z0-9_./+=-]{6,512})"
+)
+_SPOKEN_TOKEN = re.compile(r"[A-Za-z0-9]+")
+_SPOKEN_GAP_MAX = 3
+_SPELLED_MIN = 12
+_SPELLED_PIECES_MIN = 3
+_CODE_LIKE = re.compile(r"(?<!\S)(?=\S*[A-Za-z])(?=\S*\d)\S{6,}")
+
+
+def _spoken_kind(token: str) -> str:
+    """What a word is when a key is read out loud. Empty for an ordinary word."""
+    low = token.lower()
+    if low in _SPOKEN_SYMBOLS:
+        return "symbol"
+    if low in _SPOKEN_DIGITS:
+        return "digit"
+    if len(token) == 1 or any(ch.isdigit() for ch in token) or (token.isupper() and len(token) <= 8):
+        return "chars"
+    return ""
+
+
+def _spelled_out(text: str) -> list[Finding]:
+    """Keys read out in letters, digits or short groups: "k f 9 dash q 2 x"."""
+    out: list[Finding] = []
+    run: list[re.Match] = []
+
+    def flush() -> None:
+        while run and _spoken_kind(run[-1].group()) == "symbol":
+            run.pop()
+        parts = [(m.group(), _spoken_kind(m.group())) for m in run]
+        parts = [(token, kind) for token, kind in parts if kind != "symbol"]
+        size = sum(1 if kind == "digit" else len(token) for token, kind in parts)
+        chars = "".join(token for token, kind in parts if kind == "chars")
+        has_digit = any(kind == "digit" for _, kind in parts) or any(ch.isdigit() for ch in chars)
+        has_alpha = any(ch.isalpha() for ch in chars)
+        if size >= _SPELLED_MIN and len(parts) >= _SPELLED_PIECES_MIN and has_digit and has_alpha:
+            start, end = run[0].start(), run[-1].end()
+            out.append(Finding(ASK, start, end, text[start:end], "spelled", ""))
+        run.clear()
+
+    for m in _SPOKEN_TOKEN.finditer(text):
+        if not _spoken_kind(m.group()):
+            flush()
+            continue
+        if run and m.start() - run[-1].end() > _SPOKEN_GAP_MAX:
+            flush()
+        run.append(m)
+    flush()
+    return out
+
+
+def scan_speech(text: str) -> list[Finding]:
+    """``scan`` for a voice note's transcript, where the typed rules misread talk.
+
+    Only a vendor prefix, a PEM block or an xprv is certain. Twelve common words
+    in a row are often on the seed list by chance, so that is a question here.
+    Added on top: Dutch labels and keys spelled out loud. Everything uncertain is
+    for a person to answer, never for the caller to cut out: a misheard or
+    repeated key leaves pieces behind.
+    """
+    if not text:
+        return []
+    found = [
+        dataclasses.replace(f, tier=ASK) if f.shape == "seed_phrase" else f for f in scan(text)
+    ]
+    for m in _NL_PASSWORD_PATTERN.finditer(text):
+        if _value_is_secretish(m.group(1)):
+            found.append(Finding(ASK, m.start(1), m.end(1), m.group(1), "password", ""))
+    for m in _NL_KEY_PATTERN.finditer(text):
+        value = m.group(1)
+        if any(ch.isalpha() for ch in value) and any(ch.isdigit() for ch in value):
+            found.append(Finding(ASK, m.start(1), m.end(1), value, "labelled", ""))
+
+    # "The password is wrong, it should be Welkom2024!" still has to ask.
+    last_code = max((m.end() for m in _CODE_LIKE.finditer(text)), default=-1)
+
+    def is_state(f: Finding) -> bool:
+        return (
+            f.shape == "password"
+            and f.value.strip(".,!?;:\u2026)").lower() in _SPOKEN_STATES
+            and last_code <= f.end
+        )
+
+    return _settle([f for f in found if not is_state(f)] + _spelled_out(text))
+
+
 def replace_findings(text: str, findings: list[Finding], replacement: str = REMOVED) -> str:
     """``text`` with each finding's span replaced. Findings must not overlap."""
     if not findings:

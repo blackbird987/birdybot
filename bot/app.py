@@ -24,6 +24,7 @@ from bot.engine import commands as engine_commands
 from bot.engine import secret_scan, usage_brake
 from bot.platform.base import NotificationService
 from bot.platform.formatting import redact_secrets
+from bot.platform.recording import send_line
 from bot.platform.redact import RedactingFormatter
 from bot.procutil import (
     clear_stop_request,
@@ -854,7 +855,8 @@ async def _drop_cooldown_retry(store, inst, discord_bot):
     try:
         ch = discord_bot.get_channel(int(channel_id))
         if ch:
-            await ch.send(
+            await send_line(
+                ch,
                 "This thread was waiting to re-run an automatic follow-up "
                 "after the usage limit. I skipped it to save usage; reply "
                 "here if you want it to continue.",

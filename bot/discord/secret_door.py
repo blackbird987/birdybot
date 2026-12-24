@@ -41,6 +41,7 @@ from bot.discord.attachments import (
     _extract_docx_text,
 )
 from bot.platform.base import ButtonSpec
+from bot.platform.recording import send_line
 from bot.secret_detect import ASK, BURN, REMOVED, SURE, Finding
 
 if TYPE_CHECKING:
@@ -81,6 +82,10 @@ class DoorResult:
     ``prefetched`` the raw bytes of what it fetched because the message was
     about to go. Ingest uses both instead of reading the attachment again, so it
     can never pick up an unscanned body. ``consumed`` is what it must skip.
+
+    ``transcripts`` holds the words of a voice note the owner has answered for,
+    by attachment id, so the second pass neither transcribes nor asks again.
+    Only ``resolve_hold`` fills it, and it stays out of the repr.
     """
 
     proceed: bool = True
@@ -90,6 +95,7 @@ class DoorResult:
     prefetched: dict[int, bytes] = field(default_factory=dict)
     sanitized: dict[int, str] = field(default_factory=dict)
     consumed: set[int] = field(default_factory=set)
+    transcripts: dict[int, str] = field(default_factory=dict, repr=False)
 
 
 @dataclass
@@ -109,7 +115,11 @@ class _Report:
 
 @dataclass
 class Hold:
-    """A message waiting on the owner. In memory only: the text is never written."""
+    """A message waiting on the owner. In memory only: the text is never written.
+
+    ``voice_att`` is the attachment id of a held voice note and ``transcript``
+    its words, which live nowhere else while they wait.
+    """
 
     hold_id: str
     message: discord.Message | None
@@ -127,6 +137,8 @@ class Hold:
     hold_msg_id: str | None = None
     ephemeral_msg: Any = None
     timeout_task: asyncio.Task | None = None
+    voice_att: int | None = None
+    transcript: str = field(default="", repr=False)
 
 
 _holds: dict[str, Hold] = {}
@@ -563,6 +575,8 @@ async def _prefetch_rest(message: discord.Message, door: DoorResult) -> None:
     for att in message.attachments:
         if att.id in door.sanitized or att.id in door.consumed or att.id in door.prefetched:
             continue
+        if att.id in door.transcripts:
+            continue
         ext = Path(att.filename or "").suffix.lower()
         wanted = (
             (ext in ATTACH_IMAGE_EXTS and att.size <= ATTACH_IMAGE_MAX)
@@ -661,17 +675,40 @@ def edit_needs_door(content: str) -> bool:
 
 def transcript_screen(
     bot: ClaudeBot, message: discord.Message, door: DoorResult,
-) -> Callable[[str], Awaitable[str]]:
+    access: AccessResult, *, routes: bool = True,
+) -> Callable[[str, int], Awaitable[str | None]]:
     """Ingest runs this on a voice note's words before logging or echoing them.
 
-    Any hit removes the whole transcript and vaults nothing: speech to text gets
-    keys wrong, and a wrong key under a right name is worse than none.
+    It returns the words to use, or None when the note goes nowhere for now.
+
+    A certain hit removes the whole transcript and deletes the message. An
+    uncertain one waits for the owner's answer, like typed text, and a guest is
+    asked to record it again. It is always the whole note: speech to text gets
+    keys wrong, so cutting out one stretch leaves pieces of a real key behind.
+    Nothing is ever vaulted, because a wrong key under a right name is worse
+    than none. ``routes`` is False where no session can start, so there is
+    nothing to hold the note for.
     """
 
-    async def screen(cleaned: str) -> str:
-        findings = await asyncio.to_thread(secret_detect.scan, cleaned)
+    async def screen(cleaned: str, att_id: int) -> str | None:
+        if att_id in door.transcripts:
+            return door.transcripts[att_id]
+        findings = _without_dismissed(
+            await asyncio.to_thread(secret_detect.scan_speech, cleaned))
         if not findings:
             return cleaned
+        if all(f.tier == ASK for f in findings):
+            if not routes:
+                return REMOVED
+            if access.is_owner:
+                await _open_hold(
+                    bot, message=message, access=access, channel_id=str(message.channel.id),
+                    repo=None, door=door, asks=_open_asks(findings), route=True,
+                    voice_att=att_id, transcript=cleaned,
+                )
+            else:
+                await _tell_guest_to_rerecord(bot, message)
+            return None
         report = _Report()
         await _prefetch_rest(message, door)
         door.deleted = await _delete(message, report) or door.deleted
@@ -686,7 +723,38 @@ def transcript_screen(
     return screen
 
 
+async def _tell_guest_to_rerecord(bot: ClaudeBot, message: discord.Message) -> None:
+    try:
+        await bot.messenger.send_text(
+            str(message.channel.id),
+            "That voice note may hold a password or key, so I did not send it to the "
+            "session. Record it again without that part, and delete it if it was a "
+            "real secret.",
+        )
+    except Exception:
+        log.warning("Could not tell a guest about a voice note", exc_info=True)
+
+
 # --- Holds -----------------------------------------------------------------
+
+# What the owner reads about a held voice note. Fixed words by kind, never the
+# value or its end: this line goes into the event log.
+_HEARD = {
+    "password": "something after the word \"password\"",
+    "seed_phrase": "twelve or more words that could be a recovery phrase",
+    "spelled": "what could be a key spelled out",
+    "labelled": "a value after a word like \"key\" or \"token\"",
+    "bearer": "a value after a word like \"key\" or \"token\"",
+}
+
+
+def _voice_prompt(asks: list[Finding]) -> str:
+    heard = " and ".join(dict.fromkeys(_HEARD.get(f.shape, "what could be a key") for f in asks))
+    return (
+        f"I'm holding that voice note back: I heard {heard}. Nothing has gone to the "
+        "session yet. **Secret** deletes the note and stores nothing, **Not a secret** "
+        "sends it as you said it."
+    )
 
 
 def _ask_summary(asks: list[Finding]) -> str:
@@ -696,12 +764,13 @@ def _ask_summary(asks: list[Finding]) -> str:
     return f"a value ending {tail}" if tail else "a short value"
 
 
-def _hold_rows(hold_id: str, asks: list[Finding]) -> list[list[ButtonSpec]]:
+def _hold_rows(hold_id: str, asks: list[Finding], *, voice: bool = False) -> list[list[ButtonSpec]]:
     row = [
         ButtonSpec("Secret", f"secret_hold_yes:{hold_id}"),
         ButtonSpec("Not a secret", f"secret_hold_no:{hold_id}"),
     ]
-    if any(secret_detect.is_private_key_candidate(a.value) for a in asks):
+    # Every secret in a voice note is thrown away, so there the kind does not matter.
+    if not voice and any(secret_detect.is_private_key_candidate(a.value) for a in asks):
         row.append(ButtonSpec("Private key", f"secret_hold_pk:{hold_id}"))
     return [row]
 
@@ -711,22 +780,25 @@ async def _open_hold(
     channel_id: str, repo: str | None, door: DoorResult, asks: list[Finding], route: bool,
     resume: Callable[[DoorResult], Awaitable[None]] | None = None,
     interaction: discord.Interaction | None = None,
+    voice_att: int | None = None, transcript: str = "",
     from_app: bool = False, on_drop: Callable[[], None] | None = None,
 ) -> bool:
-    """Ask the owner. False when the question could not be posted: nothing is
-    on hold then, and nobody will ever answer."""
+    """Hold a message and ask about it. False when the question could not be
+    posted: nothing is on hold or sent then, and whoever sent a message in Discord
+    is told (not for an edit or a modal)."""
     hold_id = secrets.token_urlsafe(9).replace("-", "x").replace("_", "y")
     hold = Hold(
         hold_id=hold_id, message=message, access=access, channel_id=channel_id,
         repo=repo, door=door, asks=asks, route=route, resume=resume,
-        from_app=from_app, on_drop=on_drop,
+        voice_att=voice_att, transcript=transcript, from_app=from_app, on_drop=on_drop,
     )
+    voice = voice_att is not None
     held = "holding back what you sent from the app" if from_app else "holding that back"
-    prompt = (
+    prompt = _voice_prompt(asks) if voice else (
         f"I'm {held}: it contains {_ask_summary(asks)} that may be a "
         "secret. Nothing has gone to the session yet."
     )
-    rows = _hold_rows(hold_id, asks)
+    rows = _hold_rows(hold_id, asks, voice=voice)
     # Registered before the buttons exist, so a fast tap finds it.
     _holds[hold_id] = hold
     if message is not None:
@@ -740,12 +812,14 @@ async def _open_hold(
         else:
             hold.hold_msg_id = await bot.messenger.send_text(channel_id, prompt, buttons=rows)
             if not hold.hold_msg_id:  # the channel could not be resolved
-                raise RuntimeError("no message was posted")
+                raise RuntimeError("the messenger returned no message id")
     except Exception:
         log.warning("Could not post a hold in %s; dropping it", channel_id, exc_info=True)
         _holds.pop(hold_id, None)
         if message is not None:
             _held_message_ids.discard(message.id)
+            if route:
+                await _tell_unasked(message, "voice note" if voice else "message")
         return False
     # A hold answered while the post was returning has nothing left to mark or time.
     if hold_id not in _holds:
@@ -758,6 +832,18 @@ async def _open_hold(
             log.warning("Hold marker not written: the vault file is unreadable")
     hold.timeout_task = _spawn(_expire_later(bot, hold_id))
     return True
+
+
+async def _tell_unasked(message: discord.Message, what: str) -> None:
+    """Sent on the channel itself, because the messenger is what just failed."""
+    try:
+        await send_line(
+            message.channel,
+            f"I couldn't ask you about that {what}, so I did not send it to the "
+            "session. Send it again.",
+        )
+    except Exception:
+        log.warning("Could not report a failed hold", exc_info=True)
 
 
 async def _close_hold(hold: Hold) -> None:
@@ -786,8 +872,16 @@ async def expire_hold(bot: ClaudeBot, hold_id: str) -> None:
     where = "It is still in the channel, so delete it if it held a secret. " if (
         hold.message is not None and not hold.door.deleted
     ) else ""
-    again = "Send it again from the app." if hold.from_app else "Paste it again to send it."
-    text = f"No answer in 10 minutes, so I dropped that message. {where}{again}"
+    if hold.voice_att is None:
+        again = "Send it again from the app." if hold.from_app else "Paste it again to send it."
+        text = f"No answer in 10 minutes, so I dropped that message. {where}{again}"
+    else:
+        # The door may have deleted it already, over a key in the caption.
+        gone = "" if where else "Its message was already deleted. "
+        text = (
+            "No answer in 10 minutes, so I dropped that voice note and the session "
+            f"did not get it. {where or gone}To use it, send it again."
+        )
     try:
         if hold.ephemeral_msg is not None:
             await hold.ephemeral_msg.edit(content=text, view=None)
@@ -803,7 +897,7 @@ async def resolve_hold(
     """Settle a hold. ``choice`` is yes, no or pk. Returns the line and buttons to show."""
     hold = _holds.pop(hold_id, None)
     if hold is None:
-        return "That hold has expired. Paste it again.", []
+        return "That hold has expired. Paste it again, or send the voice note again.", []
     if hold.timeout_task is not None:
         hold.timeout_task.cancel()
     await _close_hold(hold)
@@ -813,8 +907,21 @@ async def resolve_hold(
     if choice == "no":
         for f in hold.asks:
             _remember_not_secret(f.value)
+        if hold.voice_att is not None:
+            door.transcripts[hold.voice_att] = hold.transcript
         goes_on = hold.route or hold.from_app
         text = "Understood, not a secret. Carrying on." if goes_on else "Understood, not a secret."
+    elif hold.voice_att is not None:
+        # Never _store: what was heard is rarely how the key is spelled.
+        door.transcripts[hold.voice_att] = REMOVED
+        if hold.message is not None and not door.deleted:
+            await _prefetch_rest(hold.message, door)
+            door.deleted = await _delete(hold.message, report)
+        report.notes.append(
+            "The session gets `[secret removed]` instead of that voice note, and I "
+            "stored nothing. OpenAI already has the audio, so treat the secret as exposed."
+        )
+        text = _report_text(report)
     else:
         mapping: dict[str, str] = {}
         for f in hold.asks:
@@ -858,7 +965,7 @@ async def notify_leftover_holds(bot: ClaudeBot) -> None:
         ) if marker.get("from_app") else (
             "The bot restarted while holding a message here, so it was dropped. "
             "It may still be in the channel, so delete it if it held a secret, "
-            "and paste it again to send it."
+            "and paste or send it again if you still need it."
         )
         try:
             await bot.messenger.edit_text(marker["channel_id"], marker["hold_msg_id"], text)

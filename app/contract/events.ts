@@ -121,7 +121,13 @@ export type ResultEvent = EventBase<
 >;
 
 /** Any other text the bot sent. */
-export type MessageEvent = EventBase<"message", SendData>;
+export type MessageEvent = EventBase<
+  "message",
+  SendData & {
+    /** The line only says again, for Discord, what an event of this kind in the same thread says. */
+    repeats?: "tap";
+  }
+>;
 
 export type CardColor = "green" | "gold" | "blurple" | "red";
 

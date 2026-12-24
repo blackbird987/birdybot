@@ -252,6 +252,16 @@ describe("questions", () => {
     expect(tap).toMatchObject({ type: "tap", label: "Two", choice: true });
   });
 
+  it("the line Discord gets about a tap is not shown next to it", () => {
+    const items = fold((add) => {
+      ask(add);
+      add(8, "tap", "", { callback: "choice:q-1:1" }, { actor: "owner", msg: 1 });
+      add(8, "message", "Someone picked: **Two**", { silent: true, repeats: "tap" }, { msg: 2 });
+      add(7, "message", "Another line", { silent: true }, { msg: 3 });
+    });
+    expect(items.map((i) => i.type)).toEqual(["answer", "tap", "note"]);
+  });
+
   it("a stale tap picks nothing", () => {
     const [question] = fold((add) => {
       ask(add);

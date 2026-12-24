@@ -231,6 +231,11 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       }
 
       case "message":
+        // The tap itself is on the page already.
+        if (event.data.repeats === "tap") break;
+        add({ ...message(event.data), type: "note" }, event.message_id, event.data.message_ids);
+        break;
+
       case "list":
         add({ ...message(event.data), type: "note" }, event.message_id, event.data.message_ids);
         break;
