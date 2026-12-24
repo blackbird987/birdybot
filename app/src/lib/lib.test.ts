@@ -9,7 +9,7 @@ import { foldThread } from "./fold";
 import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
 import { PROJECT_COLORS, projectColor } from "./project";
-import { familyHref, homeHref, pageAddress, parseRoute, repoHref, threadHref } from "./router";
+import { askHref, familyHref, homeHref, liveHref, pageAddress, parseRoute, repoHref, rowHref, threadHref } from "./router";
 import { sortWaiting, WAITING_KINDS, waitingLabel } from "./waiting";
 
 describe("copyText", () => {
@@ -69,8 +69,16 @@ describe("addresses", () => {
     expect(parseRoute(threadHref("12"))).toEqual({ page: "thread", id: "12", family: false });
     expect(parseRoute(familyHref("12"))).toEqual({ page: "thread", id: "12", family: true });
   });
-  it.each(["harbor", "a b", "a/b", "50%", "what?", "#1", "ünï", "..", "home"])("keeps the name of a project whole: %s", (name) => {
-    expect(parseRoute(repoHref(name))).toEqual({ page: "repo", name });
+  it.each(["harbor", "a b", "a/b", "50%", "what?", "#1", "ünï", "..", "home", "live", "ask"])("keeps the name of a project whole: %s", (name) => {
+    const row = { card: "scans", row: `${name}/live/2?card=x&row=1+1` };
+    expect(parseRoute(repoHref(name))).toEqual({ page: "repo", name, tab: "sessions" });
+    expect(parseRoute(liveHref(name))).toEqual({ page: "repo", name, tab: "live" });
+    expect(parseRoute(rowHref(name, row))).toEqual({ page: "row", name, ...row });
+    expect(parseRoute(askHref(name))).toEqual({ page: "ask", name, about: null });
+    expect(parseRoute(askHref(name, row))).toEqual({ page: "ask", name, about: row });
+    for (const href of [rowHref(name, row), askHref(name), askHref(name, row)]) expect(pageAddress(parseRoute(href))).toBe(href);
+    // Two tabs of one page.
+    expect(pageAddress(parseRoute(liveHref(name)))).toBe(repoHref(name));
   });
   it.each([
     ["#/dense/home", "#/"], ["#/conversation/home?sample=empty", "#/?sample=empty"], ["#/dashboard/thread/12", "#/thread/12"],
@@ -80,6 +88,7 @@ describe("addresses", () => {
   it.each([
     "#/nope", "#/home", "#/dense", "#/dense/thread", "#/dense/nope", "#/dense/home/1", "#/nope/home", "#/thread", "#/thread/x",
     "#/thread/1/2", "#/repo", "#/repo/", "#/repo/a/b", "#/repo/%", "#/repo/%E0%A4%A",
+    "#/repo/a/live/b", "#/repo/a/live/b/%", "#/repo/a/live/b/c/d", "#/repo/a/ask/b", "#/repo/a/nope",
   ])("has no page for %s", (bad) => {
     expect(parseRoute(bad)).toEqual({ page: "unknown" });
   });
@@ -107,6 +116,7 @@ it("writes times, lengths and sizes", () => {
 
 it("finds the line that says something", () => {
   expect(headline("```\ncode\n```\n\n---\n## **Done:** see [the log](https://x.y)\nmore")).toBe("Done: see the log");
+  expect(headline("-# About: Live, Tides")).toBe("About: Live, Tides");
   expect(headline("")).toBe("");
 });
 

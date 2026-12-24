@@ -7,7 +7,7 @@ import { mergeNewest } from "./data";
 import { readDiff } from "./diff";
 import { foldThread, groupTurns, settleRuns, type Turn } from "./fold";
 import { type Pages, visit } from "./pages";
-import { splitQuestion, turnBlocks, turnState, turnTitle } from "./turns";
+import { loneNote, splitQuestion, turnBlocks, turnState, turnTitle } from "./turns";
 
 /** How a thread is drawn: diffs, turns, and what stays in memory. */
 
@@ -57,6 +57,16 @@ describe("turns", () => {
   it("is called after what was asked", () => {
     expect(turnTitle(turn!)).toBe("Move them");
     expect(turnState(turn!)).toBe("finished");
+  });
+  it("shows what a session was started about, instead of folding one line up", () => {
+    const [about, asked] = turnsOf((r) => {
+      r.add(9, "message", "-# About: Live, Stations, Anchor Bay", { silent: true }, { msg: 1 });
+      r.add(9, "inbound", "Why is this one late?", {}, { ...you, msg: 2 });
+      r.add(8, "message", "Review running", { silent: true }, { msg: 3 });
+    });
+    expect(loneNote(about!)).not.toBeNull();
+    expect(turnTitle(about!)).toBe("About: Live, Stations, Anchor Bay");
+    expect(loneNote(asked!)).toBeNull();
   });
   it("stands as its last run does", () => {
     const [failed, silent, asks] = turnsOf((r) => {

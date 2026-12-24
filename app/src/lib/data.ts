@@ -1,10 +1,11 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  ArchivePage, FamilyPage, FamilyRequest, HomeResponse, RepoResponse, ThreadRequest, ThreadResponse,
+  ArchivePage, FamilyPage, FamilyRequest, HomeResponse, LivePageResponse, LiveRowResponse, RepoResponse, ThreadRequest,
+  ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { useKept, usePageMemory } from "./pages";
-import type { Sample } from "./router";
+import type { RowPlace, Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
 export interface AppData {
@@ -16,6 +17,10 @@ export interface AppData {
   repo(name: string): Promise<RepoResponse | null>;
   /** The archive after `cursor`. Null when there is no such project. */
   archive(name: string, cursor: string): Promise<ArchivePage | null>;
+  /** What a project puts out. Null when there is no such project. */
+  livePage(name: string): Promise<LivePageResponse | null>;
+  /** Null when that row is not there, or not any more. */
+  liveRow(name: string, place: RowPlace): Promise<LiveRowResponse | null>;
   /** The members of a family that are done. Null when it is no family's parent. */
   family(parentId: string, request: FamilyRequest): Promise<FamilyPage | null>;
   /** Null when there is no such thread. */
@@ -45,24 +50,26 @@ const SLOWEST = 30_000;
 
 /**
  * Loads what a page shows, and asks again every so many milliseconds while
- * somebody can see it. A page that was here before starts with what it had.
+ * somebody can see it. A page that was here before starts with what it had,
+ * and `name` tells the answers of one page apart.
  * `load` and `merge` have to stay the same functions for the same page, a new
  * one asks again. Also gives a way to change the answer that is there, and one
  * to ask right now.
  */
 function usePage<T>(
+  name: string,
   load: () => Promise<T>,
   every: number | null,
   merge: (old: T, fresh: T) => T = takeFresh,
 ): [Loaded<T>, (change: (value: T) => T) => void, () => void] {
-  const page = usePageMemory();
+  const { answers } = usePageMemory();
   const askNow = useRef(() => {});
   const [loaded, setLoaded] = useState<Loaded<T>>(() =>
-    page.answer ? { state: "ready", value: page.answer.value as T, outdated: false } : { state: "loading" },
+    answers.has(name) ? { state: "ready", value: answers.get(name) as T, outdated: false } : { state: "loading" },
   );
   useEffect(() => {
-    if (loaded.state === "ready") page.answer = { value: loaded.value };
-  }, [page, loaded]);
+    if (loaded.state === "ready") answers.set(name, loaded.value);
+  }, [answers, name, loaded]);
 
   useEffect(() => {
     /** Counts the questions: only the answer to the last one is news. */
@@ -137,12 +144,23 @@ function usePage<T>(
 
 export function useHome(sample: Sample): Loaded<HomeResponse> {
   const data = useData();
-  return usePage(useCallback(() => data.home(sample), [data, sample]), data.every?.page ?? null)[0];
+  return usePage("home", useCallback(() => data.home(sample), [data, sample]), data.every?.page ?? null)[0];
 }
 
 export function useRepo(name: string): Loaded<RepoResponse | null> {
   const data = useData();
-  return usePage(useCallback(() => data.repo(name), [data, name]), data.every?.page ?? null)[0];
+  return usePage("repo", useCallback(() => data.repo(name), [data, name]), data.every?.page ?? null)[0];
+}
+
+export function useLivePage(name: string): Loaded<LivePageResponse | null> {
+  const data = useData();
+  return usePage("live", useCallback(() => data.livePage(name), [data, name]), data.every?.page ?? null)[0];
+}
+
+export function useLiveRow(name: string, { card, row }: RowPlace): Loaded<LiveRowResponse | null> {
+  const data = useData();
+  const load = useCallback(() => data.liveRow(name, { card, row }), [data, name, card, row]);
+  return usePage("row", load, data.every?.page ?? null)[0];
 }
 
 export interface ThreadView extends Omit<ThreadResponse, "events"> {
@@ -175,7 +193,7 @@ export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | 
 export function useThread(id: string): Loaded<ThreadView | null> {
   const data = useData();
   const load = useCallback(() => data.thread(id, { limit: PAGE }), [data, id]);
-  const [loaded, change, refresh] = usePage(load, data.every?.thread ?? null, mergeNewest);
+  const [loaded, change, refresh] = usePage("thread", load, data.every?.thread ?? null, mergeNewest);
 
   const page = loaded.state === "ready" ? loaded.value : null;
   const oldest = page?.events[0]?.id;

@@ -5,6 +5,7 @@ import { answerEvents } from "./answer-thread";
 import { choices, LOG_STARTED, NOW, recorder } from "./build";
 import { ANSWER_THREAD } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
+import { livePage, livePageCount, liveRow } from "./live";
 
 /** A short made-up exchange, so every row on every screen leads somewhere. */
 function shortThread(summary: ThreadSummary): ThreadResponse {
@@ -42,7 +43,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   return {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live,
-    family: null,
+    family: null, live_page: false,
   };
 }
 
@@ -73,6 +74,8 @@ export const fixtureData: AppData = {
     const { items, cursor } = pageOf(page.archive, from, ARCHIVE_PAGE);
     return { entries: items, cursor };
   },
+  livePage: async (name) => (repoPage(name) ? livePage(name) : null),
+  liveRow: async (name, place) => liveRow(name, place),
   async family(parentId, { round, cursor: from }) {
     const family = familyOf(parentId);
     if (!family || family.parent.id !== parentId) return null;
@@ -94,6 +97,7 @@ export const fixtureData: AppData = {
     return {
       ...full,
       family: familyOf(id),
+      live_page: livePageCount(full.thread.repo ?? "") !== null,
       events,
       next_after: after !== undefined && events.length === limit ? last : full.latest_id,
       has_more: full.events.some((e) => e.id > last && last > 0),

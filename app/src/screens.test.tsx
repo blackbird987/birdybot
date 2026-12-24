@@ -1,16 +1,19 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { LiveBlock } from "../contract";
 import hostile from "../fixtures/texts/hostile.md?raw";
 import { NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD, BOOKLET, MOSS_PAGES } from "../fixtures/families";
 import { BLANK_REPO, BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, ODD_THREAD, OLD_THREAD, repoPage, summaries, threads } from "../fixtures/home";
+import { RESULTS_REPO, WATCH_REPO } from "../fixtures/live";
 import { App } from "./app";
 import { CopyButton } from "./components/copy-button";
 import { Markdown } from "./components/markdown";
 import { type AppData, DataContext } from "./lib/data";
-import { familyHref, homeHref, repoHref, threadHref } from "./lib/router";
+import { askHref, familyHref, homeHref, liveHref, parseRoute, repoHref, rowHref, threadHref } from "./lib/router";
 import { waitingGroup } from "./lib/sessions";
+import { RowFacts } from "./screens/live";
 
 window.scrollTo = vi.fn() as typeof window.scrollTo;
 Element.prototype.scrollIntoView = vi.fn();
@@ -89,6 +92,11 @@ it("the copy button tells whether it worked", async () => {
 });
 
 describe("an answer", () => {
+  it("shows the small lines of Discord small, without their mark", () => {
+    const { container } = render(<Markdown text={"-# About: **Live**, Tides\nIt is late.\n-# 2 min\n\nNot -# here."} as="answer" />);
+    expect([...container.querySelectorAll("small")].map((e) => e.textContent)).toEqual(["About: Live, Tides", "2 min"]);
+    expect(container.textContent).toBe("About: Live, Tides\nIt is late.\n2 min\nNot -# here.");
+  });
   it("starts with its point in bold, once", () => {
     const { container } = render(<Markdown text={"It works. The rest is detail.\n\nMore of it."} as="answer" />);
     expect([...container.querySelectorAll("strong, [data-streamdown=strong]")].map((b) => b.textContent)).toEqual(["It works."]);
@@ -254,6 +262,154 @@ describe("a project", () => {
   });
 });
 
+describe("what a project puts out", () => {
+  const card = (title: string) => within(screen.getByRole("heading", { level: 2, name: title }).closest("section")!);
+  const place = { card: "stations", row: "station-1" };
+
+  it.each([RESULTS_REPO, WATCH_REPO])("shows it, and everything on it opens: %s", async (name) => {
+    const container = await open(liveHref(name));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(name);
+    openAll(container);
+    expectHarmless(container);
+    const { cards } = (await fixtureData.livePage(name))!;
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(cards.map((c) => c.title));
+    for (const { href } of container.querySelectorAll<HTMLAnchorElement>("li a[href*='/live/']")) {
+      const route = parseRoute(new URL(href).hash);
+      expect(route.page === "row" && (await fixtureData.liveRow(route.name, route)), href).toBeTruthy();
+    }
+    expect(screen.getByRole("link", { name: "Ask for something else here" }).getAttribute("href")).toBe(askHref(name));
+  });
+
+  it("is one side of its page, and a switch away from the other", async () => {
+    await open(repoHref(RESULTS_REPO));
+    const tabs = within(screen.getByRole("navigation", { name: "Parts of this project" }));
+    expect(tabs.getAllByRole("link").map((a) => a.getAttribute("aria-current"))).toEqual(["page", null]);
+    expect(screen.queryByText("Set up Live")).toBeNull();
+    const before = history.length;
+    fireEvent.click(tabs.getByRole("link", { name: "Live" }));
+    await screen.findByRole("heading", { level: 2, name: "Accuracy" });
+    expect(window.location.hash).toBe(liveHref(RESULTS_REPO));
+    // Back leaves the project from either side.
+    expect(history.length).toBe(before);
+    expect(document.title).toContain("Live");
+    fireEvent.click(tabs.getByRole("link", { name: /^Sessions/ }));
+    await screen.findByRole("heading", { level: 2, name: /^Archive/ });
+    expect(window.location.hash).toBe(repoHref(RESULTS_REPO));
+  });
+
+  it.each([BUSY_REPO, BLANK_REPO])("can be set up where there is nothing yet: %s", async (name) => {
+    const container = await open(repoHref(name));
+    expect(screen.queryByRole("navigation", { name: "Parts of this project" })).toBeNull();
+    expect(container.textContent).toContain("Let this project show what it puts out");
+    await follow(screen.getByRole("link", { name: "Set up Live" }), "Set up Live");
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" }).placeholder).toContain("nothing can be sent");
+  });
+
+  it("does not say twice what the detail starts with", () => {
+    const row = { id: "a", title: "Acorn", tag: null, text: "Too new", value: "left", at: null, tone: "off", has_detail: true } as const;
+    const facts = (first: LiveBlock) => {
+      cleanup();
+      return render(<RowFacts row={row} detail={[first]} />).container.textContent;
+    };
+    expect(facts({ kind: "status", title: null, word: "Left alone", tone: "off", text: "Too new: ten minutes", at: null })).toBe("");
+    expect(facts({ kind: "status", title: null, word: "Not bought", tone: "off", text: null, at: null })).toContain("leftToo new");
+    expect(facts({ kind: "text", title: null, text: "Too new" })).not.toContain("Too new");
+  });
+
+  it("says how old it is, and never lets old results look current", async () => {
+    await open(liveHref(RESULTS_REPO));
+    expect(card("Accuracy").getByText("7 days, 4 min ago")).toBeTruthy();
+    expect(card("Accuracy").queryByText(/^Old:/)).toBeNull();
+    expect(card("Stations").getByRole("link", { name: "The map of all stations" })).toBeTruthy();
+    const old = card("Wind").getByText("Old: last update 3 h ago, normally every 5 min.");
+    expect(old.nextElementSibling!.className).toContain("opacity");
+    // Its chart can be read without seeing it, gaps too.
+    const rows = card("Wind").getAllByRole("row").map((r) => r.textContent);
+    expect(rows[0]).toBe("00:007.2 m/s");
+    expect(rows[3]).toBe("09:00not measured");
+  });
+
+  it("says what could not be read, and draws the rest", async () => {
+    await open(liveHref(RESULTS_REPO));
+    const broken = card("booklet");
+    expect(broken.getByText("This result could not be read")).toBeTruthy();
+    expect(broken.getByText(/not valid JSON/)).toBeTruthy();
+    cleanup();
+    const page = (await fixtureData.livePage(WATCH_REPO))!;
+    const problem = "blocks[0].tone has to be one of ok, problem, off";
+    const cards = page.cards.map((c) => (c.title === "Plan" ? { ...c, problem } : c));
+    await open(liveHref(WATCH_REPO), { ...fixtureData, livePage: async () => ({ ...page, cards }) });
+    expect(card("Plan").getByText("Part of this result could not be read")).toBeTruthy();
+    expect(card("Plan").getByText(problem)).toBeTruthy();
+    expect(card("Plan").getByText("There is a part here that cannot be shown yet: floor-plan")).toBeTruthy();
+    expect(card("Plan").getByText("Two more kettles in spring.")).toBeTruthy();
+    expect(screen.getByText(/^My Notes\.json/)).toBeTruthy();
+    // What it says is text, whatever is in it.
+    expect(card("Checks").getByText("The filter lasts about <b>60</b> days. This one is from *October*.")).toBeTruthy();
+  });
+
+  it("draws a kind that this app does not know as one line", async () => {
+    const page = (await fixtureData.livePage(WATCH_REPO))!;
+    const [first] = page.cards;
+    const newer = [{ kind: "globe", title: "Where", spin: 3 }, { kind: "constructor" }, ...first!.blocks] as LiveBlock[];
+    await open(liveHref(WATCH_REPO), { ...fixtureData, livePage: async () => ({ ...page, cards: [{ ...first!, blocks: newer }] }) });
+    expect(screen.getByText("There is a part here that cannot be shown yet: globe")).toBeTruthy();
+    expect(screen.getByText("There is a part here that cannot be shown yet: constructor")).toBeTruthy();
+    expect(screen.getByText("Warm")).toBeTruthy();
+  });
+
+  it("shows a long list in parts, and how many there are in all", async () => {
+    await open(liveHref(RESULTS_REPO));
+    const list = card("Forecasts");
+    expect(list.getAllByRole("listitem")).toHaveLength(5);
+    expect(list.getByText("1,240 in all, 31 of them here")).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "and 26 more" }));
+    expect(list.getAllByRole("listitem")).toHaveLength(31);
+  });
+
+  it("shows the point under a finger", async () => {
+    await open(liveHref(RESULTS_REPO));
+    const svg = card("Accuracy").getByRole("table").closest("figure")!.querySelector("svg")!;
+    expect([...svg.querySelectorAll("text")].map((t) => t.textContent)).toContain("+14 min");
+    fireEvent.pointerDown(svg, { clientX: 334 * (2.5 / 7) });
+    expect([...svg.querySelectorAll("text")].map((t) => t.textContent)).toContain("Fri  \u22124 min");
+    fireEvent.pointerDown(document.body);
+    expect(svg.textContent).not.toContain("Fri  ");
+    // No inline style: the page does not allow it.
+    expect(document.querySelectorAll("svg [style], figure [style]")).toHaveLength(0);
+  });
+
+  it("has a page for a row, and that leads to asking about it", async () => {
+    await open(liveHref(RESULTS_REPO));
+    await follow(screen.getByRole("link", { name: "Gull Point" }), "Gull Point");
+    expect(window.location.hash).toBe(rowHref(RESULTS_REPO, place));
+    expect(screen.getByRole("heading", { level: 2, name: "Equipment" })).toBeTruthy();
+    expect(screen.getByText("Gull Point was measured by hand until last spring.")).toBeTruthy();
+    await follow(screen.getByRole("link", { name: "Ask about this" }), "Ask about this");
+    expect(window.location.hash).toBe(askHref(RESULTS_REPO, place));
+    expect(document.querySelector("main")!.textContent).toContain("This starts a session about Gull Point, from Stations.");
+  });
+
+  it("says when a row is gone, and leads back", async () => {
+    for (const href of [rowHref(RESULTS_REPO, { ...place, row: "nope" }), askHref(RESULTS_REPO, { ...place, card: "nope" })]) {
+      await open(href);
+      expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("This result is not there any more");
+      expect(screen.getByRole("link", { name: "To the Live page" }).getAttribute("href")).toBe(liveHref(RESULTS_REPO));
+      cleanup();
+    }
+    await open(liveHref("nope"));
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("This project does not exist");
+  });
+
+  it("is a tap away from a session of that project", async () => {
+    await open(threadHref(MAIN_THREAD));
+    expect(screen.getByRole("link", { name: /Live/ }).getAttribute("href")).toBe(liveHref(RESULTS_REPO));
+    cleanup();
+    await open(threadHref(ODD_THREAD));
+    expect(screen.queryByRole("link", { name: /Live/ })).toBeNull();
+  });
+});
+
 describe("addresses", () => {
   it.each(["#/nope", "#/repo/%E0%A4%A", "#/thread/abc"])("an unknown one says so and leads back: %s", async (hash) => {
     await open(hash);
@@ -369,8 +525,14 @@ describe("a thread", () => {
 
 describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
-  const broken: AppData = { every: null, now: () => NOW, home: down, repo: down, archive: down, family: down, thread: down };
-  it.each([homeHref(), repoHref("harbor"), threadHref(MAIN_THREAD)])("%s says so", async (hash) => {
+  const broken: AppData = {
+    every: null, now: () => NOW, home: down, repo: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
+  };
+  const row = { card: "stations", row: "station-1" };
+  it.each([
+    homeHref(), repoHref(RESULTS_REPO), liveHref(RESULTS_REPO), rowHref(RESULTS_REPO, row), askHref(RESULTS_REPO), askHref(RESULTS_REPO, row),
+    threadHref(MAIN_THREAD),
+  ])("%s says so", async (hash) => {
     const container = await open(hash, broken);
     expect(container.textContent).toContain("This could not be loaded");
   });

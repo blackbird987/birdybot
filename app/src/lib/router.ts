@@ -3,9 +3,21 @@ import { addTransitionType, startTransition, useEffect, useState } from "react";
 /** Which sample the home screen shows. Real data has only one home. */
 export type Sample = "busy" | "empty";
 
+/** The two sides of a project: what is worked on, and what it puts out. */
+export type Tab = "sessions" | "live";
+
+/** One row on a Live page, by the name of its card and its own id. */
+export interface RowPlace {
+  card: string;
+  row: string;
+}
+
 export type Route =
   | { page: "home"; sample: Sample }
-  | { page: "repo"; name: string }
+  | { page: "repo"; name: string; tab: Tab }
+  | ({ page: "row"; name: string } & RowPlace)
+  /** Starts a session about a project's Live page, or about one row of it. */
+  | { page: "ask"; name: string; about: RowPlace | null }
   /** `family`: the sheet with its family is open on top of it. */
   | { page: "thread"; id: string; family: boolean }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
@@ -23,6 +35,19 @@ function decode(part: string): string | null {
   }
 }
 
+/** What comes after the name of a project. */
+function repoRoute(name: string, rest: readonly string[], params: URLSearchParams): Route | null {
+  const [side, card, row, ...more] = rest;
+  if (side === undefined) return { page: "repo", name, tab: "sessions" };
+  if (side === "ask" && card === undefined) {
+    const about = { card: params.get("card"), row: params.get("row") };
+    return { page: "ask", name, about: about.card && about.row ? { card: about.card, row: about.row } : null };
+  }
+  if (side !== "live" || more.length > 0) return null;
+  if (card === undefined) return { page: "repo", name, tab: "live" };
+  return row === undefined ? null : { page: "row", name, card, row };
+}
+
 /** Hash routes, so any static file server on any path will do. */
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#/, "").split("?");
@@ -35,16 +60,24 @@ export function parseRoute(hash: string): Route {
   const [page, arg, ...rest] = parts;
   if (page === undefined) return { page: "home", sample: params.get("sample") === "empty" ? "empty" : "busy" };
   if (page === "pair") return { page: "pair" };
-  if (arg !== undefined && rest.length === 0) {
-    if (page === "thread" && /^\d+$/.test(arg)) return { page: "thread", id: arg, family: params.has("family") };
-    const name = page === "repo" ? decode(arg) : null;
-    if (name) return { page: "repo", name };
+  if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
+    return { page: "thread", id: arg, family: params.has("family") };
+  }
+  if (arg !== undefined && page === "repo") {
+    const [name, ...inside] = [arg, ...rest].map(decode);
+    const whole = inside.every((part) => part !== null);
+    return (name && whole && repoRoute(name, inside, params)) || { page: "unknown" };
   }
   return { page: "unknown" };
 }
 
 export const homeHref = (sample: Sample = "busy"): string => (sample === "empty" ? "#/?sample=empty" : "#/");
 export const repoHref = (name: string): string => `#/repo/${encodeURIComponent(name)}`;
+export const liveHref = (name: string): string => `${repoHref(name)}/live`;
+export const rowHref = (name: string, { card, row }: RowPlace): string =>
+  `${liveHref(name)}/${encodeURIComponent(card)}/${encodeURIComponent(row)}`;
+export const askHref = (name: string, about: RowPlace | null = null): string =>
+  `${repoHref(name)}/ask${about ? `?${new URLSearchParams({ card: about.card, row: about.row })}` : ""}`;
 export const threadHref = (id: string): string => `#/thread/${id}`;
 export const familyHref = (id: string): string => `${threadHref(id)}?family`;
 export const pairHref = (): string => "#/pair";
@@ -54,8 +87,13 @@ export function pageAddress(route: Route): string | null {
   switch (route.page) {
     case "home":
       return homeHref(route.sample);
+    // Both tabs: they have the same header, and only what is under it changes.
     case "repo":
       return repoHref(route.name);
+    case "row":
+      return rowHref(route.name, route);
+    case "ask":
+      return askHref(route.name, route.about);
     case "thread":
       return threadHref(route.id);
     case "pair":

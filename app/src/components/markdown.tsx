@@ -3,7 +3,7 @@ import { memo, type ReactNode } from "react";
 import { type Components, defaultRemarkPlugins, type ExtraProps, Streamdown, type StreamdownProps } from "streamdown";
 import { type DiffLine, readDiff } from "../lib/diff";
 import { safeUrl } from "../lib/links";
-import { remarkHeadings, remarkLead } from "../lib/remark";
+import { remarkHeadings, remarkLead, remarkSmall } from "../lib/remark";
 import { cn } from "../lib/utils";
 import { CopyButton } from "./copy-button";
 
@@ -129,11 +129,11 @@ const plugins = (...ours: Plugins): Plugins => [...Object.values(defaultRemarkPl
 
 /** Outside the component: with a new list every time it would parse every time. */
 const PLUGINS = {
-  plain: plugins([remarkHeadings, { from: 3 }]),
+  plain: plugins(remarkSmall, [remarkHeadings, { from: 3 }]),
   /** Under a title of its own. */
-  inside: plugins([remarkHeadings, { from: 4 }]),
+  inside: plugins(remarkSmall, [remarkHeadings, { from: 4 }]),
   /** The first line bold: what it comes down to. */
-  answer: plugins(remarkLead, [remarkHeadings, { from: 3 }]),
+  answer: plugins(remarkSmall, remarkLead, [remarkHeadings, { from: 3 }]),
 };
 
 /**

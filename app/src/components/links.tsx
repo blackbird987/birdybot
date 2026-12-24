@@ -27,7 +27,7 @@ export function DiscordLink({
 }
 
 /** A tap that stays on this page, not one that opens another tab. */
-const isPlainTap = (event: MouseEvent): boolean =>
+export const isPlainTap = (event: MouseEvent): boolean =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
 /** Back to where you came from. Without that it leads home. */

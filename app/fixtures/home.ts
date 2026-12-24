@@ -1,9 +1,10 @@
 import type {
-  ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoSummary, ThreadState, ThreadSummary,
+  ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoResponse, RepoSummary, ThreadState, ThreadSummary,
 } from "../contract";
 import { groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
 import { BOOKLET, branched, liveMembers, members, parents, thread } from "./families";
+import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
 import { ODD_THREAD, oddThread } from "./odd-thread";
 import { waiting } from "./waiting";
@@ -201,6 +202,7 @@ export interface RepoPage extends ActiveSessions {
   threads: ThreadSummary[];
   archive: ArchiveEntry[];
   branches: BranchEntry[];
+  live_page: RepoResponse["live_page"];
 }
 
 /** One project's page with its whole archive. The client cuts that into pages. */
@@ -229,6 +231,7 @@ export function repoPage(name: string): RepoPage | null {
       .filter((t) => !shown.has(t.id) && !inFamily.has(t.id))
       .map((t) => ({ thread: t, family: families.find((f) => f.parent === t) ?? null })),
     branches: branches[name] ?? [],
+    live_page: livePageCount(name),
   };
 }
 

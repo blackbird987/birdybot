@@ -1,6 +1,6 @@
 /** Formatting. Every time is unix seconds. */
 
-const MINUTE = 60;
+export const MINUTE = 60;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
@@ -20,6 +20,18 @@ export function ago(ts: number, now: number): string {
   if (short === "now") return "just now";
   return ts > now ? `in ${short}` : `${short} ago`;
 }
+
+/** `4 min`, `3 h`, `2 days`: one round number, for how old or how often something is. */
+export function span(seconds: number): string {
+  const s = Math.max(0, seconds);
+  if (Math.round(s) < MINUTE) return `${Math.round(s)} s`;
+  if (Math.round(s / MINUTE) < 120) return `${Math.round(s / MINUTE)} min`;
+  if (Math.round(s / HOUR) < 48) return `${Math.round(s / HOUR)} h`;
+  return `${Math.round(s / DAY)} days`;
+}
+
+/** `just now`, `4 min ago`, `9 days ago`. */
+export const since = (ts: number, now: number): string => (now - ts < MINUTE ? "just now" : `${span(now - ts)} ago`);
 
 /** `45s`, `12m 05s`, `2h 10m`. */
 export function duration(seconds: number): string {
@@ -57,7 +69,7 @@ export const when = (ts: number, now: number): string =>
 function plainLine(markdown: string): string {
   return markdown
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s*(#{1,6}|>|[-*+]|\d+\.)\s+/, "")
+    .replace(/^\s*(-?#{1,6}|>|[-*+]|\d+\.)\s+/, "")
     .replace(/\*{1,3}|~~|`+/g, "")
     .trim();
 }

@@ -3,7 +3,7 @@ import { type ReactNode, useCallback } from "react";
 import type { ArchiveEntry, BranchEntry, RepoResponse } from "../../contract";
 import { ActiveGroups } from "../components/entries";
 import { FamilyFold } from "../components/family";
-import { BackLink } from "../components/links";
+import { BackLink, isPlainTap } from "../components/links";
 import { More, PagedRows } from "../components/more";
 import { FoldArrow, Slide, Unfold, useFold } from "../components/motion";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
@@ -11,9 +11,12 @@ import { Empty, Panel } from "../components/panel";
 import { ProjectMark } from "../components/project";
 import { Row, RowTitle } from "../components/row";
 import { statusOf } from "../components/status";
-import { useData, usePaged, useRepo } from "../lib/data";
+import { type Loaded, useData, usePaged, useRepo } from "../lib/data";
 import { shortAgo } from "../lib/format";
+import { liveHref, replaceAddress, repoHref, type Tab } from "../lib/router";
 import { groupSessions } from "../lib/sessions";
+import { cn } from "../lib/utils";
+import { LiveTab, SetUpLive } from "./live";
 
 /** One of the folds under everything that is active. */
 function Drawer({ name, Icon, title, count, children }: {
@@ -128,16 +131,26 @@ function BranchRow({ branch, repo }: { branch: BranchEntry; repo: string }) {
   );
 }
 
-function Repo({ page }: { page: RepoResponse }) {
-  const { repo, branches, archive } = page;
+/** Everything in a project that is not in its archive. */
+function activeIn(page: RepoResponse) {
   const groups = groupSessions(page, page.threads);
   const { needsYou, running, yourTurn, pinned } = groups;
-  const active = new Set([...needsYou, ...running, ...yourTurn, ...pinned].map((entry) => entry.key));
+  return { groups, active: new Set([...needsYou, ...running, ...yourTurn, ...pinned].map((entry) => entry.key)) };
+}
+
+function Repo({ page }: { page: RepoResponse }) {
+  const { repo, branches, archive, live_page: live } = page;
+  const { groups, active } = activeIn(page);
   const blank = active.size === 0 && archive.count === 0 && branches.length === 0;
   if (blank) {
     return (
-      <div className="px-3 pt-[1.375rem]">
+      <div className="space-y-2 px-3 pt-[1.375rem]">
         <Empty>Nothing has been done here yet</Empty>
+        {!live && (
+          <Panel className="border">
+            <SetUpLive name={repo.name} />
+          </Panel>
+        )}
       </div>
     );
   }
@@ -170,6 +183,7 @@ function Repo({ page }: { page: RepoResponse }) {
                 </More>
               )}
             </Drawer>
+            {!live && <SetUpLive name={repo.name} />}
           </Panel>
         </Slide>
       </div>
@@ -177,10 +191,46 @@ function Repo({ page }: { page: RepoResponse }) {
   );
 }
 
-export function RepoScreen({ name }: { name: string }) {
-  const loaded = useRepo(name);
-  useTitle(name);
+/** One half of the switch. It takes the place of the other, so Back leaves the project. */
+const TabLink = ({ href, current, children }: { href: string; current: boolean; children: ReactNode }) => (
+  <a
+    href={href}
+    aria-current={current ? "page" : undefined}
+    onClick={(event) => {
+      if (!isPlainTap(event)) return;
+      event.preventDefault();
+      if (!current) replaceAddress(href);
+    }}
+    className={cn(
+      // As high to tap as the whole switch.
+      "relative flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-[0.6875rem] text-[0.9375rem] font-semibold after:absolute after:-inset-1",
+      current ? "bg-[#2a2e36]" : "text-muted-foreground hover:text-foreground",
+    )}
+  >
+    {children}
+  </a>
+);
+
+const Tabs = ({ name, tab, active }: { name: string; tab: Tab; active: number }) => (
+  <nav aria-label="Parts of this project" className="mx-3 mt-4 flex gap-1 rounded-[0.9375rem] bg-card p-1">
+    <TabLink href={repoHref(name)} current={tab === "sessions"}>
+      Sessions
+      {active > 0 && <span className="text-[0.8125rem] font-medium text-muted-foreground tabular-nums">{active}</span>}
+    </TabLink>
+    <TabLink href={liveHref(name)} current={tab === "live"}>
+      Live
+    </TabLink>
+  </nav>
+);
+
+function SessionsTab({ loaded }: { loaded: Loaded<RepoResponse | null> }) {
   useScroll(loaded.state === "ready");
+  return <Content loaded={loaded}>{(page) => page && <Repo page={page} />}</Content>;
+}
+
+export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
+  const loaded = useRepo(name);
+  useTitle(tab === "live" ? `Live, ${name}` : name);
   if (loaded.state === "ready" && !loaded.value) {
     return (
       <Message title="This project does not exist">
@@ -188,7 +238,8 @@ export function RepoScreen({ name }: { name: string }) {
       </Message>
     );
   }
-  const repo = loaded.state === "ready" ? loaded.value?.repo : null;
+  const page = loaded.state === "ready" ? loaded.value : null;
+  const repo = page?.repo;
   return (
     <main className="mx-auto max-w-3xl pb-10">
       <header className="px-5 pt-[1.125rem] ps-2">
@@ -206,7 +257,8 @@ export function RepoScreen({ name }: { name: string }) {
           </p>
         )}
       </header>
-      <Content loaded={loaded}>{(value) => value && <Repo page={value} />}</Content>
+      {(tab === "live" || page?.live_page) && <Tabs name={name} tab={tab} active={page ? activeIn(page).active.size : 0} />}
+      {tab === "live" ? <LiveTab name={name} /> : <SessionsTab loaded={loaded} />}
     </main>
   );
 }
