@@ -4,10 +4,10 @@ A web app for the bot's threads, next to Discord. Why and in which order:
 `docs/design/own-app.md`.
 
 It has the home, project and thread screens in the Calm style. The bot serves it
-with its own data, read-only and behind a login (`docs/design/app-server.md`).
-`/app pair` in Discord lets a phone in. Every action is a link to the Discord
-thread. The rules for colour, order, families and motion are in section 11 of the
-design doc.
+with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
+Discord lets a phone in. You can write to a session and tap one of its answers.
+Every other action is a link to the Discord thread. The rules for colour, order,
+families and motion are in section 11 of the design doc.
 
 ## Commands
 
@@ -55,12 +55,16 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   owner, `project.ts` picks a project's colour, `diff.ts` and `remark.ts` read
   code blocks and headings. `data.ts` is what the screens call for data, and
   asks again while the page is visible. `client.ts` asks the server, `login.ts`
-  keeps the token, `pages.ts` is the small memory that makes going back instant,
+  keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
+  on the phone until the thread shows it), `refused.ts` why something was not
+  sent, `pages.ts` is the small memory that makes going back instant,
   `router.ts` the addresses.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, `motion.tsx` the only one that names a transition
-  between two views. How each of them moves is in `index.css`.
+  between two views. How each of them moves is in `index.css`. `composer.tsx` is
+  the text box and the bubbles of what is on its way, `message.tsx` holds the
+  answers to tap.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), thread and pairing (`pair.tsx`).
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
@@ -90,6 +94,8 @@ Addresses:
   a known kind against `KnownEvent`.
 - `progress` with state `started` has no `instance_id` yet. Join it to the later
   states by `message_id`.
+- An `inbound` event with a `client_id` was sent from the app. Its bubble goes
+  away when that event arrives, and not before.
 - `edit`, `delete` and `buttons_removed` mean the bot tried, not that Discord
   did it.
 - A crash leaves a run without an end, so only a page's `live` says what runs

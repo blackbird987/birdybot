@@ -1,7 +1,10 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login, read-only. Every action still happens in Discord.
+Tailscale, behind a login. A paired device reads everything and can do two
+things: send a message to a session, and pick one of the answers a session
+offers. So a paired phone instructs sessions like the owner's Discord account
+does. Every other action still happens in Discord.
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
@@ -12,7 +15,13 @@ Tailscale, behind a login, read-only. Every action still happens in Discord.
 - `model.py`: the `World`: states, families, archive, pages. Pure.
 - `history.py`, `events.py`, `branches.py`, `text.py`: the readers and the filter.
 - `builds.py`: keeps the served app as new as the bot.
-- `scripts/test_app_server.py` with `scripts/_app_world.py`, the invented bot.
+- `inbox.py`: what the server needs from whoever takes a message in. The real one
+  is `bot/discord/app_inbox.py`, so this package imports no Discord code.
+- `bot/discord/mirror.py`: the copy in the Discord thread, and whose words it is.
+- `bot/discord/inbound.py`: the one path every message and tap takes, from
+  Discord and from the app.
+- `scripts/test_app_server.py` with `scripts/_app_world.py`, the invented bot, and
+  `scripts/test_app_inbox.py` for what happens to a message.
 
 ## Use
 
@@ -47,8 +56,9 @@ removes one. All three are owner-only and only the owner sees the answer.
    pairing. That is accepted, because only the tailnet reaches the port.
 7. **A device file that cannot be read lets nobody in**, and nothing overwrites
    it. The log says so once, and the file is tried again every half minute.
-8. **Code and token never reach a log**: not `bot.log`, not the event log. The
-   access log is off, because the addresses hold thread ids.
+8. **Code, token and what somebody wrote never reach `bot.log`**, also not with an
+   error: only the type of an exception is logged, because its message can quote
+   the text. The access log is off, because the addresses hold thread ids.
 9. **Bot state is copied on the event loop, in one step without an await**
    (`capture.take`). `live_state.snapshot` and `replay_queue.read_queue` are not
    safe in a worker. Everything after the copy runs in two threads of the
@@ -60,7 +70,9 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Only GET, except the pairing.** No CORS headers. The policy in `HEADERS`
+12. **Three requests change something: the pairing, a message and a pick.** They
+    take JSON only, and only from a page of this server (`_sent_json`). Everything
+    else is GET. No CORS headers. The policy in `HEADERS`
     allows this server and nothing else. The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
@@ -68,6 +80,40 @@ removes one. All three are owner-only and only the owner sees the answer.
     That harness fails when the file is out of date, and
     `app/contract/server.test.ts` holds the same file against the schema and the
     app's own grouping. Do not edit the file by hand.
+
+## Sending: rules that must hold
+
+`POST /api/v1/threads/{id}/messages` with `{id, text}` and `/choice` with
+`{id, button}`. The answer is `sent`, or `held` for a message that may hold a
+key. In this order (`bot/discord/app_inbox.py`):
+
+1. **The secret door comes before Discord.** Nothing is posted, stored or logged
+   before `secret_door.screen_app_text` has passed the text, and when it throws,
+   nothing is sent. A key it is sure about is taken out. One it is not sure about
+   puts the message on hold, and the owner answers that in Discord.
+2. **Discord gets a copy.** Discord stays complete that way, and the judge, the
+   plan check, the end card and a fresh session's briefing read there what the
+   owner asked. The copy pings nobody. When one piece fails, the others are
+   deleted and nothing starts.
+3. **The id is stored before the turn starts**, with no await in between
+   (`app_sends` in `state.json`). The app makes the id and sends it again with
+   every retry, so a lost answer never starts a second turn. An id belongs to one
+   thread. After a failure it is free again.
+4. **A copy counts as the owner's words by its stored id, never by how it looks.**
+   A session can write the marker line too. `mirror.sent_from_app` is the only
+   thing that says so, for `owner_messages` and for the briefing.
+5. **One inbound path.** A message from the app and one typed in Discord both go
+   through `inbound.run_typed`, a pick and a tap through `inbound.run_choice`. A
+   new front end adds a field there and never copies the function: a second shell
+   with its own copy went stale and was removed (35beac3).
+6. **A pick claims the offer with no await before it** (`choices.claim_for_tap`), so
+   of a tap in Discord and one in the app exactly one wins. The other gets `stale`.
+7. **No owner, no sending.** Without `DISCORD_USER_ID` the bot cannot tell whose
+   words they are and refuses. So does a thread without a session behind it: The
+   Ark, a control room, an archive or a monitor thread.
+8. **The request never waits for the turn.** The turn runs in a task of its own. On
+   a stop the inbox takes nothing new and finishes what is half way, and the turn
+   lands in the restart queue like any other (`drain-queue.md`).
 
 ## What a session's state is
 
@@ -119,7 +165,9 @@ python scripts/test_app_server.py --serve 8092 --grow --app-dir /tmp/app-check
 ```
 
 Serves the invented bot on 127.0.0.1 and prints a pairing link. `--grow` lets one
-thread get new events. Stop it with Ctrl+C or `kill -TERM`.
+thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
+there too: the invented session takes them and never answers. A text with "a likely
+key" in it is held.
 
 Measured on a copy of the live data (2026-12-23, 4,021 threads, 34 projects, a
 history of 25 MB): home took 0.9 s the first time and 0.2 s after that, 9 KB
@@ -140,3 +188,16 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   the live state alone and shows the rest as interrupted, or as done when an
   answer came after it.
 - Pinning is not there yet: `pinned` is always false.
+- A device may send 20 messages and taps a minute.
+- Drafts and unsent messages are kept on the phone, in the browser's storage. A
+  held message stays there too until it is settled or removed, and `/app forget`
+  does not reach it. It cuts the phone off, it does not wipe it.
+- A hold that nobody answers ends after 10 minutes, and a restart ends it too. The
+  thread in Discord says so, the app does not: its bubble stays "held" until the
+  owner tries again or removes it.
+- A `/ref` that waits in a thread goes along with the next message, also when that
+  one comes from the app. Its event then lacks the `ref` note.
+- The app sends no slash commands, voice or pictures. Text that starts with a slash
+  is treated like the same text typed in Discord.
+- The ids of a copy are kept for 90 days, 2,000 at most. After that a copy reads as
+  the bot's own message.

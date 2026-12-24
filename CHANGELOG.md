@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Added
+- **You can answer a session from the own app.** Every session has a text box at the bottom, and a question with fixed answers has buttons to tap. A message goes to the same session as one typed in Discord, and a copy of it appears in the Discord thread, marked "Sent from the app". Merge, kill, starting a session, slash commands, voice and photos still go through Discord.
+- **A message sent from the app never starts two turns.** When the connection drops the app keeps the text and says that it does not know whether it arrived. "Try again" uses the same id, and the bot starts nothing for an id it already has, also after a restart. Drafts survive a reload and a new login.
+- **What you send from the app goes through the secret check before Discord sees it.** A key it is sure about is stored and taken out. One it is not sure about holds the message until you answer in the Discord thread.
+- Home leads straight to the session that asks: "Answer here" on a question.
+
+### Changed
+- **A paired phone can now write to sessions, where it could only read.** `/app pair` and `/app devices` say so. It still works on the Tailscale address only, a device may send 20 messages a minute, and `/app forget` cuts it off at once.
+- A typed message and a tapped answer now take one path, from Discord and from the app (`bot/discord/inbound.py`). Nothing changes in Discord. Design: `docs/design/app-server.md`, "Sending". Harness: `scripts/test_app_inbox.py`.
+
 ## v0.102.53, The own app shows your real sessions (2026-12-23)
 
 ### Added

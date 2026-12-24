@@ -157,6 +157,7 @@ class Messenger:
     def __init__(self, threads: dict[str, Thread]) -> None:
         self.threads = threads
         self.sent: list[tuple[str, str]] = []
+        self.edits: list[str] = []
         self.stripped: list[tuple[str, str, str]] = []
         self.refuse = False
 
@@ -166,7 +167,8 @@ class Messenger:
         self.sent.append((channel_id, text))
         return str(5000 + len(self.sent))
 
-    async def edit_text(self, *_a, **_kw):
+    async def edit_text(self, _channel_id, _msg_id, text, *_a, **_kw):  # noqa: ANN001
+        self.edits.append(text)
         return True
 
     async def strip_button_rows(self, channel_id, msg_id, prefix):  # noqa: ANN001
@@ -474,7 +476,7 @@ async def test_door() -> None:
         inbox, one = AppInbox(bot), new_id()
         await inbox.say(T, one, f"{WORDS} {UNSURE}")
         await secret_door.expire_hold(bot, hold_id())
-        check("Send it again from the app" in bot.posts.sent[-1][1] or not inbox._open, "a hold nobody answered is over", bot.posts.sent[-1])
+        check("Send it again from the app" in bot.posts.edits[-1] and not inbox._open, "a hold nobody answered is over, and the thread says so", bot.posts.edits)
         check(await inbox.say(T, one, f"{WORDS} {UNSURE}") == HELD and len(secret_door._holds) == 1 and not log.turns, "and the same id can ask again")
 
         print("\nAnswered before the app heard of it")

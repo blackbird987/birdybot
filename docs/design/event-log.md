@@ -66,11 +66,12 @@ that do not block the writer, and full-text search within reach for phase 2.
 
 ## Kinds
 
-- `inbound`: what started a turn. From a person: their words, with
-  `attachments` (names), `voice`, `ref`, `env_summary` (the door took a `.env`
-  file: its own account of it, names and no values) and `test_webhook` (an armed
-  test webhook passes as the owner and is not them). Anything else is the prompt as
-  the session got it, with `prompt: true`, by `system` or `peer`.
+- `inbound`: what started a turn. From a person: their words, with `attachments`
+  (names), `voice`, `ref`, `client_id` (sent from the own app: the id the app gave
+  it, so its bubble can make way for this event), `env_summary` (the door took a
+  `.env` file: its own account of it, names and no values) and `test_webhook` (an
+  armed test webhook passes as the owner and is not them). Anything else is the
+  prompt as the session got it, with `prompt: true`, by `system` or `peer`.
 - `tap`: a button or menu pick: `callback`, `label`, `values`, `stale`. The body
   is empty, because the words on a button are not the person's.
 - `result`: an answer, whole. From `lifecycle.send_result` it carries `status`,
@@ -107,16 +108,21 @@ notice went out instead of the answer.
 
 ## Things that are easy to get wrong
 
-- **Record in `_route_screened` before `ingest_attachments` changes the text.**
-  `user_text` further down looks like the person's words and is not: file
-  contents, image paths and the `/ref` block are already in it. Voice words are
-  caught from the RETURN value of the door's transcript screen, and the door's
-  own words about a `.env` are in `DoorResult.env_summary`, never in `text`.
+- **Take the words in `_route_screened` before `ingest_attachments` changes the
+  text** (`inbound.Said.typed`). `user_text` further down looks like the person's
+  words and is not: file contents, image paths and the `/ref` block are already in
+  it. Voice words are caught from the RETURN value of the door's transcript
+  screen, and the door's own words about a `.env` are in `DoorResult.env_summary`,
+  never in `text`.
 - **A caller of `on_text` that forgets `record_inbound` is still logged**, by
   `system` and with `unattributed: true`. `stats` counts those. The number
   should stay 0.
 - **A replayed prompt is not new owner words.** The usage gate, wakes and
   resumes replay the composed prompt, so they are logged by `system`.
+- **A message from the own app is one event, and its copy in Discord is none.**
+  The inbox logs the owner's words itself, with `client_id` and the
+  `message_ids` of the copy, and posts the copy inside `covered()`
+  (`app-server.md`, "Sending").
 - **`covered()` closes on exit**, also for a task that was started inside it and
   outlives it. Without that a background task would go silent for good.
 - **The wrapper looks everything up on the inner messenger.** Callers probe with
@@ -213,8 +219,8 @@ Not in the log yet. Phase 4 needs the first two.
 - The Ark and Control Rooms. The app will draw those from bot state.
 - Discord's own lines in a thread, such as "changed the channel name". `check`
   lists them as missing, and they are not messages of ours.
-- The "picked" note under a one-tap answer (`interactions._handle_choice_tap`
-  sends it itself). The pick is in the log, as a `tap`.
+- The "picked" note under a one-tap answer (`inbound.run_choice` sends it
+  itself). The pick is in the log, as a `tap`.
 - Buttons are logged as the engine offered them. The adapter hides some from
   guests, and the log does not say which.
 

@@ -150,12 +150,20 @@ Discord keeps working at every step.
    a dashboard as home, a page per project and sessions grouped in families, and
    the other looks were removed (`app/README.md`). The server, the login and the
    real data came the same day (`docs/design/app-server.md`). The app asks again
-   every few seconds while it is on screen. It keeps no copy on the phone yet.
+   every few seconds while it is on screen. It keeps no copy of a thread on the
+   phone yet.
 3. **Lift the inbound pipeline and the thread store out of `bot/discord`.**
    Until the neutral store lands, a session started from the app still creates
    a Discord thread, so ids stay valid.
+   **Status: a first piece, 2026-12-24.** A typed message and a tapped answer take
+   one path from Discord and from the app (`bot/discord/inbound.py`). It still
+   lives in the Discord layer and still needs the Discord thread.
 4. **Actions in the app:** type, talk, tap, merge, kill and steer, settings,
    push. From here the app is the owner's daily driver.
+   **Status: typing and tapping an answer, built 2026-12-24**
+   (`docs/design/app-server.md`, "Sending"). Each message is copied into the
+   Discord thread. Not there yet: starting a session, voice, pictures, merge and
+   discard, kill and steer, settings, push.
 5. **Discord becomes one of two front ends.** Guests stay on Discord. The app is
    owner-only, with no guest path.
 
@@ -270,13 +278,16 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 ## 10. What this doc does not establish
 
-Phases 1 and 2 have code. The server was checked on a copy of the live data
-(counts, timings and the shape of every answer) and the app in a desktop browser
-at phone size with an invented bot, not on the owner's phone. The usage numbers
+Phases 1 and 2 have code, and the first parts of 3 and 4. The server was checked
+on a copy of the live data (counts, timings and the shape of every answer) and the
+app in a desktop browser at phone size with an invented bot. The owner has the
+read-only app on their phone since 2026-12-24. Typing and tapping were only checked
+in that browser: how the text box behaves above a real phone keyboard is open. The
+usage numbers
 are one month of logs. The PWA limits (push buttons, widgets, background
 recording) are unverified on the owner's phone. The phase order comes from
-reading the code; phases 3 to 5 have not been sized or tried. The Telegram
-reading in section 3 is inferred from commit counts, since no reason for the
+reading the code; what is left of phases 3 to 5 has not been sized or tried. The
+Telegram reading in section 3 is inferred from commit counts, since no reason for the
 strip was recorded.
 
 ## 11. Design rules (agreed with the owner, 2026-12-23)
@@ -343,5 +354,12 @@ open or folds a turn while somebody reads it. When asking again fails, the page
 keeps what it had and says "This is from earlier". Text that was removed from the
 log goes from the phone at the next answer.
 
-**Read-only is visible.** Until phase 4 every action is a link that says it goes
-to Discord. Nothing may look as if it sends from the app.
+**What the app cannot do is visible.** Writing to a session and tapping one of its
+answers work here. Every other action is a link that says it goes to Discord.
+Sample data sends nothing and says so.
+
+**Sending is honest.** A message is a pale bubble until it is in the thread, and
+says what happens to it: sending, sent, not sent, or held because it may contain a
+secret. "Sent" only after the server said so. When no answer came the app says that
+it does not know, and trying again cannot send it twice. Text is never lost: a
+draft and an unsent message survive a reload and a new login.
