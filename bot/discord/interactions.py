@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from bot import auto_update, replay_queue
-from bot.discord import channels
+from bot.discord import channels, inbound
 from bot.discord.peer_turns import handle_tap as _handle_peer_tap
 from bot.discord.deploy_flow import _handle_approve_deploy, _handle_reboot_repo
 from bot.discord.access import AccessResult, load_access_config
@@ -545,9 +545,10 @@ async def _handle_choice_tap(
 
     The label is looked up in the stored offer (the id holds only its index),
     and claimed with no await in between, so a double tap runs once. The turn
-    goes through ``commands.on_text`` like typed text: usage gate, budget gate,
-    rate limit, channel lock and Queued card all apply. Guest bookkeeping runs
-    as for a typed message, so a guest's tap keeps the thread confined.
+    (``inbound.run_choice``, shared with the own app) goes through
+    ``commands.on_text`` like typed text: usage gate, budget gate, rate limit,
+    channel lock and Queued card all apply. Guest bookkeeping runs as for a
+    typed message, so a guest's tap keeps the thread confined.
     """
     instance_id, _, idx_raw = arg.rpartition(":")
     try:
@@ -573,48 +574,13 @@ async def _handle_choice_tap(
         except Exception:
             pass
         return
-    choices_mod.record(
-        "tapped", channel_id=channel_id, instance_id=instance_id,
-        repo=offer.get("repo"), index=idx,
-        seconds=choices_mod._age(offer),
-    )
-    name = discord.utils.escape_mentions(
-        discord.utils.escape_markdown(interaction.user.display_name))
-    shown = discord.utils.escape_mentions(discord.utils.escape_markdown(label))
-    try:
-        await interaction.channel.send(
-            f"{name} picked: **{shown}**", silent=True,
-            allowed_mentions=discord.AllowedMentions.none(),
-        )
-    except Exception:
-        log.debug("Could not post the picked line", exc_info=True)
-
-    lookup = bot._forums.thread_to_project(channel_id)
-    t_info = lookup[1] if lookup else None
-    repo_name = None
-    if lookup and lookup[0].repo_name != "_default":
-        repo_name = lookup[0].repo_name
-    if t_info is not None:
-        bot._track_thread_user(t_info, interaction.user.id)
-    ctx = bot._ctx(
-        channel_id, session_id=t_info.session_id if t_info else None,
-        repo_name=repo_name, thread_info=t_info, access_result=btn_access,
-        source="choice_tap",
-    )
-    ctx.user_id = str(interaction.user.id)
-    ctx.user_name = interaction.user.display_name
-    _record_tap(interaction, btn_access, label=label)
-    ctx.inbound_logged = True  # the tap is what started this turn
-    if t_info is not None:
-        bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
-    bot._cancel_sleep(channel_id)
-    asyncio.create_task(bot._clear_thread_sleeping(interaction.channel))
-    asyncio.create_task(bot._set_thread_active_tag(interaction.channel, True))
-    asyncio.create_task(bot._refresh_dashboard())
-    try:
-        await commands.on_text(ctx, choices_mod.tap_text(offer, idx, label))
-    finally:
-        await bot._after_turn(ctx, channel_id)
+    await inbound.run_choice(bot, inbound.Picked(
+        channel=interaction.channel, channel_id=channel_id,
+        user_id=interaction.user.id, user_name=interaction.user.display_name,
+        access=btn_access, instance_id=instance_id,
+        offer=offer, idx=idx, label=label,
+        log_tap=lambda: _record_tap(interaction, btn_access, label=label),
+    ))
 
 
 async def _handle_watch_stop(

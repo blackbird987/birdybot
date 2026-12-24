@@ -528,7 +528,7 @@ def case_gates(tmp: Path) -> None:
 
 
 def case_tap_handler(tmp: Path) -> None:
-    from bot.discord import interactions
+    from bot.discord import inbound, interactions
     from bot.discord.bot import ClaudeBot
 
     store = _store(tmp)
@@ -658,10 +658,12 @@ def case_tap_handler(tmp: Path) -> None:
     i_owner = src.find("_OWNER_ONLY_ACTIONS")
     _check("router dispatches choice before the owner gate", 0 < i_choice < i_owner, f"{i_choice} {i_owner}")
     tap_src = inspect.getsource(interactions._handle_choice_tap)
+    _check("the handler hands the turn to the shared path", "inbound.run_choice(" in tap_src)
+    tap_src += inspect.getsource(inbound.run_choice)
     _check("tap never replays", "_replay_to_thread" not in tap_src and "commands.on_text" in tap_src)
     _check("tap ctx is choice_tap", 'source="choice_tap"' in tap_src)
-    on_msg = inspect.getsource(ClaudeBot._route_screened)
-    _check("typed messages share the user tracker", "_track_thread_user(info, message.author.id)" in on_msg)
+    on_msg = inspect.getsource(inbound.run_typed)
+    _check("typed messages share the user tracker", "_track_thread_user(info, said.user_id)" in on_msg)
 
 
 # --- structural: both turn starts close before begin_task -------------------

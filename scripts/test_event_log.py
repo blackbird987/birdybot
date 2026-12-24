@@ -68,6 +68,7 @@ from bot.claude.types import (  # noqa: E402
     RunResult,
 )
 from bot.discord import bot as bot_mod  # noqa: E402
+from bot.discord import inbound  # noqa: E402
 from bot.discord import forums, interactions, modals, peer_turns, secret_door  # noqa: E402
 from bot.discord.access import AccessResult  # noqa: E402
 from bot.discord.adapter import DiscordMessenger  # noqa: E402
@@ -1172,14 +1173,14 @@ def sessions():
     async def no_tweets(text):
         return text
 
-    with (patched(query, _run_query=fake_run), patched(bot_mod, enrich_with_tweets=no_tweets),
+    with (patched(query, _run_query=fake_run), patched(inbound, enrich_with_tweets=no_tweets),
           patched(bot_mod.memes, handle=AsyncMock(return_value=False))):
         yield prompts
 
 
 async def route(bot, message, access=OWNER, door=None, **patches) -> tuple[list[dict], list[str]]:
     """Send one screened message through the bot: (inbound events, prompts)."""
-    with sessions() as prompts, running() as log, patched(bot_mod, **patches):
+    with sessions() as prompts, running() as log, patched(inbound, **patches):
         await bot._route_screened(message, access, door or secret_door.DoorResult(text=None))
         await drain()
     return [e for e in log.events if e["kind"] == "inbound"], prompts
@@ -1297,7 +1298,7 @@ async def test_inbound() -> None:
 
 
 async def route_with_tweets(bot, message, tweets):
-    with sessions() as prompts, running() as log, patched(bot_mod, enrich_with_tweets=tweets):
+    with sessions() as prompts, running() as log, patched(inbound, enrich_with_tweets=tweets):
         await bot._route_screened(message, OWNER, secret_door.DoorResult(text=None))
         await drain()
     return [e for e in log.events if e["kind"] == "inbound"], prompts
@@ -1354,7 +1355,7 @@ async def test_sources() -> None:
         return True
 
     bot._offer_gate = gate
-    with sessions() as prompts, running() as log, patched(bot_mod, enrich_with_tweets=add_tweet):
+    with sessions() as prompts, running() as log, patched(inbound, enrich_with_tweets=add_tweet):
         await bot.on_message(new_message(typed))
         await drain()
         check(prompts == [] and len(held) == 1, "the usage gate holds the prompt")
@@ -1441,7 +1442,7 @@ async def test_warnings() -> None:
     inner = FakeMessenger()
     messenger = RecordingMessenger(inner)
     with sessions() as prompts, running(), log_lines("bot.store.event_log") as lines:
-        with patched(bot_mod, record_inbound=broken), patched(interactions, person=broken):
+        with patched(inbound, record_inbound=broken), patched(interactions, person=broken):
             for _ in range(5):
                 await bot.on_message(new_message("hello"))
                 await interactions.handle(bot, new_tap(custom_id="nothing:1"))

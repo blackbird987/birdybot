@@ -252,6 +252,7 @@ check("a failed channel move still un-hides the repo in state",
 print("\nwake coverage")
 import inspect  # noqa: E402
 from bot.discord import bot as discord_bot_mod  # noqa: E402
+from bot.discord import inbound  # noqa: E402
 
 src = inspect.getsource(ForumManager.get_or_create_session_thread)
 check("get_or_create_session_thread wakes the repo",
@@ -272,7 +273,8 @@ check("every unattended resume (self-wake, watch, --here schedule, spawn "
 
 on_msg = inspect.getsource(discord_bot_mod.ClaudeBot._route_screened)
 check("and so does a user message in an existing forum thread",
-      "wake_repo_if_dormant" in on_msg)
+      "inbound.run_typed(" in on_msg
+      and "wake_repo_if_dormant" in inspect.getsource(inbound.run_typed))
 
 tmpdir.cleanup()
 
