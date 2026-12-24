@@ -21,7 +21,7 @@ import asyncio
 import logging
 import time as _time
 from datetime import datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import discord
 from discord import app_commands
@@ -52,7 +52,7 @@ from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import quiet as quiet_mod
 from bot.platform.base import RequestContext, delete_after
-from bot.platform.recording import RecordingMessenger, person, record_inbound
+from bot.platform.recording import RecordingMessenger, person, record_inbound, send_line
 from bot.services.twitter import enrich_with_tweets
 from bot.store import event_log
 
@@ -88,6 +88,21 @@ class _AutoDeleteMessenger:
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
+
+
+def _is_control_room(bot: ClaudeBot, channel_id: str) -> bool:
+    forums = bot._forums
+    return channel_id in forums.user_control_thread_ids or any(
+        p.control_thread_id == channel_id for p in forums.forum_projects.values())
+
+
+def _can_start_session(bot: ClaudeBot, channel: Any) -> bool:
+    """False for the channels ``_route_screened`` drops a message in."""
+    return not (
+        channel.id in bot._forums.archive_channel_ids
+        or channel.id == bot._lobby_channel_id
+        or _is_control_room(bot, str(channel.id))
+    )
 
 
 def _log_message(
@@ -637,7 +652,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         except Exception:
             log.exception("Secret door failed on a message in %s", message.channel.id)
             try:
-                await message.channel.send(
+                await send_line(
+                    message.channel,
                     "I couldn't screen that message for secrets, so I did not "
                     "send it to the session. Try again.",
                 )
@@ -733,18 +749,22 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         typed = message.content.strip()
         spoken: list[str] = []
         text = "\n\n".join(filter(None, [typed, door.env_summary]))
-        screen_transcript = secret_door.transcript_screen(self, message, door)
+        screen_transcript = secret_door.transcript_screen(
+            self, message, door, msg_access,
+            routes=_can_start_session(self, message.channel),
+        )
 
-        async def _screen_and_keep(transcript: str) -> str:
-            screened = await screen_transcript(transcript)
-            spoken.append(screened)
+        async def _screen_and_keep(transcript: str, att_id: int) -> str | None:
+            screened = await screen_transcript(transcript, att_id)
+            if screened is not None:
+                spoken.append(screened)
             return screened
 
         text, _image_paths, _go_on = await attachments.ingest_attachments(
             message, text, voice_enabled=self._voice_enabled,
             quiet=message.channel.id in self._forums.archive_channel_ids,
             prefetched=door.prefetched, sanitized=door.sanitized,
-            consumed=door.consumed,
+            consumed=door.consumed, settled=door.transcripts,
             transcript_screen=_screen_and_keep,
         )
         if not _go_on:
@@ -788,9 +808,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 parent = message.channel.parent
                 if parent and isinstance(parent, discord.ForumChannel):
                     # Skip control room threads
-                    if any(p.control_thread_id == channel_id for p in self._forums.forum_projects.values()):
-                        return
-                    if channel_id in self._forums.user_control_thread_ids:
+                    if _is_control_room(self, channel_id):
                         return
                     lookup = self._forums.thread_to_project(channel_id)
                     if not lookup:

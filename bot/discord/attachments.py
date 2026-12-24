@@ -8,6 +8,7 @@ when a parked upload is deleted. Moved out of bot.py.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import io
 import logging
 import os
@@ -23,6 +24,7 @@ from typing import Awaitable, Callable
 import discord
 
 from bot import config
+from bot.platform.recording import send_line
 
 log = logging.getLogger(__name__)
 
@@ -372,25 +374,31 @@ async def ingest_attachments(
     prefetched: dict[int, bytes] | None = None,
     sanitized: dict[int, str] | None = None,
     consumed: set[int] | None = None,
-    transcript_screen: Callable[[str], Awaitable[str]] | None = None,
+    settled: dict[int, str] | None = None,
+    transcript_screen: Callable[[str, int], Awaitable[str | None]] | None = None,
 ) -> tuple[str, list[str], bool]:
     """Turn a message's attachments into prompt text and parked files.
 
     Returns ``(text, parked_paths, go_on)``. ``go_on`` is False when a voice
-    note could not be transcribed: the message is not dispatched at all. Every
-    attachment turned away is reported in the channel before this returns,
+    note could not be transcribed, or is waiting on an answer about a possible
+    secret: the message is not dispatched at all. Except in that second case,
+    every attachment turned away is reported in the channel before this returns,
     unless ``quiet`` (an archive channel, which stays read-only).
 
     The rest come from the secret door. ``sanitized`` is a body it read and
     cleaned, used instead of the original so a raw body is never read twice.
     ``prefetched`` is what it fetched because the message was about to be
     deleted, ``consumed`` is what it took whole (a .env file), and
-    ``transcript_screen`` sees a voice note's words before anything else does.
+    ``transcript_screen`` sees a voice note's words before anything else does. It
+    returns None when they go nowhere for now, and then this ends without a word:
+    the door has told the person, and an answered hold runs the whole message
+    again. ``settled`` is the words of a voice note answered that way.
     """
     # Not ``or {}``: the transcript screen can still add to the door's own dict.
     prefetched = {} if prefetched is None else prefetched
     sanitized = {} if sanitized is None else sanitized
     consumed = set() if consumed is None else consumed
+    settled = {} if settled is None else settled
 
     async def _read(att: discord.Attachment) -> bytes:
         cached = prefetched.get(att.id)
@@ -415,7 +423,7 @@ async def ingest_attachments(
         if quiet:
             return
         try:
-            await message.channel.send("\n".join(_attach_problems))
+            await send_line(message.channel, "\n".join(_attach_problems))
         except Exception:
             log.warning("Failed to send attachment notice", exc_info=True)
         _attach_problems.clear()
@@ -463,13 +471,24 @@ async def ingest_attachments(
         if (ext in ATTACH_AUDIO_EXTS and voice_enabled
                 and att.size <= ATTACH_AUDIO_MAX):
             try:
-                file_bytes = await _read(att)
-                from bot.services.audio import transcribe
-                transcription = await transcribe(file_bytes, filename=att.filename)
-                cleaned = transcription.strip() if transcription else ""
+                if att.id in settled:
+                    cleaned = settled[att.id]
+                else:
+                    file_bytes = await _read(att)
+                    from bot.services.audio import transcribe
+                    transcription = await transcribe(file_bytes, filename=att.filename)
+                    cleaned = transcription.strip() if transcription else ""
                 if cleaned:
                     if transcript_screen is not None:
-                        cleaned = await transcript_screen(cleaned)
+                        screened = await transcript_screen(cleaned, att.id)
+                        if screened is None:
+                            # The next pass parks these files and notes these
+                            # problems again, so neither may be left behind.
+                            for parked in _image_paths:
+                                with contextlib.suppress(OSError):
+                                    Path(parked).unlink()
+                            return text, [], False
+                        cleaned = screened
                     # Appended, not assigned: a caption typed alongside the
                     # voice note used to be overwritten by the
                     # transcription and never reached the session.  Same

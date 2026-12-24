@@ -13,6 +13,7 @@ from bot.discord import formatter as discord_fmt
 from bot.discord.formatter import apply_discord_safety
 from bot.platform.base import ButtonSpec, CardSpec, MessageHandle
 from bot.platform.formatting import FinalizeInfo
+from bot.platform.recording import send_line
 from bot.platform.redact import redact_secrets
 
 log = logging.getLogger(__name__)
@@ -739,7 +740,7 @@ class DiscordMessenger:
                     user_ids = {uid for uid in info.user_ids if uid != bot_id}
                     if user_ids:
                         mentions = " ".join(f"<@{uid}>" for uid in user_ids)
-                        await ch.send(f"Thread archived. {mentions}")
+                        await send_line(ch, f"Thread archived. {mentions}")
                         # Wait for Discord to fanout the notification before archiving
                         await asyncio.sleep(1.5)
 

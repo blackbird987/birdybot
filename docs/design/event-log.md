@@ -201,20 +201,22 @@ Limits:
 
 Not in the log yet. Phase 4 needs the first two.
 
-- What the Discord layer posts with `channel.send` itself, among them the
-  usage-gate card and the peer link's Run once card.
+- What the Discord layer still posts with `channel.send` itself: the usage-gate
+  card, the peer link's cards, deploy status lines (edited in place as the deploy
+  runs), alerts, and the reports of the weekly prompt review and the log triage.
+  A new plain line in a thread goes through `recording.send_line`, which logs it.
+- The echo of a voice note. Its words are already in the person's own event.
 - Slash commands and the text typed into them.
 - Prompts that skip `on_text`: schedules, and the steps behind workflow buttons
   and chains. Their results are logged.
 - A person's message that starts no turn: one the secret door stopped or whose
-  question nobody answered, a voice note that could not be transcribed, a thread
-  that still needs a repo tag, a meme.
+  question nobody answered (also about a voice note: it gets no event until the
+  answer, then one, with `voice`), a voice note that could not be transcribed, a
+  thread that still needs a repo tag, a meme.
 - The owner editing or deleting an old message.
 - The Ark and Control Rooms. The app will draw those from bot state.
 - Discord's own lines in a thread, such as "changed the channel name". `check`
   lists them as missing, and they are not messages of ours.
-- The "picked" note under a one-tap answer (`interactions._handle_choice_tap`
-  sends it itself). The pick is in the log, as a `tap`.
 - Buttons are logged as the engine offered them. The adapter hides some from
   guests, and the log does not say which.
 
