@@ -247,6 +247,53 @@ def test_detector() -> None:
     check(names == {"PASTED_ANTHROPIC_KEY"}, "sk-ant- is named so it cannot become ANTHROPIC_API_KEY")
 
 
+# Invented speech, English and Dutch. No real recording is ever used here.
+SPEECH_PASSES = [
+    "I tried to log in but the password is wrong. Can you check?",
+    "De password is verkeerd, dus kijk er even naar.",
+    "Het wachtwoord is verlopen. Maak een nieuwe.",
+    "The passphrase is required, right?",
+    "We moved from version 3.11 to 3.12.4 and v0.102.53 is out now.",
+    "It runs on an RTX 4090, and the old box still has a GTX 1080 Ti.",
+    "Call me on 06 12 34 56 78 after lunch.",
+    "My number is zero six one two three four five six seven eight.",
+    "I have a one in two chance, or one in three, and a five in six.",
+    "De sleutel is dat we het rustig aan doen.",
+]
+SPEECH_ASKS = [
+    "OK wait, what will they say then when you want this one more time.",
+    "The second key is GPT-5.6, I think.",
+    "My password is Hunter42 exclamation mark.",
+    "Mijn wachtwoord is Tulp42 uitroepteken.",
+    "The password is wrong, it should be Welkom2024!",
+    "Het wachtwoord is verkeerd, het moet Tulp2024 zijn.",
+    "It goes k f 9 q 2 x 7 l m 4 p t, got it?",
+    "It goes K-F-9-Q-2-X-7-L-M-4-P-T, got it?",
+    "It goes KF9Q 2X7L M4PT, got it?",
+    "Dat is k f 9 streepje q 2 x 7 streepje l m 4 p t, klaar.",
+    "It goes k f nine q two x seven l m four p t, got it?",
+    "De API-sleutel is kf9q2x7lm4pt.",
+    "My words are " + SEED,
+]
+
+
+def test_speech() -> None:
+    print("speech")
+    tiers = lambda t: [f.tier for f in secret_detect.scan_speech(t)]  # noqa: E731
+    for line in SPEECH_PASSES:
+        check(not tiers(line), f"passes: {line}")
+    for line in SPEECH_ASKS:
+        found = tiers(line)
+        check(found and set(found) == {ASK}, f"asks: {line[:70]}")
+    check(tiers(f"the key is {OPENAI}") == [SURE], "a vendor prefix stays certain")
+    check(BURN in tiers(PEM), "a private key block stays certain")
+    check(secret_detect.scan_speech("") == [], "nothing said, nothing found")
+    check(BURN in [f.tier for f in secret_detect.scan(SEED)], "a typed seed phrase still burns")
+    start = time.perf_counter()
+    secret_detect.scan_speech("the password is wrong, so I say one two k f nine again. " * 1000)
+    check(time.perf_counter() - start < 3.0, "an hour of talk scans in under 3 seconds")
+
+
 # --- Vault -----------------------------------------------------------------
 
 
@@ -1900,7 +1947,7 @@ async def test_review_fixes() -> None:
 
 async def main() -> None:
     tests = (
-        test_detector, test_vault, test_owner_sure, test_holds, test_burn_and_guest,
+        test_detector, test_speech, test_vault, test_owner_sure, test_holds, test_burn_and_guest,
         test_title, test_attachments, test_voice, test_slash, test_modals, test_routing,
         test_edits, test_priming, test_block_and_flags, test_env_injection,
         test_guest_routes, test_persistence, test_formatter, test_directive,
