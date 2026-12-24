@@ -126,12 +126,13 @@ class AppInbox:
             raise NotSent("unavailable")
         forums = bot._forums
         lookup = forums.thread_to_project(thread_id)
-        # Only a thread with a session behind it.
-        if lookup is None or thread_id == str(bot._lobby_channel_id) or thread_id in {
-            thread for proj in forums.forum_projects.values()
-            for thread in (proj.control_thread_id, proj.archive_thread_id, proj.monitor_thread_id)
-        } or thread_id in forums.user_control_thread_ids or (
-            thread_id in {str(c) for c in forums.archive_channel_ids}
+        # Only a thread with a session behind it. A known one, so a number.
+        if (
+            lookup is None
+            or thread_id in lookup[0].post_ids
+            or thread_id in forums.user_control_thread_ids
+            or int(thread_id) in forums.archive_channel_ids
+            or int(thread_id) == bot._lobby_channel_id
         ):
             raise NotSent("not_found")
 

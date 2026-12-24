@@ -11,6 +11,7 @@
 ### Changed
 - **A paired phone can now write to sessions, where it could only read.** `/app pair` and `/app devices` say so. It still works on the Tailscale address only, a device may send 20 messages a minute, and `/app forget` cuts it off at once.
 - A typed message and a tapped answer now take one path, from Discord and from the app (`bot/discord/inbound.py`). Nothing changes in Discord. Design: `docs/design/app-server.md`, "Sending". Harness: `scripts/test_app_inbox.py`.
+
 ## v0.102.54, The secret filter asks before it drops a voice note (2026-12-24)
 
 ### Fixed

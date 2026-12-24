@@ -250,6 +250,12 @@ class ForumProject:
     # verify_items list is intentionally dropped on load (feature removed).
     legacy_verify_thread_id: str | None = None
 
+    @property
+    def post_ids(self) -> set[str]:
+        """The threads in this forum that are the bot's own posts, not sessions."""
+        return {tid for tid in (self.control_thread_id, self.archive_thread_id,
+                                self.monitor_thread_id) if tid}
+
     def to_dict(self) -> dict:
         d = {
             "repo_name": self.repo_name,
@@ -432,8 +438,7 @@ class ForumManager:
         if lookup is None:
             return
         proj, info = lookup
-        if str(thread_id) in {proj.control_thread_id, proj.archive_thread_id,
-                              proj.monitor_thread_id}:
+        if str(thread_id) in proj.post_ids:
             return
         info.last_turn_at = round(time.time() if now is None else now, 3)
         self.save_forum_map(persist=False)

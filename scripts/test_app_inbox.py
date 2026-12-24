@@ -48,7 +48,7 @@ from bot.discord.access import AccessResult  # noqa: E402
 from bot.discord.adapter import DiscordMessenger  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
-from bot.discord.forums import ForumManager, ThreadInfo  # noqa: E402
+from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
 from bot.engine import commands, quiet  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
@@ -183,8 +183,8 @@ class Forums:
     def __init__(self) -> None:
         self.infos = {t: ThreadInfo(thread_id=t, session_id=f"sess-{t}", topic="t", mode="build", effort="high",
                                     _title_generated=True) for t in (T, OTHER, CONTROL, ARCHIVE, MONITOR, MY_CONTROL, ARK, ARCHIVE_CHANNEL)}
-        self.project = SimpleNamespace(repo_name="harbor", threads=self.infos, control_thread_id=CONTROL,
-                                       archive_thread_id=ARCHIVE, monitor_thread_id=MONITOR)
+        self.project = ForumProject("harbor", "700", threads=self.infos, control_thread_id=CONTROL,
+                                    archive_thread_id=ARCHIVE, monitor_thread_id=MONITOR)
         self.forum_projects = {"harbor": self.project}
         self.archive_channel_ids = {int(ARCHIVE_CHANNEL)}
         self.user_control_thread_ids = {MY_CONTROL}
