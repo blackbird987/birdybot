@@ -11,7 +11,8 @@ import { createContext, use, useCallback, useState } from "react";
 export interface PageMemory {
   /** The last answers, by what was asked. */
   answers: Map<string, unknown>;
-  scroll: number | null;
+  /** How far each side of it was scrolled. A page without sides has one, "". */
+  scroll: Map<string, number>;
   kept: Map<string, unknown>;
   /** Of a thread, from the row that led to it. For before there is an answer. */
   heading: { id: string; title: string; repo: string } | null;
@@ -20,7 +21,7 @@ export type Pages = Map<string, PageMemory>;
 
 const KEEP = 20;
 
-const emptyPage = (): PageMemory => ({ answers: new Map(), scroll: null, kept: new Map(), heading: null });
+const emptyPage = (): PageMemory => ({ answers: new Map(), scroll: new Map(), kept: new Map(), heading: null });
 
 /** The memory of one page. Makes it the last one to be forgotten. */
 export function visit(pages: Pages, address: string): PageMemory {

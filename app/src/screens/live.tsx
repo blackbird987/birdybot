@@ -54,11 +54,18 @@ function LivePage({ page: { cards, problems }, name }: { page: LivePageResponse;
   );
 }
 
+/** Its sessions are still here, but the bot has no folder to look in. */
+const NoProject = () => (
+  <div className="px-3 pt-[1.375rem]">
+    <Empty>The bot does not know this project any more</Empty>
+  </div>
+);
+
 /** What a project puts out: the other side of its page. */
 export function LiveTab({ name }: { name: string }) {
   const loaded = useLivePage(name);
-  useScroll(loaded.state === "ready");
-  return <Content loaded={loaded}>{(page) => page && <LivePage page={page} name={name} />}</Content>;
+  useScroll(loaded.state === "ready", { side: "live" });
+  return <Content loaded={loaded}>{(page) => (page ? <LivePage page={page} name={name} /> : <NoProject />)}</Content>;
 }
 
 /** Whether the detail starts with it, or with more of it ("bought", "Bought for $20"), so it is not there twice. */

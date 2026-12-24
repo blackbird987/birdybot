@@ -47,7 +47,7 @@ fixed usage format.
    direction marks are taken out.
 2. **Nothing is read outside the project.** Files are opened with
    `fsutil.read_contained_text`, so a link out of the project is not followed. A
-   `.live` that is itself a link is refused.
+   `.live` that is itself a link is not opened, and the page and `check` say so.
 3. **Every text goes through the secret filter by itself, before it is cut.** A
    checked file is kept while it does not change, for one minute at most, because
    the bot can learn a new key at any moment.
@@ -103,7 +103,9 @@ would put one project into the bot.
 - **Private data of other people.** The filter finds keys, not names, addresses or
   what somebody said. The guide tells the agent what not to write, and nothing checks
   that it listened.
-- **A hash is not a key.** The filter leaves "tx 0x..." alone. The guide says so.
+- **A hash is not a key, but it looks like one.** The filter hides a bare one and
+  leaves "tx 0x..." alone. As the id of a row it is refused: hidden, all those ids
+  would be the same. The guide says so.
 - **The other machine.** The page shows files on this one only.
 - **Notifications.** Nothing tells the owner that a result came in, and home does not
   show it. The app asks again while the page is open.

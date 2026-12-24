@@ -53,15 +53,23 @@ export const textWidth = (text: string): number => [...text].length * 7;
 
 const digits = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
 const small = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 3 });
-const fixed = (decimals: number) =>
-  new Intl.NumberFormat("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+const fixed = new Map<number, Intl.NumberFormat>();
+
+/** One per number of decimals. Making one is slow, and a chart writes all its points whenever a finger moves. */
+function withDecimals(decimals: number): Intl.NumberFormat {
+  const format =
+    fixed.get(decimals) ??
+    new Intl.NumberFormat("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  fixed.set(decimals, format);
+  return format;
+}
 
 const hasLosses = (points: Chart["points"]): boolean => points.some(({ value }) => value !== null && value < 0);
 
 /** `+$12.40`, `−3%`, `17`. A plus only where there are losses too, so gains and losses never look alike. */
 export function valueText(value: number, { points, prefix, suffix, decimals }: Omit<Chart, "form">): string {
   const size = Math.abs(value);
-  const text = (decimals !== null ? fixed(decimals) : size < 1 ? small : digits).format(size);
+  const text = (decimals !== null ? withDecimals(decimals) : size < 1 ? small : digits).format(size);
   const sign = !/[1-9]/.test(text) ? "" : value < 0 ? "\u2212" : hasLosses(points) ? "+" : "";
   return sign + prefix + text + suffix;
 }

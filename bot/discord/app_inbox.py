@@ -206,7 +206,7 @@ class AppInbox:
         """One small line for whoever reads the thread in Discord."""
         shown = discord.utils.escape_mentions(discord.utils.escape_markdown(about))
         try:
-            await send_line(thread, f"{mirror.ABOUT}{shown}", silent=True,
+            await send_line(thread, f"{mirror.ABOUT}{shown}", silent=True, suppress_embeds=True,
                             allowed_mentions=discord.AllowedMentions.none())
         except Exception as exc:
             log.warning("App: could not say what a session is about (%s)", type(exc).__name__)

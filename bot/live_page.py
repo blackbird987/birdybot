@@ -95,12 +95,14 @@ def list_files(folder: str | os.PathLike) -> Listing | None:
     """
     names: list[str] = []
     odd = 0
+    problems = []
     try:
         if os.path.islink(folder):
-            return None
+            return Listing([], [f"{FOLDER} is a link, and a link is never followed"])
         with os.scandir(folder) as entries:
             for n, entry in enumerate(entries):
                 if n >= MAX_LISTED:
+                    problems.append(f"There are more than {MAX_LISTED} files in {FOLDER}, so some can be missing here")
                     break
                 stem, dot, ending = entry.name.rpartition(".")
                 # Half-written files start with a dot or end in something else.
@@ -110,12 +112,13 @@ def list_files(folder: str | os.PathLike) -> Listing | None:
                     names.append(stem)
                 else:
                     odd += 1
-    except OSError:
+    except FileNotFoundError:
         return None
-    if not names and not odd:
+    except OSError:
+        return Listing([], [f"{FOLDER} could not be opened. It has to be a folder"])
+    if not names and not odd and not problems:
         return None
     names.sort()
-    problems = []
     if odd:
         problems.append(
             f"{_count(odd, 'file has', 'files have')} a name that can't be used: only small letters, "
@@ -202,7 +205,7 @@ class _Check:
 
     def _fill(self, card: dict, text: str | None) -> None:
         if text is None:
-            self._stop("The file could not be opened")
+            self._stop("The file could not be opened. It has to be a normal file, not a link")
         if len(text.encode("utf-8", "replace")) > MAX_BYTES:
             self._stop(f"The file is bigger than {MAX_BYTES // 1024} KB")
         try:
@@ -328,6 +331,9 @@ class _Check:
         seen = set() if deep else self._ids
 
         def row(item: dict, at: str) -> dict:
+            if isinstance(item.get("id"), str) and self._hides(item["id"]):
+                # Hidden, they would all be the same one.
+                self._stop(f"{at}.id", "looks like a key, so it can't be an id")
             id_ = self._need(item, at, "id", None)
             if len(id_) > ID_CHARS:
                 self._stop(f"{at}.id", f"has to be at most {ID_CHARS} characters")
@@ -381,7 +387,7 @@ class _Check:
         at = f"{place}.url"
         if not isinstance(url, str) or not _is_link(url):
             self._stop(at, f"has to be a link that starts with https:// or http://, at most {URL_CHARS} characters")
-        if self._filter(url) != url:
+        if self._hides(url):
             self._stop(at, "holds something that looks like a key")
         return {"label": label, "url": url}
 
@@ -454,9 +460,7 @@ class _Check:
 
     def _shown(self, value: str, place: str, cap: str | None, *, strip: bool = True) -> str:
         """As the page has it: one line, filtered, and cut last of all."""
-        # Half an emoji cannot be sent.
-        line = _ODD.sub(" ", value.encode("utf-8", "replace").decode("utf-8"))
-        line = " ".join(line.split()) if strip else line
+        line = _line(value, strip=strip)
         text = self._filter(line)
         if text != line:
             self._add(self.notes, f"{place} holds something the secret filter hides")
@@ -464,6 +468,10 @@ class _Check:
             self._add(self.notes, f"{place} is longer than {CHARS[cap]} characters and is cut")
             text = text[:CHARS[cap] - 1].rstrip() + "…"
         return text
+
+    def _hides(self, value: str) -> bool:
+        line = _line(value)
+        return self._filter(line) != line
 
     def _filter(self, text: str) -> str:
         if text not in self._cleaned:
@@ -498,6 +506,12 @@ class _Check:
             return None
         # Compared first: a whole number can be too big to become a float.
         return value if -_BIGGEST <= value <= _BIGGEST else None
+
+
+def _line(value: str, *, strip: bool = True) -> str:
+    # Half an emoji cannot be sent.
+    line = _ODD.sub(" ", value.encode("utf-8", "replace").decode("utf-8"))
+    return " ".join(line.split()) if strip else line
 
 
 def _join(place: str, key: str) -> str:

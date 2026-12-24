@@ -139,14 +139,14 @@ describe("what stays in memory", () => {
   it("is of the last pages only", () => {
     const pages: Pages = new Map();
     const first = visit(pages, "#/");
-    first.scroll = 300;
+    first.scroll.set("", 300);
     for (let n = 0; n < 19; n++) visit(pages, `#/thread/${n}`);
     // Coming back to a page makes it a recent one.
     expect(visit(pages, "#/")).toBe(first);
     for (let n = 19; n < 38; n++) visit(pages, `#/thread/${n}`);
     expect(pages.size).toBe(20);
-    expect(visit(pages, "#/").scroll).toBe(300);
-    expect(visit(pages, "#/thread/0").scroll).toBeNull();
+    expect(visit(pages, "#/").scroll.get("")).toBe(300);
+    expect(visit(pages, "#/thread/0").scroll.size).toBe(0);
   });
 
   const page = async (request: Parameters<typeof fixtureData.thread>[1]) => (await fixtureData.thread(MAIN_THREAD, request))!;

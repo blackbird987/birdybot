@@ -167,6 +167,7 @@ nothing on it reaches back into the project.
   it out from the program's own place and not from the current folder. A build's
   own copy of the project then writes in its own `.live/`, so nothing of a test
   shows up on the page.
+- `.live` is a real folder and each file in it a real file. A link is not followed.
 - A failure to write goes to the job's own log and never breaks or slows the job.
 - No figures yet, or none this time? Write that ("Nothing yet"), and do not leave
   old ones there as if they were new.
@@ -232,7 +233,7 @@ It also hides things that only look like a key:
 
 - A hash of 64 hex characters, such as a transaction id. It has the shape of a
   private key. Leave it out, write it as `tx 0x...`, or give a `link` to the page
-  of an explorer.
+  of an explorer. As the `id` of a row it is refused: use the first 16 characters.
 - A name behind a word like "token:" in one text. Put the name alone in `title`.
 
 ## 6. Hooking it up

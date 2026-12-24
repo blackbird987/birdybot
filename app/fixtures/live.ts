@@ -97,7 +97,7 @@ const WATCH: LiveCard[] = [
 
 const pages: Record<string, LivePageResponse> = {
   [RESULTS_REPO]: { generated_at: NOW, problems: [], cards: RESULTS },
-  [WATCH_REPO]: { generated_at: NOW, problems: ["My Notes.json: a card's name can only have small letters, digits and dashes"], cards: WATCH },
+  [WATCH_REPO]: { generated_at: NOW, problems: ["1 file has a name that can't be used: only small letters, digits and hyphens, at most 40, and then .json"], cards: WATCH },
 };
 
 export const livePage = (name: string): LivePageResponse => pages[name] ?? { generated_at: NOW, problems: [], cards: [] };

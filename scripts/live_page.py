@@ -150,6 +150,8 @@ def span(secs: float) -> str:
 
 
 def ago(secs: float) -> str:
+    if secs <= -60:
+        return f"in {span(-secs)}"
     return "just now" if secs < 60 else f"{span(secs)} ago"
 
 

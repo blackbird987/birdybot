@@ -451,7 +451,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
     [login, id, refresh],
   );
   useTitle(heading?.title ?? "Thread");
-  useScroll(loaded.state === "ready", () => root.current?.querySelector(START) ?? null);
+  useScroll(loaded.state === "ready", { start: () => root.current?.querySelector(START) ?? null });
   if (loaded.state === "ready" && !view) {
     return (
       <Message title="This thread does not exist">

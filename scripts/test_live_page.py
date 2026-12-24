@@ -260,7 +260,19 @@ def test_folder(tmp: Path) -> None:
     full = live_page.list_files(live)
     check(full.names == [f"c{n:02}" for n in range(12)] and "There are 14 files" in full.problems[1], "12 cards, by name", full)
     os.symlink(live, tmp / "linked")
-    check(live_page.list_files(tmp / "linked") is None, "a folder that is a link is not opened")
+    linked = live_page.list_files(tmp / "linked")
+    check(linked == live_page.Listing([], [".live is a link, and a link is never followed"]), "a folder that is a link is not opened, and it says so", linked)
+    (tmp / "a-file").write_text("{}", encoding="utf-8")
+    broken = live_page.list_files(tmp / "a-file")
+    check(broken.names == [] and "could not be opened" in broken.problems[0], "nor is a file in its place", broken)
+    crowded = tmp / "crowded"
+    crowded.mkdir()
+    for n in range(live_page.MAX_LISTED):
+        (crowded / f".berths.{n}.tmp").touch()
+    check(live_page.list_files(crowded) is None, "as many files as it looks at")
+    (crowded / "one-more").touch()
+    more = live_page.list_files(crowded)
+    check(more is not None and "more than 1000 files" in more.problems[0], "and one more is told, since a card can be missing", more)
     cards = [{"name": n, "order": o} for n, o in (("b", None), ("a", None), ("z", 1), ("y", 1), ("x", 0.5))]
     check([c["name"] for c in live_page.in_order(cards)] == ["x", "y", "z", "a", "b"], "by order, then by name, and those without one last")
 
@@ -297,11 +309,11 @@ def test_reader(tmp: Path) -> None:
     found = page(project)
     check(time.monotonic() - began < 5, "a pipe does not hold it up")
     for name in ("linked", "dangling", "pipe", "folder"):
-        check(found[name]["problem"] == "The file could not be opened" and not found[name]["blocks"], f"not opened: {name}", found[name])
+        check("could not be opened" in found[name]["problem"] and "not a link" in found[name]["problem"] and not found[name]["blocks"], f"not opened: {name}", found[name])
     check("Outside" not in json.dumps(found), "nothing from outside the project is on the page")
     check("bigger than 256 KB" in found["big"]["problem"], "too much is a problem and not half a file", found["big"])
     check(set(found) == {"good", "linked", "dangling", "pipe", "folder", "big", "latin"}, "no file is silently missing", set(found))
-    check(json.dumps(found["latin"]).encode() is not None, "a file in another encoding gets an answer")
+    check(found["latin"]["blocks"][0]["text"] == "Caf\ufffd", "a file in another encoding is shown, but for what can't be read", found["latin"])
 
     good = found["good"]["blocks"][0]["rows"]
     check([r["has_detail"] for r in good] == [True, False] and "detail" not in good[0], "the page has no details, but says where they are")
@@ -313,7 +325,8 @@ def test_reader(tmp: Path) -> None:
         check(pages.row(str(project), *asked, NOW) is None, f"not there: {asked}")
     check(reader.count(str(project)) == {"cards": 7, "problems": 0}, "the count reads names only")
     check(reader.count(str(tmp / "empty")) is None and pages.page(str(tmp / "empty"), NOW)["cards"] == [], "a project without a page")
-    check(reader.LivePages().page(str(project), NOW + 9999)["cards"][-1]["stale"] in (True, False), "every card says whether it is old")
+    late = {c["name"]: c["stale"] for c in reader.LivePages().page(str(project), NOW + 9999)["cards"]}
+    check(late == {name: name in ("good", "latin") for name in found}, "every card says whether it is old, and one without a time is not", late)
     check(page(project)["good"]["stale"] is False and {c["name"]: c for c in pages.page(str(project), NOW + 700)["cards"]}["good"]["stale"],
           "which is worked out anew, also for a file that is kept")
 
@@ -362,7 +375,6 @@ def test_filter(tmp: Path) -> None:
         {"kind": "stats", "title": KEY, "stats": [{"value": KEY, "label": KEY}]},
         {"kind": "chart", "form": "bars", "prefix": KEY, "suffix": KEY, "caption": KEY, "points": [{"label": KEY, "value": 1}]},
         rows(row(1, title=KEY, tag=KEY, text=KEY, value=KEY, detail=detail), empty=KEY),
-        rows({"id": KEY, "title": "Its id is a key"}),
         {"kind": "text", "text": f"It is {KEY}"}, {"kind": KEY},
         {"kind": "link", "label": KEY, "url": "https://a.example"},
         {"kind": "link", "label": "Its address is a key", "url": f"https://a.example/?q={KEY}"}, **texts))
@@ -370,6 +382,12 @@ def test_filter(tmp: Path) -> None:
     everything = json.dumps([page(project, pages), pages.row(str(project), "all", "r1", NOW)])
     check(KEY[:20] not in everything and "Zq8Zq8" not in everything, "a key is hidden in every field")
     check(everything.count("hidden") >= 18, "and each says that something was hidden", everything.count("hidden"))
+    # Hidden they would all be one id, and only the first row would be left.
+    hashes = [f"{n:064x}" for n in range(0xa1, 0xa4)]
+    write(project, "all", card(rows(*[row(1, id=one) for one in (*hashes, "0x" + hashes[0], KEY)], row(9, id=hashes[0][-16:]))))
+    found = page(project)["all"]
+    check(found["problem"] == "blocks[0].rows[0].id looks like a key, so it can't be an id (and 4 more)"
+          and [r["id"] for r in found["blocks"][0]["rows"]] == [hashes[0][-16:]], "an id that looks like a key is refused, and says why", found)
     # Cut last: a key that straddles the limit must not leave its first half.
     write(project, "all", card({"kind": "text", "text": "x " * 292 + KEY}))
     check("sk-ant" not in json.dumps(page(project)), "a key at the edge of the limit does not leave a half")
@@ -444,7 +462,8 @@ def test_command(tmp: Path) -> None:
 
     now = time.time()
     write(project, "berths", card({"kind": "stats", "stats": [{"value": "14", "label": "ships in", "tone": "ok"}]},
-                                  rows(row(1, text="Too deep", value="left", at=now - 7200, detail=[TEXT]), total=9),
+                                  rows(row(1, text="Too deep", value="left", at=now - 7200, detail=[TEXT]),
+                                       row(2, at=now + 7230), total=9),
                                   updated_at=now - 240, scope="today", order=2))
     code, out = run(project / "src", "check")
     check(code == 0 and "1 card(s): berths. 0 problem(s), 1 warning(s)." in out, "a good page, from a folder in the project", (code, out))
@@ -470,7 +489,7 @@ def test_command(tmp: Path) -> None:
     titles = re.findall(r"^== (.*)$", out, re.M)
     check(code == 0 and titles == ["Old one (7 h ago, old)", "Berths (today, 4 min ago)", "Berths (just now)", "torn"],
           "show has the order of the app", titles)
-    for line in ("[ok] 14  ships in", "- Ship 1  Too deep  left  2 h ago", "      Fine", "1 of 9", "This result could not be read",
+    for line in ("[ok] 14  ships in", "- Ship 1  Too deep  left  2 h ago", "      Fine", "- Ship 2  in 2 h", "2 of 9", "This result could not be read",
                  "a block of a kind that is not known: map"):
         check(line in out, f"show has: {line.strip()}", out)
     check(KEY[:16] not in out, "without the key")

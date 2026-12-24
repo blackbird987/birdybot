@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NOW } from "../../fixtures/build";
 import { livePage, RESULTS_REPO } from "../../fixtures/live";
 import type { LiveCardHead, LiveChart } from "../../contract";
@@ -127,6 +127,14 @@ it("writes a value with its sign only where there are losses", () => {
   expect([91.25, 7, 0.04567].map((v) => valueText(v, share))).toEqual(["91.25%", "7%", "0.0457%"]);
   // Rounded to nothing it is no loss any more.
   expect(valueText(-0.001, chart("bars", [-0.001], { decimals: 2 }))).toBe("0.00");
+});
+
+it("does not make a new format for every value: a chart writes them all again at each move", () => {
+  const format = vi.spyOn(Intl, "NumberFormat");
+  const long = chart("line", Array.from({ length: 400 }, (_, n) => n), { decimals: 3 });
+  for (const { value } of long.points) valueText(value!, long);
+  expect(format.mock.calls.length).toBeLessThanOrEqual(1);
+  format.mockRestore();
 });
 
 describe("how old results are", () => {

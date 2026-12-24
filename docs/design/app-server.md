@@ -120,10 +120,11 @@ and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`)
 9. **A new session is an empty thread and then the same steps in it**
    (`AppInbox.start`). The thread is called "new-session" and not after what the owner
    wrote, because that was not screened yet. A small line says what it is about, for
-   whoever reads it in Discord (`mirror.ABOUT`): it pings nobody, and when it fails the
-   session still starts. When anything after that fails, the thread is removed and the
-   id is free. A held message keeps its thread, because the question about it is in
-   there. An id belongs to one project, and trying again with it gives the same thread.
+   whoever reads it in Discord (`mirror.ABOUT`): it pings nobody and shows no preview of
+   a link, and when it fails the session still starts. When anything after that fails,
+   the thread is removed and the id is free. A held message keeps its thread, because
+   the question about it is in there. An id belongs to one project, and trying again
+   with it gives the same thread.
 10. **What a session is about comes from the project's file, never from the client**,
     and goes in as `Said.note`, apart from the owner's words (`live-page.md`, rule 8).
 

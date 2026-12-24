@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { LiveBlock } from "../contract";
 import hostile from "../fixtures/texts/hostile.md?raw";
 import { NOW } from "../fixtures/build";
@@ -297,6 +297,28 @@ describe("what a project puts out", () => {
     expect(window.location.hash).toBe(repoHref(RESULTS_REPO));
   });
 
+  it("starts at its top, and leaves the other side where it was", async () => {
+    let at = 0;
+    const moved = vi.spyOn(window, "scrollTo").mockImplementation((...to: unknown[]) => void (at = Number(to[1])));
+    const where = vi.spyOn(window, "scrollY", "get").mockImplementation(() => at);
+    onTestFinished(() => [moved, where].forEach((spy) => spy.mockRestore()));
+    await open(repoHref(RESULTS_REPO));
+    at = 600;
+    fireEvent.scroll(window);
+    // From a session, or with the switch.
+    window.location.hash = liveHref(RESULTS_REPO);
+    await screen.findByRole("heading", { level: 2, name: "Accuracy" });
+    expect(at).toBe(0);
+    window.location.hash = repoHref(RESULTS_REPO);
+    await screen.findByRole("heading", { level: 2, name: /^Archive/ });
+    expect(at).toBe(600);
+  });
+
+  it("says so when the bot does not know the project any more", async () => {
+    await open(liveHref(RESULTS_REPO), { ...fixtureData, livePage: async () => null });
+    expect(screen.getByText("The bot does not know this project any more")).toBeTruthy();
+  });
+
   it.each([BUSY_REPO, BLANK_REPO])("can be set up where there is nothing yet: %s", async (name) => {
     const container = await open(repoHref(name));
     expect(screen.queryByRole("navigation", { name: "Parts of this project" })).toBeNull();
@@ -343,7 +365,7 @@ describe("what a project puts out", () => {
     expect(card("Plan").getByText(problem)).toBeTruthy();
     expect(card("Plan").getByText("There is a part here that cannot be shown yet: floor-plan")).toBeTruthy();
     expect(card("Plan").getByText("Two more kettles in spring.")).toBeTruthy();
-    expect(screen.getByText(/^My Notes\.json/)).toBeTruthy();
+    expect(screen.getByText(/^1 file has a name that can't be used/)).toBeTruthy();
     // What it says is text, whatever is in it.
     expect(card("Checks").getByText("The filter lasts about <b>60</b> days. This one is from *October*.")).toBeTruthy();
   });

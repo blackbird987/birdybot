@@ -768,8 +768,8 @@ async def test_start() -> None:
         thread = bot.threads[tid]
         check(state == SENT and bot._forums.made == [tid] and thread.name == "new-session", "gets a thread, not named after what was written", (state, thread.name))
         line, copy = thread.messages
-        check(line.content == "-# About: Live, Scans, \\*Pebble\\* @\u200beveryone" and line.kw["silent"]
-              and line.kw["allowed_mentions"].to_dict() == discord.AllowedMentions.none().to_dict(), "a small line says what it is about, and pings nobody", line.content)
+        check(line.content == "-# About: Live, Scans, \\*Pebble\\* @\u200beveryone" and line.kw["silent"] and line.kw["suppress_embeds"]
+              and line.kw["allowed_mentions"].to_dict() == discord.AllowedMentions.none().to_dict(), "a small line says what it is about, pings nobody and opens no link", line.content)
         check(copy.content == f"{mirror.MARKER}\n{WORDS}", "then come their words", copy.content)
         [(ctx, prompt)] = log.turns
         check(prompt == f"{WORDS}\n\n{NOTE}", "the session gets those and the note", prompt)
