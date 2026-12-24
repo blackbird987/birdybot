@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.55, Answer your sessions from the own app (2026-12-24)
+
 ### Added
 - **You can answer a session from the own app.** Every session has a text box at the bottom, and a question with fixed answers has buttons to tap. A message goes to the same session as one typed in Discord, and a copy of it appears in the Discord thread, marked "Sent from the app". Merge, kill, starting a session, slash commands, voice and photos still go through Discord.
 - **A message sent from the app never starts two turns.** When the connection drops the app keeps the text and says that it does not know whether it arrived. "Try again" uses the same id, and the bot starts nothing for an id it already has, also after a restart. Drafts survive a reload and a new login.
