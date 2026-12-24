@@ -6,7 +6,9 @@ Discord, one message never starts two turns (also after a restart), nothing is
 posted before the secret door has seen it, a send that fails leaves nothing
 behind, and only a stored id makes a message from the bot count as the owner's.
 A session started from a project's page (docs/design/live-page.md) goes the same
-way, in a thread of its own, and what is on that page stays data.
+way, in a thread of its own, and what is on that page stays data. A merge, a
+discard and a stop do what the button in Discord does, on the instance and the
+message that button would name, and only while that still fits.
 
 The real inbox, door, store and event log run here, on stand-ins for Discord and
 the session. Every key is fake, every file is a temp file.
@@ -24,6 +26,7 @@ import contextlib
 import json
 import logging
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -46,6 +49,8 @@ import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only
 
 from bot.app_server import live_page  # noqa: E402
 from bot.app_server.inbox import HELD, SENT, NotSent, Start  # noqa: E402
+from bot.claude.runner import ClaudeRunner  # noqa: E402
+from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType, KillOutcome  # noqa: E402
 from bot.discord import app_inbox, inbound, interactions, mirror, secret_door  # noqa: E402
 from bot.discord import bot as bot_mod  # noqa: E402
 from bot.discord.access import AccessResult  # noqa: E402
@@ -53,11 +58,11 @@ from bot.discord.adapter import DiscordMessenger  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
-from bot.engine import commands, query, quiet, repo_cmds  # noqa: E402
+from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
-from bot.store import event_log  # noqa: E402
+from bot.store import event_log, history  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 FAILS: list[str] = []
@@ -161,7 +166,11 @@ class Messenger:
     def __init__(self, threads: dict[str, Thread]) -> None:
         self.threads = threads
         self.sent: list[tuple[str, str]] = []
+        self.rows: list[list[str]] = []  # the callbacks under each of those
         self.edits: list[str] = []
+        self.edited: list[tuple[str, str | None]] = []
+        self.gone: set[str] = set()  # messages Discord no longer has
+        self.closed: list[str] = []
         self.stripped: list[tuple[str, str, str]] = []
         self.refuse = False
 
@@ -169,11 +178,24 @@ class Messenger:
         if self.refuse:
             raise RuntimeError("refused")
         self.sent.append((channel_id, text))
+        self.rows.append([b.callback_data for row in buttons or [] for b in row])
         return str(5000 + len(self.sent))
 
-    async def edit_text(self, _channel_id, _msg_id, text, *_a, **_kw):  # noqa: ANN001
+    async def edit_text(self, _channel_id, msg_id, text, *_a, **_kw):  # noqa: ANN001
+        if msg_id in self.gone:
+            return False
         self.edits.append(text)
+        self.edited.append((msg_id, text))
         return True
+
+    def escape(self, text: str) -> str:
+        return text
+
+    async def on_deploy_state_changed(self, _repo_name: str) -> None:
+        """The Control Room is not here."""
+
+    async def close_conversation(self, channel_id, **_kw):  # noqa: ANN001
+        self.closed.append(channel_id)
 
     async def strip_button_rows(self, channel_id, msg_id, prefix):  # noqa: ANN001
         # An archived thread refuses every edit.
@@ -199,6 +221,7 @@ class Forums:
         self.wake_repo_if_dormant = AsyncMock()
         self.finalize_pending_thread = AsyncMock()
         self.attached: list[str] = []
+        self.persisted = 0
 
     def thread_to_project(self, tid: str):
         return (self.project, self.infos[tid]) if tid in self.infos else None
@@ -220,6 +243,9 @@ class Forums:
     def attach_session_callbacks(self, _ctx, _info, channel_id: str) -> None:
         self.attached.append(channel_id)
 
+    def persist_ctx_settings(self, _ctx) -> None:
+        self.persisted += 1
+
     def save_forum_map(self, *, persist: bool = True) -> None:
         pass
 
@@ -237,7 +263,7 @@ def new_bot(store: StateStore | None = None) -> ClaudeBot:
         for name in ("harbor", "ferry"):
             store.add_repo(name, str(folder / name))
     bot._store = store
-    bot._runner = MagicMock()
+    bot._runner = MagicMock(tracked_ids=frozenset())
     bot.threads = {t: Thread(t) for t in (T, OTHER)}
     bot._forums = Forums(bot.threads)
     bot.posts = Messenger(bot.threads)
@@ -549,6 +575,11 @@ async def test_door() -> None:
 # --- Failures --------------------------------------------------------------
 
 
+def every_way(inbox: AppInbox, tid: str) -> tuple:
+    return (inbox.say(tid, new_id(), WORDS), inbox.pick(tid, new_id(), "choice:q-1:0"),
+            inbox.act(tid, new_id(), "stop", "t-1"))
+
+
 async def test_failures() -> None:
     print("\nDiscord refuses the copy")
     long = "\n".join(f"{WORDS} {n:03}" for n in range(200))
@@ -577,12 +608,12 @@ async def test_failures() -> None:
         inbox = AppInbox(bot)
         for label, tid in {"The Ark": ARK, "a Control Room": CONTROL, "an archive post": ARCHIVE, "a monitor post": MONITOR,
                            "a guest's Control Room": MY_CONTROL, "an archive channel": ARCHIVE_CHANNEL, "nobody's": "555", "no number": "x"}.items():
-            got = [await refused(inbox.say(tid, new_id(), WORDS)), await refused(inbox.pick(tid, new_id(), "choice:q-1:0"))]
-            check(got == ["not_found"] * 2, f"not to {label}", got)
+            got = [await refused(work) for work in every_way(inbox, tid)]
+            check(got == ["not_found"] * 3, f"not to {label}", got)
         for label, change in {"without a connection": {"is_ready": lambda: False}, "without an owner": {"_discord_user_id": None}}.items():
             with patched(bot, **change):
-                got = [await refused(inbox.say(T, new_id(), WORDS)), await refused(inbox.pick(T, new_id(), "choice:q-1:0"))]
-            check(got == ["unavailable"] * 2, f"not {label}", got)
+                got = [await refused(work) for work in every_way(inbox, T)]
+            check(got == ["unavailable"] * 3, f"not {label}", got)
         await settle()
         check(not log.turns and not bot.threads[T].messages, "nothing of that was sent")
 
@@ -602,7 +633,7 @@ async def test_failures() -> None:
         await asyncio.sleep(0.05)
         stopping = asyncio.create_task(inbox.stop())
         await asyncio.sleep(0.05)
-        check(await refused(inbox.say(T, new_id(), WORDS)) == "unavailable", "nothing new is taken")
+        check([await refused(work) for work in every_way(inbox, T)] == ["unavailable"] * 3, "nothing new is taken")
         check(not stopping.done(), "it waits for what is half way")
         bot.threads[T].slow.set()
         await stopping
@@ -695,6 +726,289 @@ async def test_choice() -> None:
         check(await AppInbox(bot).pick(T, new_id(), "choice:q-1:0") == SENT, "a choice is a choice")
         await settle()
         check([p for _, p in log.turns] == ["User picked: The first"], "and its turn runs", log.turns)
+
+
+# --- Merge, discard and stop -------------------------------------------------
+
+BRANCH = "claude-bot/t-1"
+
+
+def git(where: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-c", "user.email=a@example.com", "-c", "user.name=a", *args], cwd=where,
+        capture_output=True, text=True, check=True).stdout.strip()
+
+
+def commit(where: Path, name: str, text: str) -> None:
+    (where / name).write_text(text)
+    git(where, "add", ".")
+    git(where, "commit", "-qm", f"change {name}")
+
+
+def built(bot: ClaudeBot, name: str = "t-1", *, refuses: bool = False) -> Path:
+    """A throwaway repo with one branch that is a commit ahead, in a worktree.
+    ``refuses`` makes every merge fail. Returns the repo."""
+    repo = Path(bot._store.list_repos()["harbor"])
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "master")
+    (repo / ".gitignore").write_text(".worktrees/\n")
+    commit(repo, "a.txt", "one\n")
+    git(repo, "worktree", "add", "-q", "-b", BRANCH, str(repo / ".worktrees" / name))
+    commit(repo / ".worktrees" / name, "a.txt", "two\n")
+    if refuses:  # a conflict would be settled by itself
+        hook = repo / ".git" / "hooks" / "pre-merge-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+    return repo
+
+
+def ran(bot: ClaudeBot, *, origin: InstanceOrigin = InstanceOrigin.BUILD, session: str | None = f"sess-{T}",
+        branch: str | None = BRANCH, status: InstanceStatus = InstanceStatus.COMPLETED, **fields: object):  # noqa: ANN201
+    """One instance of this thread's session, on that branch. The last made is the newest."""
+    inst = bot._store.create_instance(InstanceType.TASK, "build it")
+    repo = Path(bot._store.list_repos()["harbor"])
+    values = {"repo_name": "harbor", "repo_path": str(repo), "session_id": session, "origin": origin,
+              "status": status, "branch": branch, "original_branch": "master",
+              "worktree_path": str(repo / ".worktrees" / "t-1") if branch else None, "mode": "build"}
+    for key, value in (values | fields).items():
+        setattr(inst, key, value)
+    bot._store.update_instance(inst)
+    return inst
+
+
+def held(bot: ClaudeBot):  # noqa: ANN201
+    """A chain that stopped before the merge: a build, its end card, and on top
+    the turn that wrote the card, which has the branch as well."""
+    final = ran(bot, origin=InstanceOrigin.DONE, message_ids={"discord": ["61"]}, card_left_out=True)
+    ran(bot, origin=InstanceOrigin.RECAP, message_ids={"discord": ["62"]})
+    bot._store.put_recap(T, {"msg_id": "90", "posted_at": time.time(), "open_items": [], "held": True,
+                             "instance_id": final.id, "branch_instance_id": final.id})
+    return final
+
+
+def tracks(bot: ClaudeBot, *insts, thread: str | None = T) -> None:  # noqa: ANN002
+    bot._runner.tracked_ids = frozenset(i.id for i in insts)
+    for i in insts:
+        if thread:
+            live_state._entries[i.id] = live_state.LiveEntry(i.id, thread, "harbor", "", "", time.time(), None, False)
+
+
+@contextlib.contextmanager
+def handled(then=None):  # noqa: ANN001
+    """What reaches the engine: ``(ctx, action, instance, message)``."""
+    calls: list[tuple] = []
+
+    async def handle_callback(ctx, *what: object) -> None:  # noqa: ANN001
+        calls.append((ctx, *what))
+        if then is not None:
+            await then()
+
+    with patched(commands, handle_callback=handle_callback):
+        yield calls
+
+
+async def test_action() -> None:
+    print("\nThe same as the button in Discord")
+    for action, button in (("merge", "merge"), ("discard", "discard"), ("stop", "kill")):
+        async with running() as log:
+            there, here = new_bot(), new_bot()
+            for bot in (there, here):
+                built(bot)
+                inst = ran(bot, message_ids={"discord": ["41"]})
+                if action == "stop":
+                    tracks(bot, inst)
+            here.threads[T].archived = True
+            with handled() as calls:
+                tap = interaction(there)
+                tap.data = {"custom_id": f"{button}:{inst.id}"}
+                there._access_mgr = None
+                with patched(interactions, _record_tap=MagicMock()):
+                    await interactions.handle(there, tap)
+                inbox, one = AppInbox(here), new_id()
+                check(await inbox.act(T, one, action, inst.id) == SENT, f"{action} is taken")
+                await settle()
+                (ctx1, *what1), (ctx2, *what2) = calls
+                check(as_facts(ctx1) == as_facts(ctx2) and len(as_facts(ctx1)) > 15, "the same context", (as_facts(ctx1), as_facts(ctx2)))
+                check(what1 == [button, inst.id, "41"] and what2 == [button, inst.id, None if action == "stop" else "41"],
+                      "the same button, instance and message", (what1, what2))
+                check(ctx2.is_owner and ctx2.user_id == str(OWNER_ID) and ctx2.user_name == "Skipper", "the owner's")
+                check(here._forums.attached == there._forums.attached == [T] and here._forums.persisted == there._forums.persisted == 1, "the same is done around it")
+                check(not here.threads[T].archived, "an archived thread is woken")
+                check(await inbox.act(T, one, action, inst.id) == SENT and len(calls) == 2, "the same id again is the same tap")
+                check(await refused(inbox.act(OTHER, one, action, inst.id)) == "bad_request", "and belongs to one session")
+                check(quiet._state(here._store).get("owner_seen", 0) > time.time() - 60, "the owner is here")
+                store = StateStore(here._store._file, here._store._results_dir)
+                check(await AppInbox(new_bot(store)).act(T, one, action, inst.id) == SENT and len(calls) == 2, "after a restart it is still known")
+            check(not log.turns and not here.threads[T].messages, "no turn, and nobody is said to have typed anything", here.threads[T].said())
+        [event] = [e for e in log.events if e["kind"] == "tap"]
+        check(event["data"] == {"callback": f"{button}:{inst.id}"} and event["actor"] == "owner" and event["message_id"] == what2[2], "the tap is in the event log as theirs", event)
+    live_state._entries.clear()
+
+    print("\nWhich instance and which message")
+    async with running():
+        for label, make, message in (
+            ("a held chain: the build, on the end card", held, "90"),
+            ("an ordinary card", lambda bot: ran(bot, message_ids={"discord": ["41", "42"]}), "42"),
+            ("a card left to the end card", lambda bot: ran(bot, message_ids={"discord": ["41"]}, card_left_out=True), None),
+            ("no card", ran, None),
+        ):
+            bot = new_bot()
+            built(bot)
+            inst = make(bot)
+            with handled() as calls:
+                await AppInbox(bot).act(T, new_id(), "merge", inst.id)
+                await settle()
+            check([c[1:] for c in calls] == [("merge", inst.id, message)], label, [c[1:] for c in calls])
+
+    print("\nOut of date")
+    async with running() as log:
+        with handled() as calls:
+            for label, change in {
+                "the branch is gone": lambda bot, inst: setattr(inst, "branch", None),
+                "the worktree is gone": lambda bot, inst: shutil.rmtree(inst.worktree_path),
+                "a run in the session": lambda bot, inst: tracks(bot, ran(bot, status=InstanceStatus.RUNNING)),
+                "a stored chain": lambda bot, inst: bot._store.set_autopilot_chain(f"sess-{T}", ["merge"]),
+                "a newer build has the branch": lambda bot, inst: ran(bot),
+                "a merge that goes on": lambda bot, inst: claimed.enter_context(branch_actions.branch_action_slot(inst)),
+                "a merge on another instance of the branch": lambda bot, inst: claimed.enter_context(
+                    branch_actions.branch_action_slot(ran(bot, origin=InstanceOrigin.RECAP))),
+            }.items():
+                bot = new_bot()
+                built(bot)
+                inst = ran(bot)
+                with contextlib.ExitStack() as claimed:
+                    change(bot, inst)
+                    got = [await refused(AppInbox(bot).act(T, new_id(), a, inst.id)) for a in ("merge", "discard")]
+                check(got == ["stale"] * 2 and not bot._store.list_app_sends(), label, got)
+
+            bot = new_bot()
+            built(bot)
+            inst, elsewhere = ran(bot), ran(bot, session=f"sess-{OTHER}", branch=None)
+            inbox = AppInbox(bot)
+            check(await refused(inbox.act(OTHER, new_id(), "merge", inst.id)) == "stale", "a branch of another thread")
+            check(await refused(inbox.act(T, new_id(), "stop", inst.id)) == "stale", "a run that is over")
+            tracks(bot, elsewhere, thread=OTHER)
+            check(await refused(inbox.act(T, new_id(), "stop", elsewhere.id)) == "stale", "a run of another thread")
+            live_state._entries.clear()
+            tracks(bot, elsewhere, thread=None)
+            check(await refused(inbox.act(T, new_id(), "stop", elsewhere.id)) == "stale"
+                  and await inbox.act(OTHER, new_id(), "stop", elsewhere.id) == SENT, "without a live entry its session says whose it is")
+            check(await refused(inbox.act(T, new_id(), "stop", "nobody")) == "stale", "a run nobody knows")
+            for action in ("kill", "retry", "Merge", "", "merge:t-1"):
+                check(await refused(inbox.act(T, new_id(), action, inst.id)) == "bad_request", f"not an action: {action!r}")
+            await settle()
+        check([c[1:3] for c in calls] == [("kill", elsewhere.id)], "nothing else reached the engine", calls)
+    stale = [e for e in log.events if e["kind"] == "tap" and e["data"].get("stale")]
+    check(len(stale) == 19 and all(e["actor"] == "owner" for e in stale), "each is in the event log as a tap that came too late", len(stale))
+
+    print("\nA merge resolver at work")
+    async with running():
+        bot = new_bot()
+        built(bot)
+        inst = ran(bot)
+        resolver = ran(bot, origin=InstanceOrigin.RESOLVE_MERGE, session=None, status=InstanceStatus.RUNNING)
+        tracks(bot, resolver)
+        inbox = AppInbox(bot)
+        with handled() as calls:
+            got = [await refused(inbox.act(T, new_id(), a, inst.id)) for a in ("merge", "discard")]
+            check(got == ["stale"] * 2, "it edits the branch, so that stays as it is", got)
+            check(await inbox.act(T, new_id(), "stop", resolver.id) == SENT, "and it can be stopped")
+            await settle()
+        check([c[1:3] for c in calls] == [("kill", resolver.id)], "that reaches it", calls)
+        live_state._entries.clear()
+
+    print("\nTwo at the same time")
+    async with running():
+        bot = new_bot()
+        built(bot)
+        inst, go = ran(bot), asyncio.Event()
+        bot.fetch_channel.side_effect = None
+        inbox = AppInbox(bot)
+        with handled(go.wait) as calls:
+            got = [await refused(inbox.act(T, new_id(), a, inst.id)) for a in ("merge", "discard", "merge")]
+            check(got == ["no: sent", "stale", "stale"], "one of them wins, before the first has even begun", got)
+            go.set()
+            await settle()
+            check(len(calls) == 1 and not branch_actions.branches_in_flight(), "and nothing stays claimed", calls)
+            check(await refused(inbox.act(T, new_id(), "merge", inst.id)) == "no: sent", "after that it can be tried again")
+            await settle()
+
+    print("\nIt breaks")
+
+    async def broke() -> None:
+        raise RuntimeError(f"it broke on {WORDS}")
+
+    async with running():
+        bot = new_bot()
+        built(bot)
+        inst = ran(bot)
+        with handled(broke):
+            check(await AppInbox(bot).act(T, new_id(), "merge", inst.id) == SENT, "after the app has its answer")
+            await settle()
+        check(len(bot.posts.sent) == 1 and "went wrong with that merge" in bot.posts.sent[0][1] and WORDS not in bot.posts.sent[0][1],
+              "a line in the thread says so", bot.posts.sent)
+        check(any("a turn started from the app failed (RuntimeError)" in s for s in SEEN) and not branch_actions.branches_in_flight(), "and the bot's log, by its type")
+
+
+async def test_action_for_real() -> None:
+    print("\nOn a real branch of a throwaway repo")
+
+    def ready(*, refuses: bool = False) -> tuple:
+        bot = new_bot()
+        repo = built(bot, refuses=refuses)
+        bot._runner = ClaudeRunner()
+        return bot, repo, held(bot)
+
+    async def go(bot: ClaudeBot, action: str, inst) -> None:  # noqa: ANN001
+        check(await AppInbox(bot).act(T, new_id(), action, inst.id) == SENT, f"{action}: taken")
+        await settle()
+
+    with patched(history, HISTORY_FILE=TMP / "history.jsonl"):
+        async with running():
+            bot, repo, final = ready()
+            await go(bot, "merge", final)
+            check((repo / "a.txt").read_text() == "two\n" and not final.branch, "the work is on master")
+            check(not any(i.branch for i in bot._store.list_instances(all_=True)), "no instance has the branch any more")
+            check((T, "90", "merge:") in bot.posts.stripped, "the row on the end card is gone", bot.posts.stripped)
+            check("Merg" in (bot.posts.edited[-1][1] or "") and bot.posts.edited[-1][0] == "5001", "the outcome is in a message of its own", (bot.posts.sent, bot.posts.edited))
+            check(bot.posts.closed == [T], "and the thread closes", bot.posts.closed)
+            check(await refused(AppInbox(bot).act(T, new_id(), "merge", final.id)) == "stale", "a second one is out of date")
+
+        async with running():
+            bot, repo, final = ready()
+            await go(bot, "discard", final)
+            check((repo / "a.txt").read_text() == "one\n" and BRANCH not in git(repo, "branch") and not final.branch, "the branch is gone and master is as it was", git(repo, "branch"))
+            check("iscard" in (bot.posts.edited[-1][1] or "") and bot.posts.closed == [T], "with its outcome, and the thread closes", bot.posts.edited)
+
+        for label, gone in (("in the message with the progress", set()), ("anew, when that message is gone", {"5001"})):
+            async with running() as log:
+                bot, repo, final = ready(refuses=True)
+                bot.posts.gone = gone
+                await go(bot, "merge", final)
+                check(final.branch == BRANCH and (repo / "a.txt").read_text() == "one\n" and not bot.posts.closed, "a merge that fails changes nothing", final.branch)
+            said = [e for e in log.events if "failed" in e["body"].lower() and e["data"].get("delivered") is not False]
+            rows = [b["data"] for e in said for row in e["data"].get("buttons", []) for b in row]
+            check(f"merge:{final.id}" in rows and any(r.startswith("resolve_merge:") for r in rows), f"it says so {label}, with a way to go on", log.events)
+            found = AppInbox(bot)._branch_offer(T)
+            check(found and found.inst is final and not found.busy, "and the app offers it again")
+
+        async with running():
+            bot = new_bot()
+            built(bot, refuses=True)
+            bot._runner = ClaudeRunner()
+            await go(bot, "merge", ran(bot))
+            check(len(bot.posts.sent) == 1 and any(r.startswith("merge:") for r in bot.posts.rows[0]), "without any card it says so below, with the buttons", (bot.posts.sent, bot.posts.rows))
+
+    print("\nA run that is stopped")
+    async with running():
+        bot = new_bot()
+        inst = ran(bot, status=InstanceStatus.RUNNING, branch=None)
+        tracks(bot, inst)
+        bot._runner.kill_and_wait = AsyncMock(return_value=KillOutcome.FINALIZED)
+        await go(bot, "stop", inst)
+        check(bot._runner.kill_and_wait.await_args.args[0] == inst.id and "Killed" in bot.posts.sent[-1][1], "is stopped, and the thread says so", bot.posts.sent)
+        live_state._entries.clear()
 
 
 # --- Who said it -----------------------------------------------------------
@@ -956,7 +1270,7 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_failures, test_choice, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_failures, test_choice, test_action, test_action_for_real, test_who_said_it,
          test_start, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

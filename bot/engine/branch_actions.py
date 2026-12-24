@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,20 +32,39 @@ log = logging.getLogger(__name__)
 # A merge takes seconds (stash, merge, tag, two pushes) and the card showed
 # nothing meanwhile, so the user tapped Merge again. Each extra tap queued on
 # the repo lock and then merged, deployed and rewrote the card a second time.
-_BRANCH_ACTIONS_IN_FLIGHT: set[str] = set()
+# Instance id -> the repo and branch it had when the action began. A merge
+# clears the instance's branch before it is over.
+_BRANCH_ACTIONS_IN_FLIGHT: dict[str, tuple[str, str]] = {}
+# The same pairs for actions that were accepted and have yet to claim a slot.
+_ANNOUNCED: list[tuple[str, str]] = []
 
 
 @contextlib.contextmanager
-def branch_action_slot(instance_id: str) -> Iterator[bool]:
+def branch_action_slot(inst: Instance) -> Iterator[bool]:
     """Claim the instance's one merge/discard slot; yields False if it is taken."""
-    if instance_id in _BRANCH_ACTIONS_IN_FLIGHT:
+    if inst.id in _BRANCH_ACTIONS_IN_FLIGHT:
         yield False
         return
-    _BRANCH_ACTIONS_IN_FLIGHT.add(instance_id)
+    _BRANCH_ACTIONS_IN_FLIGHT[inst.id] = (inst.repo_name or "", inst.branch or "")
     try:
         yield True
     finally:
-        _BRANCH_ACTIONS_IN_FLIGHT.discard(instance_id)
+        _BRANCH_ACTIONS_IN_FLIGHT.pop(inst.id, None)
+
+
+def announce_branch_action(inst: Instance) -> Callable[[], None]:
+    """Count a merge or discard as in flight before it gets to its slot. The
+    own app answers at once and opens the thread first, and a second tap in
+    between must not be offered or taken. Call the result when it is over."""
+    pair = (inst.repo_name or "", inst.branch or "")
+    _ANNOUNCED.append(pair)
+    return lambda: _ANNOUNCED.remove(pair)
+
+
+def branches_in_flight() -> frozenset[tuple[str, str]]:
+    """``(repo, branch)`` of every merge and discard that is going on. Several
+    instances share a branch, so whoever asks about one compares on this."""
+    return frozenset(pair for pair in (*_BRANCH_ACTIONS_IN_FLIGHT.values(), *_ANNOUNCED) if pair[1])
 
 
 async def show_branch_progress(
@@ -89,7 +108,7 @@ async def on_merge(ctx: RequestContext, text: str) -> None:
         await ctx.messenger.send_text(ctx.channel_id, f"Instance '{text}' not found.")
         return
 
-    with branch_action_slot(inst.id) as claimed:
+    with branch_action_slot(inst) as claimed:
         if not claimed:
             await ctx.messenger.send_text(ctx.channel_id, already_running_text(inst))
             return
@@ -110,7 +129,7 @@ async def on_discard(ctx: RequestContext, text: str) -> None:
         await ctx.messenger.send_text(ctx.channel_id, f"Instance '{text}' not found.")
         return
 
-    with branch_action_slot(inst.id) as claimed:
+    with branch_action_slot(inst) as claimed:
         if not claimed:
             await ctx.messenger.send_text(ctx.channel_id, already_running_text(inst))
             return
@@ -269,11 +288,21 @@ async def _finish_resolved_branch(
             history_mod.clear_branch(stale)
     except Exception:
         pass
-    escaped = ctx.messenger.escape(msg)
+    await _show_outcome(ctx, source_msg_id, ctx.messenger.escape(msg), None)
+
+
+async def _show_outcome(
+    ctx: RequestContext, source_msg_id: str | None, escaped: str, buttons: list | None,
+) -> None:
+    """Put the outcome over the source message, or below when there is none or
+    it is gone: a merge may never end without a word."""
     if source_msg_id:
-        await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, escaped)
-    else:
-        await ctx.messenger.send_text(ctx.channel_id, escaped)
+        # ``is False``: only a platform that says so failed to edit.
+        shown = await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, escaped, buttons)
+        if shown is not False:
+            return
+        log.info("Outcome posted anew: message %s could not be edited", source_msg_id)
+    await ctx.messenger.send_text(ctx.channel_id, escaped, buttons)
 
 
 async def _finish_branch_action(
@@ -288,7 +317,7 @@ async def _finish_branch_action(
     thirteen lines in both branches. `keep_open` holds a post-Done thread open
     when the merge landed on a tree that must not ship (``merge_blocks_ship``):
     closing it would archive the only notice the user gets. `kept_buttons` go
-    on the card when the branch survived: a failed merge's banner names Try
+    on the outcome when the branch survived: a failed merge's banner names Try
     Merge Again and Resolve, and the progress line took the old buttons away.
 
     `on_card`: tapped on an end card, so `source_msg_id` is the outcome's own
@@ -298,17 +327,15 @@ async def _finish_branch_action(
     must not gain any.
     """
     from bot.engine import recap
-    if on_card:
-        buttons = None if not inst.branch else kept_buttons
+    if inst.branch:
+        buttons = kept_buttons
+    elif on_card or not source_msg_id:
+        buttons = None
     else:
         # Pass updated buttons when branch was resolved (strips Merge/Discard)
         buttons = action_button_specs(
-            inst, choices=offer_labels_for(ctx.store, ctx.channel_id, inst.id, source_msg_id),
-        ) if not inst.branch else kept_buttons
-    if source_msg_id:
-        await ctx.messenger.edit_text(ctx.channel_id, source_msg_id, escaped, buttons)
-    else:
-        await ctx.messenger.send_text(ctx.channel_id, escaped)
+            inst, choices=offer_labels_for(ctx.store, ctx.channel_id, inst.id, source_msg_id))
+    await _show_outcome(ctx, source_msg_id, escaped, buttons)
     # Also strip buttons from the result embed if it's a different message
     if not inst.branch and not inst.card_left_out:
         await _strip_post_merge_buttons(ctx, inst, skip_msg_id=source_msg_id)

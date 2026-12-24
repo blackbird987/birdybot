@@ -13,6 +13,8 @@ Five hand-kept copies had drifted, so this pins what the one copy must do:
   bookkeeping on every path, not only the chain's
 - a failed merge refreshes the pending merge's failure kind and leaves it open
 - the Merge button holds a post-Done thread open on a tree that must not ship
+- the outcome is never lost: without a message to put it on it is posted, and
+  so it is when Discord refuses the edit, with the ways to retry it carries
 - a failed unattended merge is recorded even when its banner cannot be posted
 - every resolver exit and manual path goes through the shared helper
 - ``_finalize_merge`` reports a merge onto a tree that must not ship as
@@ -40,6 +42,7 @@ from bot.claude.types import (  # noqa: E402
     InstanceStatus, InstanceType,
 )
 from bot.engine import branch_actions, deploy, resolver, steps  # noqa: E402
+from bot.platform.formatting import merge_failed_button_specs  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
 from bot.store.chains import ChainsMixin  # noqa: E402
 
@@ -91,6 +94,7 @@ class Messenger:
         self.edits: list[str] = []
         self.closed = 0
         self.fail_send = fail_send
+        self.edit_answer: bool | None = None  # what the platform says of an edit
 
     def escape(self, text):
         return text
@@ -103,6 +107,7 @@ class Messenger:
 
     async def edit_text(self, channel_id, msg_id, text, buttons=None, **kw):
         self.edits.append(text)
+        return self.edit_answer
 
     async def close_conversation(self, channel_id, **kw):
         self.closed += 1
@@ -230,6 +235,33 @@ def test_button_holds_thread_on_blocked_tree() -> None:
             check(f"Merge on {what}: thread closed {expect_closed} time(s)",
                   messenger.closed == expect_closed, str(messenger.closed))
             check(f"Merge on {what}: merged tag applied", tagged == [True])
+    patched(body)
+
+
+def test_outcome_is_never_lost() -> None:
+    def body(deploys, cleared):
+        for source, answer, posted, what in (
+            (None, None, 1, "no message to put it on"), ("m0", False, 1, "that message is gone"),
+            ("m0", True, 0, "that message is there"), ("m0", None, 0, "a platform that does not say"),
+        ):
+            inst, messenger = make_inst("t-1"), Messenger()
+            messenger.edit_answer = answer
+            ctx, _ = make_ctx(Runner("Merge failed: diverged"), Store(inst), messenger)
+            text, _ = run(steps.merge_from_user(ctx, inst))
+            retry = merge_failed_button_specs(inst.id)
+            run(branch_actions._finish_branch_action(ctx, inst, text, source, kept_buttons=retry))
+            check(f"Failed merge, {what}: posted {posted} time(s)", len(messenger.sent) == posted, str(messenger.sent))
+            check(f"Failed merge, {what}: edited {int(source is not None)} time(s)", len(messenger.edits) == int(source is not None))
+            if posted:
+                check(f"Failed merge, {what}: with the ways to retry",
+                      messenger.sent[0]["buttons"] == retry and "Merge failed: diverged" in messenger.sent[0]["text"])
+
+            inst, messenger = make_inst("t-1", None), Messenger()
+            messenger.edit_answer = answer
+            ctx, _ = make_ctx(Runner(""), Store(inst), messenger)
+            run(branch_actions._finish_resolved_branch(ctx, inst, "Already merged", source))
+            check(f"Already merged, {what}: posted {posted} time(s)",
+                  [m["text"] for m in messenger.sent] == ["Already merged"] * posted, str(messenger.sent))
     patched(body)
 
 
@@ -423,6 +455,7 @@ def main() -> int:
     test_blocked_tree_skips_deploy()
     test_failure_refreshes_kind()
     test_button_holds_thread_on_blocked_tree()
+    test_outcome_is_never_lost()
     test_unattended_failure_recorded_when_post_fails()
     test_finalize_reports_stopped_on_blocked_tree()
     test_stray_file_note()
