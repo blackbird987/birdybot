@@ -23,9 +23,10 @@ guest in it, and opt-in per repo for the owner's.
 
 - Discord already has what was pasted. Deleting the message limits the damage;
   it does not undo it.
-- Voice reaches OpenAI first. A hit in a transcript is deleted and replaced, and
-  the owner is told to replace the key. It is never vaulted, because a transcribed
-  key is rarely spelled right and OpenAI has already seen it.
+- Voice reaches OpenAI first, so a spoken key has already left the machine. It is
+  never vaulted either (see "Voice notes").
+- Speech that sounds like ordinary talk: a password of plain words with no digits or
+  signs, a key spelled in the NATO alphabet, a key misheard as normal words.
 - Rejected attachment types, oversize attachments, images and PDFs are not read.
 - Output a session prints can reach the transcript and the results. The scan
   after each run flags this by name. It does not prevent it.
@@ -50,8 +51,40 @@ It does not reuse `_KV_PATTERN`, which eats "token: limit".
   nowhere, and the owner is told to move the funds. Keeping a wallet key on this
   machine is worse than losing it from the chat.
 
-A guest's message on any tier is deleted and replaced with `[secret removed]`. A
-guest cannot store anything and gets no hold.
+A guest's typed message on any tier is deleted and replaced with `[secret removed]`.
+A guest cannot store anything and gets no hold.
+
+## Voice notes
+
+A transcript is scanned with `secret_detect.scan_speech`, not `scan`. Typed rules
+misread talk: twelve common words in a row burn as a seed phrase, so in speech that
+is only an ASK. `scan_speech` also passes "the password is wrong", and asks about
+Dutch labels and keys spelled out loud. It still gets some talk wrong ("the second key
+is GPT-5.6" is asked about), which is why an uncertain hit is a question.
+
+- **A certain hit** (SURE or BURN) removes the whole transcript at once, deletes the
+  message and tells the owner to replace the key. An uncertain hit next to it changes
+  nothing about that.
+- **Only uncertain hits**: the owner is asked, with Secret and Not a secret. The
+  audio stays in the channel and nothing goes to the session. "Not a secret" sends
+  every word, without a second transcription. "Secret" deletes the message and the
+  session gets `[secret removed]`. No answer or a restart sends nothing, and the line
+  says whether the note is still there.
+- **A guest** gets no question. An uncertain note is not sent and not deleted, and
+  one line asks for a new recording. A certain one is deleted.
+- **A channel that starts no session** (archive, The Ark, a control room) asks
+  nothing: the words are dropped and the note is left alone.
+
+Rules that must not drift:
+
+- **A spoken value is never stored**, not even after "Secret". A transcribed key is
+  rarely spelled right. The transcript lives in the hold, in memory, and never
+  reaches a log line, the marker, the question, the echo or the event log before
+  the answer.
+- **All of the words or none.** Cutting only the suspect part was considered and
+  rejected: a misheard, split or repeated key leaves pieces behind.
+- **No question, no send.** If the question cannot be posted, the person is told and
+  the words are dropped. A scan that raises sends nothing.
 
 ## Invariants
 
@@ -181,7 +214,7 @@ exit point. Harness: `scripts/test_redact_outbound.py`.
 - Entropy is skipped in attachment bodies and filenames, since uploads are full of
   hash-shaped strings. A value that reads as random under a secret-looking label
   (`api_key = "..."`, in any case, quoted or not) still goes to ASK there.
-- Voice hits are never vaulted (see above).
+- Voice hits are never vaulted (see "Voice notes").
 - PEM and xprv are BURN as well as seed phrases.
 - `sk-` is wider than the brief asked, and bounded. A bare `sk-` prefers a vendor
   word the owner wrote nearby over `OPENAI_API_KEY`.
