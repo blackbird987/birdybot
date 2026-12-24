@@ -48,6 +48,9 @@ class Said:
     # What the session gets: their words, plus the door's line about a .env,
     # file contents and local paths.
     text: str
+    # What the bot itself adds for the session, after their words. It is in the
+    # prompt only: not in the log, the title or anything that counts as theirs.
+    note: str = ""
     image_paths: list[str] = field(default_factory=list)
     # The Discord message was deleted, so history no longer ends with it.
     message_gone: bool = False
@@ -165,13 +168,15 @@ async def run_typed(bot: ClaudeBot, said: Said, proj: ForumProject, info: Thread
     ctx.user_id = str(said.user_id)
     ctx.user_name = said.user_name
     ctx.pending_image_paths = list(said.image_paths)
+    ctx.has_note = bool(said.note)
     bot._forums.attach_session_callbacks(ctx, info, channel_id)
     log_said(ctx, said, ref=ref_used)
     user_text = text  # preserve before tweet enrichment for title/topic
     if said.message_gone:
         bot._forums.current_message_gone.add(channel_id)
     try:
-        await commands.on_text(ctx, await with_tweets(text))
+        text = await with_tweets(text)
+        await commands.on_text(ctx, f"{text}\n\n{said.note}" if said.note else text)
     finally:
         bot._forums.current_message_gone.discard(channel_id)
         if was_pending:

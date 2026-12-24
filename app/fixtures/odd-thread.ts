@@ -91,4 +91,5 @@ export const oddThread: ThreadResponse = {
   log_started_at: LOG_STARTED,
   live: null,
   family: null,
+  live_page: false,
 };

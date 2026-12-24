@@ -146,4 +146,10 @@ it("what is sent has a schema too", () => {
   expect(errorsOf("PickRequest", { id: `${id} `, button: "choice:q-1:0" })).not.toEqual([]);
   expect(errorsOf("SentResponse", { state: "held" })).toEqual([]);
   expect(errorsOf("SentResponse", { state: "lost" })).not.toEqual([]);
+  const row = { kind: "row", card: "scans", row: "scan 1/2" };
+  expect(errorsOf("StartRequest", { id, text: "Add the week", about: { kind: "page" } })).toEqual([]);
+  expect(errorsOf("StartRequest", { id, text: "Why this one?", about: row })).toEqual([]);
+  expect(errorsOf("StartRequest", { id, text: "Why this one?", about: { kind: "row", card: "scans" } })).not.toEqual([]);
+  expect(errorsOf("StartResponse", { state: "sent", thread_id: "900000000000000001" })).toEqual([]);
+  expect(errorsOf("StartResponse", { state: "sent" })).not.toEqual([]);
 });

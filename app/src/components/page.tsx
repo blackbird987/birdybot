@@ -81,23 +81,25 @@ export function useTitle(title: string) {
 
 /**
  * Where a page is scrolled to when it comes in: where you left it, and for a
- * new one the top, or what `start` picks once there is something to see.
+ * new one the top, or what `start` picks once there is something to see. Two
+ * tabs on one page each have a `side` of their own.
  */
-export function useScroll(ready: boolean, start?: () => Element | null) {
+export function useScroll(ready: boolean, { start, side = "" }: { start?: () => Element | null; side?: string } = {}) {
   const page = usePageMemory();
   useLayoutEffect(() => {
     if (!ready) {
       window.scrollTo(0, 0);
       return;
     }
-    const to = page.scroll === null ? start?.() : null;
+    const left = page.scroll.get(side);
+    const to = left === undefined ? start?.() : null;
     if (to) to.scrollIntoView();
-    else window.scrollTo(0, page.scroll ?? 0);
+    else window.scrollTo(0, left ?? 0);
     const save = () => {
-      page.scroll = window.scrollY;
+      page.scroll.set(side, window.scrollY);
     };
     window.addEventListener("scroll", save, { passive: true });
     return () => window.removeEventListener("scroll", save);
     // `start` is for the first time only.
-  }, [ready, page]);
+  }, [ready, page, side]);
 }

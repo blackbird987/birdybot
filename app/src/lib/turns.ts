@@ -1,5 +1,5 @@
 import { openActions, openPoints } from "./facts";
-import { isContent, isOpenQuestion, isRunOver, type RunItem, type Turn, type ViewItem } from "./fold";
+import { isContent, isOpenQuestion, isRunOver, type NoteItem, type RunItem, type Turn, type ViewItem } from "./fold";
 import { headline } from "./format";
 
 /** How a turn stands: its last run, unless something in it waits on the owner. */
@@ -10,13 +10,21 @@ export function turnState(turn: Turn): string {
   return run?.state ?? (turn.opener && !turn.answer ? "unanswered" : "completed");
 }
 
-export function turnTitle({ opener, items }: Turn): string {
+/** One line of the bot above the first question, like what a session was started about. */
+export function loneNote({ opener, items }: Turn): NoteItem | null {
+  const [first, ...more] = items;
+  return !opener && first?.type === "note" && more.length === 0 ? first : null;
+}
+
+export function turnTitle(turn: Turn): string {
+  const { opener, items } = turn;
   if (opener?.type === "tap") return `Picked: ${opener.label}`;
   const said = opener && headline(opener.body);
   if (said) return said;
   if (opener) return "A message without text";
   const first = items[0];
-  return first?.type === "line" ? first.text : "Before the first question";
+  if (first?.type === "line") return first.text;
+  return headline(loneNote(turn)?.body ?? "") || "Before the first question";
 }
 
 /** What a run did, for one panel. */

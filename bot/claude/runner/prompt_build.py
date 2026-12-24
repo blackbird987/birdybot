@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from bot import config, peer_confine, vault
+from bot.app_server.access import anybody_paired
 from bot.fsutil import atomic_write_text, read_contained_text, read_repo_config
 from bot.procutil import run_capture
 from bot.claude import context_bloat
@@ -49,6 +50,17 @@ def _peer_link_note(store, instance: Instance) -> str:
     if instance_confined(store, instance):
         return ""
     return config.PEER_LINK_NOTE.format(script=Path(config._PROJECT_ROOT) / "scripts" / "peer.py")
+
+
+def _live_page_note(store, instance: Instance) -> str:
+    """A pointer to the guide, for an owner session that can run it, once the
+    owner uses the app. docs/design/live-page.md
+    """
+    if not (config.APP_PORT and instance.is_owner_session and instance.bash_policy != "none"):
+        return ""
+    if instance_confined(store, instance) or not anybody_paired(config.APP_DEVICES_FILE):
+        return ""
+    return config.LIVE_PAGE_NOTE.format(script=Path(config._PROJECT_ROOT) / "scripts" / "live_page.py")
 
 
 def _build_secrets_block(instance: Instance) -> str:
@@ -802,6 +814,10 @@ class PromptMixin:
         peer_note = _peer_link_note(self._store, instance)
         if peer_note:
             parts.append(peer_note)
+
+        live_page_note = _live_page_note(self._store, instance)
+        if live_page_note:
+            parts.append(live_page_note)
 
         # Non-owner user context: scope awareness + bash policy
         if not instance.is_owner_session:

@@ -162,8 +162,9 @@ Discord keeps working at every step.
    push. From here the app is the owner's daily driver.
    **Status: typing and tapping an answer, built 2026-12-24**
    (`docs/design/app-server.md`, "Sending"). Each message is copied into the
-   Discord thread. Not there yet: starting a session, voice, pictures, merge and
-   discard, kill and steer, settings, push.
+   Discord thread. A session can be started from a project's Live page only. Not
+   there yet: starting one anywhere else, voice, pictures, merge and discard, kill
+   and steer, settings, push.
 5. **Discord becomes one of two front ends.** Guests stay on Discord. The app is
    owner-only, with no guest path.
 
@@ -199,6 +200,10 @@ The same drift will hit Discord once the owner moves, and guests stay there
 - Sidebar grouped by repo and state, pinning, search across every session.
 - Repo pages replacing control rooms: branches, merges, findings, schedules,
   deploy, sessions.
+- A Live page per project with what the project itself puts out: a scan, statistics,
+  events, the state of a server. Built from blocks, hooked up by the project's own
+  agent (asked for and approved 2026-12-24). **Status: built 2026-12-24**
+  (`docs/design/live-page.md`), no project is hooked up yet.
 - Timeline of schedules, wakes and watches. Machine panel (memory, CPU, what
   runs, both machines). Usage charts and a forecast ("weekly limit Thursday at
   this pace").
@@ -354,9 +359,24 @@ open or folds a turn while somebody reads it. When asking again fails, the page
 keeps what it had and says "This is from earlier". Text that was removed from the
 log goes from the phone at the next answer.
 
-**What the app cannot do is visible.** Writing to a session and tapping one of its
-answers work here. Every other action is a link that says it goes to Discord.
-Sample data sends nothing and says so.
+**What the app cannot do is visible.** Writing to a session, tapping one of its
+answers and starting one from a Live page work here. Every other action is a link
+that says it goes to Discord. Sample data sends nothing and says so.
+
+**Live shows results** (`docs/design/live-page.md`)
+
+- Results come first: figures, lists, charts. How a job is doing is not on it, and
+  neither is a log.
+- Every section says from when its figures are. Old ones are dimmed and say so in
+  words, so a stopped project never looks current.
+- One look for every project, from the same few blocks. A block is a form and never a
+  subject. A project does not pick colours or a layout.
+- How a result stands is a grey icon next to a word (`components/live/tone.tsx`). The
+  status colours keep their meaning, so nothing on this page is amber, green or red.
+- One series per chart, in the project's colour. Bars under zero are grey, and they
+  hang below the line. The same figures are there as a table for a screen reader, and
+  a tap on a bar says its value.
+- What does not fit is on a page of its own behind the row, one level deep.
 
 **Sending is honest.** A message is a pale bubble until it is in the thread, and
 says what happens to it: sending, sent, not sent, or held because it may contain a

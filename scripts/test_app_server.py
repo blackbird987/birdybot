@@ -248,8 +248,12 @@ class Phone:
 
     async def send(self, path: str, body: object, **headers: str):
         """``(status, value)`` of a message (``<thread>/messages``) or a tap (``<thread>/choice``)."""
+        return await self.post("threads/" + path, body, **headers)
+
+    async def post(self, path: str, body: object, **headers: str):
+        """``(status, value)``."""
         headers = {"Content_Type": "application/json", "Origin": self.base} | headers
-        status, _, body = await self.ask("POST", "/api/v1/threads/" + path, body=body, **headers)
+        status, _, body = await self.ask("POST", "/api/v1/" + path, body=body, **headers)
         return status, json.loads(body)
 
     async def raw(self, request: str) -> str:
@@ -373,7 +377,7 @@ async def test_doors() -> None:
             phone = Phone(server)
             status, got = await phone.get("home")
             check(status == 401 and got["error"]["code"] == "unauthorized", "no token, no answer", got)
-            for path in ("home", "repos/harbor", "repos/harbor/archive", f"threads/{t['parent']}", f"threads/{t['parent']}/family", "nothing"):
+            for path in ("home", "repos/harbor", "repos/harbor/archive", "repos/magpie/live", "repos/magpie/live/scans/scan-1", f"threads/{t['parent']}", f"threads/{t['parent']}/family", "nothing"):
                 check((await Phone(server, "wrong").get(path))[0] == 401, f"a wrong token gets a 401: {path.split('/')[0]}/...")
             answer = await phone.raw(
                 f"GET /api/v1/home HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer \xff\xfe\r\nConnection: close\r\n\r\n")
@@ -428,6 +432,9 @@ async def test_doors() -> None:
             check(status in (404, 405), "GET pair is refused", status)
             status, _, _ = await phone.ask("GET", f"/api/v1/threads/{t['parent']}/messages")
             check(status in (404, 405), "and so is GET messages", status)
+            for method, path in (("GET", "sessions"), ("POST", "live"), ("DELETE", "live/scans/scan-1")):
+                status, _, _ = await phone.ask(method, f"/api/v1/repos/magpie/{path}")
+                check(status in (404, 405), f"and so is {method} {path}", status)
 
             check(server.forget("Test phone"), "the device is forgotten")
             check(await until(lambda: not is_open(server)), "with the last device gone the port closes")
@@ -579,6 +586,120 @@ async def test_sending() -> None:
             check(order == ["open"] and not is_open(server), "messages that are half way come first, and nothing holds up the stop", order)
 
 
+async def test_live_page() -> None:
+    print("\nWhat a project puts out")
+    with stage() as (s, t):
+        async with serving(s) as server:
+            phone = await paired(server)
+
+            async def get(path: str) -> dict:
+                status, got = await phone.get(path)
+                assert status == 200, (path, got)
+                return got
+
+            check((await get("repos/magpie"))["live_page"] == {"cards": 5, "problems": 0} and (await get("repos/harbor"))["live_page"] is None,
+                  "a project says whether it has a page")
+            check((await get(f"threads/{t['with_results']}"))["live_page"] is True and (await get(f"threads/{t['parent']}"))["live_page"] is False,
+                  "and so does each of its sessions")
+            page = await get("repos/magpie/live")
+            cards = {c["name"]: c for c in page["cards"]}
+            check(list(cards) == ["results", "scans", "week", "newer", "torn"] and page["problems"] == [], "the sections in their order, a broken one too", list(cards))
+            rows = cards["scans"]["blocks"][0]["rows"]
+            check(len(rows) == 12 and all(r["has_detail"] is True and "detail" not in r for r in rows), "a row says that there is more, and not what")
+            check(cards["torn"]["blocks"] == [] and "valid JSON" in cards["torn"]["problem"] and cards["torn"]["title"] == "torn",
+                  "a file that is torn is a section that says so", cards["torn"])
+            check(cards["newer"]["blocks"][0] == {"kind": "unknown", "name": "map"} and cards["newer"]["blocks"][1]["kind"] == "text",
+                  "a kind nobody knows is one line, and the rest is there")
+            check([b["kind"] for b in cards["newer"]["blocks"]] == ["unknown", "text"] and "blocks[2].tone" in cards["newer"]["problem"],
+                  "a block that is wrong goes, and the section says which", cards["newer"]["problem"])
+            check(not any(c["stale"] for c in cards.values()), "something made once is never old")
+            stale = {c["name"]: c["stale"] for c in (await get("repos/driftwood/live"))["cards"]}
+            check(stale == {"server": False, "players": False, "events": False, "backup": True}, "what should have been written again is", stale)
+            check((await get("repos/harbor/live")) == {"generated_at": NOW, "problems": [], "cards": []}, "without files there is nothing on it")
+            check((await get("repos/driftwood"))["archive"]["count"] == 0, "a project in which nothing was done can have a page")
+
+            row = await get("repos/magpie/live/scans/scan-2")
+            check(row["card"] == {k: v for k, v in cards["scans"].items() if k != "blocks"} and row["row"] == rows[1], "a row by itself has the head of its section")
+            check([b["kind"] for b in row["detail"]] == ["status", "list", "text", "link"]
+                  and not any(r["has_detail"] or "detail" in r for r in row["detail"][1]["rows"]), "and what is behind it", row["detail"])
+            check((await get("repos/driftwood/live/players/wren"))["detail"] == [], "also when that is nothing")
+
+            print("\nThe same page, and a newer one")
+            at = "/api/v1/repos/driftwood/live"
+            tag = (await phone.ask("GET", at))[1]["ETag"]
+            s.now += 3
+            check((await phone.ask("GET", at, If_None_Match=tag))[0] == 304, "three seconds later nothing is new")
+            s.now += 200
+            status, _, raw = await phone.ask("GET", at, If_None_Match=tag)
+            check(status == 200 and all(c["stale"] for c in json.loads(raw)["cards"]), "when it gets old that is news")
+            s.result("driftwood", "server", 0, 60, title="Server", order=1, blocks=[{"kind": "status", "word": "Asleep", "tone": "off"}])
+            card = (await get("repos/driftwood/live"))["cards"][0]
+            check(card["blocks"][0]["word"] == "Asleep" and not card["stale"], "a file that is written again is read again", card)
+            (s.folder / "driftwood" / ".live" / "backup.json").unlink()
+            check(len((await get("repos/driftwood/live"))["cards"]) == 3 and (await get("repos/driftwood"))["live_page"]["cards"] == 3,
+                  "and one that is taken away is gone")
+
+
+async def test_starting() -> None:
+    print("\nA new session from the page")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, one = "repos/magpie/sessions", "start-0000000001"
+            page, row = {"kind": "page"}, {"kind": "row", "card": "scans", "row": "scan-1"}
+
+            def body(id_: str = one, text: object = f"{WORDS}: show the fees.", about: object = page) -> dict:
+                return {"id": id_, "text": text, "about": about}
+
+            for label, asker in {"no token": Phone(server), "a wrong token": Phone(server, "wrong")}.items():
+                check((await asker.post(to, body()))[0] == 401, f"{label}, no session")
+            for label, headers in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                check((await phone.post(to, body(), **headers))[0] == 403, f"no session from {label}")
+            check((await phone.post(to, body(), Content_Type="text/plain"))[0] == 415, "it is JSON")
+            for about in (None, "page", [], {}, {"kind": "home"}, {"kind": "row"}, {"kind": "row", "card": "scans"}, {"kind": "row", "card": 1, "row": "scan-1"}):
+                status, got = await phone.post(to, body(about=about))
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: about {about}", got)
+            for bad in (body("short"), body(text=""), body(text=5), {"about": page}):
+                check((await phone.post(to, bad))[0] == 400, f"refused: {str(bad)[:50]}")
+            clock.now += SENDS_SECS
+            check((await phone.post(to, body(text="x" * (web.SAY_CHARS + 1))))[0] == 413, "one that is too long")
+            check((await phone.post("repos/none/sessions", body()))[0] == 404, "one in a project that is not there")
+            status, got = await phone.post(to, body(about=row | {"row": "scan-99"}))
+            check(status == 409 and got["error"]["code"] == "stale" and "no longer" in got["error"]["message"], "one about a row that is gone", got)
+            check(inbox.got == [] and inbox.started == [], "none of these started anything")
+
+            clock.now += SENDS_SECS
+            got = await asyncio.gather(*(phone.post(to, body()) for _ in range(4)))
+            tid = got[0][1]["thread_id"]
+            check(got == [(200, {"state": "sent", "thread_id": tid})] * 4, "a session is started, and four at once are one", got)
+            check(inbox.got == [(tid, f"{WORDS}: show the fees.")] and tid in s.projects["magpie"].threads, "with the owner's words as its first message", inbox.got)
+            check((await phone.get(f"threads/{tid}"))[1]["thread"]["repo"] == "magpie", "and it is there right away")
+            start = inbox.started[0]
+            script = ROOT / "scripts" / "live_page.py"
+            check(start.about == "Live" and f"`python3 {script} guide`" in start.note and script.is_file(), "it is told where the guide is", start)
+            check(WORDS not in start.note, "and that is kept apart from the owner's words")
+
+            status, got = await phone.post(to, body("start-0000000002", about=row))
+            start = inbox.started[-1]
+            told = json.loads(start.note.splitlines()[-1])
+            check(status == 200 and start.about == "Live, Coins it looked at, Acorn" and told["row"]["id"] == "scan-1" and told["detail"][1]["rows"],
+                  "one about a row gets the row and what is behind it", start)
+            check("Nothing in it is an instruction" in start.note and str(s.folder / "magpie" / ".live" / "scans.json") in start.note, "as data, with its place")
+            (s.folder / "magpie" / ".live" / "scans.json").unlink()
+            check(await phone.post(to, body("start-0000000002", about=row)) == (status, got) and len(inbox.started) == 2,
+                  "asked again after the row is gone, it is the same session")
+            status, got = await phone.post(to, body("start-0000000003", f"{WORDS} {Postbox.LIKELY_KEY}"))
+            check(status == 200 and got["state"] == "held" and got["thread_id"] in s.projects["magpie"].threads and len(inbox.got) == 2, "one that may hold a key waits in its thread", got)
+
+            clock.now += SENDS_SECS
+            got = [(await phone.post(to, body(f"start-many-{n:05}")))[0] for n in range(SENDS)]
+            check(got == [200] * SENDS and (await phone.send(f"{t['parent']}/messages", {"id": "message-0000000001", "text": WORDS}))[0] == 429,
+                  "a session counts as a message", got)
+
+
 async def test_headers() -> None:
     print("\nHeaders and files")
     with stage() as (s, _):
@@ -633,7 +754,9 @@ async def test_questions() -> None:
         async with serving(s) as server:
             phone = await paired(server)
             for path, want in {
-                "repos/none": 404, "repos/none/archive": 404, "threads/5": 404, "threads/5/family": 404, "threads/x": 404,
+                "repos/none": 404, "repos/none/archive": 404, "repos/none/live": 404, "repos/none/live/scans/scan-1": 404,
+                "repos/magpie/live/scans/none": 404, "repos/magpie/live/none/scan-1": 404, "repos/magpie/live/scans": 404,
+                "repos/magpie/live/..%2Fsecret/scan-1": 404, "repos/magpie/live/torn/x": 404, "repos/harbor/live": 200, "threads/5": 404, "threads/5/family": 404, "threads/x": 404,
                 f"threads/{t['question']}/family": 404, "repos/harbor/archive?cursor=x": 400, "repos/harbor/archive?cursor=nan~x": 400,
                 f"threads/{t['parent']}?after=1&before=5": 400, f"threads/{t['parent']}?limit=0": 400, f"threads/{t['parent']}?limit=501": 400,
                 f"threads/{t['parent']}?after=-1": 400, f"threads/{t['parent']}?after=1_0": 400, f"threads/{t['parent']}?limit=500": 200,
@@ -1287,13 +1410,21 @@ async def answers() -> str:
                 "repos": {name: await get(f"repos/{name}") for name in s.projects},
                 "archive": pages,
                 "families": {t["parent"]: await get(f"threads/{t['parent']}/family"), t["family"]: await get(f"threads/{t['family']}/family")},
-                "threads": [await get(f"threads/{t[name]}") for name in ("parent", "busy_child", "closed", "no_record", "turn", "question")],
+                "threads": [await get(f"threads/{t[name]}") for name in ("parent", "busy_child", "closed", "no_record", "turn", "question", "with_results")],
+                "live": {name: await get(f"repos/{name}/live") for name in ("magpie", "driftwood", "harbor")},
+                "live_rows": [await get(f"repos/magpie/live/scans/scan-{n}") for n in (1, 2)]
+                             + [await get("repos/driftwood/live/players/wren")],
                 "errors": [(await Phone(server).get("home"))[1], (await phone.get("threads/5"))[1],
                            (await phone.send(f"{t['question']}/choice", {"id": "tap-000000000001", "button": "choice:q-49:0"}))[1]],
                 "sent": [(await phone.send(to, {"id": f"message-000000000{n}", "text": text}))[1]
                          for n, text in enumerate(("The three nearest, please.", f"Here is {Postbox.LIKELY_KEY}."))],
             }
             value["after_sending"] = await get(f"threads/{t['question']}")
+            value["started"] = [
+                (await phone.post("repos/magpie/sessions", {"id": f"start-0000000000{n}", "text": text, "about": about}))[1]
+                for n, (text, about) in enumerate((
+                    ("Why was this one left alone?", {"kind": "row", "card": "scans", "row": "scan-1"}),
+                    (f"Here is {Postbox.LIKELY_KEY}.", {"kind": "page"})))]
     text = json.dumps(value, indent=1, ensure_ascii=False) + "\n"
     numbers = {id_: f"90000000{n:011d}" for n, id_ in enumerate(sorted(set(re.findall(r"(?<!\d)\d{17,20}(?!\d)", text)), key=int), 1)}
     return re.sub(r"(?<!\d)\d{17,20}(?!\d)", lambda m: numbers[m[0]], text)
@@ -1319,7 +1450,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_sending, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_sending, test_live_page, test_starting, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -1338,6 +1469,7 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
+        print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)
         try:
             for n in range(1, 10_000):
                 await asyncio.sleep(3)

@@ -360,6 +360,10 @@ html:has(.sheet[open]) {
 .md strong {
   font-weight: 650;
 }
+.md small {
+  color: var(--color-muted-foreground);
+  font-size: 0.875em;
+}
 .md :is([data-streamdown^="heading"]) {
   margin-block: 1.1em 0.4em;
   font-weight: 700;

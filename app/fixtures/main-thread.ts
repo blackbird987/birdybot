@@ -134,4 +134,5 @@ export const mainThread: ThreadResponse = {
     state: "running",
   },
   family: null,
+  live_page: true,
 };

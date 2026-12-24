@@ -1,5 +1,7 @@
 import { ArrowUp, ExternalLink } from "lucide-react";
-import { type RefObject, use, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  type ReactNode, type RefObject, use, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
+} from "react";
 import type { ThreadSummary } from "../../contract";
 import { LoginContext } from "../lib/login";
 import { MAX_CHARS, type Unsent } from "../lib/outbox";
@@ -38,10 +40,20 @@ function useAboveKeyboard(bar: RefObject<HTMLElement | null>) {
   }, [bar]);
 }
 
-/** Where you write to a session. `refresh` is for when something was sent. */
-export function Composer({ thread, outdated, refresh }: { thread: ThreadSummary; outdated: boolean; refresh: () => void }) {
+/** The bar at the bottom of a page where you write. `to`: see `Outbox`. */
+export function TextBar({ to, placeholder, start = "", before, outdated, onSend }: {
+  to: string;
+  placeholder: string;
+  /** What is in it when you wrote nothing yet. */
+  start?: string;
+  /** On the left of what you write. */
+  before?: ReactNode;
+  outdated: boolean;
+  /** With the thread it is in by then, or null when it did not arrive. */
+  onSend: (sent: Promise<string | null>) => void;
+}) {
   const outbox = use(LoginContext)?.outbox;
-  const [text, setText] = useState(() => outbox?.draft(thread.id) ?? "");
+  const [text, setText] = useState(() => (outbox && (outbox.draft(to) || start)) ?? "");
   const bar = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   useAboveKeyboard(bar);
@@ -57,11 +69,11 @@ export function Composer({ thread, outdated, refresh }: { thread: ThreadSummary;
   const tooLong = length > MAX_CHARS;
   const write = (next: string) => {
     setText(next);
-    outbox?.keepDraft(thread.id, next);
+    outbox?.keepDraft(to, next);
   };
   const send = () => {
     if (!outbox || words === "" || tooLong) return;
-    void outbox.send(thread.id, words).then(refresh);
+    onSend(outbox.send(to, words));
     write("");
     field.current?.focus();
   };
@@ -77,16 +89,8 @@ export function Composer({ thread, outdated, refresh }: { thread: ThreadSummary;
             {length.toLocaleString("en-US")} characters. {MAX_CHARS.toLocaleString("en-US")} is the most.
           </p>
         )}
-        <div className="flex items-end gap-1 p-0.5">
-          <a
-            href={thread.discord_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label="Open in Discord"
-            className={cn(buttonVariants({ variant: "icon" }), "rounded-full [&>svg]:size-[1.125rem]")}
-          >
-            <ExternalLink aria-hidden />
-          </a>
+        <div className={cn("flex items-end gap-1 p-0.5", !before && "ps-4")}>
+          {before}
           {/* 16 px at least: under that an iPhone zooms in on it. */}
           <textarea
             ref={field}
@@ -94,7 +98,7 @@ export function Composer({ thread, outdated, refresh }: { thread: ThreadSummary;
             rows={1}
             disabled={!outbox}
             aria-label="Message"
-            placeholder={outbox ? "Message this session" : "Sample data, nothing can be sent"}
+            placeholder={outbox ? placeholder : "Sample data, nothing can be sent"}
             onChange={(event) => write(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
@@ -120,21 +124,47 @@ export function Composer({ thread, outdated, refresh }: { thread: ThreadSummary;
   );
 }
 
+/** Where you write to a session. `refresh` is for when something was sent. */
+export const Composer = ({ thread, outdated, refresh }: { thread: ThreadSummary; outdated: boolean; refresh: () => void }) => (
+  <TextBar
+    to={thread.id}
+    placeholder="Message this session"
+    outdated={outdated}
+    onSend={(sent) => void sent.then(refresh)}
+    before={
+      <a
+        href={thread.discord_url}
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label="Open in Discord"
+        className={cn(buttonVariants({ variant: "icon" }), "rounded-full [&>svg]:size-[1.125rem]")}
+      >
+        <ExternalLink aria-hidden />
+      </a>
+    }
+  />
+);
+
 const NOTHING: readonly Unsent[] = [];
 const never = () => () => {};
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** What you sent from here, until the thread itself has it. `arrived` is what it has. */
-export function OnTheWay({ thread, arrived, refresh }: {
-  thread: ThreadSummary;
-  arrived: ReadonlySet<string>;
-  refresh: () => void;
+export function OnTheWay({ to, repo, discord = null, arrived = NONE, onSend }: {
+  to: string;
+  repo: string;
+  /** Where the thread is in Discord, null when there is none yet. */
+  discord?: string | null;
+  arrived?: ReadonlySet<string>;
+  onSend: (sent: Promise<string | null>) => void;
 }) {
   const outbox = use(LoginContext)?.outbox;
-  const all = useSyncExternalStore(outbox?.subscribe ?? never, () => outbox?.of(thread.id) ?? NOTHING);
+  const all = useSyncExternalStore(outbox?.subscribe ?? never, () => outbox?.of(to) ?? NOTHING);
   useEffect(() => {
     const over = all.filter((message) => arrived.has(message.id));
-    if (over.length > 0) outbox?.remove(thread.id, over.map((message) => message.id));
-  }, [outbox, thread.id, arrived, all]);
+    if (over.length > 0) outbox?.remove(to, over.map((message) => message.id));
+  }, [outbox, to, arrived, all]);
   const waiting = all.filter((message) => !arrived.has(message.id));
   if (!outbox || waiting.length === 0) return null;
   return (
@@ -143,18 +173,20 @@ export function OnTheWay({ thread, arrived, refresh }: {
         <Waiting
           key={message.id}
           message={message}
-          thread={thread}
-          retry={() => void outbox.retry(thread.id, message.id).then(refresh)}
-          remove={() => outbox.remove(thread.id, [message.id])}
+          repo={repo}
+          discord={discord}
+          retry={() => onSend(outbox.retry(to, message.id))}
+          remove={() => outbox.remove(to, [message.id])}
         />
       ))}
     </section>
   );
 }
 
-function Waiting({ message, thread, retry, remove }: {
+function Waiting({ message, repo, discord, retry, remove }: {
   message: Unsent;
-  thread: ThreadSummary;
+  repo: string;
+  discord: string | null;
   retry: () => void;
   remove: () => void;
 }) {
@@ -168,7 +200,7 @@ function Waiting({ message, thread, retry, remove }: {
   return (
     <div ref={root} className="flex flex-col items-end gap-1.5 ps-8">
       <div
-        data-project={projectColor(thread.repo)}
+        data-project={projectColor(repo)}
         className={cn(
           "max-w-full rounded-[1.25rem_1.25rem_0.375rem_1.25rem] bg-bubble px-[0.9375rem] py-2.5 text-bubble-text",
           state !== "sent" && "opacity-70",
@@ -197,8 +229,8 @@ function Waiting({ message, thread, retry, remove }: {
       </div>
       {(state === "failed" || state === "held") && (
         <div className="flex flex-wrap justify-end gap-2">
-          {state === "held" && (
-            <DiscordLink href={thread.discord_url} variant="need">
+          {state === "held" && discord && (
+            <DiscordLink href={discord} variant="need">
               Answer in Discord
             </DiscordLink>
           )}

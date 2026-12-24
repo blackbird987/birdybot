@@ -450,6 +450,13 @@ class World:
             "live": self._live.get(tid), "family": self._family(tid),
         }
 
+    def repo_path(self, name: str) -> str | None:
+        """Where a registered project is on this machine."""
+        return self._cap.repos.get(name)
+
+    def repo_of(self, tid: str) -> str:
+        return self._repo_of(tid)
+
     def _has_repo(self, name: str) -> bool:
         return name in self._cap.repos or (bool(name) and name in self._by_repo)
 

@@ -1,8 +1,8 @@
 import type { Paragraph, PhrasingContent, Root, RootContent } from "mdast";
 
 /*
- * Two small changes to the parsed markdown of a message. Both only rearrange
- * what is there: no text is added, and nothing is read as HTML.
+ * Small changes to the parsed markdown of a message. They only rearrange what
+ * is there: no text is added, and nothing is read as HTML.
  */
 
 /** The end of a sentence, with what belongs to it. */
@@ -19,7 +19,7 @@ const lengthOf = (node: PhrasingContent): number => {
 export function remarkLead() {
   return ({ children }: Root): void => {
     const first = children[0];
-    if (first?.type !== "paragraph" || first.children.some((c) => c.type === "strong")) return;
+    if (first?.type !== "paragraph" || first.children.some((c) => c.type === "strong" || c.data?.hName === "small")) return;
     const lead: PhrasingContent[] = [];
     const rest = [...first.children];
     for (let node = rest.shift(); node; node = rest.shift()) {
@@ -38,6 +38,39 @@ export function remarkLead() {
     first.children = [{ type: "strong", children: lead } satisfies Paragraph["children"][number], ...rest];
   };
 }
+
+/** How Discord marks a line that is a note beside the text. */
+const SMALL = "-# ";
+
+/** Lines that Discord shows small and grey are that here too. */
+export function remarkSmall() {
+  return ({ children }: Root): void => {
+    for (const block of children) {
+      if (block.type !== "paragraph") continue;
+      const lines: PhrasingContent[][] = [[]];
+      for (const node of block.children) {
+        const [first, ...more] = node.type === "text" ? node.value.split("\n") : [node];
+        const part = (piece: string | PhrasingContent): PhrasingContent[] =>
+          typeof piece !== "string" ? [piece] : piece ? [{ type: "text", value: piece }] : [];
+        lines.at(-1)!.push(...part(first!));
+        lines.push(...more.map(part));
+      }
+      if (!lines.some(isSmall)) continue;
+      block.children = lines.flatMap((line, n) => {
+        const end: PhrasingContent[] = n < lines.length - 1 ? [{ type: "text", value: "\n" }] : [];
+        return isSmall(line) ? [small(line), ...end] : [...line, ...end];
+      });
+    }
+  };
+}
+
+const isSmall = ([first]: PhrasingContent[]): boolean => first?.type === "text" && first.value.startsWith(SMALL);
+
+const small = ([first, ...rest]: PhrasingContent[]): PhrasingContent => ({
+  type: "emphasis",
+  data: { hName: "small" },
+  children: first?.type === "text" ? [{ ...first, value: first.value.slice(SMALL.length) }, ...rest] : rest,
+});
 
 const eachHeading = (nodes: readonly RootContent[], visit: (h: Extract<RootContent, { type: "heading" }>) => void) => {
   for (const node of nodes) {

@@ -5,9 +5,14 @@ A web app for the bot's threads, next to Discord. Why and in which order:
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
-Discord lets a phone in. You can write to a session and tap one of its answers.
-Every other action is a link to the Discord thread. The rules for colour, order,
-families and motion are in section 11 of the design doc.
+Discord lets a phone in. You can write to a session, tap one of its answers and
+start a session from a project's Live page. Every other action is a link to the
+Discord thread. The rules for colour, order, families and motion are in section 11
+of the design doc.
+
+"Live" is the second tab of a project: what the project itself puts out, built from
+blocks (`docs/design/live-page.md`). In the code that is `livePage`, `LiveCard` and
+so on. Plain `live` is a run that is going on.
 
 ## Commands
 
@@ -58,21 +63,28 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
   on the phone until the thread shows it), `refused.ts` why something was not
   sent, `pages.ts` is the small memory that makes going back instant,
-  `router.ts` the addresses.
+  `router.ts` the addresses. `live.ts` says how old a result is and `chart.ts` works
+  out where the bars and lines of a chart go.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `message.tsx` holds the
-  answers to tap.
+  answers to tap. `live/` draws the Live page: `blocks.tsx` has one component per
+  kind of block, `card.tsx` is the section around them.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
-- `src/screens/`: home, project (`repo.tsx`), thread and pairing (`pair.tsx`).
+- `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
+  (`live.tsx`), starting a session from there (`ask.tsx`), thread and pairing
+  (`pair.tsx`).
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 
 Addresses:
 
 - `#/` is home, `#/?sample=empty` the same with nothing in it
-- `#/repo/<name>` is a project
+- `#/repo/<name>` is a project, `#/repo/<name>/live` its Live tab and
+  `#/repo/<name>/live/<card>/<row>` one result
+- `#/repo/<name>/ask` starts a session about the Live page, with
+  `?card=<card>&row=<row>` about one result
 - `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open
 - `#/pair/<code>` fills in a pairing code. It leaves the address before the first
   request
@@ -114,6 +126,11 @@ Addresses:
 3. Add one to a thread in `fixtures/`. A test fails while a known kind has no
    sample.
 4. Handle it in `src/lib/fold.ts`, with a case in `fold.test.ts`.
+
+## Adding a kind of block to the Live page
+
+See "Adding a kind of block" in `docs/design/live-page.md`. A test fails while the
+checker, the contract, the app and the guide do not have the same kinds.
 
 ## Sample data
 

@@ -7,6 +7,12 @@ import { whyNotSent } from "./refused";
  * it is still there after the phone threw the page away.
  */
 
+/*
+ * `to` is where a text goes: the id of a thread, or the address of an ask
+ * screen (`askHref`). There it starts a session, and moves to that thread as
+ * soon as the bot says which one it is.
+ */
+
 /** Something you wrote that is not in the thread yet. */
 export interface Unsent {
   /** What makes a second try the same message. */
@@ -22,15 +28,18 @@ export interface Unsent {
 
 export interface Outbox {
   /** The same list again as long as nothing changed. */
-  of(threadId: string): readonly Unsent[];
-  /** Ends when the bot answered, or did not. Never rejects: how it went is in `of`. */
-  send(threadId: string, text: string): Promise<void>;
+  of(to: string): readonly Unsent[];
+  /**
+   * Ends with the thread it is in, or null when the bot said no or nothing.
+   * Never rejects: how it went is in `of`.
+   */
+  send(to: string, text: string): Promise<string | null>;
   /** The same message once more. */
-  retry(threadId: string, id: string): Promise<void>;
-  remove(threadId: string, ids: readonly string[]): void;
+  retry(to: string, id: string): Promise<string | null>;
+  remove(to: string, ids: readonly string[]): void;
   /** What is in the text box and was not sent. */
-  draft(threadId: string): string;
-  keepDraft(threadId: string, text: string): void;
+  draft(to: string): string;
+  keepDraft(to: string, text: string): void;
   subscribe(listener: () => void): () => void;
 }
 
@@ -87,7 +96,10 @@ function parse(raw: string | null): Unsent[] {
   }
 }
 
-export function createOutbox(say: (threadId: string, id: string, text: string) => Promise<SentResponse>): Outbox {
+/** `say` gives the thread when that is not where it was sent to. */
+export function createOutbox(
+  say: (to: string, id: string, text: string) => Promise<SentResponse & { thread_id?: string }>,
+): Outbox {
   const storage = createStorage();
   const listeners = new Set<() => void>();
   /** What `of` gave, until something changes. */
@@ -99,12 +111,12 @@ export function createOutbox(say: (threadId: string, id: string, text: string) =
     for (const listener of listeners) listener();
   };
   // From storage every time: another tab can have changed it.
-  const load = (threadId: string) =>
-    parse(storage.read(UNSENT + threadId)).filter((m) => m.state !== "sent" || Date.now() - m.at < SENT_FOR);
-  const change = (threadId: string, next: (list: Unsent[]) => Unsent[]) => {
-    const list = next(load(threadId));
-    storage.write(UNSENT + threadId, list.length > 0 ? JSON.stringify(list) : null);
-    shown.delete(threadId);
+  const load = (to: string) =>
+    parse(storage.read(UNSENT + to)).filter((m) => m.state !== "sent" || Date.now() - m.at < SENT_FOR);
+  const change = (to: string, next: (list: Unsent[]) => Unsent[]) => {
+    const list = next(load(to));
+    storage.write(UNSENT + to, list.length > 0 ? JSON.stringify(list) : null);
+    shown.delete(to);
     tell();
   };
   window.addEventListener("storage", ({ key }) => {
@@ -113,52 +125,59 @@ export function createOutbox(say: (threadId: string, id: string, text: string) =
     tell();
   });
 
-  async function deliver(threadId: string, message: Unsent) {
+  async function deliver(to: string, message: Unsent): Promise<string | null> {
     const { id, text } = message;
     /** Not when it is gone by now: its event came before the answer did. */
     const become = (how: Pick<Unsent, "state" | "problem">) =>
-      change(threadId, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
+      change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
     inFlight.add(id);
     become({ state: "sending", problem: null });
     try {
-      const { state } = await say(threadId, id, text);
+      const { state, thread_id: thread = to } = await say(to, id, text);
       inFlight.delete(id);
-      become({ state, problem: null });
+      if (thread === to) become({ state, problem: null });
+      else {
+        // First there and then gone here, so it is never in neither.
+        change(thread, (list) => [...list.filter((m) => m.id !== id), { ...message, state, problem: null }]);
+        change(to, (list) => list.filter((m) => m.id !== id));
+      }
+      return thread;
     } catch (error) {
       inFlight.delete(id);
       become({ state: "failed", problem: whyNotSent(error) });
+      return null;
     }
   }
 
   return {
-    of(threadId) {
-      let list = shown.get(threadId);
+    of(to) {
+      let list = shown.get(to);
       if (!list) {
         // Nobody is waiting for the answer any more: the page went away meanwhile.
-        list = load(threadId).map((m) =>
+        list = load(to).map((m) =>
           m.state === "sending" && !inFlight.has(m.id) ? { ...m, state: "failed", problem: whyNotSent(null) } : m,
         );
-        shown.set(threadId, list);
+        shown.set(to, list);
       }
       return list;
     },
-    async send(threadId, text) {
+    async send(to, text) {
       const message: Unsent = { id: newId(), text, at: Date.now(), state: "sending", problem: null };
       inFlight.add(message.id);
-      change(threadId, (list) => [...list, message]);
-      await deliver(threadId, message);
+      change(to, (list) => [...list, message]);
+      return deliver(to, message);
     },
-    async retry(threadId, id) {
-      const message = load(threadId).find((m) => m.id === id);
-      if (message && !inFlight.has(id)) await deliver(threadId, message);
+    async retry(to, id) {
+      const message = load(to).find((m) => m.id === id);
+      return message && !inFlight.has(id) ? deliver(to, message) : null;
     },
-    remove(threadId, ids) {
-      if (load(threadId).some((m) => ids.includes(m.id))) {
-        change(threadId, (list) => list.filter((m) => !ids.includes(m.id)));
+    remove(to, ids) {
+      if (load(to).some((m) => ids.includes(m.id))) {
+        change(to, (list) => list.filter((m) => !ids.includes(m.id)));
       }
     },
-    draft: (threadId) => storage.read(DRAFT + threadId) ?? "",
-    keepDraft: (threadId, text) => storage.write(DRAFT + threadId, text === "" ? null : text),
+    draft: (to) => storage.read(DRAFT + to) ?? "",
+    keepDraft: (to, text) => storage.write(DRAFT + to, text === "" ? null : text),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

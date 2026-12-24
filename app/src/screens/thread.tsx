@@ -3,12 +3,13 @@ import { type ReactNode, use, useEffect, useMemo, useRef, useState } from "react
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
-import { BackLink, DiscordLink, type Heading } from "../components/links";
+import { DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
-import { ProjectMark, ProjectName } from "../components/project";
+import { ProjectName } from "../components/project";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
+import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
 import { type ThreadView, useData, useThread } from "../lib/data";
 import { costOf, dollars, openPoints, threadFacts } from "../lib/facts";
@@ -21,7 +22,7 @@ import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
 import { familyHref } from "../lib/router";
 import { familySize } from "../lib/sessions";
-import { asksOwner, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
+import { asksOwner, loneNote, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
 import { cn } from "../lib/utils";
 
 /** What every part of a thread needs to know about the thread it is in. */
@@ -347,33 +348,33 @@ function FamilyStrip({ family, id }: { family: FamilySummary; id: string }) {
 }
 
 /** Also there while the messages are not, from what the row said that led here. */
-function Header({ heading, state, children }: { heading: Heading; state: string | null; children?: ReactNode }) {
-  return (
-    <header className="z-10 bg-background tall:sticky tall:top-0">
-      <div className="flex items-center gap-2 py-2.5 ps-1 pe-4">
-        <BackLink />
-        <ProjectMark name={heading.repo} className="me-1" />
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[1.03125rem] leading-[1.3] font-semibold tracking-[-0.02em]">
-            <GlidingTitle id={heading.id} on>
-              <span className="line-clamp-2 w-fit max-w-full wrap-anywhere">{heading.title}</span>
-            </GlidingTitle>
-          </h1>
-          <p className="flex min-w-0 gap-2 text-sm text-muted-foreground">
-            <ProjectName name={heading.repo} className="truncate" />
-            {state && (
-              <span className="inline-flex shrink-0 items-center gap-1.5">
-                <StatusIcon status={statusOf(state)} hidden className="size-3.5" />
-                {statusOf(state).label}
-              </span>
-            )}
-          </p>
-        </div>
-      </div>
-      {children}
-    </header>
-  );
-}
+const Header = ({ heading, state, live, children }: {
+  heading: Heading;
+  state: string | null;
+  /** Its project has a Live page. */
+  live: boolean;
+  children?: ReactNode;
+}) => (
+  <TopBar
+    repo={heading.repo}
+    title={
+      <GlidingTitle id={heading.id} on>
+        <span className="line-clamp-2 w-fit max-w-full wrap-anywhere">{heading.title}</span>
+      </GlidingTitle>
+    }
+    line={
+      state && (
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <StatusIcon status={statusOf(state)} hidden className="size-3.5" />
+          {statusOf(state).label}
+        </span>
+      )
+    }
+    side={live && <LiveLink repo={heading.repo} />}
+  >
+    {children}
+  </TopBar>
+);
 
 const START = "[data-last-turn]";
 
@@ -407,7 +408,7 @@ function Thread({ view }: { view: ThreadView }) {
     <main className="px-4 pt-3">
       {last ? <ThreadStart view={view} /> : <NothingRecorded view={view} />}
       {turns.map((turn, n) =>
-        n < whole ? (
+        n < whole && !loneNote(turn) ? (
           <OlderTurn key={turn.key} turn={turn} thread={thread} />
         ) : (
           <section key={turn.key} data-last-turn={turn === last && n > 0 ? "" : undefined} className="pt-3">
@@ -425,7 +426,13 @@ function Thread({ view }: { view: ThreadView }) {
           </span>
         </p>
       )}
-      <OnTheWay thread={thread} arrived={arrived} refresh={refresh} />
+      <OnTheWay
+        to={thread.id}
+        repo={thread.repo}
+        discord={thread.discord_url}
+        arrived={arrived}
+        onSend={(sent) => void sent.then(refresh)}
+      />
       <Facts view={view} />
     </main>
   );
@@ -444,7 +451,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
     [login, id, refresh],
   );
   useTitle(heading?.title ?? "Thread");
-  useScroll(loaded.state === "ready", () => root.current?.querySelector(START) ?? null);
+  useScroll(loaded.state === "ready", { start: () => root.current?.querySelector(START) ?? null });
   if (loaded.state === "ready" && !view) {
     return (
       <Message title="This thread does not exist">
@@ -455,7 +462,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   return (
     <div ref={root} className="mx-auto flex min-h-dvh max-w-2xl flex-col">
       {heading && (
-        <Header heading={heading} state={view && (view.live?.state ?? view.thread.state)}>
+        <Header heading={heading} state={view && (view.live?.state ?? view.thread.state)} live={view?.live_page ?? false}>
           {view?.family && <FamilyStrip family={view.family} id={id} />}
         </Header>
       )}

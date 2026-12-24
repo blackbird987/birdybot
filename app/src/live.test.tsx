@@ -4,13 +4,14 @@ import type { PickRequest, SayRequest, ThreadResponse } from "../contract";
 import { fakeId, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { BUSY_REPO, busyHome, MAIN_THREAD, repoPage, summaries } from "../fixtures/home";
+import { RESULTS_REPO } from "../fixtures/live";
 import { App } from "./app";
 import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
-import { homeHref, pairHref, repoHref, threadHref } from "./lib/router";
+import { askHref, homeHref, pairHref, repoHref, threadHref } from "./lib/router";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
 
@@ -267,7 +268,7 @@ function talk() {
   r.add(28, "result", "First answer.", { status: "completed", buttons: [] }, { msg: 3, run: "q-1" });
   const page = (more: Partial<ThreadResponse> = {}): ThreadResponse => ({
     thread: TALK, events: [...r.events], next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
-    latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, family: null, ...more,
+    latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, family: null, live_page: false, ...more,
   });
   return { r, page };
 }
@@ -521,7 +522,8 @@ describe("writing to a session", () => {
     expect(calls.length).toBeGreaterThan(asked);
     await waitFor(() => expect(onTheWay()).toBeNull());
     expect(container.textContent!.split("Make it blue")).toHaveLength(2 + screen.queryAllByRole("heading", { name: /Make it blue/ }).length);
-    expect(Object.keys(localStorage)).toEqual([KEY]);
+    // It is off the screen a moment before it is out of storage.
+    await waitFor(() => expect(Object.keys(localStorage)).toEqual([KEY]));
   });
 
   it("says that it was sent only when the bot did", async () => {
@@ -698,6 +700,112 @@ describe("writing to a session", () => {
     start(threadHref("404"));
     await screen.findByText("This thread does not exist");
     expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("starting a session from a Live page", () => {
+  const ROW = { card: "stations", row: "station-1" };
+  const started: Answer = { status: 201, body: { state: "sent", thread_id: TALK.id } };
+  /** A bot whose project has a Live page, or has nothing to show yet. */
+  function project(answer: () => Answer | Promise<Answer>, name = RESULTS_REPO) {
+    const bot = session(answer);
+    const before = handler;
+    handler = async (path, init) => {
+      const [, row] = /^repos\/[^/]+\/live\/stations\/(.+)$/.exec(path) ?? [];
+      if (row) return { body: await fixtureData.liveRow(name, { card: "stations", row }) };
+      if (path === `repos/${name}`) return { body: await fixtureData.repo(name) };
+      return before(path, init);
+    };
+    return bot;
+  }
+  async function ask(href: string, title: string) {
+    start(href, paired());
+    await screen.findByRole("heading", { level: 1, name: title });
+    await screen.findByRole("textbox");
+  }
+
+  it("asks about a row, and goes on in the session that it started", async () => {
+    const { told, arrived } = project(() => started);
+    await ask(askHref(RESULTS_REPO, ROW), "Ask about this");
+    expect(document.querySelector("main")!.textContent).toContain("This starts a session about Gull Point, from Stations.");
+    const before = history.length;
+    say("Why is it off?");
+    await screen.findByText("First answer.");
+    expect(told).toEqual([{
+      path: `repos/${RESULTS_REPO}/sessions`, id: expect.stringMatching(/^[0-9a-f]{32}$/), text: "Why is it off?", about: { kind: "row", ...ROW },
+    }]);
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+    // Back leads to what you asked about, and not to a page that asks again.
+    expect(history.length).toBe(before);
+    // Still there until the thread has it.
+    expect(onTheWay()!.textContent).toContain("Why is it off?");
+    arrived(told[0]!.id, "Why is it off?");
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(onTheWay()).toBeNull());
+    // It is off the screen a moment before it is out of storage.
+    await waitFor(() => expect(Object.keys(localStorage)).toEqual([KEY]));
+  });
+
+  it("sets up Live with words that are there already, and that you can change", async () => {
+    const { told } = project(() => started, BUSY_REPO);
+    await ask(askHref(BUSY_REPO), "Set up Live");
+    expect(field().value).toContain("Set up Live for this project");
+    say(`${field().value} The berths first.`);
+    await screen.findByText("First answer.");
+    expect(told[0]).toMatchObject({ path: `repos/${BUSY_REPO}/sessions`, about: { kind: "page" }, text: expect.stringMatching(/The berths first\.$/) });
+  });
+
+  it("keeps what you wrote when it did not arrive, and starts no second session for it", async () => {
+    const { told, reply } = project(() => refuse(503, "unavailable", "The bot can't take messages right now. Try again in a moment."));
+    await ask(askHref(RESULTS_REPO), "Ask for something else");
+    say("Show the tides of next week");
+    await screen.findByText(/The bot can't take messages right now/);
+    expect(onTheWay()!.textContent).toContain("Not sent.");
+    expect(window.location.hash).toBe(askHref(RESULTS_REPO));
+    reply(down);
+    again();
+    await screen.findByText(UNKNOWN);
+    cleanup();
+    start(askHref(RESULTS_REPO));
+    await screen.findByText(UNKNOWN);
+    reply(() => started);
+    again();
+    await screen.findByText("First answer.");
+    expect(told).toHaveLength(3);
+    expect(new Set(told.map((t) => t.id)).size).toBe(1);
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("says that Discord has a question when it may hold a secret", async () => {
+    project(() => ({ body: { state: "held", thread_id: TALK.id } }));
+    await ask(askHref(RESULTS_REPO), "Ask for something else");
+    say("Use abc123");
+    await screen.findByText(/This may hold a secret, so it was not sent yet/);
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+    expect(screen.getByRole("link", { name: "Answer in Discord" }).getAttribute("href")).toBe(TALK.discord_url);
+  });
+
+  it("does not take you along when you went somewhere else meanwhile", async () => {
+    let answer: (a: Answer) => void = () => {};
+    project(() => new Promise((done) => (answer = done)));
+    await ask(askHref(RESULTS_REPO), "Ask for something else");
+    say("Show the tides of next week");
+    act(() => void (window.location.hash = homeHref()));
+    await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+    await act(async () => answer(started));
+    expect(window.location.hash).toBe(homeHref());
+  });
+
+  it("keeps what you were writing, per thing it is about", async () => {
+    project(() => started);
+    await ask(askHref(RESULTS_REPO, ROW), "Ask about this");
+    write("Why");
+    cleanup();
+    await ask(askHref(RESULTS_REPO), "Ask for something else");
+    expect(field().value).toBe("");
+    cleanup();
+    await ask(askHref(RESULTS_REPO, ROW), "Ask about this");
+    expect(field().value).toBe("Why");
   });
 });
 

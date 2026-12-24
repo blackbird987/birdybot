@@ -63,7 +63,7 @@ export interface Login {
   device: Device;
   /** Hands in a code. Rejects when it is not taken, see `Refused` in refused.ts. */
   pair(code: string): Promise<void>;
-  /** What you write to a session goes through here. */
+  /** What you write to a session goes through here, and what starts one. */
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */
   pick(threadId: string, id: string, button: string): Promise<SentResponse>;

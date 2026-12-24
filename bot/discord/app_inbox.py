@@ -13,26 +13,29 @@ From here a message goes the same way as one typed in Discord:
    turns, so nothing may be awaited between the last post and the store.
 4. The turn, through bot/discord/inbound.py. Never through a copy of it.
 
-Up to step 3 a failure leaves nothing behind: posts are taken back and the id is
-free again. Text is never written to the bot's log here, not even with an error.
+A new session (``start``) is an empty thread and then the same four steps in it.
+
+Up to step 3 a failure leaves nothing behind: posts are taken back, a thread that
+was made for it is removed, and the id is free again. Text is never written to
+the bot's log here, not even with an error.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import discord
 
-from bot.app_server.inbox import HELD, SENT, NotSent, State
+from bot.app_server.inbox import HELD, SENT, NotSent, Start, State
 from bot.discord import inbound, mirror, secret_door
 from bot.discord.access import AccessResult
 from bot.engine import quiet
 from bot.engine.directives import choices
-from bot.platform.recording import person
+from bot.platform.recording import person, send_line
 from bot.store import event_log
 
 if TYPE_CHECKING:
@@ -52,7 +55,9 @@ OWNER = AccessResult(allowed=True, is_owner=True)
 class _Send:
     """One id between its first request and the store."""
 
-    thread_id: str
+    thread_id: str   # empty while the thread of a new session is being made
+    repo: str | None = None   # only for a new session
+    note: str = ""
     task: asyncio.Task | None = None
     held: bool = False
     # The owner answered the hold, maybe before ``say`` heard it was opened.
@@ -83,6 +88,30 @@ class AppInbox:
             send.task.add_done_callback(_seen)
         # Shielded: a phone that hangs up must not stop a message half way.
         return await asyncio.shield(send.task)
+
+    async def start(self, repo: str, client_id: str,
+                    find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
+        """A new session, with ``find().text`` as the owner's first message."""
+        self._check_ready()
+        store = self._bot._store
+        if repo not in store.list_repos():
+            raise NotSent("not_found", "The bot does not know this project.")
+        if record := store.get_app_send(client_id):
+            lookup = self._bot._forums.thread_to_project(record["thread_id"])
+            if lookup and lookup[0].repo_name != repo:
+                raise NotSent("bad_request", "That id belongs to another session.")
+            return SENT, record["thread_id"]
+        send = self._open.get(client_id)
+        if send is None:
+            quiet.note_owner_seen(store)
+            send = self._open[client_id] = _Send("", repo)
+            send.task = asyncio.create_task(self._begin(send, client_id, find))
+            send.task.add_done_callback(_seen)
+        elif send.repo != repo:
+            raise NotSent("bad_request", "That id belongs to another session.")
+        if send.held:
+            return HELD, send.thread_id
+        return await asyncio.shield(send.task), send.thread_id
 
     async def pick(self, thread_id: str, client_id: str, button: str) -> State:
         """No await up to the store, so of a tap here and one in Discord only
@@ -119,11 +148,14 @@ class AppInbox:
 
     # --- the checks both share ---
 
-    def _check(self, thread_id: str) -> None:
-        bot = self._bot
+    def _check_ready(self) -> None:
         # No owner id means the bot cannot tell whose words these would be.
-        if self._stopping or not bot.is_ready() or bot._discord_user_id is None:
+        if self._stopping or not self._bot.is_ready() or self._bot._discord_user_id is None:
             raise NotSent("unavailable")
+
+    def _check(self, thread_id: str) -> None:
+        self._check_ready()
+        bot = self._bot
         forums = bot._forums
         lookup = forums.thread_to_project(thread_id)
         # Only a thread with a session behind it. A known one, so a number.
@@ -147,6 +179,38 @@ class AppInbox:
             return SENT
         return HELD if send and send.held else None
 
+    # --- a new session ---
+
+    async def _begin(self, send: _Send, client_id: str, find: Callable[[], Awaitable[Start]]) -> State:
+        async def open_and_say() -> State:
+            start = await find()
+            send.note = start.note
+            # Not named after what they wrote: that has not been screened yet.
+            # The first turn gives the thread its title.
+            thread = await self._bot._forums.get_or_create_session_thread(send.repo, None, "new-session")
+            if thread is None:
+                raise NotSent("unavailable")
+            send.thread_id = str(thread.id)
+            self._check(send.thread_id)
+            await self._post_about(thread, start.about)
+            return await self._say(send, client_id, start.text)
+
+        try:
+            return await self._freeing(client_id, open_and_say())
+        except BaseException:
+            if send.thread_id:
+                await self._bot._forums.discard_session_thread(send.thread_id)
+            raise
+
+    async def _post_about(self, thread: Any, about: str) -> None:
+        """One small line for whoever reads the thread in Discord."""
+        shown = discord.utils.escape_mentions(discord.utils.escape_markdown(about))
+        try:
+            await send_line(thread, f"{mirror.ABOUT}{shown}", silent=True, suppress_embeds=True,
+                            allowed_mentions=discord.AllowedMentions.none())
+        except Exception as exc:
+            log.warning("App: could not say what a session is about (%s)", type(exc).__name__)
+
     # --- a message ---
 
     async def _say(self, send: _Send, client_id: str, text: str) -> State:
@@ -156,7 +220,7 @@ class AppInbox:
             """The owner settled the hold. Runs in the task of their tap."""
             send.held, send.resumed = False, True
             send.task = asyncio.create_task(self._freeing(
-                client_id, self._resumed(send.thread_id, client_id, door.text or "")))
+                client_id, self._resumed(send, client_id, door.text or "")))
             await asyncio.wait({send.task})
             if send.task.cancelled() or send.task.exception():
                 await self._say_it_failed(send.thread_id)
@@ -169,16 +233,16 @@ class AppInbox:
                     on_drop=lambda: self._open.pop(client_id, None))
                 if clean is None:
                     return HELD
-                return await self._send(send.thread_id, client_id, channel, clean)
+                return await self._send(send, client_id, channel, clean)
 
         state = await self._freeing(client_id, screen_and_send())
         # Settled before this line? Then the id is with ``resume``.
         send.held = state == HELD and not send.resumed
         return state
 
-    async def _resumed(self, thread_id: str, client_id: str, text: str) -> State:
-        async with self._in_order(thread_id):
-            return await self._send(thread_id, client_id, await self._channel(thread_id), text)
+    async def _resumed(self, send: _Send, client_id: str, text: str) -> State:
+        async with self._in_order(send.thread_id):
+            return await self._send(send, client_id, await self._channel(send.thread_id), text)
 
     async def _freeing(self, client_id: str, work: Awaitable[State]) -> State:
         """Do ``work`` and let go of the id, unless it is now on hold. Whatever
@@ -206,10 +270,11 @@ class AppInbox:
         found = self._bot.get_channel(int(thread_id))
         return found or await self._bot.fetch_channel(int(thread_id))
 
-    async def _send(self, thread_id: str, client_id: str, channel: Any, text: str) -> State:
+    async def _send(self, send: _Send, client_id: str, channel: Any, text: str) -> State:
         """Copy it into Discord, store the id, start the turn."""
         if self._stopping:
             raise NotSent("unavailable")
+        thread_id = send.thread_id
         text = text.strip()
         message_ids = await self._post(channel, text)
         # No await from the last post to the started turn.
@@ -219,7 +284,7 @@ class AppInbox:
             message_id=message_ids[0],
             data={"client_id": client_id, "message_ids": message_ids},
         )
-        self._start_turn(self._run(thread_id, channel, text, message_ids[0]))
+        self._start_turn(self._run(thread_id, channel, text, send.note, message_ids[0]))
         return SENT
 
     async def _post(self, channel: Any, text: str) -> list[str]:
@@ -244,13 +309,13 @@ class AppInbox:
             raise
         return [str(message.id) for message in posted]
 
-    async def _run(self, thread_id: str, channel: Any, text: str, message_id: str) -> None:
+    async def _run(self, thread_id: str, channel: Any, text: str, note: str, message_id: str) -> None:
         lookup = self._bot._forums.thread_to_project(thread_id)
         if lookup is None:  # deleted while this was on its way
             raise LookupError("the thread is gone")
         await inbound.run_typed(self._bot, inbound.Said(
             channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
-            access=OWNER, text=text, typed=text, message_id=message_id, logged=True,
+            access=OWNER, text=text, note=note, typed=text, message_id=message_id, logged=True,
         ), *lookup)
 
     async def _say_it_failed(self, thread_id: str) -> None:

@@ -21,6 +21,7 @@ from bot.app_server.branches import Git
 from bot.app_server.capture import Capture
 from bot.app_server.events import EventReader, LogIndex, LogUnavailable
 from bot.app_server.history import History, HistoryReader
+from bot.app_server.live_page import LivePages
 from bot.app_server.model import World, public_usage
 from bot.engine import waiting
 
@@ -50,6 +51,7 @@ class Source:
         self._usage: list[dict] = []
         self._usage_task: asyncio.Task | None = None
         self.events = EventReader(events_file)
+        self.live_pages = LivePages()
 
     def run(self, fn: Callable[..., T], *args: Any) -> asyncio.Future[T]:
         return asyncio.get_running_loop().run_in_executor(self._pool, fn, *args)

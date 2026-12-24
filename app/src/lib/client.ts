@@ -1,11 +1,12 @@
 import type {
-  ArchivePage, ErrorResponse, FamilyPage, HomeResponse, PairRequest, PairResponse, PickRequest, RepoResponse, SayRequest,
-  SentResponse, ThreadResponse,
+  ArchivePage, ErrorResponse, FamilyPage, HomeResponse, LivePageResponse, LiveRowResponse, PairRequest, PairResponse,
+  PickRequest, RepoResponse, SayRequest, SentResponse, StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
 import { createOutbox } from "./outbox";
 import { Refused } from "./refused";
+import { parseRoute } from "./router";
 
 /** A phone that changes networks leaves requests behind that never end. */
 const TIMEOUT = 15_000;
@@ -82,10 +83,18 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     );
 
   /** Asking again with the same id is safe, but only the owner does that. */
-  async function tell(path: string, body: SayRequest | PickRequest): Promise<SentResponse> {
+  async function tell<T extends SentResponse>(path: string, body: SayRequest | PickRequest | StartRequest): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
-    return (await response.json()) as SentResponse;
+    return (await response.json()) as T;
+  }
+
+  /** To a thread, or from an ask screen, see `Outbox`. */
+  function say(to: string, id: string, text: string): Promise<SentResponse & { thread_id?: string }> {
+    const route = parseRoute(to);
+    if (route.page !== "ask") return tell(`threads/${to}/messages`, { id, text });
+    const about: StartRequest["about"] = route.about ? { kind: "row", ...route.about } : { kind: "page" };
+    return tell<StartResponse>(`${repoPath(route.name)}/sessions`, { id, text, about });
   }
 
   const query = (values: Record<string, string | number | null | undefined>): string => {
@@ -108,6 +117,9 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       },
       repo: (name) => get<RepoResponse>(repoPath(name), true),
       archive: (name, cursor) => get<ArchivePage>(`${repoPath(name)}/archive${query({ cursor })}`),
+      livePage: (name) => get<LivePageResponse>(`${repoPath(name)}/live`, true),
+      liveRow: (name, { card, row }) =>
+        get<LiveRowResponse>(`${repoPath(name)}/live/${encodeURIComponent(card)}/${encodeURIComponent(row)}`, true),
       family: (parentId, { round, cursor }) =>
         get<FamilyPage>(`threads/${parentId}/family${query({ round: round === null ? "none" : round, cursor })}`),
       thread(id, request) {
@@ -126,7 +138,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         known.clear();
         device.keep(token);
       },
-      outbox: createOutbox((threadId, id, text) => tell(`threads/${threadId}/messages`, { id, text })),
+      outbox: createOutbox(say),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
     },
   };

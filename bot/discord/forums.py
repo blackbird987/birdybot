@@ -877,6 +877,19 @@ class ForumManager:
 
         return thread
 
+    async def discard_session_thread(self, thread_id: str) -> None:
+        """Remove a thread that was made for a session which never began.
+        Never raises: the caller is on its way out with the reason."""
+        for proj in self._forum_projects.values():
+            if proj.threads.pop(thread_id, None) is not None:
+                self.save_forum_map()
+        try:
+            thread = await self._fetch_thread(int(thread_id))
+            if thread is not None:
+                await thread.delete()
+        except Exception as exc:
+            log.warning("Could not delete the empty thread %s (%s)", thread_id, type(exc).__name__)
+
     # --- Thread Sync ---
 
     async def sync_single_thread(self, thread_id: str, messenger: DiscordMessenger) -> None:
@@ -2308,6 +2321,10 @@ class ForumManager:
                 if not text:
                     continue
                 role = "user" if _is_user_msg(m) else "bot"
+                # What a new session is about is in its first prompt already.
+                # Here it would pass for a conversation that got lost.
+                if role == "bot" and text.startswith(mirror.ABOUT):
+                    continue
                 size = len(text.encode("utf-8"))
                 if total_bytes + size > HARD_BYTE_BUDGET:
                     break
