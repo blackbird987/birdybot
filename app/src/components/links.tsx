@@ -6,7 +6,7 @@ import { cn } from "../lib/utils";
 import { GlidingTitle, useGlide } from "./motion";
 import { buttonVariants } from "./ui/button";
 
-/** Everything you can do still happens in Discord, and the link says so. */
+/** What you cannot do here yet happens in Discord, and the link says so. */
 export function DiscordLink({
   href,
   children = "Open in Discord",

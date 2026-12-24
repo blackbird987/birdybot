@@ -59,6 +59,11 @@ class Source:
         world = await self._current()
         return await self.run(question, world)
 
+    def drop(self) -> None:
+        """Something just changed: the next question gets a new world, and not
+        one that was already being made. Whoever waits for that one gets it."""
+        self._world = self._making = None
+
     def stop(self) -> None:
         self._git.stop()
         for task in (self._making, self._usage_task):
@@ -77,9 +82,10 @@ class Source:
     async def _make(self) -> World:
         await self._refresh_usage()
         cap = self._capture()
-        self._world = await self.run(self._build, cap, self._usage)
-        self._made_at = time.monotonic()
-        return self._world
+        world = await self.run(self._build, cap, self._usage)
+        if self._making is asyncio.current_task():
+            self._world, self._made_at = world, time.monotonic()
+        return world
 
     async def _refresh_usage(self) -> None:
         """The bot caches these figures. When it has to fetch them, the pages do

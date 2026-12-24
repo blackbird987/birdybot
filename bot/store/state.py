@@ -198,6 +198,12 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         # key for the same reason as the offers above: it decides whether the
         # thread may close, so it must outlive a restart and an instance prune.
         self._recaps: dict[str, dict] = {}
+        # What the own app sent, one record per message or tapped choice:
+        # {client_id: {thread_id, message_ids, at}} (bot/discord/app_inbox.py
+        # owns the rules). A retry after a lost answer finds its id here and
+        # starts nothing, and ``message_ids`` are the bot's posts in Discord
+        # that hold the owner's own words (bot/discord/mirror.py).
+        self._app_sends: dict[str, dict] = {}
         # What the outbound secret filter hid from a thread's replies since the
         # session was last told, one note per channel: {channel_id: {hits, at}},
         # hits being kinds (or key names in an owner thread). The session's
@@ -330,6 +336,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         self._peer_daily = data.get("peer_daily", {})
         self._choice_offers = data.get("choice_offers", {}) or {}
         self._recaps = data.get("recaps", {}) or {}
+        self._app_sends = data.get("app_sends", {}) or {}
         self._hidden_notes = data.get("hidden_notes", {}) or {}
         self._deploy_state = {
             k: DeployState.from_dict(v)
@@ -466,6 +473,40 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
     def list_recaps(self) -> dict[str, dict]:
         return dict(self._recaps)
 
+    # --- what the own app sent (bot/discord/app_inbox.py owns the rules) ---
+
+    APP_SENDS_MAX = 2000
+    APP_SENDS_DAYS = 90
+
+    def get_app_send(self, client_id: str) -> dict | None:
+        return self._app_sends.get(client_id)
+
+    def put_app_send(self, client_id: str, thread_id: str, message_ids: list[str]) -> None:
+        """Remember a send, on disk before this returns.
+
+        Old records go on the way, by age and then by count. Past that a mirror
+        reads as the bot's own message again, which only a thread nobody touched
+        for months can notice.
+        """
+        import time as _time
+        now = _time.time()
+        cutoff = now - self.APP_SENDS_DAYS * 86400
+        kept = {cid: r for cid, r in self._app_sends.items()
+                if isinstance(r, dict) and float(r.get("at") or 0) >= cutoff}
+        kept.pop(client_id, None)
+        # Written in order, so the first ones are the oldest.
+        for cid in list(kept)[:max(0, len(kept) - self.APP_SENDS_MAX + 1)]:
+            del kept[cid]
+        kept[client_id] = {
+            "thread_id": str(thread_id), "message_ids": [str(m) for m in message_ids],
+            "at": round(now, 3),
+        }
+        self._app_sends = kept
+        self.save()
+
+    def list_app_sends(self) -> dict[str, dict]:
+        return dict(self._app_sends)
+
     def mark_dirty(self) -> None:
         """Mark state as changed — actual write deferred to auto-save loop."""
         self._dirty = True
@@ -514,6 +555,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             "peer_daily": self._peer_daily,
             "choice_offers": self._choice_offers,
             "recaps": self._recaps,
+            "app_sends": self._app_sends,
             "hidden_notes": self._hidden_notes,
             "deploy_state": {k: v.to_dict() for k, v in self._deploy_state.items()},
             "deploy_configs": self._deploy_configs,

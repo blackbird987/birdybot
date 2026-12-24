@@ -4,7 +4,8 @@ Every way text gets in passes through here first: messages and their
 attachments, thread titles, edits, slash command options and modals. Whatever
 is certain goes straight to the vault (or is burned), and the rest of the
 message carries on with a placeholder where the value was. Anything uncertain
-is held in memory until the owner answers.
+is held in memory until the owner answers. What the own app sends goes through
+``screen_app_text`` before any of it is posted.
 
 Not a containment boundary, and Discord has already seen whatever was pasted.
 The invariants and what this does not protect against are in
@@ -61,6 +62,8 @@ _NOT_ENV_EXTS = ATTACH_TEXT_EXTS | {".py", ".js", ".ts", ".sh", ".rb", ".go", ".
 _ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 
 _EXPOSED = "Treat it as exposed, Discord already has it."
+# What the own app sends is screened before it is posted.
+_NOT_EXPOSED = "It did not reach Discord or the session, but if you pasted it anywhere else,"
 # An extension worth putting back on a scrubbed file name. Shorter than any part
 # of a JWT, so this never restores a piece of one.
 _REAL_EXT = re.compile(r"\.[A-Za-z0-9]{1,8}")
@@ -106,6 +109,7 @@ class _Report:
     vault_failed: bool = False
     delete_failed: bool = False
     title_scrubbed: bool = False
+    from_app: bool = False
     notes: list[str] = field(default_factory=list)
 
 
@@ -126,6 +130,10 @@ class Hold:
     asks: list[Finding]
     route: bool
     resume: Callable[[DoorResult], Awaitable[None]] | None = None
+    # Sent from the own app, so Discord does not have the words. ``on_drop``
+    # tells the app's inbox that nobody answered.
+    from_app: bool = False
+    on_drop: Callable[[], None] | None = None
     hold_msg_id: str | None = None
     ephemeral_msg: Any = None
     timeout_task: asyncio.Task | None = None
@@ -323,7 +331,8 @@ def _report_text(report: _Report) -> str:
     if report.burned:
         lines.append(
             "I removed a seed phrase or private key and stored nothing. "
-            f"{_EXPOSED} Move the funds."
+            + (f"{_NOT_EXPOSED} move the funds." if report.from_app
+               else f"{_EXPOSED} Move the funds.")
         )
     if report.guest_hits:
         lines.append(
@@ -772,18 +781,21 @@ async def _open_hold(
     resume: Callable[[DoorResult], Awaitable[None]] | None = None,
     interaction: discord.Interaction | None = None,
     voice_att: int | None = None, transcript: str = "",
-) -> None:
-    """Hold a message and ask about it. When the question cannot be posted, nothing
-    is held or sent, and whoever sent a message is told (not for an edit or a modal)."""
+    from_app: bool = False, on_drop: Callable[[], None] | None = None,
+) -> bool:
+    """Hold a message and ask about it. False when the question could not be
+    posted: nothing is on hold or sent then, and whoever sent a message in Discord
+    is told (not for an edit or a modal)."""
     hold_id = secrets.token_urlsafe(9).replace("-", "x").replace("_", "y")
     hold = Hold(
         hold_id=hold_id, message=message, access=access, channel_id=channel_id,
         repo=repo, door=door, asks=asks, route=route, resume=resume,
-        voice_att=voice_att, transcript=transcript,
+        voice_att=voice_att, transcript=transcript, from_app=from_app, on_drop=on_drop,
     )
     voice = voice_att is not None
+    held = "holding back what you sent from the app" if from_app else "holding that back"
     prompt = _voice_prompt(asks) if voice else (
-        f"I'm holding that back: it contains {_ask_summary(asks)} that may be a "
+        f"I'm {held}: it contains {_ask_summary(asks)} that may be a "
         "secret. Nothing has gone to the session yet."
     )
     rows = _hold_rows(hold_id, asks, voice=voice)
@@ -799,7 +811,7 @@ async def _open_hold(
             )
         else:
             hold.hold_msg_id = await bot.messenger.send_text(channel_id, prompt, buttons=rows)
-            if not hold.hold_msg_id:
+            if not hold.hold_msg_id:  # the channel could not be resolved
                 raise RuntimeError("the messenger returned no message id")
     except Exception:
         log.warning("Could not post a hold in %s; dropping it", channel_id, exc_info=True)
@@ -808,16 +820,18 @@ async def _open_hold(
             _held_message_ids.discard(message.id)
             if route:
                 await _tell_unasked(message, "voice note" if voice else "message")
-        return
+        return False
     # A hold answered while the post was returning has nothing left to mark or time.
     if hold_id not in _holds:
-        return
+        return True
     if hold.hold_msg_id:
         try:
-            await asyncio.to_thread(vault.add_hold_marker, channel_id, hold.hold_msg_id)
+            await asyncio.to_thread(
+                vault.add_hold_marker, channel_id, hold.hold_msg_id, from_app=from_app)
         except vault.VaultUnavailable:
             log.warning("Hold marker not written: the vault file is unreadable")
     hold.timeout_task = _spawn(_expire_later(bot, hold_id))
+    return True
 
 
 async def _tell_unasked(message: discord.Message, what: str) -> None:
@@ -852,12 +866,15 @@ async def expire_hold(bot: ClaudeBot, hold_id: str) -> None:
     hold = _holds.pop(hold_id, None)
     if hold is None:
         return
+    if hold.on_drop is not None:
+        hold.on_drop()
     await _close_hold(hold)
     where = "It is still in the channel, so delete it if it held a secret. " if (
         hold.message is not None and not hold.door.deleted
     ) else ""
     if hold.voice_att is None:
-        text = f"No answer in 10 minutes, so I dropped that message. {where}Paste it again to send it."
+        again = "Send it again from the app." if hold.from_app else "Paste it again to send it."
+        text = f"No answer in 10 minutes, so I dropped that message. {where}{again}"
     else:
         # The door may have deleted it already, over a key in the caption.
         gone = "" if where else "Its message was already deleted. "
@@ -886,13 +903,14 @@ async def resolve_hold(
     await _close_hold(hold)
 
     door = hold.door
-    report = _Report(repo=hold.repo)
+    report = _Report(repo=hold.repo, from_app=hold.from_app)
     if choice == "no":
         for f in hold.asks:
             _remember_not_secret(f.value)
         if hold.voice_att is not None:
             door.transcripts[hold.voice_att] = hold.transcript
-        text = "Understood, not a secret. Carrying on." if hold.route else "Understood, not a secret."
+        goes_on = hold.route or hold.from_app
+        text = "Understood, not a secret. Carrying on." if goes_on else "Understood, not a secret."
     elif hold.voice_att is not None:
         # Never _store: what was heard is rarely how the key is spelled.
         door.transcripts[hold.voice_att] = REMOVED
@@ -942,6 +960,9 @@ async def notify_leftover_holds(bot: ClaudeBot) -> None:
     markers = await asyncio.to_thread(vault.take_hold_markers)
     for marker in markers:
         text = (
+            "The bot restarted while holding a message from the app, so it was "
+            "dropped. Send it again from the app."
+        ) if marker.get("from_app") else (
             "The bot restarted while holding a message here, so it was dropped. "
             "It may still be in the channel, so delete it if it held a secret, "
             "and paste or send it again if you still need it."
@@ -1055,3 +1076,40 @@ async def screen_modal_text(
         door=DoorResult(text=clean), asks=asks, route=False, resume=resume,
         interaction=interaction,
     )
+
+
+# --- The own app -----------------------------------------------------------
+
+
+class HoldNotOpened(Exception):
+    """The question about an uncertain value could not be asked."""
+
+
+async def screen_app_text(
+    bot: ClaudeBot, channel: Any, access: AccessResult, text: str, *,
+    resume: Callable[[DoorResult], Awaitable[None]], on_drop: Callable[[], None],
+) -> str | None:
+    """Screen what someone sent from the own app, before any of it is posted.
+
+    Returns the text to go on with, or None when it is now on hold: the owner
+    settles that with the buttons in Discord, and ``resume`` or ``on_drop`` is
+    called once. Anything raised means nothing may be sent.
+    """
+    findings = await asyncio.to_thread(secret_detect.scan, text)
+    findings = _without_dismissed(findings)
+    if not findings:
+        return text
+    channel_id = str(channel.id)
+    report = _Report(repo=door_repo(bot, channel), from_app=True)
+    clean = await _take_certain(text, findings, access.is_owner, report, channel_id)
+    await _post_report(bot, channel_id, report)
+    asks = _open_asks(findings) if access.is_owner else []
+    if not asks:
+        return clean
+    if not await _open_hold(
+        bot, message=None, access=access, channel_id=channel_id, repo=report.repo,
+        door=DoorResult(text=clean), asks=asks, route=False, resume=resume,
+        from_app=True, on_drop=on_drop,
+    ):
+        raise HoldNotOpened
+    return None

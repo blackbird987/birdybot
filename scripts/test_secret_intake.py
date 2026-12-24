@@ -46,7 +46,7 @@ from bot.claude.provider import PROVIDERS  # noqa: E402
 from bot.claude.runner.common import SESSION_STRIPPED_ENV_VARS  # noqa: E402
 from bot.claude.runner.prompt_build import _build_secrets_block  # noqa: E402
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType  # noqa: E402
-from bot.discord import attachments, interactions, modals, secret_door, wizard  # noqa: E402
+from bot.discord import attachments, inbound, interactions, modals, secret_door, wizard  # noqa: E402
 from bot.discord.access import AccessResult  # noqa: E402
 from bot.discord.bot import ClaudeBot, SecretDoorTree  # noqa: E402
 from bot.discord.forums import ForumManager, ThreadInfo  # noqa: E402
@@ -820,11 +820,11 @@ async def test_voice_holds() -> None:
     root = logging.getLogger()
     level = root.level
     tmp = tempfile.mkdtemp(dir=_TMP)
-    saved = (audio.transcribe, bot_mod.commands.on_text, bot_mod.enrich_with_tweets,
+    saved = (audio.transcribe, bot_mod.commands.on_text, inbound.enrich_with_tweets,
              bot_mod.memes.handle, config.PENDING_IMAGES_DIR)
     audio.transcribe = transcribe
     bot_mod.commands.on_text = on_text
-    bot_mod.enrich_with_tweets = same
+    inbound.enrich_with_tweets = same
     bot_mod.memes.handle = no_memes
     config.PENDING_IMAGES_DIR = Path(tmp)
     root.addHandler(handler)
@@ -1014,7 +1014,7 @@ async def test_voice_holds() -> None:
     finally:
         root.removeHandler(handler)
         root.setLevel(level)
-        (audio.transcribe, bot_mod.commands.on_text, bot_mod.enrich_with_tweets,
+        (audio.transcribe, bot_mod.commands.on_text, inbound.enrich_with_tweets,
          bot_mod.memes.handle, config.PENDING_IMAGES_DIR) = saved
         reset_vault()
 
@@ -1372,6 +1372,7 @@ async def test_edits() -> None:
 
 class FakeHistoryMsg:
     def __init__(self, content, *, is_bot=False):
+        self.id = id(self)
         self.content = content
         self.webhook_id = None
         self.author = SimpleNamespace(id=999 if is_bot else 1, bot=is_bot)

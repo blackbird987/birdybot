@@ -17,17 +17,20 @@ import json
 import os
 import sqlite3
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 from bot import config
 from bot.app_server import capture
+from bot.app_server.inbox import HELD, SENT, NotSent, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
 from bot.discord.forums import ForumProject, ThreadInfo
 from bot.engine import live_state
+from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
 from bot.store import event_log
 from bot.store.state import StateStore
@@ -53,6 +56,8 @@ class Stage:
         self.usage: list[AccountUsage] = []
         self._ids = 0
         self._runs = 0
+        # How long ago something is that happens now. A served stage has a real clock.
+        self.ago = lambda: 0.0
         self._old_queue = config.USAGE_QUEUE_FILE
         config.USAGE_QUEUE_FILE = folder / "queue.json"
         live_state._entries.clear()
@@ -179,6 +184,63 @@ class Stage:
                       events_file=self.log_file, usage=self.read_usage, world_secs=world_secs)
 
 
+class Postbox:
+    """Takes in what the app sends, where the bot has bot/discord/app_inbox.py.
+    It writes the same events, and no turn starts."""
+
+    # A message with this in it waits for the owner, like one with a likely key.
+    LIKELY_KEY = "a likely key"
+
+    def __init__(self, stage: Stage) -> None:
+        self._stage = stage
+        self.taken: dict[str, str] = {}        # client id -> thread
+        self.got: list[tuple[str, str]] = []   # (thread, words or button), each once
+        self.stopped = False
+
+    def _check(self, tid: str, client_id: str) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if not any(tid in p.threads for p in self._stage.projects.values()):
+            raise NotSent("not_found")
+        if self.taken.get(client_id, tid) != tid:
+            raise NotSent("bad_request")
+
+    def _take(self, tid: str, client_id: str, what: str) -> str:
+        self.taken[client_id] = tid
+        self.got.append((tid, what))
+        return str(7000 + len(self.got))
+
+    async def say(self, tid: str, client_id: str, text: str) -> State:
+        self._check(tid, client_id)
+        if self.LIKELY_KEY in text:
+            return HELD
+        if client_id not in self.taken:
+            mid = self._take(tid, client_id, text)
+            self._stage.say(tid, "inbound", text, self._stage.ago(), actor="owner", source="user_message",
+                            message_id=mid, client_id=client_id, message_ids=[mid])
+        return SENT
+
+    async def pick(self, tid: str, client_id: str, button: str) -> State:
+        self._check(tid, client_id)
+        if client_id in self.taken:
+            return SENT
+        prefix, _, rest = button.partition(":")
+        instance_id, _, index = rest.rpartition(":")
+        if prefix != "choice" or not index.isdecimal():
+            raise NotSent("bad_request")
+        offer, label = choices.claim_for_tap(self._stage.store, tid, instance_id, int(index))
+        if offer is None:
+            raise NotSent("stale", choices.STALE_TAP_TEXT)
+        self._take(tid, client_id, button)
+        self._stage.say(tid, "buttons_removed", "", self._stage.ago(), message_id=offer["msg_id"], prefix="choice:")
+        self._stage.say(tid, "tap", "", self._stage.ago(), actor="owner", message_id=offer["msg_id"],
+                        callback=button, label=label)
+        return SENT
+
+    async def stop(self) -> None:
+        self.stopped = True
+
+
 def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
     """The stage, and the threads in it by what they are there for."""
     s = Stage(folder, now)
@@ -221,7 +283,10 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
 
     # Waiting for the owner.
     t["question"] = s.thread("harbor", "Which harbors come first", 7 * HOUR, turn=100 * MIN, human=3 * HOUR)
-    s.run(t["question"], ago=100 * MIN, needs_input=True, summary="Start with the three nearest ones?")
+    s.run(t["question"], ago=100 * MIN, id="q-50", needs_input=True, summary="Start with the three nearest ones?")
+    s.store.put_choice_offer(t["question"], {
+        "instance_id": "q-50", "msg_id": "41", "labels": ["The three nearest", "All of them"], "repo": "harbor",
+        "offered_at": time.time()})
     t["turn"] = s.thread("harbor", "Ships that arrive at night", 30 * HOUR, turn=26 * HOUR, human=29 * HOUR)
     s.run(t["turn"], ago=26 * HOUR, summary="Night arrivals are marked with a moon.")
     t["open_items"] = s.thread("orchard", "A page for the harvest", 50 * HOUR, turn=49 * HOUR, human=49.5 * HOUR)
@@ -302,6 +367,10 @@ def _conversations(s: Stage, t: dict[str, str]) -> None:
           20 * MIN, message_id="15", instance_id="q-9", status="completed", origin="direct", shape="inline")
     s.say(t["busy_child"], "inbound", "Move the date picker into its own part", 6 * MIN, source="spawn_dispatch", prompt=True)
     s.say(t["busy_child"], "result", "First half done: the picker is **one component** now.", 4 * MIN, message_id="21")
+    s.say(t["question"], "inbound", "Which harbors do we start with?", 3 * HOUR, actor="owner", source="user_message", message_id="40")
+    s.say(t["question"], "result", "Start with the three nearest ones, or with all of them?", 100 * MIN, message_id="41",
+          instance_id="q-50", status="completed", origin="direct", shape="inline", buttons=[
+              [{"label": "The three nearest", "data": "choice:q-50:0"}], [{"label": "All of them", "data": "choice:q-50:1"}]])
     s.say(t["turn"], "closed", "", 9 * HOUR)
     s.say(t["turn"], "inbound", "Wait, show me the moon first.", 8.5 * HOUR, actor="owner", source="user_message")
     s.say(t["finished"], "closed", "", 7 * HOUR)

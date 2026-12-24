@@ -17,9 +17,10 @@ and they become a row of buttons on the result card. A tap sends
 
 Code: `bot/engine/directives/choices.py` (parse, offer, close, claim, expiry,
 log), `buttons.choice_row_specs` and `_fit_rows`, `lifecycle.send_result(choices=)`,
-`query._execute_query` (reads the directive, opens the offer), and
-`interactions._handle_choice_tap`. Prompt: the "One-tap answers" block in
-`config.BOT_CONTEXT`. Harness: `scripts/test_choices.py`.
+`query._execute_query` (reads the directive, opens the offer),
+`interactions._handle_choice_tap` (a tap in Discord), `app_inbox.pick` (one in the
+own app) and `inbound.run_choice` (what both do after the claim). Prompt: the
+"One-tap answers" block in `config.BOT_CONTEXT`. Harness: `scripts/test_choices.py`.
 
 ## Things that must not drift
 
@@ -42,7 +43,9 @@ log), `buttons.choice_row_specs` and `_fit_rows`, `lifecycle.send_result(choices
 - **Claimed with no await between check and removal** (`claim_for_tap`). A
   double tap, or a second button on the same card, finds nothing and gets the
   ephemeral "out of date" line. So does a tap on any card but the one the offer
-  was recorded on.
+  was recorded on. The own app claims the same way, so a tap there and one in
+  Discord cannot both win, and the app then strips the row in Discord
+  (`docs/design/app-server.md`, "Sending").
 - **One offer per thread, closed by the next turn.** Every turn start
   (`_execute_query` and `run_instance`, right before `begin_task`) calls
   `close_offer`: `typed` for a typed message, `superseded:<source>` for

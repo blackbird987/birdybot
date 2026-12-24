@@ -66,18 +66,20 @@ that do not block the writer, and full-text search within reach for phase 2.
 
 ## Kinds
 
-- `inbound`: what started a turn. From a person: their words, with
-  `attachments` (names), `voice`, `ref`, `env_summary` (the door took a `.env`
-  file: its own account of it, names and no values) and `test_webhook` (an armed
-  test webhook passes as the owner and is not them). Anything else is the prompt as
-  the session got it, with `prompt: true`, by `system` or `peer`.
+- `inbound`: what started a turn. From a person: their words, with `attachments`
+  (names), `voice`, `ref`, `client_id` (sent from the own app: the id the app gave
+  it, so its bubble can make way for this event), `env_summary` (the door took a
+  `.env` file: its own account of it, names and no values) and `test_webhook` (an
+  armed test webhook passes as the owner and is not them). Anything else is the
+  prompt as the session got it, with `prompt: true`, by `system` or `peer`.
 - `tap`: a button or menu pick: `callback`, `label`, `values`, `stale`. The body
   is empty, because the words on a button are not the person's.
 - `result`: an answer, whole. From `lifecycle.send_result` it carries `status`,
   `origin`, `result_file`, `buttons` and `shape` (`summary`, `inline`,
   `preview`, `finalize`: how Discord got it).
 - `message`, `card`, `file`: other sends. A card keeps its fields, a file only
-  its name and size.
+  its name and size. `repeats: "tap"` on a message: the "picked" line, which only
+  says for Discord what the `tap` before it says. The own app leaves it out.
 - `progress`: the run's progress card: `started`, `stalled`, `recovered`,
   `finished`, `failed`, `killed` and a few rarer states. Heartbeats and activity
   edits are left out: an app reads "Live state" for those. `started` has no
@@ -107,16 +109,21 @@ notice went out instead of the answer.
 
 ## Things that are easy to get wrong
 
-- **Record in `_route_screened` before `ingest_attachments` changes the text.**
-  `user_text` further down looks like the person's words and is not: file
-  contents, image paths and the `/ref` block are already in it. Voice words are
-  caught from the RETURN value of the door's transcript screen, and the door's
-  own words about a `.env` are in `DoorResult.env_summary`, never in `text`.
+- **Take the words in `_route_screened` before `ingest_attachments` changes the
+  text** (`inbound.Said.typed`). `user_text` further down looks like the person's
+  words and is not: file contents, image paths and the `/ref` block are already in
+  it. Voice words are caught from the RETURN value of the door's transcript
+  screen, and the door's own words about a `.env` are in `DoorResult.env_summary`,
+  never in `text`.
 - **A caller of `on_text` that forgets `record_inbound` is still logged**, by
   `system` and with `unattributed: true`. `stats` counts those. The number
   should stay 0.
 - **A replayed prompt is not new owner words.** The usage gate, wakes and
   resumes replay the composed prompt, so they are logged by `system`.
+- **A message from the own app is one event, and its copy in Discord is none.**
+  The inbox logs the owner's words itself, with `client_id` and the
+  `message_ids` of the copy, and posts the copy inside `covered()`
+  (`app-server.md`, "Sending").
 - **`covered()` closes on exit**, also for a task that was started inside it and
   outlives it. Without that a background task would go silent for good.
 - **The wrapper looks everything up on the inner messenger.** Callers probe with

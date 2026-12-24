@@ -94,6 +94,14 @@ Rules that must not drift:
   of a `.env` it took is in `door.env_summary`, kept apart because those are not
   the person's words. A door failure fails closed: nothing routes and the channel
   is told. Do not add a reader of `message.content` above the door.
+- **A message from the own app is screened before Discord sees it**
+  (`screen_app_text`). Discord never had the value, so the report says that and
+  does not talk of a deleted message. An uncertain value is asked about in the
+  thread with the same buttons, and only the owner's answer lets the message go on.
+  When the question cannot be posted the app is told that nothing was sent, or the
+  message would hang on a hold nobody sees. The app keeps its copy of a held
+  message on the phone until it is settled (`docs/design/app-server.md`, "Known
+  limits").
 - **Bodies are read once.** Attachment bodies go through the door's dicts
   (`sanitized`, `prefetched`, `consumed`) and `ingest_attachments` never re-reads
   them. A deleted message's CDN URLs die, so what ingest still needs is fetched

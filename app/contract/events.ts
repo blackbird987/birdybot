@@ -85,6 +85,10 @@ export type InboundEvent = EventBase<
     untrusted?: boolean;
     /** The bot could not say who this was from. */
     unattributed?: boolean;
+    /** It came from the own app: `SayRequest.id`. */
+    client_id?: string;
+    /** The messages that show it in Discord, when there is more than one or it came from the app. */
+    message_ids?: string[];
   }
 >;
 
@@ -117,7 +121,13 @@ export type ResultEvent = EventBase<
 >;
 
 /** Any other text the bot sent. */
-export type MessageEvent = EventBase<"message", SendData>;
+export type MessageEvent = EventBase<
+  "message",
+  SendData & {
+    /** The line only says again, for Discord, what an event of this kind in the same thread says. */
+    repeats?: "tap";
+  }
+>;
 
 export type CardColor = "green" | "gold" | "blurple" | "red";
 

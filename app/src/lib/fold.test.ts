@@ -43,7 +43,15 @@ describe("order and duplicates", () => {
 describe("messages", () => {
   it("keeps what is special about an inbound", () => {
     const item = only(fold((add) => add(1, "inbound", "hoi", { voice: true, attachments: ["a.png"] }, { actor: "guest", msg: 1 })));
-    expect(item).toMatchObject({ type: "said", actor: "guest", voice: true, automated: false, attachments: ["a.png"] });
+    expect(item).toMatchObject({ type: "said", actor: "guest", voice: true, automated: false, attachments: ["a.png"], clientId: null });
+  });
+
+  it("knows what was sent from here, also when Discord got it in pieces", () => {
+    const item = only(fold((add) => {
+      add(2, "inbound", "all of it", { client_id: "sent-here", message_ids: [fakeId(1), fakeId(2)] }, { actor: "owner", msg: 1 });
+      add(1, "delete", "", {}, { msg: 2 });
+    }));
+    expect(item).toMatchObject({ type: "said", body: "all of it", clientId: "sent-here" });
   });
 
   it("marks everything from the other machine, flag or not", () => {
@@ -242,6 +250,16 @@ describe("questions", () => {
     expect(isOpenQuestion(question!)).toBe(false);
     expect(question).toMatchObject({ buttons: [{ label: "One", picked: false }, { label: "Two", picked: true }] });
     expect(tap).toMatchObject({ type: "tap", label: "Two", choice: true });
+  });
+
+  it("the line Discord gets about a tap is not shown next to it", () => {
+    const items = fold((add) => {
+      ask(add);
+      add(8, "tap", "", { callback: "choice:q-1:1" }, { actor: "owner", msg: 1 });
+      add(8, "message", "Someone picked: **Two**", { silent: true, repeats: "tap" }, { msg: 2 });
+      add(7, "message", "Another line", { silent: true }, { msg: 3 });
+    });
+    expect(items.map((i) => i.type)).toEqual(["answer", "tap", "note"]);
   });
 
   it("a stale tap picks nothing", () => {

@@ -51,8 +51,11 @@ function expectHarmless(container: HTMLElement) {
     expect(a.getAttribute("href")).toMatch(/^(#\/|https?:|discord:)/);
     if (!a.getAttribute("href")!.startsWith("#")) expect(a.rel).toBe("noopener noreferrer");
   }
-  // This only reads. Whatever leaves the app says where it goes.
-  expect(container.querySelector("input, textarea, select, form, [contenteditable]")).toBeNull();
+  // The one place to write is the app's own, and here it does nothing.
+  for (const field of container.querySelectorAll("input, textarea, select, form, [contenteditable]")) {
+    expect(field).toBe(screen.getByRole("textbox", { name: "Message" }));
+    expect(field).toHaveProperty("disabled", true);
+  }
   expect("__pwned" in window).toBe(false);
 }
 
@@ -347,7 +350,15 @@ describe("a thread", () => {
     expect(container.textContent).toContain("This thread does not exist");
   });
 
-  it("asks on an amber card, and answers go to Discord", async () => {
+  it("with sample data takes no message, and says so", async () => {
+    const container = await open(threadHref(MAIN_THREAD));
+    expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("placeholder")).toBe("Sample data, nothing can be sent");
+    expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
+    expect(container.querySelectorAll("[aria-label='Sent from here']")).toHaveLength(0);
+  });
+
+  it("with sample data asks on an amber card, and answers go to Discord", async () => {
     const asks = busyHome.waiting.find((w) => w.kind === "choice_pick" && w.thread_id)!;
     await open(threadHref(asks.thread_id!));
     const link = screen.getAllByRole("link", { name: /Answer in Discord/ })[0]!;

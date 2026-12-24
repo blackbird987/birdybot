@@ -10,6 +10,7 @@ from pathlib import Path
 import discord
 
 from bot.discord import formatter as discord_fmt
+from bot.discord import mirror
 from bot.discord.formatter import apply_discord_safety
 from bot.platform.base import ButtonSpec, CardSpec, MessageHandle
 from bot.platform.formatting import FinalizeInfo
@@ -29,6 +30,7 @@ log = logging.getLogger(__name__)
 # Direct ``channel.send`` / ``thread.send`` calls outside this class that carry
 # session output redact on their own: prompt_review.py (the reviewer's report),
 # forums.py (the archive entry and the session transcript fallback),
+# app_inbox.py (what the owner sent from the own app),
 # log_triage.py (the verdict) and deploy_flow.py (deploy output). Left out on
 # purpose: alerts.py and monitoring.py (bot-built status lines), wizard.py and
 # slash_commands.py (setup prompts and command replies the bot writes),
@@ -683,13 +685,25 @@ class DiscordMessenger:
 
         Read from the thread and not from the session, because a session's user
         turns also hold what the bot injected, including plans its author wrote.
+        What the owner sent from the own app is posted by the bot, and counts as
+        theirs by its stored id (bot/discord/mirror.py).
         """
         try:
             ch = await self._resolve_channel(channel_id)
             if ch is None:
                 return None
+            from_app = mirror.sent_from_app(getattr(self._bot, "_store", None), channel_id)
             out: list[str] = []
+            at: dict[str, int] = {}  # where each app message started in ``out``
             async for m in ch.history(limit=None, oldest_first=True):
+                if sent := from_app.get(str(m.id)):
+                    text = redact_secrets(mirror.words(m.content or ""))
+                    if sent in at:
+                        out[at[sent]] += f"\n{text}"
+                    elif text:
+                        at[sent] = len(out)
+                        out.append(text)
+                    continue
                 if m.author.bot or not self._bot._is_owner(m.author.id):
                     continue
                 text = (m.content or "").strip()

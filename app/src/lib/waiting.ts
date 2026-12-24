@@ -48,3 +48,8 @@ const ANSWERABLE = new Set(["secret_request", "peer_run_once", "choice_pick", "q
 
 /** Whether it takes an answer, and not a look. */
 export const wantsAnswer = (kind: string): boolean => ANSWERABLE.has(kind);
+
+const HERE = new Set(["choice_pick", "question"]);
+
+/** Whether this app can give that answer, and not only Discord. */
+export const isAnsweredHere = (kind: string): boolean => HERE.has(kind);

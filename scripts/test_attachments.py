@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bot import config  # noqa: E402
 from bot.discord import attachments as attmod  # noqa: E402
 from bot.discord import bot as botmod  # noqa: E402
+from bot.discord import inbound  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.attachments import (  # noqa: E402
     ATTACH_DOC_MAX,
@@ -247,16 +248,16 @@ async def run_uploads(attachments: list[FakeAttachment], text: str = "",
         return heard
 
     from bot.services import audio as audio_mod
-    orig_on_text, orig_enrich = commands.on_text, botmod.enrich_with_tweets
+    orig_on_text, orig_enrich = commands.on_text, inbound.enrich_with_tweets
     orig_transcribe = audio_mod.transcribe
     commands.on_text = fake_on_text
-    botmod.enrich_with_tweets = fake_enrich
+    inbound.enrich_with_tweets = fake_enrich
     audio_mod.transcribe = fake_transcribe
     try:
         await ClaudeBot.on_message(harness, msg)
     finally:
         commands.on_text = orig_on_text
-        botmod.enrich_with_tweets = orig_enrich
+        inbound.enrich_with_tweets = orig_enrich
         audio_mod.transcribe = orig_transcribe
 
     return msg.channel.sent, (captured[0] if captured else None)
@@ -409,13 +410,13 @@ async def main() -> int:
     async def _grab(ctx, prompt):
         captured.append(prompt)
 
-    orig, orig_e = commands.on_text, botmod.enrich_with_tweets
+    orig, orig_e = commands.on_text, inbound.enrich_with_tweets
     commands.on_text = _grab
-    botmod.enrich_with_tweets = lambda t: _identity(t)
+    inbound.enrich_with_tweets = lambda t: _identity(t)
     try:
         await ClaudeBot.on_message(harness, msg)
     finally:
-        commands.on_text, botmod.enrich_with_tweets = orig, orig_e
+        commands.on_text, inbound.enrich_with_tweets = orig, orig_e
     got = captured[0] if captured else ""
     check("readable file made it through", "first file" in got, got)
     check("PDF made it through", "report.pdf saved at `" in got, got)
@@ -483,9 +484,9 @@ async def main() -> int:
     # Reaping is the retention sweep's job now.
     sweep_harness = Harness()
     sweep_msg = FakeMessage("", [FakeAttachment("keeper.pdf", make_pdf())])
-    orig, orig_e = commands.on_text, botmod.enrich_with_tweets
+    orig, orig_e = commands.on_text, inbound.enrich_with_tweets
     commands.on_text = _swallow
-    botmod.enrich_with_tweets = _identity
+    inbound.enrich_with_tweets = _identity
     # Count only what THIS upload produced. Every earlier case in this run
     # dropped files in the same directory, so "there are PDFs on disk" would
     # pass with the delete-on-exit bug still in place.
@@ -493,7 +494,7 @@ async def main() -> int:
     try:
         await ClaudeBot.on_message(sweep_harness, sweep_msg)
     finally:
-        commands.on_text, botmod.enrich_with_tweets = orig, orig_e
+        commands.on_text, inbound.enrich_with_tweets = orig, orig_e
 
     saved = [f for f in config.PENDING_IMAGES_DIR.iterdir()
              if f.is_file() and f not in before]

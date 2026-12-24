@@ -11,6 +11,7 @@ Extracted modules:
 - monitoring.py — monitor service lifecycle
 - modals.py — QuickTaskModal
 - attachments.py: attachment limits, ingest and the pending-upload reaper
+- inbound.py: the turn a message or a tapped choice starts, shared with the own app
 - usage_gate.py, thread_ctx.py, startup.py: ClaudeBot mixins for the
   usage-limit gate and queue, turn context and replays, and on_ready work
 """
@@ -36,6 +37,7 @@ from bot.discord import attachments
 from bot.discord.attachments import PendingImagesMixin
 from bot.discord import dashboard as dashboard_mod
 from bot.discord import idle as idle_mod
+from bot.discord import inbound
 from bot.discord import interactions as interactions_mod
 from bot.discord import monitoring as monitoring_mod
 from bot.discord import slash_commands as slash_commands_mod
@@ -52,9 +54,7 @@ from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import quiet as quiet_mod
 from bot.platform.base import RequestContext, delete_after
-from bot.platform.recording import RecordingMessenger, person, record_inbound, send_line
-from bot.services.twitter import enrich_with_tweets
-from bot.store import event_log
+from bot.platform.recording import RecordingMessenger, send_line
 
 if TYPE_CHECKING:
     from bot.app_server.service import AppServer
@@ -105,28 +105,26 @@ def _can_start_session(bot: ClaudeBot, channel: Any) -> bool:
     )
 
 
-def _log_message(
-    ctx: RequestContext, message: discord.Message, door: secret_door.DoorResult,
-    typed: str, spoken: list[str], *, ref: bool = False,
-) -> None:
-    """Their words in the event log. Never the reason a message is lost."""
-    try:
-        data: dict = {}
-        if files := [a.filename for a in message.attachments if a.filename]:
-            data["attachments"] = files
-        if spoken:
-            data["voice"] = True
-        if ref:
-            data["ref"] = True
-        if door.env_summary:
-            data["env_summary"] = door.env_summary
-        if getattr(message, "webhook_id", None):
-            # An armed test webhook passes as the owner and is not them.
-            data["test_webhook"] = True
-        record_inbound(ctx, "\n\n".join(filter(None, [typed, *spoken])),
-                       actor=person(ctx.is_owner), message_id=str(message.id), data=data)
-    except Exception:
-        event_log.warn("inbound", "could not record a message", exc_info=True)
+def _said(
+    message: discord.Message, access: AccessResult, door: secret_door.DoorResult,
+    text: str, image_paths: list[str], typed: str, spoken: list[str],
+) -> inbound.Said:
+    """A Discord message as the shared inbound path takes it."""
+    return inbound.Said(
+        channel=message.channel,
+        user_id=message.author.id,
+        user_name=message.author.display_name,
+        access=access,
+        text=text,
+        image_paths=list(image_paths),
+        message_gone=door.deleted,
+        typed=typed,
+        spoken=list(spoken),
+        message_id=str(message.id),
+        attachments=[a.filename for a in message.attachments if a.filename],
+        env_summary=door.env_summary,
+        test_webhook=bool(getattr(message, "webhook_id", None)),
+    )
 
 
 class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesMixin, discord.Client):
@@ -865,84 +863,11 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                                     return
 
                     if lookup:
-                        proj, info = lookup
-                        # Posting in a hidden repo's thread is work in that
-                        # repo: same rule as starting a run in one.
-                        try:
-                            await self._forums.wake_repo_if_dormant(
-                                proj.repo_name, notify_channel_id=channel_id)
-                        except Exception:
-                            log.debug("Wake-on-work check failed for %s",
-                                      proj.repo_name, exc_info=True)
-                        self._track_thread_user(info, message.author.id)
-                        session_id = info.session_id or None
-                        repo_name = proj.repo_name if proj.repo_name != "_default" else None
-                        origin = info.origin
-
-                        if session_id and origin == "cli":
-                            log.info("Thread %s resuming CLI session %s — transitioning to bot ownership",
-                                     ch_name, session_id[:12])
-                            info.origin = "bot"
-                            self._forums.save_forum_map()
-
-                        was_pending = not session_id
-
-                        # Inject pending /ref context (wall-clock TTL — survives reboot)
-                        ref = self._pending_refs.pop(channel_id, None)
-                        ref_used = False
-                        if ref:
-                            ref_text, ref_time = ref
-                            if (_time.time() - ref_time) < self._PENDING_REFS_TTL_SECONDS:
-                                text = f"{ref_text}\n\n{text}"
-                                ref_used = True
-                                log.info("Injected /ref context into prompt in thread %s", ch_name)
-                            self._save_pending_refs()
-
-                        self._cancel_sleep(channel_id)
-                        # Backgrounded, never awaited: dropping the 💤 is a
-                        # thread *name* edit, and thread names carry a
-                        # 2-per-10-min limit.  discord.py answers a 429 by
-                        # sleeping the caller for the full Retry-After — seen
-                        # at 127s on 2026-09-14 — so awaiting it parked the
-                        # whole message before `on_text` ever dispatched the
-                        # query: no reply, no typing, nothing.  The user
-                        # re-sends, that second task skips the edit (the
-                        # `_name_editing` guard is already held) and answers
-                        # immediately, and then the first task wakes up and
-                        # answers too.  That is the double reply.  Every other
-                        # caller of this already backgrounds it; this was the
-                        # one that did not.  Cosmetic work must never gate the
-                        # turn.
-                        asyncio.create_task(self._clear_thread_sleeping(message.channel))
-                        asyncio.create_task(self._set_thread_active_tag(message.channel, True))
-                        asyncio.create_task(self._refresh_dashboard())
-                        ctx = self._ctx(channel_id, session_id=session_id,
-                                        repo_name=repo_name, thread_info=info,
-                                        access_result=msg_access,
-                                        source="user_message")
-                        ctx.user_id = str(message.author.id)
-                        ctx.user_name = message.author.display_name
-                        ctx.pending_image_paths = list(_image_paths)
-                        self._forums.attach_session_callbacks(ctx, info, channel_id)
-                        _log_message(ctx, message, door, typed, spoken, ref=ref_used)
-                        user_text = text  # preserve before tweet enrichment for title/topic
-                        if door.deleted:
-                            self._forums.current_message_gone.add(channel_id)
-                        try:
-                            try:
-                                text = await enrich_with_tweets(text)
-                            except Exception:
-                                log.warning("Tweet enrichment failed, continuing with original text", exc_info=True)
-                            await commands.on_text(ctx, text)
-                        finally:
-                            self._forums.current_message_gone.discard(channel_id)
-                            if was_pending:
-                                await self._forums.finalize_pending_thread(channel_id, message.channel, user_text)
-                            if not info._title_generated:
-                                summary = self._forums.get_latest_summary(channel_id)
-                                asyncio.create_task(self._generate_smart_title(
-                                    message.channel, user_text, summary))
-                            await self._after_turn(ctx, channel_id)
+                        # The turn itself is shared with the own app.
+                        await inbound.run_typed(self, _said(
+                            message, msg_access, door, text, _image_paths,
+                            typed, spoken,
+                        ), *lookup)
                         return
 
             # --- Other channel (unmapped): no session ---
@@ -951,12 +876,9 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             ctx.user_id = str(message.author.id)
             ctx.user_name = message.author.display_name
             ctx.pending_image_paths = list(_image_paths)
-            _log_message(ctx, message, door, typed, spoken)
-            try:
-                text = await enrich_with_tweets(text)
-            except Exception:
-                log.warning("Tweet enrichment failed, continuing with original text", exc_info=True)
-            await commands.on_text(ctx, text)
+            inbound.log_said(ctx, _said(
+                message, msg_access, door, text, _image_paths, typed, spoken))
+            await commands.on_text(ctx, await inbound.with_tweets(text))
         finally:
             # Uploads are deliberately NOT deleted here.  This frame returning
             # does not mean the run that reads the file is done with it — the

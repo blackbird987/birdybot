@@ -723,7 +723,9 @@ async def run() -> int | None:
         # Opens no port before the owner pairs a device (docs/design/app-server.md).
         try:
             from bot.app_server import service as app_service
-            app_server = discord_bot._app_server = app_service.for_bot(discord_bot, store, runner)
+            from bot.discord.app_inbox import AppInbox
+            app_server = discord_bot._app_server = app_service.for_bot(
+                discord_bot, store, runner, AppInbox(discord_bot))
             _bg_tasks.append(asyncio.create_task(app_server.run()))
         except Exception as exc:
             log.warning("App: the server could not be made (%s)", type(exc).__name__)

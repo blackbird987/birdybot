@@ -5,7 +5,7 @@
   "waiting": [
    {
     "kind": "question",
-    "key": "question:q-11",
+    "key": "question:q-50",
     "repo": "harbor",
     "thread_id": "9000000000000000069",
     "title": "Which harbors come first",
@@ -248,7 +248,7 @@
    "waiting": [
     {
      "kind": "question",
-     "key": "question:q-11",
+     "key": "question:q-50",
      "repo": "harbor",
      "thread_id": "9000000000000000069",
      "title": "Which harbors come first",
@@ -453,7 +453,7 @@
      "title": "Which harbors come first",
      "repo": "harbor",
      "state": "waiting",
-     "last_line": "Start with the three nearest ones?",
+     "last_line": "Start with the three nearest ones, or with all of them?",
      "last_activity_at": 1799994000.0,
      "discord_url": "https://discord.com/channels/1/9000000000000000069",
      "pinned": false,
@@ -1841,10 +1841,10 @@
      }
     }
    ],
-   "next_after": 13,
+   "next_after": 15,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 13,
+   "latest_id": 15,
    "log_started_at": null,
    "live": null,
    "family": {
@@ -1972,10 +1972,10 @@
      "data": {}
     }
    ],
-   "next_after": 13,
+   "next_after": 15,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 13,
+   "latest_id": 15,
    "log_started_at": null,
    "live": {
     "instance_id": "q-7",
@@ -2080,10 +2080,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 13,
+   "next_after": 15,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 13,
+   "latest_id": 15,
    "log_started_at": 1799965800.0,
    "live": null,
    "family": null
@@ -2101,10 +2101,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 13,
+   "next_after": 15,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 13,
+   "latest_id": 15,
    "log_started_at": 1799965800.0,
    "live": null,
    "family": null
@@ -2123,7 +2123,7 @@
    },
    "events": [
     {
-     "id": 11,
+     "id": 13,
      "ts": 1799967600.0,
      "thread_id": "9000000000000000062",
      "kind": "closed",
@@ -2135,7 +2135,7 @@
      "data": {}
     },
     {
-     "id": 12,
+     "id": 14,
      "ts": 1799969400.0,
      "thread_id": "9000000000000000062",
      "kind": "inbound",
@@ -2147,11 +2147,75 @@
      "data": {}
     }
    ],
-   "next_after": 13,
+   "next_after": 15,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 13,
+   "latest_id": 15,
    "log_started_at": 1799965800.0,
+   "live": null,
+   "family": null
+  },
+  {
+   "thread": {
+    "id": "9000000000000000069",
+    "title": "Which harbors come first",
+    "repo": "harbor",
+    "state": "waiting",
+    "last_line": "Start with the three nearest ones, or with all of them?",
+    "last_activity_at": 1799994000.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000069",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 11,
+     "ts": 1799989200.0,
+     "thread_id": "9000000000000000069",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "40",
+     "instance_id": null,
+     "body": "Which harbors do we start with?",
+     "data": {}
+    },
+    {
+     "id": 12,
+     "ts": 1799994000.0,
+     "thread_id": "9000000000000000069",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "41",
+     "instance_id": "q-50",
+     "body": "Start with the three nearest ones, or with all of them?",
+     "data": {
+      "status": "completed",
+      "origin": "direct",
+      "shape": "inline",
+      "buttons": [
+       [
+        {
+         "label": "The three nearest",
+         "data": "choice:q-50:0"
+        }
+       ],
+       [
+        {
+         "label": "All of them",
+         "data": "choice:q-50:1"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "next_after": 15,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 15,
+   "log_started_at": null,
    "live": null,
    "family": null
   }
@@ -2168,6 +2232,101 @@
     "code": "not_found",
     "message": "The bot does not know this one."
    }
+  },
+  {
+   "error": {
+    "code": "stale",
+    "message": "That choice is out of date: the conversation moved on."
+   }
   }
- ]
+ ],
+ "sent": [
+  {
+   "state": "sent"
+  },
+  {
+   "state": "held"
+  }
+ ],
+ "after_sending": {
+  "thread": {
+   "id": "9000000000000000069",
+   "title": "Which harbors come first",
+   "repo": "harbor",
+   "state": "waiting",
+   "last_line": "The three nearest, please.",
+   "last_activity_at": 1800000000.0,
+   "discord_url": "https://discord.com/channels/1/9000000000000000069",
+   "pinned": false,
+   "parent": null
+  },
+  "events": [
+   {
+    "id": 11,
+    "ts": 1799989200.0,
+    "thread_id": "9000000000000000069",
+    "kind": "inbound",
+    "actor": "owner",
+    "source": "user_message",
+    "message_id": "40",
+    "instance_id": null,
+    "body": "Which harbors do we start with?",
+    "data": {}
+   },
+   {
+    "id": 12,
+    "ts": 1799994000.0,
+    "thread_id": "9000000000000000069",
+    "kind": "result",
+    "actor": "bot",
+    "source": "",
+    "message_id": "41",
+    "instance_id": "q-50",
+    "body": "Start with the three nearest ones, or with all of them?",
+    "data": {
+     "status": "completed",
+     "origin": "direct",
+     "shape": "inline",
+     "buttons": [
+      [
+       {
+        "label": "The three nearest",
+        "data": "choice:q-50:0"
+       }
+      ],
+      [
+       {
+        "label": "All of them",
+        "data": "choice:q-50:1"
+       }
+      ]
+     ]
+    }
+   },
+   {
+    "id": 16,
+    "ts": 1800000000.0,
+    "thread_id": "9000000000000000069",
+    "kind": "inbound",
+    "actor": "owner",
+    "source": "user_message",
+    "message_id": "7001",
+    "instance_id": null,
+    "body": "The three nearest, please.",
+    "data": {
+     "client_id": "message-0000000000",
+     "message_ids": [
+      "7001"
+     ]
+    }
+   }
+  ],
+  "next_after": 16,
+  "has_more": false,
+  "has_earlier": false,
+  "latest_id": 16,
+  "log_started_at": null,
+  "live": null,
+  "family": null
+ }
 }

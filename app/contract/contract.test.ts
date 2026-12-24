@@ -134,4 +134,16 @@ it("the answers without sample data have a schema too", () => {
   expect(errorsOf("PairRequest", { code: "ABCD2345" })).toEqual([]);
   expect(errorsOf("PairResponse", { token: "t", name: "Phone" })).toEqual([]);
   expect(errorsOf("ErrorResponse", { error: { code: "nope", message: "" } })).not.toEqual([]);
+  expect(errorsOf("ErrorResponse", { error: { code: "stale", message: "out of date" } })).toEqual([]);
+});
+
+it("what is sent has a schema too", () => {
+  const id = "0123456789abcdef";
+  expect(errorsOf("SayRequest", { id, text: "Go on" })).toEqual([]);
+  expect(errorsOf("SayRequest", { id: "short", text: "Go on" })).not.toEqual([]);
+  expect(errorsOf("SayRequest", { id })).not.toEqual([]);
+  expect(errorsOf("PickRequest", { id, button: "choice:q-1:0" })).toEqual([]);
+  expect(errorsOf("PickRequest", { id: `${id} `, button: "choice:q-1:0" })).not.toEqual([]);
+  expect(errorsOf("SentResponse", { state: "held" })).toEqual([]);
+  expect(errorsOf("SentResponse", { state: "lost" })).not.toEqual([]);
 });

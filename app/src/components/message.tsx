@@ -1,8 +1,10 @@
 import { Check, Circle, FileText, KeyRound, Paperclip } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, type ReactNode, use, useRef, useState } from "react";
 import { openActions } from "../lib/facts";
 import { type ContentItem, isOpenQuestion } from "../lib/fold";
 import { bytes } from "../lib/format";
+import { newId } from "../lib/outbox";
+import { Refused, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
 import { DiscordLink } from "./links";
 import { Markdown } from "./markdown";
@@ -140,21 +142,87 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
   );
 }
 
-/** Something that waits on the owner. You answer it in Discord, and the link says so. */
+/** Answers an open question of this thread: a tap's own id, and the button. Rejects when it did not count. */
+export type Pick = (id: string, button: string) => Promise<unknown>;
+/** Null where nothing can be sent. */
+export const PickContext = createContext<Pick | null>(null);
+
+/** The answers of an open question, to tap. */
+function Answers({ item, pick }: { item: ContentItem; pick: Pick }) {
+  /** One id per answer, so a second try is still the same tap. */
+  const ids = useRef(new Map<string, string>());
+  const [tapped, setTapped] = useState<string | null>(null);
+  const [state, setState] = useState<"open" | "sending" | "sent" | "stale">("open");
+  const [problem, setProblem] = useState<string | null>(null);
+  const answer = async (button: string) => {
+    const id = ids.current.get(button) ?? newId();
+    ids.current.set(button, id);
+    setTapped(button);
+    setState("sending");
+    setProblem(null);
+    try {
+      await pick(id, button);
+      // Until the page brings the pick itself.
+      setState("sent");
+    } catch (error) {
+      setState(error instanceof Refused && error.code === "stale" ? "stale" : "open");
+      setProblem(whyNotSent(error));
+    }
+  };
+  return (
+    <div className="space-y-2.5">
+      <ul className="space-y-2" aria-label="Choices">
+        {item.buttons.map(({ data, label, choice }) => {
+          if (!choice) return null;
+          const on = tapped === data && (state === "sending" || state === "sent");
+          const Icon = on && state === "sent" ? Check : Circle;
+          return (
+            <li key={data}>
+              <button
+                type="button"
+                disabled={state !== "open"}
+                onClick={() => void answer(data)}
+                className={cn(
+                  "flex min-h-11 w-full items-start gap-2.5 rounded-[0.8125rem] border border-need/45 bg-need/8 px-3.5 py-2.5 text-start text-[0.9375rem] leading-6 font-medium transition-colors enabled:hover:bg-need/16 [&_svg]:mt-[0.3em] [&_svg]:size-3.5 [&_svg]:shrink-0 [&_svg]:text-need",
+                  on ? "border-need bg-need/16" : "disabled:opacity-50",
+                )}
+              >
+                <Icon aria-hidden />
+                <span className="min-w-0 wrap-anywhere">{label}</span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      <p role="status" className="text-sm empty:hidden">
+        {state === "sending" && "Sending your answer"}
+        {state === "sent" && "Sent"}
+        {problem}
+      </p>
+    </div>
+  );
+}
+
+/** Something that waits on the owner. A question you answer here, the rest in Discord, and the link says so. */
 export function Ask({ item, discordUrl, children }: { item: ContentItem; discordUrl: string; children: ReactNode }) {
-  const pick = isOpenQuestion(item);
+  const pick = use(PickContext);
+  const question = isOpenQuestion(item);
+  const actions = openActions(item);
   return (
     <div className="space-y-3.5 rounded-[1.125rem] bg-linear-to-b from-need-from to-need-to p-4 pt-[0.9375rem] text-need-text">
       <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
         <StatusIcon status={statusOf("waiting")} />
         <div className="min-w-0 flex-1 space-y-3">
           {children}
-          {pick && <Choices item={item} />}
+          {question && !pick && <Choices item={item} />}
         </div>
       </div>
-      <DiscordLink href={discordUrl} variant="need" className="w-full">
-        {pick ? "Answer in Discord" : `${openActions(item).join(" or ")} in Discord`}
-      </DiscordLink>
+      {question && pick && <Answers item={item} pick={pick} />}
+      {(!question || !pick || actions.length > 0) && (
+        <DiscordLink href={discordUrl} variant="need" className="w-full">
+          {question && !pick ? "Answer in Discord" : `${actions.join(" or ")} in Discord`}
+        </DiscordLink>
+      )}
     </div>
   );
 }

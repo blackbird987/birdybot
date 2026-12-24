@@ -1,24 +1,16 @@
 import type {
-  ArchivePage, ErrorCode, ErrorResponse, FamilyPage, HomeResponse, PairRequest, PairResponse, RepoResponse, ThreadResponse,
+  ArchivePage, ErrorResponse, FamilyPage, HomeResponse, PairRequest, PairResponse, PickRequest, RepoResponse, SayRequest,
+  SentResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
-
-/** The bot said no. Not for a bot that did not answer. */
-export class Refused extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: ErrorCode | null,
-    /** From the server, made to be read. */
-    readonly said: string | null,
-    readonly retryAfter: number | null,
-  ) {
-    super(`Refused with ${status}`);
-  }
-}
+import { createOutbox } from "./outbox";
+import { Refused } from "./refused";
 
 /** A phone that changes networks leaves requests behind that never end. */
 const TIMEOUT = 15_000;
+/** The bot posts a message in Discord before it answers, and Discord can make it wait. */
+const SEND_TIMEOUT = 30_000;
 /** Answers to keep, so the server can say that nothing changed. */
 const KEEP = 24;
 /** The Date header counts in whole seconds, so less than this is no difference. */
@@ -30,18 +22,18 @@ async function refusal(response: Response): Promise<Refused> {
   return new Refused(response.status, error?.code ?? null, error?.message ?? null, error?.retry_after ?? null);
 }
 
-/** The bot this app came from, read only. */
+/** The bot this app came from. */
 export function createClient(device: Device): { data: AppData; login: Login } {
   const known = new Map<string, { etag: string; value: unknown }>();
   /** What to add to this device's clock to have the server's. */
   let ahead = 0;
 
-  async function ask(path: string, init: RequestInit): Promise<Response> {
+  async function ask(path: string, init: RequestInit, timeout = TIMEOUT): Promise<Response> {
     const response = await fetch(new URL(`api/v1/${path}`, document.baseURI), {
       ...init,
       cache: "no-store",
       credentials: "omit",
-      signal: AbortSignal.timeout(TIMEOUT),
+      signal: AbortSignal.timeout(timeout),
     });
     const date = Date.parse(response.headers.get("Date") ?? "") / 1000;
     const off = date - Date.now() / 1000;
@@ -49,19 +41,23 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return response;
   }
 
-  /** The same object again when nothing changed. Null when it does not exist. */
-  async function get<T>(path: string, keep = false): Promise<T | null> {
+  /** With this device's token. A token that is refused is dropped, and then the app asks for a code. */
+  async function askAsDevice(path: string, { headers, ...init }: RequestInit, timeout?: number): Promise<Response> {
     const token = device.token();
     if (token === null) throw new Error("This device is not connected");
-    const before = known.get(path);
-    const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
-    if (before) headers["If-None-Match"] = before.etag;
-    const response = await ask(path, { headers });
-    if (response.status === 304 && before) return before.value as T;
+    const response = await ask(path, { ...init, headers: { ...headers, Authorization: `Bearer ${token}` } }, timeout);
     if (response.status === 401) {
       known.clear();
       device.drop(token);
     }
+    return response;
+  }
+
+  /** The same object again when nothing changed. Null when it does not exist. */
+  async function get<T>(path: string, keep = false): Promise<T | null> {
+    const before = known.get(path);
+    const response = await askAsDevice(path, before ? { headers: { "If-None-Match": before.etag } } : {});
+    if (response.status === 304 && before) return before.value as T;
     if (response.status === 404) {
       known.delete(path);
       return null;
@@ -76,6 +72,20 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       known.delete(oldest);
     }
     return value;
+  }
+
+  const post = (path: string, body: unknown, askWith: typeof ask, timeout?: number) =>
+    askWith(
+      path,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+      timeout,
+    );
+
+  /** Asking again with the same id is safe, but only the owner does that. */
+  async function tell(path: string, body: SayRequest | PickRequest): Promise<SentResponse> {
+    const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as SentResponse;
   }
 
   const query = (values: Record<string, string | number | null | undefined>): string => {
@@ -110,16 +120,14 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       device,
       async pair(code) {
         const body: PairRequest = { code, name: deviceName(navigator.userAgent) };
-        const response = await ask("pair", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        });
+        const response = await post("pair", body, ask);
         if (!response.ok) throw await refusal(response);
         const { token } = (await response.json()) as PairResponse;
         known.clear();
         device.keep(token);
       },
+      outbox: createOutbox((threadId, id, text) => tell(`threads/${threadId}/messages`, { id, text })),
+      pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
     },
   };
 }

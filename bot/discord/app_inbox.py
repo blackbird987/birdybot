@@ -1,0 +1,318 @@
+"""What the owner says and picks in the own app, brought into the bot.
+
+The HTTP side (bot/app_server/web.py) has checked the device and the request.
+From here a message goes the same way as one typed in Discord:
+
+1. The secret door, before a word of it is posted or logged.
+2. A copy in the Discord thread, posted by the bot. Discord stays complete, and
+   whoever reads the thread for what the owner asked counts the copy as theirs
+   by its stored id (bot/discord/mirror.py).
+3. The id the app made for it is stored, together with the ids of the copy,
+   before the turn starts. An app that lost the answer asks again with the same
+   id and gets the same answer. That is what keeps one message from starting two
+   turns, so nothing may be awaited between the last post and the store.
+4. The turn, through bot/discord/inbound.py. Never through a copy of it.
+
+Up to step 3 a failure leaves nothing behind: posts are taken back and the id is
+free again. Text is never written to the bot's log here, not even with an error.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Awaitable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import discord
+
+from bot.app_server.inbox import HELD, SENT, NotSent, State
+from bot.discord import inbound, mirror, secret_door
+from bot.discord.access import AccessResult
+from bot.engine import quiet
+from bot.engine.directives import choices
+from bot.platform.recording import person
+from bot.store import event_log
+
+if TYPE_CHECKING:
+    from bot.discord.bot import ClaudeBot
+
+log = logging.getLogger(__name__)
+
+# How long ``stop`` waits for a turn that was just started to reach the restart
+# queue. One that is really running is the drain's business.
+_SETTLE_SECS = 2.0
+_JUST_STARTED_SECS = 15.0
+
+OWNER = AccessResult(allowed=True, is_owner=True)
+
+
+@dataclass
+class _Send:
+    """One id between its first request and the store."""
+
+    thread_id: str
+    task: asyncio.Task | None = None
+    held: bool = False
+    # The owner answered the hold, maybe before ``say`` heard it was opened.
+    resumed: bool = False
+
+
+class AppInbox:
+    """Lives on the bot's event loop, like everything it touches."""
+
+    def __init__(self, bot: ClaudeBot) -> None:
+        self._bot = bot
+        self._open: dict[str, _Send] = {}
+        self._order: dict[str, asyncio.Lock] = {}
+        self._turns: dict[asyncio.Task, float] = {}
+        self._stopping = False
+
+    # --- what the server calls ---
+
+    async def say(self, thread_id: str, client_id: str, text: str) -> State:
+        self._check(thread_id)
+        if (earlier := self._earlier(thread_id, client_id)) is not None:
+            return earlier
+        send = self._open.get(client_id)
+        if send is None:
+            quiet.note_owner_seen(self._bot._store)
+            send = self._open[client_id] = _Send(thread_id)
+            send.task = asyncio.create_task(self._say(send, client_id, text))
+            send.task.add_done_callback(_seen)
+        # Shielded: a phone that hangs up must not stop a message half way.
+        return await asyncio.shield(send.task)
+
+    async def pick(self, thread_id: str, client_id: str, button: str) -> State:
+        """No await up to the store, so of a tap here and one in Discord only
+        one can win (``claim_for_tap``)."""
+        self._check(thread_id)
+        if (earlier := self._earlier(thread_id, client_id)) is not None:
+            return earlier
+        if client_id in self._open:  # a message still on its way has this id
+            raise NotSent("bad_request", "That id is taken.")
+        prefix, _, rest = button.partition(":")
+        instance_id, _, idx_raw = rest.rpartition(":")
+        if f"{prefix}:" != choices.CHOICE_PREFIX or not instance_id or not idx_raw.isdecimal():
+            raise NotSent("bad_request", "That is not a choice.")
+        idx = int(idx_raw)
+        quiet.note_owner_seen(self._bot._store)
+        offer, label = choices.claim_for_tap(self._bot._store, thread_id, instance_id, idx)
+        if offer is None or label is None:
+            self._log_tap(thread_id, button, stale=True)
+            raise NotSent("stale", choices.STALE_TAP_TEXT)
+        self._bot._store.put_app_send(client_id, thread_id, [])
+        self._start_turn(self._pick(thread_id, button, instance_id, offer, idx, label))
+        return SENT
+
+    async def stop(self) -> None:
+        """Take nothing new. A message that is posted gets stored, and a turn
+        that was just started gets the time to reach the restart queue."""
+        self._stopping = True
+        if tasks := [s.task for s in self._open.values() if s.task and not s.task.done()]:
+            await asyncio.wait(tasks, timeout=_SETTLE_SECS)
+        now = asyncio.get_running_loop().time()
+        fresh = [t for t, at in self._turns.items() if now - at < _JUST_STARTED_SECS]
+        if fresh:
+            await asyncio.wait(fresh, timeout=_SETTLE_SECS)
+
+    # --- the checks both share ---
+
+    def _check(self, thread_id: str) -> None:
+        bot = self._bot
+        # No owner id means the bot cannot tell whose words these would be.
+        if self._stopping or not bot.is_ready() or bot._discord_user_id is None:
+            raise NotSent("unavailable")
+        forums = bot._forums
+        lookup = forums.thread_to_project(thread_id)
+        # Only a thread with a session behind it. A known one, so a number.
+        if (
+            lookup is None
+            or thread_id in lookup[0].post_ids
+            or thread_id in forums.user_control_thread_ids
+            or int(thread_id) in forums.archive_channel_ids
+            or int(thread_id) == bot._lobby_channel_id
+        ):
+            raise NotSent("not_found")
+
+    def _earlier(self, thread_id: str, client_id: str) -> State | None:
+        """The answer this id already got, if it got one."""
+        record = self._bot._store.get_app_send(client_id)
+        send = self._open.get(client_id)
+        theirs = record["thread_id"] if record else send.thread_id if send else thread_id
+        if theirs != thread_id:
+            raise NotSent("bad_request", "That id belongs to another session.")
+        if record:
+            return SENT
+        return HELD if send and send.held else None
+
+    # --- a message ---
+
+    async def _say(self, send: _Send, client_id: str, text: str) -> State:
+        """Everything up to the started turn."""
+
+        async def resume(door: secret_door.DoorResult) -> None:
+            """The owner settled the hold. Runs in the task of their tap."""
+            send.held, send.resumed = False, True
+            send.task = asyncio.create_task(self._freeing(
+                client_id, self._resumed(send.thread_id, client_id, door.text or "")))
+            await asyncio.wait({send.task})
+            if send.task.cancelled() or send.task.exception():
+                await self._say_it_failed(send.thread_id)
+
+        async def screen_and_send() -> State:
+            async with self._in_order(send.thread_id):
+                channel = await self._channel(send.thread_id)
+                clean = await secret_door.screen_app_text(
+                    self._bot, channel, OWNER, text, resume=resume,
+                    on_drop=lambda: self._open.pop(client_id, None))
+                if clean is None:
+                    return HELD
+                return await self._send(send.thread_id, client_id, channel, clean)
+
+        state = await self._freeing(client_id, screen_and_send())
+        # Settled before this line? Then the id is with ``resume``.
+        send.held = state == HELD and not send.resumed
+        return state
+
+    async def _resumed(self, thread_id: str, client_id: str, text: str) -> State:
+        async with self._in_order(thread_id):
+            return await self._send(thread_id, client_id, await self._channel(thread_id), text)
+
+    async def _freeing(self, client_id: str, work: Awaitable[State]) -> State:
+        """Do ``work`` and let go of the id, unless it is now on hold. Whatever
+        went wrong becomes a ``NotSent``."""
+        state: State | None = None
+        try:
+            state = await work
+            return state
+        except NotSent:
+            raise
+        except Exception as exc:
+            # The type and not the traceback: that could quote the message.
+            log.warning("App: a message could not be sent (%s)", type(exc).__name__)
+            raise NotSent("unavailable") from None
+        finally:
+            if state != HELD:
+                self._open.pop(client_id, None)
+
+    def _in_order(self, thread_id: str) -> asyncio.Lock:
+        """One message at a time per thread: they arrive in Discord in the order
+        they were sent, and the pieces of two long ones do not mix."""
+        return self._order.setdefault(thread_id, asyncio.Lock())
+
+    async def _channel(self, thread_id: str) -> Any:
+        found = self._bot.get_channel(int(thread_id))
+        return found or await self._bot.fetch_channel(int(thread_id))
+
+    async def _send(self, thread_id: str, client_id: str, channel: Any, text: str) -> State:
+        """Copy it into Discord, store the id, start the turn."""
+        if self._stopping:
+            raise NotSent("unavailable")
+        text = text.strip()
+        message_ids = await self._post(channel, text)
+        # No await from the last post to the started turn.
+        self._bot._store.put_app_send(client_id, thread_id, message_ids)
+        event_log.record(
+            "inbound", thread_id, text, actor=person(OWNER.is_owner), source="user_message",
+            message_id=message_ids[0],
+            data={"client_id": client_id, "message_ids": message_ids},
+        )
+        self._start_turn(self._run(thread_id, channel, text, message_ids[0]))
+        return SENT
+
+    async def _post(self, channel: Any, text: str) -> list[str]:
+        """The Discord copy: all of it or none of it."""
+        posted: list[Any] = []
+        try:
+            # The caller logs what they said once, as theirs.
+            with event_log.covered():
+                for piece in mirror.pieces(text):
+                    posted.append(await channel.send(
+                        piece, silent=True,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    ))
+            if not posted:
+                raise ValueError("nothing to post")
+        except BaseException:
+            for message in posted:
+                try:
+                    await message.delete()
+                except Exception as exc:
+                    log.warning("App: half a message stayed in Discord (%s)", type(exc).__name__)
+            raise
+        return [str(message.id) for message in posted]
+
+    async def _run(self, thread_id: str, channel: Any, text: str, message_id: str) -> None:
+        lookup = self._bot._forums.thread_to_project(thread_id)
+        if lookup is None:  # deleted while this was on its way
+            raise LookupError("the thread is gone")
+        await inbound.run_typed(self._bot, inbound.Said(
+            channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
+            access=OWNER, text=text, typed=text, message_id=message_id, logged=True,
+        ), *lookup)
+
+    async def _say_it_failed(self, thread_id: str) -> None:
+        """The app has its answer already, so this one is told in the thread."""
+        try:
+            await self._bot.messenger.send_text(
+                thread_id, "I could not send that message to the session. Send it again from the app.")
+        except Exception as exc:
+            log.warning("App: could not report a failed send (%s)", type(exc).__name__)
+
+    # --- a choice ---
+
+    async def _pick(self, thread_id: str, button: str, instance_id: str,
+                    offer: dict, idx: int, label: str) -> None:
+        # The choice is claimed, so from here the turn runs whatever Discord says.
+        channel: Any = self._bot.get_partial_messageable(int(thread_id))
+        try:
+            channel = await self._channel(thread_id)
+            # An archived thread refuses every edit, the button row's included.
+            if getattr(channel, "archived", False):
+                await channel.edit(archived=False)
+        except Exception as exc:
+            log.warning("App: a tapped thread could not be opened (%s)", type(exc).__name__)
+        await choices._strip(self._bot.messenger, thread_id, offer.get("msg_id"))
+        await inbound.run_choice(self._bot, inbound.Picked(
+            channel=channel, channel_id=thread_id, user_id=self._bot._discord_user_id,
+            user_name=self._owner_name(channel), access=OWNER, instance_id=instance_id,
+            offer=offer, idx=idx, label=label,
+            log_tap=lambda: self._log_tap(
+                thread_id, button, label=label, message_id=offer.get("msg_id")),
+        ))
+
+    def _log_tap(self, thread_id: str, button: str, *, label: str | None = None,
+                 message_id: str | None = None, stale: bool = False) -> None:
+        data: dict = {"callback": button}
+        if label:
+            data["label"] = label
+        if stale:
+            data["stale"] = True
+        event_log.record("tap", thread_id, actor=person(True), message_id=message_id, data=data)
+
+    # --- the turn ---
+
+    def _owner_name(self, channel: Any) -> str:
+        user_id = self._bot._discord_user_id
+        guild = getattr(channel, "guild", None)
+        user = (guild.get_member(user_id) if guild else None) or self._bot.get_user(user_id)
+        return user.display_name if user else "Owner"
+
+    def _start_turn(self, coro) -> None:
+        """Apart from the request: a turn takes as long as it takes."""
+        task = asyncio.create_task(coro)
+        self._turns[task] = asyncio.get_running_loop().time()
+        task.add_done_callback(self._turn_ended)
+
+    def _turn_ended(self, task: asyncio.Task) -> None:
+        self._turns.pop(task, None)
+        if not task.cancelled() and (exc := task.exception()):
+            log.error("App: a turn started from the app failed (%s)", type(exc).__name__)
+
+
+def _seen(task: asyncio.Task) -> None:
+    """Read a failure nobody waited for: the phone hung up."""
+    if not task.cancelled():
+        task.exception()

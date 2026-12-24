@@ -41,6 +41,8 @@ export interface SaidItem extends MessageItem {
   ref: boolean;
   envSummary: string | null;
   attachments: string[];
+  /** What the app called it, when it was sent from there. */
+  clientId: string | null;
 }
 export interface AnswerItem extends MessageItem {
   type: "answer";
@@ -199,8 +201,10 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
             ref: d.ref === true,
             envSummary: d.env_summary ?? null,
             attachments: d.attachments ?? [],
+            clientId: d.client_id ?? null,
           },
           event.message_id,
+          d.message_ids,
         );
         break;
       }
@@ -227,6 +231,11 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       }
 
       case "message":
+        // The tap itself is on the page already.
+        if (event.data.repeats === "tap") break;
+        add({ ...message(event.data), type: "note" }, event.message_id, event.data.message_ids);
+        break;
+
       case "list":
         add({ ...message(event.data), type: "note" }, event.message_id, event.data.message_ids);
         break;
