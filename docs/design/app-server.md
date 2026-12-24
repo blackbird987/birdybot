@@ -1,10 +1,10 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login. A paired device reads everything and can do two
-things: send a message to a session, and pick one of the answers a session
-offers. So a paired phone instructs sessions like the owner's Discord account
-does. Every other action still happens in Discord.
+Tailscale, behind a login. A paired device reads everything and can do three
+things: send a message to a session, pick one of the answers a session offers, and
+start a session from a project's Live page. So a paired phone instructs sessions
+like the owner's Discord account does. Every other action still happens in Discord.
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
@@ -14,6 +14,8 @@ does. Every other action still happens in Discord.
 - `source.py`: makes one shared `World` from it in a worker.
 - `model.py`: the `World`: states, families, archive, pages. Pure.
 - `history.py`, `events.py`, `branches.py`, `text.py`: the readers and the filter.
+- `live_page.py`: what a project itself puts out (`live-page.md`). Not the runs that
+  are going on, those are `live` in a thread.
 - `builds.py`: keeps the served app as new as the bot.
 - `inbox.py`: what the server needs from whoever takes a message in. The real one
   is `bot/discord/app_inbox.py`, so this package imports no Discord code.
@@ -70,9 +72,9 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Three requests change something: the pairing, a message and a pick.** They
-    take JSON only, and only from a page of this server (`_sent_json`). Everything
-    else is GET. No CORS headers. The policy in `HEADERS`
+12. **Four requests change something: the pairing, a message, a pick and a new
+    session.** They take JSON only, and only from a page of this server
+    (`_sent_json`). Everything else is GET. No CORS headers. The policy in `HEADERS`
     allows this server and nothing else. The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
@@ -85,7 +87,8 @@ removes one. All three are owner-only and only the owner sees the answer.
 
 `POST /api/v1/threads/{id}/messages` with `{id, text}` and `/choice` with
 `{id, button}`. The answer is `sent`, or `held` for a message that may hold a
-key. In this order (`bot/discord/app_inbox.py`):
+key. `POST /api/v1/repos/{name}/sessions` with `{id, text, about}` starts a session
+and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
 
 1. **The secret door comes before Discord.** Nothing is posted, stored or logged
    before `secret_door.screen_app_text` has passed the text, and when it throws,
@@ -114,6 +117,15 @@ key. In this order (`bot/discord/app_inbox.py`):
 8. **The request never waits for the turn.** The turn runs in a task of its own. On
    a stop the inbox takes nothing new and finishes what is half way, and the turn
    lands in the restart queue like any other (`drain-queue.md`).
+9. **A new session is an empty thread and then the same steps in it**
+   (`AppInbox.start`). The thread is called "new-session" and not after what the owner
+   wrote, because that was not screened yet. A small line says what it is about, for
+   whoever reads it in Discord (`mirror.ABOUT`): it pings nobody, and when it fails the
+   session still starts. When anything after that fails, the thread is removed and the
+   id is free. A held message keeps its thread, because the question about it is in
+   there. An id belongs to one project, and trying again with it gives the same thread.
+10. **What a session is about comes from the project's file, never from the client**,
+    and goes in as `Said.note`, apart from the owner's words (`live-page.md`, rule 8).
 
 ## What a session's state is
 
@@ -167,7 +179,8 @@ python scripts/test_app_server.py --serve 8092 --grow --app-dir /tmp/app-check
 Serves the invented bot on 127.0.0.1 and prints a pairing link. `--grow` lets one
 thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
 there too: the invented session takes them and never answers. A text with "a likely
-key" in it is held.
+key" in it is held. The projects `magpie` and `driftwood` have a Live page, with a file
+that is broken and one of a kind this version does not know.
 
 Measured on a copy of the live data (2026-12-23, 4,021 threads, 34 projects, a
 history of 25 MB): home took 0.9 s the first time and 0.2 s after that, 9 KB
@@ -188,7 +201,9 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   the live state alone and shows the rest as interrupted, or as done when an
   answer came after it.
 - Pinning is not there yet: `pinned` is always false.
-- A device may send 20 messages and taps a minute.
+- A device may send 20 messages, taps and new sessions a minute.
+- A session can only be started from a project's Live page. When a held first message
+  is never answered, its empty thread stays.
 - Drafts and unsent messages are kept on the phone, in the browser's storage. A
   held message stays there too until it is settled or removed, and `/app forget`
   does not reach it. It cuts the phone off, it does not wipe it.

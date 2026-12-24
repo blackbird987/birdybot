@@ -63,6 +63,7 @@
     "all": "python scripts/run_harnesses.py",
     "secret_intake": "python scripts/test_secret_intake.py",
     "session_sandbox": "python scripts/test_session_sandbox.py",
+    "live_page": "python scripts/test_live_page.py",
     "portability": "python scripts/check_portability.py",
     "stop_sentinel": "python scripts/test_stop_sentinel.py",
     "smoke_window": "python scripts/test_smoke_window.py",
