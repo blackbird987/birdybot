@@ -381,8 +381,8 @@ async def ingest_attachments(
 
     Returns ``(text, parked_paths, go_on)``. ``go_on`` is False when a voice
     note could not be transcribed, or is waiting on an answer about a possible
-    secret: the message is not dispatched at all. Every
-    attachment turned away is reported in the channel before this returns,
+    secret: the message is not dispatched at all. Except in that second case,
+    every attachment turned away is reported in the channel before this returns,
     unless ``quiet`` (an archive channel, which stays read-only).
 
     The rest come from the secret door. ``sanitized`` is a body it read and

@@ -211,8 +211,8 @@ Not in the log yet. Phase 4 needs the first two.
   and chains. Their results are logged.
 - A person's message that starts no turn: one the secret door stopped or whose
   question nobody answered (also about a voice note: it gets no event until the
-  answer, then one, with `voice`), a voice note that could not be transcribed, a thread
-  that still needs a repo tag, a meme.
+  answer, then one, with `voice`), a voice note that could not be transcribed, a
+  thread that still needs a repo tag, a meme.
 - The owner editing or deleting an old message.
 - The Ark and Control Rooms. The app will draw those from bot state.
 - Discord's own lines in a thread, such as "changed the channel name". `check`

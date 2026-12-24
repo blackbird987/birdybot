@@ -11,6 +11,8 @@
 - The filter reads speech with its own rules: twelve common words in a row are a
   question and no longer count as a wallet phrase, "the password is wrong" passes, and
   keys spelled out loud or named in Dutch are asked about.
+- When the question about a possible secret cannot be posted, you are told your message
+  did not go through. A typed message used to vanish without a word.
 - Event log: the "picked" line under a one-tap answer is recorded, right after the tap.
   So are attachment notices and four other lines the bot posted past the log.
 

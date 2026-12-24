@@ -692,7 +692,11 @@ def transcript_screen(
             if not routes:
                 return REMOVED
             if access.is_owner:
-                await _hold_voice(bot, message, access, door, cleaned, att_id, findings)
+                await _open_hold(
+                    bot, message=message, access=access, channel_id=str(message.channel.id),
+                    repo=None, door=door, asks=_open_asks(findings), route=True,
+                    voice_att=att_id, transcript=cleaned,
+                )
             else:
                 await _tell_guest_to_rerecord(bot, message)
             return None
@@ -708,28 +712,6 @@ def transcript_screen(
         return REMOVED
 
     return screen
-
-
-async def _hold_voice(
-    bot: ClaudeBot, message: discord.Message, access: AccessResult, door: DoorResult,
-    words: str, att_id: int, findings: list[Finding],
-) -> None:
-    held = await _open_hold(
-        bot, message=message, access=access, channel_id=str(message.channel.id),
-        repo=None, door=door, asks=_open_asks(findings), route=True,
-        voice_att=att_id, transcript=words,
-    )
-    if held:
-        return
-    # Tried past the messenger, which is what just failed.
-    try:
-        await send_line(
-            message.channel,
-            "I couldn't ask you about that voice note, so I did not send it to the "
-            "session. Send it again.",
-        )
-    except Exception:
-        log.warning("Could not report a failed voice hold", exc_info=True)
 
 
 async def _tell_guest_to_rerecord(bot: ClaudeBot, message: discord.Message) -> None:
@@ -790,9 +772,9 @@ async def _open_hold(
     resume: Callable[[DoorResult], Awaitable[None]] | None = None,
     interaction: discord.Interaction | None = None,
     voice_att: int | None = None, transcript: str = "",
-) -> bool:
-    """Hold a message and ask about it. False when the question could not be posted,
-    and then nothing is held."""
+) -> None:
+    """Hold a message and ask about it. When the question cannot be posted, nothing
+    is held or sent, and whoever sent a message is told (not for an edit or a modal)."""
     hold_id = secrets.token_urlsafe(9).replace("-", "x").replace("_", "y")
     hold = Hold(
         hold_id=hold_id, message=message, access=access, channel_id=channel_id,
@@ -824,17 +806,30 @@ async def _open_hold(
         _holds.pop(hold_id, None)
         if message is not None:
             _held_message_ids.discard(message.id)
-        return False
+            if route:
+                await _tell_unasked(message, "voice note" if voice else "message")
+        return
     # A hold answered while the post was returning has nothing left to mark or time.
     if hold_id not in _holds:
-        return True
+        return
     if hold.hold_msg_id:
         try:
             await asyncio.to_thread(vault.add_hold_marker, channel_id, hold.hold_msg_id)
         except vault.VaultUnavailable:
             log.warning("Hold marker not written: the vault file is unreadable")
     hold.timeout_task = _spawn(_expire_later(bot, hold_id))
-    return True
+
+
+async def _tell_unasked(message: discord.Message, what: str) -> None:
+    """Sent on the channel itself, because the messenger is what just failed."""
+    try:
+        await send_line(
+            message.channel,
+            f"I couldn't ask you about that {what}, so I did not send it to the "
+            "session. Send it again.",
+        )
+    except Exception:
+        log.warning("Could not report a failed hold", exc_info=True)
 
 
 async def _close_hold(hold: Hold) -> None:

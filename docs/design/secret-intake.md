@@ -26,7 +26,8 @@ guest in it, and opt-in per repo for the owner's.
 - Voice reaches OpenAI first, so a spoken key has already left the machine. It is
   never vaulted either (see "Voice notes").
 - Speech that sounds like ordinary talk: a password of plain words with no digits or
-  signs, a key spelled in the NATO alphabet, a key misheard as normal words.
+  signs, a password named without a plain "is" ("it should be ...", "is now ..."), a
+  key spelled in the NATO alphabet, a key misheard as normal words.
 - Rejected attachment types, oversize attachments, images and PDFs are not read.
 - Output a session prints can reach the transcript and the results. The scan
   after each run flags this by name. It does not prevent it.
@@ -84,7 +85,7 @@ Rules that must not drift:
 - **All of the words or none.** Cutting only the suspect part was considered and
   rejected: a misheard, split or repeated key leaves pieces behind.
 - **No question, no send.** If the question cannot be posted, the person is told and
-  the words are dropped. A scan that raises sends nothing.
+  the words are dropped, for typed text as well. A scan that raises sends nothing.
 
 ## Invariants
 

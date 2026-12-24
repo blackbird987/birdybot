@@ -916,6 +916,34 @@ async def test_voice_holds() -> None:
             check(len(bot.channel_lines) == 1 and "did not send it" in bot.channel_lines[0], f"{label}: the person is told")
             check(not bot.turns and not msg.deleted and "Hunter" not in bot.everything, f"{label}: nothing sent")
 
+            bot = new("")
+            bot.messenger.send_text = send
+            msg = bot.note(f"try {ENTROPIC} now")
+            await bot.say(msg)
+            check(len(bot.channel_lines) == 1 and "that message, so I did not send it" in bot.channel_lines[0]
+                  and ENTROPIC not in bot.everything, f"{label}: told about a typed message as well")
+            check(not bot.turns and not secret_door._holds and not bot.transcribed, f"{label}: and it goes nowhere")
+            await secret_door.screen_edit(bot, msg, OWNER)
+            check(len(bot.channel_lines) == 1, f"{label}: an edit was never going to the session, so no line")
+
+        print("a typed value and a voice note, both uncertain")
+        for typed, spoken in (("no", "no"), ("no", "yes"), ("yes", "no"), ("yes", "yes")):
+            name = f"typed {typed}, spoken {spoken}"
+            bot = new(HEARD_PASSWORD)
+            msg = bot.note(f"try {ENTROPIC} now")
+            await bot.say(msg)
+            check(len(secret_door._holds) == 1 and not bot.transcribed, f"{name}: the typed value is asked about first")
+            await secret_door.resolve_hold(bot, next(iter(secret_door._holds)), typed)
+            await settle_tasks()
+            check(len(secret_door._holds) == 1 and secret_door.is_held(msg.id) and not bot.turns, f"{name}: then the voice note")
+            check(msg.deleted == (typed == "yes"), f"{name}: deleted only for a typed secret so far")
+            await bot.answer(spoken)
+            check(len(bot.turns) == 1 and bot.transcribed == 1 and not secret_door.is_held(msg.id), f"{name}: one turn, transcribed once")
+            check((ENTROPIC in bot.turns[0]) == (typed == "no")
+                  and (HEARD_PASSWORD in bot.turns[0]) == (spoken == "no"), f"{name}: each answer counts for its own part")
+            check(msg.deleted == ("yes" in (typed, spoken)), f"{name}: the message goes when either was a secret")
+            check(len(vault.list_entries()) == (typed == "yes"), f"{name}: only a typed secret is stored")
+
         print("certain, mixed, guests, and channels without a session")
         for access in (OWNER, GUEST):
             who = "owner" if access.is_owner else "guest"
