@@ -691,10 +691,10 @@ async def test_voice() -> None:
     bot = FakeBot()
     msg = FakeMessage("")
     door = secret_door.DoorResult(text="")
-    screen = secret_door.transcript_screen(bot, msg, door)
-    check(await screen("just a normal voice note") == "just a normal voice note", "clean words pass")
+    screen = secret_door.transcript_screen(bot, msg, door, OWNER)
+    check(await screen("just a normal voice note", 20) == "just a normal voice note", "clean words pass")
     check(not msg.deleted, "clean: message stays")
-    out = await screen(f"the key is {OPENAI}")
+    out = await screen(f"the key is {OPENAI}", 20)
     check(out == REMOVED and msg.deleted and door.deleted, "hit: deleted, [secret removed]")
     check(not vault.list_entries(), "hit: vaults nothing")
     check("OpenAI already has" in bot.messenger.all_text, "hit: says OpenAI has it")
@@ -720,12 +720,275 @@ async def test_voice() -> None:
         door = secret_door.DoorResult(text="")
         text, _, go_on = await attachments.ingest_attachments(
             msg, "", voice_enabled=True, quiet=True,
-            transcript_screen=secret_door.transcript_screen(b, msg, door),
+            transcript_screen=secret_door.transcript_screen(b, msg, door, OWNER),
         )
         check(OPENAI not in text and REMOVED in text, "ingest runs the screen on the transcript")
         check(all(OPENAI not in s for s in sent), "the echo never shows it")
     finally:
         audio.transcribe = saved
+
+
+# Invented. The first is a false alarm, the second a real password.
+HEARD_TALK = "the second key is GPT-5.6, I think"
+HEARD_PASSWORD = "my password is Hunter42 exclamation mark"
+
+
+class VoiceBot(FakeBot):
+    """The real routing up to the session, on fakes. ``turns`` is what would run."""
+
+    def __init__(self, heard: str):
+        super().__init__()
+        self.heard = heard
+        self.transcribed = 0
+        self.turns: list[str] = []
+        self.turn_images: list[int] = []
+        self.channel_lines: list[str] = []
+        self.echoes: list[str] = []
+        self._voice_enabled = True
+        self._lobby_channel_id = 9
+        self._forums.user_control_thread_ids = set()
+        self._forums.forum_projects = {}
+
+    async def _route_screened(self, message, access, door):
+        await ClaudeBot._route_screened(self, message, access, door)
+
+    def _ctx(self, _channel_id, **_kw):
+        return SimpleNamespace(pending_image_paths=[], is_owner=True)
+
+    def _schedule_pending_image_sweep(self):
+        pass
+
+    async def transcribe(self, _body, filename=None):
+        self.transcribed += 1
+        return self.heard
+
+    async def _channel_send(self, content=None, embed=None, **_kw):
+        if embed is not None:
+            self.echoes.append(embed.description)
+        else:
+            self.channel_lines.append(content)
+
+    def note(self, caption="", before=(), channel_id=100, **kw) -> FakeMessage:
+        channel = SimpleNamespace(id=channel_id, name="t", send=self._channel_send)
+        return FakeMessage(caption, channel=channel, attachments=[*before, FakeAtt(20, "note.ogg", b"ogg")], **kw)
+
+    async def say(self, message, access=OWNER) -> None:
+        """Through the door and on, as on_message does it."""
+        door = await secret_door.screen_message(self, message, access)
+        if door.proceed:
+            await self._route_screened(message, access, door)
+
+    async def answer(self, choice: str) -> str:
+        line, rows = await secret_door.resolve_hold(self, next(iter(secret_door._holds)), choice)
+        check(rows == [], "the answer offers no vault buttons")
+        await settle_tasks()
+        return line
+
+    @property
+    def everything(self) -> str:
+        return "\n".join([self.messenger.all_text, *self.channel_lines, *self.echoes, *self.turns])
+
+
+async def test_voice_holds() -> None:
+    print("voice notes that wait for an answer")
+    import bot.services.audio as audio
+    from bot.discord import bot as bot_mod
+
+    async def on_text(ctx, text):
+        current[0].turns.append(text)
+        current[0].turn_images.append(len(ctx.pending_image_paths))
+
+    async def same(text):
+        return text
+
+    async def no_memes(_message):
+        return False
+
+    async def transcribe(body, filename=None):
+        return await current[0].transcribe(body, filename)
+
+    current: list[VoiceBot] = []
+
+    def new(heard: str) -> VoiceBot:
+        reset_vault()
+        current[:] = [VoiceBot(heard)]
+        return current[0]
+
+    logged: list[str] = []
+    handler = logging.Handler(level=logging.DEBUG)
+    handler.emit = lambda r: logged.append(logging.Formatter().format(r))
+    root = logging.getLogger()
+    level = root.level
+    tmp = tempfile.mkdtemp(dir=_TMP)
+    saved = (audio.transcribe, bot_mod.commands.on_text, bot_mod.enrich_with_tweets,
+             bot_mod.memes.handle, config.PENDING_IMAGES_DIR)
+    audio.transcribe = transcribe
+    bot_mod.commands.on_text = on_text
+    bot_mod.enrich_with_tweets = same
+    bot_mod.memes.handle = no_memes
+    config.PENDING_IMAGES_DIR = Path(tmp)
+    root.addHandler(handler)
+    root.setLevel(logging.DEBUG)
+    try:
+        bot = new(HEARD_PASSWORD)
+        msg = bot.note()
+        await bot.say(msg)
+        check(not bot.turns and not msg.deleted and not bot.echoes, "held: no turn, no echo, audio stays")
+        check(not bot.channel_lines, "held: no word about a failed transcription")
+        _, prompt, rows = bot.messenger.sent[-1]
+        check([b.label for b in rows[0]] == ["Secret", "Not a secret"] and len(rows) == 1, "two buttons, no Private key")
+        check("password" in prompt and "Hunter" not in prompt and "nter42" not in prompt, "the question names the kind, never the value")
+        check(not any("Hunter" in line for line in logged), "the words are not logged")
+        check("Hunter" not in vault._path().read_text(), "nor in the vault file, marker included")
+        hold = next(iter(secret_door._holds.values()))
+        hold.asks = []
+        check("Hunter" not in repr(hold), "nor in the hold's repr")
+
+        bot = new(HEARD_PASSWORD)
+        msg = bot.note()
+        await bot.say(msg)
+        line = await bot.answer("yes")
+        check(msg.deleted and bot.turns == [f"[Voice message] {REMOVED}"], "Secret: deleted, the session gets the marker alone")
+        check(not vault.list_entries() and "Hunter" not in vault._path().read_text(), "Secret: stores nothing")
+        check("stored nothing" in line and "OpenAI already has" in line, "Secret: says so")
+        check("Hunter" not in bot.everything and not any("Hunter" in x for x in logged), "Secret: the value was never shown or logged")
+        check(bot.transcribed == 1, "Secret: transcribed once")
+
+        bot = new(HEARD_PASSWORD)
+        msg = bot.note(fail_delete=True)
+        await bot.say(msg)
+        line = await bot.answer("yes")
+        check("could not delete" in line and bot.turns == [f"[Voice message] {REMOVED}"], "Secret, delete refused: says it is still there")
+
+        bot = new(HEARD_TALK)
+        msg = bot.note("about this")
+        await bot.say(msg)
+        check(not bot.turns, "a false alarm waits too")
+        await bot.answer("no")
+        check(bot.turns == [f"about this\n\n[Voice message] {HEARD_TALK}"], "Not a secret: every word, one turn")
+        check(bot.transcribed == 1 and bot.echoes == [HEARD_TALK] and not msg.deleted, "transcribed and echoed once, note stays")
+        await bot.say(bot.note())
+        check(len(bot.turns) == 2 and not secret_door._holds, "the same words do not ask again")
+
+        bot = new("OK wait, what will they say then when you want this one more time.")
+        await bot.say(bot.note())
+        check("recovery phrase" in bot.messenger.sent[-1][1], "twelve common words are a question, not a burn")
+        await bot.answer("no")
+        check(bot.turns == [f"[Voice message] {bot.heard}"], "and all of them arrive")
+
+        print("nobody answers")
+        bot = new(HEARD_PASSWORD)
+        msg = bot.note()
+        await bot.say(msg)
+        await secret_door.expire_hold(bot, next(iter(secret_door._holds)))
+        text = bot.messenger.edits[-1][2]
+        check(not bot.turns and not msg.deleted and not secret_door._holds, "timeout: nothing sent, audio stays")
+        check("still in the channel" in text and "send it again" in text and "Paste" not in text, "timeout: says where it is")
+
+        bot = new(HEARD_PASSWORD)
+        msg = bot.note(f"use {OPENAI}")
+        await bot.say(msg)
+        check(msg.deleted and len(secret_door._holds) == 1, "a key in the caption deletes the message first")
+        await secret_door.expire_hold(bot, next(iter(secret_door._holds)))
+        text = bot.messenger.edits[-1][2]
+        check("still in the channel" not in text and "already deleted" in text, "and the timeout does not claim it is still there")
+
+        bot = new(HEARD_PASSWORD)
+        await bot.say(bot.note())
+        secret_door._holds.clear()  # what a restart leaves: the marker
+        await secret_door.notify_leftover_holds(bot)
+        check("restarted" in bot.messenger.edits[-1][2] and not bot.turns, "restart: told, nothing sent")
+
+        print("the question cannot be posted")
+
+        async def refuse(*_a, **_kw):
+            raise RuntimeError("discord down")
+
+        async def nowhere(*_a, **_kw):
+            return ""
+
+        for send, label in ((refuse, "a send that raises"), (nowhere, "a send without an id")):
+            bot = new(HEARD_PASSWORD)
+            bot.messenger.send_text = send
+            msg = bot.note()
+            await bot.say(msg)
+            check(not secret_door._holds and not secret_door.is_held(msg.id), f"{label}: no hold is left")
+            check(len(bot.channel_lines) == 1 and "did not send it" in bot.channel_lines[0], f"{label}: the person is told")
+            check(not bot.turns and not msg.deleted and "Hunter" not in bot.everything, f"{label}: nothing sent")
+
+        print("certain, mixed, guests, and channels without a session")
+        for access in (OWNER, GUEST):
+            who = "owner" if access.is_owner else "guest"
+            bot = new(f"{HEARD_PASSWORD} and the key is {OPENAI}")
+            msg = bot.note()
+            await bot.say(msg, access)
+            check(msg.deleted and bot.turns == [f"[Voice message] {REMOVED}"] and not secret_door._holds,
+                  f"{who}: a certain hit next to an uncertain one removes it all at once")
+            check(not vault.list_entries() and "Hunter" not in bot.everything, f"{who}: stored and shown nowhere")
+
+        bot = new(HEARD_PASSWORD)
+        msg = bot.note()
+        await bot.say(msg, GUEST)
+        check(not bot.turns and not msg.deleted and not secret_door._holds and not bot.echoes, "guest, uncertain: not sent, not deleted, no hold")
+        check(len(bot.messenger.sent) == 1 and "Record it again" in bot.messenger.all_text
+              and "Hunter" not in bot.everything, "guest, uncertain: asked to record it again")
+
+        for place in ("archive", "ark", "control room", "guest control room"):
+            bot = new(HEARD_PASSWORD)
+            bot._store.list_repos = lambda: {"myrepo": "/x"}
+            msg = bot.note(channel_id=9 if place == "ark" else 100)
+            if place == "archive":
+                bot._forums.archive_channel_ids.add(100)
+            elif place == "control room":
+                bot._forums.forum_projects = {"myrepo": SimpleNamespace(control_thread_id="100")}
+            elif place == "guest control room":
+                bot._forums.user_control_thread_ids.add("100")
+            screen = secret_door.transcript_screen(
+                bot, msg, secret_door.DoorResult(text=""), OWNER,
+                routes=bot_mod._can_start_session(bot, msg.channel))
+            check(await screen(HEARD_PASSWORD, 20) == REMOVED and not msg.deleted, f"{place}: words removed, note left alone")
+            check(not secret_door._holds and not bot.messenger.sent, f"{place}: no question")
+        bot = new(HEARD_PASSWORD)
+        check(bot_mod._can_start_session(bot, bot.note().channel), "a session thread can start one")
+        bot._forums.archive_channel_ids.add(100)
+        await bot.say(bot.note())
+        check(not bot.turns and not secret_door._holds and not bot.messenger.sent, "archive, the whole route: no question")
+
+        print("other files in the same message")
+        bot = new(HEARD_TALK)
+        before = [FakeAtt(1, "shot.png", b"png"), FakeAtt(2, "tool.exe", b"x")]
+        await bot.say(bot.note(before=before))
+        check(not list(Path(tmp).iterdir()) and not bot.channel_lines, "held: no file parked, no notice yet")
+        await bot.answer("no")
+        check(len(list(Path(tmp).iterdir())) == 1, "answered: the image is parked once")
+        check(len(bot.channel_lines) == 1 and "tool.exe" in bot.channel_lines[0], "and the notice appears once")
+        check(bot.turn_images == [1] and HEARD_TALK in bot.turns[0], "one turn, with both")
+
+        bot = new(HEARD_PASSWORD)
+        msg = bot.note(before=[FakeAtt(1, "shot.png", b"png")])
+        await bot.say(msg)
+        await bot.answer("yes")
+        check(msg.deleted and bot.turn_images == [1] and REMOVED in bot.turns[0], "Secret: the image still reaches the session")
+
+        print("a screen that breaks")
+        bot = new(HEARD_TALK)
+        saved_scan = secret_detect.scan_speech
+
+        def broken(_text):
+            raise RuntimeError("bug")
+
+        secret_detect.scan_speech = broken
+        try:
+            await bot.say(bot.note())
+        finally:
+            secret_detect.scan_speech = saved_scan
+        check(not bot.turns and not bot.echoes and "couldn't transcribe" in bot.channel_lines[0], "sends nothing and says so")
+    finally:
+        root.removeHandler(handler)
+        root.setLevel(level)
+        (audio.transcribe, bot_mod.commands.on_text, bot_mod.enrich_with_tweets,
+         bot_mod.memes.handle, config.PENDING_IMAGES_DIR) = saved
+        reset_vault()
 
 
 class _NullCtx:
@@ -923,7 +1186,9 @@ async def test_modals() -> None:
 def _route_self():
     return SimpleNamespace(
         _voice_enabled=False,
-        _forums=SimpleNamespace(archive_channel_ids=set()),
+        _lobby_channel_id=9,
+        _forums=SimpleNamespace(
+            archive_channel_ids=set(), user_control_thread_ids=set(), forum_projects={}),
     )
 
 
@@ -1948,7 +2213,7 @@ async def test_review_fixes() -> None:
 async def main() -> None:
     tests = (
         test_detector, test_speech, test_vault, test_owner_sure, test_holds, test_burn_and_guest,
-        test_title, test_attachments, test_voice, test_slash, test_modals, test_routing,
+        test_title, test_attachments, test_voice, test_voice_holds, test_slash, test_modals, test_routing,
         test_edits, test_priming, test_block_and_flags, test_env_injection,
         test_guest_routes, test_persistence, test_formatter, test_directive,
         test_row_buttons, test_commands, test_scan, test_review_fixes,

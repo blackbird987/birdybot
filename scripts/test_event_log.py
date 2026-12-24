@@ -1342,6 +1342,33 @@ async def test_door() -> None:
     reset_vault()
 
 
+async def test_held_voice() -> None:
+    print("a voice note the door asks about")
+    typed, heard = "for the login page", "my password is Hunter42 exclamation mark"
+    transcribe = AsyncMock(return_value=heard)
+    for answer, spoken in (("no", heard), ("yes", REMOVED)):
+        reset_vault()
+        bot = new_bot()
+        raw: list[str] = []
+        transcribe.reset_mock()
+        with sessions() as prompts, running() as log, captured(raw), patched(audio, transcribe=transcribe):
+            await bot.on_message(new_message(typed, FakeAtt(1, "note.ogg")))
+            await drain()
+            check(len(secret_door._holds) == 1 and prompts == [], f"{answer}: the door asks first")
+            check(raw and not any("Hunter" in r or "inbound" in r for r in raw),
+                  f"{answer}: only the question was queued, and nothing as the owner's words yet", raw)
+            await secret_door.resolve_hold(bot, next(iter(secret_door._holds)), answer)
+            await drain()
+        events = [e for e in log.events if e["kind"] == "inbound"]
+        check(len(events) == 1 and events[0]["body"] == f"{typed}\n\n{spoken}" and events[0]["actor"] == "owner"
+              and events[0]["data"].get("voice") is True, f"{answer}: then one event, marked as voice", events)
+        check(prompts == [f"{typed}\n\n[Voice message] {spoken}"] and transcribe.await_count == 1,
+              f"{answer}: one turn, transcribed once", prompts)
+        if answer == "yes":
+            check(not any("Hunter" in r for r in raw), "yes: the words were never queued", raw)
+    reset_vault()
+
+
 async def test_sources() -> None:
     print("who started a turn")
     typed = "please do this"
@@ -1799,7 +1826,7 @@ def test_purge() -> None:
 
 def main() -> int:
     tests = [test_inert, test_store, test_trouble, test_wrapper, test_results, test_progress,
-             test_edit_results, test_secrets, test_inbound, test_door, test_sources, test_warnings, test_script,
+             test_edit_results, test_secrets, test_inbound, test_door, test_held_voice, test_sources, test_warnings, test_script,
              test_purge]
     try:
         for test in tests:
