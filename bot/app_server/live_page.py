@@ -90,10 +90,12 @@ class LivePages:
                 signature = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
             kept = before.get(name)
             if kept is None or kept.signature != signature or clock - kept.at > KEEP_SECS:
-                text = read_contained_text(repo_path, os.path.join(live_page.FOLDER, file),
-                                           max_bytes=live_page.MAX_BYTES + 1)
-                if text is None and not os.path.lexists(os.path.join(folder, file)):
-                    continue
+                text = _text(repo_path, file)
+                if text is None:
+                    if not os.path.lexists(os.path.join(folder, file)):
+                        continue
+                    # Taken away and put back in between? Then it opens now.
+                    text = _text(repo_path, file)
                 kept = _Kept(signature, clock, live_page.check(name, text, now=now, clean=redact_secrets))
             after[name] = kept
         # Pages nobody looks at any more go with it.
@@ -101,6 +103,10 @@ class LivePages:
                       if any(clock - k.at <= KEEP_SECS for k in cards.values())} | {repo_path: after}
         return (live_page.in_order(k.checked.card for k in after.values()),
                 listing.problems if listing else [])
+
+
+def _text(repo_path: str, file: str) -> str | None:
+    return read_contained_text(repo_path, os.path.join(live_page.FOLDER, file), max_bytes=live_page.MAX_BYTES + 1)
 
 
 def _public_card(card: dict, now: float) -> dict:

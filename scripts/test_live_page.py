@@ -22,6 +22,7 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import ast
+import contextlib
 import json
 import math
 import os
@@ -343,6 +344,9 @@ def test_replaced(tmp: Path) -> None:
             write(project, "a", card({"kind": "text", "text": f"{n}"}, title=f"{n}"))
             write(project, "b", card(TEXT))
             (project / ".live" / "b.json").unlink()
+            # No writer goes on without a pause, and against one that does no
+            # number of looks is enough.
+            stop.wait(0.002)
 
     write(project, "a", card(TEXT, title="Fine"))
     thread = threading.Thread(target=writer)
@@ -362,6 +366,24 @@ def test_replaced(tmp: Path) -> None:
         thread.join()
     check(not wrong, "a file that is replaced or taken away while it is read", wrong[:2])
     check(page(project, pages)["a"] == page(project)["a"], "and the last version is the one that is shown")
+
+    # The two moments that go wrong, which the writer above seldom hits.
+    scan, looks = os.scandir, []
+
+    def missed(folder: object) -> object:
+        looks.append(folder)
+        return contextlib.nullcontext([]) if len(looks) == 1 else scan(folder)
+
+    with mock.patch.object(os, "scandir", missed):
+        check("a" in page(project), "a card that was replaced while the folder was listed is still there")
+    read, reads = reader.read_contained_text, []
+
+    def gone(*args: object, **kw: object) -> str | None:
+        reads.append(args)
+        return None if len(reads) == 1 else read(*args, **kw)
+
+    with mock.patch.object(reader, "read_contained_text", gone):
+        check(page(project)["a"]["problem"] is None, "one that was taken away and put back in between has no problem")
 
 
 KEY = "sk-ant-api03-" + "Zq8" * 12
@@ -630,7 +652,8 @@ def main() -> int:
             except Exception as exc:
                 check(False, f"{test.__name__} ran to its end", repr(exc))
             print(f"      {time.monotonic() - began:.1f} s")
-    print(f"\n{'OK' if not FAILS else 'FAILED'}: {len(FAILS)} failure(s)")
+    # Their names again at the end: the suite shows the last lines only.
+    print(f"\n{'OK' if not FAILS else 'FAILED'}: {len(FAILS)} failure(s)", *FAILS, sep="\n  ")
     return 1 if FAILS else 0
 
 

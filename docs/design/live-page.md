@@ -59,7 +59,10 @@ fixed usage format.
 5. **A wrong file is a visible problem and never an empty page.** The card stays,
    with what is wrong with it. A mistake in one block leaves the other blocks. The
    checker never raises, and names the place and what it expected
-   (`blocks[2].rows[5].at`), never the value: that could be a key.
+   (`blocks[2].rows[5].at`), never the value: that could be a key. A project writes
+   while the page is read, and on btrfs a file that is replaced at that moment can be
+   missing from the folder's list. So the folder is listed twice, and a file that did
+   not open but is there is opened once more.
 6. **`bot/live_page.py` imports nothing of the bot** and only the standard library,
    because the script runs with whatever `python3` a project has. The filter is
    handed in (`clean=`).

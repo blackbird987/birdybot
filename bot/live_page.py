@@ -93,40 +93,49 @@ def list_files(folder: str | os.PathLike) -> Listing | None:
     Only names: nothing is opened. A folder that is itself a link is refused,
     since it would list a place outside the project.
     """
-    names: list[str] = []
-    odd = 0
+    found: set[str] = set()
+    odd: set[str] = set()
     problems = []
     try:
         if os.path.islink(folder):
             return Listing([], [f"{FOLDER} is a link, and a link is never followed"])
-        with os.scandir(folder) as entries:
-            for n, entry in enumerate(entries):
-                if n >= MAX_LISTED:
-                    problems.append(f"There are more than {MAX_LISTED} files in {FOLDER}, so some can be missing here")
-                    break
-                stem, dot, ending = entry.name.rpartition(".")
-                # Half-written files start with a dot or end in something else.
-                if ending != "json" or not dot or entry.name.startswith("."):
-                    continue
-                if _NAME.fullmatch(stem):
-                    names.append(stem)
-                else:
-                    odd += 1
+        # Twice, because a file that is replaced while the folder is listed can be
+        # missing from the list. One that is really gone is noticed when it is opened.
+        crowded = [_scan(folder, found, odd) for _ in range(2)]
     except FileNotFoundError:
         return None
     except OSError:
         return Listing([], [f"{FOLDER} could not be opened. It has to be a folder"])
-    if not names and not odd and not problems:
+    if any(crowded):
+        problems.append(f"There are more than {MAX_LISTED} files in {FOLDER}, so some can be missing here")
+    if not found and not odd and not problems:
         return None
-    names.sort()
+    names = sorted(found)
     if odd:
         problems.append(
-            f"{_count(odd, 'file has', 'files have')} a name that can't be used: only small letters, "
+            f"{_count(len(odd), 'file has', 'files have')} a name that can't be used: only small letters, "
             "digits and hyphens, at most 40, and then .json")
     if len(names) > MAX_CARDS:
         problems.append(f"There are {len(names)} files and a page takes {MAX_CARDS}. "
                         "The last ones by name are left out")
     return Listing(names[:MAX_CARDS], problems)
+
+
+def _scan(folder: str | os.PathLike, names: set[str], odd: set[str]) -> bool:
+    """Adds what is in there now. True when there is more than it looks at."""
+    with os.scandir(folder) as entries:
+        for n, entry in enumerate(entries):
+            if n >= MAX_LISTED:
+                return True
+            stem, dot, ending = entry.name.rpartition(".")
+            # Half-written files start with a dot or end in something else.
+            if ending != "json" or not dot or entry.name.startswith("."):
+                continue
+            if _NAME.fullmatch(stem):
+                names.add(stem)
+            else:
+                odd.add(entry.name)
+    return False
 
 
 def is_stale(updated_at: float | None, every: float | None, now: float) -> bool:

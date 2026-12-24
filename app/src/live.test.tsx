@@ -522,7 +522,8 @@ describe("writing to a session", () => {
     expect(calls.length).toBeGreaterThan(asked);
     await waitFor(() => expect(onTheWay()).toBeNull());
     expect(container.textContent!.split("Make it blue")).toHaveLength(2 + screen.queryAllByRole("heading", { name: /Make it blue/ }).length);
-    expect(Object.keys(localStorage)).toEqual([KEY]);
+    // It is off the screen a moment before it is out of storage.
+    await waitFor(() => expect(Object.keys(localStorage)).toEqual([KEY]));
   });
 
   it("says that it was sent only when the bot did", async () => {
@@ -741,7 +742,8 @@ describe("starting a session from a Live page", () => {
     arrived(told[0]!.id, "Why is it off?");
     act(() => void window.dispatchEvent(new Event("online")));
     await waitFor(() => expect(onTheWay()).toBeNull());
-    expect(Object.keys(localStorage)).toEqual([KEY]);
+    // It is off the screen a moment before it is out of storage.
+    await waitFor(() => expect(Object.keys(localStorage)).toEqual([KEY]));
   });
 
   it("sets up Live with words that are there already, and that you can change", async () => {
