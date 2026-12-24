@@ -4,6 +4,7 @@ import type { ThreadSummary } from "../../contract";
 import { LoginContext } from "../lib/login";
 import { MAX_CHARS, type Unsent } from "../lib/outbox";
 import { projectColor } from "../lib/project";
+import { UNKNOWN } from "../lib/refused";
 import { cn } from "../lib/utils";
 import { DiscordLink } from "./links";
 import { Markdown } from "./markdown";
@@ -70,7 +71,7 @@ export function Composer({ thread, outdated, refresh }: { thread: ThreadSummary;
       className="pointer-events-none sticky bottom-0 z-10 space-y-2 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
     >
       {outdated && <Outdated />}
-      <div className="pointer-events-auto rounded-3xl bg-muted shadow-[inset_0_1px_0_#ffffff0f] has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-foreground/60">
+      <div className="pointer-events-auto rounded-3xl bg-muted shadow-[inset_0_1px_0_#ffffff0f] outline-foreground/45 has-[textarea:focus-visible]:outline-1">
         {tooLong && (
           <p role="status" className="px-4 pt-3 text-sm text-medium">
             {length.toLocaleString("en-US")} characters. {MAX_CHARS.toLocaleString("en-US")} is the most.
@@ -182,7 +183,8 @@ function Waiting({ message, thread, retry, remove }: {
           <p className="flex items-start gap-1.5 text-medium">
             <StatusIcon status={statusOf("failed")} hidden className="mt-px size-4" />
             <span className="min-w-0 wrap-anywhere">
-              <span className="font-semibold text-foreground">Not sent.</span> {problem}
+              {problem !== UNKNOWN && <span className="font-semibold text-foreground">Not sent. </span>}
+              {problem}
             </span>
           </p>
         )}

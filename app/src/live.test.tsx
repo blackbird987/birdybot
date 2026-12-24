@@ -9,7 +9,7 @@ import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { MAX_CHARS } from "./lib/outbox";
-import { Refused } from "./lib/refused";
+import { Refused, UNKNOWN } from "./lib/refused";
 import { homeHref, pairHref, repoHref, threadHref } from "./lib/router";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
@@ -478,7 +478,6 @@ function session(answer: (path: string, body: SayRequest & PickRequest) => Answe
 }
 const sent: Answer = { body: { state: "sent" } };
 const held: Answer = { body: { state: "held" } };
-const UNKNOWN = /No answer from the bot, so it may not have arrived/;
 
 const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
 const sendButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
@@ -578,6 +577,8 @@ describe("writing to a session", () => {
     await enter();
     say("Are you there?");
     await screen.findByText(UNKNOWN);
+    // Nobody knows that.
+    expect(onTheWay()!.textContent).not.toContain("Not sent");
     again();
     await waitFor(() => expect(told).toHaveLength(2));
     await screen.findByText(UNKNOWN);

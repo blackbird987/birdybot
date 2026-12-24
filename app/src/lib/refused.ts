@@ -13,6 +13,9 @@ export class Refused extends Error {
   }
 }
 
+/** Neither a yes nor a no came. */
+export const UNKNOWN = "No answer from the bot, so it may not have arrived. Trying again can't send it twice.";
+
 /**
  * Why something was not sent. Only the bot's own no is sure. After a timeout,
  * a crash in the bot or a proxy in between it can have arrived all the same.
@@ -22,5 +25,5 @@ export function whyNotSent(error: unknown): string {
     if (error.code === "unauthorized") return "This device was not connected any more.";
     if (error.said !== null && error.code !== null && error.code !== "internal") return error.said;
   }
-  return "No answer from the bot, so it may not have arrived. Trying again can't send it twice.";
+  return UNKNOWN;
 }
