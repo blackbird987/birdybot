@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.54, The secret filter asks before it drops a voice note (2026-12-24)
+
 ### Fixed
 
 - Voice notes: a false alarm of the secret filter no longer throws away everything you
