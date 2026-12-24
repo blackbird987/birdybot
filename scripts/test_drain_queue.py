@@ -487,7 +487,7 @@ async def case_tapped_label() -> None:
         for source in ("user_message", "choice_tap", replay_queue.replay_source(
                 {"lane": "drain", "source": "choice_tap"})):
             await query.on_text(SimpleNamespace(
-                source=source, channel_id="93", reset_spawn_wave_count=None,
+                source=source, has_note=False, channel_id="93", reset_spawn_wave_count=None,
                 offer_usage_limit_choice=None, inbound_logged=True, user_id="1", user_name="q",
                 store=SimpleNamespace(get_pending_merge_by_channel=lambda _c: None),
             ), "Create repo foo")
