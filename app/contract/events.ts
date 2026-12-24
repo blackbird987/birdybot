@@ -85,6 +85,10 @@ export type InboundEvent = EventBase<
     untrusted?: boolean;
     /** The bot could not say who this was from. */
     unattributed?: boolean;
+    /** It came from the own app: `SayRequest.id`. */
+    client_id?: string;
+    /** The messages that show it in Discord, when there is more than one or it came from the app. */
+    message_ids?: string[];
   }
 >;
 

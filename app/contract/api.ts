@@ -280,6 +280,36 @@ export interface PairResponse {
   name: string;
 }
 
+/** Something the owner says to a session, the same as typing it in Discord. */
+export interface SayRequest {
+  /**
+   * Made by the app, once per message. The same id again is the same message,
+   * so asking twice never starts two turns.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  text: string;
+}
+
+/** A tap on one of the answers of an open question. */
+export interface PickRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  /** `Button.data`, starting with `choice:`. */
+  button: string;
+}
+
+export interface SentResponse {
+  /**
+   * `held`: it may hold a secret. The bot asks about it in Discord, and it goes
+   * on from there when the owner says so.
+   */
+  state: "sent" | "held";
+}
+
 /** One message on the event stream. A reconnect sends the last event id. */
 export type StreamMessage =
   | { type: "hello"; latest_id: number }
@@ -297,6 +327,8 @@ export type ErrorCode =
   | "not_found"
   | "bad_request"
   | "rate_limited"
+  /** What was tapped is no longer open. */
+  | "stale"
   | "unavailable"
   | "internal";
 

@@ -1023,6 +1023,17 @@
             "unattributed": {
               "type": "boolean",
               "description": "The bot could not say who this was from."
+            },
+            "client_id": {
+              "type": "string",
+              "description": "It came from the own app: `SayRequest.id`."
+            },
+            "message_ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The messages that show it in Discord, when there is more than one or it came from the app."
             }
           }
         }
@@ -2832,6 +2843,62 @@
       "additionalProperties": false,
       "description": "The answer comes once. The server keeps only a hash of the token."
     },
+    "SayRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Made by the app, once per message. The same id again is the same message, so asking twice never starts two turns.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "Something the owner says to a session, the same as typing it in Discord."
+    },
+    "PickRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "button": {
+          "type": "string",
+          "description": "`Button.data`, starting with `choice:`."
+        }
+      },
+      "required": [
+        "id",
+        "button"
+      ],
+      "additionalProperties": false,
+      "description": "A tap on one of the answers of an open question."
+    },
+    "SentResponse": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "sent",
+            "held"
+          ],
+          "description": "`held`: it may hold a secret. The bot asks about it in Discord, and it goes on from there when the owner says so."
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "additionalProperties": false
+    },
     "StreamMessage": {
       "anyOf": [
         {
@@ -2990,6 +3057,7 @@
         "not_found",
         "bad_request",
         "rate_limited",
+        "stale",
         "unavailable",
         "internal"
       ]

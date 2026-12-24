@@ -1,4 +1,6 @@
 import { createContext, use, useSyncExternalStore } from "react";
+import type { SentResponse } from "../../contract";
+import type { Outbox } from "./outbox";
 
 /*
  * What lets this device in: a token the server gives once, in return for a
@@ -59,11 +61,15 @@ export function createDevice(): Device {
 
 export interface Login {
   device: Device;
-  /** Hands in a code. Rejects when it is not taken, see `Refused` in client.ts. */
+  /** Hands in a code. Rejects when it is not taken, see `Refused` in refused.ts. */
   pair(code: string): Promise<void>;
+  /** What you write to a session goes through here. */
+  outbox: Outbox;
+  /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */
+  pick(threadId: string, id: string, button: string): Promise<SentResponse>;
 }
 
-/** Null where there is nothing to log in to, like with sample data. */
+/** Null where there is nothing to log in to or to send to, like with sample data. */
 export const LoginContext = createContext<Login | null>(null);
 
 const never = () => () => {};

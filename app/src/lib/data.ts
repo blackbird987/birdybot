@@ -1,4 +1,4 @@
-import { createContext, use, useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   ArchivePage, FamilyPage, FamilyRequest, HomeResponse, RepoResponse, ThreadRequest, ThreadResponse,
 } from "../../contract";
@@ -47,14 +47,16 @@ const SLOWEST = 30_000;
  * Loads what a page shows, and asks again every so many milliseconds while
  * somebody can see it. A page that was here before starts with what it had.
  * `load` and `merge` have to stay the same functions for the same page, a new
- * one asks again. Also gives a way to change the answer that is there.
+ * one asks again. Also gives a way to change the answer that is there, and one
+ * to ask right now.
  */
 function usePage<T>(
   load: () => Promise<T>,
   every: number | null,
   merge: (old: T, fresh: T) => T = takeFresh,
-): [Loaded<T>, (change: (value: T) => T) => void] {
+): [Loaded<T>, (change: (value: T) => T) => void, () => void] {
   const page = usePageMemory();
+  const askNow = useRef(() => {});
   const [loaded, setLoaded] = useState<Loaded<T>>(() =>
     page.answer ? { state: "ready", value: page.answer.value as T, outdated: false } : { state: "loading" },
   );
@@ -112,12 +114,14 @@ function usePage<T>(
       else ask();
     };
     ask();
+    askNow.current = ask;
     if (every !== null) {
       document.addEventListener("visibilitychange", onReturn);
       window.addEventListener("online", onReturn);
     }
     return () => {
       asked = -1;
+      askNow.current = () => {};
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("online", onReturn);
@@ -127,7 +131,8 @@ function usePage<T>(
   const change = useCallback((next: (value: T) => T) => {
     setLoaded((now) => (now.state === "ready" ? { ...now, value: next(now.value) } : now));
   }, []);
-  return [loaded, change];
+  const refresh = useCallback(() => askNow.current(), []);
+  return [loaded, change, refresh];
 }
 
 export function useHome(sample: Sample): Loaded<HomeResponse> {
@@ -144,6 +149,8 @@ export interface ThreadView extends Omit<ThreadResponse, "events"> {
   items: ViewItem[];
   /** Rejects when the page could not be loaded. */
   loadEarlier(): Promise<void>;
+  /** Asks for the newest right now, for when something was sent. */
+  refresh(): void;
 }
 
 /** About three in four events only change an earlier one, so this is not much to read. */
@@ -168,7 +175,7 @@ export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | 
 export function useThread(id: string): Loaded<ThreadView | null> {
   const data = useData();
   const load = useCallback(() => data.thread(id, { limit: PAGE }), [data, id]);
-  const [loaded, change] = usePage(load, data.every?.thread ?? null, mergeNewest);
+  const [loaded, change, refresh] = usePage(load, data.every?.thread ?? null, mergeNewest);
 
   const page = loaded.state === "ready" ? loaded.value : null;
   const oldest = page?.events[0]?.id;
@@ -189,8 +196,8 @@ export function useThread(id: string): Loaded<ThreadView | null> {
   const items = useMemo(() => settleRuns(foldThread(events ?? []), live), [events, live]);
   return useMemo(() => {
     if (loaded.state !== "ready") return loaded;
-    return { ...loaded, value: page && { ...page, items, loadEarlier } };
-  }, [loaded, page, items, loadEarlier]);
+    return { ...loaded, value: page && { ...page, items, loadEarlier, refresh } };
+  }, [loaded, page, items, loadEarlier, refresh]);
 }
 
 /** A list that comes in pages. */

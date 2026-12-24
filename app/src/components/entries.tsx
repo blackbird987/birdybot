@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, use } from "react";
 import type { LiveSession, WaitingItem } from "../../contract";
+import { LoginContext } from "../lib/login";
 import type { Entry, Groups } from "../lib/sessions";
-import { wantsAnswer } from "../lib/waiting";
+import { isAnsweredHere, wantsAnswer } from "../lib/waiting";
 import { FamilyFold } from "./family";
 import { DiscordLink, useThreadLink } from "./links";
 import { More } from "./more";
@@ -100,17 +101,18 @@ function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string
   });
 }
 
-function ReadHere({ to }: { to: NonNullable<ReturnType<typeof leadsTo>> }) {
+function OpenHere({ to, answer }: { to: NonNullable<ReturnType<typeof leadsTo>>; answer: boolean }) {
   const { href, onClick } = useThreadLink(to, PLACE);
   return (
-    <a href={href} onClick={onClick} className={buttonVariants()}>
-      Read here
+    <a href={href} onClick={onClick} className={buttonVariants({ variant: answer ? "need" : "soft" })}>
+      {answer ? "Answer here" : "Read here"}
     </a>
   );
 }
 
 /** Something that needs the owner, with room for what it asks. */
 function NeedCard({ entry, here }: Props) {
+  const canSend = use(LoginContext) !== null;
   const [item, ...more] = entry.waiting;
   const row = rowOf(entry);
   const { status, to, line } = row;
@@ -122,6 +124,9 @@ function NeedCard({ entry, here }: Props) {
     );
   }
   const heading = leadsTo(to);
+  // The one that asks, which in a family is not always the one on the card.
+  const asker = leadsTo({ id: item.thread_id, title: item.title, repo: item.repo });
+  const answerHere = canSend && asker !== null && isAnsweredHere(item.kind);
   return (
     <EntryPanel entry={entry}>
       <div className="bg-linear-to-b from-need-from to-need-to">
@@ -131,12 +136,13 @@ function NeedCard({ entry, here }: Props) {
           {more.length > 0 && <p className="mt-1 text-sm text-need-text/80">and {more.length} more open here</p>}
         </div>
         <div className="flex flex-wrap gap-[0.5625rem] px-4 pb-4 *:flex-1 *:whitespace-nowrap">
+          {answerHere && <OpenHere to={asker} answer />}
           {item.discord_url && (
-            <DiscordLink href={item.discord_url} variant="need">
-              {wantsAnswer(item.kind) ? "Answer in Discord" : "Open in Discord"}
+            <DiscordLink href={item.discord_url} variant={answerHere ? "soft" : "need"}>
+              {wantsAnswer(item.kind) && !answerHere ? "Answer in Discord" : "Open in Discord"}
             </DiscordLink>
           )}
-          {heading && <ReadHere to={heading} />}
+          {heading && !answerHere && <OpenHere to={heading} answer={false} />}
         </div>
       </div>
     </EntryPanel>

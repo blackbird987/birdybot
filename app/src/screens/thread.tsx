@@ -1,9 +1,10 @@
 import { ChevronRight, Network } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
+import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
 import { BackLink, DiscordLink, type Heading } from "../components/links";
-import { Ask, Flags, MessageBody } from "../components/message";
+import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { ProjectMark, ProjectName } from "../components/project";
@@ -15,6 +16,7 @@ import {
   type AnswerItem, type ContentItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn, type ViewItem,
 } from "../lib/fold";
 import { date, minutes, when } from "../lib/format";
+import { LoginContext } from "../lib/login";
 import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
 import { familyHref } from "../lib/router";
@@ -391,14 +393,18 @@ function useFirstWhole(turns: readonly Turn[]): number {
 }
 
 function Thread({ view }: { view: ThreadView }) {
-  const { thread, live } = view;
-  const turns = groupTurns(view.items);
+  const { thread, live, items, refresh } = view;
+  const turns = groupTurns(items);
+  const arrived = useMemo(
+    () => new Set(items.flatMap((item) => (item.type === "said" && item.clientId !== null ? [item.clientId] : []))),
+    [items],
+  );
   const whole = useFirstWhole(turns);
   const last = turns.at(-1);
   // It can have started on an earlier page, and then there is no run to put it with.
   const shown = last?.items.some((item) => item.type === "run" && !isRunOver(item.state));
   return (
-    <main className="px-4 pt-3 pb-28">
+    <main className="px-4 pt-3">
       {last ? <ThreadStart view={view} /> : <NothingRecorded view={view} />}
       {turns.map((turn, n) =>
         n < whole ? (
@@ -419,6 +425,7 @@ function Thread({ view }: { view: ThreadView }) {
           </span>
         </p>
       )}
+      <OnTheWay thread={thread} arrived={arrived} refresh={refresh} />
       <Facts view={view} />
     </main>
   );
@@ -430,6 +437,12 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   const loaded = useThread(id);
   const view = loaded.state === "ready" ? loaded.value : null;
   const heading = view?.thread ?? page.heading;
+  const login = use(LoginContext);
+  const refresh = view?.refresh;
+  const pick = useMemo<Pick | null>(
+    () => login && ((tap, button) => login.pick(id, tap, button).finally(refresh)),
+    [login, id, refresh],
+  );
   useTitle(heading?.title ?? "Thread");
   useScroll(loaded.state === "ready", () => root.current?.querySelector(START) ?? null);
   if (loaded.state === "ready" && !view) {
@@ -440,25 +453,20 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
     );
   }
   return (
-    <div ref={root} className="mx-auto max-w-2xl">
+    <div ref={root} className="mx-auto flex min-h-dvh max-w-2xl flex-col">
       {heading && (
         <Header heading={heading} state={view && (view.live?.state ?? view.thread.state)}>
           {view?.family && <FamilyStrip family={view.family} id={id} />}
         </Header>
       )}
-      <Content loaded={loaded} footer>
-        {(value) => value && <Thread view={value} />}
-      </Content>
-      {view && (
-        <footer className="pointer-events-none fixed inset-x-0 bottom-0 z-10 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
-          <DiscordLink
-            href={view.thread.discord_url}
-            className="pointer-events-auto mx-auto flex min-h-12 max-w-2xl rounded-3xl bg-muted shadow-[inset_0_1px_0_#ffffff0f] hover:bg-border"
-          >
-            Reply in Discord
-          </DiscordLink>
-        </footer>
-      )}
+      <div className="flex-1">
+        <PickContext value={pick}>
+          <Content loaded={loaded} footer>
+            {(value) => value && <Thread view={value} />}
+          </Content>
+        </PickContext>
+      </div>
+      {view && <Composer key={id} thread={view.thread} outdated={loaded.state === "ready" && loaded.outdated} refresh={view.refresh} />}
       {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
     </div>
   );

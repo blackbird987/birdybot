@@ -1,9 +1,9 @@
 import { type FormEvent, use, useState } from "react";
 import { HomeLink, Message, useTitle } from "../components/page";
 import { Button } from "../components/ui/button";
-import { Refused } from "../lib/client";
 import { minutes } from "../lib/format";
 import { LoginContext, usePaired } from "../lib/login";
+import { Refused } from "../lib/refused";
 import { homeHref, parseRoute, replaceAddress } from "../lib/router";
 
 function reason(error: unknown): string {
@@ -67,7 +67,8 @@ export function PairScreen({ code: given }: { code: string }) {
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        This app only shows your sessions. Everything you do still happens in Discord.
+        A connected device shows your sessions, and what you write on it goes to them as if you typed it in Discord. The
+        rest still happens there.
       </p>
       {paired && <HomeLink />}
     </Message>

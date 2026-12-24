@@ -46,7 +46,13 @@ const Failed = () => (
   </div>
 );
 
-/** What a page shows, or why it does not yet. `footer`: a bar lies over the bottom of the page. */
+export const Outdated = ({ className }: { className?: string }) => (
+  <p role="status" className={cn("rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium", className)}>
+    This is from earlier. The newest could not be loaded.
+  </p>
+);
+
+/** What a page shows, or why it does not yet. `footer`: a bar at the bottom of the page says when it is outdated. */
 export function Content<T>({ loaded, footer = false, children }: {
   loaded: Loaded<T>;
   footer?: boolean;
@@ -60,16 +66,8 @@ export function Content<T>({ loaded, footer = false, children }: {
     <div className={late ? "ease-content" : undefined}>
       {children(loaded.value)}
       {/* Last, and stuck to the bottom of the screen: it comes and goes without moving what you read. */}
-      {loaded.outdated && (
-        <p
-          role="status"
-          className={cn(
-            "sticky z-10 mx-3 mt-3 rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium",
-            footer ? "bottom-22" : "bottom-[max(0.75rem,env(safe-area-inset-bottom))]",
-          )}
-        >
-          This is from earlier. The newest could not be loaded.
-        </p>
+      {loaded.outdated && !footer && (
+        <Outdated className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-10 mx-3 mt-3" />
       )}
     </div>
   );

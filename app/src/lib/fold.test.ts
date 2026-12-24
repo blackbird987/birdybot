@@ -43,7 +43,15 @@ describe("order and duplicates", () => {
 describe("messages", () => {
   it("keeps what is special about an inbound", () => {
     const item = only(fold((add) => add(1, "inbound", "hoi", { voice: true, attachments: ["a.png"] }, { actor: "guest", msg: 1 })));
-    expect(item).toMatchObject({ type: "said", actor: "guest", voice: true, automated: false, attachments: ["a.png"] });
+    expect(item).toMatchObject({ type: "said", actor: "guest", voice: true, automated: false, attachments: ["a.png"], clientId: null });
+  });
+
+  it("knows what was sent from here, also when Discord got it in pieces", () => {
+    const item = only(fold((add) => {
+      add(2, "inbound", "all of it", { client_id: "sent-here", message_ids: [fakeId(1), fakeId(2)] }, { actor: "owner", msg: 1 });
+      add(1, "delete", "", {}, { msg: 2 });
+    }));
+    expect(item).toMatchObject({ type: "said", body: "all of it", clientId: "sent-here" });
   });
 
   it("marks everything from the other machine, flag or not", () => {

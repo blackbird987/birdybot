@@ -7,7 +7,7 @@ import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/l
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type ErrorResponse, type FamilyPage, type HomeResponse, isKnownEvent,
-  type RepoResponse, type ThreadResponse,
+  type RepoResponse, type SentResponse, type ThreadResponse,
 } from ".";
 
 /*
@@ -22,6 +22,9 @@ interface Answers {
   families: Record<string, FamilyPage>;
   threads: ThreadResponse[];
   errors: ErrorResponse[];
+  sent: SentResponse[];
+  /** A thread right after something was sent to it from here. */
+  after_sending: ThreadResponse;
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -47,7 +50,7 @@ describe("the server's answers", () => {
       for (const page of pages) expect(errorsOf("ArchivePage", page), name).toEqual([]);
     }
     for (const [id, page] of Object.entries(answers.families)) expect(errorsOf("FamilyPage", page), id).toEqual([]);
-    for (const page of answers.threads) {
+    for (const page of [...answers.threads, answers.after_sending]) {
       expect(errorsOf("ThreadResponse", page), page.thread.title).toEqual([]);
       for (const event of page.events.filter(isKnownEvent)) {
         expect(errorsOf("KnownEvent", event), `${page.thread.title}: ${event.kind} ${event.id}`).toEqual([]);
@@ -55,6 +58,13 @@ describe("the server's answers", () => {
       expect(() => foldThread(page.events), page.thread.title).not.toThrow();
     }
     for (const error of answers.errors) expect(errorsOf("ErrorResponse", error)).toEqual([]);
+    for (const sent of answers.sent) expect(errorsOf("SentResponse", sent)).toEqual([]);
+    expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held"]);
+  });
+
+  it("know a message that was sent from here by the id it got here", () => {
+    const said = foldThread(answers.after_sending.events).filter((item) => item.type === "said");
+    expect(said.at(-1)).toMatchObject({ actor: "owner", clientId: "message-0000000000" });
   });
 
   it("have something of everything, so the rest of this file is about something", () => {

@@ -1,13 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ThreadResponse } from "../contract";
+import type { PickRequest, SayRequest, ThreadResponse } from "../contract";
 import { fakeId, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { BUSY_REPO, busyHome, MAIN_THREAD, repoPage, summaries } from "../fixtures/home";
 import { App } from "./app";
-import { createClient, Refused } from "./lib/client";
+import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
+import { MAX_CHARS } from "./lib/outbox";
+import { Refused } from "./lib/refused";
 import { homeHref, pairHref, repoHref, threadHref } from "./lib/router";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
@@ -450,5 +452,315 @@ describe("a list in pages", () => {
     expect(join("xyz", "abcdef")).toEqual(page("xyz", "x"));
     expect(joinPages(page("ab", null), page("abcdef", "f"), (item) => item)).toEqual(page("ab", null));
     expect(joinPages(page("ab", "b"), null, (item) => item)).toEqual(page("ab", "b"));
+  });
+});
+
+/** A session on a bot that takes messages, unless `answer` says otherwise. */
+function session(answer: (path: string, body: SayRequest & PickRequest) => Answer | Promise<Answer> = () => sent) {
+  const thread = talk();
+  const told: { path: string; id: string; text?: string; button?: string }[] = [];
+  let reply = answer;
+  handler = (path, init) => {
+    if (init.method !== "POST") return path.startsWith(`threads/${TALK.id}?`) ? { body: thread.page() } : usual(path, init);
+    expect(init.headers["Content-Type"]).toBe("application/json");
+    const body = JSON.parse(String(init.body)) as SayRequest & PickRequest;
+    told.push({ path, ...body });
+    return reply(path, body);
+  };
+  return {
+    ...thread,
+    told,
+    reply: (next: typeof answer) => (reply = next),
+    /** What the bot puts in its log when a message arrived. */
+    arrived: (id: string, text: string) =>
+      thread.r.add(0, "inbound", text, { client_id: id, message_ids: [fakeId(70)] }, { ...you, msg: 70 }),
+  };
+}
+const sent: Answer = { body: { state: "sent" } };
+const held: Answer = { body: { state: "held" } };
+const UNKNOWN = /No answer from the bot, so it may not have arrived/;
+
+const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
+const sendButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
+const write = (text: string) => fireEvent.change(field(), { target: { value: text } });
+const say = (text: string) => {
+  write(text);
+  fireEvent.click(sendButton());
+};
+const onTheWay = () => screen.queryByRole("region", { name: "Sent from here" });
+const again = () => fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+/** What a phone does with a page it does not have room for, and coming back to it. */
+async function reopen() {
+  cleanup();
+  start(threadHref(TALK.id));
+  await screen.findByText("First answer.");
+}
+async function enter() {
+  const container = start(threadHref(TALK.id), paired());
+  await screen.findByText("First answer.");
+  return container;
+}
+
+describe("writing to a session", () => {
+  it("sends it, and shows it until the thread has it", async () => {
+    let answer: (a: Answer) => void = () => {};
+    const { told, arrived } = session(() => new Promise((done) => (answer = done)));
+    const container = await enter();
+    expect(sendButton().disabled).toBe(true);
+    write("  \n ");
+    expect(sendButton().disabled).toBe(true);
+    say(" Make it blue\nand round ");
+    expect(field().value).toBe("");
+    expect(onTheWay()!.textContent).toContain("Make it blue\nand round");
+    expect(onTheWay()!.textContent).toContain("Sending");
+    expect(told).toEqual([{ path: `threads/${TALK.id}/messages`, id: expect.stringMatching(/^[0-9a-f]{32}$/), text: "Make it blue\nand round" }]);
+    expect(calls.at(-1)!.init.headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    const asked = calls.length;
+    arrived(told[0]!.id, "Make it blue\nand round");
+    await act(async () => answer(sent));
+    // It does not wait for its next turn to ask what is new.
+    expect(calls.length).toBeGreaterThan(asked);
+    await waitFor(() => expect(onTheWay()).toBeNull());
+    expect(container.textContent!.split("Make it blue")).toHaveLength(2 + screen.queryAllByRole("heading", { name: /Make it blue/ }).length);
+    expect(Object.keys(localStorage)).toEqual([KEY]);
+  });
+
+  it("says that it was sent only when the bot did", async () => {
+    session();
+    await enter();
+    say("Go on");
+    expect(onTheWay()!.textContent).not.toContain("Sent");
+    await waitFor(() => expect(onTheWay()!.textContent).toContain("Sent"));
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("has Enter for a new line, and Ctrl or Cmd with it to send", async () => {
+    const { told } = session();
+    await enter();
+    write("One");
+    expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(true);
+    expect(fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true, isComposing: true })).toBe(true);
+    expect(told).toHaveLength(0);
+    expect(fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true })).toBe(false);
+    write("Two");
+    fireEvent.keyDown(field(), { key: "Enter", metaKey: true });
+    await waitFor(() => expect(told.map((t) => t.text)).toEqual(["One", "Two"]));
+    expect(new Set(told.map((t) => t.id)).size).toBe(2);
+  });
+
+  it("keeps what you were writing, per session", async () => {
+    session();
+    await enter();
+    write("Half a thou");
+    await reopen();
+    expect(field().value).toBe("Half a thou");
+    cleanup();
+    start(threadHref(MAIN_THREAD));
+    await waitFor(() => expect(field().value).toBe(""));
+    await reopen();
+    write("");
+    await reopen();
+    expect(field().value).toBe("");
+  });
+
+  it("does not send what is too long, and says how long it is", async () => {
+    session();
+    await enter();
+    write("\u{1F6A2}".repeat(MAX_CHARS));
+    expect(sendButton().disabled).toBe(false);
+    write("a".repeat(MAX_CHARS + 1));
+    expect(sendButton().disabled).toBe(true);
+    screen.getByText("16,001 characters. 16,000 is the most.");
+  });
+
+  it("tries again with the same id and the same text, also after the page was gone", async () => {
+    const { told, reply, arrived } = session(down);
+    await enter();
+    say("Are you there?");
+    await screen.findByText(UNKNOWN);
+    again();
+    await waitFor(() => expect(told).toHaveLength(2));
+    await screen.findByText(UNKNOWN);
+    await reopen();
+    await screen.findByText(UNKNOWN);
+    // Nothing goes out by itself.
+    expect(told).toHaveLength(2);
+    reply(() => sent);
+    again();
+    await waitFor(() => expect(told).toHaveLength(3));
+    expect(new Set(told.map((t) => `${t.id} ${t.text}`)).size).toBe(1);
+    // The first try did arrive, so there is one message.
+    arrived(told[0]!.id, "Are you there?");
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(onTheWay()).toBeNull());
+  });
+
+  it("does not know how it went when the page was gone before the answer", async () => {
+    const { told, reply } = session(() => new Promise(() => {}));
+    await enter();
+    say("Are you there?");
+    expect(onTheWay()!.textContent).toContain("Sending");
+    await reopen();
+    await screen.findByText(UNKNOWN);
+    reply(() => sent);
+    again();
+    await waitFor(() => expect(told).toHaveLength(2));
+    expect(told[1]).toEqual(told[0]);
+  });
+
+  it("says why it was refused, and can let it go", async () => {
+    session(() => refuse(503, "unavailable", "The bot can't take messages right now. Try again in a moment."));
+    await enter();
+    say("Go on");
+    await screen.findByText(/The bot can't take messages right now/);
+    expect(screen.queryByText(UNKNOWN)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(onTheWay()).toBeNull();
+    await reopen();
+    expect(onTheWay()).toBeNull();
+  });
+
+  it("asks you to look in Discord when it may hold a secret", async () => {
+    const { told, arrived } = session(() => held);
+    await enter();
+    say("Use abc123");
+    await screen.findByText(/This may hold a secret, so it was not sent yet/);
+    expect(screen.getByRole("link", { name: "Answer in Discord" }).getAttribute("href")).toBe(TALK.discord_url);
+    // Answered there, and then the log has it without the secret.
+    arrived(told[0]!.id, "Use [hidden]");
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(onTheWay()).toBeNull());
+    expect(JSON.stringify(localStorage)).not.toContain("abc123");
+  });
+
+  it("keeps it when this device was forgotten, for when it is let in again", async () => {
+    const { told, reply } = session(() => refuse(401, "unauthorized", "This device is not paired."));
+    await enter();
+    say("Still here");
+    await screen.findByRole("heading", { name: "Connect this device" });
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(document.body.textContent).not.toContain("Still here");
+    reply((path) => (path === "pair" ? { body: { token: TOKEN, name: "Phone" } } : sent));
+    fireEvent.change(codeField(), { target: { value: CODE } });
+    connect();
+    await screen.findByText("First answer.");
+    expect(onTheWay()!.textContent).toContain("Still here");
+    expect(onTheWay()!.textContent).toContain("Not sent. This device was not connected any more.");
+    again();
+    await waitFor(() => expect(told.filter((t) => t.text === "Still here")).toHaveLength(2));
+    expect(new Set(told.filter((t) => t.text).map((t) => t.id)).size).toBe(1);
+  });
+
+  it("works in a browser that keeps nothing", async () => {
+    const client = paired();
+    session(down);
+    const full = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(full);
+    vi.spyOn(Storage.prototype, "removeItem").mockImplementation(full);
+    try {
+      start(threadHref(TALK.id), client);
+      await screen.findByText("First answer.");
+      say("Go on");
+      expect(field().value).toBe("");
+      await screen.findByText(UNKNOWN);
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      expect(onTheWay()).toBeNull();
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("copes with anything in that storage", async () => {
+    session();
+    localStorage.setItem(`own-app:unsent:${TALK.id}`, '[1, null, {"id": 5}, {"id": "a", "text": "x", "at": 1, "state": "odd"}]');
+    await enter();
+    expect(onTheWay()).toBeNull();
+    cleanup();
+    localStorage.setItem(`own-app:unsent:${TALK.id}`, "{no");
+    await enter();
+    say("Go on");
+    await waitFor(() => expect(onTheWay()!.textContent).toContain("Sent"));
+  });
+
+  it("has a text box above an old page's notice, and nothing for a thread that does not exist", async () => {
+    session();
+    await enter();
+    handler = down;
+    act(() => void window.dispatchEvent(new Event("online")));
+    const notice = await screen.findByText(/This is from earlier/);
+    expect(notice.closest("footer")!.contains(field())).toBe(true);
+    expect(screen.getAllByText(/This is from earlier/)).toHaveLength(1);
+    cleanup();
+    handler = usual;
+    start(threadHref("404"));
+    await screen.findByText("This thread does not exist");
+    expect(screen.queryByRole("textbox")).toBeNull();
+  });
+});
+
+describe("a question with answers to tap", () => {
+  const OUT_OF_DATE = "That choice is out of date: the conversation moved on.";
+  const buttons = ["Blue", "Green"].map((label, n) => [{ label, data: `choice:q-1:${n}` }]);
+  const asks = (answer?: Parameters<typeof session>[0]) => {
+    const it = session(answer);
+    it.r.add(3, "result", "Which colour?", { status: "completed", buttons }, { msg: 9, run: "q-1" });
+    return it;
+  };
+  const choice = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+
+  it("sends the tap once, and then shows the pick", async () => {
+    let answer: (a: Answer) => void = () => {};
+    const { told, r } = asks(() => new Promise((done) => (answer = done)));
+    await enter();
+    expect(screen.queryByRole("link", { name: "Answer in Discord" })).toBeNull();
+    fireEvent.click(choice("Green"));
+    fireEvent.click(choice("Green"));
+    fireEvent.click(choice("Blue"));
+    expect(choice("Blue").disabled).toBe(true);
+    expect(told).toEqual([{ path: `threads/${TALK.id}/choice`, id: expect.stringMatching(/^[0-9a-f]{32}$/), button: "choice:q-1:1" }]);
+    r.add(1, "buttons_removed", "", { prefix: "choice:q-1:" }, { msg: 9 });
+    r.add(0, "tap", "Green", { callback: "choice:q-1:1", label: "Green" }, { ...you, source: "choice_tap", msg: 9 });
+    await act(async () => answer(sent));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Blue" })).toBeNull());
+    expect(told).toHaveLength(1);
+  });
+
+  it("says that it is out of date, and offers it no more", async () => {
+    const { told } = asks(() => refuse(409, "stale", OUT_OF_DATE));
+    await enter();
+    fireEvent.click(choice("Blue"));
+    await screen.findByText(OUT_OF_DATE);
+    fireEvent.click(choice("Green"));
+    expect(told).toHaveLength(1);
+  });
+
+  it("can be tapped again when no answer came, as the same tap", async () => {
+    const { told, reply } = asks(down);
+    await enter();
+    fireEvent.click(choice("Blue"));
+    await screen.findByText(UNKNOWN);
+    reply(() => sent);
+    fireEvent.click(choice("Blue"));
+    await screen.findByText("Sent");
+    expect(told).toHaveLength(2);
+    expect(told[1]).toEqual(told[0]);
+    expect(choice("Green").disabled).toBe(true);
+  });
+
+  it("is what its card on the home page leads to, also when one of a family asks", async () => {
+    const asker = busyHome.waiting.find((w) => w.kind === "choice_pick")!;
+    const { parent, active } = busyHome.families[0]!;
+    for (const thread of [TALK, active.find((t) => t.id !== parent.id)!]) {
+      const waiting = [{ ...asker, thread_id: thread.id, title: thread.title, repo: thread.repo }];
+      const threads = thread === TALK ? [TALK] : [];
+      handler = (path, init) => (path === "home" ? { body: { ...busyHome, threads, waiting } } : usual(path, init));
+      start(homeHref(), paired());
+      const link = await screen.findByRole("link", { name: "Answer here" });
+      expect(link.getAttribute("href")).toBe(threadHref(thread.id));
+      expect(screen.queryByRole("link", { name: "Answer in Discord" })).toBeNull();
+      cleanup();
+    }
   });
 });
