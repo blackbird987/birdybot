@@ -257,9 +257,10 @@ While you work, look at what you have:
     python3 {script} check
     python3 {script} show
 
-`check` names every problem with its place, by the same rules as the app. `show`
-prints the page as text. Both read `.live/` in the project you are in, or the
-folder you name.
+`check` names every problem with its place, by the same rules as the app. Only a
+mistake outside the blocks (in `updated_at`, say) hides the rest of that file, so
+run it again after you fix one. `show` prints the page as text. Both read `.live/`
+in the project you are in, or the folder you name.
 
 ## 7. When it is done
 
