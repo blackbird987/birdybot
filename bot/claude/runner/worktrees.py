@@ -230,8 +230,8 @@ class WorktreeMixin:
         merge back into the repo's default branch.
 
         Guard hook (worktree_guard.py, PreToolUse) covers:
-          - Bash: git -C <repo>, --git-dir/--work-tree <repo>, rm -r <repo>,
-            git worktree remove <self>
+          - Bash: git -C <repo> that can write, --git-dir/--work-tree <repo>,
+            rm -r <repo>, git worktree remove <self>
           - Edit/Write/MultiEdit/NotebookEdit: any file_path/notebook_path
             under the main repo but not under the worktree (path-poisoning
             from a resumed planning session)

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A build may read the main checkout with git again.** The guard refused every `git -C <main repo>`, also a plain `log` or `show`, and about half of its refusals were such reads. An explicit list of reading commands now passes. Everything that can write, unknown options and `--output` are still refused.
+
 ## v0.102.57, Merge, discard and stop from the own app (2026-12-25)
 
 ### Added
