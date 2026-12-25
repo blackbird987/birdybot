@@ -1,4 +1,4 @@
-"""Run every standalone harness in scripts/, one at a time.
+"""Run every standalone harness in scripts/, in two lanes.
 
 Usage::
 
@@ -12,8 +12,13 @@ What it runs: ``scripts/test_*.py``, ``scripts/verify_*.py`` and
 point: ``.claude/test.json`` is a hand-kept list and ten harnesses had fallen
 off it, two of which had quietly rotted because nothing ran them.
 
-Serially, never in parallel. The machine is memory-bound and several
-harnesses spawn subprocesses of their own.
+Never more than two at a time. The machine is memory-bound and several
+harnesses spawn subprocesses of their own, so everything runs one after
+another, except the few in ``BESIDE``: those run one after another in a second
+lane next to it. They are the ones that spend minutes waiting or in Node.js,
+and in one lane they pushed the suite past the ten minutes the tests sensor
+allows on a busy machine. A harness belongs there only when it shares no file
+with another one and is not itself measuring memory or processor use.
 
 Each harness runs under the install's virtualenv python (the bot's own
 ``.venv``, found through ``procutil.install_root`` so a build worktree uses
@@ -47,7 +52,9 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 import argparse
 import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -58,6 +65,13 @@ OPT_OUT: dict[str, str] = {
     "test_session_cgroups": (
         "creates real systemd scopes and runs daemon-reload; run it by hand"
     ),
+}
+
+# Harness file stem -> why it runs in the second lane. See the module docstring.
+BESIDE: dict[str, str] = {
+    "test_app_build": "the app's type check and tests, minutes in Node.js",
+    "test_lifetime_cap": "almost only waits: 50 s for half a second of work",
+    "test_runner_watchdog": "almost only waits: 40 s for half a second of work",
 }
 
 # config attribute -> value forced for every harness. See the module docstring.
@@ -159,20 +173,35 @@ def main() -> int:
     print(f"python: {python}")
     print(f"pinned: {PINNED_CONFIG}")
     results: list[tuple[str, str, float]] = []
-    total_start = time.monotonic()
-    for f in files:
-        if f.stem in OPT_OUT:
-            results.append((f.name, "SKIP", 0.0))
-            print(f"SKIP  {f.name}  ({OPT_OUT[f.stem]})", flush=True)
-            continue
+    printing = threading.Lock()
+
+    def run_and_report(f: Path) -> None:
         status, elapsed, output = run_one(python, f, args.timeout)
-        results.append((f.name, status, elapsed))
-        print(f"{status:<5} {f.name}  {elapsed:.1f}s", flush=True)
-        if status != "PASS" or args.verbose:
-            lines = output.rstrip().splitlines()
-            shown = lines if args.verbose and status == "PASS" else lines[-args.tail:]
-            for line in shown:
-                print(f"    | {line}")
+        with printing:
+            results.append((f.name, status, elapsed))
+            print(f"{status:<5} {f.name}  {elapsed:.1f}s", flush=True)
+            if status != "PASS" or args.verbose:
+                lines = output.rstrip().splitlines()
+                shown = lines if args.verbose and status == "PASS" else lines[-args.tail:]
+                for line in shown:
+                    print(f"    | {line}")
+
+    total_start = time.monotonic()
+    second_lane = ThreadPoolExecutor(max_workers=1)
+    try:
+        beside = [second_lane.submit(run_and_report, f) for f in files
+                  if f.stem in BESIDE and f.stem not in OPT_OUT]
+        for f in files:
+            if f.stem in OPT_OUT:
+                with printing:
+                    results.append((f.name, "SKIP", 0.0))
+                    print(f"SKIP  {f.name}  ({OPT_OUT[f.stem]})", flush=True)
+            elif f.stem not in BESIDE:
+                run_and_report(f)
+        for done in beside:
+            done.result()  # an error in the second lane is an error here
+    finally:
+        second_lane.shutdown(wait=False, cancel_futures=True)
 
     passed = sum(1 for _, s, _ in results if s == "PASS")
     skipped = sum(1 for _, s, _ in results if s == "SKIP")

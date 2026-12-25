@@ -321,7 +321,10 @@ def test_inert() -> None:
         # The harnesses that start it, each on a temp file.
         if path.name in ("test_event_log.py", "test_drain_queue.py", "test_app_inbox.py", "_app_world.py"):
             continue
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        text = path.read_text(encoding="utf-8")
+        if "event_log" not in text:
+            continue
+        for node in ast.walk(ast.parse(text)):
             if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                     and node.func.attr == "start"
                     and getattr(node.func.value, "id", "") == "event_log"):

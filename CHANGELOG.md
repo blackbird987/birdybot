@@ -9,8 +9,9 @@
 
 ### Changed
 - **A paired device can now also let in and forget other devices.** `/app pair` says so.
+- **The bot's own test suite is quicker, so a busy machine is far less likely to run it into its ten-minute limit.** The app's tests and two scripts that mostly wait now run beside the rest, never more than two at a time (about 1 GB at its peak), and four checks no longer parse every Python file over and over. Nothing is skipped and the limit is the same.
 
-Design: `docs/design/shells.md`, and `docs/design/app-server.md`, "Devices". Harnesses: `scripts/test_shells.py`, `scripts/test_app_server.py`, `scripts/test_app_build.py`.
+Design: `docs/design/shells.md`, and `docs/design/app-server.md`, "Devices". Harnesses: `scripts/test_shells.py`, `scripts/test_app_server.py`, `scripts/test_app_build.py`, `scripts/test_run_harnesses.py`.
 
 ## v0.102.60, Start a session anywhere from the own app, with its own mode, effort and model (2026-12-25)
 

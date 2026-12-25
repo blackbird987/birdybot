@@ -42,10 +42,15 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 def _sources():
+    """Every file that names the runner: without the word there is no import of
+    the package and no patch on it, and parsing the rest is the slow part."""
     for base in (ROOT / "bot", ROOT / "scripts"):
         for path in sorted(base.rglob("*.py")):
+            text = path.read_text(encoding="utf-8")
+            if "runner" not in text:
+                continue
             try:
-                yield path, ast.parse(path.read_text(encoding="utf-8"))
+                yield path, ast.parse(text)
             except SyntaxError:
                 continue
 
