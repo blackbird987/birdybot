@@ -460,7 +460,8 @@ class Watcher:
         if self.verdict or ev.get("parent_tool_use_id"):
             return self.verdict
         kind = ev.get("type")
-        content = (ev.get("message") or {}).get("content")
+        said = ev.get("message")      # a refused command's event has a plain string here
+        content = said.get("content") if isinstance(said, dict) else None
         blocks = [b for b in content if isinstance(b, dict)] if isinstance(content, list) else []
         if kind == "system" and ev.get("subtype") == "background_tasks_changed":
             self.tasks = ev.get("tasks") or []

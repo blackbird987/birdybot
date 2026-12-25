@@ -182,6 +182,8 @@ def test_watcher():
     is_([*BACK, *(_bash(f"c{i}", "git status") for i in range(behave.BUSY_CALLS))], "busy",
         "going on with other work is neither")
     is_([_end("Prompt is too long", error=True)], "error", "a run that broke is an error")
+    refused = {"type": "system", "subtype": "permission_denied", "message": "Dangerous rm operation"}
+    is_([refused, *BACK, _end()], "pass", "a refused command's event, whose message is plain text, is passed over")
     sub = {**_bash("s", LOOP), "parent_tool_use_id": "t"}
     _check(_verdict([*BACK, sub]) is None, "verdict: a subagent's calls are not the session's")
 
