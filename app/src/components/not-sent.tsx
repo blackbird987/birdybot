@@ -1,6 +1,6 @@
-import { use, useEffect, useSyncExternalStore } from "react";
+import { use, useEffect } from "react";
 import { useData } from "../lib/data";
-import { LoginContext } from "../lib/login";
+import { LoginContext, useOutbox } from "../lib/login";
 import { useSentNote } from "../lib/note";
 import type { Addressed } from "../lib/outbox";
 import type { OnItsWay } from "../lib/overlay";
@@ -14,13 +14,11 @@ import { statusOf, StatusIcon } from "./status";
 import { Button, buttonVariants } from "./ui/button";
 import { ClipsLine } from "./voice";
 
-const never = () => () => {};
 const NONE: readonly never[] = [];
 
 /** What did not get out, in every thread or only in those of `repo`. */
 export function useStuck(repo?: string): readonly Addressed[] {
-  const outbox = use(LoginContext)?.outbox;
-  const all = useSyncExternalStore(outbox?.subscribe ?? never, () => outbox?.stuck() ?? NONE);
+  const all = useOutbox<readonly Addressed[]>((outbox) => outbox.stuck(), NONE);
   return repo === undefined ? all : all.filter((message) => message.repo === repo);
 }
 
@@ -43,10 +41,7 @@ function useCheck() {
 }
 
 /** What was just sent from here, for `layOver`. */
-export function useOnItsWay(): readonly OnItsWay[] {
-  const outbox = use(LoginContext)?.outbox;
-  return useSyncExternalStore(outbox?.subscribe ?? never, () => outbox?.onItsWay() ?? NONE);
-}
+export const useOnItsWay = (): readonly OnItsWay[] => useOutbox<readonly OnItsWay[]>((outbox) => outbox.onItsWay(), NONE);
 
 const WHY_HELD = "It may hold a secret, so the bot asks about it in Discord first.";
 

@@ -1,10 +1,8 @@
 import { ArrowUp, ExternalLink, LoaderCircle, Mic, Square } from "lucide-react";
-import {
-  type ReactNode, type RefObject, use, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore,
-} from "react";
+import { type ReactNode, type RefObject, use, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThreadSummary } from "../../contract";
 import { bytesOf, MAX_BYTES } from "../lib/clips";
-import { LoginContext } from "../lib/login";
+import { LoginContext, useOutbox } from "../lib/login";
 import { useLeave, useSentNote } from "../lib/note";
 import { type About, type Delivered, MAX_CHARS, type Unsent } from "../lib/outbox";
 import { projectColor } from "../lib/project";
@@ -76,6 +74,8 @@ export function TextBar({ to, about, placeholder, start = "", before, hears, out
   const [text, setText] = useState(() => (outbox && (outbox.draft(to) || start)) ?? "");
   const bar = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  /** Send was tapped, and the clip you were saying is not there yet. */
+  const ending = useRef(false);
   useAboveKeyboard(bar);
   // As high as the text, up to what the class allows.
   useLayoutEffect(() => {
@@ -94,9 +94,13 @@ export function TextBar({ to, about, placeholder, start = "", before, hears, out
     outbox?.keepDraft(to, next);
   };
   const send = async () => {
-    if (!outbox || nothing || tooLong || tooMuch || voice.state === "asking") return;
+    if (!outbox || nothing || tooLong || tooMuch || voice.state === "asking" || ending.current) return;
     // What you are saying goes along. When there is nothing to keep of it, you decide again.
-    if (voice.state === "recording" && !(await voice.finish())) return;
+    if (voice.state === "recording") {
+      ending.current = true;
+      const more = await voice.finish().finally(() => (ending.current = false));
+      if (!more) return;
+    }
     if (bytesOf(outbox.draftClips(to)) > MAX_BYTES) return;
     sent(outbox.send(to, about, words));
     write("");
@@ -209,8 +213,6 @@ export const Composer = ({ thread, hears, outdated }: { thread: ThreadSummary; h
 );
 
 const NOTHING: readonly Unsent[] = [];
-const never = () => () => {};
-
 const NONE: ReadonlySet<string> = new Set();
 
 /** What you sent from here, until the thread itself has it. `arrived` is what it has. */
@@ -223,7 +225,7 @@ export function OnTheWay({ to, about, discord = null, arrived = NONE }: {
 }) {
   const outbox = use(LoginContext)?.outbox;
   const sent = useSent(to, about);
-  const all = useSyncExternalStore(outbox?.subscribe ?? never, () => outbox?.of(to) ?? NOTHING);
+  const all = useOutbox((from) => from.of(to), NOTHING);
   useEffect(() => {
     const over = all.filter((message) => arrived.has(message.id));
     if (over.length > 0) outbox?.remove(to, over.map((message) => message.id));

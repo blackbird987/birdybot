@@ -483,13 +483,10 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
         at = _finished(inst)
         if at is None:
             continue
-        def fresh(max_age: float, at: float = at, tid: str = ref.thread_id) -> bool:
-            return c.fresh(at, max_age, tid)
-
         repo = inst.repo_name or ref.repo
         child = bool(ref.parent_thread_id)  # its parent's wave answers for it
         if getattr(inst, "manual_recovery_needed", False):
-            if fresh(FAILURE_MAX_AGE):
+            if c.fresh(at, FAILURE_MAX_AGE, ref.thread_id):
                 yield c.item("manual_recovery", f"recovery:{inst.id}", repo=repo,
                              thread_id=ref.thread_id, title=_title(ref, inst),
                              detail=one_line(inst.manual_recovery_reason or "", DETAIL_CHARS),
@@ -497,17 +494,17 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
             continue
         if child:
             continue
-        if inst.needs_input and fresh(QUESTION_MAX_AGE):
+        if inst.needs_input and c.fresh(at, QUESTION_MAX_AGE, ref.thread_id):
             yield c.item("question", f"question:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst), since=at)
-        elif (inst.status == InstanceStatus.FAILED and fresh(FAILURE_MAX_AGE)
+        elif (inst.status == InstanceStatus.FAILED and c.fresh(at, FAILURE_MAX_AGE, ref.thread_id)
               and inst.origin not in _FAILURE_NOT_SHOWN):
             yield c.item("failed_run", f"failed:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst),
                          detail=one_line((inst.error or "").splitlines()[0] if inst.error else "",
                                          DETAIL_CHARS),
                          since=at)
-        elif (getattr(inst, "decided_away", False) and fresh(YOUR_TURN_MAX_AGE)
+        elif (getattr(inst, "decided_away", False) and c.fresh(at, YOUR_TURN_MAX_AGE, ref.thread_id)
               and inst.status == InstanceStatus.COMPLETED
               and (ref.last_human_at or 0) < at):
             # Quiet hours calls the owner has not seen yet. Closes when anyone

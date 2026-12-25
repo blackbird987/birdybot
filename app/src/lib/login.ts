@@ -83,6 +83,15 @@ export function usePaired(): boolean {
   return useSyncExternalStore(device?.subscribe ?? never, () => !device || device.token() !== null);
 }
 
+/**
+ * What `read` gives, kept up to date. It has to be the same thing again while
+ * nothing changed. `none` where nothing can be sent.
+ */
+export function useOutbox<T>(read: (outbox: Outbox) => T, none: T): T {
+  const outbox = use(LoginContext)?.outbox;
+  return useSyncExternalStore(outbox?.subscribe ?? never, () => (outbox ? read(outbox) : none));
+}
+
 /** What `/app devices` calls this one. */
 export function deviceName(agent: string): string {
   const kinds: [RegExp, string][] = [

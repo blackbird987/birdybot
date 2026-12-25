@@ -34,7 +34,7 @@ from aiohttp.http_exceptions import BadHttpMessage
 from bot.app_server import live_page
 from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Clip, Inbox, NotSent, Start, State
+from bot.app_server.inbox import ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Start, State
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
@@ -529,7 +529,7 @@ class Api:
             state = await self._inbox.earlier(tid, client_id)
             if state is None:
                 if not self._inbox.hears:
-                    raise NotSent("unavailable", "The bot can't write out voice: it has no OpenAI key.")
+                    raise NotSent("unavailable", NO_VOICE)
                 text, clips = await self._upload(request, client_id)
                 state = await self._inbox.say(tid, client_id, text, clips)
             return self._sent(client_id, state)

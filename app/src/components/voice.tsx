@@ -1,8 +1,8 @@
 import { Mic, Pause, Play, X } from "lucide-react";
-import { use, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { bytesOf, type Clip, MAX_BYTES, MAX_CLIPS } from "../lib/clips";
 import { duration } from "../lib/format";
-import { LoginContext } from "../lib/login";
+import { LoginContext, useOutbox } from "../lib/login";
 import { type End, record, type Recording, whyNotStarted, whyNoVoice } from "../lib/recorder";
 import { Button } from "./ui/button";
 
@@ -11,7 +11,6 @@ import { Button } from "./ui/button";
  * it goes in one message. The bot writes them out only when you send it.
  */
 
-const never = () => () => {};
 const NONE: readonly Clip[] = [];
 
 const DEAF = "The bot can't write out voice yet: it needs an OpenAI key (OPENAI_API_KEY in its .env).";
@@ -33,7 +32,7 @@ const silence = () => playing?.pause();
 /** The clips in the draft of `to`, and recording one more. `hears`: whether the bot can do something with it. */
 export function useVoice(to: string, hears: boolean) {
   const outbox = use(LoginContext)?.outbox;
-  const clips = useSyncExternalStore(outbox?.subscribe ?? never, () => outbox?.draftClips(to) ?? NONE);
+  const clips = useOutbox((from) => from.draftClips(to), NONE);
   const [state, setState] = useState<"idle" | "asking" | "recording">("idle");
   const [since, setSince] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);

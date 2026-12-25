@@ -20,11 +20,12 @@ State = Literal["sent", "held"]
 Action = Literal["merge", "discard", "stop"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
 
-
 # How long writing out all clips of one message may take. The app waits longer
 # than this and the upload together (VOICE_TIMEOUT in app/src/lib/client.ts), so
 # that it always hears from the bot what went wrong.
 HEAR_SECS = 180.0
+# What the owner reads when ``Inbox.hears`` is false.
+NO_VOICE = "The bot can't write out voice: it has no OpenAI key."
 
 
 @dataclass(frozen=True)

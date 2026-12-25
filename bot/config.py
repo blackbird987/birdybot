@@ -1409,8 +1409,8 @@ EVENT_LOG_FILE: Path = DATA_DIR / "events.db"
 EVENT_LOG_ENABLED: bool = os.getenv("EVENT_LOG_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 # The own app's server (bot/app_server/). It listens on this machine's tailnet
 # address and on 127.0.0.1 (for `tailscale serve`), and only while a device is
-# paired or a pairing code is open. Port 0 means never. APP_HOST replaces the address, for tests on 127.0.0.1.
-# docs/design/app-server.md
+# paired or a pairing code is open. Port 0 means never. APP_HOST replaces the
+# tailnet address, for tests on 127.0.0.1. docs/design/app-server.md
 APP_PORT: int = int(os.getenv("APP_PORT", "8082"))
 APP_HOST: str = os.getenv("APP_HOST", "").strip()
 APP_DIR: Path = DATA_DIR / "app"

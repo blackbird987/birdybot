@@ -38,7 +38,9 @@ from typing import TYPE_CHECKING, Any
 import discord
 
 from bot import config
-from bot.app_server.inbox import ACTIONS, HEAR_SECS, HELD, SENT, Action, Clip, NotSent, Start, State
+from bot.app_server.inbox import (
+    ACTIONS, HEAR_SECS, HELD, NO_VOICE, SENT, Action, Clip, NotSent, Start, State,
+)
 from bot.discord import inbound, mirror, secret_door
 from bot.discord.access import AccessResult
 from bot.engine import live_state, quiet, recap, snooze, waiting
@@ -334,11 +336,11 @@ class AppInbox:
         if not clips:
             return []
         if not self.hears:
-            raise NotSent("unavailable", "The bot can't write out voice: it has no OpenAI key.")
+            raise NotSent("unavailable", NO_VOICE)
         gate = asyncio.Semaphore(_HEAR_AT_ONCE)
 
         def name(place: int) -> str:
-            return f"Voice clip {place + 1}" if len(clips) > 1 else "Your voice clip"
+            return secret_door.clip_name(place, len(clips)).capitalize()
 
         async def one(place: int, clip: Clip) -> str:
             async with gate:

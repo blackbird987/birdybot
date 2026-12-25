@@ -537,8 +537,9 @@ export interface StartRequest {
   about: { kind: "page" } | { kind: "row"; card: string; row: string };
 }
 
+/** Also what `GET sends/{id}` says about anything that was sent before. */
 export interface StartResponse extends SentResponse {
-  /** The session that was started, also when what was typed is held. */
+  /** The session it went to, also when it is held. Empty as long as that is still being opened. */
   thread_id: string;
 }
 

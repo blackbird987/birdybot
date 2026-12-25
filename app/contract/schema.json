@@ -3848,7 +3848,7 @@
         },
         "thread_id": {
           "type": "string",
-          "description": "The session that was started, also when what was typed is held."
+          "description": "The session it went to, also when it is held. Empty as long as that is still being opened."
         }
       },
       "required": [
@@ -3856,7 +3856,8 @@
         "state",
         "thread_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "Also what `GET sends/{id}` says about anything that was sent before."
     },
     "StreamMessage": {
       "anyOf": [

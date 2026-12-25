@@ -825,6 +825,20 @@ async def test_voice_door() -> None:
             await settle()
             check(not inbox._open and not secret_door._holds and len(log.turns) == 1, "and so does one that can't be asked", (inbox._open, len(log.turns)))
 
+            bot.posts.refuse = False
+            for answer, asked in ("no", 1), ("yes", 3):
+                secret_door._not_secret.clear()
+                bot.posts.sent.clear()
+                bot.posts.edits.clear()
+                turns = len(log.turns)
+                await inbox.say(T, new_id(), f"{WORDS} {UNSURE}", clips(maybe, maybe))
+                while secret_door._holds:
+                    await secret_door.resolve_hold(bot, hold_id(), answer)
+                    await settle()
+                got = log.turns[-1][1]
+                check(len(bot.posts.sent) == asked and len(log.turns) == turns + 1 and got.count(UNSURE) == (3 if answer == "no" else 0),
+                      f'the same value in all three, answered with "{answer}": asked {asked} time{"s"[:asked > 1]}', (len(bot.posts.sent), got))
+
     print("\nA door that breaks on a clip")
     async with running() as log:
         for label, target, change in (

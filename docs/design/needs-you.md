@@ -103,8 +103,9 @@ leave out the same sessions.
 - **At most 14 days.** Old records go when a new one is written.
 - **It is not a word of the owner.** It leaves `last_human_at` alone.
 - `/list attention` ends with one line that says how many are put off and when the
-  first is back. The Ark and the rooms do not mention them. Setting one and taking it back redraws (`notify_changed`), one
-  that runs out is seen by the 5-minute sweep.
+  first is back. The Ark and the rooms do not mention them. Setting one and taking
+  it back redraws (`notify_changed`), one that runs out is seen by the 5-minute
+  sweep.
 - **A question with one-tap answers expires after 7 days** (`choices.expire_stale`),
   put off or not. Then the thread comes back as "your turn" and the answer has to
   be typed.

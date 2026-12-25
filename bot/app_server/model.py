@@ -390,7 +390,8 @@ class World:
         return {
             "kind": item.kind, "key": item.key, "repo": self._item_repo(item, tid), "thread_id": tid,
             "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
-            "detail": plain_line(item.detail, LINE_CHARS), "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
+            "detail": plain_line(item.detail, LINE_CHARS),
+            "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
             "discord_url": self._link(channel) if channel else None,
         }
 

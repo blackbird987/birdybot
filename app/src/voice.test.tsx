@@ -310,6 +310,20 @@ describe("voice clips", () => {
     await home();
     await waitFor(() => expect(uploads.map((u) => u.parts)).toEqual([[["clip", WEBM, "still talking"]]]));
   });
+
+  it("go out once when Send is tapped twice while you are talking", async () => {
+    await enter();
+    fireEvent.change(await field(), { target: { value: "And this" } });
+    mic.says = "still talking";
+    await start();
+    mic.wait(5);
+    press("Send");
+    press("Send");
+    await home();
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]?.parts.map((part) => part[2])).toEqual(["And this", "still talking"]);
+    expect(texts).toEqual([]);
+  });
 });
 
 describe("the microphone button", () => {

@@ -1131,7 +1131,7 @@ async def screen_app(
         elif findings:
             door.transcripts[place] = REMOVED
             report.notes.append(
-                f"{_app_clip(place, len(heard)).capitalize()} sounded like it held a secret, so "
+                f"{clip_name(place, len(heard)).capitalize()} sounded like it held a secret, so "
                 "the session gets `[secret removed]` instead. I stored nothing, because speech "
                 "to text gets keys wrong. OpenAI already has the audio, so treat it as exposed."
             )
@@ -1140,22 +1140,26 @@ async def screen_app(
         return door
 
     async def ask_next(door: DoorResult) -> None:
-        if not questions:
-            await resume(door)
-            return
-        place, asks = questions.pop(0)
-        if not await _open_hold(
-            bot, message=None, access=access, channel_id=channel_id, repo=report.repo,
-            door=door, asks=asks, route=False, resume=ask_next, from_app=True, on_drop=on_drop,
-            voice_att=place, transcript="" if place is None else heard[place],
-            app_clip="" if place is None else _app_clip(place, len(heard)),
-        ):
+        while questions:
+            place, found = questions.pop(0)
+            # Asked once: what is typed can be said too, or be in two clips.
+            if not (asks := _open_asks(found)):
+                continue
+            if await _open_hold(
+                bot, message=None, access=access, channel_id=channel_id, repo=report.repo,
+                door=door, asks=asks, route=False, resume=ask_next, from_app=True, on_drop=on_drop,
+                voice_att=place, transcript="" if place is None else heard[place],
+                app_clip="" if place is None else clip_name(place, len(heard)),
+            ):
+                return
             on_drop()
             raise HoldNotOpened
+        await resume(door)
 
     await ask_next(door)
     return None
 
 
-def _app_clip(place: int, of: int) -> str:
+def clip_name(place: int, of: int) -> str:
+    """What the owner reads for one of the clips in a message from the app."""
     return "your voice clip" if of == 1 else f"voice clip {place + 1}"

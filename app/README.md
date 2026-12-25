@@ -61,9 +61,10 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   code blocks and headings. `data.ts` is what the screens call for data, and
   asks again while the page is visible. `client.ts` asks the server, `login.ts`
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
-  on the phone until the thread shows it), `recorder.ts` records one voice clip and
-  `clips.ts` keeps them in the browser with the limits for them, `overlay.ts` shows that session as
-  working before the bot does, `refused.ts` says why something was not sent,
+  on the phone until the thread shows it), `recorder.ts` records one voice clip,
+  `clips.ts` keeps the clips in the browser and has their limits, `overlay.ts` shows a
+  session you just wrote to as working before the bot does, `refused.ts` says why
+  something was not sent,
   `later.ts` when "tonight" is, `note.ts` holds the short note at the bottom,
   `pages.ts` is the small memory that makes going back instant, `router.ts` the
   addresses. `live.ts` says how old a result is and `chart.ts` works
