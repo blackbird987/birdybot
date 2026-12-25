@@ -412,7 +412,8 @@ function didNotHappen(event: KnownEvent): boolean {
 function replaceButtons(item: ContentItem, rows: Button[][]) {
   const next = toButtons(rows);
   const picked = new Set(item.buttons.filter((b) => b.picked).map((b) => b.data));
-  for (const b of next) b.picked = picked.has(b.data);
+  // Only a question is asked once. Merge can be offered again after it failed.
+  for (const b of next) b.picked = b.choice && picked.has(b.data);
   const offersChoice = next.some((b) => b.choice);
   const oldChoices = item.buttons.filter((b) => b.choice);
   if (!offersChoice && oldChoices.length > 0) {

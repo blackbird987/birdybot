@@ -1,6 +1,7 @@
 import { ChevronRight, Network } from "lucide-react";
 import { type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
+import { type Act, ActingContext, BranchCard, StopRun, useActing } from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
 import { DiscordLink, type Heading } from "../components/links";
@@ -12,7 +13,7 @@ import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
 import { type ThreadView, useData, useThread } from "../lib/data";
-import { costOf, dollars, openPoints, threadFacts } from "../lib/facts";
+import { branchButtons, costOf, dollars, openPoints, threadFacts } from "../lib/facts";
 import {
   type AnswerItem, type ContentItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn, type ViewItem,
 } from "../lib/fold";
@@ -135,6 +136,7 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
           </ol>
         </Unfold>
       )}
+      {going && <StopRun />}
     </section>
   );
 }
@@ -393,8 +395,9 @@ function useFirstWhole(turns: readonly Turn[]): number {
   return first;
 }
 
-function Thread({ view }: { view: ThreadView }) {
-  const { thread, live, items, refresh } = view;
+function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
+  const { thread, live, items, actions, refresh } = view;
+  const acting = useActing(act, actions);
   const turns = groupTurns(items);
   const arrived = useMemo(
     () => new Set(items.flatMap((item) => (item.type === "said" && item.clientId !== null ? [item.clientId] : []))),
@@ -404,7 +407,9 @@ function Thread({ view }: { view: ThreadView }) {
   const last = turns.at(-1);
   // It can have started on an earlier page, and then there is no run to put it with.
   const shown = last?.items.some((item) => item.type === "run" && !isRunOver(item.state));
-  return (
+  // Only the last turn still counts, and only when nothing else here says where to go.
+  const elsewhere = thread.state === "waiting" && openPoints(items).length === 0 ? branchButtons(last?.items ?? []) : [];
+  const page = (
     <main className="px-4 pt-3">
       {last ? <ThreadStart view={view} /> : <NothingRecorded view={view} />}
       {turns.map((turn, n) =>
@@ -418,13 +423,16 @@ function Thread({ view }: { view: ThreadView }) {
         ),
       )}
       {live && !shown && (
-        <p className="mt-5 flex gap-3 rounded-[1.125rem] bg-card p-4 text-[0.9375rem]">
-          <StatusIcon status={statusOf(live.state)} />
-          <span className="min-w-0 wrap-anywhere">
-            <span className="block font-semibold">{live.headline}</span>
-            <span className="text-sm text-muted-foreground">{live.activity}</span>
-          </span>
-        </p>
+        <section aria-label="Running" className="mt-5 overflow-hidden rounded-[1.125rem]">
+          <p className="flex gap-3 bg-card p-4 text-[0.9375rem]">
+            <StatusIcon status={statusOf(live.state)} />
+            <span className="min-w-0 wrap-anywhere">
+              <span className="block font-semibold">{live.headline}</span>
+              <span className="text-sm text-muted-foreground">{live.activity}</span>
+            </span>
+          </p>
+          <StopRun />
+        </section>
       )}
       <OnTheWay
         to={thread.id}
@@ -433,9 +441,11 @@ function Thread({ view }: { view: ThreadView }) {
         arrived={arrived}
         onSend={(sent) => void sent.then(refresh)}
       />
+      <BranchCard branch={actions.branch} elsewhere={elsewhere} discordUrl={thread.discord_url} />
       <Facts view={view} />
     </main>
   );
+  return <ActingContext value={acting}>{page}</ActingContext>;
 }
 
 export function ThreadScreen({ id, family: familyOpen }: { id: string; family: boolean }) {
@@ -450,6 +460,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
     () => login && ((tap, button) => login.pick(id, tap, button).finally(refresh)),
     [login, id, refresh],
   );
+  const act: Act | null = login && ((tap, action, run) => login.act(id, tap, action, run).finally(refresh));
   useTitle(heading?.title ?? "Thread");
   useScroll(loaded.state === "ready", { start: () => root.current?.querySelector(START) ?? null });
   if (loaded.state === "ready" && !view) {
@@ -469,7 +480,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
       <div className="flex-1">
         <PickContext value={pick}>
           <Content loaded={loaded} footer>
-            {(value) => value && <Thread view={value} />}
+            {(value) => value && <Thread view={value} act={act} />}
           </Content>
         </PickContext>
       </div>
