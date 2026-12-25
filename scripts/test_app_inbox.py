@@ -1315,6 +1315,7 @@ async def test_settings() -> None:
 
     def real_end() -> ClaudeBot:
         bot = new_bot()
+        bot._idle_timers, bot._sleep_gen = {}, {}
         bot._after_turn = MethodType(ClaudeBot._after_turn, bot)
         return bot
 
@@ -1336,6 +1337,7 @@ async def test_settings() -> None:
             await AppInbox(bot).say(T, new_id(), WORDS)
             await settle()
             check(bot._forums.persisted > 0 and (thread.mode, thread.effort, thread.model) == want, f"{label}: that is what holds after it", thread)
+            check(T in bot._idle_timers, "and the turn came to its real end")
 
     async def typed(ctx, _prompt) -> None:  # noqa: ANN001
         ctx.mode = "explore"  # what /mode in the thread does
