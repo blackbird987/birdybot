@@ -58,7 +58,7 @@ from bot.discord.adapter import DiscordMessenger  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
-from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds  # noqa: E402
+from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
@@ -976,6 +976,40 @@ async def test_action() -> None:
             check(len(calls) == 1, "once", calls)
 
 
+async def test_snooze() -> None:
+    print("\nPut off until later")
+    async with running() as log:
+        bot = new_bot()
+        store, thread, inbox, one = bot._store, bot._forums.thread_to_project(T)[1], AppInbox(bot), new_id()
+        changed = MagicMock()
+        until = time.time() + 3600
+        human = thread.last_human_at
+        with patched(waiting, _listener=changed):
+            for label, bad in {"a time that is over": time.time() - 1, "more than two weeks": time.time() + 15 * 86_400, "no number": float("nan")}.items():
+                check(await refused(inbox.snooze(T, new_id(), bad)) == "bad_request", f"refused: {label}")
+            check(await refused(inbox.snooze("5", new_id(), until)) == "not_found", "a thread nobody knows")
+            check(store.get_snooze(T) is None and not changed.called, "none of these did anything")
+            check(await inbox.snooze(T, one, until) == SENT and store.get_snooze(T)["until"] == until, "it is stored")
+            check(changed.call_count == 1, "and the lists in Discord are drawn again")
+            check(await inbox.snooze(T, one, until + 60) == SENT and store.get_snooze(T)["until"] == until and changed.call_count == 1,
+                  "the same id again changes nothing")
+            check(await refused(inbox.snooze(OTHER, one, until)) == "bad_request", "and belongs to one session")
+            check(quiet._state(store).get("owner_seen", 0) > time.time() - 60, "the owner is here")
+            check(thread.last_human_at == human, "but said nothing in the thread")
+            kept = StateStore(store._file, store._results_dir)
+            check(kept.get_snooze(T)["until"] == until and await AppInbox(new_bot(kept)).snooze(T, one, until) == SENT, "after a restart both are still known")
+            check(await inbox.snooze(T, new_id(), None) == SENT and store.get_snooze(T) is None and changed.call_count == 2, "it can be taken back")
+            tracks(bot, ran(bot))
+            check(await refused(inbox.snooze(T, new_id(), until)) == "stale" and store.get_snooze(T) is None, "a session that works has nothing to put off")
+            check(await inbox.snooze(OTHER, new_id(), until) == SENT, "which says nothing about another one")
+            bot._forums.user_control_thread_ids.add(OTHER)
+            check(await refused(inbox.snooze(OTHER, new_id(), until)) == "not_found", "and a control room is no session")
+            await inbox.stop()
+            check(await refused(inbox.snooze(T, new_id(), None)) == "unavailable", "a bot that stops takes nothing")
+        await settle()
+        check(not log.turns and not log.events and not bot.threads[T].messages, "no turn, and nothing is said anywhere", log.events)
+
+
 async def test_action_for_real() -> None:
     print("\nOn a real branch of a throwaway repo")
 
@@ -1295,7 +1329,7 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_failures, test_choice, test_action, test_action_for_real, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_failures, test_choice, test_action, test_snooze, test_action_for_real, test_who_said_it,
          test_start, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

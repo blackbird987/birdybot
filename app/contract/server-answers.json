@@ -11,6 +11,7 @@
     "title": "Which harbors come first",
     "detail": "",
     "since": 1799994000.0,
+    "back_at": null,
     "hidden": false,
     "discord_url": "https://discord.com/channels/1/9000000000000000073"
    },
@@ -22,6 +23,7 @@
     "title": "Photos from the drone",
     "detail": "The drone folder is empty.",
     "since": 1799902800.0,
+    "back_at": null,
     "hidden": false,
     "discord_url": "https://discord.com/channels/1/9000000000000000064"
    },
@@ -33,6 +35,7 @@
     "title": "Ships by length",
     "detail": "claude-bot/t-80 is built, not merged",
     "since": 1799931600.0,
+    "back_at": null,
     "hidden": false,
     "discord_url": "https://discord.com/channels/1/9000000000000000066"
    },
@@ -44,6 +47,7 @@
     "title": "A page for the harvest",
     "detail": "Add the weights (+1 more)",
     "since": 1799823600.0,
+    "back_at": null,
     "hidden": false,
     "discord_url": "https://discord.com/channels/1/9000000000000000062"
    },
@@ -55,6 +59,7 @@
     "title": "A calendar that works on a phone",
     "detail": "",
     "since": 1799998800.0,
+    "back_at": null,
     "hidden": false,
     "discord_url": "https://discord.com/channels/1/9000000000000000067"
    },
@@ -66,6 +71,7 @@
     "title": "Ships that arrive at night",
     "detail": "",
     "since": 1799906400.0,
+    "back_at": null,
     "hidden": false,
     "discord_url": "https://discord.com/channels/1/9000000000000000063"
    }
@@ -116,6 +122,7 @@
     "state": "queued"
    }
   ],
+  "snoozed": [],
   "families": [
    {
     "parent": {
@@ -134,6 +141,7 @@
      "needs_you": 0,
      "your_turn": 0,
      "failed": 1,
+     "snoozed": 0,
      "done": 4
     },
     "active": [
@@ -270,6 +278,7 @@
      "title": "Which harbors come first",
      "detail": "",
      "since": 1799994000.0,
+     "back_at": null,
      "hidden": false,
      "discord_url": "https://discord.com/channels/1/9000000000000000073"
     },
@@ -281,6 +290,7 @@
      "title": "Ships by length",
      "detail": "claude-bot/t-80 is built, not merged",
      "since": 1799931600.0,
+     "back_at": null,
      "hidden": false,
      "discord_url": "https://discord.com/channels/1/9000000000000000066"
     },
@@ -292,6 +302,7 @@
      "title": "A calendar that works on a phone",
      "detail": "",
      "since": 1799998800.0,
+     "back_at": null,
      "hidden": false,
      "discord_url": "https://discord.com/channels/1/9000000000000000067"
     },
@@ -303,6 +314,7 @@
      "title": "Ships that arrive at night",
      "detail": "",
      "since": 1799906400.0,
+     "back_at": null,
      "hidden": false,
      "discord_url": "https://discord.com/channels/1/9000000000000000063"
     }
@@ -342,6 +354,7 @@
      "state": "queued"
     }
    ],
+   "snoozed": [],
    "families": [
     {
      "parent": {
@@ -360,6 +373,7 @@
       "needs_you": 0,
       "your_turn": 0,
       "failed": 1,
+      "snoozed": 0,
       "done": 4
      },
      "active": [
@@ -813,6 +827,7 @@
      "title": "Photos from the drone",
      "detail": "The drone folder is empty.",
      "since": 1799902800.0,
+     "back_at": null,
      "hidden": false,
      "discord_url": "https://discord.com/channels/1/9000000000000000064"
     },
@@ -824,6 +839,7 @@
      "title": "A page for the harvest",
      "detail": "Add the weights (+1 more)",
      "since": 1799823600.0,
+     "back_at": null,
      "hidden": false,
      "discord_url": "https://discord.com/channels/1/9000000000000000062"
     }
@@ -852,6 +868,7 @@
      "state": "stalled"
     }
    ],
+   "snoozed": [],
    "families": [],
    "repo": {
     "name": "orchard",
@@ -965,6 +982,7 @@
         "needs_you": 0,
         "your_turn": 0,
         "failed": 0,
+        "snoozed": 0,
         "done": 33
        },
        "active": [],
@@ -987,6 +1005,7 @@
    "generated_at": 1800000000.0,
    "waiting": [],
    "running": [],
+   "snoozed": [],
    "families": [],
    "repo": {
     "name": "lantern",
@@ -1024,6 +1043,7 @@
    "generated_at": 1800000000.0,
    "waiting": [],
    "running": [],
+   "snoozed": [],
    "families": [],
    "repo": {
     "name": "magpie",
@@ -1064,6 +1084,7 @@
    "generated_at": 1800000000.0,
    "waiting": [],
    "running": [],
+   "snoozed": [],
    "families": [],
    "repo": {
     "name": "driftwood",
@@ -1948,6 +1969,7 @@
      "needs_you": 0,
      "your_turn": 0,
      "failed": 1,
+     "snoozed": 0,
      "done": 4
     },
     "active": [
@@ -2011,7 +2033,10 @@
    },
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": {
+     "until": null
+    }
    },
    "live_page": false
   },
@@ -2094,6 +2119,7 @@
      "needs_you": 0,
      "your_turn": 0,
      "failed": 1,
+     "snoozed": 0,
      "done": 4
     },
     "active": [
@@ -2157,7 +2183,8 @@
    },
    "actions": {
     "stop": "q-7",
-    "branch": null
+    "branch": null,
+    "later": null
    },
    "live_page": false
   },
@@ -2183,7 +2210,8 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": null
    },
    "live_page": false
   },
@@ -2209,7 +2237,8 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": null
    },
    "live_page": false
   },
@@ -2260,7 +2289,10 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": {
+     "until": null
+    }
    },
    "live_page": false
   },
@@ -2329,7 +2361,10 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": {
+     "until": null
+    }
    },
    "live_page": false
   },
@@ -2355,7 +2390,8 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": null
    },
    "live_page": true
   }
@@ -3209,7 +3245,10 @@
   "family": null,
   "actions": {
    "stop": null,
-   "branch": null
+   "branch": null,
+   "later": {
+    "until": null
+   }
   },
   "live_page": false
  },
@@ -3285,6 +3324,9 @@
      "name": "claude-bot/t-90",
      "into": "master",
      "busy": false
+    },
+    "later": {
+     "until": null
     }
    },
    "live_page": false
@@ -3389,6 +3431,9 @@
      "name": "claude-bot/t-91",
      "into": "master",
      "busy": false
+    },
+    "later": {
+     "until": null
     }
    },
    "live_page": false
@@ -3469,7 +3514,8 @@
    "family": null,
    "actions": {
     "stop": "q-92",
-    "branch": null
+    "branch": null,
+    "later": null
    },
    "live_page": false
   },
@@ -3535,7 +3581,10 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": {
+     "until": null
+    }
    },
    "live_page": false
   },
@@ -3610,6 +3659,9 @@
      "name": "claude-bot/t-94",
      "into": "master",
      "busy": true
+    },
+    "later": {
+     "until": null
     }
    },
    "live_page": false
@@ -3680,7 +3732,10 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": {
+     "until": null
+    }
    },
    "live_page": false
   },
@@ -3716,7 +3771,458 @@
    "family": null,
    "actions": {
     "stop": null,
-    "branch": null
+    "branch": null,
+    "later": null
+   },
+   "live_page": false
+  }
+ },
+ "snoozed": {
+  "home": {
+   "generated_at": 1800000000.0,
+   "waiting": [
+    {
+     "kind": "chain_paused",
+     "key": "chain:s-9000000000000000077",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000077",
+     "title": "Knots with pictures",
+     "detail": "paused: a step failed",
+     "since": 1799982000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000077"
+    },
+    {
+     "kind": "failed_run",
+     "key": "failed:q-14",
+     "repo": "orchard",
+     "thread_id": "9000000000000000064",
+     "title": "Photos from the drone",
+     "detail": "The drone folder is empty.",
+     "since": 1799902800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000064"
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:t-91",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000084",
+     "title": "Prices per meter",
+     "detail": "claude-bot/t-91 is built, not merged",
+     "since": 1799989200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000084"
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:q-94",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000074",
+     "title": "Longer ropes",
+     "detail": "claude-bot/t-94 is built, not merged",
+     "since": 1799980200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000074"
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:t-80",
+     "repo": "harbor",
+     "thread_id": "9000000000000000066",
+     "title": "Ships by length",
+     "detail": "claude-bot/t-80 is built, not merged",
+     "since": 1799931600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000066"
+    },
+    {
+     "kind": "open_items",
+     "key": "open:9000000000000000062:1799823600",
+     "repo": "orchard",
+     "thread_id": "9000000000000000062",
+     "title": "A page for the harvest",
+     "detail": "Add the weights (+1 more)",
+     "since": 1799823600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000062"
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000067",
+     "repo": "harbor",
+     "thread_id": "9000000000000000067",
+     "title": "A calendar that works on a phone",
+     "detail": "",
+     "since": 1799998800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000067"
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000093",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000093",
+     "title": "Rope in two colours",
+     "detail": "",
+     "since": 1799997000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000093"
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000069",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000069",
+     "title": "Ropes for a swing",
+     "detail": "",
+     "since": 1799974800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000069"
+    }
+   ],
+   "running": [
+    {
+     "instance_id": "q-92",
+     "thread_id": "9000000000000000081",
+     "repo": "ropewalk",
+     "title": "Order by phone",
+     "headline": "Resolving a merge conflict",
+     "activity": "Reading both sides",
+     "started_at": 1799999820.0,
+     "context_pct": 12,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-7",
+     "thread_id": "9000000000000000091",
+     "repo": "orchard",
+     "title": "One date picker for both projects",
+     "headline": "Move the date picker into its own part",
+     "activity": "Editing the date picker",
+     "started_at": 1799999640.0,
+     "context_pct": 41,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-8",
+     "thread_id": "9000000000000000087",
+     "repo": "orchard",
+     "title": "Count apples behind leaves",
+     "headline": "Count apples behind leaves",
+     "activity": "Running the photo set",
+     "started_at": 1799997600.0,
+     "context_pct": 72,
+     "state": "stalled"
+    },
+    {
+     "instance_id": "t-70",
+     "thread_id": "9000000000000000080",
+     "repo": "harbor",
+     "title": "Tides in the berth list",
+     "headline": "Between two steps",
+     "activity": "",
+     "started_at": 1799999880.0,
+     "context_pct": null,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-96",
+     "thread_id": "9000000000000000070",
+     "repo": "ropewalk",
+     "title": "Weigh a rope by its length",
+     "headline": "A start that waits",
+     "activity": "Waits for the usage limit",
+     "started_at": 1799999400.0,
+     "context_pct": null,
+     "state": "queued"
+    },
+    {
+     "instance_id": "ab12",
+     "thread_id": "9000000000000000065",
+     "repo": "harbor",
+     "title": "Print the week on one page",
+     "headline": "Make it fit on A4",
+     "activity": "Waits for the restart",
+     "started_at": 1799999700.0,
+     "context_pct": null,
+     "state": "queued"
+    }
+   ],
+   "snoozed": [
+    {
+     "kind": "question",
+     "key": "question:q-50",
+     "repo": "harbor",
+     "thread_id": "9000000000000000073",
+     "title": "Which harbors come first",
+     "detail": "",
+     "since": 1799994000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000073",
+     "until": 1800010800.0
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000063",
+     "repo": "harbor",
+     "thread_id": "9000000000000000063",
+     "title": "Ships that arrive at night",
+     "detail": "",
+     "since": 1799906400.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000063",
+     "until": 1800043200.0
+    }
+   ],
+   "families": [
+    {
+     "parent": {
+      "id": "9000000000000000067",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "state": "your_turn",
+      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+      "last_activity_at": 1799998800.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000067",
+      "pinned": false,
+      "parent": null
+     },
+     "counts": {
+      "running": 1,
+      "needs_you": 0,
+      "your_turn": 0,
+      "failed": 1,
+      "snoozed": 0,
+      "done": 4
+     },
+     "active": [
+      {
+       "id": "9000000000000000091",
+       "title": "One date picker for both projects",
+       "repo": "orchard",
+       "state": "running",
+       "last_line": "First half done: the picker is one component now.",
+       "last_activity_at": 1799999760.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000091",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000067",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      },
+      {
+       "id": "9000000000000000092",
+       "title": "Berths that overlap",
+       "repo": "harbor",
+       "state": "failed",
+       "last_line": "",
+       "last_activity_at": 1799997000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000092",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000067",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      }
+     ],
+     "done": [
+      {
+       "round": 2,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": null,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "orchard",
+       "count": 1
+      }
+     ]
+    }
+   ],
+   "usage": [
+    {
+     "label": "Main",
+     "state": "ok",
+     "session_pct": 34.0,
+     "session_resets_at": 1800007200.0,
+     "week_pct": 61.0,
+     "week_resets_at": 1800259200.0,
+     "scoped": [
+      {
+       "name": "Largest model",
+       "pct": 80.0,
+       "resets_at": null
+      }
+     ],
+     "fetched_at": 1799999960.0,
+     "stale": false
+    }
+   ],
+   "repos": [
+    {
+     "name": "harbor",
+     "description": "Berth planning for a small harbor: who lies where, and until when.",
+     "hidden": false,
+     "running": 2,
+     "waiting": 1,
+     "last_activity_at": 1800000000.0
+    },
+    {
+     "name": "orchard",
+     "description": "Counts apples from photos of the trees.",
+     "hidden": false,
+     "running": 2,
+     "waiting": 2,
+     "last_activity_at": 1799999760.0
+    },
+    {
+     "name": "lantern",
+     "description": "A lamp that follows the sun.",
+     "hidden": true,
+     "running": 0,
+     "waiting": 0,
+     "last_activity_at": 1797494400.0
+    },
+    {
+     "name": "magpie",
+     "description": "Trades made-up coins on paper, to see whether its rules are any good.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 0,
+     "last_activity_at": 1799395200.0
+    },
+    {
+     "name": "driftwood",
+     "description": "A world for six friends to build in. It sleeps when nobody is there.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 0,
+     "last_activity_at": null
+    },
+    {
+     "name": "ropewalk",
+     "description": "Rope by the meter, made to order.",
+     "hidden": false,
+     "running": 2,
+     "waiting": 3,
+     "last_activity_at": 1800000000.0
+    }
+   ]
+  },
+  "thread": {
+   "thread": {
+    "id": "9000000000000000073",
+    "title": "Which harbors come first",
+    "repo": "harbor",
+    "state": "snoozed",
+    "last_line": "The three nearest, please.",
+    "last_activity_at": 1800000000.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000073",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 11,
+     "ts": 1799989200.0,
+     "thread_id": "9000000000000000073",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "40",
+     "instance_id": null,
+     "body": "Which harbors do we start with?",
+     "data": {}
+    },
+    {
+     "id": 12,
+     "ts": 1799994000.0,
+     "thread_id": "9000000000000000073",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "41",
+     "instance_id": "q-50",
+     "body": "Start with the three nearest ones, or with all of them?",
+     "data": {
+      "status": "completed",
+      "origin": "direct",
+      "shape": "inline",
+      "buttons": [
+       [
+        {
+         "label": "The three nearest",
+         "data": "choice:q-50:0"
+        }
+       ],
+       [
+        {
+         "label": "All of them",
+         "data": "choice:q-50:1"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "id": 16,
+     "ts": 1800000000.0,
+     "thread_id": "9000000000000000073",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "7001",
+     "instance_id": null,
+     "body": "The three nearest, please.",
+     "data": {
+      "client_id": "message-0000000000",
+      "message_ids": [
+       "7001"
+      ]
+     }
+    }
+   ],
+   "next_after": 31,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 31,
+   "log_started_at": null,
+   "live": null,
+   "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null,
+    "later": {
+     "until": 1800010800.0
+    }
    },
    "live_page": false
   }

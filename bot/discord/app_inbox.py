@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -37,7 +38,7 @@ import discord
 from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Start, State
 from bot.discord import inbound, mirror, secret_door
 from bot.discord.access import AccessResult
-from bot.engine import live_state, quiet, recap
+from bot.engine import live_state, quiet, recap, snooze, waiting
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.directives import choices
@@ -177,6 +178,30 @@ class AppInbox:
             # until a restart.
             over = announce_branch_action(target)
             task.add_done_callback(lambda _: over())
+        return SENT
+
+    async def snooze(self, thread_id: str, client_id: str, until: float | None) -> State:
+        """Not a message: nothing is posted, and it does not count as a word of
+        the owner in the thread, which would end the snooze it sets."""
+        self._check(thread_id)
+        if (earlier := self._earlier(thread_id, client_id)) is not None:
+            return earlier
+        if client_id in self._open:
+            raise NotSent("bad_request", "That id is taken.")
+        now = time.time()
+        if until is not None:
+            if not now < until <= now + snooze.MAX_DAYS * 86_400:
+                raise NotSent("bad_request", f"Pick a time that is still to come, at most {snooze.MAX_DAYS} days away.")
+            if any(self._runs_here(thread_id, i) for i in self._bot._runner.tracked_ids):
+                raise NotSent("stale", "This session is working, so there is nothing to put off yet.")
+        store = self._bot._store
+        quiet.note_owner_seen(store)
+        if until is None:
+            snooze.take_back(store, thread_id, now=now)
+        else:
+            snooze.put_off(store, thread_id, until, now=now)
+        store.put_app_send(client_id, thread_id, [])
+        waiting.notify_changed()
         return SENT
 
     def sent_at(self, client_id: str) -> float | None:

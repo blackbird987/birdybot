@@ -84,7 +84,8 @@ def asks_for_owner(item: WaitingItem, now: float) -> str | None:
     no helper of its own (``waitsForOthers`` there). Such a helper runs, so the
     family is active here either way.
     """
-    age = 0.0 if item.since is None else now - item.since
+    # What was put off starts its age again when it comes back.
+    age = 0.0 if item.since is None else now - max(item.since, item.back_at or 0)
     if item.kind == "your_turn":
         return None if age > waiting.YOUR_TURN_MAX_AGE else "your_turn"
     if item.kind == "failed_run" and age > waiting.FAILURE_MAX_AGE:
@@ -110,6 +111,7 @@ class World:
     def __init__(
         self, cap: Capture, *, history: History, log: LogIndex, items: list[WaitingItem],
         git: Git, bodies: Callable[[list[int]], dict[int, str]], usage: list[dict] | None = None,
+        snoozed: list[WaitingItem] | None = None,
     ) -> None:
         self.now = cap.now
         self.log_on = cap.log_on
@@ -131,11 +133,17 @@ class World:
         self._live = self._find_live()
         self._items = [(i, self._known(i.thread_id)) for i in items if i.thread_id not in self._live]
         self._item_of = {tid: item for item, tid in self._items if tid}
+        # Put off by the owner. A thread is in one of the two lists, never in both.
+        self._snoozed = {i.thread_id: i for i in snoozed or ()
+                         if self._known(i.thread_id) and i.thread_id not in self._live}
+        self._item_of.update(self._snoozed)
         self._activity = {tid: self._last_activity(ref) for tid, ref in self._threads.items()}
         self._states = {tid: self._find_state(ref) for tid, ref in self._threads.items()}
         # A row and its thread must not say two things. The list looks at the
         # last instance alone, the state also at the history and at a close.
         self._items = [(i, tid) for i, tid in self._items if tid is None or self._fits(i, self._states[tid])]
+        self._snoozed = {tid: i for tid, i in self._snoozed.items() if self._fits(i, self._states[tid])}
+        self._states.update(dict.fromkeys(self._snoozed, "snoozed"))
 
         self._up: dict[str, str] = {}          # thread -> where it came from
         self._round: dict[str, int] = {}
@@ -148,7 +156,7 @@ class World:
             self._by_repo[self._repo_of(tid)].append(tid)
         # Threads that keep themselves, or their family, out of the archive.
         self._asking = {tid for i, tid in self._items if tid and asks_for_owner(i, self.now)}
-        self._asking.update(self._live)
+        self._asking.update(self._live, self._snoozed)
 
     # --- Facts about one thread ---
 
@@ -311,7 +319,7 @@ class World:
         if not members:
             return None
         if root not in self._families:
-            counts = dict.fromkeys(("running", "needs_you", "your_turn", "failed", "done"), 0)
+            counts = dict.fromkeys(("running", "needs_you", "your_turn", "failed", "snoozed", "done"), 0)
             active: list[str] = []
             done: dict[tuple[int | None, str], int] = defaultdict(int)
             for member in sorted(members, key=self._order, reverse=True):
@@ -382,7 +390,7 @@ class World:
         return {
             "kind": item.kind, "key": item.key, "repo": self._item_repo(item, tid), "thread_id": tid,
             "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
-            "detail": plain_line(item.detail, LINE_CHARS), "since": item.since, "hidden": item.hidden,
+            "detail": plain_line(item.detail, LINE_CHARS), "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
             "discord_url": self._link(channel) if channel else None,
         }
 
@@ -396,6 +404,9 @@ class World:
             "waiting": [self._public_item(i, tid) for i, tid in self._items
                         if wanted(self._item_repo(i, tid), tid)],
             "running": [s for tid, s in self._live.items() if wanted(s["repo"], tid)],
+            "snoozed": [self._public_item(i, tid) | {"back_at": None, "until": i.back_at}
+                        for tid, i in sorted(self._snoozed.items(), key=lambda s: s[1].back_at)
+                        if wanted(self._item_repo(i, tid), tid)],
         }
 
     def _repo_summary(self, name: str) -> dict:
@@ -479,7 +490,14 @@ class World:
                 "instance_id": offer.inst.id, "name": offer.inst.branch,
                 "into": offer.inst.original_branch, "busy": offer.busy,
             },
+            "later": self._later(tid),
         }
+
+    def _later(self, tid: str) -> dict | None:
+        if tid in self._snoozed:
+            return {"until": self._snoozed[tid].back_at}
+        item = self._item_of.get(tid)
+        return {"until": None} if item and self._fits(item, self._states[tid]) else None
 
     def repo_path(self, name: str) -> str | None:
         """Where a registered project is on this machine."""

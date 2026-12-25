@@ -316,6 +316,7 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
+        app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
         return app
 
@@ -464,6 +465,18 @@ class Api:
 
         async def send(client_id: str) -> dict:
             return self._sent(client_id, await self._inbox.act(tid, client_id, action, instance_id))
+
+        return await self._send(request, asked, send)
+
+    async def snooze(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, PAIR_BYTES)
+        until = asked.get("until", "")
+        if until is not None and (isinstance(until, bool) or not isinstance(until, int | float)):
+            raise Refused(400, "bad_request", "Send until when.")
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.snooze(tid, client_id, until))
 
         return await self._send(request, asked, send)
 

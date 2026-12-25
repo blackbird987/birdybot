@@ -32,7 +32,7 @@ from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state
+from bot.engine import live_state, snooze
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
@@ -283,6 +283,20 @@ class Postbox:
         self._stage.say(tid, "buttons_removed", "", self._stage.ago(), message_id=offer["msg_id"], prefix="choice:")
         self._stage.say(tid, "tap", "", self._stage.ago(), actor="owner", message_id=offer["msg_id"],
                         callback=button, label=label)
+        return SENT
+
+    async def snooze(self, tid: str, client_id: str, until: float | None) -> State:
+        self._check(tid, client_id)
+        now = self._stage.now - self._stage.ago()
+        if client_id in self.taken:
+            return SENT
+        if until is not None and not now < until <= now + snooze.MAX_DAYS * 86_400:
+            raise NotSent("bad_request", "Pick a time that is still to come.")
+        self._take(tid, client_id, f"until {until}")
+        if until is None:
+            snooze.take_back(self._stage.store, tid, now=now)
+        else:
+            snooze.put_off(self._stage.store, tid, until, now=now)
         return SENT
 
     async def act(self, tid: str, client_id: str, action: Action, instance_id: str) -> State:

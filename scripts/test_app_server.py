@@ -77,7 +77,7 @@ from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, crea
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
-from bot.engine import lifecycle, live_state, waiting  # noqa: E402
+from bot.engine import lifecycle, live_state, snooze, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
@@ -715,13 +715,91 @@ async def test_starting() -> None:
                   "a session counts as a message", got)
 
 
+def without_later(actions: dict) -> dict:
+    return {name: value for name, value in actions.items() if name != "later"}
+
+
+async def test_snoozing() -> None:
+    print("\nPut off until later: what the pages say")
+    with stage() as (s, t):
+        # The only one of its family with anything left in it.
+        late = s.thread("harbor", "A branch with an answer", HOUR, turn=20 * MIN, human=30 * MIN,
+                        branched_from=s.thread("harbor", "Quay lights", 9 * DAY))
+        s.run(late, ago=20 * MIN)
+        before = await world(s)
+        asked = {i["thread_id"]: i for i in before.home()["waiting"]}
+        turn, question = t["turn"], t["question"]
+        check({turn, question, late} <= set(asked), "three that wait for the owner")
+        check(all(i["back_at"] is None for i in asked.values()) and before.home()["snoozed"] == [], "none was put off")
+        check(before.thread(turn, page())["actions"]["later"] == {"until": None}, "one that waits can be put off")
+        check(before.thread(t["closed"], page())["actions"]["later"] is None
+              and before.thread(t["busy_child"], page())["actions"]["later"] is None, "one that is over or runs can't")
+        members = before.thread(late, page())["family"]["counts"]
+
+        for n, tid in enumerate((turn, question, late)):
+            snooze.put_off(s.store, tid, NOW + HOUR * (3 - n), now=NOW)
+        w = await world(s)
+        home, repo = w.home(), before.repo_of(question)
+        check([i["thread_id"] for i in home["snoozed"]] == [late, question, turn], "all three are in the list for later, the first back first")
+        check([i["until"] for i in home["snoozed"]] == [NOW + HOUR, NOW + 2 * HOUR, NOW + 3 * HOUR]
+              and all(i["back_at"] is None for i in home["snoozed"]), "with when they return")
+        check(not {turn, question, late} & {i["thread_id"] for i in home["waiting"]}, "and no longer among what waits")
+        check({w._states[x] for x in (turn, question, late)} == {"snoozed"}, "their state says so")
+        check(w.thread(question, page())["actions"]["later"] == {"until": NOW + 2 * HOUR}, "and so does the thread")
+        for name in s.projects:
+            listed = {e["thread"]["id"] for e in all_archive(w, name)}
+            check(not {turn, question, late} & listed, f"{name}: none of them is in the archive")
+            page_ = w.repo(name)
+            known = {x["id"] for x in page_["threads"]} | {m["id"] for f in page_["families"] for m in [f["parent"], *f["active"]]}
+            check({i["thread_id"] for i in page_["snoozed"]} <= known, f"{name}: each comes with its thread")
+        asks = {x["name"]: x["waiting"] for x in before.home()["repos"]}
+        check({x["name"]: x["waiting"] for x in home["repos"]}[repo] < asks[repo], "it does not count as something that needs the owner")
+        family = w.thread(late, page())["family"]
+        check(family["counts"] == members | {"your_turn": members["your_turn"] - 1, "snoozed": 1}, "in its family it is counted as put off", family["counts"])
+        check(late in {m["id"] for m in family["active"]} and family["parent"]["id"] in {f["parent"]["id"] for f in home["families"]},
+              "and stays among the members that are not done")
+
+        s.now += 2 * HOUR
+        w = await world(s)
+        back = {i["thread_id"]: i["back_at"] for i in w.home()["waiting"]}
+        check(back.get(late) == NOW + HOUR and back.get(question) == NOW + 2 * HOUR and turn not in back, "each comes back on time, and says when")
+        s.live(s.run(turn, "running", ago=MIN, id="q-81"), turn, MIN)
+        w = await world(s)
+        check(w._states[turn] == "running" and w.home()["snoozed"] == [], "one that works again is not put off any more")
+
+    print("\nPut off until later: the request")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, later = f"{t['question']}/snooze", {"id": "later-0000000001", "until": NOW + HOUR}
+            check((await Phone(server).send(to, later))[0] == 401, "not without a token")
+            for label, headers in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                check((await phone.send(to, later, **headers))[0] == 403, f"not from {label}")
+            check((await phone.send(to, later, Content_Type="text/plain"))[0] == 415, "it is JSON")
+            for bad in ({}, {"id": later["id"]}, later | {"id": "short"}, later | {"until": "tomorrow"}, later | {"until": True}, later | {"until": [1]},
+                        later | {"until": NOW - 1}, later | {"until": NOW + 15 * DAY}, later | {"until": float("nan")}, later | {"until": float("inf")}):
+                status, got = await phone.send(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:80]}", got)
+            check((await phone.send("5/snooze", later))[0] == 404 and inbox.got == [], "a session that is not there")
+            check(await phone.send(to, later) == (200, sent_now(s)) and await phone.send(to, later) == (200, sent_now(s))
+                  and len(inbox.got) == 1, "it is taken, and once")
+            check((await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": NOW + HOUR}, "the thread says so at once")
+            events = (await phone.get(f"threads/{t['question']}"))[1]["events"]
+            check((await phone.send(to, {"id": "later-0000000002", "until": None}))[0] == 200
+                  and (await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": None}, "and it can be taken back")
+            check((await phone.get(f"threads/{t['question']}"))[1]["events"] == events, "the conversation has nothing about it")
+
+
 async def test_actions() -> None:
     print("\nMerge, discard and stop: what is offered")
     with stage() as (s, t):
         with_actions(s, t)
 
         async def offered(name: str) -> dict:
-            return (await world(s)).thread(t[name], page())["actions"]
+            return without_later((await world(s)).thread(t[name], page())["actions"])
 
         def branch(id_: str, name: str, busy: bool = False) -> dict:
             return {"stop": None, "branch": {"instance_id": id_, "name": f"claude-bot/{name}", "into": "master", "busy": busy}}
@@ -743,7 +821,7 @@ async def test_actions() -> None:
         source = s.source()
         s.sources.append(source)
         with patched(source._git, ahead=lambda *_: None):
-            check((await source.ask(lambda w: w.thread(t["ready"], page())))["actions"] == nothing, "a git that can't answer offers nothing")
+            check(without_later((await source.ask(lambda w: w.thread(t["ready"], page())))["actions"]) == nothing, "a git that can't answer offers nothing")
         s.live(s.run(t["ready"], "running", ago=MIN, id="q-97"), t["ready"], MIN)
         check(await offered("ready") == {"stop": "q-97", "branch": None}, "while the session itself runs its branch waits", await offered("ready"))
 
@@ -760,7 +838,7 @@ async def test_actions() -> None:
                 return {"id": id_, "action": action, "instance_id": run}
 
             async def now(name: str) -> dict:
-                return (await phone.get(f"threads/{t[name]}"))[1]["actions"]
+                return without_later((await phone.get(f"threads/{t[name]}"))[1]["actions"])
 
             to, merge = f"{t['act_held']}/action", body("act-000000000001", "merge", "t-90")
             for label, asker in {"no token": Phone(server), "a wrong token": Phone(server, "wrong")}.items():
@@ -963,6 +1041,9 @@ async def test_states() -> None:
                              ("failed_run", waiting.FAILURE_MAX_AGE, "needs_you"), ("failed_run", waiting.FAILURE_MAX_AGE + 1, None),
                              ("question", 30 * DAY, "needs_you")):
         check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - age), NOW) == group, f"{kind} of {age:.0f} s: {group}")
+        if kind != "question":
+            check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - 30 * DAY, back_at=NOW - age), NOW) == group,
+                  f"{kind} that came back {age:.0f} s ago: {group}")
 
 
 async def test_families() -> None:
@@ -970,7 +1051,7 @@ async def test_families() -> None:
     with stage() as (s, t):
         w = await world(s)
         family = next(f for f in w.home()["families"] if f["parent"]["id"] == t["parent"])
-        check(family["counts"] == {"running": 1, "needs_you": 0, "your_turn": 0, "failed": 1, "done": 4}, "its members are counted by state", family["counts"])
+        check(family["counts"] == {"running": 1, "needs_you": 0, "your_turn": 0, "failed": 1, "snoozed": 0, "done": 4}, "its members are counted by state", family["counts"])
         check({m["id"] for m in family["active"]} == {t["busy_child"], t["failed_child"]}, "what is going on is listed")
         check(sorted(family["done"], key=str) == sorted([
             {"round": 1, "repo": "harbor", "count": 1}, {"round": 1, "repo": "orchard", "count": 1},
@@ -1547,6 +1628,10 @@ async def answers() -> str:
             value["with_actions"] = {name: await get(f"threads/{t[name]}") for name in t if name.startswith("act_")}
             value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "instance_id": "t-95"}))[1])
             value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "instance_id": "t-90"}))[1])
+            for name, hours in (("question", 3), ("turn", 12)):
+                snooze.put_off(s.store, t[name], NOW + hours * HOUR, now=NOW)
+            server._source.drop()
+            value["snoozed"] = {"home": await get("home"), "thread": await get(f"threads/{t['question']}")}
             value["started"] = [
                 (await phone.post("repos/magpie/sessions", {"id": f"start-0000000000{n}", "text": text, "about": about}))[1]
                 for n, (text, about) in enumerate((
@@ -1577,7 +1662,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_sending, test_live_page, test_starting, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_sending, test_live_page, test_starting, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

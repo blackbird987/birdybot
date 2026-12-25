@@ -53,6 +53,10 @@ class Inbox(Protocol):
         ``instance_id`` is the one the app was offered, and ``stale`` is raised
         when that is no longer what this would act on. Raises ``NotSent``."""
 
+    async def snooze(self, thread_id: str, client_id: str, until: float | None) -> State:
+        """Put a session off until then, or back in the inbox without a time.
+        Nothing is posted and no turn starts. Raises ``NotSent``."""
+
     async def start(self, repo: str, client_id: str,
                     find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
         """Open a session in a project and send it what ``find`` gives. That is
