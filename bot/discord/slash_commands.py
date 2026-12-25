@@ -1126,9 +1126,9 @@ def setup(bot: ClaudeBot) -> None:
             return (
                 f"Open this on the device you want to pair, with Tailscale on:\n{offer.link}\n"
                 f"Or type the code there: `{offer.code}`\n"
-                "It works once, for five minutes. That device can then read your sessions, write "
-                "to them as you, and merge, discard or stop them, until you lock it out with "
-                "`/app forget`."
+                "It works once, for five minutes. That device can then read your sessions, start "
+                "new ones and write to them as you, choose their mode, effort and model, and "
+                "merge, discard or stop them, until you lock it out with `/app forget`."
                 + ("\nA newer version of the app is being built. Reload in a few minutes."
                    if offer.outdated else "")
                 + (f"\n{offer.note}" if offer.note else "")

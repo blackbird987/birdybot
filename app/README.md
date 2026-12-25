@@ -6,8 +6,8 @@ A web app for the bot's threads, next to Discord. Why and in which order:
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
 Discord lets a phone in. You can write to a session, tap one of its answers, merge or
-discard its branch, stop its run and start a session from a project's Live page. Every
-other action is a link to the Discord thread. The rules for colour, order, families and
+discard its branch, stop its run, choose its mode, effort and model, and start a session
+in any project. Every other action is a link to the Discord thread. The rules for colour, order, families and
 motion are in section 11 of the design doc.
 
 "Live" is the second tab of a project: what the project itself puts out, built from
@@ -64,7 +64,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   on the phone until the thread shows it), `recorder.ts` records one voice clip,
   `clips.ts` keeps the clips in the browser and has their limits, `overlay.ts` shows a
   session you just wrote to as working before the bot does, `refused.ts` says why
-  something was not sent,
+  something was not sent, `settings.ts` puts mode, effort and model in the order they are
+  shown in (what there is to choose comes from the bot),
   `later.ts` when "tonight" is, `note.ts` holds the short note at the bottom,
   `pages.ts` is the small memory that makes going back instant, `router.ts` the
   addresses. `live.ts` says how old a result is and `chart.ts` works
@@ -77,13 +78,15 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   recording bar and the clips, `message.tsx` holds the
   answers to tap, `actions.tsx` merge, discard and stop, `later.tsx` the menu to
   put a session off, `not-sent.tsx` what did not get out, `entries.tsx` the inbox
-  itself. `live/` draws the Live
+  itself. `sheet.tsx` is what slides up from the bottom, for every menu here,
+  `settings.tsx` mode, effort and model, `new-session.tsx` the way to a new session with
+  the list of projects. `live/` draws the Live
   page: `blocks.tsx` has one component per kind of block, `card.tsx` is the section
   around them.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
-  (`live.tsx`), starting a session from there (`ask.tsx`), thread and pairing
-  (`pair.tsx`).
+  (`live.tsx`), starting a session, from there or about nothing yet (`ask.tsx`), thread
+  and pairing (`pair.tsx`).
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 
 Addresses:
@@ -91,6 +94,7 @@ Addresses:
 - `#/` is home, `#/?sample=empty` the same with nothing in it
 - `#/repo/<name>` is a project, `#/repo/<name>/live` its Live tab and
   `#/repo/<name>/live/<card>/<row>` one result
+- `#/repo/<name>/new` starts a session in that project
 - `#/repo/<name>/ask` starts a session about the Live page, with
   `?card=<card>&row=<row>` about one result
 - `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open

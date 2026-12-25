@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+### Added
+- **Start a session in any project from the own app.** "New session" on home asks which project (the ones you used last on top, with a search field), and a project has the same button. Type, talk, or both. The app then opens the new session. Asking about a result on a Live page takes voice now too.
+- **Mode, effort and model in the own app.** Above the text box of a new session, and behind one button in a session you have. What the bot does anyway is called the default. A change shows at once, holds from the next message, and goes back with the reason when the bot could not take it. The choices come from the bot, so there is no second list to keep up to date.
+
+### Changed
+- **A paired phone can now also start sessions in any project and change these three settings.** `/app pair` says so.
+- "Open in Discord" in a session moved into that settings menu.
+
+### Fixed
+- **A setting you change while a session runs stays changed.** When the turn ended it wrote its own older copy back, so a mode or effort picked meanwhile was undone, also one tapped on the card in Discord.
+- **The own app says so when a held message was let go.** A message that may hold a secret is dropped after 10 minutes without an answer in Discord. The page you had open kept showing it as held. It now says it was not sent, keeps your words and clips, and offers Try again.
+
+Design: `docs/design/app-server.md`, "Mode, effort and model" and "Voice". Harnesses: `scripts/test_app_server.py`, `scripts/test_app_inbox.py`.
+
 ## v0.102.59, Longer waits for background jobs, and an eval for habits (2026-12-25)
 
 ### Added
