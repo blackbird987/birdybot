@@ -1,9 +1,9 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { OnTheWay, TextBar } from "../components/composer";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { TopBar } from "../components/top-bar";
 import { type Loaded, useLiveRow, useRepo } from "../lib/data";
-import { askHref, liveHref, replaceAddress, rowHref, type RowPlace, threadHref } from "../lib/router";
+import { askHref, liveHref, rowHref, type RowPlace } from "../lib/router";
 import { RowFacts, RowGone } from "./live";
 
 /** What there is to say on this screen, once it is known what it is about. */
@@ -16,7 +16,10 @@ interface About {
   children?: ReactNode;
 }
 
-/** Where you start a session from: it is about something, so you do not have to say what. */
+/**
+ * Where you start a session from: it is about something, so you do not have to
+ * say what. The session itself comes up in the inbox, and in a note.
+ */
 function Ask<T>({ name, place, loaded, about }: {
   name: string;
   place: RowPlace | null;
@@ -24,18 +27,7 @@ function Ask<T>({ name, place, loaded, about }: {
   about: (value: T) => About;
 }) {
   const to = askHref(name, place);
-  const here = useRef(false);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
-  // On to the session it started, unless you went somewhere else meanwhile.
-  const follow = (sent: Promise<string | null>) =>
-    void sent.then((thread) => {
-      if (thread !== null && here.current) replaceAddress(threadHref(thread), "forward");
-    });
+  const session = { title: "New session", repo: name };
   const now = loaded.state === "ready" ? about(loaded.value) : null;
   useTitle(now?.title ?? name);
   useScroll(loaded.state === "ready");
@@ -54,16 +46,16 @@ function Ask<T>({ name, place, loaded, about }: {
             );
           }}
         </Content>
-        <OnTheWay to={to} repo={name} onSend={follow} />
+        <OnTheWay to={to} about={session} />
       </main>
       {now && (
         <TextBar
           key={to}
           to={to}
+          about={session}
           placeholder={now.placeholder}
           start={now.start}
           outdated={loaded.state === "ready" && loaded.outdated}
-          onSend={follow}
         />
       )}
     </div>

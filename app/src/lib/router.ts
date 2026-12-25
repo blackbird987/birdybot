@@ -79,6 +79,8 @@ export const rowHref = (name: string, { card, row }: RowPlace): string =>
 export const askHref = (name: string, about: RowPlace | null = null): string =>
   `${repoHref(name)}/ask${about ? `?${new URLSearchParams({ card: about.card, row: about.row })}` : ""}`;
 export const threadHref = (id: string): string => `#/thread/${id}`;
+/** The page of what a message goes to, see `Outbox`: the id of a thread, or an ask screen's own address. */
+export const placeHref = (to: string): string => (to.startsWith("#") ? to : threadHref(to));
 export const familyHref = (id: string): string => `${threadHref(id)}?family`;
 export const pairHref = (): string => "#/pair";
 

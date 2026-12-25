@@ -1,5 +1,6 @@
 import { type ReactNode, use, useState } from "react";
 import { GlideScope, PageMotion } from "./components/motion";
+import { NoteScope } from "./components/note";
 import { UnknownRoute } from "./components/page";
 import { LoginContext, usePaired } from "./lib/login";
 import { PageContext, type Pages, PagesContext, usePages, visit } from "./lib/pages";
@@ -49,9 +50,11 @@ function Reader({ route }: { route: Route }) {
   const address = pageAddress(route) ?? "unknown";
   return (
     <PagesContext value={pages}>
-      <PageMotion key={address}>
-        <Page address={address}>{screenOf(route)}</Page>
-      </PageMotion>
+      <NoteScope>
+        <PageMotion key={address}>
+          <Page address={address}>{screenOf(route)}</Page>
+        </PageMotion>
+      </NoteScope>
     </PagesContext>
   );
 }

@@ -1,6 +1,6 @@
 import type {
   ActionRequest, ArchivePage, ErrorResponse, FamilyPage, HomeResponse, LivePageResponse, LiveRowResponse, PairRequest, PairResponse,
-  PickRequest, RepoResponse, SayRequest, SentResponse, StartRequest, StartResponse, ThreadResponse,
+  PickRequest, RepoResponse, SayRequest, SentResponse, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
@@ -12,6 +12,12 @@ import { parseRoute } from "./router";
 const TIMEOUT = 15_000;
 /** The bot posts a message in Discord before it answers, and Discord can make it wait. */
 const SEND_TIMEOUT = 30_000;
+/**
+ * With voice the clips have to get there first, and then be written out. The bot
+ * gives up on either by itself and says why (UPLOAD_SECS in bot/app_server/web.py
+ * and HEAR_SECS in inbox.py), so this has to be longer than both together.
+ */
+export const VOICE_TIMEOUT = 400_000;
 /** Answers to keep, so the server can say that nothing changed. */
 const KEEP = 24;
 /** The Date header counts in whole seconds, so less than this is no difference. */
@@ -54,11 +60,19 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return response;
   }
 
-  /** The same object again when nothing changed. Null when it does not exist. */
-  async function get<T>(path: string, keep = false): Promise<T | null> {
+  /**
+   * The same object again when nothing changed. Null when it does not exist.
+   * `dated`: then it is a new one all the same, that says it still holds now.
+   */
+  async function get<T>(path: string, keep = false, dated = false): Promise<T | null> {
     const before = known.get(path);
     const response = await askAsDevice(path, before ? { headers: { "If-None-Match": before.etag } } : {});
-    if (response.status === 304 && before) return before.value as T;
+    if (response.status === 304 && before) {
+      const now = Date.parse(response.headers.get("Date") ?? "") / 1000;
+      const { generated_at: was } = before.value as { generated_at: number };
+      if (dated && now > was) before.value = { ...(before.value as T), generated_at: now };
+      return before.value as T;
+    }
     if (response.status === 404) {
       known.delete(path);
       return null;
@@ -83,14 +97,29 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     );
 
   /** Asking again with the same id is safe, but only the owner does that. */
-  async function tell<T extends SentResponse>(path: string, body: SayRequest | PickRequest | ActionRequest | StartRequest): Promise<T> {
+  async function tell<T extends SentResponse>(
+    path: string,
+    body: SayRequest | PickRequest | ActionRequest | SnoozeRequest | StartRequest,
+  ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
   }
 
-  /** To a thread, or from an ask screen, see `Outbox`. */
-  function say(to: string, id: string, text: string): Promise<SentResponse & { thread_id?: string }> {
+  /** The words and then the clips. The id is in the address, so the bot can answer before it has read them. */
+  async function speak(threadId: string, id: string, text: string, clips: readonly Blob[]): Promise<SentResponse> {
+    const form = new FormData();
+    // Not as a string: a form changes the line ends in those.
+    if (text !== "") form.append("text", new Blob([text], { type: "text/plain" }));
+    for (const clip of clips) form.append("clip", clip);
+    const response = await askAsDevice(`threads/${threadId}/voice/${id}`, { method: "POST", body: form }, VOICE_TIMEOUT);
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as SentResponse;
+  }
+
+  /** To a thread, or from an ask screen, see `Outbox`. Clips only go to a thread. */
+  function say(to: string, id: string, text: string, clips: readonly Blob[]): Promise<SentResponse & { thread_id?: string }> {
+    if (clips.length > 0) return speak(to, id, text, clips);
     const route = parseRoute(to);
     if (route.page !== "ask") return tell(`threads/${to}/messages`, { id, text });
     const about: StartRequest["about"] = route.about ? { kind: "row", ...route.about } : { kind: "page" };
@@ -111,11 +140,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       every: { page: 5_000, thread: 2_500 },
       now: () => Date.now() / 1000 + ahead,
       async home() {
-        const home = await get<HomeResponse>("home", true);
+        const home = await get<HomeResponse>("home", true, true);
         if (!home) throw new Error("There is no home");
         return home;
       },
-      repo: (name) => get<RepoResponse>(repoPath(name), true),
+      repo: (name) => get<RepoResponse>(repoPath(name), true, true),
       archive: (name, cursor) => get<ArchivePage>(`${repoPath(name)}/archive${query({ cursor })}`),
       livePage: (name) => get<LivePageResponse>(`${repoPath(name)}/live`, true),
       liveRow: (name, { card, row }) =>
@@ -138,9 +167,10 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         known.clear();
         device.keep(token);
       },
-      outbox: createOutbox(say),
+      outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`)),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, action, instanceId) => tell(`threads/${threadId}/action`, { id, action, instance_id: instanceId }),
+      snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
     },
   };
 }

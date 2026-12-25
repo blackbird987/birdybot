@@ -46,9 +46,11 @@ export interface RowProps {
   time?: number | null | undefined;
   /** Shown when it came from another project. */
   from?: ParentLink | null | undefined;
+  /** At the end of the row, something to tap besides the row itself. */
+  side?: ReactNode;
 }
 
-export function RowHead({ status, to, place, here, line, time, from }: RowProps) {
+export function RowHead({ status, to, place, here, line, time, from, side }: RowProps) {
   const now = useData().now();
   return (
     <div className="flex items-center gap-[0.8125rem]">
@@ -74,6 +76,7 @@ export function RowHead({ status, to, place, here, line, time, from }: RowProps)
           {shortAgo(time, now)}
         </time>
       )}
+      {side}
     </div>
   );
 }

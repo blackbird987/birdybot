@@ -2,14 +2,16 @@ import type { HomeResponse, RepoSummary } from "../../contract";
 import { ActiveGroups } from "../components/entries";
 import { WHOLE_ROW } from "../components/links";
 import { useFold } from "../components/motion";
+import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { ProjectMark } from "../components/project";
 import { StatusWord, statusOf } from "../components/status";
 import { fullestWeek, UsageAccount } from "../components/usage";
 import { useData, useHome } from "../lib/data";
+import { layOverHome } from "../lib/overlay";
 import { repoHref, type Sample } from "../lib/router";
-import { groupSessions } from "../lib/sessions";
+import { emptyInbox, groupSessions } from "../lib/sessions";
 
 function Counts({ repo }: { repo: RepoSummary }) {
   if (repo.waiting === 0 && repo.running === 0) return null;
@@ -104,16 +106,17 @@ function Projects({ repos }: { repos: readonly RepoSummary[] }) {
   );
 }
 
-function Home({ home }: { home: HomeResponse }) {
+function Home({ home: answer }: { home: HomeResponse }) {
   const now = useData().now();
+  const home = layOverHome(answer, useOnItsWay());
   const groups = groupSessions(home);
-  const quiet = groups.needsYou.length + groups.running.length + groups.yourTurn.length === 0;
+  const empty = emptyInbox(groups, useStuck().length);
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start lg:gap-6">
       <div>
-        {quiet && (
+        {empty && (
           <div className="px-3 pt-[1.375rem]">
-            <Empty>Nothing needs you and nothing is running</Empty>
+            <Empty>{empty}</Empty>
           </div>
         )}
         <ActiveGroups groups={groups} />

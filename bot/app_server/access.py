@@ -36,7 +36,8 @@ log = logging.getLogger(__name__)
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTWXYZ"
 CODE_LENGTH = 8
 CODE_SECS = 300.0
-TRIES = 10
+TRIES = 10          # everybody together
+TRIES_EACH = 5      # one address, so that a single bad one can't use up all of them
 TRIES_SECS = 60.0
 # Messages and taps from one device. Far above what a person sends, and low
 # enough that a page gone wrong cannot start hundreds of turns.
@@ -124,7 +125,7 @@ class Access:
         self._devices: list[Device] | None = None   # None: not read yet
         self._saved_seen: dict[str, float] = {}
         self._code: tuple[str, float] | None = None  # (digest, until)
-        self._tries = Pace(TRIES, TRIES_SECS, clock)
+        self._tries: deque[tuple[float, str]] = deque()   # (when, who)
         self._sends: dict[str, Pace] = {}            # by the device's hash
 
     # --- The file ---
@@ -190,17 +191,29 @@ class Access:
         with self._lock:
             self._code = None
 
-    def redeem(self, code: str, name: str) -> tuple[str, str] | None:
+    def _take_try(self, who: str) -> None:
+        """One more try. Raises ``TooManyTries`` past the limit of everybody
+        together, or past the part of it that one address can use up."""
+        now = self._clock()
+        while self._tries and now - self._tries[0][0] >= TRIES_SECS:
+            self._tries.popleft()
+        own = [at for at, by in self._tries if by == who]
+        since = own[0] if len(own) >= TRIES_EACH else self._tries[0][0] if len(self._tries) >= TRIES else None
+        if since is not None:
+            raise TooManyTries(max(1, int(since + TRIES_SECS - now) + 1))
+        self._tries.append((now, who))
+
+    def redeem(self, code: str, name: str, who: str = "") -> tuple[str, str] | None:
         """``(token, name)`` for the right code, or None. The token is not kept.
+        ``who`` is the address that asks, and only counts tries.
 
         Raises ``TooManyTries``, ``DevicesFull``, ``DevicesUnreadable`` and
         ``OSError`` when the device could not be saved. The code stays good
         after those.
         """
         with self._lock:
-            self._tries.take()
+            self._take_try(who)
             now = self._clock()
-
             right = _same(_digest(tidy_code(code)), self._code[0] if self._code else _digest(""))
             if not right or not self.code_open():
                 return None

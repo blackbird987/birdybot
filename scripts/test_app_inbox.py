@@ -25,6 +25,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import discord  # noqa: E402
+import httpx  # noqa: E402
 
 from bot import config, vault  # noqa: E402
 
@@ -48,7 +50,7 @@ config.VAULT_DIR = TMP / "vault"
 import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only script
 
 from bot.app_server import live_page  # noqa: E402
-from bot.app_server.inbox import HELD, SENT, NotSent, Start  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, HELD, SENT, Clip, NotSent, Start  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType, KillOutcome  # noqa: E402
 from bot.discord import app_inbox, inbound, interactions, mirror, secret_door  # noqa: E402
@@ -58,10 +60,11 @@ from bot.discord.adapter import DiscordMessenger  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
-from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds  # noqa: E402
+from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
+from bot.services import audio  # noqa: E402
 from bot.store import event_log, history  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
@@ -427,7 +430,10 @@ async def test_once() -> None:
         bot = new_bot()
         inbox, one = AppInbox(bot), new_id()
         thread = bot.threads[T]
+        check(inbox.sent_at(one) is None, "nothing was sent yet")
         check([await inbox.say(T, one, WORDS) for _ in range(3)] == [SENT] * 3, "the same id gets the same answer")
+        sent = inbox.sent_at(one)
+        check(sent is not None and abs(time.time() - sent) < 5, "and says when that was", sent)
         two = new_id()
         thread.slow = asyncio.Event()
         both = [asyncio.create_task(inbox.say(T, two, WORDS)) for _ in range(3)]
@@ -444,6 +450,7 @@ async def test_once() -> None:
         store = StateStore(bot._store._file, bot._store._results_dir)
         again = new_bot(store)
         check(await AppInbox(again).say(T, one, WORDS) == SENT and not again.threads[T].messages, "after a restart it is still known")
+        check(AppInbox(again).sent_at(one) == sent, "and from when it is")
 
         store._app_sends = {f"old-{n}": {"thread_id": T, "message_ids": ["1"], "at": time.time() - (91 * 86400 if n < 5 else 0)} for n in range(10)}
         with patched(StateStore, APP_SENDS_MAX=4):
@@ -506,6 +513,7 @@ async def test_door() -> None:
             bot = new_bot()
             inbox, one, text = AppInbox(bot), new_id(), f"{WORDS}: try {UNSURE} now"
             check(await inbox.say(T, one, text) == HELD and not bot.threads[T].messages, f"{choice}: held, and not posted")
+            check(inbox.sent_at(one) is None and inbox.thread_of(one) == T, "and not sent at any time yet")
             asked = bot.posts.sent[-1][1]
             check("from the app" in asked and UNSURE not in asked, "the question is in Discord, without the text", asked)
             check(await inbox.say(T, one, text) == HELD and len(secret_door._holds) == 1, "asking again opens no second one")
@@ -515,6 +523,7 @@ async def test_door() -> None:
             await settle()
             check(len(log.turns) == 2 and WORDS in log.turns[-1][1] and (UNSURE in log.turns[-1][1]) is kept, "answered: it goes on once", log.turns[-1][1])
             check(await inbox.say(T, one, text) == SENT and len(log.turns) == 2 and not inbox._open, "and from then on it is sent")
+            check(inbox.sent_at(one) is not None and inbox.thread_of(one) == T, "which the app can ask")
             check(any(UNSURE in p for p in bot.threads[T].said()) is kept, "the copy has what the session got")
             check(secret_door._EXPOSED not in told and (secret_door._NOT_EXPOSED in told) is (choice == "pk"), "and Discord is not said to have it", told)
         said = [e for e in log.events if e["kind"] == "inbound"]
@@ -526,6 +535,7 @@ async def test_door() -> None:
         await inbox.say(T, one, f"{WORDS} {UNSURE}")
         await secret_door.expire_hold(bot, hold_id())
         check("Send it again from the app" in bot.posts.edits[-1] and not inbox._open, "a hold nobody answered is over, and the thread says so", bot.posts.edits)
+        check(inbox.thread_of(one) is None, "and there is nothing with that id")
         check(await inbox.say(T, one, f"{WORDS} {UNSURE}") == HELD and len(secret_door._holds) == 1 and not log.turns, "and the same id can ask again")
 
         print("\nAnswered before the app heard of it")
@@ -570,6 +580,279 @@ async def test_door() -> None:
                   f"{label}: nothing is sent", (got, bot.threads[T].said(), inbox._open))
     check([e["actor"] for e in log.events] == ["bot"] and WORDS not in str(log.events) and not log.events[0]["data"]["delivered"],
           "and the log has the question that failed, nothing else", log.events)
+
+
+# --- Voice -----------------------------------------------------------------
+
+
+def clips(*said: str, kind: str = "audio/webm") -> list[Clip]:
+    """Clips in which this is said: the stand-in for the speech service reads it back."""
+    return [Clip(words.encode(), kind) for words in said]
+
+
+@contextlib.contextmanager
+def listening(hear=None):  # noqa: ANN001
+    """``.asked`` is every call the speech service got, ``.most`` how many at once."""
+    out = SimpleNamespace(asked=[], now=0, most=0)
+
+    async def transcribe(sound: bytes, filename: str = "voice.ogg", *, content_type: str = "audio/ogg", timeout: float = 30.0) -> str:
+        out.asked.append((sound, filename, content_type, timeout))
+        out.now += 1
+        out.most = max(out.most, out.now)
+        try:
+            await asyncio.sleep(0.01)
+            return await hear(sound.decode()) if hear else sound.decode()
+        finally:
+            out.now -= 1
+
+    with patched(app_inbox.audio, transcribe=transcribe), patched(config, OPENAI_API_KEY="set"):
+        yield out
+
+
+async def test_voice() -> None:
+    print("\nVoice clips")
+    one_said, two_said = f"{WORDS}, the first clip.", f"{WORDS}, the second clip."
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        with patched(config, OPENAI_API_KEY=""):
+            check(not inbox.hears and await refused(inbox.say(T, one, "", clips("x"))) == "unavailable", "without a key for it the bot can't listen")
+
+        async def later_first(words: str) -> str:
+            await asyncio.sleep(0.1 if words == one_said else 0)
+            return f"  {words}\n"
+
+        with listening(later_first) as heard:
+            check(inbox.hears and await inbox.earlier(T, one) is None, "with one it can")
+            got = await inbox.say(T, one, f"{WORDS}, typed.", [*clips(one_said), *clips(two_said, kind="audio/mp4")])
+            await settle()
+            whole = f"{WORDS}, typed.\n\n[Voice message] {one_said}\n\n[Voice message] {two_said}"
+            check(got == SENT and [p for _, p in log.turns] == [whole], "one prompt: what was typed, then every clip in order", log.turns[-1:])
+            check(bot.threads[T].said() == [f"{mirror.MARKER}\n{whole}"], "the copy in Discord is the same", bot.threads[T].said())
+            check([a[1:] for a in heard.asked] == [("clip.webm", "audio/webm", HEAR_SECS), ("clip.m4a", "audio/mp4", HEAR_SECS)],
+                  "the name for the speech service is made from the type", heard.asked)
+            ctx = log.turns[0][0]
+            check(ctx.source == "user_message" and ctx.is_owner and ctx.inbound_logged, "a turn of the owner, like any other", as_facts(ctx))
+            check(await inbox.say(T, one, "", clips("x")) == await inbox.earlier(T, one) == SENT and len(heard.asked) == 2, "the same id is not listened to again")
+            check(await refused(inbox.earlier(OTHER, one)) == "bad_request", "and belongs to one session")
+            check(await inbox.say(T, new_id(), "", clips(two_said)) == SENT, "a clip alone")
+            await settle()
+            check(log.turns[-1][1] == f"[Voice message] {two_said}", "is a prompt by itself", log.turns[-1][1])
+            await inbox.say(T, new_id(), "", clips(*(f"{WORDS} {k}" for k in range(10))))
+            check(heard.most == app_inbox._HEAR_AT_ONCE and [f"{WORDS} {k}" in log.turns[-1][1] for k in range(10)] == [True] * 10,
+                  "a few clips at a time", heard.most)
+            await settle()
+    said = [e for e in log.events if e["kind"] == "inbound"]
+    check(said[0]["body"] == f"{WORDS}, typed.\n\n{one_said}\n\n{two_said}" and said[0]["data"]["voice"] is True and said[0]["data"]["client_id"] == one,
+          "the event has their words and says it was voice", said[0])
+
+    print("\nThe same turn as from a voice note in Discord")
+    async with running() as log:
+        there, here = new_bot(), new_bot()
+        ran: list[inbound.Said] = []
+        real = inbound.run_typed
+
+        async def seen(bot_, said, *args):  # noqa: ANN001, ANN202
+            ran.append(said)
+            return await real(bot_, said, *args)
+
+        note = there.threads[T].typed(f"{WORDS}, typed.")
+        note.attachments = [SimpleNamespace(id=1, filename="voice-message.ogg", size=9, content_type="audio/ogg")]
+        with listening(), patched(inbound, run_typed=seen):
+            await there._route_screened(note, OWNER, secret_door.DoorResult(text=None, transcripts={1: one_said}))
+            await AppInbox(here).say(T, new_id(), f"{WORDS}, typed.", clips(one_said))
+            await settle()
+        check(len(ran) == 2 and all((r.typed, r.spoken, r.text) == (f"{WORDS}, typed.", [one_said], log.turns[0][1]) for r in ran),
+              "what was typed and what was said are told apart", ran)
+        (ctx1, prompt1), (ctx2, prompt2) = log.turns
+        one, two = as_facts(ctx1), as_facts(ctx2)
+        check(one.pop("inbound_logged") and two.pop("inbound_logged") and one == two and prompt1 == prompt2, "the same context and prompt", (one, two, prompt1, prompt2))
+    said = [e for e in log.events if e["kind"] == "inbound"]
+    check(len(said) == 2 and all((e["body"], e["data"]["voice"]) == (f"{WORDS}, typed.\n\n{one_said}", True) for e in said), "and the same words in the log", said)
+
+    print("\nAll or nothing")
+    for label, code, says, hear in (
+        ("a clip that fails", "unavailable", "clip 2 could not", AsyncMock(side_effect=lambda w: w if w == one_said else (_ for _ in ()).throw(RuntimeError(WORDS)))),
+        ("a clip without words", "bad_request", "clip 2 has no words", AsyncMock(side_effect=lambda w: w if w == one_said else " \n")),
+        ("a clip that gives nothing", "bad_request", "clip 2 has no words", AsyncMock(side_effect=lambda w: w if w == one_said else None)),
+    ):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one = AppInbox(bot), new_id()
+            with listening(hear):
+                try:
+                    await inbox.say(T, one, WORDS, clips(one_said, two_said))
+                    why = None
+                except NotSent as exc:
+                    why = exc
+            check(why is not None and why.code == code and says in why.message, f"{label}: the app hears which", why and why.message)
+            await settle()
+            check(not bot.threads[T].messages and not log.turns and not inbox._open and not bot._store.list_app_sends(), "nothing is posted, and the id is free", inbox._open)
+            with listening():
+                check(await inbox.say(T, one, WORDS, clips(one_said, two_said)) == SENT, "and can try again")
+        check(len([e for e in log.events if e["kind"] == "inbound"]) == 1, "one event", log.events)
+
+    print("\nToo long to write out")
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+
+        async def stuck(words: str) -> str:
+            await asyncio.sleep(0 if words == one_said else 30)
+            return words
+
+        started = time.monotonic()
+        with listening(stuck), patched(app_inbox, HEAR_SECS=0.1):
+            slow = asyncio.create_task(inbox.say(T, one, WORDS, clips(one_said, two_said)))
+            await asyncio.sleep(0.03)
+            check(await inbox.say(T, new_id(), "meanwhile") == SENT and await inbox.say(OTHER, new_id(), WORDS) == SENT, "a slow clip holds up nothing else")
+            try:
+                why = await slow
+            except NotSent as exc:
+                why = exc.message
+        check("clip 2 took too long" in why and time.monotonic() - started < 5, "it ends with a reason", why)
+        check(not any("Voice" in p for p in bot.threads[T].said()) and not inbox._open and not inbox._hearing, "and nothing is sent", bot.threads[T].said())
+
+    print("\nA retry while it is written out")
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        with listening() as heard:
+            got = await asyncio.gather(*(inbox.say(T, one, WORDS, clips(one_said)) for _ in range(3)), inbox.earlier(T, one))
+            await settle()
+        check(got[:3] == [SENT] * 3 and len(log.turns) == len(heard.asked) == 1 and len(bot.threads[T].messages) == 1, "one turn, and listened to once", (got, len(heard.asked)))
+        with listening(lambda _words: asyncio.sleep(30)):
+            two = new_id()
+            first = asyncio.create_task(inbox.say(T, two, "", clips(one_said)))
+            await asyncio.sleep(0.02)
+            second = asyncio.create_task(inbox.earlier(T, two))
+            await asyncio.sleep(0.02)
+            check(not second.done(), "asking for it waits as well")
+            started = time.monotonic()
+            await inbox.stop()
+            check([await refused(first), await refused(second)] == ["unavailable"] * 2 and time.monotonic() - started < 1, "and a bot that stops lets go of it")
+        await settle()
+        check(len(log.turns) == 1 and not inbox._open, "without a turn")
+
+
+async def test_speech_service() -> None:
+    print("\nWhat the speech service is asked")
+    got: list[httpx.Request] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        got.append(request)
+        return httpx.Response(200, json={"text": "heard"})
+
+    client = httpx.AsyncClient
+    with patched(audio, OPENAI_API_KEY="set"), \
+            patched(audio.httpx, AsyncClient=lambda: client(transport=httpx.MockTransport(answer))):
+        said = [await audio.transcribe(b"sound"), await audio.transcribe(b"sound", filename="voice-message.ogg"),
+                await audio.transcribe(b"sound", "clip.m4a", content_type="audio/mp4", timeout=180.0)]
+    check(said == ["heard"] * 3, "the words come back", said)
+    names = [re.search(rb'filename="([^"]+)"\r\nContent-Type: ([^\r]+)', r.content).groups() for r in got]
+    check(names == [(b"voice.ogg", b"audio/ogg"), (b"voice-message.ogg", b"audio/ogg"), (b"clip.m4a", b"audio/mp4")],
+          "a voice note from Discord as ever, and a clip with its own type", names)
+    check([r.extensions["timeout"]["read"] for r in got] == [30.0, 30.0, 180.0], "each with its own patience", [r.extensions["timeout"] for r in got])
+    check(not any(b"language" in r.content for r in got), "and the language is left to it")
+
+
+async def test_voice_door() -> None:
+    print("\nA certain key in a clip")
+    fine = f"{WORDS}, nothing special."
+    async with running() as log:
+        bot = new_bot()
+        with listening():
+            check(await AppInbox(bot).say(T, new_id(), WORDS, clips(fine, f"the key is {KEY}", fine)) == SENT, "the message is sent")
+        await settle()
+        want = f"{WORDS}\n\n[Voice message] {fine}\n\n[Voice message] [secret removed]\n\n[Voice message] {fine}"
+        check(log.turns[0][1] == want and want in bot.threads[T].said()[0], "without that clip", log.turns[0][1])
+        told = bot.posts.sent[0][1]
+        check("oice clip 2" in told and "stored nothing" in told and secret_door._EXPOSED not in told, "the thread says which", told)
+        check(not vault.has_entries(), "nothing that was heard is stored")
+        check(KEY[8:30] not in str(bot.posts.sent), "nor repeated")
+    check(KEY[8:30] not in str(log.events), "nor written down", log.events)
+
+    print("\nA clip that may hold one")
+    maybe = f"try {UNSURE} now"
+    for choice, kept in (("no", True), ("yes", False)):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one = AppInbox(bot), new_id()
+            with listening() as heard:
+                check(await inbox.say(T, one, WORDS, clips(fine, maybe)) == HELD and not bot.threads[T].messages, f"{choice}: held, and not posted")
+                asked, buttons = bot.posts.sent[-1][1], bot.posts.rows[-1]
+                check("from the app" in asked and "voice clip 2" in asked and UNSURE not in asked and len(buttons) == 2, "the question says which clip, with two answers", (asked, buttons))
+                check(await inbox.earlier(T, one) == HELD, "which the app can ask for without the clips")
+                told, _ = await secret_door.resolve_hold(bot, hold_id(), choice)
+                await settle()
+                heard_it = maybe if kept else "[secret removed]"
+                check([p for _, p in log.turns] == [f"{WORDS}\n\n[Voice message] {fine}\n\n[Voice message] {heard_it}"], "answered: it goes on once", log.turns)
+                check(("clip" in told and "stored nothing" in told) is not kept and "voice note" not in told, "and the answer is about a clip", told)
+                check(await inbox.say(T, one, WORDS, clips(fine, maybe)) == SENT and len(heard.asked) == 2 and not inbox._open, "and from then on it is sent")
+        check((UNSURE in str(log.events)) is kept, "the event has what the session got")
+
+    print("\nBoth what was typed and a clip")
+    other = UNSURE[::-1]
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        with listening():
+            check(await inbox.say(T, one, f"{WORDS} {UNSURE}", clips(fine, f"try {other} now")) == HELD, "held")
+            check(len(bot.posts.sent) == 1 and "clip" not in bot.posts.sent[0][1], "the typed words are asked about first", bot.posts.sent)
+            await secret_door.resolve_hold(bot, hold_id(), "yes")
+            await settle()
+            check(len(bot.posts.sent) == 2 and "voice clip 2" in bot.posts.sent[1][1] and len(secret_door._holds) == 1, "then the clip", bot.posts.sent[1:])
+            check(not log.turns and not bot.threads[T].messages and await inbox.say(T, one, "") == HELD, "and nothing is posted until both are settled")
+            await secret_door.resolve_hold(bot, hold_id(), "no")
+            await settle()
+            got = log.turns[0][1]
+            check(len(log.turns) == 1 and UNSURE not in got and got.endswith(f"{fine}\n\n[Voice message] try {other} now"), "then it goes on, with both answers", got)
+
+            two = new_id()
+            secret_door._not_secret.clear()
+            await inbox.say(T, two, f"{WORDS} {UNSURE}", clips(f"try {other} now"))
+            await secret_door.resolve_hold(bot, hold_id(), "no")
+            await settle()
+            check("your voice clip" in bot.posts.sent[-1][1], "one clip has no number", bot.posts.sent[-1])
+            await secret_door.expire_hold(bot, hold_id())
+            check("Send it again from the app" in bot.posts.edits[-1] and not inbox._open and len(log.turns) == 1, "the second one nobody answered ends it all", bot.posts.edits[-1])
+
+            three = new_id()
+            secret_door._not_secret.clear()
+            await inbox.say(T, three, f"{WORDS} {UNSURE}", clips(f"try {other} now"))
+            bot.posts.refuse = True
+            await secret_door.resolve_hold(bot, hold_id(), "no")
+            await settle()
+            check(not inbox._open and not secret_door._holds and len(log.turns) == 1, "and so does one that can't be asked", (inbox._open, len(log.turns)))
+
+            bot.posts.refuse = False
+            for answer, asked in ("no", 1), ("yes", 3):
+                secret_door._not_secret.clear()
+                bot.posts.sent.clear()
+                bot.posts.edits.clear()
+                turns = len(log.turns)
+                await inbox.say(T, new_id(), f"{WORDS} {UNSURE}", clips(maybe, maybe))
+                while secret_door._holds:
+                    await secret_door.resolve_hold(bot, hold_id(), answer)
+                    await settle()
+                got = log.turns[-1][1]
+                check(len(bot.posts.sent) == asked and len(log.turns) == turns + 1 and got.count(UNSURE) == (3 if answer == "no" else 0),
+                      f'the same value in all three, answered with "{answer}": asked {asked} time{"s"[:asked > 1]}', (len(bot.posts.sent), got))
+
+    print("\nA door that breaks on a clip")
+    async with running() as log:
+        for label, target, change in (
+            ("the scan", secret_door.secret_detect, {"scan_speech": MagicMock(side_effect=RuntimeError(WORDS))}),
+            ("the question", Messenger, {"send_text": AsyncMock(side_effect=RuntimeError("refused"))}),
+        ):
+            bot = new_bot()
+            inbox = AppInbox(bot)
+            with patched(target, **change), listening():
+                got = await refused(inbox.say(T, new_id(), f"{WORDS}: use {KEY}" if label == "the scan" else WORDS, clips(maybe)))
+            await settle()
+            check(got == "unavailable" and not bot.threads[T].messages and not log.turns and not inbox._open and not secret_door._holds, f"{label}: nothing is sent", got)
+            check(not vault.has_entries(), "and nothing stored")
+    check(WORDS not in str(log.events), "and the log has none of it", log.events)
 
 
 # --- Failures --------------------------------------------------------------
@@ -969,6 +1252,40 @@ async def test_action() -> None:
             check(len(calls) == 1, "once", calls)
 
 
+async def test_snooze() -> None:
+    print("\nPut off until later")
+    async with running() as log:
+        bot = new_bot()
+        store, thread, inbox, one = bot._store, bot._forums.thread_to_project(T)[1], AppInbox(bot), new_id()
+        changed = MagicMock()
+        until = time.time() + 3600
+        human = thread.last_human_at
+        with patched(waiting, _listener=changed):
+            for label, bad in {"a time that is over": time.time() - 1, "more than two weeks": time.time() + 15 * 86_400, "no number": float("nan")}.items():
+                check(await refused(inbox.snooze(T, new_id(), bad)) == "bad_request", f"refused: {label}")
+            check(await refused(inbox.snooze("5", new_id(), until)) == "not_found", "a thread nobody knows")
+            check(store.get_snooze(T) is None and not changed.called, "none of these did anything")
+            check(await inbox.snooze(T, one, until) == SENT and store.get_snooze(T)["until"] == until, "it is stored")
+            check(changed.call_count == 1, "and the lists in Discord are drawn again")
+            check(await inbox.snooze(T, one, until + 60) == SENT and store.get_snooze(T)["until"] == until and changed.call_count == 1,
+                  "the same id again changes nothing")
+            check(await refused(inbox.snooze(OTHER, one, until)) == "bad_request", "and belongs to one session")
+            check(quiet._state(store).get("owner_seen", 0) > time.time() - 60, "the owner is here")
+            check(thread.last_human_at == human, "but said nothing in the thread")
+            kept = StateStore(store._file, store._results_dir)
+            check(kept.get_snooze(T)["until"] == until and await AppInbox(new_bot(kept)).snooze(T, one, until) == SENT, "after a restart both are still known")
+            check(await inbox.snooze(T, new_id(), None) == SENT and store.get_snooze(T) is None and changed.call_count == 2, "it can be taken back")
+            tracks(bot, ran(bot))
+            check(await refused(inbox.snooze(T, new_id(), until)) == "stale" and store.get_snooze(T) is None, "a session that works has nothing to put off")
+            check(await inbox.snooze(OTHER, new_id(), until) == SENT, "which says nothing about another one")
+            bot._forums.user_control_thread_ids.add(OTHER)
+            check(await refused(inbox.snooze(OTHER, new_id(), until)) == "not_found", "and a control room is no session")
+            await inbox.stop()
+            check(await refused(inbox.snooze(T, new_id(), None)) == "unavailable", "a bot that stops takes nothing")
+        await settle()
+        check(not log.turns and not log.events and not bot.threads[T].messages, "no turn, and nothing is said anywhere", log.events)
+
+
 async def test_action_for_real() -> None:
     print("\nOn a real branch of a throwaway repo")
 
@@ -1282,13 +1599,13 @@ async def test_nothing_written_down() -> None:
     print("\nThe bot's own log")
     text = "\n".join(SEEN)
     check(len(SEEN) > 5, "says something", len(SEEN))
-    # The Discord side logs the start of a message. The app side never does.
-    mine = "\n".join(s for s in SEEN if not s.startswith("Discord msg in"))
+    # The Discord side logs the start of a message and of a voice note. The app side never does.
+    mine = "\n".join(s for s in SEEN if not s.startswith(("Discord msg in", "Transcribed voice voice-message.ogg")))
     check(WORDS not in mine, "but nothing that was written", [s for s in SEEN if WORDS in s][:3])
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_failures, test_choice, test_action, test_action_for_real, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_failures, test_choice, test_action, test_snooze, test_action_for_real, test_who_said_it,
          test_start, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

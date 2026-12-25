@@ -39,6 +39,7 @@ import traceback
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -49,6 +50,7 @@ TMP = Path(tempfile.mkdtemp(prefix="app_server_"))
 config.VAULT_DIR = TMP / "vault"
 
 import aiohttp  # noqa: E402
+import aiohttp.web  # noqa: E402
 
 from _app_world import DAY, HOUR, MIN, Postbox, Stage, invented, iso, with_actions  # noqa: E402
 
@@ -62,6 +64,7 @@ from bot.app_server.access import (  # noqa: E402
     SENDS,
     SENDS_SECS,
     TRIES,
+    TRIES_EACH,
     TRIES_SECS,
     UNUSED_SECS,
     Access,
@@ -72,12 +75,12 @@ from bot.app_server.access import (  # noqa: E402
 from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
-from bot.app_server.inbox import NotSent  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, Clip, NotSent  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
-from bot.engine import lifecycle, live_state, waiting  # noqa: E402
+from bot.engine import lifecycle, live_state, snooze, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
@@ -93,6 +96,7 @@ SEEN: list[str] = []      # everything any logger said during the whole run
 SECRETS: list[str] = []   # codes and tokens that were handed out
 # What the tests write to a session starts with this, so the log can be searched.
 WORDS = "Quayside words"
+EDGE = "----edge-of-a-part"  # what a form puts between its parts
 
 
 def check(cond: object, label: str, detail: object = "") -> None:
@@ -184,13 +188,13 @@ class Build(Builds):
 
 @contextlib.asynccontextmanager
 async def serving(s: Stage, *, access: Access | None = None, world_secs: float = 0.0, app_dir: Path | None = None,
-                  inbox: Postbox | None = None):
+                  inbox: Postbox | None = None, host: str = HOST):
     """The whole server, running."""
     folder = Path(tempfile.mkdtemp(dir=TMP))
     app_dir = app_dir or app_folder(folder)
     server = AppServer(
         access=access or Access(folder / "devices.json"), source=s.source(world_secs),
-        inbox=inbox or Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
+        inbox=inbox or Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=host)
     server.folder = folder
     task = asyncio.create_task(server.run())
     try:
@@ -256,11 +260,29 @@ class Phone:
         status, _, body = await self.ask("POST", "/api/v1/" + path, body=body, **headers)
         return status, json.loads(body)
 
-    async def raw(self, request: str) -> str:
+    async def say_aloud(self, to: str, id_: str, *parts: tuple[str, str, bytes], **headers: str):
+        """``(status, value)`` of a form with these parts: name, type and content."""
+        form = b"".join(
+            f'--{EDGE}\r\nContent-Disposition: form-data; name="{name}"\r\nContent-Type: {kind}\r\n\r\n'.encode() + body + b"\r\n"
+            for name, kind, body in parts) + f"--{EDGE}--\r\n".encode()
+        return await self.form(to, id_, form, **headers)
+
+    async def form(self, to: str, id_: str, data: object, **headers: str):
+        """The same with a body as it comes, also one that is still being written."""
+        sent = {"Authorization": f"Bearer {self.token}", "Origin": self.base,
+                "Content-Type": f"multipart/form-data; boundary={EDGE}"}
+        sent |= {k.replace("_", "-"): v for k, v in headers.items()}
+        async with (aiohttp.ClientSession() as session,
+                    session.post(f"{self.base}/api/v1/threads/{to}/voice/{id_}", data=data, headers=sent) as r):
+            return r.status, await r.json()
+
+    async def raw(self, request: str, *, whole: bool = True) -> str:
+        """What comes back, or its first line: a body that never came keeps the
+        connection open for a while after the answer."""
         reader, writer = await asyncio.open_connection(HOST, self.port)
         writer.write(request.encode("latin-1"))
         await writer.drain()
-        got = await asyncio.wait_for(reader.read(), 5)
+        got = await asyncio.wait_for(reader.read() if whole else reader.readline(), 5)
         writer.close()
         return got.decode("utf-8", "replace")
 
@@ -301,13 +323,20 @@ async def test_codes() -> None:
     clock.now += TRIES_SECS
     good = access.new_code()
     SECRETS.append(good)
-    for _ in range(TRIES):
-        access.redeem("WRONG", "x")
-    try:
-        access.redeem(good, "x")
-        check(False, "too many tries are slowed down")
-    except TooManyTries as exc:
-        check(0 < exc.retry_after <= TRIES_SECS + 1, "too many tries are slowed down", exc.retry_after)
+
+    def slowed(label: str, who: str) -> None:
+        try:
+            access.redeem(good, "x", who)
+            check(False, label)
+        except TooManyTries as exc:
+            check(0 < exc.retry_after <= TRIES_SECS + 1, label, exc.retry_after)
+
+    for _ in range(TRIES_EACH):
+        access.redeem("WRONG", "x", "100.64.0.9")
+    slowed("one address that keeps guessing is slowed down", "100.64.0.9")
+    for n in range(TRIES - TRIES_EACH):
+        check(access.redeem("WRONG", "x", f"100.64.1.{n}") is None, "and the others can still try")
+    slowed("too many tries together are slowed down", "100.64.2.1")
     clock.now += TRIES_SECS
     check(access.redeem(good, "x") is not None, "wrong tries never use up the code")
 
@@ -440,6 +469,114 @@ async def test_doors() -> None:
             check(await until(lambda: not is_open(server)), "with the last device gone the port closes")
 
 
+@contextlib.asynccontextmanager
+async def in_front(server: AppServer):
+    """What ``tailscale serve`` does, without the certificate: it comes from this
+    machine, keeps the Host, and says who asks. ``front.public`` makes it Funnel."""
+    class Front:
+        port, peer, public = free_port(), "100.64.0.21", False
+
+    async def forward(request):  # noqa: ANN001, ANN202
+        headers = {k: v for k, v in request.headers.items() if not k.lower().startswith(("tailscale-", "x-forwarded-"))}
+        headers |= {"X-Forwarded-For": Front.peer, "X-Forwarded-Host": request.headers["Host"], "X-Forwarded-Proto": "https"}
+        headers |= {"Tailscale-Funnel-Request": "?1"} if Front.public else {"Tailscale-User-Login": "owner@example.invalid"}
+        async with (aiohttp.ClientSession(auto_decompress=False) as session,
+                    session.request(request.method, f"http://{tailnet.LOOPBACK}:{server._port}{request.path_qs}",
+                                    data=await request.read(), headers=headers) as got):
+            kept = {k: v for k, v in got.headers.items() if k.lower() not in ("content-length", "transfer-encoding")}
+            return aiohttp.web.Response(status=got.status, body=await got.read(), headers=kept)
+
+    app = aiohttp.web.Application()
+    app.router.add_route("*", "/{path:.*}", forward)
+    runner = aiohttp.web.AppRunner(app, access_log=None)
+    await runner.setup()
+    await aiohttp.web.TCPSite(runner, HOST, Front.port).start()
+    try:
+        yield Front
+    finally:
+        await runner.cleanup()
+
+
+async def test_behind_https() -> None:
+    print("\nBehind tailscale serve")
+    name, own = "harbor.example.ts.net", "127.0.0.2"
+    at = f"https://{name}:8443"
+    net = tailnet.Tailnet((own,), (name, "harbor"), 8443, True)
+    with stage() as (s, t), patched(tailnet, read=lambda _port: net):
+        async with serving(s, host="") as server, in_front(server) as front:
+            offer = await server.pair()
+            SECRETS.append(offer.code)
+            check(offer.link == f"{at}/#/pair/{offer.code}" and offer.note == "", "/app pair gives the https link", offer.link)
+            check(set(server._sites) == {own, tailnet.LOOPBACK}, "it listens for the proxy too", set(server._sites))
+            phone = Phone(server)
+            phone.base = f"http://{HOST}:{front.port}"
+            there = {"Host": f"{name}:8443", "Origin": at}
+            check((await phone.get("home", Host=f"{name}:8443"))[0] == 401, "a name in front of the app is not a login")
+            for label, headers in {"another host": {"Host": "evil.example:8443", "Origin": "https://evil.example:8443"},
+                                   "another port of this machine": {**there, "Origin": f"https://{name}"},
+                                   "another site's page": {**there, "Origin": "https://evil.example"}}.items():
+                check((await phone.pair(offer.code, **headers))[0] == 403, f"no pairing from {label}")
+            for _ in range(TRIES_EACH):
+                await phone.pair("ABCDEFGH", **there)
+            status, got = await phone.pair(offer.code, **there)
+            check(status == 429 and got["error"]["retry_after"] > 0, "guessing is slowed down there as well", got)
+            front.peer = "100.64.0.22"
+            check((await phone.pair(offer.code, **there))[0] == 200, "and does not stop another device")
+            check((await phone.get("home", Host=f"{name}:8443"))[0] == 200, "which gets in")
+            path = f"{t['parent']}/messages"
+            body = {"id": "behind-the-proxy-1", "text": WORDS}
+            check((await phone.send(path, body, Host=f"{name}:8443", Origin="https://evil.example"))[0] == 403, "no message from another site")
+            status, got = await phone.send(path, body, **there)
+            check(status == 200, "a message goes through", got)
+            front.public = True
+            for ask in (phone.get("home", Host=f"{name}:8443"), phone.pair("ABCDEFGH", **there)):
+                status, got = await ask
+                check(status == 403 and "public internet" in got["error"]["message"], "nothing for the public internet", got)
+            status, _, body = await phone.ask("GET", "/", Host=f"{name}:8443")
+            check(status == 403 and b"public internet" in body, "not even the empty app")
+            front.public = False
+            plain = Phone(server, phone.token)
+            plain.base = f"http://{own}:{server._port}"
+            check((await plain.get("home"))[0] == 200, "the plain address works next to it")
+
+            print("\nThe link without https")
+            for certs, said in ((True, "To switch that on, run `python"), (False, "press Enable HTTPS")):
+                net = tailnet.Tailnet((own,), (name, "harbor"), None, certs)
+                offer = await server.pair()
+                SECRETS.append(offer.code)
+                check(offer.link == f"http://{name}:{server._port}/#/pair/{offer.code}" and said in offer.note, "is plain http, and says what voice needs", offer.note)
+            net = tailnet.Tailnet((own,), (name, "harbor"), 8443, True)
+            await server._sites.pop(tailnet.LOOPBACK).stop()
+
+            async def nothing() -> None:
+                pass
+
+            with patched(server, _open=nothing):
+                offer = await server.pair()
+            SECRETS.append(offer.code)
+            check(offer.link.startswith("http://"), "no https link when the proxy would find nobody", offer.link)
+
+        with socket.socket() as taken:
+            port = free_port()
+            taken.bind((tailnet.LOOPBACK, port))
+            taken.listen()
+            folder = Path(tempfile.mkdtemp(dir=TMP))
+            access = Access(folder / "devices.json")
+            app_dir = app_folder(folder)
+            server = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=port)
+            task = asyncio.create_task(server.run())
+            offer = await server.pair()
+            SECRETS.append(offer.code)
+            check(offer.link.startswith("http://") and set(server._sites) == {own}, "a port that is taken here does not hold up the tailnet", offer.link)
+            await server.stop()
+            await asyncio.wait_for(task, 5)
+
+
+def sent_now(s: Stage) -> dict:
+    """``SentResponse`` for what went out on the frozen clock of a stage."""
+    return {"state": "sent", "at": s.now}
+
+
 async def test_sending() -> None:
     print("\nA message")
     with stage() as (s, t):
@@ -481,26 +618,36 @@ async def test_sending() -> None:
             clock.now += SENDS_SECS
             most = (WORDS + "\U0001f9ed" * web.SAY_CHARS)[:web.SAY_CHARS]
             check((await phone.send(to, body("message-most-0001", most)))[0] == 200, "the longest message fits, in any script")
-            check((await phone.send(to, body("message-half-0001", f"  {WORDS} \ud83d and \0 on "))) == (200, {"state": "sent"})
+            check((await phone.send(to, body("message-half-0001", f"  {WORDS} \ud83d and \0 on "))) == (200, sent_now(s))
                   and inbox.got[-1][1] == f"{WORDS} ? and  on", "half a character and a NUL do not get through", inbox.got[-1])
             inbox.got.clear()
 
             status, headers, raw = await phone.ask("POST", f"/api/v1/threads/{to}", body=body(),
                                                    Content_Type="application/json", Origin=phone.base)
-            check(status == 200 and json.loads(raw) == {"state": "sent"} and headers["Cache-Control"] == "no-store", "a message is sent", raw)
+            check(status == 200 and json.loads(raw) == sent_now(s) and headers["Cache-Control"] == "no-store", "a message is sent", raw)
             check(inbox.got == [(t["parent"], words)], "with the words as they were written", inbox.got)
             last = (await phone.get(f"threads/{t['parent']}"))[1]["events"][-1]
             check(last["kind"] == "inbound" and last["body"] == words and last["data"]["client_id"] == one,
                   "the conversation has it right away, with the id of the app", last)
 
             print("\nThe same message again")
-            check(await phone.send(to, body()) == (200, {"state": "sent"}) and len(inbox.got) == 1, "a retry gets the same answer and is no second message")
+            check(await phone.send(to, body()) == (200, sent_now(s)) and len(inbox.got) == 1, "a retry gets the same answer and is no second message")
             got = await asyncio.gather(*(phone.send(to, body("message-0000000002")) for _ in range(4)))
-            check(got == [(200, {"state": "sent"})] * 4 and len(inbox.got) == 2, "and four at once are one", got)
+            check(got == [(200, sent_now(s))] * 4 and len(inbox.got) == 2, "and four at once are one", got)
             status, got = await phone.send(f"{t['resting']}/messages", body())
             check(status == 400 and len(inbox.got) == 2, "an id of one session is not for another", got)
             likely = body("message-0000000003", f"{WORDS} with {Postbox.LIKELY_KEY}")
-            check(await phone.send(to, likely) == (200, {"state": "held"}) and len(inbox.got) == 2, "a message that may hold a key waits")
+            check(await phone.send(to, likely) == (200, {"state": "held", "at": None}) and len(inbox.got) == 2, "a message that may hold a key waits")
+
+            print("\nWhat became of one")
+            got = await phone.get(f"sends/{one}")
+            check(got == (200, sent_now(s) | {"thread_id": t["parent"]}), "one that was sent, with its session", got)
+            got = await phone.get("sends/message-0000000003")
+            check(got == (200, {"state": "held", "at": None, "thread_id": t["parent"]}), "one that is held", got)
+            for missing in ("message-0000000009", "x"):
+                status, got = await phone.get(f"sends/{missing}")
+                check(status == 404 and got["error"]["code"] == "not_found", f"nothing like {missing}", got)
+            check((await Phone(server).get(f"sends/{one}"))[0] == 401, "and only for a device that is paired")
 
             print("\nAn answer")
             clock.now += SENDS_SECS
@@ -515,8 +662,8 @@ async def test_sending() -> None:
             for label, button in {"another question": "choice:q-49:0", "an answer that is not there": "choice:q-50:7"}.items():
                 status, got = await phone.send(to, tap | {"button": button})
                 check(status == 409 and got["error"] == {"code": "stale", "message": choices.STALE_TAP_TEXT}, f"{label} is out of date", got)
-            check(await phone.send(to, tap) == (200, {"state": "sent"}), "an answer is taken")
-            check(await phone.send(to, tap) == (200, {"state": "sent"}) and inbox.got[-2:] != [inbox.got[-1]] * 2, "and once, also when it is sent again")
+            check(await phone.send(to, tap) == (200, sent_now(s)), "an answer is taken")
+            check(await phone.send(to, tap) == (200, sent_now(s)) and inbox.got[-2:] != [inbox.got[-1]] * 2, "and once, also when it is sent again")
             status, got = await phone.send(to, tap | {"id": "tap-000000000002", "button": "choice:q-50:0"})
             check(status == 409, "after that the question is closed", got)
             kinds = [e["kind"] for e in (await phone.get(f"threads/{t['question']}"))[1]["events"]]
@@ -584,6 +731,157 @@ async def test_sending() -> None:
             await paired(server)
             await server.stop()
             check(order == ["open"] and not is_open(server), "messages that are half way come first, and nothing holds up the stop", order)
+
+
+def typed(text: str) -> tuple[str, str, bytes]:
+    return "text", "text/plain", text.encode()
+
+
+def clip(sound: bytes = b"sound", kind: str = "audio/webm;codecs=opus") -> tuple[str, str, bytes]:
+    return "clip", kind, sound
+
+
+async def test_voice() -> None:
+    print("\nA message with voice in it")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone, other = await paired(server), await paired(server, "Tablet")
+            to = t["parent"]
+            check((await phone.get(f"threads/{to}"))[1]["voice"] is True, "a session says that the bot can listen")
+
+            print("\n  Refused before anything of it is read")
+            read = MagicMock(wraps=web._sent_voice)
+            with patched(web, _sent_voice=read):
+                for label, asker, id_, headers, status in (
+                    ("no token", Phone(server), "voice-0000000001", {}, 401),
+                    ("another site's page", phone, "voice-0000000001", {"Origin": "http://evil.example"}, 403),
+                    ("no origin", phone, "voice-0000000001", {"Origin": ""}, 403),
+                    ("JSON", phone, "voice-0000000001", {"Content_Type": "application/json"}, 415),
+                    ("a short id", phone, "short", {}, 400),
+                    ("an odd id", phone, "voice-00000000.1", {}, 400),
+                    ("far too much", phone, "voice-0000000001", {}, 413),
+                ):
+                    if label == "far too much":  # said and not sent, so this one is written by hand
+                        got = await phone.raw(
+                            f"POST /api/v1/threads/{to}/voice/{id_} HTTP/1.1\r\nHost: {HOST}:{server._port}\r\nOrigin: {phone.base}\r\n"
+                            f"Authorization: Bearer {phone.token}\r\nContent-Type: multipart/form-data; boundary={EDGE}\r\n"
+                            f"Content-Length: {web.VOICE_BYTES * 2}\r\n\r\n", whole=False)
+                        check(" 413 " in got, label, got)
+                        continue
+                    got = await asker.say_aloud(to, id_, clip(), **headers)
+                    check(got[0] == status, label, got)
+                check((await phone.say_aloud("5", "voice-0000000001", clip()))[0] == 404, "a session that is not there")
+                with patched(inbox, hears=False):
+                    status, got = await phone.say_aloud(to, "voice-0000000001", clip())
+                    check(status == 503 and "key" in got["error"]["message"], "a bot that cannot listen says why", got)
+                    check((await phone.get(f"threads/{to}"))[1]["voice"] is False, "and so does the session")
+                check(read.call_count == 0, "no form was read for any of these", read.call_count)
+
+            print("\n  Refused while it is read")
+            clock.now += SENDS_SECS
+            small = {"VOICE_BYTES": 4_000}
+            for label, parts, status, says in (
+                ("nothing in it", (), 400, ""),
+                ("words alone", (typed(WORDS),), 400, "nothing"),
+                ("a clip without sound", (typed(WORDS), clip(b"")), 400, "nothing"),
+                ("one of two without sound", (clip(), clip(b"")), 400, "nothing"),
+                ("another kind of file", (clip(kind="audio/wav"),), 415, "kind"),
+                ("a page", (clip(kind="text/html"),), 415, "kind"),
+                ("a clip with no type", (("clip", "", b"sound"),), 415, "kind"),
+                ("a part nobody knows", (clip(), ("name", "text/plain", b"x")), 400, "form"),
+                ("words after a clip", (clip(), typed(WORDS)), 400, "form"),
+                ("words twice", (typed(WORDS), typed(WORDS), clip()), 400, "form"),
+                ("a form in the form", (("clip", "multipart/mixed; boundary=b", b"--b\r\n\r\nx\r\n--b--"),), 400, "form"),
+                ("too many clips", (clip(),) * (web.VOICE_CLIPS + 1), 413, "10 voice clips"),
+                ("too long a text", (typed("x" * (web.SAY_CHARS + 1)), clip()), 413, "16,000"),
+                ("too large a clip", (clip(b"x" * 4_001),), 413, "too much voice"),
+                ("clips that are too large together", (clip(b"x" * 2_001),) * 2, 413, "too much voice"),
+            ):
+                clock.now += SENDS_SECS
+                with patched(web, **(small if "large" in label else {})):
+                    status_, got = await phone.say_aloud(to, "voice-0000000001", *parts)
+                check(status_ == status and says in got["error"]["message"], label, (status_, got))
+            for label, form in (("no form at all", b"nothing like a form"),
+                                ("half a form", f'--{EDGE}\r\nContent-Disposition: form-data; name="clip"\r\nContent-Type: audio/ogg\r\n\r\nso'.encode()),
+                                ("odd headers", f"--{EDGE}\r\n\0: \xff\r\n\r\nx\r\n--{EDGE}--".encode("latin-1"))):
+                got = await phone.form(to, "voice-0000000001", form)
+                check(got[0] == 400 and got[1]["error"]["code"] == "bad_request", label, got)
+            check(inbox.got == [] and not server_uploads(server), "none of these reached a session", inbox.got)
+
+            print("\n  Taken")
+            clock.now += SENDS_SECS
+            sounds = [bytes([k]) * 100_000 for k in (1, 2, 3)]
+            status, got = await phone.say_aloud(to, "voice-0000000002", typed(f" {WORDS}\0 "), clip(sounds[0]), clip(sounds[1], "audio/ogg"), clip(sounds[2], "audio/mp4"))
+            check((status, got) == (200, sent_now(s)), "words and three clips are taken", got)
+            check(inbox.clips == [[Clip(sounds[0], "audio/webm"), Clip(sounds[1], "audio/ogg"), Clip(sounds[2], "audio/mp4")]], "every clip whole, and in order")
+            said = "\n\n".join((WORDS, *Postbox.HEARD))
+            check(inbox.got == [(to, said)], "with what was typed on top", inbox.got)
+            last = (await phone.get(f"threads/{to}"))[1]["events"][-1]
+            check(last["body"] == said and last["data"]["voice"] is True, "and the session shows it as voice", last)
+            check((await phone.say_aloud(to, "voice-0000000003", clip()))[0] == 200 and inbox.got[-1][1] == Postbox.HEARD[0], "a clip alone is a message")
+            ten = (await phone.say_aloud(to, "voice-0000000004", *(clip(),) * web.VOICE_CLIPS))[0]
+            check(ten == 200 and len(inbox.clips[-1]) == web.VOICE_CLIPS, "and so are ten of them", ten)
+
+            print("\n  Sent again")
+            async def never():  # noqa: ANN202
+                yield b"--"  # the headers go out with the first of it
+                await asyncio.sleep(30)
+
+            count = len(inbox.got)
+            with patched(web, _sent_voice=MagicMock(side_effect=AssertionError("read"))):
+                got = await asyncio.wait_for(phone.form(to, "voice-0000000002", never()), 5)
+            check(got == (200, sent_now(s)) and len(inbox.got) == count, "one that arrived is answered without its clips", got)
+            check((await phone.say_aloud(t["branch"], "voice-0000000002", clip()))[0] == 400, "but not as a message of another session")
+
+            clock.now += SENDS_SECS
+            with patched(inbox, hear_secs=0.3):
+                first = asyncio.create_task(phone.say_aloud(to, "voice-0000000005", clip()))
+                await until(lambda: "voice-0000000005" in inbox._hearing)
+                again = await phone.form(to, "voice-0000000005", b"")
+                check(again == await first == (200, sent_now(s)) and len(inbox.got) == count + 1, "a retry while it is written out waits for the same one", again)
+
+            async def slowly(secs: float):  # noqa: ANN202
+                yield f'--{EDGE}\r\nContent-Disposition: form-data; name="clip"\r\nContent-Type: audio/ogg\r\n\r\nsou'.encode()
+                await asyncio.sleep(secs)
+                yield f"nd\r\n--{EDGE}--\r\n".encode()
+
+            first = asyncio.create_task(phone.form(to, "voice-0000000006", slowly(2)))
+            await until(lambda: bool(server_uploads(server)))
+            status, got = await phone.say_aloud(to, "voice-0000000007", clip())
+            check(status == 429 and got["error"]["retry_after"], "one upload at a time for a phone", got)
+            check((await other.say_aloud(to, "voice-0000000008", clip()))[0] == 200, "which does not hold up another")
+            check((await phone.send(f"{to}/messages", {"id": "message-0000000099", "text": WORDS}))[0] == 200, "nor a message without voice")
+            again = await phone.say_aloud(to, "voice-0000000006", clip())
+            status, got = await first
+            check(again[0] == 200 and status == 409 and got["error"]["code"] == "stale", "the same message sent again takes the place of the first try", (again, got))
+            check([c for c in inbox.taken if c == "voice-0000000006"] and not server_uploads(server), "and arrives once")
+
+            print("\n  Too slow, and gone")
+            count = len(inbox.got)
+            with patched(web, UPLOAD_SECS=0.2):
+                status, got = await phone.form(to, "voice-0000000009", slowly(1))
+                check(status == 400 and "in time" in got["error"]["message"], "an upload has a time limit", got)
+            gone = asyncio.create_task(phone.form(to, "voice-0000000010", slowly(30)))
+            await until(lambda: bool(server_uploads(server)))
+            gone.cancel()
+            check(await until(lambda: not server_uploads(server)) and len(inbox.got) == count, "a phone that is gone leaves nothing behind")
+            clock.now += SENDS_SECS
+            with patched(inbox, unheard="Voice clip 2 has no words in it, so nothing was sent."):
+                status, got = await phone.say_aloud(to, "voice-0000000011", clip(), clip())
+                check(status == 503 and "clip 2" in got["error"]["message"] and len(inbox.got) == count, "the app hears which clip it was", got)
+            check((await phone.say_aloud(to, "voice-0000000011", clip()))[0] == 200, "and the same id can try again")
+
+            clock.now += SENDS_SECS
+            got = [(await phone.say_aloud(to, "voice-0000000011", clip()))[0] for _ in range(SENDS + 1)]
+            check(got == [200] * SENDS + [429], "and they count like any other message", got)
+
+
+def server_uploads(server: AppServer) -> dict:
+    """What is being uploaded right now."""
+    return server._api._uploads
 
 
 async def test_live_page() -> None:
@@ -674,7 +972,7 @@ async def test_starting() -> None:
             clock.now += SENDS_SECS
             got = await asyncio.gather(*(phone.post(to, body()) for _ in range(4)))
             tid = got[0][1]["thread_id"]
-            check(got == [(200, {"state": "sent", "thread_id": tid})] * 4, "a session is started, and four at once are one", got)
+            check(got == [(200, sent_now(s) | {"thread_id": tid})] * 4, "a session is started, and four at once are one", got)
             check(inbox.got == [(tid, f"{WORDS}: show the fees.")] and tid in s.projects["magpie"].threads, "with the owner's words as its first message", inbox.got)
             check((await phone.get(f"threads/{tid}"))[1]["thread"]["repo"] == "magpie", "and it is there right away")
             start = inbox.started[0]
@@ -700,13 +998,91 @@ async def test_starting() -> None:
                   "a session counts as a message", got)
 
 
+def without_later(actions: dict) -> dict:
+    return {name: value for name, value in actions.items() if name != "later"}
+
+
+async def test_snoozing() -> None:
+    print("\nPut off until later: what the pages say")
+    with stage() as (s, t):
+        # The only one of its family with anything left in it.
+        late = s.thread("harbor", "A branch with an answer", HOUR, turn=20 * MIN, human=30 * MIN,
+                        branched_from=s.thread("harbor", "Quay lights", 9 * DAY))
+        s.run(late, ago=20 * MIN)
+        before = await world(s)
+        asked = {i["thread_id"]: i for i in before.home()["waiting"]}
+        turn, question = t["turn"], t["question"]
+        check({turn, question, late} <= set(asked), "three that wait for the owner")
+        check(all(i["back_at"] is None for i in asked.values()) and before.home()["snoozed"] == [], "none was put off")
+        check(before.thread(turn, page())["actions"]["later"] == {"until": None}, "one that waits can be put off")
+        check(before.thread(t["closed"], page())["actions"]["later"] is None
+              and before.thread(t["busy_child"], page())["actions"]["later"] is None, "one that is over or runs can't")
+        members = before.thread(late, page())["family"]["counts"]
+
+        for n, tid in enumerate((turn, question, late)):
+            snooze.put_off(s.store, tid, NOW + HOUR * (3 - n), now=NOW)
+        w = await world(s)
+        home, repo = w.home(), before.repo_of(question)
+        check([i["thread_id"] for i in home["snoozed"]] == [late, question, turn], "all three are in the list for later, the first back first")
+        check([i["until"] for i in home["snoozed"]] == [NOW + HOUR, NOW + 2 * HOUR, NOW + 3 * HOUR]
+              and all(i["back_at"] is None for i in home["snoozed"]), "with when they return")
+        check(not {turn, question, late} & {i["thread_id"] for i in home["waiting"]}, "and no longer among what waits")
+        check({w._states[x] for x in (turn, question, late)} == {"snoozed"}, "their state says so")
+        check(w.thread(question, page())["actions"]["later"] == {"until": NOW + 2 * HOUR}, "and so does the thread")
+        for name in s.projects:
+            listed = {e["thread"]["id"] for e in all_archive(w, name)}
+            check(not {turn, question, late} & listed, f"{name}: none of them is in the archive")
+            page_ = w.repo(name)
+            known = {x["id"] for x in page_["threads"]} | {m["id"] for f in page_["families"] for m in [f["parent"], *f["active"]]}
+            check({i["thread_id"] for i in page_["snoozed"]} <= known, f"{name}: each comes with its thread")
+        asks = {x["name"]: x["waiting"] for x in before.home()["repos"]}
+        check({x["name"]: x["waiting"] for x in home["repos"]}[repo] < asks[repo], "it does not count as something that needs the owner")
+        family = w.thread(late, page())["family"]
+        check(family["counts"] == members | {"your_turn": members["your_turn"] - 1, "snoozed": 1}, "in its family it is counted as put off", family["counts"])
+        check(late in {m["id"] for m in family["active"]} and family["parent"]["id"] in {f["parent"]["id"] for f in home["families"]},
+              "and stays among the members that are not done")
+
+        s.now += 2 * HOUR
+        w = await world(s)
+        back = {i["thread_id"]: i["back_at"] for i in w.home()["waiting"]}
+        check(back.get(late) == NOW + HOUR and back.get(question) == NOW + 2 * HOUR and turn not in back, "each comes back on time, and says when")
+        s.live(s.run(turn, "running", ago=MIN, id="q-81"), turn, MIN)
+        w = await world(s)
+        check(w._states[turn] == "running" and w.home()["snoozed"] == [], "one that works again is not put off any more")
+
+    print("\nPut off until later: the request")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, later = f"{t['question']}/snooze", {"id": "later-0000000001", "until": NOW + HOUR}
+            check((await Phone(server).send(to, later))[0] == 401, "not without a token")
+            for label, headers in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                check((await phone.send(to, later, **headers))[0] == 403, f"not from {label}")
+            check((await phone.send(to, later, Content_Type="text/plain"))[0] == 415, "it is JSON")
+            for bad in ({}, {"id": later["id"]}, later | {"id": "short"}, later | {"until": "tomorrow"}, later | {"until": True}, later | {"until": [1]},
+                        later | {"until": NOW - 1}, later | {"until": NOW + 15 * DAY}, later | {"until": float("nan")}, later | {"until": float("inf")}):
+                status, got = await phone.send(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:80]}", got)
+            check((await phone.send("5/snooze", later))[0] == 404 and inbox.got == [], "a session that is not there")
+            check(await phone.send(to, later) == (200, sent_now(s)) and await phone.send(to, later) == (200, sent_now(s))
+                  and len(inbox.got) == 1, "it is taken, and once")
+            check((await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": NOW + HOUR}, "the thread says so at once")
+            events = (await phone.get(f"threads/{t['question']}"))[1]["events"]
+            check((await phone.send(to, {"id": "later-0000000002", "until": None}))[0] == 200
+                  and (await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": None}, "and it can be taken back")
+            check((await phone.get(f"threads/{t['question']}"))[1]["events"] == events, "the conversation has nothing about it")
+
+
 async def test_actions() -> None:
     print("\nMerge, discard and stop: what is offered")
     with stage() as (s, t):
         with_actions(s, t)
 
         async def offered(name: str) -> dict:
-            return (await world(s)).thread(t[name], page())["actions"]
+            return without_later((await world(s)).thread(t[name], page())["actions"])
 
         def branch(id_: str, name: str, busy: bool = False) -> dict:
             return {"stop": None, "branch": {"instance_id": id_, "name": f"claude-bot/{name}", "into": "master", "busy": busy}}
@@ -728,7 +1104,7 @@ async def test_actions() -> None:
         source = s.source()
         s.sources.append(source)
         with patched(source._git, ahead=lambda *_: None):
-            check((await source.ask(lambda w: w.thread(t["ready"], page())))["actions"] == nothing, "a git that can't answer offers nothing")
+            check(without_later((await source.ask(lambda w: w.thread(t["ready"], page())))["actions"]) == nothing, "a git that can't answer offers nothing")
         s.live(s.run(t["ready"], "running", ago=MIN, id="q-97"), t["ready"], MIN)
         check(await offered("ready") == {"stop": "q-97", "branch": None}, "while the session itself runs its branch waits", await offered("ready"))
 
@@ -745,7 +1121,7 @@ async def test_actions() -> None:
                 return {"id": id_, "action": action, "instance_id": run}
 
             async def now(name: str) -> dict:
-                return (await phone.get(f"threads/{t[name]}"))[1]["actions"]
+                return without_later((await phone.get(f"threads/{t[name]}"))[1]["actions"])
 
             to, merge = f"{t['act_held']}/action", body("act-000000000001", "merge", "t-90")
             for label, asker in {"no token": Phone(server), "a wrong token": Phone(server, "wrong")}.items():
@@ -767,7 +1143,7 @@ async def test_actions() -> None:
 
             got = await asyncio.gather(*(phone.send(to, merge) for _ in range(4)))
             check([g[0] for g in got] == [200] * 4 and inbox.got == [(t["act_held"], "merge:t-90")], "a merge is taken, and once", got)
-            check(await phone.send(to, merge) == (200, {"state": "sent"}) and len(inbox.got) == 1, "sent again it is the same one")
+            check(await phone.send(to, merge) == (200, sent_now(s)) and len(inbox.got) == 1, "sent again it is the same one")
             check(await now("act_held") == nothing, "and the thread says at once that there is nothing left")
             events = (await phone.get(f"threads/{t['act_held']}"))[1]["events"]
             check([e["kind"] for e in events[-2:]] == ["tap", "message"], "with the tap and what came of it in the conversation", events[-2:])
@@ -948,6 +1324,9 @@ async def test_states() -> None:
                              ("failed_run", waiting.FAILURE_MAX_AGE, "needs_you"), ("failed_run", waiting.FAILURE_MAX_AGE + 1, None),
                              ("question", 30 * DAY, "needs_you")):
         check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - age), NOW) == group, f"{kind} of {age:.0f} s: {group}")
+        if kind != "question":
+            check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - 30 * DAY, back_at=NOW - age), NOW) == group,
+                  f"{kind} that came back {age:.0f} s ago: {group}")
 
 
 async def test_families() -> None:
@@ -955,7 +1334,7 @@ async def test_families() -> None:
     with stage() as (s, t):
         w = await world(s)
         family = next(f for f in w.home()["families"] if f["parent"]["id"] == t["parent"])
-        check(family["counts"] == {"running": 1, "needs_you": 0, "your_turn": 0, "failed": 1, "done": 4}, "its members are counted by state", family["counts"])
+        check(family["counts"] == {"running": 1, "needs_you": 0, "your_turn": 0, "failed": 1, "snoozed": 0, "done": 4}, "its members are counted by state", family["counts"])
         check({m["id"] for m in family["active"]} == {t["busy_child"], t["failed_child"]}, "what is going on is listed")
         check(sorted(family["done"], key=str) == sorted([
             {"round": 1, "repo": "harbor", "count": 1}, {"round": 1, "repo": "orchard", "count": 1},
@@ -975,6 +1354,16 @@ async def test_families() -> None:
 
         members = w.family(t["parent"], any_round=True, round_=None, cursor=None)["members"]
         check([m["id"] for m in members] == [t["asks"], t["branch"], t["old_a"], t["old_b"]], "done members, the last one first", [m["title"] for m in members])
+
+        # What the app shows under your turn has to be among the active ones here.
+        answered = s.thread("harbor", "A branch with an answer", HOUR, turn=20 * MIN, human=30 * MIN, branched_from=t["parent"])
+        s.run(answered, ago=20 * MIN)
+        w = await world(s)
+        family = next(f for f in w.home()["families"] if f["parent"]["id"] == t["parent"])
+        check(answered in {m["id"] for m in family["active"]} and family["counts"]["your_turn"] == 1 and family["counts"]["running"] == 1,
+              "a branch that answered is active next to one that runs", family)
+        members = w.family(t["parent"], any_round=True, round_=None, cursor=None)["members"]
+        check(answered not in {m["id"] for m in members}, "and not among the done ones")
         for number, ids in ((1, {"old_a", "old_b"}), (2, {"asks"}), (None, {"branch"}), (3, set())):
             got = w.family(t["parent"], any_round=False, round_=number, cursor=None)["members"]
             check({m["id"] for m in got} == {t[i] for i in ids}, f"round {number}", got)
@@ -1308,7 +1697,7 @@ async def test_service() -> None:
         access = Access(folder / "devices.json")
         server = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port())
 
-        def down() -> tailnet.Tailnet:
+        def down(_port: int) -> tailnet.Tailnet:
             raise tailnet.TailnetDown("Tailscale is not running on this machine, or is signed out.")
 
         with patched(service, RETRY_SECS=0.05), patched(tailnet, read=down):
@@ -1322,7 +1711,7 @@ async def test_service() -> None:
             server._wake.set()
             await asyncio.sleep(0.2)
             check(not task.done() and not server._sites, "the bot goes on without it")
-            with patched(tailnet, read=lambda: tailnet.Tailnet((HOST,), ("harbor.example", "harbor"))):
+            with patched(tailnet, read=lambda _port: tailnet.Tailnet((HOST,), ("harbor.example", "harbor"))):
                 check(await until(lambda: is_open(server)), "and the port opens when it is back")
                 check(server._hosts() == {HOST, "harbor.example", "harbor"}, "under the names of this machine")
         await server.stop()
@@ -1514,6 +1903,9 @@ async def answers() -> str:
                              + [await get("repos/driftwood/live/players/wren")],
                 "errors": [(await Phone(server).get("home"))[1], (await phone.get("threads/5"))[1],
                            (await phone.send(f"{t['question']}/choice", {"id": "tap-000000000001", "button": "choice:q-49:0"}))[1]],
+                # Said on both sides: the app keeps to these, and waits longer than both together.
+                "voice": {"bytes": web.VOICE_BYTES, "clips": web.VOICE_CLIPS, "kinds": sorted(web.VOICE_KINDS),
+                          "upload_secs": web.UPLOAD_SECS, "hear_secs": HEAR_SECS},
                 "sent": [(await phone.send(to, {"id": f"message-000000000{n}", "text": text}))[1]
                          for n, text in enumerate(("The three nearest, please.", f"Here is {Postbox.LIKELY_KEY}."))],
             }
@@ -1522,6 +1914,10 @@ async def answers() -> str:
             value["with_actions"] = {name: await get(f"threads/{t[name]}") for name in t if name.startswith("act_")}
             value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "instance_id": "t-95"}))[1])
             value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "instance_id": "t-90"}))[1])
+            for name, hours in (("question", 3), ("turn", 12)):
+                snooze.put_off(s.store, t[name], NOW + hours * HOUR, now=NOW)
+            server._source.drop()
+            value["snoozed"] = {"home": await get("home"), "thread": await get(f"threads/{t['question']}")}
             value["started"] = [
                 (await phone.post("repos/magpie/sessions", {"id": f"start-0000000000{n}", "text": text, "about": about}))[1]
                 for n, (text, about) in enumerate((
@@ -1552,7 +1948,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_sending, test_live_page, test_starting, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_behind_https, test_sending, test_voice, test_live_page, test_starting, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

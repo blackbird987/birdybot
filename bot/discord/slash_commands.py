@@ -1131,6 +1131,7 @@ def setup(bot: ClaudeBot) -> None:
                 "`/app forget`."
                 + ("\nA newer version of the app is being built. Reload in a few minutes."
                    if offer.outdated else "")
+                + (f"\n{offer.note}" if offer.note else "")
             )
         await _app_reply(interaction, answer)
 

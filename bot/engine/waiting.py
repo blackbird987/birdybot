@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from bot.claude.types import InstanceOrigin, InstanceStatus
+from bot.engine.snooze import Snoozes
 from bot.platform.redact import redact_secrets
 from bot.procutil import run_capture
 from bot.textutil import parse_iso_utc
@@ -125,6 +126,9 @@ class WaitingItem:
     detail: str = ""
     since: float | None = None   # epoch seconds, shown as <t:..:R>
     hidden: bool = False         # its repo is hidden (dormant)
+    # The end of a snooze: when it came back, or for one that is still put off
+    # when it will. Its age counts from there.
+    back_at: float | None = None
 
 
 # --- Change notices ---------------------------------------------------------
@@ -346,6 +350,13 @@ class _Ctx:
     latest_any: dict       # session_id -> newest instance of any origin
     running: set
     repos: dict
+    snoozes: Snoozes
+
+    def fresh(self, since: float, max_age: float, thread_id: str | None = None) -> bool:
+        """Not too old to show. Every reader with an age limit asks this one, with
+        the thread the item is in."""
+        return (self.now - since <= max_age
+                or self.snoozes.keeps(since, max_age, thread_id, self.now))
 
     def dormant(self, repo: str | None) -> bool:
         if not repo:
@@ -373,9 +384,9 @@ def _secret_requests(c: _Ctx) -> Iterable[WaitingItem]:
     from bot import vault
     for token, req in vault.pending_requests().items():
         since = _num(req.get("created_at"))
-        if since is None or c.now - since > SECRET_MAX_AGE:
-            continue  # undatable or stale: hidden, never deleted
         cid = req.get("channel_id")
+        if since is None or not c.fresh(since, SECRET_MAX_AGE, str(cid) if cid else None):
+            continue  # undatable or stale: hidden, never deleted
         ref = c.idx.threads.get(str(cid)) if cid else None
         yield c.item("secret_request", f"secret:{token}", repo=req.get("repo"),
                      thread_id=str(cid) if cid else None, title=_title(ref),
@@ -387,7 +398,7 @@ def _update_ready(c: _Ctx) -> Iterable[WaitingItem]:
     from bot import auto_update, config
     sha = auto_update.carded_sha(c.store)
     at = _num(auto_update.carded_at(c.store))
-    if not sha or at is None or c.now - at > UPDATE_MAX_AGE:
+    if not sha or at is None or not c.fresh(at, UPDATE_MAX_AGE):
         return
     if c.git.is_ancestor(str(config._PROJECT_ROOT), sha, "HEAD") is not False:
         return  # applied already, or git could not say
@@ -401,7 +412,7 @@ def _peer_run_once(c: _Ctx) -> Iterable[WaitingItem]:
         if rec.get("status") != pq.CARDED:
             continue
         created = _num(rec.get("created_at"))
-        if created is None or c.now - created > pq.MAX_AGE_SECS:
+        if created is None or not c.fresh(created, pq.MAX_AGE_SECS):
             continue
         repo = rec.get("repo")
         # The repo is named by the other machine; it only counts as hidden
@@ -472,11 +483,10 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
         at = _finished(inst)
         if at is None:
             continue
-        age = c.now - at
         repo = inst.repo_name or ref.repo
         child = bool(ref.parent_thread_id)  # its parent's wave answers for it
         if getattr(inst, "manual_recovery_needed", False):
-            if age <= FAILURE_MAX_AGE:
+            if c.fresh(at, FAILURE_MAX_AGE, ref.thread_id):
                 yield c.item("manual_recovery", f"recovery:{inst.id}", repo=repo,
                              thread_id=ref.thread_id, title=_title(ref, inst),
                              detail=one_line(inst.manual_recovery_reason or "", DETAIL_CHARS),
@@ -484,17 +494,17 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
             continue
         if child:
             continue
-        if inst.needs_input and age <= QUESTION_MAX_AGE:
+        if inst.needs_input and c.fresh(at, QUESTION_MAX_AGE, ref.thread_id):
             yield c.item("question", f"question:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst), since=at)
-        elif (inst.status == InstanceStatus.FAILED and age <= FAILURE_MAX_AGE
+        elif (inst.status == InstanceStatus.FAILED and c.fresh(at, FAILURE_MAX_AGE, ref.thread_id)
               and inst.origin not in _FAILURE_NOT_SHOWN):
             yield c.item("failed_run", f"failed:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst),
                          detail=one_line((inst.error or "").splitlines()[0] if inst.error else "",
                                          DETAIL_CHARS),
                          since=at)
-        elif (getattr(inst, "decided_away", False) and age <= YOUR_TURN_MAX_AGE
+        elif (getattr(inst, "decided_away", False) and c.fresh(at, YOUR_TURN_MAX_AGE, ref.thread_id)
               and inst.status == InstanceStatus.COMPLETED
               and (ref.last_human_at or 0) < at):
             # Quiet hours calls the owner has not seen yet. Closes when anyone
@@ -510,7 +520,7 @@ def _paused_chains(c: _Ctx) -> Iterable[WaitingItem]:
             continue
         at = _epoch(meta.get("updated_at"))
         ref = c.idx.by_session.get(sid)
-        if at is None or ref is None or c.now - at > CHAIN_MAX_AGE:
+        if at is None or ref is None or not c.fresh(at, CHAIN_MAX_AGE, ref.thread_id):
             continue
         inst = c.latest_any.get(sid)
         if inst is None:
@@ -528,7 +538,7 @@ def _resume_parents(c: _Ctx) -> Iterable[WaitingItem]:
         if not isinstance(entry, dict) or not entry.get("thread_id"):
             continue
         at = _epoch(entry.get("at"))
-        if at is None or c.now - at > _PAYLOAD_RETENTION_DAYS * DAY:
+        if at is None or not c.fresh(at, _PAYLOAD_RETENTION_DAYS * DAY, str(entry["thread_id"])):
             continue
         ref = c.idx.threads.get(str(entry["thread_id"]))
         if ref is None or (ref.last_human_at or 0) > at:
@@ -549,8 +559,8 @@ def _branch_live(c: _Ctx, repo_path, branch, target) -> bool:  # noqa: ANN001
 
 def _failed_merges(c: _Ctx) -> Iterable[WaitingItem]:
     for iid, meta in (c.store.list_pending_merges() or {}).items():
-        at = _epoch(meta.get("created_at"))
-        if at is None or c.now - at > FAILURE_MAX_AGE:
+        at, cid = _epoch(meta.get("created_at")), meta.get("channel_id")
+        if at is None or not c.fresh(at, FAILURE_MAX_AGE, str(cid) if cid else None):
             continue
         inst = c.store.get_instance(iid)
         repo = meta.get("repo_name") or (inst.repo_name if inst else None)
@@ -559,7 +569,6 @@ def _failed_merges(c: _Ctx) -> Iterable[WaitingItem]:
         path = c.repos.get(repo) if repo else None
         if not _branch_live(c, path, branch, target):
             continue
-        cid = meta.get("channel_id")
         ref = c.idx.threads.get(str(cid)) if cid else None
         yield c.item("merge_failed", f"merge:{iid}", repo=repo,
                      thread_id=str(cid) if cid else None, title=_title(ref, inst),
@@ -595,7 +604,7 @@ def _ready_to_merge(c: _Ctx) -> Iterable[WaitingItem]:
     )
     for tid, _sid, inst, _topic in found:
         at = _finished(inst)
-        if at is None or c.now - at > BUILD_MAX_AGE:
+        if at is None or not c.fresh(at, BUILD_MAX_AGE, tid):
             continue
         ref = c.idx.threads.get(tid)
         yield c.item("ready_to_merge", f"ready:{inst.id}", repo=inst.repo_name,
@@ -617,7 +626,7 @@ def _open_items(c: _Ctx) -> Iterable[WaitingItem]:
             continue
         items = [str(x) for x in (rec.get("open_items") or []) if str(x).strip()]
         at = _num(rec.get("posted_at"))
-        if not items or at is None or c.now - at > OPEN_ITEMS_MAX_AGE:
+        if not items or at is None or not c.fresh(at, OPEN_ITEMS_MAX_AGE, str(cid)):
             continue
         ref = c.idx.threads.get(str(cid))
         if ref is not None and (ref.last_human_at or 0) >= at:
@@ -635,7 +644,7 @@ def _your_turn(c: _Ctx) -> Iterable[WaitingItem]:
     for ref in c.idx.threads.values():
         if ref.parent_thread_id or ref.last_turn_at is None:
             continue
-        if c.now - ref.last_turn_at > YOUR_TURN_MAX_AGE:
+        if not c.fresh(ref.last_turn_at, YOUR_TURN_MAX_AGE, ref.thread_id):
             continue
         if (ref.last_human_at or 0) >= ref.last_turn_at:
             continue
@@ -682,20 +691,50 @@ def _context(store, idx: ThreadIndex, now: float, git: GitReader) -> _Ctx:  # no
         repos = dict(store.list_repos())
     except Exception:
         repos = {}
+    try:
+        snoozes = Snoozes(store.list_snoozes(), idx.threads)
+    except Exception:
+        snoozes = Snoozes({}, {})  # rather everything than something kept back
     return _Ctx(store=store, idx=idx, now=now, git=git, insts=insts,
-                latest=latest, latest_any=latest_any, running=running, repos=repos)
+                latest=latest, latest_any=latest_any, running=running, repos=repos,
+                snoozes=snoozes)
+
+
+def _put_off(c: _Ctx, found: list[WaitingItem]) -> tuple[list[WaitingItem], list[WaitingItem]]:
+    """What waits now, and what waits for later.
+
+    Per thread and over all its items at once: one that is newer than the snooze
+    brings the others back with it.
+    """
+    newest: dict[str, float] = {}
+    for it in found:
+        if it.thread_id and it.since is not None:
+            newest[it.thread_id] = max(newest.get(it.thread_id, 0), it.since)
+    now: list[WaitingItem] = []
+    later: list[WaitingItem] = []
+    for it in found:
+        snooze = c.snoozes.of(it.thread_id)
+        if snooze is None or (it.since is not None and it.since > snooze.at):
+            now.append(it)
+            continue
+        new = newest.get(it.thread_id or "", 0)
+        back = min(new, snooze.until) if new > snooze.at else snooze.until
+        (later if back > c.now else now).append(replace(it, back_at=back))
+    return now, later
 
 
 def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
             now: float | None = None, git: GitReader | None = None,
-            stats: dict | None = None) -> list[WaitingItem]:
+            stats: dict | None = None,
+            snoozed: list[WaitingItem] | None = None) -> list[WaitingItem]:
     """Every item waiting on the owner, most urgent first.
 
     ``threads`` is a ``ThreadIndex`` (build it on the event loop with
     ``thread_index``), the live forum map, or None for the persisted one.
     Synchronous and may run git: call it through ``asyncio.to_thread``.
     ``repo`` keeps one repo's items. ``stats``, when given, gets the number of
-    items each reader produced before dedup, for the harness.
+    items each reader produced before dedup, for the harness. ``snoozed``, when
+    given, gets what the owner put off, in the same shape and order.
     """
     if isinstance(threads, ThreadIndex):
         idx = threads
@@ -717,9 +756,16 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
             stats[name] = len(got)
         found.extend(got)
 
-    # One item per thread: the most urgent kind wins. A running session has
-    # nothing waiting on the owner.
-    found.sort(key=lambda i: (_RANK.get(i.kind, 99), -(i.since or 0)))
+    now_, later = _put_off(c, found)
+    if snoozed is not None:
+        snoozed.extend(_one_each(c, later, repo))
+    return _one_each(c, now_, repo)
+
+
+def _one_each(c: _Ctx, found: list[WaitingItem], repo: str | None) -> list[WaitingItem]:
+    """One item per thread: the most urgent kind wins. A running session has
+    nothing waiting on the owner."""
+    found.sort(key=lambda i: (_RANK.get(i.kind, 99), -max(i.since or 0, i.back_at or 0)))
     out: list[WaitingItem] = []
     seen_threads: set[str] = set()
     seen_keys: set[str] = set()
@@ -795,6 +841,14 @@ def _count_line(items: list[WaitingItem]) -> str:
     extra = f", {hidden} in hidden repos" if hidden else ""
     return (f"{KIND_BY_NAME['your_turn'].icon} {n} thread{'s' if n != 1 else ''} "
             f"answered in the last 48h with no reply yet{extra}")
+
+
+def snoozed_line(snoozed: list[WaitingItem]) -> str:
+    """What the owner put off, as one line under the list. Empty for none."""
+    if not snoozed:
+        return ""
+    first = min(i.back_at or 0 for i in snoozed)
+    return f"\U0001f4a4 {len(snoozed)} snoozed, the first is back <t:{int(first)}:R>"
 
 
 def render_ark(items: list[WaitingItem], *, max_lines: int = MAX_ARK_LINES,
