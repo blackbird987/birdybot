@@ -5,7 +5,7 @@ import type { ThreadView } from "../lib/data";
 import { LoginContext, useOutbox } from "../lib/login";
 import { newId } from "../lib/outbox";
 import { whyNotSent } from "../lib/refused";
-import { nameOf, optionFor, optionsOf, type SettingName, SETTINGS } from "../lib/settings";
+import { nameOf, type Option, optionFor, optionsOf, type SettingName, SETTINGS } from "../lib/settings";
 import { cn } from "../lib/utils";
 import { Sheet, useSheet } from "./sheet";
 import { Button, buttonVariants } from "./ui/button";
@@ -42,6 +42,17 @@ function Options({ label, setting, own, choose }: {
   );
 }
 
+/** The same words as `nameOf`, with less weight on what is the same everywhere. A third of a phone is narrow. */
+const Named = ({ option }: { option: Option }) =>
+  option.name !== null && option.isDefault ? (
+    <>
+      {option.name}
+      <span className="text-xs font-normal">, default</span>
+    </>
+  ) : (
+    nameOf(option)
+  );
+
 const NOTHING_CHOSEN: ChosenSettings = {};
 
 function StartSetting({ to, name, label, setting, own }: {
@@ -60,13 +71,15 @@ function StartSetting({ to, name, label, setting, own }: {
         type="button"
         aria-haspopup="dialog"
         onClick={sheet.open}
-        className="flex min-h-12 w-full items-center gap-1 rounded-[0.8125rem] px-3 py-1.5 text-start hover:bg-white/5"
+        className="block min-h-12 w-full rounded-[0.8125rem] px-2.5 py-1.5 text-start leading-tight hover:bg-white/5"
       >
-        <span className="min-w-0 flex-1 leading-tight">
-          <span className="block text-xs text-muted-foreground">{label}</span>
-          <span className={cn("block truncate text-sm font-semibold", now.isDefault && "text-medium")}>{nameOf(now)}</span>
+        <span className="flex items-center gap-1 text-xs text-muted-foreground">
+          {label}
+          <ChevronDown aria-hidden className="size-3.5 shrink-0" />
         </span>
-        <ChevronDown aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+        <span className={cn("line-clamp-2 text-sm font-semibold wrap-anywhere", now.isDefault && "text-medium")}>
+          <Named option={now} />
+        </span>
       </button>
       <Sheet dialog={sheet.dialog} title={label} line="For the session you are about to start" close={sheet.close}>
         {sheet.opened > 0 && (
