@@ -238,10 +238,14 @@ async def on_list(ctx: RequestContext, text: str) -> None:
         from bot.engine import waiting
         # Snapshot the threads here, on the loop that mutates them.
         idx = waiting.index_from_store(ctx.store)
-        items = await asyncio.to_thread(waiting.collect, ctx.store, idx, repo=repo_filter)
+        snoozed: list[waiting.WaitingItem] = []
+        items = await asyncio.to_thread(waiting.collect, ctx.store, idx, repo=repo_filter,
+                                        snoozed=snoozed)
         text = waiting.render_ark(items, max_lines=30)
         if items:
             text = f"**Needs you ({len(items)})**\n{text}"
+        if snoozed:
+            text += "\n" + waiting.snoozed_line(snoozed)
         with one_event("list", ctx.channel_id, text) as event:
             for chunk in ctx.messenger.chunk_message(text):
                 event.ids.append(await ctx.messenger.send_text(ctx.channel_id, chunk))

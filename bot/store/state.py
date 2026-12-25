@@ -204,6 +204,8 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         # starts nothing, and ``message_ids`` are the bot's posts in Discord
         # that hold the owner's own words (bot/discord/mirror.py).
         self._app_sends: dict[str, dict] = {}
+        # thread id -> until when the owner put it off (docs/design/needs-you.md)
+        self._snoozes: dict[str, dict] = {}
         # What the outbound secret filter hid from a thread's replies since the
         # session was last told, one note per channel: {channel_id: {hits, at}},
         # hits being kinds (or key names in an owner thread). The session's
@@ -337,6 +339,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         self._choice_offers = data.get("choice_offers", {}) or {}
         self._recaps = data.get("recaps", {}) or {}
         self._app_sends = data.get("app_sends", {}) or {}
+        self._snoozes = data.get("snoozes", {}) or {}
         self._hidden_notes = data.get("hidden_notes", {}) or {}
         self._deploy_state = {
             k: DeployState.from_dict(v)
@@ -507,6 +510,27 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
     def list_app_sends(self) -> dict[str, dict]:
         return dict(self._app_sends)
 
+    # A record still counts after it ran out: what it kept back is as old as the
+    # moment it came back. So it outlives the longest age limit in waiting.py.
+    SNOOZE_KEEP_DAYS = 10
+
+    def get_snooze(self, thread_id: str) -> dict | None:
+        return self._snoozes.get(str(thread_id))
+
+    def put_snooze(self, thread_id: str, record: dict | None, *, now: float) -> None:
+        """Store one, or drop it, on disk before this returns. Old ones go on the way."""
+        cutoff = now - self.SNOOZE_KEEP_DAYS * 86400
+        kept = {tid: r for tid, r in self._snoozes.items()
+                if isinstance(r, dict) and float(r.get("until") or 0) >= cutoff}
+        kept.pop(str(thread_id), None)
+        if record is not None:
+            kept[str(thread_id)] = record
+        self._snoozes = kept
+        self.save()
+
+    def list_snoozes(self) -> dict[str, dict]:
+        return dict(self._snoozes)
+
     def mark_dirty(self) -> None:
         """Mark state as changed — actual write deferred to auto-save loop."""
         self._dirty = True
@@ -556,6 +580,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             "choice_offers": self._choice_offers,
             "recaps": self._recaps,
             "app_sends": self._app_sends,
+            "snoozes": self._snoozes,
             "hidden_notes": self._hidden_notes,
             "deploy_state": {k: v.to_dict() for k, v in self._deploy_state.items()},
             "deploy_configs": self._deploy_configs,
