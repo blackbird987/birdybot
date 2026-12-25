@@ -45,6 +45,7 @@ import json
 import os
 import re
 import secrets
+import signal
 import subprocess
 import threading
 import time
@@ -322,21 +323,40 @@ def overflow_shaped(res: dict) -> bool:
     return bool(res.get("is_error")) and "prompt is too long" in (res.get("result_text") or "").lower()
 
 
+_stopping = threading.Event()
+
+
+def stop_on_signal() -> None:
+    """Told to end, end the runs too: each lives in its own scope and would go on."""
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_a: _stopping.set())
+
+
 def _feed(proc: subprocess.Popen, text: str) -> None:
     try:
-        proc.stdin.write(text)
+        proc.stdin.write(text.encode("utf-8"))
         proc.stdin.close()
     except OSError:
         pass   # it ended without reading its prompt; the exit code says so
 
 
-def _follow(proc: subprocess.Popen, stream: Path, job: Job, poll_s: float = 0.5):
+def _save(pipe, dest: Path) -> None:
+    with open(dest, "wb", buffering=0) as out:
+        while chunk := pipe.read1(65536):
+            out.write(chunk)
+
+
+def _follow(proc: subprocess.Popen, stream: Path, job: Job, saving: list[threading.Thread],
+            poll_s: float = 0.5):
     """Wait for the run: (verdict or None, timed out)."""
     deadline = time.monotonic() + job.timeout_s
     rest = b""
     with open(stream, "rb") as fh:
         while True:
             over = proc.poll() is not None      # asked first, so its last lines are still read
+            if over:
+                for t in saving:
+                    t.join(10)
             if job.decide:
                 *lines, rest = (rest + fh.read()).split(b"\n")
                 for line in lines:
@@ -347,7 +367,7 @@ def _follow(proc: subprocess.Popen, stream: Path, job: Job, poll_s: float = 0.5)
                     verdict = job.decide(ev) if isinstance(ev, dict) else None
                     if verdict:
                         return verdict, False
-            if over:
+            if over or _stopping.is_set():
                 return None, False
             if time.monotonic() >= deadline:
                 return None, True
@@ -355,15 +375,17 @@ def _follow(proc: subprocess.Popen, stream: Path, job: Job, poll_s: float = 0.5)
 
 
 def _kill_scope(proc: subprocess.Popen, unit: str, *, at_once: bool) -> None:
+    # SIGKILL last in every case: a launcher that is gone says nothing about
+    # the sandbox it started.
     for sig in ("SIGKILL",) if at_once else ("SIGTERM", "SIGKILL"):
         subprocess.run(["systemctl", "--user", "kill", f"--signal={sig}", unit], capture_output=True)
         try:
             proc.wait(timeout=30)
-            return
         except subprocess.TimeoutExpired:
             continue
-    proc.kill()
-    proc.wait()
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait()
 
 
 def run_one(job: Job, *, log=print) -> dict:
@@ -379,18 +401,26 @@ def run_one(job: Job, *, log=print) -> dict:
     started = time.time()
     log(f"  start {job.label}")
     verdict, timed_out = None, False
-    with open(stream, "w", encoding="utf-8") as out, \
-            open(job.workdir / "stderr.log", "w", encoding="utf-8") as err:
-        proc = subprocess.Popen(cmd, cwd=str(job.repo),
-                                env=child_env(job.account) if job.env is None else job.env,
-                                stdin=subprocess.PIPE, stdout=out, stderr=err, text=True)
-        job.launched = True
-        threading.Thread(target=_feed, args=(proc, job.prompt), daemon=True).start()
-        try:
-            verdict, timed_out = _follow(proc, stream, job)
-        finally:
-            if proc.poll() is None:
-                _kill_scope(proc, unit, at_once=not timed_out)
+    stream.write_bytes(b"")
+    # Pipes, not the files themselves: SELinux takes a file under the home
+    # directory away from pasta and gives it a null device instead, and the
+    # session inside then talks to nobody.
+    proc = subprocess.Popen(cmd, cwd=str(job.repo), start_new_session=True,
+                            env=child_env(job.account) if job.env is None else job.env,
+                            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    job.launched = True
+    threading.Thread(target=_feed, args=(proc, job.prompt), daemon=True).start()
+    saving = [threading.Thread(target=_save, args=a, daemon=True)
+              for a in ((proc.stdout, stream), (proc.stderr, job.workdir / "stderr.log"))]
+    for t in saving:
+        t.start()
+    try:
+        verdict, timed_out = _follow(proc, stream, job, saving)
+    finally:
+        # Also when the launcher is gone: what it started may not be.
+        _kill_scope(proc, unit, at_once=not timed_out)
+        for t in saving:
+            t.join(10)
     wall = time.time() - started
     res = summarize_stream(
         stream,
@@ -509,6 +539,8 @@ def run_all(jobs: list[Job], *, concurrency: int = 2, total_cap_usd: float = 20.
     results: list[dict] = []
 
     def why_stop() -> str | None:
+        if _stopping.is_set():
+            return "told to stop"
         if stop_at_week is not None and week[0] >= stop_at_week:
             return f"{week[0]:.0%} of the account's week is used"
         if max_secs is not None and time.monotonic() - began >= max_secs:

@@ -296,6 +296,8 @@ def main(argv=None) -> int:
     c.add_argument("run_dir")
     c.add_argument("--all", action="store_true", help="also delete the results")
     args = ap.parse_args(argv)
+    if args.cmd == "run":
+        run_mod.stop_on_signal()
     return {"run": cmd_run, "report": cmd_report, "score": cmd_score, "clean": cmd_clean,
             "extract": cmd_extract}[args.cmd](args)
 

@@ -490,6 +490,8 @@ def main(argv=None) -> int:
     rp.add_argument("run_ids", nargs="+")
     sub.add_parser("spend")
     args = ap.parse_args(argv)
+    if args.cmd == "run":
+        run_mod.stop_on_signal()
     return {"list": cmd_list, "check": cmd_check, "run": cmd_run, "report": cmd_report,
             "spend": cmd_spend}[args.cmd](args)
 

@@ -45,6 +45,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -273,6 +274,20 @@ def test_early_stop_and_cap(tmp: Path):
            "cap: a later invocation starts nothing when stopped runs used it up",
            [j.result.get("why") for j in jobs[2:]])
 
+    # Stopping the runner: nothing decides here, so only the signal can end it.
+    endless = [job(i) for i in (8, 9)]
+    for j in endless:
+        j.decide = None
+    threading.Timer(4, ab_run._stopping.set).start()
+    began = time.monotonic()
+    try:
+        ab_run.run_all(endless, total_cap_usd=30.0, **quiet)
+    finally:
+        ab_run._stopping.clear()
+    pid = int(json.loads((endless[0].workdir / "stream.jsonl").read_text())["message"]["content"][0]["text"])
+    _check(time.monotonic() - began < 30 and not _alive(pid) and endless[1].result.get("skipped"),
+           "stop: a runner told to stop takes its run along and starts no other", endless[1].result)
+
 
 # --------------------------------------------------------------------------
 # the transcript
@@ -438,6 +453,18 @@ def test_hooks(case, tmp: Path):
     got = fire(guard, "PreToolUse", f"git -C {case.project} commit -am x")
     _check(got[0] == 2, "hooks: and the guard still refuses a write to the main checkout", got)
     _check(_g(box.clone, "status", "--porcelain") == "", "hooks: they do not show as a change in the clone")
+
+    # A run in the real box: what it says must reach the stream file (SELinux
+    # once gave the box a null device for it), and nothing of it may stay behind.
+    job = ab_run.Job(label="boxed/0", workdir=box.root, repo=box.clone, account=str(points.ACCOUNT),
+                     cmd=["python3", "-c", FAKE], prompt="go", budget_usd=1, timeout_s=60,
+                     launch=lambda cmd, unit: isolate.wrap(box, cmd, unit),
+                     decide=lambda ev: {"verdict": "polled"} if ev.get("type") == "assistant" else None,
+                     hidden=[], kept=[])
+    res = ab_run.run_one(job, log=lambda *_a: None)
+    left = subprocess.run(["systemctl", "--user", "is-active", res["unit"]], capture_output=True, text=True).stdout
+    _check(res["verdict"] == {"verdict": "polled"} and not res["timed_out"], "box: a run in it is heard", res)
+    _check(left.strip() != "active", "box: and is gone afterwards", left)
 
     # The whole-build sandbox of run.py, with the same installed files.
     repo = tmp / "whole" / "repo"
