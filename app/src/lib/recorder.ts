@@ -17,7 +17,7 @@ const kindHere = () => KINDS.find((kind) => MediaRecorder.isTypeSupported(kind))
 /** Why this page can't record at all, or null when it can. */
 export function whyNoVoice(): string | null {
   if (!window.isSecureContext) {
-    return "Voice needs the https address of this app. Send /app pair in Discord for a new link, and open that one.";
+    return "Voice needs the https address of this app. Make a new link under Devices and apps, or with /app pair in Discord, and open that one.";
   }
   if (typeof MediaRecorder === "undefined" || !navigator.mediaDevices?.getUserMedia || !kindHere()) {
     return "This browser can't record. Try another one, or a newer version.";

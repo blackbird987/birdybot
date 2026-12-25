@@ -1,7 +1,7 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  ArchivePage, FamilyPage, FamilyRequest, HomeResponse, LivePageResponse, LiveRowResponse, RepoResponse, ThreadRequest,
-  ThreadResponse,
+  ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LivePageResponse, LiveRowResponse, RepoResponse,
+  ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { useKept, usePageMemory } from "./pages";
@@ -25,6 +25,7 @@ export interface AppData {
   family(parentId: string, request: FamilyRequest): Promise<FamilyPage | null>;
   /** Null when there is no such thread. */
   thread(id: string, request: ThreadRequest): Promise<ThreadResponse | null>;
+  devices(): Promise<DevicesResponse>;
 }
 
 export const DataContext = createContext<AppData | null>(null);
@@ -168,6 +169,11 @@ export function useLiveRow(name: string, { card, row }: RowPlace): Loaded<LiveRo
   const data = useData();
   const load = useCallback(() => data.liveRow(name, { card, row }), [data, name, card, row]);
   return usePage("row", load, data.every?.page ?? null)[0];
+}
+
+export function useDevices(): Loaded<DevicesResponse> {
+  const data = useData();
+  return usePage("devices", data.devices, data.every?.page ?? null)[0];
 }
 
 export interface ThreadView extends Omit<ThreadResponse, "events"> {

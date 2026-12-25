@@ -10,7 +10,8 @@ const SHOWN = {
   failed: { Icon: X, label: "Copy failed" },
 } as const;
 
-export function CopyButton({ text }: { text: string }) {
+/** `label`: what it copies, for a button that stands on its own. */
+export function CopyButton({ text, label: own }: { text: string; label?: string }) {
   const [state, setState] = useState<keyof typeof SHOWN>("idle");
   useEffect(() => {
     if (state === "idle") return;
@@ -20,14 +21,14 @@ export function CopyButton({ text }: { text: string }) {
   const { Icon, label } = SHOWN[state];
   return (
     <Button
-      variant="ghost"
-      className="min-w-11 rounded-none px-3.5 text-[0.8125rem] text-muted-foreground focus-visible:-outline-offset-2"
+      variant={own ? "soft" : "ghost"}
+      className={own ? undefined : "min-w-11 rounded-none px-3.5 text-[0.8125rem] text-muted-foreground focus-visible:-outline-offset-2"}
       onClick={async () => setState((await copyText(text)) ? "copied" : "failed")}
     >
       <Icon aria-hidden />
       {/* The icon says it until there is something to tell. */}
-      <span aria-live="polite" className={cn(state === "idle" && "sr-only")}>
-        {label}
+      <span aria-live="polite" className={cn(state === "idle" && !own && "sr-only")}>
+        {state === "idle" ? (own ?? label) : label}
       </span>
     </Button>
   );

@@ -490,7 +490,7 @@ export interface LiveRowResponse {
   detail: LiveBlock[];
 }
 
-/** What a phone sends to get in: the code from `/app pair`, good for one use. */
+/** What a device sends to get in: a code from one that is in already or from `/app pair`, good for one use. */
 export interface PairRequest {
   code: string;
   /** What to call this device in the list, like "iPhone". */
@@ -501,6 +501,53 @@ export interface PairRequest {
 export interface PairResponse {
   token: string;
   name: string;
+}
+
+/** A device that is let in. Nothing in here can let another one in. */
+export interface KnownDevice {
+  /** @pattern ^[0-9a-f]{16}$ */
+  id: string;
+  name: string;
+  created_at: number;
+  last_seen_at: number;
+  /** The one that asks. */
+  this: boolean;
+  /** What the device that made its code was called. Null for a code from Discord. */
+  added_by: string | null;
+  /** The ids of those that came in through it, and through those. */
+  added: string[];
+}
+
+/** The Android app the bot has to give away, at `shells/own-app.apk`. */
+export interface AndroidApp {
+  version: string;
+  bytes: number;
+}
+
+export interface DevicesResponse {
+  devices: KnownDevice[];
+  android: AndroidApp | null;
+}
+
+/** A code that lets one more device in. `POST devices` makes it, and the one before it stops working. */
+export interface CodeResponse {
+  code: string;
+  /** The pairing page with the code in it, at the address other devices can best use. */
+  link: string;
+  /** When it stops working. */
+  until: number;
+  /** About the address, like that it has no https. Can have `code` in it. */
+  note: string | null;
+}
+
+export interface ForgetRequest {
+  /** Also every device in `KnownDevice.added`. */
+  with_added: boolean;
+}
+
+export interface ForgetResponse {
+  /** How many are no longer let in. */
+  gone: number;
 }
 
 /** Something the owner says to a session, the same as typing it in Discord. */

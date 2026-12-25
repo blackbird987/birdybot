@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ActionRequest, BranchAction, PickRequest, SayRequest, SnoozeRequest, ThreadResponse } from "../contract";
 import { fakeId, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
@@ -13,7 +13,7 @@ import { backAt, laterOptions } from "./lib/later";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
-import { askHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
+import { askHref, devicesHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
 
@@ -189,6 +189,9 @@ describe("the client", () => {
     expect(deviceName(phone)).toBe("Android Chrome");
     expect(deviceName("Mozilla/5.0 (iPhone; CPU iPhone OS 20_0 like Mac OS X) AppleWebKit/605 Version/20.0 Safari/604")).toBe("iPhone Safari");
     expect(deviceName("curl")).toBe("Device");
+    // The installed apps add their own name to the one of the browser in them.
+    expect(deviceName(`${phone} OwnApp/1.0.0`)).toBe("Android app");
+    expect(deviceName("Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0 Safari/537.36 OwnApp/1.2")).toBe("Linux app");
   });
 });
 
@@ -212,7 +215,7 @@ describe("connecting this device", () => {
     expect(codeField().value).toBe(CODE);
     expect(window.location.hash).toBe(pairHref());
     expect(JSON.stringify(history.state)).not.toContain(CODE);
-    expect(container.textContent).toContain("/app pair");
+    expect(container.textContent).toContain("under Devices and apps, or with /app pair in Discord");
     await act(() => new Promise((done) => setTimeout(done, 30)));
     expect(calls).toEqual([]);
     connect();
@@ -239,7 +242,7 @@ describe("connecting this device", () => {
   it("says what went wrong, and can be tried again", async () => {
     start(`${pairHref()}/WRONG`);
     connect();
-    expect((await screen.findByRole("alert")).textContent).toContain("Run /app pair again");
+    expect((await screen.findByRole("alert")).textContent).toContain("Ask for a new one");
     handler = () => refuse(429, "rate_limited", "Too many tries.", 40);
     connect();
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Too many tries"));
@@ -273,6 +276,17 @@ describe("connecting this device", () => {
     act(() => void window.dispatchEvent(new Event("online")));
     expect(calls).toHaveLength(asked);
   });
+});
+
+it("connects the Android app only from a page with https, because the app takes nothing else", async () => {
+  vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Mozilla/5.0 (Linux; Android 16) Chrome/150.0 Mobile Safari/537.36");
+  onTestFinished(() => void vi.restoreAllMocks());
+  handler = async (path, init) => (path === "devices" ? { body: await fixtureData.devices() } : usual(path, init));
+  start(devicesHref(), paired());
+  await screen.findByRole("link", { name: "Download the app" });
+  expect(window.location.protocol).toBe("http:");
+  expect(screen.getByText(/only takes an address with https/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Connect the app" })).toBeNull();
 });
 
 const FAST = 15;

@@ -3757,7 +3757,7 @@
         "code"
       ],
       "additionalProperties": false,
-      "description": "What a phone sends to get in: the code from `/app pair`, good for one use."
+      "description": "What a device sends to get in: a code from one that is in already or from `/app pair`, good for one use."
     },
     "PairResponse": {
       "type": "object",
@@ -3775,6 +3775,153 @@
       ],
       "additionalProperties": false,
       "description": "The answer comes once. The server keeps only a hash of the token."
+    },
+    "KnownDevice": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "created_at": {
+          "type": "number"
+        },
+        "last_seen_at": {
+          "type": "number"
+        },
+        "this": {
+          "type": "boolean",
+          "description": "The one that asks."
+        },
+        "added_by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the device that made its code was called. Null for a code from Discord."
+        },
+        "added": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The ids of those that came in through it, and through those."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "created_at",
+        "last_seen_at",
+        "this",
+        "added_by",
+        "added"
+      ],
+      "additionalProperties": false,
+      "description": "A device that is let in. Nothing in here can let another one in."
+    },
+    "AndroidApp": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string"
+        },
+        "bytes": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "version",
+        "bytes"
+      ],
+      "additionalProperties": false,
+      "description": "The Android app the bot has to give away, at `shells/own-app.apk`."
+    },
+    "DevicesResponse": {
+      "type": "object",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/KnownDevice"
+          }
+        },
+        "android": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AndroidApp"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "devices",
+        "android"
+      ],
+      "additionalProperties": false
+    },
+    "CodeResponse": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "link": {
+          "type": "string",
+          "description": "The pairing page with the code in it, at the address other devices can best use."
+        },
+        "until": {
+          "type": "number",
+          "description": "When it stops working."
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "About the address, like that it has no https. Can have `code` in it."
+        }
+      },
+      "required": [
+        "code",
+        "link",
+        "until",
+        "note"
+      ],
+      "additionalProperties": false,
+      "description": "A code that lets one more device in. `POST devices` makes it, and the one before it stops working."
+    },
+    "ForgetRequest": {
+      "type": "object",
+      "properties": {
+        "with_added": {
+          "type": "boolean",
+          "description": "Also every device in `KnownDevice.added`."
+        }
+      },
+      "required": [
+        "with_added"
+      ],
+      "additionalProperties": false
+    },
+    "ForgetResponse": {
+      "type": "object",
+      "properties": {
+        "gone": {
+          "type": "number",
+          "description": "How many are no longer let in."
+        }
+      },
+      "required": [
+        "gone"
+      ],
+      "additionalProperties": false
     },
     "SayRequest": {
       "type": "object",

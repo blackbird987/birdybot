@@ -5,6 +5,7 @@ import { answerEvents } from "./answer-thread";
 import { choices, LOG_STARTED, NOW, recorder } from "./build";
 import { ANSWER_THREAD } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
+import { devices } from "./devices";
 import { livePage, livePageCount, liveRow } from "./live";
 import { settings } from "./settings";
 
@@ -85,6 +86,7 @@ export const fixtureData: AppData = {
   },
   livePage: async (name) => (repoPage(name) ? livePage(name) : null),
   liveRow: async (name, place) => liveRow(name, place),
+  devices: async () => devices,
   async family(parentId, { round, cursor: from }) {
     const family = familyOf(parentId);
     if (!family || family.parent.id !== parentId) return null;

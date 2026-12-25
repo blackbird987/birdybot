@@ -1,6 +1,6 @@
 import type {
-  ActionRequest, ArchivePage, ErrorResponse, FamilyPage, HomeResponse, LivePageResponse, LiveRowResponse, Opening, PairRequest,
-  PairResponse, PickRequest, RepoResponse, SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse,
+  ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  HomeResponse, LivePageResponse, LiveRowResponse, Opening, PairRequest, PairResponse, PickRequest, RepoResponse, SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse,
   ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
@@ -176,6 +176,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const newest = after === undefined && before === undefined;
         return get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
       },
+      async devices() {
+        const devices = await get<DevicesResponse>("devices");
+        if (!devices) throw new Error("There is no list of devices");
+        return devices;
+      },
     },
     login: {
       device,
@@ -186,6 +191,24 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const { token } = (await response.json()) as PairResponse;
         known.clear();
         device.keep(token);
+      },
+      async addDevice() {
+        const response = await post("devices", {}, askAsDevice);
+        if (!response.ok) throw await refusal(response);
+        return (await response.json()) as CodeResponse;
+      },
+      async forget({ id, this: self }, withAdded) {
+        const token = device.token();
+        const body: ForgetRequest = { with_added: withAdded };
+        const response = await post(`devices/${id}/forget`, body, askAsDevice);
+        if (!response.ok) throw await refusal(response);
+        const { gone } = (await response.json()) as ForgetResponse;
+        // The bot no longer knows this one, so nothing here may stay either.
+        if (self && token !== null) {
+          known.clear();
+          device.drop(token);
+        }
+        return gone;
       },
       outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`)),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
