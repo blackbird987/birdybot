@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.57, Merge, discard and stop from the own app (2026-12-25)
+
 ### Added
 - **You can merge, discard and stop from the own app.** When a session has finished work on a branch, the end of its thread shows what would be merged and where it goes, with Merge and Discard. A session that is running has a Stop. Discard and Stop ask once more and say what happens, Merge is one tap. While it is going on you see that, also when it was started in Discord, and the outcome appears in the thread and on the card in Discord as if you had tapped it there.
 - The app shows these buttons only when they work. The bot checks when you open the thread and again when you tap: not while something still works on the branch, such as "Resolve with Claude", and not twice. When it was too late it says so and does nothing.
