@@ -838,11 +838,13 @@ class PromptMixin:
                     f"\nDenied: {', '.join(config.DEFAULT_BASH_DENYLIST)}."
                     f"\nDo not run commands outside this allowlist."
                 )
-            elif instance.bash_policy == "none" and instance.mode != "build":
-                access_parts.append(
-                    "\nBash tool is disabled. Use Read, Grep, Glob for exploration."
-                )
             parts.append("\n".join(access_parts))
+
+        # Outside the block above on purpose: the bot's own reviewers run in the
+        # owner's name, and while only a guest was told, they called Bash 20 to
+        # 30 times a week and got "No such tool available".
+        if instance.bash_policy == "none" and instance.mode != "build":
+            parts.append(config.BASH_OFF_NOTICE)
 
         # Recent session history — enables smart recall of past work.
         # Candidates are fetched newest-first, then narrowed to the entries most

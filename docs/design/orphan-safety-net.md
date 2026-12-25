@@ -106,13 +106,13 @@ What follows from that, and must not drift:
   stands the reap down and is reported as its own "started" message.
 - **Passing the ceiling adds a line to the report** naming the job, because the
   last message was written expecting to hear back and terminating the CLI stops
-  the job. A job meant to outlive the session belongs in `/watch`. The ceiling
-  is the only bound short of the lifetime net: the CLI's 10-minute limit applies
-  to a command it moved to the background itself, and a `run_in_background` job
-  with no timeout ran its full 23 minutes and woke the model in a probe. A dev
-  server left running after a finished report therefore holds the session for the
-  full hour, where it used to be cut off at 30s. The card names it, and Kill or
-  Steer ends the wait.
+  the job. A job meant to outlive the session belongs in `/watch`. The CLI has a
+  bound of its own: a `run_in_background` job with no `timeout` is stopped at 10
+  minutes and the model is woken (probe on 2.1.354, 2026-12-25; an older CLI let
+  one run its full 23 minutes). So a longer job needs its `timeout` named, and a
+  dev server left running after a finished report holds the session for those 10
+  minutes, or for as long as its call named. The card names it, and Kill or Steer
+  ends the wait.
 
 The last `result` wins in `extract_result`: its cost and `duration_api_ms` are
 already cumulative, while `num_turns` and `duration_ms` are per `result` and are
