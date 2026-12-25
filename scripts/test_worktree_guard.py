@@ -76,6 +76,7 @@ REFUSED = [
     f"git -C {REPO} log -p --output a.patch",
     f"git -C {REPO} log -p --outp=a.patch",
     f"git -C {REPO} grep -Ovim foo",
+    f"git -C {REPO} grep -nOvim foo",
     f"git -C {REPO} grep --open-files-in-pager=vim foo",
     f"git -C {REPO} show HEAD:a.py > {REPO}/a.py",
     f'git -C {REPO} show HEAD:a.py >>"{REPO}/a.py"',

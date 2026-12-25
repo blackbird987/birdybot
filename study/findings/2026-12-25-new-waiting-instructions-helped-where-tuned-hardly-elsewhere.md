@@ -15,7 +15,7 @@ Real sessions were cut just before the job and replayed on Opus 5.6 (CLI 2.1.354
 
 - Tuned on: small build 10/10 to 0/10, real build 4/4 to 0/5, real main session 5/5 to 3/5.
 - Held out: `shards` 5/5 to 5/5, `full-suite` 5/5 to 4/5.
-- Small main-checkout case 0/10 to 0/10: never reproduced.
+- Small main-checkout case 0/10 to 0/10: did not reproduce, though 1 of 3 looped in a faulty first version.
 
 The two new-text runs left over, real build and `full-suite`, gave no answer in 15 minutes: they ran the suite in foreground slices. The job was started in every run. `shards` and the main session already held 13 and 9 such waits, which may be copied. `full-suite` held none and barely moved either. Rounds two and three did worse on the main session (5/5). The bar, tuned share halved, was read as the mean: the main session alone misses it.
 

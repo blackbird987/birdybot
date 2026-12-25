@@ -5,15 +5,16 @@
     $P scripts/replay_ab/points.py list
     $P scripts/replay_ab/points.py check                     # no model, no money
     $P scripts/replay_ab/points.py run --run-id base --k 10
-    $P scripts/replay_ab/points.py run --run-id round1 --k 10 --arm points/arms/x.json
+    $P scripts/replay_ab/points.py run --run-id round1 --k 10 --arm path/to/arm.json
     $P scripts/replay_ab/points.py run --run-id final --split held-out --k 5 --arm current
     $P scripts/replay_ab/points.py report base round1
     $P scripts/replay_ab/points.py spend
 
 main.py replays a whole build and scores what it made. A point case replays
 one moment, and ends as soon as the session has shown what it does there. It
-costs cents to a dollar, so it can be repeated often enough to see a change
-in how often something happens. behave.py is the judge, and it is plain code.
+costs cents to three dollars ($0.25 at the median of the first 120), so it can
+be repeated often enough to see a change in how often something happens.
+behave.py is the judge, and it is plain code.
 
 A case is a folder under ``points/`` with a ``case.json``:
 
@@ -170,7 +171,7 @@ def load_cases(names: str | None = None, split: str | None = None) -> list[Simpl
 
 def _digest(case) -> str:
     h = hashlib.sha256((case.folder / "case.json").read_bytes())
-    for f in (HERE / "points.py", HERE / "transcript.py"):
+    for f in (HERE / "points.py", HERE / "transcript.py", HERE / "sandbox.py"):
         h.update(f.read_bytes())
     if "setup" in case.source:
         h.update((case.folder / case.source["setup"][0]).read_bytes())
@@ -418,14 +419,16 @@ def cmd_run(args) -> int:
             if left <= 0:
                 print(f"out of time, {len(part) + len(wave)} run(s) of this wave left")
                 return 0
-            jobs = [make_job(c, arm, root) for _, c, arm, root in part]
+            jobs = []
             try:
+                for _, c, arm, root in part:
+                    jobs.append(make_job(c, arm, root))
                 run_mod.run_all(jobs, concurrency=args.max_parallel, total_cap_usd=args.budget,
                                 min_headroom_mb=4096, limit_retries=0, ledger=ledger(),
                                 stop_at_week=STOP_AT_WEEK, max_secs=left)
             finally:
-                for j in jobs:
-                    clear(j.workdir)
+                for _, _, _, root in part:
+                    clear(root)
             why = [j.result["why"] for j in jobs if j.result.get("skipped")]
             why += ["a usage limit"] * any(j.result.get("limit_hit") for j in jobs)
             if why:

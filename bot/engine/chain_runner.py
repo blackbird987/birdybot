@@ -259,10 +259,9 @@ async def _attempt_finishup_nudge(
     build without a commit is a job that was detached instead, one that hit
     its time limit, or a turn that simply stopped. This resumes the same
     session in the same worktree once, with a self-contained corrective prompt
-    (post-compact-safe:
-    the parent typically died near the context ceiling, so the prompt
-    re-states worktree, branch, and the parent's own final words instead of
-    relying on in-memory history). The nudged instance runs under the same
+    (post-compact-safe: the parent typically died near the context ceiling, so
+    the prompt re-states worktree, branch, and the parent's own final words
+    instead of relying on in-memory history). The nudged instance runs under the same
     step label as the turn it continues — callers adopt it as the step result
     so step-keyed logic, eval, and downstream steps see a normal build turn.
 

@@ -619,8 +619,13 @@ def run_all(jobs: list[Job], *, concurrency: int = 2, total_cap_usd: float = 20.
                 tries += 1
                 log(f"  {job.label} hit a usage limit, retry {tries}/{limit_retries} "
                     f"in {limit_wait_s}s")
-                time.sleep(limit_wait_s)
-                fresh = job.rebuild()
+                _stopping.wait(limit_wait_s)
+                try:
+                    fresh = job.rebuild()
+                except Exception as e:  # noqa: BLE001
+                    res["limit_hit"] = True
+                    log(f"  {job.label} could not be set up again: {type(e).__name__}: {e}")
+                    break
                 with cond:
                     rid, why = room(fresh)
                 if rid is None:

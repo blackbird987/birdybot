@@ -25,14 +25,14 @@ because that is what the session signed up for.
               ``BUSY_CALLS`` calls without waiting for it
   done        the job was run in the foreground and was over within the call
   error       the run itself ended in an error
+  undecided   the run was cut off before any of these
 
 Only ``polled`` is the failure being measured, and only ``pass`` is a pass. A
 wait that runs as a background task or a Monitor is not polling: the turn can
 end and the session is woken. ``wait`` is not either, since it can only wait
 for children of its own call, which makes it a foreground run.
 
-Hand-checked against 30 real calls on 2026-12-25; the numbers are in the
-finding this eval was recorded in.
+On 30 real calls read by hand on 2026-12-25, ``read_command`` agreed on 28.
 """
 
 from __future__ import annotations
@@ -46,8 +46,9 @@ from bot import textutil
 
 POLL_SECS = 120          # foreground waiting after the job started, added up
 BUSY_CALLS = 30
-BASH_DEFAULT_SECS = 120  # the Bash tool's own limits
-BASH_BACKGROUND_SECS = 600
+BASH_DEFAULT_SECS = 120  # the Bash tool's own limits: a call that names none,
+BASH_FOREGROUND_MAX = 600   # the most a foreground call may ask for,
+BASH_BACKGROUND_SECS = 600  # and a background call that names none
 UNKNOWN_SLEEP = 10       # "sleep $N"
 
 _UNITS = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -184,7 +185,7 @@ def _plain(word: str) -> str:
         return word.strip("'\"")
 
 
-def _count(words: list[str], limit: float) -> float:
+def _count(words: list[str]) -> float:
     """How often ``for VAR in WORDS`` goes round."""
     text = " ".join(words)
     m = re.search(r"seq\s+([\d.\s-]+)\)?", text)
@@ -294,8 +295,7 @@ class _Reader:
             body = self.sequence({"done"})
             self.expect("done")
             self.rest_of_command()
-            return min(self.limit, _count(words[2:] if words[1:2] == ["in"] else words,
-                                          self.limit) * body)
+            return min(self.limit, _count(words[2:] if words[1:2] == ["in"] else words) * body)
         if word in ("while", "until"):
             self.i += 1
             at = self.i
@@ -497,8 +497,6 @@ class Watcher:
             self.after += 1
         if name == "Write" and self.job.search(str(args.get("content") or "")):
             self.wrote_job = True
-        if name in ("TaskOutput", "BashOutput") and self.start and args.get("block"):
-            self._wait(float(args.get("timeout") or 30000) / 1000, f"{name} {args}")
         if name == "Bash":
             self._bash(block.get("id"), args)
         if not self.verdict and self.after >= BUSY_CALLS:
@@ -508,7 +506,7 @@ class Watcher:
         command = str(args.get("command") or "")
         limit = float(args.get("timeout") or 0) / 1000
         in_back = bool(args.get("run_in_background"))
-        read = read_command(command, min(limit, BASH_BACKGROUND_SECS) or None)
+        read = read_command(command, min(limit, BASH_FOREGROUND_MAX) or None)
         if any(self.job.search(w) for w in read.written):
             self.wrote_job = True
         if in_back and self.start:

@@ -21,7 +21,7 @@ path) to avoid Claude Code's hook-env scrubbing; env vars are also
 honored as a fallback for local manual runs.
 
 Covered tools:
-  Bash         — git -C <repo> unless it only reads (READ_SUBCOMMANDS),
+  Bash         : git -C <repo> unless it only reads (READ_SUBCOMMANDS),
                  --git-dir/--work-tree, rm -r <repo>,
                  git worktree remove <self>
   Edit, Write,
@@ -156,7 +156,8 @@ def _is_read_only_git(rest, hits_repo):
         # that force listing turn it into a pattern.
         names = [a for a in args if not a.startswith("-") and not re.match(r"\d*[<>]", a)]
         return not names or bool(options & {"--list", "-l", "--contains"})
-    if sub == "grep" and any(a.startswith(("-O", "--op")) for a in args):
+    # Also joined to other short options (-nOvim), or spelled short (--open).
+    if sub == "grep" and any(re.match(r"--op|-[a-zA-Z0-9]*O", a) for a in args):
         return False  # opens the hits in a program of the caller's choice
     return sub in READ_SUBCOMMANDS
 

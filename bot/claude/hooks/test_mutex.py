@@ -346,18 +346,18 @@ def holder_text(repo_path: str) -> str:
     return (f"session `{holder}`" if holder else "another session") + age
 
 
-def release(worktree_path: str, repo_path: str) -> None:
-    """Release the lock if ``worktree_path`` holds it. Never raises."""
-    lock_dir = _lock_dir(repo_path)
-    owner = _read_owner(lock_dir)
-    holder_wt = (owner or {}).get("worktree")
-    if isinstance(holder_wt, str) and _norm(holder_wt) == _norm(worktree_path):
-        shutil.rmtree(lock_dir, ignore_errors=True)
-
-
 def _held_by(worktree_path: str, lock_dir: str) -> bool:
     holder_wt = (_read_owner(lock_dir) or {}).get("worktree")
     return isinstance(holder_wt, str) and _norm(holder_wt) == _norm(worktree_path)
+
+
+def release(worktree_path: str, repo_path: str) -> bool:
+    """Release the lock if ``worktree_path`` holds it: True if it did. Never raises."""
+    lock_dir = _lock_dir(repo_path)
+    if not _held_by(worktree_path, lock_dir):
+        return False
+    shutil.rmtree(lock_dir, ignore_errors=True)
+    return True
 
 
 def release_call(worktree_path: str, repo_path: str, call_id: str) -> bool:
@@ -372,8 +372,7 @@ def release_call(worktree_path: str, repo_path: str, call_id: str) -> bool:
     dropped = [_drop_marker(lock_dir, f"{kind}-{call_id}") for kind in ("bg", "fg")]
     if not any(dropped) or _markers(lock_dir):
         return False
-    release(worktree_path, repo_path)
-    return True
+    return release(worktree_path, repo_path)
 
 
 def _mark_call(worktree_path: str, repo_path: str, envelope: dict) -> None:

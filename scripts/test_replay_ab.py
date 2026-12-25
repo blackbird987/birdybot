@@ -395,6 +395,22 @@ def test_score_and_cap(case, w: dict, tmp: Path):
         {"is_error": False, "result_text": "fixed the usage limit parser"}),
            "limit: a finished run that only mentions a limit is a result")
 
+    def no_disk():
+        raise OSError("no space left")
+
+    ran.clear()
+    scored.clear()
+    jobs = [mk(1), mk(2)]       # m1 is always limited
+    jobs[0].rebuild = no_disk
+    ab_run.run_one, ab_run.slice_headroom_mb = limited_run_one, lambda: None
+    try:
+        res = ab_run.run_all(jobs, concurrency=1, total_cap_usd=99.0, log=lambda *_: None,
+                             on_done=lambda j: scored.append(j.label), limit_wait_s=0)
+    finally:
+        ab_run.run_one, ab_run.slice_headroom_mb = orig_one, orig_room
+    _check(scored == ["m2"] and any(r.get("limit_hit") for r in res),
+           "limit: a run that cannot be set up again is marked, the round goes on")
+
     ran.clear()
     scored.clear()
     rebuilt.clear()

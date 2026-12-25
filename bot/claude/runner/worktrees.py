@@ -465,23 +465,7 @@ class WorktreeMixin:
         """
         if not repo_path or not worktree_path:
             return
-        lock_dir = Path(repo_path) / ".worktrees" / ".test-mutex"
-        try:
-            data = _json_mod.loads(
-                (lock_dir / "owner.json").read_text(encoding="utf-8")
-            )
-            holder = str(data.get("worktree", ""))
-        except (OSError, ValueError):
-            return
-
-        def _norm(p: str) -> str:
-            # Case-fold only on Windows — mirrors _norm in hooks/test_mutex.py
-            # so both sides agree on what "same worktree" means.
-            p = p.replace("\\", "/").rstrip("/")
-            return p.lower() if os.name == "nt" else p
-
-        if holder and _norm(holder) == _norm(str(worktree_path)):
-            shutil.rmtree(lock_dir, ignore_errors=True)
+        if test_mutex.release(worktree_path, repo_path):
             log.info(
                 "Released test-suite mutex for %s (was held by %s)",
                 repo_path, worktree_path,
