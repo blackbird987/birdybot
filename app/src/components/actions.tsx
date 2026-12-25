@@ -118,24 +118,19 @@ function useConfirm(run: string | null) {
   };
 }
 
-function Confirm({ question, yes, onYes, onCancel }: { question: ReactNode; yes: string; onYes(): void; onCancel(): void }) {
-  const name = useId();
+/** `question`: the id of what it asks. */
+function Confirm({ question, yes, onYes, onCancel }: { question: string; yes: string; onYes(): void; onCancel(): void }) {
   const cancel = useRef<HTMLButtonElement>(null);
   // Not on the other one: Enter must not go through on its own.
   useEffect(() => cancel.current?.focus(), []);
   return (
-    <div role="group" aria-labelledby={name} className="space-y-3">
-      <p id={name} className="text-[0.9375rem] leading-[1.45] wrap-anywhere">
-        {question}
-      </p>
-      <div className="flex flex-wrap gap-[0.5625rem] *:flex-1 *:whitespace-nowrap">
-        <Button variant="primary" onClick={onYes}>
-          {yes}
-        </Button>
-        <Button ref={cancel} onClick={onCancel}>
-          Cancel
-        </Button>
-      </div>
+    <div role="group" aria-labelledby={question} className="flex flex-wrap gap-[0.5625rem] *:flex-1 *:whitespace-nowrap">
+      <Button variant="primary" onClick={onYes}>
+        {yes}
+      </Button>
+      <Button ref={cancel} onClick={onCancel}>
+        Cancel
+      </Button>
     </div>
   );
 }
@@ -158,6 +153,7 @@ function progress(attempt: Attempt | null, { name, into }: BranchAction): ReactN
 function Branch({ branch, discordUrl }: { branch: BranchAction; discordUrl: string }) {
   const acting = use(ActingContext);
   const card = useRef<HTMLElement>(null);
+  const question = useId();
   const { instance_id: run, name, into, busy } = branch;
   const confirm = useConfirm(run);
   const attempt = acting?.attempt && acting.attempt.action !== "stop" ? acting.attempt : null;
@@ -179,17 +175,25 @@ function Branch({ branch, discordUrl }: { branch: BranchAction; discordUrl: stri
     );
   }
   return (
-    <section ref={card} tabIndex={-1} aria-label="Branch" className={cn(CARD, NEED, "space-y-3.5")}>
+    <section ref={card} tabIndex={-1} aria-label="Branch" className={cn(CARD, NEED, "flex flex-col gap-3.5")}>
       <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
         <StatusIcon status={{ tone: "need", label: "Needs you", Icon: GitMerge }} />
-        <div className="min-w-0 flex-1">
-          <h2 className="font-semibold">Merge this work?</h2>
+        <div id={question} className="min-w-0 flex-1">
+          <h2 className="font-semibold">{confirm.open ? "Discard this work?" : "Merge this work?"}</h2>
           <p className="text-[0.9375rem] wrap-anywhere">
-            It is on <Name>{name}</Name>
-            {into !== null && (
+            {confirm.open ? (
               <>
-                {" "}
-                and goes into <Name>{into}</Name>
+                That deletes <Name>{name}</Name> and everything on it, and it can't be undone.
+              </>
+            ) : (
+              <>
+                It is on <Name>{name}</Name>
+                {into !== null && (
+                  <>
+                    {" "}
+                    and goes into <Name>{into}</Name>
+                  </>
+                )}
               </>
             )}
           </p>
@@ -200,16 +204,7 @@ function Branch({ branch, discordUrl }: { branch: BranchAction; discordUrl: stri
           Merge or Discard in Discord
         </DiscordLink>
       ) : confirm.open ? (
-        <Confirm
-          question={
-            <>
-              Discard this work? That deletes <Name>{name}</Name> and everything on it, and it can't be undone.
-            </>
-          }
-          yes="Discard the work"
-          onYes={() => start("discard")}
-          onCancel={() => confirm.close(true)}
-        />
+        <Confirm question={question} yes="Discard the work" onYes={() => start("discard")} onCancel={() => confirm.close(true)} />
       ) : (
         <div className="flex flex-wrap gap-[0.5625rem] *:flex-1">
           <Button variant="need" onClick={() => start("merge")}>
@@ -267,6 +262,7 @@ export function BranchCard({ branch, elsewhere, discordUrl }: {
 export function StopRun() {
   const acting = use(ActingContext);
   const place = useRef<HTMLDivElement>(null);
+  const question = useId();
   const run = acting?.actions.stop ?? null;
   const confirm = useConfirm(run);
   if (!acting || run === null) return null;
@@ -277,9 +273,14 @@ export function StopRun() {
     acting.start("stop", run);
   };
   return (
-    <div ref={place} tabIndex={-1} className="space-y-3 border-t bg-card p-4 pt-3 outline-none">
+    <div ref={place} tabIndex={-1} className="flex flex-col gap-3 border-t bg-card p-4 pt-3 outline-none">
       {confirm.open ? (
-        <Confirm question="Stop this run? It ends where it is now." yes="Stop the run" onYes={stop} onCancel={() => confirm.close(true)} />
+        <>
+          <p id={question} className="text-[0.9375rem] leading-[1.45]">
+            Stop this run? It ends where it is now.
+          </p>
+          <Confirm question={question} yes="Stop the run" onYes={stop} onCancel={() => confirm.close(true)} />
+        </>
       ) : (
         !isGoing(attempt) && (
           <Button ref={confirm.opener} className="w-full" onClick={confirm.ask}>

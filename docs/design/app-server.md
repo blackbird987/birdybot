@@ -1,10 +1,11 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login. A paired device reads everything and can do three
-things: send a message to a session, pick one of the answers a session offers, and
-start a session from a project's Live page. So a paired phone instructs sessions
-like the owner's Discord account does. Every other action still happens in Discord.
+Tailscale, behind a login. A paired device reads everything and can do four
+things: send a message to a session, pick one of the answers a session offers,
+start a session from a project's Live page, and merge, discard or stop what a
+session made or is doing. So a paired phone instructs sessions like the owner's
+Discord account does. Every other action still happens in Discord.
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
@@ -20,8 +21,10 @@ like the owner's Discord account does. Every other action still happens in Disco
 - `inbox.py`: what the server needs from whoever takes a message in. The real one
   is `bot/discord/app_inbox.py`, so this package imports no Discord code.
 - `bot/discord/mirror.py`: the copy in the Discord thread, and whose words it is.
-- `bot/discord/inbound.py`: the one path every message and tap takes, from
-  Discord and from the app.
+- `bot/discord/inbound.py`: the one path every message, tap and action takes,
+  from Discord and from the app.
+- `bot/engine/chain_git.py` (`branch_offer`): whether a session has a branch to merge
+  or discard, and which run that is for. The server and the inbox both ask it.
 - `scripts/test_app_server.py` with `scripts/_app_world.py`, the invented bot, and
   `scripts/test_app_inbox.py` for what happens to a message.
 
@@ -72,8 +75,8 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Four requests change something: the pairing, a message, a pick and a new
-    session.** They take JSON only, and only from a page of this server
+12. **Five requests change something: the pairing, a message, a pick, an action
+    and a new session.** They take JSON only, and only from a page of this server
     (`_sent_json`). Everything else is GET. No CORS headers. The policy in `HEADERS`
     allows this server and nothing else. The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
@@ -87,7 +90,7 @@ removes one. All three are owner-only and only the owner sees the answer.
 
 `POST /api/v1/threads/{id}/messages` with `{id, text}` and `/choice` with
 `{id, button}`. The answer is `sent`, or `held` for a message that may hold a
-key. `POST /api/v1/repos/{name}/sessions` with `{id, text, about}` starts a session
+key. `/action` takes `{id, action, instance_id}`, see the next section. `POST /api/v1/repos/{name}/sessions` with `{id, text, about}` starts a session
 and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
 
 1. **The secret door comes before Discord.** Nothing is posted, stored or logged
@@ -106,9 +109,10 @@ and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`)
    A session can write the marker line too. `mirror.sent_from_app` is the only
    thing that says so, for `owner_messages` and for the briefing.
 5. **One inbound path.** A message from the app and one typed in Discord both go
-   through `inbound.run_typed`, a pick and a tap through `inbound.run_choice`. A
-   new front end adds a field there and never copies the function: a second shell
-   with its own copy went stale and was removed (35beac3).
+   through `inbound.run_typed`, a pick and a tap through `inbound.run_choice`, a
+   merge, discard or stop through `inbound.run_action`. A new front end adds a field
+   there and never copies the function: a second shell with its own copy went stale
+   and was removed (35beac3).
 6. **A pick claims the offer with no await before it** (`choices.claim_for_tap`), so
    of a tap in Discord and one in the app exactly one wins. The other gets `stale`.
 7. **No owner, no sending.** Without `DISCORD_USER_ID` the bot cannot tell whose
@@ -127,6 +131,50 @@ and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`)
    with it gives the same thread.
 10. **What a session is about comes from the project's file, never from the client**,
     and goes in as `Said.note`, apart from the owner's words (`live-page.md`, rule 8).
+
+## Merge, discard and stop: rules that must hold
+
+A thread's page carries `actions`: `stop` is the run that can be stopped, `branch` the
+branch that can be merged or discarded, with the instance to name and whether that
+is already going on (`busy`). The app shows buttons for these and for nothing else.
+
+1. **What is offered comes from the bot's state now, never from an old card.** Discord
+   leaves buttons on cards long after they stopped working. On 2026-12-25, 37 results
+   of chain steps in the event log still had an open Discard, and for 36 of them the
+   bot knew no branch any more. So the app leaves `merge:` and `discard:` buttons out
+   of its list of open buttons (`app/src/lib/facts.ts`).
+2. **"Ready" means what it means in Discord.** `branch_offer` asks `ship_candidates`,
+   like fleet ship and "Needs you": a finished run, a live branch and worktree, commits
+   ahead of its base, nothing running in the session and no stored chain. When git
+   cannot answer, nothing is offered.
+3. **The run to act on is not simply the newest one with the branch**
+   (`acting_instance`). The turn that writes the end card copies the branch and
+   finishes after the build, so it is the newest, while the card, a pending merge, the
+   resolver and the retry buttons all go by the build's id. Acting on the wrong one
+   leaves the card's Merge row standing, loses the outcome and misses a resolver. The
+   order is: the run with a pending merge, the one the end card names, the newest
+   finished turn that is not a helper. If only a helper still has the branch, nothing
+   is offered.
+4. **"Running" is also asked by branch** (`is_branch_worked_on`). "Resolve with Claude"
+   edits the build's worktree from a session of its own, so asking the thread's session
+   does not see it. While it runs, Merge and Discard are not offered and Stop is.
+5. **"Going on" is compared by repo and branch** (`branches_in_flight`), because several
+   runs share one branch. A merge tapped in Discord blocks one from the app, also when
+   the card there is about another run. The app's own tap counts from the moment it is
+   taken (`announce_branch_action`), so the next page already says `busy`.
+6. **Everything is asked again on the loop when a tap arrives**, with no await up to the
+   stored id. What the phone showed can be a minute old. When the answer is no longer
+   the run that was sent, it is `stale` and nothing is done. Only the commits are not
+   counted again, because that starts git.
+7. **The outcome lands where a tap in Discord would put it**
+   (`recap.branch_message_id`): on the thread's end card when that is about this branch,
+   else on the run's own card, else in a new message. It is never lost: when the card is
+   gone the outcome is posted anew, and a merge that failed always gets its retry
+   buttons. A crash leaves a line in the thread.
+8. **Stop is for a run the bot really tracks.** A chain between two steps and a start
+   that waits for a place or for usage have nothing to stop yet.
+9. **Three actions and no others** (`inbox.ACTIONS`). There is no way to ask for any other
+   button of the bot's. Each new one is a decision about what a lost phone may do.
 
 ## What a session's state is
 
@@ -181,7 +229,9 @@ Serves the invented bot on 127.0.0.1 and prints a pairing link. `--grow` lets on
 thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
 there too: the invented session takes them and never answers. A text with "a likely
 key" in it is held. The projects `magpie` and `driftwood` have a Live page, with a file
-that is broken and one of a kind this version does not know.
+that is broken and one of a kind this version does not know. The threads `act_*`, whose
+links are printed, have something to merge, discard or stop, or show why not. An action
+takes a few seconds there and changes nothing on disk.
 
 Measured on a copy of the live data (2026-12-23, 4,021 threads, 34 projects, a
 history of 25 MB): home took 0.9 s the first time and 0.2 s after that, 9 KB
@@ -202,7 +252,14 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   the live state alone and shows the rest as interrupted, or as done when an
   answer came after it.
 - Pinning is not there yet: `pinned` is always false.
-- A device may send 20 messages, taps and new sessions a minute.
+- A device may send 20 messages, taps, actions and new sessions a minute.
+- When an earlier end card still holds the branch and a newer card took its place, a
+  merge from the app goes through but leaves the buttons on that earlier card in
+  Discord. Tapping them there only says that it is merged already.
+- A chain that is paused keeps its branch out of the app. The thread then says that only
+  Discord can do it now, because merging past a paused chain is a choice its own buttons
+  explain better.
+- "Resolve with Claude" after a failed merge, Retry and Steer are only in Discord.
 - A session can only be started from a project's Live page. When a held first message
   is never answered, its empty thread stays.
 - Drafts and unsent messages are kept on the phone, in the browser's storage. A

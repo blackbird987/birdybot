@@ -138,6 +138,9 @@ Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
   open, unless the merge landed on a tree that must not ship. It writes
   nothing: the gate reads the branch from its instance, and a merge or
   discard clears every build stacked on that branch.
+  A merge or discard from the own app was not tapped on a card, so
+  `branch_message_id` looks up this one and it ends the same way
+  (`docs/design/app-server.md`).
 - **The record is per thread and small.** `recaps` in state.json holds one
   record per channel (message id, time, repo, headline, open items, held,
   instance id, branch instance id, and the ids of the thread's last ten
