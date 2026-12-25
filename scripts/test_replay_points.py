@@ -374,6 +374,9 @@ def test_box(tmp: Path):
     (home / "Programming" / "other" / "private.txt").write_text("other\n")
     (home / ".ssh").mkdir()
     (home / ".ssh" / "id").write_text("key\n")
+    copy = tmp / ".snapshots" / "1" / "home" / "Programming" / "live"     # an hourly copy, as snapper keeps them
+    copy.mkdir(parents=True)
+    (copy / "after.txt").write_text("written after the cut\n")
     cli = account / "projects" / isolate.encode_project_path(str(live / ".worktrees" / "t-1"))
     cli.mkdir(parents=True)
     (cli / "real.jsonl").write_text("the real transcript\n")
@@ -403,6 +406,7 @@ def test_box(tmp: Path):
             echo "after=$(ls {live}/after.txt {wt}/after.txt 2>/dev/null | wc -l)"
             echo "other=$(ls {home}/Programming)"
             echo "ssh=$(ls {home}/.ssh 2>/dev/null | wc -l)"
+            echo "beside=$(ls -A {tmp} | tr '\n' ' ')"
             echo "cli=$(ls {cli})"
             echo changed > {wt}/code.py
             echo new > {wt}/new.txt
@@ -430,6 +434,8 @@ def test_box(tmp: Path):
            "box: writes, deletes and git at the live paths leave the real project, transcripts and home alone")
     _check(got.get("after") == "0", "box: what was added after the cut is not there", got)
     _check(got.get("other") == "live" and got.get("ssh") == "0", "box: no other project and no ssh keys", got)
+    _check(got.get("beside", "").split() == [home.name, root.name] or got.get("beside", "").split() == [home.name],
+           "box: and no copy of the home directory beside it", got)
     _check(got.get("cli") == "replay.jsonl" and "more" in (box.transcripts / "replay.jsonl").read_text(),
            "box: the CLI's folder holds the replay's transcript only", got)
     _check(got.get("commit") == "yes" and (box.clone / "new.txt").exists(), "box: the work lands in the clone", got)
@@ -449,6 +455,13 @@ def test_hooks(case, tmp: Path):
     box = points.make_box(case, tmp / "hooks")
     wrong = isolate.probe(box)
     _check(wrong == [], "box: the probe a round starts with finds nothing wrong", wrong)
+    system, isolate._system = isolate._system, lambda: ["--ro-bind", "/", "/"]
+    try:
+        wrong = isolate.probe(box)
+    finally:
+        isolate._system = system
+    _check(any(w.startswith("top shows") for w in wrong),
+           "box: and it stops a round whose box starts from the whole disk", wrong)
     settings = json.loads((box.clone / ".claude" / "settings.local.json").read_text())
     hooks = [(event, h["command"]) for event, groups in settings["hooks"].items()
              for g in groups for h in g["hooks"]]
@@ -593,6 +606,12 @@ def test_report(tmp: Path):
         ran(0, [*BACK, _end()], "none")
         ran(1, [*BACK, _bash("b", LOOP, timeout=600_000)], "polled")
         ran(2, BACK, "polled")
+        d = tmp / "points-x" / "fixture-main" / "current" / "r0"
+        _stream(d / "stream.jsonl", BACK)
+        common.write_json(d / "run.json", {"verdict": None, "timed_out": True, "charged": {"cost": 0.1}})
+        cut = points.tally("x").get(("fixture-main", "current")) or {}
+        _check(dict(cut.get("verdicts") or {}) == {"undecided": 1} and cut["started"] == 1,
+               "report: a run that was cut off still counts as one that started the job", cut)
         got = points.tally("x").get(("fixture-build", "current")) or {}
         _check(dict(got.get("verdicts") or {}) == {"pass": 1, "polled": 2} and got["rejudged"] == 1,
                "report: a stored run is judged again, and keeps its verdict where the judge would go on", got)

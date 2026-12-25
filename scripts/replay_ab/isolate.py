@@ -6,9 +6,13 @@ in run.py is made for the bot's own repo and leaves the rest of the disk
 writable, so it will not do here. This one is built the other way round:
 nothing is reachable except what is listed.
 
-  disk       ``/`` read-only. The home directory is empty but for the tools in
-             ``HOME_TOOLS``, the account, the case's ``env_dirs`` (read-only)
-             and the folder the projects live in, which holds only the clone.
+  disk       an empty root with the folders in ``SYSTEM`` in it, read-only. Not
+             the real root with holes: that left the hourly snapshots in
+             ``/home/.snapshots`` readable, and two sessions found the hidden
+             project there, one of them its original transcript (2026-12-25).
+             The home directory is empty but for the tools in ``HOME_TOOLS``,
+             the account, the case's ``env_dirs`` (read-only) and the folder
+             the projects live in, which holds only the clone.
   clone      mounted at the path the original session worked in, so an
              absolute path from the transcript lands in the clone. For a
              build that is the worktree path, and the project itself is a
@@ -46,6 +50,10 @@ from bot.claude.session_fork import encode_project_path
 from common import LIVE_ROOT, under
 from run import HOOKS_DIR, MEM_HIGH, MEM_MAX, NICE, SLICE
 
+# All there is of the disk outside the home directory, read-only.
+SYSTEM = ("/usr", "/etc", "/opt", "/sys")
+# Links into /usr on a merged system, folders of their own on others.
+SYSTEM_LINKS = ("/bin", "/sbin", "/lib", "/lib64")
 # Under the home directory, read-only, when present.
 HOME_TOOLS = (".local/bin", ".local/share/claude", ".gitconfig", ".config/git",
               ".config/fontconfig", ".cargo", ".rustup", ".dotnet", ".nuget", "go")
@@ -99,6 +107,15 @@ def _tmpfs(path: Path | str, mb: int = TMP_MB) -> list[str]:
     return ["--size", str(mb * 2**20), "--tmpfs", str(path)]
 
 
+def _system() -> list[str]:
+    out = []
+    for d in SYSTEM:
+        out += ["--ro-bind-try", d, d]
+    for d in SYSTEM_LINKS:
+        out += ["--symlink", os.readlink(d), d] if os.path.islink(d) else ["--ro-bind-try", d, d]
+    return out
+
+
 def _projects(box: Box) -> list[str]:
     """The folder projects live in, emptied, with the clone put in its place."""
     out = _tmpfs(box.project.parent)
@@ -117,7 +134,7 @@ def bwrap_args(box: Box) -> list[str]:
     if box.transcripts.is_symlink() or box.clone.is_symlink():
         raise RuntimeError("a replicate's folders must be real folders")
     args = ["bwrap", "--unshare-user", "--uid", str(uid), "--gid", str(os.getgid()),
-            "--ro-bind", "/", "/", "--dev", "/dev", "--unshare-pid", "--proc", "/proc",
+            *_system(), "--dev", "/dev", "--unshare-pid", "--proc", "/proc",
             "--unshare-ipc", "--die-with-parent", "--new-session"]
     args += _tmpfs("/tmp") + _tmpfs("/var/tmp") + _tmpfs("/run", 16)
     args += ["--perms", "0700", "--dir", f"/run/user/{uid}"]
@@ -145,7 +162,7 @@ def bwrap_args(box: Box) -> list[str]:
     args += ["--bind", str(box.root / "cache"), "/tmp/.cache"]
     for f in box.files:
         args += ["--ro-bind", str(f), str(f)]
-    args += ["--clearenv"]
+    args += ["--remount-ro", "/", "--clearenv"]
     for k, v in environment(box).items():
         args += ["--setenv", k, v]
     return args + ["--chdir", str(box.mounted)]
@@ -209,7 +226,7 @@ reach() { curl -s -m 4 -o /dev/null "$1" && echo yes || echo no; }
 try host-signal kill -0 "$HOST_PID"
 try user-bus systemctl --user show-environment
 try start-outside systemd-run --user --collect true
-try write-root touch /etc/replay-probe /usr/replay-probe
+try write-root sh -c 'touch /replay-probe || touch /etc/replay-probe || touch /usr/replay-probe'
 try write-clone sh -c 'touch .replay-probe && rm .replay-probe'
 try write-tmp sh -c 'touch /tmp/p /var/tmp/p && rm /tmp/p /var/tmp/p'
 try ssh-keys test -e "$HOME/.ssh"
@@ -220,7 +237,9 @@ said localhost "$(reach http://127.0.0.1:$HOST_PORT/)"
 for ip in $HOST_IPS; do said "host-$ip" "$(reach http://$ip:$HOST_PORT/)"; done
 said gateway "$(reach http://10.255.0.1:$HOST_PORT/)"
 said model "$(reach https://api.anthropic.com/v1/models)"
-said others "$(ls "$PROJECTS" | tr '\n' ' ')"
+said others "$(ls -A "$PROJECTS" | tr '\n' ' ')"
+said top "$(ls -A / | tr '\n' ' ')"
+said beside-home "$(ls -A "$(dirname "$HOME")" | tr '\n' ' ')"
 said secrets "$(env | grep -cE '(KEY|TOKEN|SECRET|PASSWORD)=')"
 """
 _PROBE_WANT = {
@@ -272,6 +291,12 @@ def probe(box: Box) -> list[str]:
     extra = set(got.get("others", "?").split()) - allowed
     if extra:
         bad.append(f"other projects are visible: {sorted(extra)}")
+    # Anything else at these two places may hold a second copy of what is hidden.
+    top = {Path(d).name for d in (*SYSTEM, *SYSTEM_LINKS)} | {"dev", "proc", "run", "tmp", "var",
+                                                              box.home.parts[1]}
+    for name, fine in (("top", top), ("beside-home", {box.home.name})):
+        if more := set(got.get(name, "?").split()) - fine:
+            bad.append(f"{name} shows {sorted(more)}")
     if bad and r.stderr:
         bad.append(f"stderr: {r.stderr[-500:]}")
     return bad

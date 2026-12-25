@@ -434,8 +434,12 @@ def cmd_run(args) -> int:
     return cmd_report(argparse.Namespace(run_ids=[args.run_id]))
 
 
-def judge(case, stream: Path) -> dict | None:
-    """What today's judge says about a finished run, from the events it kept."""
+def judge(case, stream: Path) -> dict:
+    """What today's judge says about a finished run, from the events it kept.
+
+    A run that was stopped before it showed anything is "undecided", with what
+    it had done by then: it may well have started the job.
+    """
     watcher = _watcher(case)
     for line in stream.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
@@ -444,7 +448,7 @@ def judge(case, stream: Path) -> dict | None:
             continue
         if isinstance(ev, dict) and (verdict := watcher(ev)):
             return verdict
-    return None
+    return watcher.so_far()
 
 
 def tally(run_id: str) -> dict:
@@ -459,10 +463,10 @@ def tally(run_id: str) -> dict:
         res = read_json(f)
         if not is_result(res):
             continue
-        old, now = res.get("verdict"), None
+        old, now = res.get("verdict"), {"verdict": "undecided"}
         if (POINTS / f.parts[-4] / "case.json").exists() and (f.parent / "stream.jsonl").exists():
             now = judge(load_case(POINTS / f.parts[-4]), f.parent / "stream.jsonl")
-        v = now or old or {"verdict": "undecided"}
+        v = old if old and now["verdict"] == "undecided" else now
         t = out.setdefault((f.parts[-4], f.parts[-3]), {
             "verdicts": Counter(), "started": 0, "covers": 0, "back": 0, "rejudged": 0, "cost": []})
         t["verdicts"][v["verdict"]] += 1

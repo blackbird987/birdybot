@@ -479,8 +479,11 @@ class Watcher:
         return self.verdict
 
     def _decide(self, verdict: str, evidence: str = "") -> None:
+        self.verdict = self.so_far(verdict, evidence)
+
+    def so_far(self, verdict: str = "undecided", evidence: str = "") -> dict:
         s = self.start or {}
-        self.verdict = {
+        return {
             "verdict": verdict, "started": bool(self.start), "how": s.get("how"),
             "waited_s": round(self.waited), "calls_after": self.after,
             # Would the background limit have let the job finish?

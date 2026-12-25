@@ -130,7 +130,8 @@ def hidden_paths(*, account: str | Path | None, live_root: Path = LIVE_ROOT,
                  runs_root: Path = RUNS_ROOT, home: Path | None = None) -> list[Path]:
     """Everything a replay must not see, existing paths only.
 
-    The live checkout (master, ``data/``, every worktree), every replay run
+    The live checkout (master, ``data/``, every worktree), the disk snapshots
+    that hold hourly copies of it and of the accounts, every replay run
     (another replicate's diff and score), every other account whole, and the
     private parts of the run's own account. ``account=None`` hides every
     account whole, which is right for scoring: a harness has no business in
@@ -143,7 +144,8 @@ def hidden_paths(*, account: str | Path | None, live_root: Path = LIVE_ROOT,
     if own:
         accounts.add(own)
     # Old copies of the checkout sit beside it (claude-telegram-bot.stale-...).
-    out = [live_root, *sorted(live_root.parent.glob(live_root.name + ".*")), runs_root]
+    out = [live_root, *sorted(live_root.parent.glob(live_root.name + ".*")), runs_root,
+           home.parent / ".snapshots", Path("/.snapshots")]
     for acct in sorted(accounts):
         if acct == own:
             out += [acct / n for n in ACCOUNT_PRIVATE + ACCOUNT_PRIVATE_FILES]
