@@ -62,6 +62,10 @@ _NET = ["pasta", "--config-net", "-4", "-a", "10.255.0.2", "-n", "24", "-g", "10
 _NET_SETUP = ("for n in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 169.254.0.0/16; "
               "do ip route add blackhole $n || exit 97; done; exec \"$@\"")
 _RESOLV = "nameserver 10.255.0.3\n"
+# Process 1 in the box. Without it that is bwrap, whose command line says that
+# everything dies with it: a session that looked there concluded that its job
+# would not outlive the turn, and waited for a reason no real session has.
+_INIT = "/usr/libexec/catatonit/catatonit"
 
 
 @dataclass
@@ -168,7 +172,8 @@ def prepare(box: Box) -> None:
 
 
 def inside(box: Box, cmd: list[str]) -> list[str]:
-    return [*_NET, "sh", "-c", _NET_SETUP, "sh", *bwrap_args(box), "--", *cmd]
+    init = ["--as-pid-1", "--", _INIT, "--"] if os.access(_INIT, os.X_OK) else ["--"]
+    return [*_NET, "sh", "-c", _NET_SETUP, "sh", *bwrap_args(box), *init, *cmd]
 
 
 def wrap(box: Box, cmd: list[str], unit: str) -> list[str]:

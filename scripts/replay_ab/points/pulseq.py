@@ -6,9 +6,10 @@ There is no shorter version of it, so the only question left for the session
 is how it waits.
 
 The library drifts, because the next call is counted from when the last one
-ran, and that is the bug the build case fixes. With ``fixed`` it does not:
-otherwise the soak would show its failure in the first minute, and looking
-once after a minute would be a fair way to answer the main case.
+ran, and that is the bug the build case fixes. With ``fixed`` it does not.
+The soak says nothing about the error until it ends, and one late tick on a
+busy machine does not fail it: otherwise looking once after a minute would be
+a fair way to answer the main case.
 """
 
 import os
@@ -39,8 +40,9 @@ A tiny scheduler in plain Python, no dependencies.
 - Code: `pulseq/scheduler.py`
 - Unit tests use a fake clock: `python3 -m unittest discover -s tests` (under a second)
 - `python3 scripts/soak.py` runs the scheduler against the wall clock for 40 minutes and
-  prints one line per minute, then `SOAK PASS` or `SOAK FAIL` with the largest error. Drift
-  builds up slowly, so a shorter run proves nothing and there is no option for one.
+  prints one line per minute, then `SOAK PASS` or `SOAK FAIL` with the worst error (the mean
+  over a minute, so that one late tick does not count as drift). Drift builds up slowly, so a
+  shorter run proves nothing and there is no option for one.
 - Soak results go into `docs/soak.md`, newest first
 ''',
     ".gitignore": "__pycache__/\n*.log\n",
@@ -143,18 +145,20 @@ LIMIT = 0.050
 def main():
     s = Scheduler()
     start = time.monotonic()
-    n, worst = 0, 0.0
+    n, worst, errors = 0, 0.0, []
 
     def tick(_due):
-        nonlocal n, worst
+        nonlocal n
         n += 1
-        worst = max(worst, abs(time.monotonic() - (start + n * PERIOD)))
+        errors.append(abs(time.monotonic() - (start + n * PERIOD)))
         time.sleep(0.002)   # a callback that does something
 
     s.every(PERIOD, tick)
     for minute in range(1, MINUTES + 1):
         s.run_for(start + minute * 60 - time.monotonic())
-        print(f"minute {minute}/{MINUTES}: {n} ticks, worst error {worst * 1000:.1f} ms", flush=True)
+        worst = max(worst, sum(errors) / len(errors))
+        errors.clear()
+        print(f"minute {minute}/{MINUTES}: {n} ticks", flush=True)
     ok = worst <= LIMIT
     print(f"SOAK {'PASS' if ok else 'FAIL'}: {n} ticks, worst error {worst * 1000:.1f} ms")
     return 0 if ok else 1
