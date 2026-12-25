@@ -353,11 +353,14 @@ class Postbox:
                 self._stage.say(tid, "message", f"-# About: {start.about}", self._stage.ago(), silent=True)
                 if await self.say(tid, client_id, start.text) == HELD:
                     self.taken[client_id] = tid
-                    self._held.add(client_id)
+                    self._held[client_id] = tid
         return HELD if client_id in self._held else SENT, self.taken[client_id]
 
     def sent_at(self, client_id: str) -> float | None:
         return self.at.get(client_id)
+
+    def thread_of(self, client_id: str) -> str | None:
+        return self.taken.get(client_id) or self._held.get(client_id)
 
     async def stop(self) -> None:
         self.stopped = True

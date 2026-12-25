@@ -9,7 +9,7 @@ import { App } from "./app";
 import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
-import { MAX_CHARS } from "./lib/outbox";
+import { LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
 import { askHref, homeHref, liveHref, pairHref, repoHref, threadHref } from "./lib/router";
 
@@ -111,6 +111,24 @@ describe("the client", () => {
     await data.thread("1", { before: 5 });
     await data.thread("1", { before: 5 });
     expect(calls.at(-1)!.init.headers).not.toHaveProperty("If-None-Match");
+  });
+
+  it("says of a list that did not change that it still holds now", async () => {
+    let at = NOW;
+    handler = (_, init) => {
+      const headers = { ETag: '"1"', Date: new Date(at * 1000).toUTCString() };
+      return init.headers["If-None-Match"] ? { status: 304, headers } : { body: { ...busyHome, generated_at: NOW }, headers };
+    };
+    const { data } = paired();
+    const first = await data.home("busy");
+    expect(await data.home("busy")).toBe(first);
+    at += 90;
+    expect(await data.home("busy")).toEqual({ ...first, generated_at: NOW + 90 });
+    expect(first.generated_at).toBe(NOW);
+    // A conversation has nothing that runs out.
+    const thread = await data.thread("12", { limit: 300 });
+    at += 90;
+    expect(await data.thread("12", { limit: 300 })).toBe(thread);
   });
 
   it("asks for one part of a thread, a family and the archive", async () => {
@@ -464,17 +482,24 @@ function session(answer: (path: string, body: Told) => Answer | Promise<Answer> 
   const told: ({ path: string; id: string } & Partial<Told>)[] = [];
   let reply = answer;
   let more: Partial<ThreadResponse> = {};
-  handler = (path, init) => {
+  /** What became of a message, for when the app asks. */
+  let fate: Answer | null = null;
+  handler = async (path, init) => {
+    if (path.startsWith("sends/")) return fate ?? refuse(404, "not_found", "The bot has nothing with this id.");
     if (init.method !== "POST") return path.startsWith(`threads/${TALK.id}?`) ? { body: thread.page(more) } : usual(path, init);
     expect(init.headers["Content-Type"]).toBe("application/json");
     const body = JSON.parse(String(init.body)) as Told;
     told.push({ path, ...body });
-    return reply(path, body);
+    const got = await reply(path, body);
+    if (got === held) fate = { body: { ...(held.body as object), thread_id: TALK.id } };
+    return got;
   };
   return {
     ...thread,
     told,
     reply: (next: typeof answer) => (reply = next),
+    /** From now on that is what the bot says about a message. Null: it has nothing like it. */
+    became: (next: Answer | null) => (fate = next),
     /** What the page says from now on, besides its events. */
     says: (next: Partial<ThreadResponse>) => (more = { ...more, ...next }),
     /** What the bot puts in its log when a message arrived. */
@@ -670,6 +695,122 @@ describe("writing to a session", () => {
     act(() => void window.dispatchEvent(new Event("online")));
     await waitFor(() => expect(onTheWay()).toBeNull());
     expect(JSON.stringify(localStorage)).not.toContain("abc123");
+  });
+
+  it("finds out what happened to it in Discord", async () => {
+    const { became } = session(() => held);
+    await enter();
+    say("Use abc123");
+    await home();
+    within(await notSent()).getByText(/the bot asks about it in Discord first/);
+    const look = () => {
+      goTo(repoHref(BUSY_REPO));
+      return screen.findByRole("heading", { level: 1, name: BUSY_REPO }).then(() => goTo(homeHref())).then(home);
+    };
+    became(null);
+    await look();
+    await screen.findByText(LET_GO);
+    // Sent again it is held again, and this time it was let through.
+    again();
+    await screen.findByText(/the bot asks about it in Discord first/);
+    became({ body: { state: "sent", at: NOW, thread_id: TALK.id } });
+    await look();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Not sent" })).toBeNull());
+    await open();
+    expect(onTheWay()!.textContent).toContain("Sent");
+  });
+
+  it("finds out that it did arrive when no answer came", async () => {
+    const { told, became } = session(down);
+    await enter();
+    say("Are you there?");
+    became({ body: { state: "sent", at: NOW, thread_id: TALK.id } });
+    await home();
+    await waitFor(() => expect(calls.at(-1)!.path.startsWith("sends/") || told.length > 0).toBe(true));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Not sent" })).toBeNull());
+    await waitFor(() => expect(screen.getByRole("button", { name: /^\d+ working/ })).toBeTruthy());
+    expect(told).toHaveLength(1);
+  });
+
+  it("does not ask about one the bot said no to", async () => {
+    session(() => refuse(503, "unavailable", "The bot can't take messages right now. Try again in a moment."));
+    await enter();
+    say("Go on");
+    await home();
+    await notSent();
+    expect(calls.filter((c) => c.path.startsWith("sends/"))).toEqual([]);
+  });
+
+  it("shows the session as working before the bot says so", async () => {
+    session();
+    await enter();
+    goTo(homeHref());
+    await home();
+    const line = () => screen.getByRole("button", { name: /^\d+ working/ });
+    const working = () => Number.parseInt(line().textContent!, 10);
+    const before = working();
+    expect(line().closest("section")!.textContent).not.toContain(TALK.title);
+    await open();
+    say("Go on");
+    await home();
+    expect(working()).toBe(before + 1);
+    fireEvent.click(line());
+    expect(line().closest("section")!.textContent).toContain(TALK.title);
+  });
+
+  it("goes home when nothing was open before it", async () => {
+    session();
+    history.replaceState({ at: 0, from: null }, "", threadHref(TALK.id));
+    const { data, login } = paired();
+    render(
+      <DataContext value={data}>
+        <LoginContext value={login}>
+          <App />
+        </LoginContext>
+      </DataContext>,
+    );
+    await screen.findByText("First answer.");
+    say("Go on");
+    await home();
+    expect(window.location.hash).toBe(homeHref());
+  });
+
+  it("has a note with the way back, that goes by itself", async () => {
+    session();
+    await enter();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      say("Go on");
+      await home();
+      expect(noteText()).toContain(`Sent to ${TALK.title}`);
+      const link = () => screen.queryAllByRole("link", { name: "Open" });
+      expect(link().map((a) => a.getAttribute("href"))).toEqual([threadHref(TALK.id)]);
+      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      expect(link()).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      expect(link()).toHaveLength(0);
+      expect(noteText()).not.toContain(`Sent to ${TALK.title}`);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not keep what arrived on this device", async () => {
+    session();
+    const old = (to: string, ago: number, state: string) =>
+      localStorage.setItem(`own-app:unsent:${to}`, JSON.stringify([
+        { id: `id-of-${to}`, title: "Another one", repo: "harbor", text: "Words", at: Date.now() - ago, state, problem: null },
+      ]));
+    old("901", 11 * 60_000, "sent");
+    old("902", 60_000, "sent");
+    old("903", 11 * 60_000, "failed");
+    const kept = () => Object.keys(localStorage).filter((key) => key.startsWith("own-app:unsent:")).map((key) => key.slice(-3)).sort();
+    const client = paired();
+    expect(kept()).toEqual(["902", "903"]);
+    old("901", 11 * 60_000, "sent");
+    await enter(client);
+    say("Go on");
+    await waitFor(() => expect(kept()).toEqual(["902", "903", TALK.id.slice(-3)].sort()));
   });
 
   it("keeps it when this device was forgotten, for when it is let in again", async () => {

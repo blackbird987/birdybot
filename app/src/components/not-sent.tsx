@@ -1,4 +1,5 @@
-import { use, useSyncExternalStore } from "react";
+import { use, useEffect, useSyncExternalStore } from "react";
+import { useData } from "../lib/data";
 import { LoginContext } from "../lib/login";
 import { useSentNote } from "../lib/note";
 import type { Addressed } from "../lib/outbox";
@@ -20,6 +21,24 @@ export function useStuck(repo?: string): readonly Addressed[] {
   const outbox = use(LoginContext)?.outbox;
   const all = useSyncExternalStore(outbox?.subscribe ?? never, () => outbox?.stuck() ?? NONE);
   return repo === undefined ? all : all.filter((message) => message.repo === repo);
+}
+
+/** While somebody looks at them, find out whether they did arrive or were let go in Discord. */
+function useCheck() {
+  const outbox = use(LoginContext)?.outbox;
+  const every = useData().every?.page ?? null;
+  useEffect(() => {
+    if (!outbox || every === null) return;
+    let asking = false;
+    const check = async () => {
+      if (asking || document.hidden) return;
+      asking = true;
+      await outbox.check().finally(() => (asking = false));
+    };
+    void check();
+    const timer = window.setInterval(() => void check(), every);
+    return () => window.clearInterval(timer);
+  }, [outbox, every]);
 }
 
 /** What was just sent from here, for `layOver`. */
@@ -65,8 +84,11 @@ function Stuck({ message }: { message: Addressed }) {
 }
 
 /** On top of everything else: you think these arrived. */
-export const NotSent = ({ messages }: { messages: readonly Addressed[] }) =>
-  messages.length > 0 && (
+export const NotSent = ({ messages }: { messages: readonly Addressed[] }) => messages.length > 0 && <AllStuck messages={messages} />;
+
+function AllStuck({ messages }: { messages: readonly Addressed[] }) {
+  useCheck();
+  return (
     <Section title="Not sent" count={messages.length} className="text-fail">
       <More name="stuck" items={messages} first={3}>
         {(shown) => (
@@ -83,3 +105,4 @@ export const NotSent = ({ messages }: { messages: readonly Addressed[] }) =>
       </More>
     </Section>
   );
+}

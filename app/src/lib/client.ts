@@ -146,7 +146,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         known.clear();
         device.keep(token);
       },
-      outbox: createOutbox(say),
+      outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`)),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, action, instanceId) => tell(`threads/${threadId}/action`, { id, action, instance_id: instanceId }),
     },

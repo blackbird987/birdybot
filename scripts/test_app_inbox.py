@@ -510,7 +510,7 @@ async def test_door() -> None:
             bot = new_bot()
             inbox, one, text = AppInbox(bot), new_id(), f"{WORDS}: try {UNSURE} now"
             check(await inbox.say(T, one, text) == HELD and not bot.threads[T].messages, f"{choice}: held, and not posted")
-            check(inbox.sent_at(one) is None, "and not sent at any time yet")
+            check(inbox.sent_at(one) is None and inbox.thread_of(one) == T, "and not sent at any time yet")
             asked = bot.posts.sent[-1][1]
             check("from the app" in asked and UNSURE not in asked, "the question is in Discord, without the text", asked)
             check(await inbox.say(T, one, text) == HELD and len(secret_door._holds) == 1, "asking again opens no second one")
@@ -520,6 +520,7 @@ async def test_door() -> None:
             await settle()
             check(len(log.turns) == 2 and WORDS in log.turns[-1][1] and (UNSURE in log.turns[-1][1]) is kept, "answered: it goes on once", log.turns[-1][1])
             check(await inbox.say(T, one, text) == SENT and len(log.turns) == 2 and not inbox._open, "and from then on it is sent")
+            check(inbox.sent_at(one) is not None and inbox.thread_of(one) == T, "which the app can ask")
             check(any(UNSURE in p for p in bot.threads[T].said()) is kept, "the copy has what the session got")
             check(secret_door._EXPOSED not in told and (secret_door._NOT_EXPOSED in told) is (choice == "pk"), "and Discord is not said to have it", told)
         said = [e for e in log.events if e["kind"] == "inbound"]
@@ -531,6 +532,7 @@ async def test_door() -> None:
         await inbox.say(T, one, f"{WORDS} {UNSURE}")
         await secret_door.expire_hold(bot, hold_id())
         check("Send it again from the app" in bot.posts.edits[-1] and not inbox._open, "a hold nobody answered is over, and the thread says so", bot.posts.edits)
+        check(inbox.thread_of(one) is None, "and there is nothing with that id")
         check(await inbox.say(T, one, f"{WORDS} {UNSURE}") == HELD and len(secret_door._holds) == 1 and not log.turns, "and the same id can ask again")
 
         print("\nAnswered before the app heard of it")

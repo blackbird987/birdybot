@@ -507,6 +507,16 @@ async def test_sending() -> None:
             likely = body("message-0000000003", f"{WORDS} with {Postbox.LIKELY_KEY}")
             check(await phone.send(to, likely) == (200, {"state": "held", "at": None}) and len(inbox.got) == 2, "a message that may hold a key waits")
 
+            print("\nWhat became of one")
+            got = await phone.get(f"sends/{one}")
+            check(got == (200, sent_now(s) | {"thread_id": t["parent"]}), "one that was sent, with its session", got)
+            got = await phone.get("sends/message-0000000003")
+            check(got == (200, {"state": "held", "at": None, "thread_id": t["parent"]}), "one that is held", got)
+            for missing in ("message-0000000009", "x"):
+                status, got = await phone.get(f"sends/{missing}")
+                check(status == 404 and got["error"]["code"] == "not_found", f"nothing like {missing}", got)
+            check((await Phone(server).get(f"sends/{one}"))[0] == 401, "and only for a device that is paired")
+
             print("\nAn answer")
             clock.now += SENDS_SECS
             to, tap = f"{t['question']}/choice", {"id": "tap-000000000001", "button": "choice:q-50:1"}
@@ -980,6 +990,16 @@ async def test_families() -> None:
 
         members = w.family(t["parent"], any_round=True, round_=None, cursor=None)["members"]
         check([m["id"] for m in members] == [t["asks"], t["branch"], t["old_a"], t["old_b"]], "done members, the last one first", [m["title"] for m in members])
+
+        # What the app shows under your turn has to be among the active ones here.
+        answered = s.thread("harbor", "A branch with an answer", HOUR, turn=20 * MIN, human=30 * MIN, branched_from=t["parent"])
+        s.run(answered, ago=20 * MIN)
+        w = await world(s)
+        family = next(f for f in w.home()["families"] if f["parent"]["id"] == t["parent"])
+        check(answered in {m["id"] for m in family["active"]} and family["counts"]["your_turn"] == 1 and family["counts"]["running"] == 1,
+              "a branch that answered is active next to one that runs", family)
+        members = w.family(t["parent"], any_round=True, round_=None, cursor=None)["members"]
+        check(answered not in {m["id"] for m in members}, "and not among the done ones")
         for number, ids in ((1, {"old_a", "old_b"}), (2, {"asks"}), (None, {"branch"}), (3, set())):
             got = w.family(t["parent"], any_round=False, round_=number, cursor=None)["members"]
             check({m["id"] for m in got} == {t[i] for i in ids}, f"round {number}", got)

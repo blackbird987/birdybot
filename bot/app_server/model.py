@@ -78,7 +78,12 @@ def _number(thread_id: str) -> int:
 
 
 def asks_for_owner(item: WaitingItem, now: float) -> str | None:
-    """``waitingGroup`` in app/src/lib/sessions.ts, to the letter."""
+    """``waitingGroup`` in app/src/lib/sessions.ts, to the letter.
+
+    The app shows a turn of the owner in a family only when its thread waits for
+    no helper of its own (``waitsForOthers`` there). Such a helper runs, so the
+    family is active here either way.
+    """
     age = 0.0 if item.since is None else now - item.since
     if item.kind == "your_turn":
         return None if age > waiting.YOUR_TURN_MAX_AGE else "your_turn"

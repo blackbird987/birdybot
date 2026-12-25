@@ -1,6 +1,6 @@
 import type { SentResponse } from "../../contract";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
-import { whyNotSent } from "./refused";
+import { UNKNOWN, whyNotSent } from "./refused";
 
 /*
  * What this device still has to say. It lives outside the pages, so a message
@@ -54,6 +54,8 @@ export interface Outbox {
   remove(to: string, ids: readonly string[]): void;
   /** What failed or is held, for every thread there is, oldest first. The same list like with `of`. */
   stuck(): readonly Addressed[];
+  /** Asks what became of those that can have arrived all the same. */
+  check(): Promise<void>;
   /** The threads something was just sent to, or is being sent to. The same list like with `of`. */
   onItsWay(): readonly OnItsWay[];
   /** For what goes to a thread without being a message, like the answer to a question. */
@@ -130,9 +132,16 @@ function parse(raw: string | null): Unsent[] {
   }
 }
 
-/** `say` gives the thread when that is not where it was sent to. */
+/** The bot asked in Discord, and there it was taken out. Or it was started again meanwhile. */
+export const LET_GO = "The bot does not hold this one any more. Look in the session before you send it again.";
+
+/** With the thread when that is not where it was sent to. */
+type Answer = SentResponse & { thread_id?: string };
+
+/** `find` gives what became of the message with this id, null when the bot has nothing like it. */
 export function createOutbox(
-  say: (to: string, id: string, text: string) => Promise<SentResponse & { thread_id?: string }>,
+  say: (to: string, id: string, text: string) => Promise<Answer>,
+  find: (id: string) => Promise<Answer | null>,
 ): Outbox {
   const storage = createStorage();
   const listeners = new Set<() => void>();
@@ -164,11 +173,31 @@ export function createOutbox(
     shown.delete(to);
     tell();
   };
+  /** Out of the storage too: nobody opens those threads again just for that. */
+  const sweep = () => {
+    for (const to of storage.under(UNSENT)) {
+      if (parse(storage.read(UNSENT + to)).length > load(to).length) change(to, (list) => list);
+    }
+  };
+  sweep();
   window.addEventListener("storage", ({ key }) => {
     if (key !== null && !key.startsWith(UNSENT)) return;
     shown.clear();
     tell();
   });
+
+  /** The bot has it. Gives where it is now. */
+  function arrived(to: string, message: Unsent, { state, at, thread_id: thread = to }: Answer): string {
+    const { id, title, repo } = message;
+    if (state === "sent") went({ threadId: thread, title, repo, at });
+    if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? { ...m, state, problem: null } : m)));
+    else {
+      // First there and then gone here, so it is never in neither.
+      change(thread, (list) => [...list.filter((m) => m.id !== id), { ...message, state, problem: null }]);
+      change(to, (list) => list.filter((m) => m.id !== id));
+    }
+    return thread;
+  }
 
   async function deliver(to: string, message: Unsent): Promise<Delivered> {
     const { id, text } = message;
@@ -178,16 +207,9 @@ export function createOutbox(
     inFlight.add(id);
     become({ state: "sending", problem: null });
     try {
-      const { state, at, thread_id: thread = to } = await say(to, id, text);
+      const answer = await say(to, id, text);
       inFlight.delete(id);
-      if (state === "sent") went({ threadId: thread, title: message.title, repo: message.repo, at });
-      if (thread === to) become({ state, problem: null });
-      else {
-        // First there and then gone here, so it is never in neither.
-        change(thread, (list) => [...list.filter((m) => m.id !== id), { ...message, state, problem: null }]);
-        change(to, (list) => list.filter((m) => m.id !== id));
-      }
-      return { to: thread, state };
+      return { to: arrived(to, message, answer), state: answer.state };
     } catch (error) {
       inFlight.delete(id);
       become({ state: "failed", problem: whyNotSent(error) });
@@ -209,9 +231,24 @@ export function createOutbox(
   const everything = (): Addressed[] =>
     storage.under(UNSENT).flatMap((to) => of(to).map((m) => ({ ...m, to }))).sort((a, b) => a.at - b.at);
 
+  const isStuck = ({ state }: Unsent) => state === "failed" || state === "held";
+
   return {
     of,
-    stuck: () => (stuck ??= everything().filter((m) => m.state === "failed" || m.state === "held")),
+    stuck: () => (stuck ??= everything().filter(isStuck)),
+    async check() {
+      for (const { to, ...message } of everything()) {
+        const { id, state, problem } = message;
+        if (state !== "held" && !(state === "failed" && problem === UNKNOWN)) continue;
+        const answer = await find(id).catch(() => undefined);
+        // It was sent again or removed while we asked, or nobody answered.
+        if (answer === undefined || inFlight.has(id) || !load(to).some((m) => m.id === id)) continue;
+        if (answer?.state === "sent") arrived(to, message, answer);
+        else if (answer === null && state === "held") {
+          change(to, (list) => list.map((m) => (m.id === id ? { ...m, state: "failed", problem: LET_GO } : m)));
+        }
+      }
+    },
     onItsWay: () =>
       (onItsWay ??= [
         ...new Map([
@@ -225,6 +262,7 @@ export function createOutbox(
     went,
     async send(to, { title, repo }, text) {
       const message: Unsent = { title, repo, id: newId(), text, at: Date.now(), state: "sending", problem: null };
+      sweep();
       inFlight.add(message.id);
       change(to, (list) => [...list, message]);
       return deliver(to, message);
