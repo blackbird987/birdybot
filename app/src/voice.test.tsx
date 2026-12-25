@@ -401,7 +401,7 @@ describe("a voice message that did not get out", () => {
       await stuck();
       await open();
       fireEvent.click(bubble().getByRole("button", { name }));
-      await waitFor(() => expect(screen.queryByRole("region", { name: "Sent from here" })).toBeNull());
+      expect(screen.queryByRole("region", { name: "Sent from here" })).toBeNull();
       await waitFor(() => expect(kept.size).toBe(0));
     }
   });

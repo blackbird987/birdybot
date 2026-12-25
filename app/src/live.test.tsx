@@ -958,6 +958,7 @@ describe("starting a session from a Live page", () => {
     reply(down);
     again();
     await waitFor(() => expect(told).toHaveLength(2));
+    await waitFor(() => expect(window.location.hash).toBe(LIVE));
     cleanup();
     // On top of the project's sessions too, and named after what it is for.
     start(repoHref(RESULTS_REPO), createClient(createDevice()));
