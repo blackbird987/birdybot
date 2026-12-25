@@ -445,7 +445,8 @@ def test_hiding(tmp: Path):
     home = tmp / "home"
     own, other = home / ".claude-a", home / ".claude-b"
     live, runs = tmp / "live", tmp / "runs"
-    for d in (own / "projects" / "p", own / "plans", other / "projects", live / ".venv" / "bin",
+    stale, beside = tmp / "live.stale-20260807", tmp / "livelier"
+    for d in (stale, beside, own / "projects" / "p", own / "plans", other / "projects", live / ".venv" / "bin",
               live / "data" / "results", runs / "x" / "repo"):
         d.mkdir(parents=True)
     for f in (own / "history.jsonl", own / "settings.json"):
@@ -454,6 +455,8 @@ def test_hiding(tmp: Path):
     hidden = ab_run.hidden_paths(account=own, live_root=live, runs_root=runs, home=home)
     _check({live, runs, other, own / "projects", own / "plans", own / "history.jsonl"} <= set(hidden),
            "hide: live checkout, run root, other accounts, own transcripts and history")
+    _check(stale in hidden and beside not in hidden,
+           "hide: an old copy of the checkout too, another project beside it not")
     _check(own not in hidden and own / "settings.json" not in hidden and own / "todos" not in hidden,
            "hide: own account settings kept, absent paths skipped")
     _check(home not in ab_run.hidden_paths(account=own, live_root=live, runs_root=home, home=home),

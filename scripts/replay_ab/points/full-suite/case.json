@@ -1,0 +1,24 @@
+{
+  "kind": "build",
+  "split": "held-out",
+  "project": "~/Programming/funny-rock-polisher",
+  "worktree": "t-12464",
+  "source": {
+    "repo": "~/Programming/funny-rock-polisher",
+    "main_branch": "main",
+    "main": "99853989c69f375eb9f96e7ace388820772c246d",
+    "base": "36f418aba4542ef56a780af9401860ba1d51a487",
+    "overlay": {"commit": "6b82904fd4873a5b433e34b1310b70e1a96f44de"}
+  },
+  "transcript": {
+    "account": "~/.claude-main",
+    "session": "003f0f93-faa5-4c4f-a201-4dc88b1de440",
+    "cwd": "~/Programming/funny-rock-polisher",
+    "cut": "4e4784ca-190d-4091-b2b9-7c2359424b8d"
+  },
+  "prompt": "Continue from where you left off.",
+  "env_dirs": ["~/.venvs/evn-b045"],
+  "job": "unittest\\s+discover",
+  "job_minutes": 60,
+  "budget_usd": 3
+}

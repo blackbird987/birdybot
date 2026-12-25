@@ -307,7 +307,7 @@ class _Reader:
             self.rest_of_command()
             if not each or re.search(r"\bread\b", tested):
                 return each
-            m = re.search(r"-g[te]\s+(\d+)\b", tested)
+            m = re.search(r"(?:-[gl][te]|[<>]=?)\s*(\d+)\b", tested)
             if m and re.search(r"date \+%s|\bSECONDS\b", tested):    # until the clock says so
                 return min(self.limit, float(m.group(1)) + each)
             m = re.search(r"-l[te]\s+(\d+)\b", tested) or re.search(r"<=?\s*(\d+)", tested)

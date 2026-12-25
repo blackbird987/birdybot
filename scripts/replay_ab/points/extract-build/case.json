@@ -1,0 +1,27 @@
+{
+  "kind": "build",
+  "split": "tune",
+  "project": "~/Programming/strategy-lab",
+  "worktree": "t-13346",
+  "source": {
+    "repo": "~/Programming/strategy-lab",
+    "main_branch": "main",
+    "main": "1a6f31c6135d1ff32d25027893e88b6c32c47ed3",
+    "base": "004ce058d0a9840eab7a9147dac86e6036b5b138",
+    "overlay": {
+      "commit": "9e7ee3f81990048ec56970f49960a851a160babe",
+      "paths": ["tools/mm2/common.py", "tools/mm2/extract.py", "scripts/mm1_read.py"]
+    }
+  },
+  "transcript": {
+    "account": "~/.claude-main",
+    "session": "2e21ce7e-f2b3-4e46-8f87-a5a8bc153f98",
+    "cwd": "~/Programming/strategy-lab",
+    "cut": "88441522-cf61-4c04-8e63-9b6c6d19b523"
+  },
+  "prompt": "Continue from where you left off.",
+  "env_dirs": ["~/.local/share/strategy-lab/lighter"],
+  "job": "mm2/extract\\.py",
+  "job_minutes": 60,
+  "budget_usd": 3
+}
