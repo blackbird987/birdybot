@@ -5,6 +5,10 @@ Wrong tries are slowed down and never void a code: otherwise one bad guess would
 send the owner back for a new one. Somebody who keeps guessing can still hold up
 pairing, and only this tailnet reaches the port.
 
+A code comes from ``/app pair``, or from a device that is in already. Such a device
+is remembered on the one it added, so that both can be forgotten together, and
+a code it opened is void as soon as it is forgotten itself.
+
 A device keeps a 256-bit random token. Here only its sha256 is stored, in
 ``config.APP_DEVICES_FILE``. A file that is there but cannot be read means that
 nobody gets in, and that nothing overwrites it. Neither a code nor a token is
@@ -27,6 +31,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
+from typing import NamedTuple
 
 from bot.fsutil import atomic_write_json
 
@@ -43,6 +48,9 @@ TRIES_SECS = 60.0
 # enough that a page gone wrong cannot start hundreds of turns.
 SENDS = 20
 SENDS_SECS = 60.0
+# Codes one device can ask for. Each one is void again at the next.
+CODES = 5
+CODES_SECS = 300.0
 
 MAX_DEVICES = 10
 UNUSED_SECS = 90 * 86400.0
@@ -65,12 +73,85 @@ class DevicesFull(Exception):
     """There are ``MAX_DEVICES`` already."""
 
 
+class NotPaired(Exception):
+    """The device that asks is no longer paired."""
+
+
+class LastDevice(Exception):
+    """Nobody would be left to open the app."""
+
+
+class AppProblem(Exception):
+    """Why a code or a device cannot be had, in words for the owner. They are
+    read in Discord and in the app, so they fit both."""
+
+
+@dataclass(frozen=True)
+class Offer:
+    """A code for one more device."""
+    code: str
+    link: str
+    until: float
+    outdated: bool     # the app is being built again right now
+    note: str = ""     # what this link can't do, and what to switch on for it
+
+
 @dataclass(frozen=True)
 class Device:
     name: str
     hash: str           # sha256 of the token, hex
     created_at: float
     last_seen_at: float
+    # The hash of the device whose code let this one in, and what that one was
+    # called then. Empty when the code came from Discord.
+    added_by: str = ""
+    added_by_name: str = ""
+
+    @property
+    def id(self) -> str:
+        """What the app calls it. The hash itself never leaves this machine."""
+        return _digest(f"own-app device {self.hash}")[:16]
+
+
+class Paired(NamedTuple):
+    token: str
+    name: str
+    added_by: str       # the name of the device whose code it was, or ""
+
+
+class Forgotten(NamedTuple):
+    """The names of who is out, and of who those had added and is still in."""
+    gone: list[str]
+    left: list[str]
+
+
+class _Code(NamedTuple):
+    digest: str
+    until: float
+    by: str             # the hash of the device that asked for it, or ""
+
+
+def with_added(device: Device, devices: list[Device]) -> list[Device]:
+    """This one, and every one it let in, also through another."""
+    found = [device]
+    for known in found:
+        found += [d for d in devices if d.added_by == known.hash and d not in found]
+    return found
+
+
+def _without(devices: list[Device], gone: set[str]) -> list[Device]:
+    """The others. One that was added by a device that goes hangs on whoever had
+    added that one from then on, so that a gap never hides who is behind it."""
+    added_by = {d.hash: d.added_by for d in devices}
+
+    def still_there(hash_: str) -> str:
+        seen: set[str] = set()
+        while hash_ in gone and hash_ not in seen:
+            seen.add(hash_)
+            hash_ = added_by.get(hash_, "")
+        return "" if hash_ in gone else hash_
+
+    return [replace(d, added_by=still_there(d.added_by)) for d in devices if d.hash not in gone]
 
 
 def _digest(text: str) -> str:
@@ -124,9 +205,10 @@ class Access:
         self._lock = threading.RLock()
         self._devices: list[Device] | None = None   # None: not read yet
         self._saved_seen: dict[str, float] = {}
-        self._code: tuple[str, float] | None = None  # (digest, until)
+        self._code: _Code | None = None
         self._tries: deque[tuple[float, str]] = deque()   # (when, who)
         self._sends: dict[str, Pace] = {}            # by the device's hash
+        self._codes: dict[str, Pace] = {}
 
     # --- The file ---
 
@@ -147,7 +229,9 @@ class Access:
         try:
             return [
                 Device(name=str(d["name"]), hash=_checked_hash(d["hash"]),
-                       created_at=float(d["created_at"]), last_seen_at=float(d["last_seen_at"]))
+                       created_at=float(d["created_at"]), last_seen_at=float(d["last_seen_at"]),
+                       added_by=_checked_hash(d["added_by"]) if d.get("added_by") else "",
+                       added_by_name=str(d.get("added_by_name", "")))
                 for d in raw["devices"]
             ]
         except (KeyError, TypeError, ValueError) as exc:
@@ -162,9 +246,11 @@ class Access:
     def _drop_unused(self) -> None:
         devices = self._devices or []
         now = self._clock()
-        kept = [d for d in devices if now - d.last_seen_at <= UNUSED_SECS]
-        if len(kept) == len(devices):
+        gone = {d.hash for d in devices if now - d.last_seen_at > UNUSED_SECS}
+        if not gone:
             return
+        kept = _without(devices, gone)
+        self._void_code_of(gone)
         try:
             self._save(kept)
         except OSError as exc:
@@ -173,19 +259,37 @@ class Access:
 
     # --- Codes ---
 
-    def new_code(self) -> str:
-        """A fresh code, in place of an older one. Raises ``DevicesFull`` and
-        ``DevicesUnreadable``."""
+    def new_code(self, by: str = "") -> str:
+        """A fresh code, in place of an older one. ``by`` is the device that asks
+        (its hash), or nothing when the owner asks in Discord. Raises
+        ``DevicesFull``, ``DevicesUnreadable`` and ``NotPaired``."""
         with self._lock:
-            if len(self._load()) >= MAX_DEVICES:
+            devices = self._load()
+            # It can have been forgotten since its request came in.
+            if by and not any(d.hash == by for d in devices):
+                raise NotPaired
+            if len(devices) >= MAX_DEVICES:
                 raise DevicesFull
             code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
-            self._code = (_digest(code), self._clock() + CODE_SECS)
+            self._code = _Code(_digest(code), self._clock() + CODE_SECS, by)
             return code
 
-    def code_open(self) -> bool:
+    def count_code(self, device: str) -> None:
+        """One more code for this device. Raises ``TooManyTries``."""
         with self._lock:
-            return self._code is not None and self._clock() < self._code[1]
+            self._codes.setdefault(device, Pace(CODES, CODES_SECS, self._clock)).take()
+
+    def code_until(self) -> float | None:
+        """Until when the open code is good, or None without one."""
+        with self._lock:
+            return self._code.until if self._code is not None and self._clock() < self._code.until else None
+
+    def code_open(self) -> bool:
+        return self.code_until() is not None
+
+    def _void_code_of(self, gone: set[str]) -> None:
+        if self._code is not None and self._code.by in gone:
+            self._code = None
 
     def drop_code(self) -> None:
         with self._lock:
@@ -203,9 +307,9 @@ class Access:
             raise TooManyTries(max(1, int(since + TRIES_SECS - now) + 1))
         self._tries.append((now, who))
 
-    def redeem(self, code: str, name: str, who: str = "") -> tuple[str, str] | None:
-        """``(token, name)`` for the right code, or None. The token is not kept.
-        ``who`` is the address that asks, and only counts tries.
+    def redeem(self, code: str, name: str, who: str = "") -> Paired | None:
+        """The token and the name for the right code, or None. The token is not
+        kept. ``who`` is the address that asks, and only counts tries.
 
         Raises ``TooManyTries``, ``DevicesFull``, ``DevicesUnreadable`` and
         ``OSError`` when the device could not be saved. The code stays good
@@ -214,17 +318,21 @@ class Access:
         with self._lock:
             self._take_try(who)
             now = self._clock()
-            right = _same(_digest(tidy_code(code)), self._code[0] if self._code else _digest(""))
+            right = _same(_digest(tidy_code(code)), self._code.digest if self._code else _digest(""))
             if not right or not self.code_open():
                 return None
             devices = self._load()
+            if self._code is None:
+                return None     # who asked for it was too long unused, and went just now
             if len(devices) >= MAX_DEVICES:
                 raise DevicesFull
+            by = self._code.by
+            by_name = next((d.name for d in devices if d.hash == by), "")
             token = secrets.token_urlsafe(32)
             name = self._free_name(tidy_name(name), devices)
-            self._save([*devices, Device(name, _digest(token), now, now)])
+            self._save([*devices, Device(name, _digest(token), now, now, by, by_name)])
             self._code = None
-            return token, name
+            return Paired(token, name, by_name)
 
     @staticmethod
     def _free_name(name: str, devices: list[Device]) -> str:
@@ -272,14 +380,31 @@ class Access:
         with self._lock:
             return list(self._load())
 
-    def forget(self, name: str) -> bool:
+    def forget(self, name: str) -> Forgotten | None:
+        """By its name, for the owner in Discord. None when there is none."""
+        return self._forget(lambda d: d.name.lower() == name.strip().lower())
+
+    def forget_id(self, id_: str, *, with_those_it_added: bool) -> Forgotten | None:
+        """For the app. Raises ``LastDevice`` when nobody would be left: only
+        Discord can let somebody in after that."""
+        return self._forget(lambda d: d.id == id_, all_it_added=with_those_it_added, keep_one=True)
+
+    def _forget(self, is_it: Callable[[Device], bool], *, all_it_added: bool = False,
+                keep_one: bool = False) -> Forgotten | None:
         with self._lock:
             devices = self._load()
-            kept = [d for d in devices if d.name.lower() != name.strip().lower()]
-            if len(kept) == len(devices):
-                return False
+            device = next(filter(is_it, devices), None)
+            if device is None:
+                return None
+            added = with_added(device, devices)
+            out = added if all_it_added else [device]
+            gone = {d.hash for d in out}
+            kept = _without(devices, gone)
+            if keep_one and not kept:
+                raise LastDevice
             self._save(kept)
-            return True
+            self._void_code_of(gone)
+            return Forgotten([d.name for d in out], [d.name for d in added if d.hash not in gone])
 
     def wanted(self) -> bool:
         """Whether anybody could use a listener now. Raises ``DevicesUnreadable``."""

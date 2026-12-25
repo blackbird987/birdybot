@@ -25,8 +25,10 @@ import argparse
 import asyncio
 import contextlib
 import gzip
+import hashlib
 import json
 import logging
+import os
 import re
 import shutil
 import socket
@@ -59,6 +61,8 @@ from bot.app_server import service, tailnet, web  # noqa: E402
 from bot.app_server.access import (  # noqa: E402
     CODE_LENGTH,
     CODE_SECS,
+    CODES,
+    CODES_SECS,
     MAX_DEVICES,
     SEEN_EVERY_SECS,
     SENDS,
@@ -70,6 +74,8 @@ from bot.app_server.access import (  # noqa: E402
     Access,
     DevicesFull,
     DevicesUnreadable,
+    LastDevice,
+    NotPaired,
     TooManyTries,
 )
 from bot.app_server.builds import Builds  # noqa: E402
@@ -189,13 +195,13 @@ class Build(Builds):
 
 @contextlib.asynccontextmanager
 async def serving(s: Stage, *, access: Access | None = None, world_secs: float = 0.0, app_dir: Path | None = None,
-                  inbox: Postbox | None = None, host: str = HOST):
+                  inbox: Postbox | None = None, host: str = HOST, **more):
     """The whole server, running."""
     folder = Path(tempfile.mkdtemp(dir=TMP))
     app_dir = app_dir or app_folder(folder)
     server = AppServer(
         access=access or Access(folder / "devices.json"), source=s.source(world_secs),
-        inbox=inbox or Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=host)
+        inbox=inbox or Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=host, **more)
     server.folder = folder
     task = asyncio.create_task(server.run())
     try:
@@ -312,7 +318,7 @@ async def test_codes() -> None:
     check(len(code) == CODE_LENGTH and not set(code) & set("0O1ILUV"), "a code has no look-alike letters", code)
     check(access.wanted() and access.redeem(old, "x") is None, "a new code replaces the old one")
     typed = f" {code[:4].lower()}-{code[4:].lower()} "
-    token, name = access.redeem(typed, "  My `phone`\n<b> ")
+    token, name, _ = access.redeem(typed, "  My `phone`\n<b> ")
     SECRETS.append(token)
     check(name == "My phone b", "a name is one tidy line", name)
     check(access.redeem(code, "x") is None, "a code works once")
@@ -395,6 +401,215 @@ async def test_codes() -> None:
             pass
         check(refused and not shut.check(got[0]) and path.read_text(encoding="utf-8") == broken,
               f"nobody gets in with an unreadable file, and it stays as it is ({broken[:12]}...)")
+
+
+def add(access: Access, name: str, by: str = "") -> str:
+    """A new device, let in by the one with the token ``by``. Its token."""
+    access._tries.clear()
+    code = access.new_code(access.check(by) if by else "")
+    got = access.redeem(code, name, name)
+    SECRETS.extend((code, got.token))
+    return got.token
+
+
+def names(access: Access) -> list[str]:
+    return [d.name for d in access.devices()]
+
+
+async def test_who_added_whom() -> None:
+    print("\nWhich device let in which")
+    path = TMP / "added.json"
+    path.write_text(json.dumps({"version": 1, "devices": [
+        {"name": "Old phone", "hash": "ab" * 32, "created_at": NOW, "last_seen_at": NOW}]}), encoding="utf-8")
+    clock = Clock()
+    access = Access(path, clock=clock)
+    [old] = access.devices()
+    check(old.added_by == "" and old.added_by_name == "", "a device from before this is still read")
+    a = add(access, "A")
+    b = add(access, "B", a)
+    c = add(access, "C", b)
+    d = add(access, "D", c)
+    again = {x.name: x for x in Access(path, clock=clock).devices()}
+    check([again[n].added_by_name for n in "ABCD"] == ["", "A", "B", "C"], "who let it in is on disk", again)
+    check(json.loads(path.read_text(encoding="utf-8"))["version"] == 1, "and the file is no other version")
+    ids = [x.id for x in again.values()]
+    check(len(set(ids)) == 5 and all(re.fullmatch("[0-9a-f]{16}", i) for i in ids), "each has an id of its own", ids)
+    check(not any(x.id in y.hash or x.hash in y.id for x in again.values() for y in again.values()), "which is no piece of the hash")
+
+    for label, forget in (
+        ("in Discord", lambda n: access.forget(n)),
+        ("in the app", lambda n: access.forget_id(next(x.id for x in access.devices() if x.name == n), with_those_it_added=False)),
+    ):
+        extra = add(access, "Extra")
+        code = access.new_code(access.check(extra))
+        SECRETS.append(code)
+        forget("Extra")
+        check(not access.code_open() and access.redeem(code, "x", label) is None, f"a code is void once its maker is forgotten {label}")
+    code = access.new_code(access.check(a))
+    SECRETS.append(code)
+    access.forget("D")
+    check(access.code_open(), "and it stays good when another one is")
+    try:
+        access.new_code(hashlib.sha256(d.encode()).hexdigest())
+        check(False, "a forgotten device gets no new code")
+    except NotPaired:
+        check(access.code_open(), "a forgotten device gets no new code, and voids nobody else's")
+
+    done = access.forget("B")
+    check(done.gone == ["B"] and done.left == ["C"], "forgetting one says who it let in that stays", done)
+    kept = {x.name: x for x in access.devices()}
+    check(kept["C"].added_by == kept["A"].hash and kept["C"].added_by_name == "B", "that one hangs on whoever was behind it", kept["C"])
+    add(access, "E", c)
+    done = access.forget_id(kept["A"].id, with_those_it_added=True)
+    check(done.gone == ["A", "C", "E"] and names(access) == ["Old phone"], "so all of them go together, over every step", done)
+    check(not access.check(a) and not access.check(c), "and are out at once")
+    check(access.forget_id("0" * 16, with_those_it_added=True) is None, "an unknown id says so")
+    for those_too in (False, True):
+        try:
+            access.forget_id(old.id, with_those_it_added=those_too)
+            check(False, "the last device stays")
+        except LastDevice:
+            check(names(access) == ["Old phone"], "the last device can't be forgotten in the app")
+    f = add(access, "F", "")
+    g = add(access, "G", f)
+    access.forget("Old phone")
+    try:
+        access.forget_id(next(x.id for x in access.devices() if x.name == "F"), with_those_it_added=True)
+        check(False, "nor the last one with all it added")
+    except LastDevice:
+        check(names(access) == ["F", "G"] and access.check(g), "nor the last one with all it added")
+
+    code = access.new_code(access.check(f))
+    SECRETS.append(code)
+    clock.now += UNUSED_SECS - 10
+    access.check(g)
+    code = access.new_code(next(x.hash for x in access.devices() if x.name == "F"))
+    SECRETS.append(code)
+    clock.now += 11
+    check(access.redeem(code, "x", "late") is None and names(access) == ["G"], "nor does the code of a device that was dropped let anybody in", names(access))
+    check(access.devices()[0].added_by == "", "with nobody left behind it")
+    check(access.forget("G") and names(access) == [], "Discord can forget the last one")
+
+    h = add(access, "H")
+    for _ in range(CODES):
+        access.count_code(access.check(h))
+    try:
+        access.count_code(access.check(h))
+        check(False, "a device can't ask for codes all the time")
+    except TooManyTries as exc:
+        check(0 < exc.retry_after <= CODES_SECS + 1, "a device can't ask for codes all the time", exc.retry_after)
+    access.count_send(access.check(h))
+    access.count_code(access.check(add(access, "I")))
+    check(True, "which holds up neither its messages nor another device")
+
+
+async def test_devices() -> None:
+    print("\nDevices, from the app")
+    told: list[str] = []
+
+    async def tell(text: str) -> None:
+        told.append(text)
+        if len(told) == 2:
+            raise RuntimeError(KEY)
+
+    with stage(full=False) as (s, _):
+        s.project("harbor")
+        async with serving(s, tell_owner=tell) as server:
+            phone = await paired(server, "Phone")
+            await asyncio.sleep(0)
+            check(not told, "a code from Discord gives no message")
+            status, got = await phone.post("devices", {})
+            SECRETS.append(got["code"])
+            at = f"http://localhost:{server._port}/#/pair/{got['code']}"
+            check(status == 200 and got["link"] == at, "a paired device gets a code and its link")
+            check(CODE_SECS - 5 < got["until"] - time.time() <= CODE_SECS, "and until when it is good")
+            check("installed apps refuse it" in got["note"] and "app_https.py on" in got["note"], "and hears what http can't do", got["note"])
+            tablet = Phone(server)
+            status, _ = await tablet.pair(got["code"], "Tablet")
+            check(status == 200 and (await tablet.get("home"))[0] == 200, "which lets another one in")
+            check(await until(lambda: told), "the owner hears of it")
+            check(len(told) == 1 and all(x in told[0] for x in ("`Tablet`", "`Phone`", "`/app forget Tablet`")), "once: which one, let in by whom, and what to do", told)
+
+            code = (await tablet.post("devices", {}))[1]["code"]
+            SECRETS.append(code)
+            desk = Phone(server)
+            check((await desk.pair(code, "Desk"))[0] == 200 and await until(lambda: len(told) == 2), "a message that fails does not fail the pairing")
+            check(not any(KEY in line for line in SEEN), "and is not in the log")
+
+            status, headers, body = await phone.ask("GET", "/api/v1/devices")
+            listed = json.loads(body)
+            by = {d["name"]: d for d in listed["devices"]}
+            check(status == 200 and headers["Cache-Control"] == "no-store" and list(by) == ["Phone", "Tablet", "Desk"], "the list has all of them", listed)
+            check([by[n]["this"] for n in by] == [True, False, False], "and says which one asks")
+            check([by[n]["added_by"] for n in by] == [None, "Phone", "Tablet"], "and who let it in")
+            check(by["Phone"]["added"] == [by["Tablet"]["id"], by["Desk"]["id"]] and by["Desk"]["added"] == [], "and whom it let in, over every step")
+            hashes = [d.hash for d in server._access.devices()]
+            check(not any(h in body.decode() for h in (*hashes, *SECRETS)), "no hash, code or token is in it")
+            check(listed["android"] is None, "there is no Android app here yet")
+
+            print("\nForgetting one from the app")
+            forget = f"devices/{by['Tablet']['id']}/forget"
+            for label, sent in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                check((await phone.post(forget, {"with_added": True}, **sent))[0] == 403, f"not from {label}")
+                check((await phone.post("devices", {}, **sent))[0] == 403, f"and no code for {label}")
+            check((await phone.post(forget, {"with_added": True}, Content_Type="text/plain"))[0] == 415, "JSON only")
+            for method, path in (("GET", "devices"), ("POST", "devices"), ("POST", forget)):
+                status, _, _ = await Phone(server, "wrong").ask(method, f"/api/v1/{path}", body={}, Content_Type="application/json", Origin=phone.base)
+                check(status == 401, f"{method} {path.split('/')[0]} without a token gets a 401", status)
+            for method, path in (("GET", forget), ("DELETE", "devices"), ("POST", f"devices/{by['Tablet']['id']}"), ("PUT", "devices")):
+                check((await phone.ask(method, f"/api/v1/{path}"))[0] in (404, 405), f"{method} {path.split('/')[0]}/... is refused")
+            for body in ({}, {"with_added": "yes"}, {"with_added": None}):
+                check((await phone.post(forget, body))[0] == 400, f"it wants to know about the others: {body}")
+            open_code = (await tablet.post("devices", {}))[1]["code"]
+            SECRETS.append(open_code)
+            status, got = await phone.post(forget, {"with_added": False})
+            check(status == 200 and got == {"gone": 1}, "one goes", got)
+            check((await tablet.get("home"))[0] == 401 and (await desk.get("home"))[0] == 200, "at once, and only that one")
+            check((await Phone(server).pair(open_code, "x"))[0] == 401, "and its open code is void")
+            check((await phone.post(forget, {"with_added": False}))[0] == 404, "a second time finds nobody")
+            [_, left] = (await phone.get("devices"))[1]["devices"]
+            check(left["added_by"] == "Tablet", "the other still says who let it in", left)
+            status, got = await phone.post(f"devices/{by['Phone']['id']}/forget", {"with_added": True})
+            check(status == 409 and "/app forget" in got["error"]["message"], "never everybody at once", got)
+            check((await desk.post(f"devices/{by['Phone']['id']}/forget", {"with_added": False}))[0] == 200, "another device can forget this one")
+            status, got = await desk.post(f"devices/{by['Desk']['id']}/forget", {"with_added": False})
+            check(status == 409 and (await desk.get("home"))[0] == 200 and is_open(server), "the last one stays, and the port with it", got)
+
+            for n in range(CODES):
+                SECRETS.append((await desk.post("devices", {}))[1]["code"])
+            status, headers, _ = await desk.ask("POST", "/api/v1/devices", body={}, Content_Type="application/json", Origin=desk.base)
+            check(status == 429 and int(headers["Retry-After"]) > 0, "so many codes, and then a wait", status)
+            check((await desk.get("home"))[0] == 200, "which stops nothing else")
+            with patched(server._access, new_code=lambda by="": (_ for _ in ()).throw(DevicesFull())):
+                try:
+                    await server.pair()
+                    check(False, "ten is the most")
+                except service.AppProblem as exc:
+                    check("Forget one first" in str(exc) and "/app" not in str(exc), "a refusal fits Discord and the app", str(exc))
+
+            print("\nThe Android app")
+            away = Phone(server)
+            check((await away.ask("GET", "/shells/own-app.apk"))[0] == 404, "none is a 404")
+            shells = server._api._files.apk.parent
+            shells.mkdir()
+            packed = os.urandom(3_000_000)
+            (shells / "own-app.apk").write_bytes(packed)
+            check((await desk.get("devices"))[1]["android"] is None, "one without a version is not offered")
+            (shells / "own-app.json").write_text(json.dumps({"version": "9.8.7", "bytes": 1, "sha256": "x"}), encoding="utf-8")
+            check((await desk.get("devices"))[1]["android"] == {"version": "9.8.7", "bytes": len(packed)}, "the list has its version and size")
+            status, headers, body = await away.ask("GET", "/shells/own-app.apk", Accept_Encoding="gzip, br")
+            check(status == 200 and body == packed, "a phone gets it whole, also before it is paired", status)
+            check(headers["Content-Type"] == web.APK_TYPE and "Content-Encoding" not in headers, "as an app, and not packed again", dict(headers))
+            check('filename="own-app.apk"' in headers["Content-Disposition"] and headers["Cache-Control"] == "no-cache", "to keep under its own name")
+            check(headers["X-Content-Type-Options"] == "nosniff", "with the headers of everything else")
+            for path in ("/shells/own-app.json", "/shells/", "/shells/../devices.json", "/shells/%2e%2e/current/index.html", "/shells/other.apk"):
+                status, _, body = await away.ask("GET", path)
+                check(status == 404 or b"sha256" not in body and b"hash" not in body, f"nothing else is there: {path}", status)
+            check((await away.ask("POST", "/shells/own-app.apk"))[0] in (404, 405), "and nobody can put one there")
+            for label, sent in {"another name": {"Host": "evil.example"}, "the public internet": {web.FUNNEL_HEADER: "1"}}.items():
+                check((await away.ask("GET", "/shells/own-app.apk", **sent))[0] == 403, f"nor get it through {label}")
+            with patched(web, may_connect=lambda peer: False):
+                check((await away.ask("GET", "/shells/own-app.apk"))[0] == 403, "nor from outside the tailnet")
 
 
 async def test_doors() -> None:
@@ -2029,7 +2244,8 @@ async def test_builds() -> None:
 async def answers() -> str:
     """The same text every time: a frozen clock, and ids that are nobody's."""
     with stage() as (s, t):
-        async with serving(s) as server:
+        devices = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=lambda: NOW)
+        async with serving(s, access=devices) as server:
             phone = await paired(server)
             to = f"{t['question']}/messages"
 
@@ -2076,6 +2292,15 @@ async def answers() -> str:
                 for n, (text, about) in enumerate((
                     ("Why was this one left alone?", {"kind": "row", "card": "scans", "row": "scan-1"}),
                     (f"Here is {Postbox.LIKELY_KEY}.", {"kind": "page"})))]
+            offer = (await phone.post("devices", {}))[1]
+            SECRETS.append(offer["code"])
+            await Phone(server).pair(offer["code"], "Tablet")
+            # The code and the port are others every time.
+            value["offer"] = offer | {"code": "QX7M4RTB", "link": "http://localhost:8082/#/pair/QX7M4RTB"}
+            value["devices"] = await get("devices")
+            for n, device in enumerate(value["devices"]["devices"], 1):
+                known = device["id"]
+                value["devices"] = json.loads(json.dumps(value["devices"]).replace(known, f"{n:016d}"))
     text = json.dumps(value, indent=1, ensure_ascii=False) + "\n"
     numbers = {id_: f"90000000{n:011d}" for n, id_ in enumerate(sorted(set(re.findall(r"(?<!\d)\d{17,20}(?!\d)", text)), key=int), 1)}
     return re.sub(r"(?<!\d)\d{17,20}(?!\d)", lambda m: numbers[m[0]], text)
@@ -2101,7 +2326,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_behind_https, test_sending, test_voice, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
