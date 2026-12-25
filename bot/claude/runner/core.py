@@ -1144,7 +1144,8 @@ class ClaudeRunner(
         No inactivity timeout — processes run until they finish or the user
         kills them.  A safety-net catches truly orphaned processes: past
         MAX_PROCESS_LIFETIME_SECS (default 4h) of age AND
-        MAX_PROCESS_SILENCE_SECS (default 30m) of producing nothing, with
+        MAX_PROCESS_SILENCE_SECS (default 30m) of producing nothing (longer
+        while it waits on a background job), with
         MAX_PROCESS_HARD_LIFETIME_SECS (default 24h) as an age-only backstop.
         Age alone never kills; see ``_Watchdog._check_lifetime`` for why.
         """
@@ -1204,7 +1205,7 @@ class ClaudeRunner(
                     if watchdog.end_of_turn_seen:
                         idle = asyncio.get_event_loop().time() - watchdog.last_output_time
                         limit = (
-                            config.END_OF_TURN_BACKGROUND_MAX_SECS
+                            watchdog.background_wait_limit
                             if watchdog.background_tasks
                             else config.END_OF_TURN_GRACE_SECS
                         )
@@ -1388,7 +1389,7 @@ class ClaudeRunner(
                 result.result_text = (
                     f"{result.result_text}\n\n"
                     f"The bot stopped waiting after "
-                    f"{config.END_OF_TURN_BACKGROUND_MAX_SECS // 60} minutes of "
+                    f"{int(watchdog.background_wait_limit // 60)} minutes of "
                     f"silence, which "
                     f"ended this background job before it finished: "
                     f"{', '.join(watchdog.background_tasks)}."

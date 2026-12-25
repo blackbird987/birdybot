@@ -5,6 +5,7 @@
 ### Fixed
 - **A build may read the main checkout with git again.** The guard refused every `git -C <main repo>`, also a plain `log` or `show`, and about half of its refusals were such reads. An explicit list of reading commands now passes. Everything that can write, unknown options and `--output` are still refused.
 - **A test suite in the background keeps the test lock until it ends.** The lock was freed the moment such a suite started, so a second session could start its own beside it. The bot now frees it when the job ends, also for a suite the CLI moved to the background by itself. A red suite in the foreground frees it right away instead of at the end of the session.
+- **A session may wait for a job of up to 2 hours.** The bot stopped waiting after an hour, and in a session older than 4 hours after 30 minutes, also when the job had been given more time. It now waits as long as the time limit the job was started with, plus a short margin. A job with no limit of its own still gets an hour, and nothing changes for a session that is silent without a job.
 
 ## v0.102.57, Merge, discard and stop from the own app (2026-12-25)
 

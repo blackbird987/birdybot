@@ -195,12 +195,18 @@ class BackgroundJobs:
 
     ``background_tasks_changed`` says what is open but not whose it is, and it
     comes just before the ``task_started`` that does, so the two are joined when
-    a task ends and not when it starts.
+    asked and not when a task starts.
     """
 
     def __init__(self) -> None:
         self._open: set[str] = set()
         self._call_of: dict[str, str] = {}
+        self._timeout_of: dict[str, float] = {}
+
+    def longest_timeout(self) -> float:
+        """The longest ``timeout`` in seconds that an open job's call named, or 0."""
+        return max((self._timeout_of.get(self._call_of.get(t, ""), 0.0) for t in self._open),
+                   default=0.0)
 
     def note(self, event: dict) -> list[str]:
         """Take one event. Returns the ids of the tool calls that just ended.
@@ -209,6 +215,14 @@ class BackgroundJobs:
         ended too: a hook refused it, so no task event will ever name it.
         """
         kind = event.get("type")
+        if kind == "assistant":
+            for block in _content_blocks(event, "tool_use"):
+                args = block.get("input")
+                if isinstance(args, dict) and args.get("run_in_background") is True:
+                    ms = args.get("timeout")
+                    if isinstance(ms, (int, float)) and isinstance(block.get("id"), str):
+                        self._timeout_of[block["id"]] = ms / 1000
+            return []
         if kind == "user":
             started = set(self._call_of.values())
             return [

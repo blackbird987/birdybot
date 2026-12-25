@@ -747,10 +747,15 @@ TEST_PROOF_BUDGET_SECS: int = int(os.getenv("TEST_PROOF_BUDGET_SECS", "300"))
 END_OF_TURN_GRACE_SECS: int = int(os.getenv("END_OF_TURN_GRACE_SECS", "30"))
 # The same silence with a background task open is a healthy CLI waiting to wake
 # the model when the job ends, so the grace does not apply. This bounds a job
-# that never ends (a dev server) holding the session's slot.
+# that never ends (a dev server) holding the session's slot. A job whose call
+# named a longer `timeout` gets that long instead, since the CLI stops it there
+# (_Watchdog.background_wait_limit).
 END_OF_TURN_BACKGROUND_MAX_SECS: int = int(
     os.getenv("END_OF_TURN_BACKGROUND_MAX_SECS", "3600")
 )
+# The longest `timeout` the CLI accepts for a background command. It cuts a
+# longer one to this.
+BACKGROUND_TIMEOUT_MAX_SECS: int = 7200
 REBOOT_DRAIN_TIMEOUT_SECS: int = int(os.getenv("REBOOT_DRAIN_TIMEOUT_SECS", "600"))
 # Deferred-reboot retention TTL: when an assistant- or auto-update-initiated
 # reboot defers because another session was active, the deferred file is

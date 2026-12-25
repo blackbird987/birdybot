@@ -38,8 +38,9 @@ This test pins these contracts:
      probe.
   6. **Re-arms after the wake**: a CLI that hangs after that second `result` is
      still terminated.
-  7. **Bounds a job that never ends**: past END_OF_TURN_BACKGROUND_MAX_SECS the
-     run is ended, and the report says the job did not finish.
+  7. **Bounds a job that never ends**: past END_OF_TURN_BACKGROUND_MAX_SECS, or
+     the longer timeout the job's own call named, the run is ended, and the
+     report says the job did not finish.
   8. **Says which tool call a job belonged to when it ends**, so the test lock
      is released for a suite in the background. Event order is from a live CLI
      2.1.354 probe.
@@ -64,6 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bot import config
 from bot.claude.parser import last_assistant_text
 from bot.claude.runner import ClaudeRunner
+from bot.claude.runner.watchdog import _Watchdog
 from bot.claude.types import Instance, InstanceStatus, InstanceType
 from bot.store.state import StateStore
 
@@ -590,6 +592,40 @@ def _tool_error(call: str) -> dict:
     ]}}
 
 
+def test_wait_limit() -> list[str]:
+    """The ceiling follows the longest timeout an OPEN job's call named."""
+    failures: list[str] = []
+    instance = _make_instance("/tmp")
+    saved = (config.END_OF_TURN_BACKGROUND_MAX_SECS, config.END_OF_TURN_GRACE_SECS)
+    config.END_OF_TURN_BACKGROUND_MAX_SECS, config.END_OF_TURN_GRACE_SECS = 3600, 30
+
+    def limit(*events: dict) -> float:
+        dog = _Watchdog(None, instance, None, [], None, None)  # type: ignore[arg-type]
+        for event in events:
+            dog.background_jobs.note(event)
+        return dog.background_wait_limit
+
+    def job(call: str, **args) -> list[dict]:
+        return [_bash_call(call, run_in_background=True, **args)]
+
+    opened = [_tasks_changed(JOB), _task_started("toolu_a")]
+    try:
+        for name, want, events in (
+            ("no timeout named", 3600, job("toolu_a") + opened),
+            ("a short one", 3600, job("toolu_a", timeout=600_000) + opened),
+            ("90 minutes", 5430, job("toolu_a", timeout=5_400_000) + opened),
+            ("more than the CLI allows", 7230, job("toolu_a", timeout=99_000_000) + opened),
+            ("a job that is gone", 3600, job("toolu_a", timeout=5_400_000) + opened + [_tasks_changed()]),
+            ("a foreground call", 3600, [_bash_call("toolu_a", timeout=5_400_000)] + opened),
+        ):
+            got = limit(*events)
+            if got != want:
+                failures.append(f"{name}: expected {want}, got {got}")
+    finally:
+        config.END_OF_TURN_BACKGROUND_MAX_SECS, config.END_OF_TURN_GRACE_SECS = saved
+    return failures
+
+
 async def test_job_end_names_its_call(tmp: str, store: StateStore) -> list[str]:
     failures: list[str] = []
     repo_dir = os.path.join(tmp, "wd_bg_call")
@@ -640,6 +676,8 @@ async def _amain() -> int:
         sync_fails = test_sidechain_filtered()
         if sync_fails:
             all_failures.append(("sidechain_filtered", sync_fails))
+        if sync_fails := test_wait_limit():
+            all_failures.append(("wait_limit", sync_fails))
 
         for name, coro in (
             ("trips_on_silence", test_watchdog_trips_on_silence(tmp, store)),
@@ -670,7 +708,7 @@ async def _amain() -> int:
                 print(f"    - {f}")
         return 1
 
-    print("PASS: end-of-turn watchdog regression suite (9 cases)")
+    print("PASS: end-of-turn watchdog regression suite (10 cases)")
     return 0
 
 
