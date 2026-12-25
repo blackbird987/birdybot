@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 
 import discord
 
@@ -20,7 +21,7 @@ from bot.discord import idle as idle_mod
 from bot.discord import spawn_colors
 from bot.discord.forums import ThreadInfo
 from bot.engine import commands
-from bot.platform.base import RequestContext, SpawnArgs, SpawnResult
+from bot.platform.base import THREAD_SETTINGS, RequestContext, SpawnArgs, SpawnResult
 from bot.platform.modes import cap_mode
 
 log = logging.getLogger(__name__)
@@ -202,6 +203,21 @@ class ThreadContextMixin:
             )
         return access
 
+    def set_thread_settings(self, thread_id: str, chosen: Mapping[str, str | None]) -> bool:
+        """Give a thread its own mode, effort or model, by name. None goes back
+        to the default. Holds from the next turn: one that is running has its own
+        copy, and does not write that back (``settings_to_keep``). False when the
+        bot has no such thread."""
+        lookup = self._forums.thread_to_project(thread_id)
+        if lookup is None:
+            return False
+        for name, value in chosen.items():
+            setattr(lookup[1], name, value)
+        self._forums.save_forum_map()
+        if "mode" in chosen:  # the only one a tag shows
+            asyncio.create_task(self._try_apply_tags_after_run(thread_id))
+        return True
+
     def _ctx(
         self, channel_id: str,
         session_id: str | None = None,
@@ -221,11 +237,9 @@ class ThreadContextMixin:
             source=source,
         )
         if thread_info:
-            ctx.mode = thread_info.mode
-            ctx.context = thread_info.context
-            ctx.verbose_level = thread_info.verbose_level
-            ctx.effort = thread_info.effort
-            ctx.model = thread_info.model
+            ctx.thread_had = {name: getattr(thread_info, name) for name in THREAD_SETTINGS}
+            for name, value in ctx.thread_had.items():
+                setattr(ctx, name, value)
             ctx.spawn_depth_inherit = thread_info.spawn_depth
         # Asked of the channel and not of the thread_info argument: several
         # callers build a context in a mapped thread without passing it.

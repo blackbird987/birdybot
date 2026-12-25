@@ -12,7 +12,7 @@ import { DataContext } from "./lib/data";
 import { createDevice, LoginContext } from "./lib/login";
 import { lostClip } from "./lib/outbox";
 import { UNKNOWN } from "./lib/refused";
-import { askHref, homeHref, threadHref } from "./lib/router";
+import { askHref, homeHref, newHref, threadHref } from "./lib/router";
 import { fakeIndexedDB, fakeMicrophone } from "./test-voice";
 
 /** Voice clips, from the microphone up to what is sent to the bot. */
@@ -23,12 +23,15 @@ let hidden = false;
 Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
 
 const TALK = summaries.find((t) => t.id === fakeId(399))!;
+const ROW = { card: "stations", row: "station-1" };
 type Answer = { status?: number; body: unknown };
 const sent: Answer = { body: { state: "sent", at: NOW } };
 const refuse = (status: number, code: string, message: string): Answer => ({ status, body: { error: { code, message } } });
 const down = () => Promise.reject(new TypeError("Failed to fetch"));
 
 interface Upload {
+  /** The part of its address before the id. */
+  to: string;
   id: string;
   /** Every part of the form, in order. */
   parts: [string, string, string][];
@@ -81,8 +84,9 @@ afterEach(() => {
 async function answer(path: string, init: RequestInit): Promise<Answer> {
   const nothing = refuse(404, "not_found", "The bot has nothing with this id.");
   if (path.startsWith("sends/")) return fate ?? nothing;
-  const [, id] = /^threads\/\d+\/voice\/([0-9a-f]{32})$/.exec(path) ?? [];
-  if (id) {
+  const [, to, id] = /^(threads\/\d+|repos\/[^/]+\/sessions)\/(?:voice\/)?([0-9a-f]{32})(?:\/voice)?$/.exec(path) ?? [];
+  if (to && id) {
+    expect(path).toBe(to.startsWith("threads") ? `${to}/voice/${id}` : `${to}/${id}/voice`);
     // The browser names the form itself, with what separates its parts.
     expect(init.headers).not.toHaveProperty("Content-Type");
     const parts = await Promise.all(
@@ -91,7 +95,7 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
         return [name, file.type, new TextDecoder().decode(await file.arrayBuffer())];
       }),
     );
-    const upload = { id, parts };
+    const upload = { to, id, parts };
     uploads.push(upload);
     return await Promise.race([
       reply(upload),
@@ -103,7 +107,8 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
     return sent;
   }
   if (path === "home") return { body: busyHome };
-  if (path === `repos/${RESULTS_REPO}`) return { body: await fixtureData.repo(RESULTS_REPO) };
+  if (path === `repos/${RESULTS_REPO}`) return { body: { ...(await fixtureData.repo(RESULTS_REPO)), voice: hears } };
+  if (path === `repos/${RESULTS_REPO}/live/${ROW.card}/${ROW.row}`) return { body: await fixtureData.liveRow(RESULTS_REPO, ROW) };
   if (path.startsWith(`threads/${TALK.id}?`)) {
     const thread = (await fixtureData.thread(TALK.id, { limit: 300 })) as ThreadResponse;
     return { body: { ...thread, voice: hears } };
@@ -374,11 +379,94 @@ describe("the microphone button", () => {
     expect(chips()).toEqual([]);
   });
 
-  it("is not there where a session starts", async () => {
+  it.each([
+    ["records", true],
+    ["says that the bot has no key to write it out with", false],
+  ])("%s on every screen that starts a session", async (_, can) => {
+    hears = can;
     await enter();
-    goTo(askHref(RESULTS_REPO, null));
-    await screen.findByRole("heading", { level: 1, name: "Ask for something else" });
-    expect(screen.queryByRole("button", { name: "Record a voice clip" })).toBeNull();
+    for (const [href, title] of [
+      [askHref(RESULTS_REPO, null), "Ask for something else"], [askHref(RESULTS_REPO, ROW), "Ask about this"], [newHref(RESULTS_REPO), "New session"],
+    ] as const) {
+      goTo(href);
+      await screen.findByRole("heading", { level: 1, name: title });
+      fireEvent.click(await screen.findByRole("button", { name: "Record a voice clip" }));
+      if (can) {
+        await screen.findByRole("button", { name: "Stop recording" });
+        press("Discard");
+        await stopped();
+      } else await screen.findByText(/needs an OpenAI key/);
+    }
+  });
+});
+
+describe("a session that starts with your voice", () => {
+  const started: Answer = { status: 201, body: { state: "sent", at: NOW, thread_id: TALK.id } };
+  const NEW = newHref(RESULTS_REPO);
+  async function enterNew() {
+    await enter();
+    goTo(NEW);
+    await screen.findByRole("heading", { level: 1, name: "New session" });
+  }
+  const to = `repos/${RESULTS_REPO}/sessions`;
+  const opening = (upload: Upload) => {
+    const [name, type, json] = upload.parts[0]!;
+    // First, so the bot can refuse it before it reads any sound.
+    expect([name, type]).toEqual(["start", "application/json"]);
+    return JSON.parse(json) as unknown;
+  };
+
+  it("sends what it is about and set to, then the words, then the clips", async () => {
+    reply = () => started;
+    await enterNew();
+    press(/^Effort/);
+    press("Low");
+    await clip("first");
+    await clip("second");
+    await write("Look at this");
+    press("Send");
+    await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]!.to).toBe(to);
+    expect(opening(uploads[0]!)).toEqual({ about: { kind: "new" }, effort: "low" });
+    expect(uploads[0]!.parts.slice(1)).toEqual([["text", "text/plain", "Look at this"], ["clip", WEBM, "first"], ["clip", WEBM, "second"]]);
+    expect(texts).toEqual([]);
+    await waitFor(() => expect(kept.size).toBe(0));
+    goTo(NEW);
+    await screen.findByRole("heading", { level: 1, name: "New session" });
+    expect(chips()).toEqual([]);
+  });
+
+  it("keeps its clips and settings when one had no words, and goes without that one", async () => {
+    reply = () => refuse(400, "bad_request", "Voice clip 1 has no words in it, so nothing was sent.");
+    await enterNew();
+    press(/^Mode(?!l)/);
+    press("Build");
+    await clip("silence");
+    await clip("words");
+    press("Send");
+    await screen.findByText(/Voice clip 1 has no words in it/);
+    expect(window.location.hash).toBe(NEW);
+    reply = () => started;
+    press("Remove clip 1");
+    press("Try again");
+    await waitFor(() => expect(uploads).toHaveLength(2));
+    expect(uploads[1]!.id).toBe(uploads[0]!.id);
+    expect(opening(uploads[1]!)).toEqual({ about: { kind: "new" }, mode: "build" });
+    expect(uploads[1]!.parts.slice(1)).toEqual([["clip", WEBM, "words"]]);
+    await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
+  });
+
+  it("asks about what a Live page shows as well", async () => {
+    reply = () => started;
+    await enter();
+    goTo(askHref(RESULTS_REPO, ROW));
+    await screen.findByRole("heading", { level: 1, name: "Ask about this" });
+    await clip("why is it off");
+    press("Send");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]!.to).toBe(to);
+    expect(opening(uploads[0]!)).toEqual({ about: { kind: "row", ...ROW } });
   });
 });
 
@@ -402,7 +490,7 @@ describe("a voice message that did not get out", () => {
     fireEvent.click(bubble().getByRole("button", { name: "Remove clip 1" }));
     fireEvent.click(bubble().getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(uploads).toHaveLength(2));
-    expect(uploads[1]).toEqual({ id: uploads[0]!.id, parts: [["clip", WEBM, "words"]] });
+    expect(uploads[1]).toEqual({ ...uploads[0]!, parts: [["clip", WEBM, "words"]] });
     await waitFor(() => expect(kept.size).toBe(0));
   });
 

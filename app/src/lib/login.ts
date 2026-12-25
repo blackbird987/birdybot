@@ -1,5 +1,5 @@
 import { createContext, use, useSyncExternalStore } from "react";
-import type { SentResponse, SessionAction } from "../../contract";
+import type { ChosenSettings, SentResponse, SessionAction } from "../../contract";
 import type { Outbox } from "./outbox";
 
 /*
@@ -71,6 +71,8 @@ export interface Login {
   act(threadId: string, id: string, action: SessionAction, instanceId: string): Promise<SentResponse>;
   /** Puts a session off until then (unix seconds), or takes that back with null. `id` and rejecting like with `pick`. */
   snooze(threadId: string, id: string, until: number | null): Promise<SentResponse>;
+  /** For what comes next in a session, null for the default. `id` and rejecting like with `pick`. */
+  set(threadId: string, id: string, settings: ChosenSettings): Promise<SentResponse>;
 }
 
 /** Null where there is nothing to log in to or to send to, like with sample data. */

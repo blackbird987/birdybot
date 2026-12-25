@@ -114,12 +114,13 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   the phone and shows it first, then syncs. It resumes from a log cursor after
   a dropped connection or a bot reboot. A service-worker outbox holds messages
   sent during a reboot.
-  **Open, 2026-12-25:** the owner asked for installed apps on the desktop and on Android
-  instead of a web page. Recommended: an Android app and a desktop app that show the
-  screens there are now, from the bot's https address, with push done natively. The
-  alternative is a fully native app with every screen built again. Not decided, and
-  nothing of it is built. The rules for snooze, voice and secrets are on the server, so
-  both can use them.
+  **Decided 2026-12-25:** the owner wants a real app to install, on Android and on the
+  desktop, and no web page. It is the next build: an Android app and a desktop app that
+  show the screens there are now, with push done natively. Not chosen: a fully native
+  app with every screen built again. Leaving Discord entirely is the end goal, so
+  Discord as a fallback (section 1) is a stage and not the end. Nothing of the installed
+  app is built yet. The rules for snooze, voice, settings and secrets are on the server,
+  so it needs no second copy of them.
 - **Push:** Web Push. Chrome probably shows only about 2 action buttons and has
   no inline reply. Unverified on the phone.
 - **Voice:** Chrome records webm/opus and stops on screen lock. Built 2026-12-25, with
@@ -166,13 +167,18 @@ Discord keeps working at every step.
    push. From here the app is the owner's daily driver.
    **Status: typing and tapping an answer, built 2026-12-24**
    (`docs/design/app-server.md`, "Sending"). Each message is copied into the
-   Discord thread. A session can be started from a project's Live page only.
+   Discord thread.
    **Merge, discard and stop, built 2026-12-25** (same doc, "Merge, discard and
    stop"). **An inbox, "Later" and voice, built 2026-12-25** (`needs-you.md`, "Snooze",
-   and `app-server.md`, "Voice" and "Https"). Not there yet: starting a session anywhere
-   else, pictures, steer, retry, settings, push.
-5. **Discord becomes one of two front ends.** Guests stay on Discord. The app is
-   owner-only, with no guest path.
+   and `app-server.md`, "Voice" and "Https"). **Starting a session in any project, typed
+   or spoken, and choosing mode, effort and model, built 2026-12-25** (`app-server.md`,
+   "Mode, effort and model"). Those were the most used taps left in Discord: from
+   2026-12-11 on 72 for a new session, 41 and 25 for the mode, 12 for the effort, and
+   nothing else reached 10. Not there yet: pictures, steer, retry, search, approvals, a
+   paused chain, push.
+5. **Discord becomes one of two front ends**, and after that the owner leaves it
+   (decided 2026-12-25). Guests stay on Discord. The app is owner-only, with no guest
+   path.
 
 ## 6. Guards against the Telegram failure
 
@@ -327,8 +333,9 @@ strip was recorded.
   when one member answered, also while another works. The exception is a session that
   waits for the ones it started itself. A branch does not count as that.
 - After sending you are back where you came from, and the session is gone from the inbox
-  until it answers. That holds for text, a tapped choice and a new session. A choice
-  leaves only once the bot took it. Merge, discard and stop stay where they are.
+  until it answers. That holds for text, a tapped choice and a session started from a Live
+  page. A choice leaves only once the bot took it. Merge, discard and stop stay where they
+  are. "New session" is the exception: that opens the session it made.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
   (09:00), each with the time it means, in the time of the phone. In a family it is for
   the member that asks. Undo is in the note that follows.
@@ -380,7 +387,8 @@ keeps what it had and says "This is from earlier". Text that was removed from th
 log goes from the phone at the next answer.
 
 **What the app cannot do is visible.** Writing to a session, tapping one of its
-answers, starting one from a Live page, merging, discarding and stopping work here.
+answers, starting one, choosing what it is set to, merging, discarding and stopping work
+here.
 Every other action is a link that says it goes to Discord. Sample data sends nothing
 and says so.
 
@@ -410,6 +418,17 @@ and says so.
   hang below the line. The same figures are there as a table for a screen reader, and
   a tap on a bar says its value.
 - What does not fit is on a page of its own behind the row, one level deep.
+
+**Starting a session** (`components/new-session.tsx`, `screens/ask.tsx`)
+
+- "New session" is on top of home and of a project. Home asks which project first, in a
+  sheet with a search field: what was used last on top, hidden ones at the bottom and
+  marked. The name of a project is the only thing on a row.
+- Mode, effort and model are one quiet row above the text box. What the bot does anyway is
+  called the default ("High, default"), and nothing has to be chosen before you can send.
+- In a session the same three are behind one button in the text box, in one sheet. A tap
+  counts at once and goes back with the reason when the bot refuses. While something runs
+  it says that the change is for the next message.
 
 **Voice waits for Send.** Tap to record, tap to stop, and it is a small chip next to what
 you type: play it, take it out, or record another. Nothing is written out before you send

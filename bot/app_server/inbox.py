@@ -7,7 +7,7 @@ has its own (scripts/_app_world.py).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
@@ -19,6 +19,9 @@ State = Literal["sent", "held"]
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
+
+# What a session can have of its own, by name. None is back to the default.
+Settings = Mapping[str, str | None]
 
 # How long writing out all clips of one message may take. The app waits longer
 # than this and the upload together (VOICE_TIMEOUT in app/src/lib/client.ts), so
@@ -38,11 +41,13 @@ class Clip:
 
 @dataclass(frozen=True)
 class Start:
-    """The first message of a new session, from a project's Live page."""
+    """The first message of a new session, and what that session is set to."""
 
-    text: str   # the owner's words
-    note: str   # what the session is told besides, never as the owner's words
-    about: str  # what it is about, in a few words for whoever reads the thread
+    text: str        # what the owner typed
+    note: str = ""   # what the session is told besides, never as the owner's words
+    about: str = ""  # what it is about, in a few words for whoever reads the thread
+    clips: Sequence[Clip] = ()
+    settings: Settings = field(default_factory=dict)
 
 
 class NotSent(Exception):
@@ -81,12 +86,19 @@ class Inbox(Protocol):
         """Put a session off until then, or back in the inbox without a time.
         Nothing is posted and no turn starts. Raises ``NotSent``."""
 
+    async def change_settings(self, thread_id: str, client_id: str, chosen: Settings) -> State:
+        """Set the mode, effort or model of a session, from its next turn on.
+        Nothing is posted and no turn starts. Raises ``NotSent``."""
+
     async def start(self, repo: str, client_id: str,
                     find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
         """Open a session in a project and send it what ``find`` gives. That is
         asked for a new id only: by the time an app asks again, the result it is
         about can be gone. Gives the thread too. Raises ``NotSent``, as ``find``
         may, and then there is no thread either."""
+
+    async def started(self, repo: str, client_id: str) -> tuple[State, str] | None:
+        """What ``start`` already made of this id, like ``earlier``. None: start it."""
 
     def sent_at(self, client_id: str) -> float | None:
         """When what has this id went to its session. None while it is held."""

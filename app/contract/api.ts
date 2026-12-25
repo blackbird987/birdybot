@@ -201,6 +201,10 @@ export interface ActiveSessions {
 export interface HomeResponse extends ActiveSessions {
   usage: Usage[];
   repos: RepoSummary[];
+  /** What a new session starts with, in any project. */
+  settings: Settings;
+  /** Whether the bot can write out voice clips. */
+  voice: boolean;
 }
 
 export interface ArchiveEntry {
@@ -259,6 +263,10 @@ export interface RepoResponse extends ActiveSessions {
      */
     problems: number;
   } | null;
+  /** What a new session here starts with. Null when none can be started. */
+  settings: Settings | null;
+  /** Whether the bot can write out voice clips. */
+  voice: boolean;
 }
 
 /** Newer than `after`, older than `before`, or with neither the newest page. */
@@ -273,6 +281,35 @@ export type ThreadRequest = (
    */
   limit?: number;
 };
+
+/** What a setting can be put on. The name is the bot's own, and nothing to look up. */
+export interface SettingChoice {
+  value: string;
+  name: string;
+}
+
+export interface Setting {
+  /** What this session has of its own. Null: it follows the default. */
+  own: string | null;
+  /** Null when there is no one answer: the bot picks a model for what it does. */
+  default: string | null;
+  /** In the order to show them. Of models only those the bot has seen. */
+  choices: SettingChoice[];
+}
+
+/** How a session works. What counts is its own, or else the default. */
+export interface Settings {
+  mode: Setting;
+  effort: Setting;
+  model: Setting;
+}
+
+/** Null goes back to the default, and what is left out stays as it is. */
+export interface ChosenSettings {
+  mode?: string | null;
+  effort?: string | null;
+  model?: string | null;
+}
 
 /** A branch with finished work in it, that can be merged or thrown away now. */
 export interface BranchAction {
@@ -322,6 +359,8 @@ export interface ThreadResponse {
   actions: ThreadActions;
   /** The family it is in, as the parent or as a member. */
   family: FamilySummary | null;
+  /** What it is set to from its next turn on. */
+  settings: Settings;
   /** Whether its project has a Live page. */
   live_page: boolean;
   /** Whether the bot can write out voice clips. */
@@ -512,6 +551,15 @@ export interface SnoozeRequest {
   until: number | null;
 }
 
+/** Changes how a session works from its next turn on. Nothing is posted. */
+export interface SettingsRequest extends ChosenSettings {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+}
+
 export interface SentResponse {
   /**
    * `held`: it may hold a secret. The bot asks about it in Discord, and it goes
@@ -525,16 +573,26 @@ export interface SentResponse {
   at: number | null;
 }
 
-/** Starts a session in a project, about its Live page or one row of it. */
-export interface StartRequest {
+/**
+ * What a new session is about: nothing but the owner's words, or a project's
+ * Live page, or one row of it. Which row, not what it says: the server reads
+ * that itself.
+ */
+export type StartAbout = { kind: "new" } | { kind: "page" } | { kind: "row"; card: string; row: string };
+
+/** The first part of the form that starts a session with voice, as JSON. */
+export interface Opening extends ChosenSettings {
+  about: StartAbout;
+}
+
+/** Starts a session in a project. */
+export interface StartRequest extends Opening {
   /**
    * Like the one of `SayRequest`.
    * @pattern ^[A-Za-z0-9_-]{16,64}$
    */
   id: string;
   text: string;
-  /** Which row, not what it says: the server reads that itself. */
-  about: { kind: "page" } | { kind: "row"; card: string; row: string };
 }
 
 /** Also what `GET sends/{id}` says about anything that was sent before. */

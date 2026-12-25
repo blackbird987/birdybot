@@ -19,6 +19,7 @@ from bot.engine import live_state
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
 from bot.platform.base import HUMAN_SOURCES
+from bot.platform.modes import model_suggestions
 from bot.store import event_log
 
 log = logging.getLogger(__name__)
@@ -71,6 +72,9 @@ class Capture:
     guild_id: str = ""
     lobby_id: str | None = None   # The Ark
     log_on: bool = False
+    mode: str = ""                # what a thread without its own follows
+    effort: str = ""
+    models: tuple[str, ...] = ()  # those the bot can name, not a closed list
 
 
 def _run(inst: Any) -> Run:
@@ -131,4 +135,5 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         hidden=frozenset(name for name in repos if store.is_repo_dormant(name)),
         guild_id=str(guild_id or ""), lobby_id=str(lobby_id) if lobby_id else None,
         log_on=event_log.active(),
+        mode=store.mode, effort=store.effort, models=tuple(model_suggestions(store)),
     )

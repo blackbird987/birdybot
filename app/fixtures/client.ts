@@ -6,6 +6,7 @@ import { choices, LOG_STARTED, NOW, recorder } from "./build";
 import { ANSWER_THREAD } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
 import { livePage, livePageCount, liveRow } from "./live";
+import { settings } from "./settings";
 
 /** A short made-up exchange, so every row on every screen leads somewhere. */
 function shortThread(summary: ThreadSummary): ThreadResponse {
@@ -51,7 +52,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   return {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
-    family: null, live_page: false, voice: true,
+    family: null, live_page: false, voice: true, settings: settings(),
   };
 }
 

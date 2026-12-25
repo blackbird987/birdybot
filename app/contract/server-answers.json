@@ -264,7 +264,72 @@
     "waiting": 0,
     "last_activity_at": null
    }
-  ]
+  ],
+  "settings": {
+   "mode": {
+    "own": null,
+    "default": "plan",
+    "choices": [
+     {
+      "value": "explore",
+      "name": "Explore"
+     },
+     {
+      "value": "plan",
+      "name": "Plan"
+     },
+     {
+      "value": "build",
+      "name": "Build"
+     }
+    ]
+   },
+   "effort": {
+    "own": null,
+    "default": "high",
+    "choices": [
+     {
+      "value": "low",
+      "name": "Low"
+     },
+     {
+      "value": "medium",
+      "name": "Medium"
+     },
+     {
+      "value": "high",
+      "name": "High"
+     },
+     {
+      "value": "xhigh",
+      "name": "Extra High"
+     },
+     {
+      "value": "max",
+      "name": "Max"
+     }
+    ]
+   },
+   "model": {
+    "own": null,
+    "default": null,
+    "choices": [
+     {
+      "value": "opus",
+      "name": "Opus"
+     },
+     {
+      "value": "sonnet",
+      "name": "Sonnet"
+     },
+     {
+      "value": "claude-haiku-4-5",
+      "name": "Haiku 4.5"
+     }
+    ]
+   }
+  },
+  "voice": true
  },
  "repos": {
   "harbor": {
@@ -814,7 +879,72 @@
      "at": 1799222400.0
     }
    ],
-   "live_page": null
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "live_page": null,
+   "voice": true
   },
   "orchard": {
    "generated_at": 1800000000.0,
@@ -999,7 +1129,72 @@
     "count": 2
    },
    "branches": [],
-   "live_page": null
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "live_page": null,
+   "voice": true
   },
   "lantern": {
    "generated_at": 1800000000.0,
@@ -1037,7 +1232,72 @@
     "count": 1
    },
    "branches": [],
-   "live_page": null
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "live_page": null,
+   "voice": true
   },
   "magpie": {
    "generated_at": 1800000000.0,
@@ -1075,10 +1335,75 @@
     "count": 1
    },
    "branches": [],
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": {
     "cards": 5,
     "problems": 0
-   }
+   },
+   "voice": true
   },
   "driftwood": {
    "generated_at": 1800000000.0,
@@ -1101,10 +1426,75 @@
     "count": 0
    },
    "branches": [],
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": {
     "cards": 4,
     "problems": 0
-   }
+   },
+   "voice": true
   }
  },
  "archive": {
@@ -2038,6 +2428,70 @@
      "until": null
     }
    },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -2187,6 +2641,70 @@
     "branch": null,
     "later": null
    },
+   "settings": {
+    "mode": {
+     "own": "build",
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -2215,6 +2733,70 @@
     "branch": null,
     "later": null
    },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -2242,6 +2824,70 @@
     "stop": null,
     "branch": null,
     "later": null
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
    },
    "live_page": false,
    "voice": true
@@ -2296,6 +2942,70 @@
     "branch": null,
     "later": {
      "until": null
+    }
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
     }
    },
    "live_page": false,
@@ -2371,6 +3081,74 @@
      "until": null
     }
    },
+   "settings": {
+    "mode": {
+     "own": "explore",
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": "xhigh",
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": "claude-sonnet-4-5",
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      },
+      {
+       "value": "claude-sonnet-4-5",
+       "name": "Sonnet 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -2398,6 +3176,70 @@
     "stop": null,
     "branch": null,
     "later": null
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
    },
    "live_page": true,
    "voice": true
@@ -3268,6 +4110,74 @@
     "until": null
    }
   },
+  "settings": {
+   "mode": {
+    "own": "explore",
+    "default": "plan",
+    "choices": [
+     {
+      "value": "explore",
+      "name": "Explore"
+     },
+     {
+      "value": "plan",
+      "name": "Plan"
+     },
+     {
+      "value": "build",
+      "name": "Build"
+     }
+    ]
+   },
+   "effort": {
+    "own": "xhigh",
+    "default": "high",
+    "choices": [
+     {
+      "value": "low",
+      "name": "Low"
+     },
+     {
+      "value": "medium",
+      "name": "Medium"
+     },
+     {
+      "value": "high",
+      "name": "High"
+     },
+     {
+      "value": "xhigh",
+      "name": "Extra High"
+     },
+     {
+      "value": "max",
+      "name": "Max"
+     }
+    ]
+   },
+   "model": {
+    "own": "claude-sonnet-4-5",
+    "default": null,
+    "choices": [
+     {
+      "value": "opus",
+      "name": "Opus"
+     },
+     {
+      "value": "sonnet",
+      "name": "Sonnet"
+     },
+     {
+      "value": "claude-haiku-4-5",
+      "name": "Haiku 4.5"
+     },
+     {
+      "value": "claude-sonnet-4-5",
+      "name": "Sonnet 4.5"
+     }
+    ]
+   }
+  },
   "live_page": false,
   "voice": true
  },
@@ -3346,6 +4256,70 @@
     },
     "later": {
      "until": null
+    }
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
     }
    },
    "live_page": false,
@@ -3456,6 +4430,70 @@
      "until": null
     }
    },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -3538,6 +4576,70 @@
     "branch": null,
     "later": null
    },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -3606,6 +4708,70 @@
     "branch": null,
     "later": {
      "until": null
+    }
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
     }
    },
    "live_page": false,
@@ -3687,6 +4853,70 @@
      "until": null
     }
    },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -3761,6 +4991,70 @@
      "until": null
     }
    },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
    "live_page": false,
    "voice": true
   },
@@ -3798,6 +5092,70 @@
     "stop": null,
     "branch": null,
     "later": null
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
    },
    "live_page": false,
    "voice": true
@@ -4161,7 +5519,72 @@
      "waiting": 3,
      "last_activity_at": 1800000000.0
     }
-   ]
+   ],
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "voice": true
   },
   "thread": {
    "thread": {
@@ -4248,6 +5671,74 @@
     "branch": null,
     "later": {
      "until": 1800010800.0
+    }
+   },
+   "settings": {
+    "mode": {
+     "own": "explore",
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": "xhigh",
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": "claude-sonnet-4-5",
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      },
+      {
+       "value": "claude-sonnet-4-5",
+       "name": "Sonnet 4.5"
+      }
+     ]
     }
    },
    "live_page": false,

@@ -1,11 +1,12 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login. A paired device reads everything and can do five
+Tailscale, behind a login. A paired device reads everything and can do six
 things: send a message to a session, pick one of the answers a session offers,
-start a session from a project's Live page, merge, discard or stop what a
-session made or is doing, and put a session off until later. So a paired phone instructs sessions like the owner's
-Discord account does. Every other action still happens in Discord.
+start a session in any project, set a session's mode, effort and model, merge,
+discard or stop what a session made or is doing, and put a session off until
+later. So a paired phone instructs sessions like the owner's Discord account
+does. Every other action still happens in Discord.
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
@@ -83,10 +84,11 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Seven requests change something: the pairing, a message, a message with voice, a
-    pick, an action, a snooze and a new session.** They take JSON only, and only from a
-    page of this server (`_sent_json`). Voice is the exception: that one is a form, and
-    keeps the same checks (see "Voice"). Everything else is GET. No CORS headers. The policy in `HEADERS`
+12. **Nine requests change something: the pairing, a message, a pick, an action, a
+    snooze, the settings of a session, a new session, and the first and the last of
+    those with voice.** They take JSON only, and only from a page of this server
+    (`_sent_json`). The two with voice are the exception: those are forms, and keep the
+    same checks (see "Voice"). Everything else is GET. No CORS headers. The policy in `HEADERS`
     allows this server and nothing else, and sound the page itself recorded
     (`media-src blob:`). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
@@ -101,8 +103,8 @@ removes one. All three are owner-only and only the owner sees the answer.
 `POST /api/v1/threads/{id}/messages` with `{id, text}` and `/choice` with
 `{id, button}`. The answer is `sent`, or `held` for a message that may hold a
 key. `/action` takes `{id, action, instance_id}`, see the next section.
-`POST /api/v1/repos/{name}/sessions` with `{id, text, about}` starts a session
-and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
+`POST /api/v1/repos/{name}/sessions` with `{id, text, about}` and any of `mode`,
+`effort` and `model` starts a session and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
 
 1. **The secret door comes before Discord.** Nothing is posted, stored or logged
    before `secret_door.screen_app` has passed the text, and when it throws,
@@ -139,15 +141,41 @@ and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`)
    a link, and when it fails the session still starts. When anything after that fails,
    the thread is removed and the id is free. A held message keeps its thread, because
    the question about it is in there. An id belongs to one project, and trying again
-   with it gives the same thread.
+   with it gives the same thread. Its clips are written out before the thread is made,
+   so the usual failure leaves nothing to remove. Its settings are on the thread when it
+   is made, before the first turn reads them.
 10. **What a session is about comes from the project's file, never from the client**,
     and goes in as `Said.note`, apart from the owner's words (`live-page.md`, rule 8).
+    `about` is `{kind: "new"}` for a session about nothing in particular: that one gets
+    the owner's words and nothing else, and no line about it in Discord.
 11. **The answer carries the bot's own time of the send** (`SentResponse.at`). The app
     shows a session it just sent to as working before the bot says so, and compares that
     time with `generated_at` of the page. So a phone with a wrong clock changes nothing.
 12. **`GET /api/v1/sends/{id}` says what became of a message** that got no answer: sent,
     held, or nothing known. The app asks it before it shows "Not sent", so a message that
     did arrive does not stay there. It gives the state and the thread, never the words.
+
+## Mode, effort and model: rules that must hold
+
+`POST /api/v1/threads/{id}/settings` with `{id}` and any of `mode`, `effort` and `model`.
+Null is back to the default. The same three go along with a new session. Home, a project
+and a thread say what there is to choose (`Settings` in `app/contract/api.ts`): what the
+thread has of its own, the default, and every choice with its name.
+
+1. **There is one list, in `bot/platform/modes.py`.** The server checks against it and
+   sends it to the app with the names. The app has no list of its own, so a new level
+   shows up by itself. A wrong value is a 400 and nothing is made or changed.
+2. **One function sets them** (`set_thread_settings` in `bot/discord/thread_ctx.py`), for
+   the app and for the buttons on the welcome card.
+3. **They hold from the next turn**, and a turn that ends must not undo them. A turn
+   carries its own copy for minutes, and used to write all of it back. It now writes back
+   only what it changed itself (`RequestContext.settings_to_keep`). A chain is one run of
+   turns with one copy, so a change made meanwhile holds after the chain.
+4. **It is not a message.** Nothing is posted, no turn starts, and the id is stored
+   without an await before it, like a snooze. A session that runs may be changed.
+5. **The default is named and not filled in.** Choosing the value that is the default
+   now sends null, so the session follows when the default changes. The model has no
+   default the bot can name: that is the CLI's own.
 
 ## Snoozing: rules that must hold
 
@@ -212,12 +240,16 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
 ## Voice: rules that must hold
 
 `POST /api/v1/threads/{id}/voice/{message id}` with a form: a `text` if there is one,
-then one to ten times `clip`. The rules for sending hold for it, and these on top:
+then one to ten times `clip`. A new session starts with voice through
+`POST /api/v1/repos/{name}/sessions/{message id}/voice`: the same form with a part `start`
+in front, JSON with what goes along with a typed start except the words. The other form
+refuses that part. The rules for sending hold for both, and these on top:
 
-1. **The id is in the address, and every check comes before the body is read**: the
-   token, where the page is from, the id, the send limit. So a retry of a message that
-   arrived gets its answer without uploading again, and nobody without a token can make
-   the bot take 20 MB.
+1. **The id is in the address, and every check that can comes before the body is read**:
+   the token, where the page is from, the id, the project, the send limit. So a retry of a
+   message that arrived gets its answer without uploading again, and nobody without a
+   token can make the bot take 20 MB. What a new session is about and set to is the first
+   part of the form, so that is checked before the clips are read.
 2. **The bot gives up first and says why, and the app waits longer than that.** 180
    seconds to upload (`web.UPLOAD_SECS`), 180 seconds to write out all clips of one
    message (`inbox.HEAR_SECS`), 400 seconds in the app (`VOICE_TIMEOUT` in
@@ -355,7 +387,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   the live state alone and shows the rest as interrupted, or as done when an
   answer came after it.
 - Pinning is not there yet: `pinned` is always false.
-- A device may send 20 messages, taps, actions and new sessions a minute.
+- A device may send 20 messages, taps, actions, settings and new sessions a minute.
 - When an earlier end card still holds the branch and a newer card took its place, a
   merge from the app goes through but leaves the buttons on that earlier card in
   Discord. Tapping them there only says that it is merged already.
@@ -363,19 +395,25 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   Discord can do it now, because merging past a paused chain is a choice its own buttons
   explain better.
 - "Resolve with Claude" after a failed merge, Retry and Steer are only in Discord.
-- A session can only be started from a project's Live page. When a held first message
-  is never answered, its empty thread stays.
+- When a held first message is never answered, its empty thread stays, with the settings
+  it was given. The app shows the message there as not sent, and sending it again is an
+  ordinary message in that thread. What came from a Live page is not added again then.
+- Only a model the bot has a name for can be chosen. Any other one goes through `/model`
+  in Discord, and the app then shows it as it is.
+- The welcome card in Discord is not drawn again when the app changes a setting. It
+  shows the old one until something else redraws it.
 - Drafts and unsent messages are kept on the phone, in the browser's storage. A
   held message stays there too until it is settled or removed, and `/app forget`
   does not reach it. It cuts the phone off, it does not wipe it.
 - A hold that nobody answers ends after 10 minutes, and a restart ends it too. The
-  thread in Discord says so, the app does not: its bubble stays "held" until the
-  owner tries again or removes it.
+  thread in Discord says so. The app asks what became of it (`GET /api/v1/sends/{id}`)
+  every few seconds on the page that shows the message, on home and on the project, and
+  at once when it is opened again. It then says "not sent" with the reason and keeps the
+  words, the clips and Try again. While no such page is open, nothing tells the owner.
 - A `/ref` that waits in a thread goes along with the next message, also when that
   one comes from the app. Its event then lacks the `ref` note.
-- Voice needs the https address, a session that exists (not the screen that starts one)
-  and a page that stays on the screen: a phone that locks or a call ends the clip, and
-  what was said until then is kept.
+- Voice needs the https address and a page that stays on the screen: a phone that locks
+  or a call ends the clip, and what was said until then is kept.
 - Clips that were not sent are in the browser of that one device.
 - The app sends no slash commands or pictures. Text that starts with a slash
   is treated like the same text typed in Discord.

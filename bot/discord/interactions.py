@@ -29,7 +29,6 @@ from bot.store import event_log
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
-    from bot.discord.forums import ThreadInfo
 
 log = logging.getLogger(__name__)
 
@@ -1024,8 +1023,8 @@ async def _handle_repo_switch(
             )
 
 
-def _thread_settings(bot: ClaudeBot, thread_id: str) -> tuple[ThreadInfo | None, str, str]:
-    """The thread's state, and its effective mode and effort.
+def _thread_settings(bot: ClaudeBot, thread_id: str) -> tuple[str, str]:
+    """The thread's effective mode and effort.
 
     Read from the thread (falling back to the deployment default), never from
     the welcome embed's field labels: an embed posted before the Effort field
@@ -1036,7 +1035,7 @@ def _thread_settings(bot: ClaudeBot, thread_id: str) -> tuple[ThreadInfo | None,
     info = lookup[1] if lookup else None
     mode = (info.mode if info else None) or bot._store.mode
     effort = (info.effort if info else None) or bot._store.effort
-    return info, mode, effort
+    return mode, effort
 
 
 async def _redraw_session_controls(
@@ -1065,14 +1064,10 @@ async def _handle_mode_set(
     if not btn_access.is_owner:
         target_mode = cap_mode(target_mode, btn_access.mode_ceiling)
     thread_id = str(interaction.channel_id)
-    info, _, effort = _thread_settings(bot, thread_id)
-    if info:
-        info.mode = target_mode
-        bot._forums.save_forum_map()
-    elif btn_access.is_owner:
+    _, effort = _thread_settings(bot, thread_id)
+    if not bot.set_thread_settings(thread_id, {"mode": target_mode}) and btn_access.is_owner:
         bot._store.mode = target_mode
     await _redraw_session_controls(interaction, target_mode, effort)
-    asyncio.create_task(bot._try_apply_tags_after_run(thread_id))
     log.info("Mode set to %s via welcome button", target_mode)
 
 
@@ -1081,11 +1076,8 @@ async def _handle_effort_set(
     target_effort: str, btn_access: AccessResult,
 ) -> None:
     thread_id = str(interaction.channel_id)
-    info, mode, _ = _thread_settings(bot, thread_id)
-    if info:
-        info.effort = target_effort
-        bot._forums.save_forum_map()
-    elif btn_access.is_owner:
+    mode, _ = _thread_settings(bot, thread_id)
+    if not bot.set_thread_settings(thread_id, {"effort": target_effort}) and btn_access.is_owner:
         bot._store.effort = target_effort
     await _redraw_session_controls(interaction, mode, target_effort)
     log.info("Effort set to %s via welcome button", target_effort)

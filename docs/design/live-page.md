@@ -82,8 +82,9 @@ fixed usage format.
 
 "Ask about this" on a row, "Set up Live" on a project without files and "Ask for
 something else" on one with files all start a session through
-`POST /api/v1/repos/{name}/sessions` (`app-server.md`, "Sending"). The session gets
-the owner's words, the pointer to the guide, and the row if there is one.
+`POST /api/v1/repos/{name}/sessions` (`app-server.md`, "Sending"), typed or with voice.
+The session gets the owner's words, the pointer to the guide, and the row if there is one.
+"New session" in the app uses the same route with `{kind: "new"}` and gets none of that.
 
 An owner's session in any project also gets a short pointer to the guide in its
 system prompt. Only when the app is on, a device is paired and the session can run a

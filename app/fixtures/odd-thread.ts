@@ -1,5 +1,6 @@
 import type { ThreadResponse } from "../contract";
 import { choices, fakeId, LOG_STARTED, minutesAgo, recorder, threadUrl } from "./build";
+import { settings } from "./settings";
 import hostile from "./texts/hostile.md?raw";
 
 /** Everything rare, broken or hostile in one place. */
@@ -94,4 +95,5 @@ export const oddThread: ThreadResponse = {
   family: null,
   live_page: false,
   voice: true,
+  settings: settings({ effort: "xhigh", model: "opus" }),
 };

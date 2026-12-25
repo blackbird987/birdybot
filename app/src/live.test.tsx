@@ -3,8 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActionRequest, BranchAction, PickRequest, SayRequest, SnoozeRequest, ThreadResponse } from "../contract";
 import { fakeId, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
-import { BUSY_REPO, busyHome, MAIN_THREAD, repoPage, summaries } from "../fixtures/home";
+import { BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, repoPage, summaries } from "../fixtures/home";
 import { RESULTS_REPO } from "../fixtures/live";
+import { settings } from "../fixtures/settings";
 import { App } from "./app";
 import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
@@ -12,7 +13,7 @@ import { backAt, laterOptions } from "./lib/later";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
-import { askHref, homeHref, liveHref, pairHref, repoHref, threadHref } from "./lib/router";
+import { askHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
 
@@ -288,7 +289,7 @@ function talk() {
   const page = (more: Partial<ThreadResponse> = {}): ThreadResponse => ({
     thread: TALK, events: [...r.events], next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
     latest_id: r.events.at(-1)!.id, log_started_at: null, live: null,
-    actions: { stop: null, branch: null, later: null }, family: null, live_page: false, voice: true, ...more,
+    actions: { stop: null, branch: null, later: null }, family: null, live_page: false, voice: true, settings: settings(), ...more,
   });
   return { r, page };
 }
@@ -492,7 +493,7 @@ function session(answer: (path: string, body: Told) => Answer | Promise<Answer> 
     const body = JSON.parse(String(init.body)) as Told;
     told.push({ path, ...body });
     const got = await reply(path, body);
-    if (got === held) fate = { body: { ...(held.body as object), thread_id: TALK.id } };
+    if ((got.body as { state?: string }).state === "held") fate = { body: { ...(got.body as object), thread_id: TALK.id } };
     return got;
   };
   return {
@@ -1006,6 +1007,253 @@ describe("starting a session from a Live page", () => {
     cleanup();
     await ask(askHref(RESULTS_REPO, ROW), "Ask about this");
     expect(field().value).toBe("Why");
+  });
+});
+
+describe("starting a session in any project", () => {
+  const started: Answer = { status: 201, body: { state: "sent", at: NOW, thread_id: TALK.id } };
+  const NEW = newHref(BUSY_REPO);
+  const id = expect.stringMatching(/^[0-9a-f]{32}$/);
+  const row = () => within(screen.getByRole("list", { name: "Settings" }));
+  const shown = () => row().getAllByRole("button").map((button) => button.textContent);
+  const choose = (setting: string, value: string) => {
+    fireEvent.click(row().getByRole("button", { name: new RegExp(`^${setting}(?!l)`) }));
+    fireEvent.click(within(screen.getByRole("group", { name: setting })).getByRole("button", { name: value }));
+  };
+  /** From the project's page, which is where leaving leads to. */
+  async function enterNew() {
+    start(repoHref(BUSY_REPO), paired());
+    fireEvent.click(await screen.findByRole("link", { name: "New session" }));
+    await screen.findByRole("heading", { level: 1, name: "New session" });
+    await screen.findByRole("textbox");
+  }
+
+  it("is a tap on Home and then a project, what you worked on last first and the hidden ones last", async () => {
+    session(() => started);
+    start(homeHref(), paired());
+    await home();
+    fireEvent.click(screen.getByRole("button", { name: "New session" }));
+    const sheet = within(screen.getByRole("dialog", { name: "New session" }));
+    const names = () => sheet.queryAllByRole("link").map((link) => link.textContent);
+    const { repos } = busyHome;
+    expect(names()).toHaveLength(repos.length);
+    const hiddenOnes = repos.filter((repo) => repo.hidden).map((repo) => repo.name);
+    expect(names().slice(-hiddenOnes.length).sort()).toEqual([...hiddenOnes].sort());
+    expect(sheet.getAllByText("Hidden")).toHaveLength(hiddenOnes.length);
+    const latest = repos.filter((r) => !r.hidden).sort((a, b) => (b.last_activity_at ?? 0) - (a.last_activity_at ?? 0))[0]!;
+    expect(names()[0]).toBe(latest.name);
+    const search = sheet.getByRole("searchbox", { name: "Search projects" });
+    fireEvent.change(search, { target: { value: "nothing like it" } });
+    expect(names()).toEqual([]);
+    expect(sheet.getByRole("status").textContent).toBe("No project has that in its name");
+    fireEvent.change(search, { target: { value: "HARB" } });
+    expect(names()).toEqual([BUSY_REPO]);
+    expect(sheet.getByRole("link").getAttribute("href")).toBe(NEW);
+    fireEvent.submit(search.closest("form")!);
+    await screen.findByRole("heading", { level: 1, name: "New session" });
+    expect(window.location.hash).toBe(NEW);
+  });
+
+  it("sends only your words, and opens the thread it made", async () => {
+    const { told, arrived } = session(() => started);
+    await enterNew();
+    expect(shown()).toEqual(["ModePlan, default", "EffortHigh, default", "ModelDefault"]);
+    say("Count the berths");
+    await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
+    expect(told).toEqual([{ path: `repos/${BUSY_REPO}/sessions`, id, text: "Count the berths", about: { kind: "new" } }]);
+    await screen.findByText("First answer.");
+    expect(onTheWay()!.textContent).toContain("Count the berths");
+    // You are where it went, so nobody has to say so.
+    expect(noteText().join()).not.toContain("Started a session");
+    arrived(told[0]!.id, "Count the berths");
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(Object.keys(localStorage)).toEqual([KEY]));
+    // Back leads to the project and not to an empty screen.
+    act(() => window.history.back());
+    await screen.findByRole("heading", { level: 1, name: BUSY_REPO });
+  });
+
+  it("gives it what you chose, once", async () => {
+    const { told } = session(() => started);
+    await enterNew();
+    choose("Mode", "Build");
+    choose("Effort", "Extra High");
+    choose("Model", "Opus");
+    expect(shown()).toEqual(["ModeBuild", "EffortExtra High", "ModelOpus"]);
+    choose("Model", "Default");
+    say("Go");
+    await waitFor(() => expect(told).toHaveLength(1));
+    expect(told[0]).toEqual({ path: `repos/${BUSY_REPO}/sessions`, id, text: "Go", about: { kind: "new" }, mode: "build", effort: "xhigh" });
+    await screen.findByText("First answer.");
+    cleanup();
+    await enterNew();
+    expect(shown()).toEqual(["ModePlan, default", "EffortHigh, default", "ModelDefault"]);
+  });
+
+  it("keeps your words and choices per project, until you send them", async () => {
+    session(() => started);
+    await enterNew();
+    write("Half a thought");
+    choose("Effort", "Max");
+    cleanup();
+    const before = handler;
+    handler = (path, init) => (path === `repos/${LONG_REPO}` ? { body: repoPage(LONG_REPO) } : before(path, init));
+    start(newHref(LONG_REPO), paired());
+    await screen.findByRole("textbox");
+    expect(field().value).toBe("");
+    expect(shown()).toContain("EffortHigh, default");
+    cleanup();
+    await enterNew();
+    expect(field().value).toBe("Half a thought");
+    expect(shown()).toContain("EffortMax");
+  });
+
+  it("stays when it did not arrive, and asks for the same with another try", async () => {
+    const { told, reply } = session(down);
+    await enterNew();
+    choose("Mode", "Build");
+    say("Go");
+    await screen.findByText(UNKNOWN);
+    expect(window.location.hash).toBe(NEW);
+    // What you choose now is for the next one.
+    choose("Mode", "Explore");
+    reply(() => started);
+    again();
+    await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
+    expect(told).toHaveLength(2);
+    expect(told[1]).toEqual(told[0]);
+    expect(told[0]).toMatchObject({ mode: "build" });
+  });
+
+  it("does not take you along when you went somewhere else meanwhile", async () => {
+    let answer: (a: Answer) => void = () => {};
+    session(() => new Promise((done) => (answer = done)));
+    await enterNew();
+    say("Go");
+    goTo(homeHref());
+    await home();
+    await act(async () => answer(started));
+    expect(window.location.hash).toBe(homeHref());
+    await waitFor(() => expect(noteText()).toContain(`Started a session in ${BUSY_REPO}`));
+    expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toBe(threadHref(TALK.id));
+  });
+
+  it.each(["stays open", "is opened again"])("says that nobody let a held one through, on a page that %s", async (page) => {
+    const { told, became, reply } = session(() => ({ body: { state: "held", at: null, thread_id: TALK.id } }));
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await enterNew();
+      choose("Mode", "Build");
+      say("Use abc123");
+      await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
+      await screen.findByText(/This may hold a secret, so it was not sent yet/);
+      // Ten minutes later the bot has let it go.
+      became(null);
+      if (page === "stays open") {
+        expect(screen.queryByText(LET_GO)).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(6_000));
+      } else {
+        cleanup();
+        start(threadHref(TALK.id), createClient(createDevice()));
+      }
+      await screen.findByText(LET_GO);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(onTheWay()!.textContent).toContain("Use abc123");
+    // The thread is there and has its settings, so now it is a message like any other.
+    reply(() => sent);
+    again();
+    await waitFor(() => expect(told).toHaveLength(2));
+    expect(told[1]).toEqual({ path: `threads/${TALK.id}/messages`, id: told[0]!.id, text: "Use abc123" });
+  });
+
+  it("says so when there is no such project, or the bot does not know it any more", async () => {
+    session();
+    start(newHref("nope"), paired());
+    await screen.findByText("This project does not exist");
+    cleanup();
+    const before = handler;
+    handler = (path, init) => (path === `repos/${BUSY_REPO}` ? { body: { ...repoPage(BUSY_REPO), settings: null } } : before(path, init));
+    start(NEW, paired());
+    await screen.findByText("No session can start here");
+    expect(screen.queryByRole("textbox")).toBeNull();
+    cleanup();
+    start(repoHref(BUSY_REPO), paired());
+    await screen.findByRole("heading", { level: 1, name: BUSY_REPO });
+    expect(screen.queryByRole("link", { name: "New session" })).toBeNull();
+  });
+});
+
+describe("what a session is set to", () => {
+  const path = `threads/${TALK.id}/settings`;
+  const id = expect.stringMatching(/^[0-9a-f]{32}$/);
+  const option = (group: string, name: string) =>
+    within(screen.getByRole("group", { name: group })).getByRole<HTMLButtonElement>("button", { name });
+  const on = (group: string) =>
+    within(screen.getByRole("group", { name: group })).getByRole("button", { pressed: true }).textContent;
+  async function sheet() {
+    await enter();
+    fireEvent.click(screen.getByRole("button", { name: "Settings of this session" }));
+    return screen.getByRole("dialog", { name: "Settings" });
+  }
+
+  it("changes with a tap, before the bot has said so", async () => {
+    let answer: (a: Answer) => void = () => {};
+    const { told, says } = session(() => new Promise((done) => (answer = done)));
+    says({ settings: settings({ effort: "low" }) });
+    expect((await sheet()).textContent).toContain("From the next message in this session");
+    expect([on("Mode"), on("Effort"), on("Model")]).toEqual(["Plan, default", "Low", "Default"]);
+    fireEvent.click(option("Effort", "Max"));
+    expect(on("Effort")).toBe("Max");
+    await waitFor(() => expect(told).toEqual([{ path, id, effort: "max" }]));
+    says({ settings: settings({ effort: "max" }) });
+    await act(async () => answer(sent));
+    expect(on("Effort")).toBe("Max");
+    // Set in Discord after that, so the page is right again.
+    says({ settings: settings({ effort: "medium" }) });
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(on("Effort")).toBe("Medium"));
+  });
+
+  it("goes back to the default with a tap on it", async () => {
+    const { told, says } = session();
+    says({ settings: settings({ mode: "build" }) });
+    await sheet();
+    // Nothing to do for the one it has.
+    fireEvent.click(option("Mode", "Build"));
+    fireEvent.click(option("Mode", "Plan, default"));
+    await waitFor(() => expect(told).toEqual([{ path, id, mode: null }]));
+  });
+
+  it("puts back what the bot does not take, and says why", async () => {
+    session(() => refuse(503, "unavailable", "The bot can't take messages right now. Try again in a moment."));
+    await sheet();
+    fireEvent.click(option("Model", "Opus"));
+    expect(on("Model")).toBe("Opus");
+    await screen.findByText("Not changed. The bot can't take messages right now. Try again in a moment.");
+    expect(on("Model")).toBe("Default");
+  });
+
+  it("sends quick taps one after the other, so the last one stays", async () => {
+    const answers: ((a: Answer) => void)[] = [];
+    const { told } = session(() => new Promise((done) => void answers.push(done)));
+    await sheet();
+    fireEvent.click(option("Effort", "Low"));
+    fireEvent.click(option("Effort", "Max"));
+    await waitFor(() => expect(answers).toHaveLength(1));
+    expect(on("Effort")).toBe("Max");
+    await act(async () => answers[0]!(sent));
+    await waitFor(() => expect(answers).toHaveLength(2));
+    expect(on("Effort")).toBe("Max");
+    expect(told.map((t) => (t as { effort?: string }).effort)).toEqual(["low", "max"]);
+    await act(async () => answers[1]!(sent));
+  });
+
+  it("holds from the next message while it works", async () => {
+    const { says } = session();
+    says({ live: { ...busyHome.running[0]!, thread_id: TALK.id } });
+    expect((await sheet()).textContent).toContain("From the next message. What runs now goes on as it is.");
   });
 });
 

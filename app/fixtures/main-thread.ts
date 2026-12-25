@@ -1,6 +1,7 @@
 import type { ThreadResponse } from "../contract";
 import { choices, fakeId, minutesAgo, recorder, threadUrl } from "./build";
 import { BOOKLET, branched } from "./families";
+import { settings } from "./settings";
 import build from "./texts/build.md?raw";
 import diagnosis from "./texts/diagnosis.md?raw";
 import long from "./texts/long.md?raw";
@@ -137,4 +138,5 @@ export const mainThread: ThreadResponse = {
   family: null,
   live_page: true,
   voice: true,
+  settings: settings({ mode: "build" }),
 };

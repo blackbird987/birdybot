@@ -1,9 +1,11 @@
 import type { ReactNode } from "react";
+import type { RepoResponse, Settings } from "../../contract";
 import { OnTheWay, TextBar } from "../components/composer";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
+import { StartSettings } from "../components/settings";
 import { TopBar } from "../components/top-bar";
 import { type Loaded, useLiveRow, useRepo } from "../lib/data";
-import { askHref, liveHref, rowHref, type RowPlace } from "../lib/router";
+import { askHref, liveHref, newHref, repoHref, rowHref, type RowPlace } from "../lib/router";
 import { RowFacts, RowGone } from "./live";
 
 /** What there is to say on this screen, once it is known what it is about. */
@@ -13,27 +15,28 @@ interface About {
   line: ReactNode;
   placeholder: string;
   start?: string;
+  /** What can be chosen for it, where that is asked. */
+  settings?: Settings;
   children?: ReactNode;
 }
 
-/**
- * Where you start a session from: it is about something, so you do not have to
- * say what. The session itself comes up in the inbox, and in a note.
- */
-function Ask<T>({ name, place, loaded, about }: {
+/** Where you start a session from. `to`: its own address, see `Outbox`. `back`: where it leads when you came from nowhere. */
+function Ask<T>({ name, to, back, loaded, hears, about }: {
   name: string;
-  place: RowPlace | null;
+  to: string;
+  back: string;
   loaded: Loaded<T>;
+  /** See `TextBar`. */
+  hears: boolean | undefined;
   about: (value: T) => About;
 }) {
-  const to = askHref(name, place);
   const session = { title: "New session", repo: name };
   const now = loaded.state === "ready" ? about(loaded.value) : null;
   useTitle(now?.title ?? name);
   useScroll(loaded.state === "ready");
   return (
     <div className="mx-auto flex min-h-dvh max-w-2xl flex-col">
-      <TopBar repo={name} fallback={place ? rowHref(name, place) : liveHref(name)} title={now?.title ?? "Ask"} />
+      <TopBar repo={name} fallback={back} title={now?.title ?? "New session"} />
       <main className="flex-1 px-4 pt-3">
         <Content loaded={loaded} footer>
           {(value) => {
@@ -55,6 +58,8 @@ function Ask<T>({ name, place, loaded, about }: {
           about={session}
           placeholder={now.placeholder}
           start={now.start}
+          above={now.settings && <StartSettings to={to} settings={now.settings} />}
+          hears={hears}
           outdated={loaded.state === "ready" && loaded.outdated}
         />
       )}
@@ -62,14 +67,20 @@ function Ask<T>({ name, place, loaded, about }: {
   );
 }
 
+/** Null when there is no such project, undefined as long as that is not known. */
+const pageIn = (loaded: Loaded<RepoResponse | null>) => (loaded.state === "ready" ? loaded.value : undefined);
+
 function AskAboutRow({ name, place }: { name: string; place: RowPlace }) {
   const loaded = useLiveRow(name, place);
+  const hears = pageIn(useRepo(name))?.voice;
   if (loaded.state === "ready" && !loaded.value) return <RowGone name={name} />;
   return (
     <Ask
       name={name}
-      place={place}
+      to={askHref(name, place)}
+      back={rowHref(name, place)}
       loaded={loaded}
+      hears={hears}
       about={(page) => ({
         title: "Ask about this",
         line: (
@@ -87,20 +98,22 @@ function AskAboutRow({ name, place }: { name: string; place: RowPlace }) {
 
 const SET_UP = "Set up Live for this project. Show me what it puts out: its results, not how its jobs are doing.";
 
+const NoProject = () => (
+  <Message title="This project does not exist">
+    <HomeLink />
+  </Message>
+);
+
 function AskAboutPage({ name }: { name: string }) {
   const loaded = useRepo(name);
-  if (loaded.state === "ready" && !loaded.value) {
-    return (
-      <Message title="This project does not exist">
-        <HomeLink />
-      </Message>
-    );
-  }
+  if (pageIn(loaded) === null) return <NoProject />;
   return (
     <Ask
       name={name}
-      place={null}
+      to={askHref(name)}
+      back={liveHref(name)}
       loaded={loaded}
+      hears={pageIn(loaded)?.voice}
       about={(page) =>
         page?.live_page
           ? {
@@ -121,3 +134,37 @@ function AskAboutPage({ name }: { name: string }) {
 
 export const AskScreen = ({ name, about }: { name: string; about: RowPlace | null }) =>
   about ? <AskAboutRow name={name} place={about} /> : <AskAboutPage name={name} />;
+
+export function NewScreen({ name }: { name: string }) {
+  const loaded = useRepo(name);
+  const page = pageIn(loaded);
+  if (page === null) return <NoProject />;
+  if (page?.settings === null) {
+    return (
+      <Message title="No session can start here">
+        <p className="text-medium">The bot does not know this project any more. Add it again in Discord with /repo add.</p>
+        <HomeLink />
+      </Message>
+    );
+  }
+  return (
+    <Ask
+      name={name}
+      to={newHref(name)}
+      back={repoHref(name)}
+      loaded={loaded}
+      hears={page?.voice}
+      about={(value) => ({
+        title: "New session",
+        line: (
+          <>
+            What you send starts a session in <span className="font-semibold text-foreground wrap-anywhere">{name}</span>.
+            {value?.repo.hidden && " This project is hidden, and comes back when you do."}
+          </>
+        ),
+        placeholder: "What do you want to do?",
+        settings: value?.settings ?? undefined,
+      })}
+    />
+  );
+}

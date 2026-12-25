@@ -235,6 +235,10 @@ class ThreadRef:
     last_human_at: float | None
     # The thread the owner split it off from, with the Branch button.
     branched_from: str | None = None
+    # Its own, or None where it follows the bot's default.
+    mode: str | None = None
+    effort: str | None = None
+    model: str | None = None
 
 
 @dataclass
@@ -286,6 +290,9 @@ def thread_index(forum_projects) -> ThreadIndex:  # noqa: ANN001
                 last_turn_at=_num(_get(info, "last_turn_at")),
                 last_human_at=_num(_get(info, "last_human_at")),
                 branched_from=_get(info, "branched_from") or None,
+                mode=_get(info, "mode") or None,
+                effort=_get(info, "effort") or None,
+                model=_get(info, "model") or None,
             )
             idx.threads[tid] = ref
             if ref.session_id:

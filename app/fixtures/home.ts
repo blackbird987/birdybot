@@ -7,6 +7,7 @@ import { BOOKLET, branched, liveMembers, members, parents, thread } from "./fami
 import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
 import { ODD_THREAD, oddThread } from "./odd-thread";
+import { settings } from "./settings";
 import { snoozed, waiting } from "./waiting";
 
 /** Older than the recording: its page has no events at all. */
@@ -173,6 +174,8 @@ export const busyHome: HomeResponse = {
     },
   ],
   repos,
+  settings: settings(),
+  voice: true,
 };
 
 export const emptyHome: HomeResponse = {
@@ -183,6 +186,8 @@ export const emptyHome: HomeResponse = {
   families: [],
   usage: [],
   repos: [],
+  settings: settings(),
+  voice: true,
 };
 
 const branches: Record<string, BranchEntry[]> = {
@@ -206,6 +211,8 @@ export interface RepoPage extends ActiveSessions {
   archive: ArchiveEntry[];
   branches: BranchEntry[];
   live_page: RepoResponse["live_page"];
+  settings: RepoResponse["settings"];
+  voice: boolean;
 }
 
 /** One project's page with its whole archive. The client cuts that into pages. */
@@ -238,6 +245,9 @@ export function repoPage(name: string): RepoPage | null {
       .map((t) => ({ thread: t, family: families.find((f) => f.parent === t) ?? null })),
     branches: branches[name] ?? [],
     live_page: livePageCount(name),
+    // One that the bot does not know any more, only what was done in it.
+    settings: name === BLANK_REPO ? null : settings(),
+    voice: true,
   };
 }
 

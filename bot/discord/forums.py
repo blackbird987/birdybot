@@ -15,7 +15,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable, Mapping
 
 import discord
 
@@ -762,13 +762,15 @@ class ForumManager:
         user_id: str | None = None,
         user_name: str | None = None,
         name_override: str | None = None,
+        settings: Mapping[str, str | None] | None = None,
     ) -> discord.Thread | None:
         """Find existing thread for session, or create a new one in the repo's forum.
 
         If forum_channel_id is provided, create the thread in that forum (personal
         user forum) instead of the repo's default forum. When name_override is
         given, it replaces the sanitized topic-derived thread name (used by
-        /spawn to inject a color prefix at create-time).
+        /spawn to inject a color prefix at create-time). ``settings`` is the
+        mode, effort and model a new thread starts with, by name.
         """
         # A run in a hidden repo un-hides it. This has to sit above the
         # already-has-a-thread early return below: a resumed session in a
@@ -810,6 +812,7 @@ class ForumManager:
             return None
 
         thread = None
+        own = dict(settings or {})
         # Hold _thread_lock across the Discord create call. Two messages
         # arriving concurrently for the same session_id would otherwise both
         # create real Discord threads and orphan one of them. Serializing
@@ -835,8 +838,8 @@ class ForumManager:
             thread, _msg = await channels.create_forum_post(
                 forum, thread_name, origin=origin,
                 topic_preview=topic,
-                current_mode=self._store.mode,
-                current_effort=self._store.effort,
+                current_mode=own.get("mode") or self._store.mode,
+                current_effort=own.get("effort") or self._store.effort,
                 controls=not access_mod.buttons_disabled_for(load_access_config(), user_id, forum.id),
             )
 
@@ -860,6 +863,7 @@ class ForumManager:
                     topic=topic,
                     user_id=user_id,
                     user_name=user_name,
+                    **own,
                 )
                 self.save_forum_map()
             else:
@@ -2403,27 +2407,16 @@ class ForumManager:
         return summary
 
     def persist_ctx_settings(self, ctx: RequestContext) -> None:
-        """Write any ctx setting overrides back to ThreadInfo for persistence."""
+        """Write what the turn changed of its settings back to its thread."""
         lookup = self.thread_to_project(ctx.channel_id)
         if not lookup:
             return
         _, info = lookup
         changed = False
-        if ctx.mode is not None and ctx.mode != info.mode:
-            info.mode = ctx.mode
-            changed = True
-        if ctx.context is not None and ctx.context != info.context:
-            info.context = ctx.context
-            changed = True
-        if ctx.verbose_level is not None and ctx.verbose_level != info.verbose_level:
-            info.verbose_level = ctx.verbose_level
-            changed = True
-        if ctx.effort is not None and ctx.effort != info.effort:
-            info.effort = ctx.effort
-            changed = True
-        if ctx.model is not None and ctx.model != info.model:
-            info.model = ctx.model
-            changed = True
+        for name, value in ctx.settings_to_keep().items():
+            if value != getattr(info, name):
+                setattr(info, name, value)
+                changed = True
         if changed:
             self.save_forum_map()
 
