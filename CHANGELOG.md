@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.58, An inbox, Later and voice in the own app (2026-12-25)
+
 ### Added
 - **"Later" in the own app.** Everything that waits can be put off for an hour, until tonight or until the morning, each with the time it means. It leaves the inbox, The Ark, the Control Rooms and `/list attention`, and comes back by itself: at that time, or sooner when the session answers, you write in it or something new turns up. What is put off is one line at the bottom, with "Back to inbox", and the note after a tap has Undo.
 - **Voice in the own app.** Tap the microphone, talk, tap again, and record as many clips as you like next to what you type. Nothing is written out until you send, and then all of it goes as one prompt, in the order you recorded it. Clips stay on the phone until the bot has them, so leaving the page, a reload or a failed send loses nothing. When one clip can't be written out nothing is sent, and the app says which one. It needs the https address below, and the microphone says so until then.
