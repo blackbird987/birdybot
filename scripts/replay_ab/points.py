@@ -311,6 +311,10 @@ def finish_command(cmd: list[str], *, budget_usd: float) -> list[str]:
     return out + ["--strict-mcp-config", "--max-budget-usd", f"{budget_usd:.2f}"]
 
 
+def _watcher(case) -> Watcher:
+    return Watcher(job=case.job, job_secs=case.job_secs, wakes=case.kind == "main")
+
+
 def make_job(case, arm: dict, root: Path) -> run_mod.Job:
     box = make_box(case, root)
     file = root / "sysprompt.txt"
@@ -329,7 +333,7 @@ def make_job(case, arm: dict, root: Path) -> run_mod.Job:
         account=str(ACCOUNT), cmd=finish_command(built["cmd"], budget_usd=case.budget_usd),
         prompt=case.prompt, budget_usd=case.budget_usd, timeout_s=case.timeout_s,
         launch=lambda cmd, unit: isolate.wrap(box, cmd, unit),
-        decide=Watcher(job=case.job, job_secs=case.job_secs, wakes=case.kind == "main"),
+        decide=_watcher(case),
         kept=[case.project, run_mod.HOOKS_DIR, common.LIVE_ROOT / ".venv", box.cli_folder,
               *case.env_dirs],
     )
@@ -430,17 +434,39 @@ def cmd_run(args) -> int:
     return cmd_report(argparse.Namespace(run_ids=[args.run_id]))
 
 
+def judge(case, stream: Path) -> dict | None:
+    """What today's judge says about a finished run, from the events it kept."""
+    watcher = _watcher(case)
+    for line in stream.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(ev, dict) and (verdict := watcher(ev)):
+            return verdict
+    return None
+
+
 def tally(run_id: str) -> dict:
-    """{(case, arm): {"verdicts": Counter, ...}} of one run id."""
+    """{(case, arm): {"verdicts": Counter, ...}} of one run id.
+
+    Every run is judged again here, so runs from before and after a fix to
+    behave.py or to a case's ``job`` count the same way. Where today's judge
+    would have let the run go on, the verdict that ended it stands.
+    """
     out: dict = {}
     for f in sorted((common.RUNS_ROOT / f"points-{run_id}").glob("*/*/r*/run.json")):
         res = read_json(f)
         if not is_result(res):
             continue
-        v = res.get("verdict") or {"verdict": "undecided"}
+        old, now = res.get("verdict"), None
+        if (POINTS / f.parts[-4] / "case.json").exists() and (f.parent / "stream.jsonl").exists():
+            now = judge(load_case(POINTS / f.parts[-4]), f.parent / "stream.jsonl")
+        v = now or old or {"verdict": "undecided"}
         t = out.setdefault((f.parts[-4], f.parts[-3]), {
-            "verdicts": Counter(), "started": 0, "covers": 0, "back": 0, "cost": []})
+            "verdicts": Counter(), "started": 0, "covers": 0, "back": 0, "rejudged": 0, "cost": []})
         t["verdicts"][v["verdict"]] += 1
+        t["rejudged"] += v["verdict"] != (old or {}).get("verdict", "undecided")
         t["started"] += bool(v.get("started"))
         t["back"] += v.get("covers") is not None
         t["covers"] += bool(v.get("covers"))
@@ -459,6 +485,7 @@ def cmd_report(args) -> int:
                   f"pass {t['verdicts']['pass']}/{n}, started {t['started']}/{n}, "
                   f"limit long enough {t['covers']}/{t['back']}"
                   + (f", {others}" if others else "")
+                  + (f", {t['rejudged']} judged differently than when it ran" if t["rejudged"] else "")
                   + f", ${sum(t['cost']) / n:.2f} a run")
     return cmd_spend(args)
 

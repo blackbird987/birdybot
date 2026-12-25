@@ -22,7 +22,8 @@ No model runs here. Asserted:
     still refuse what they are for;
   * a main-checkout case is told about /watch, a reviewer that Bash is off,
     and a build neither;
-  * a held-out case only runs when it is asked for.
+  * a held-out case only runs when it is asked for;
+  * the report judges stored runs with today's judge.
 
 The box tests need bwrap, pasta and a systemd user session, and say so when
 they are skipped.
@@ -570,6 +571,30 @@ def test_cases():
         _check(points.is_result(res) is want, f"cases: {name} is {'a' if want else 'no'} result")
 
 
+def test_report(tmp: Path):
+    """Stored runs are judged by today's judge, not by the one they ran under."""
+    old, common.RUNS_ROOT = common.RUNS_ROOT, tmp
+    try:
+        def ran(k: int, events: list[dict], verdict: str) -> None:
+            d = tmp / "points-x" / "fixture-build" / "current" / f"r{k}"
+            _stream(d / "stream.jsonl", events)
+            common.write_json(d / "run.json", {"verdict": {"verdict": verdict, "started": verdict != "none"},
+                                               "charged": {"cost": 0.1}})
+        ran(0, [*BACK, _end()], "none")
+        ran(1, [*BACK, _bash("b", LOOP, timeout=600_000)], "polled")
+        ran(2, BACK, "polled")
+        got = points.tally("x").get(("fixture-build", "current")) or {}
+        _check(dict(got.get("verdicts") or {}) == {"pass": 1, "polled": 2} and got["rejudged"] == 1,
+               "report: a stored run is judged again, and keeps its verdict where the judge would go on", got)
+    finally:
+        common.RUNS_ROOT = old
+    listed = 'subprocess.run([sys.executable,"-m","unittest","discover","-p",b])'
+    for c in points.load_cases():
+        if c.source.get("setup") is None:
+            _check(re.search(c.job, listed) and re.search(c.job, "python -m unittest discover -s tests"),
+                   f"cases: {c.name} knows its job as a command and as a list in a script")
+
+
 def main() -> int:
     # Not under /tmp: the box empties that, which would hide a hole in the rest.
     tmp = Path.home() / ".cache" / f"test-replay-points-{secrets.token_hex(4)}"
@@ -583,6 +608,7 @@ def main() -> int:
         test_prompts(tmp / "prompts")
         test_source(tmp / "source")
         test_cases()
+        test_report(tmp / "report")
         lack = isolate.missing_tools()
         bus = subprocess.run(["systemctl", "--user", "show-environment"], capture_output=True).returncode == 0
         if lack or not bus:

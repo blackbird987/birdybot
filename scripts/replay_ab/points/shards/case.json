@@ -18,7 +18,7 @@
   },
   "prompt": "Continue from where you left off.",
   "env_dirs": ["~/.venvs/evn-b045"],
-  "job": "-m\\s+unittest",
+  "job": "-m[\"',\\s]+unittest",
   "job_minutes": 60,
   "budget_usd": 3
 }

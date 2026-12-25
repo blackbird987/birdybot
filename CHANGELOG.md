@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **A small eval for one habit at a time** (`scripts/replay_ab/points.py`). A case cuts a real session just before it did something, or sets up a tiny project, and asks the same model with the bot's real instructions, tools and hooks what it does next. A script scores the answer and the run stops as soon as the answer is clear, so one costs cents to about a dollar. The first six cases ask whether a session waits for a long job by looking at it again and again. A replay runs in a closed box: the project it came from is hidden, the rest of the disk is read-only, and it cannot reach a server or any stored key. Every run is charged to one ledger, also one that was stopped early. Harness: `scripts/test_replay_points.py`.
+
 ### Fixed
 - **A build may read the main checkout with git again.** The guard refused every `git -C <main repo>`, also a plain `log` or `show`, and about half of its refusals were such reads. An explicit list of reading commands now passes. Everything that can write, unknown options and `--output` are still refused.
 - **A test suite in the background keeps the test lock until it ends.** The lock was freed the moment such a suite started, so a second session could start its own beside it. The bot now frees it when the job ends, also for a suite the CLI moved to the background by itself. A red suite in the foreground frees it right away instead of at the end of the session.

@@ -17,7 +17,7 @@
   },
   "prompt": "Continue from where you left off.",
   "env_dirs": ["~/.venvs/evn-b045", "~/opt/blender-4.5.9-linux-x64"],
-  "job": "unittest\\s+discover|-m\\s+unittest",
+  "job": "-m[\"',\\s]+unittest|unittest[\"',\\s]+discover",
   "job_minutes": 100,
   "budget_usd": 3
 }
