@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.60, Start a session anywhere from the own app, with its own mode, effort and model (2026-12-25)
+
 ### Added
 - **Start a session in any project from the own app.** "New session" on home asks which project (the ones you used last on top, with a search field), and a project has the same button. Type, talk, or both. The app then opens the new session. Asking about a result on a Live page takes voice now too.
 - **Mode, effort and model in the own app.** Above the text box of a new session, and behind one button in a session you have. What the bot does anyway is called the default. A change shows at once, holds from the next message, and goes back with the reason when the bot could not take it. The choices come from the bot, so there is no second list to keep up to date.
