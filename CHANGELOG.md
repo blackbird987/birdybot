@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.59, Longer waits for background jobs, and an eval for habits (2026-12-25)
+
 ### Added
 - **A small eval for one habit at a time** (`scripts/replay_ab/points.py`). A case cuts a real session just before it did something, or sets up a tiny project, and asks the same model with the bot's real instructions, tools and hooks what it does next. A script scores the answer and the run stops as soon as the answer is clear, so one costs cents to three dollars, usually about a quarter. The first six cases ask whether a session waits for a long job by looking at it again and again. A replay runs in a closed box: of the disk it sees only the system folders, read-only, and a fresh copy of the project. It gets the account's sign-in but none of the bot's stored keys, and it cannot reach your other programs, this machine's own services or the home network, only the internet, because the model is there. Every run is charged to one ledger, also one that was stopped early. Harness: `scripts/test_replay_points.py`.
 
