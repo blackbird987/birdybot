@@ -5,7 +5,7 @@ attachments, thread titles, edits, slash command options and modals. Whatever
 is certain goes straight to the vault (or is burned), and the rest of the
 message carries on with a placeholder where the value was. Anything uncertain
 is held in memory until the owner answers. What the own app sends goes through
-``screen_app_text`` before any of it is posted.
+``screen_app`` before any of it is posted.
 
 Not a containment boundary, and Discord has already seen whatever was pasted.
 The invariants and what this does not protect against are in
@@ -22,7 +22,7 @@ import secrets
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Awaitable, Callable
+from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
 
 import discord
 
@@ -85,7 +85,8 @@ class DoorResult:
 
     ``transcripts`` holds the words of a voice note the owner has answered for,
     by attachment id, so the second pass neither transcribes nor asks again.
-    Only ``resolve_hold`` fills it, and it stays out of the repr.
+    Only ``resolve_hold`` fills it. For what the own app sent it holds the words of
+    every clip, by its place. It stays out of the repr.
     """
 
     proceed: bool = True
@@ -748,8 +749,15 @@ _HEARD = {
 }
 
 
-def _voice_prompt(asks: list[Finding]) -> str:
+def _voice_prompt(asks: list[Finding], app_clip: str = "") -> str:
+    """``app_clip`` is what a clip from the app is called."""
     heard = " and ".join(dict.fromkeys(_HEARD.get(f.shape, "what could be a key") for f in asks))
+    if app_clip:
+        return (
+            f"I'm holding back what you sent from the app: in {app_clip} I heard {heard}. "
+            "Nothing has gone to the session yet. **Secret** takes that clip out and stores "
+            "nothing, **Not a secret** sends it as you said it."
+        )
     return (
         f"I'm holding that voice note back: I heard {heard}. Nothing has gone to the "
         "session yet. **Secret** deletes the note and stores nothing, **Not a secret** "
@@ -782,6 +790,7 @@ async def _open_hold(
     interaction: discord.Interaction | None = None,
     voice_att: int | None = None, transcript: str = "",
     from_app: bool = False, on_drop: Callable[[], None] | None = None,
+    app_clip: str = "",
 ) -> bool:
     """Hold a message and ask about it. False when the question could not be
     posted: nothing is on hold or sent then, and whoever sent a message in Discord
@@ -794,7 +803,7 @@ async def _open_hold(
     )
     voice = voice_att is not None
     held = "holding back what you sent from the app" if from_app else "holding that back"
-    prompt = _voice_prompt(asks) if voice else (
+    prompt = _voice_prompt(asks, app_clip) if voice else (
         f"I'm {held}: it contains {_ask_summary(asks)} that may be a "
         "secret. Nothing has gone to the session yet."
     )
@@ -872,7 +881,7 @@ async def expire_hold(bot: ClaudeBot, hold_id: str) -> None:
     where = "It is still in the channel, so delete it if it held a secret. " if (
         hold.message is not None and not hold.door.deleted
     ) else ""
-    if hold.voice_att is None:
+    if hold.voice_att is None or hold.from_app:
         again = "Send it again from the app." if hold.from_app else "Paste it again to send it."
         text = f"No answer in 10 minutes, so I dropped that message. {where}{again}"
     else:
@@ -917,8 +926,9 @@ async def resolve_hold(
         if hold.message is not None and not door.deleted:
             await _prefetch_rest(hold.message, door)
             door.deleted = await _delete(hold.message, report)
+        what = "clip" if hold.from_app else "voice note"
         report.notes.append(
-            "The session gets `[secret removed]` instead of that voice note, and I "
+            f"The session gets `[secret removed]` instead of that {what}, and I "
             "stored nothing. OpenAI already has the audio, so treat the secret as exposed."
         )
         text = _report_text(report)
@@ -1085,31 +1095,67 @@ class HoldNotOpened(Exception):
     """The question about an uncertain value could not be asked."""
 
 
-async def screen_app_text(
-    bot: ClaudeBot, channel: Any, access: AccessResult, text: str, *,
+async def screen_app(
+    bot: ClaudeBot, channel: Any, access: AccessResult, text: str, heard: Sequence[str] = (), *,
     resume: Callable[[DoorResult], Awaitable[None]], on_drop: Callable[[], None],
-) -> str | None:
+) -> DoorResult | None:
     """Screen what someone sent from the own app, before any of it is posted.
 
-    Returns the text to go on with, or None when it is now on hold: the owner
-    settles that with the buttons in Discord, and ``resume`` or ``on_drop`` is
-    called once. Anything raised means nothing may be sent.
+    ``text`` is what they typed and ``heard`` the words of each voice clip. Those
+    follow the rules of a voice note: a clip goes as a whole or not at all, and
+    nothing that was heard is stored.
+
+    Returns what to go on with (``text``, and ``transcripts`` by the clip's
+    place), or None when it is now on hold: the owner settles that with the
+    buttons in Discord, one question after the other, and ``resume`` or
+    ``on_drop`` is called once. Anything raised means nothing may be sent.
     """
-    findings = await asyncio.to_thread(secret_detect.scan, text)
-    findings = _without_dismissed(findings)
-    if not findings:
-        return text
+    # Every scan before anything is done about one: a scan that raises must not
+    # leave a key stored or a line posted.
+    typed = _without_dismissed(await asyncio.to_thread(secret_detect.scan, text))
+    spoken = [_without_dismissed(await asyncio.to_thread(secret_detect.scan_speech, words))
+              for words in heard]
+    door = DoorResult(text=text, transcripts=dict(enumerate(heard)))
+    if not typed and not any(spoken):
+        return door
     channel_id = str(channel.id)
     report = _Report(repo=door_repo(bot, channel), from_app=True)
-    clean = await _take_certain(text, findings, access.is_owner, report, channel_id)
+    questions: list[tuple[int | None, list[Finding]]] = []
+    if typed:
+        door.text = await _take_certain(text, typed, access.is_owner, report, channel_id)
+        if access.is_owner and (asks := _open_asks(typed)):
+            questions.append((None, asks))
+    for place, findings in enumerate(spoken):
+        if access.is_owner and findings and all(f.tier == ASK for f in findings):
+            questions.append((place, _open_asks(findings)))
+        elif findings:
+            door.transcripts[place] = REMOVED
+            report.notes.append(
+                f"{_app_clip(place, len(heard)).capitalize()} sounded like it held a secret, so "
+                "the session gets `[secret removed]` instead. I stored nothing, because speech "
+                "to text gets keys wrong. OpenAI already has the audio, so treat it as exposed."
+            )
     await _post_report(bot, channel_id, report)
-    asks = _open_asks(findings) if access.is_owner else []
-    if not asks:
-        return clean
-    if not await _open_hold(
-        bot, message=None, access=access, channel_id=channel_id, repo=report.repo,
-        door=DoorResult(text=clean), asks=asks, route=False, resume=resume,
-        from_app=True, on_drop=on_drop,
-    ):
-        raise HoldNotOpened
+    if not questions:
+        return door
+
+    async def ask_next(door: DoorResult) -> None:
+        if not questions:
+            await resume(door)
+            return
+        place, asks = questions.pop(0)
+        if not await _open_hold(
+            bot, message=None, access=access, channel_id=channel_id, repo=report.repo,
+            door=door, asks=asks, route=False, resume=ask_next, from_app=True, on_drop=on_drop,
+            voice_att=place, transcript="" if place is None else heard[place],
+            app_clip="" if place is None else _app_clip(place, len(heard)),
+        ):
+            on_drop()
+            raise HoldNotOpened
+
+    await ask_next(door)
     return None
+
+
+def _app_clip(place: int, of: int) -> str:
+    return "your voice clip" if of == 1 else f"voice clip {place + 1}"

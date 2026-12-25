@@ -95,7 +95,7 @@ Rules that must not drift:
   the person's words. A door failure fails closed: nothing routes and the channel
   is told. Do not add a reader of `message.content` above the door.
 - **A message from the own app is screened before Discord sees it**
-  (`screen_app_text`). Discord never had the value, so the report says that and
+  (`screen_app`). Discord never had the value, so the report says that and
   does not talk of a deleted message. An uncertain value is asked about in the
   thread with the same buttons, and only the owner's answer lets the message go on.
   When the question cannot be posted the app is told that nothing was sent, or the

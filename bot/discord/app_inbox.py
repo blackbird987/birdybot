@@ -3,7 +3,9 @@
 The HTTP side (bot/app_server/web.py) has checked the device and the request.
 From here a message goes the same way as one typed in Discord:
 
-1. The secret door, before a word of it is posted or logged.
+1. The secret door, before a word of it is posted or logged. Voice clips are
+   written out before that. The audio is never kept, and one clip that cannot be
+   written out stops the whole message.
 2. A copy in the Discord thread, posted by the bot. Discord stays complete, and
    whoever reads the thread for what the owner asked counts the copy as theirs
    by its stored id (bot/discord/mirror.py).
@@ -29,13 +31,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import discord
 
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Start, State
+from bot import config
+from bot.app_server.inbox import ACTIONS, HEAR_SECS, HELD, SENT, Action, Clip, NotSent, Start, State
 from bot.discord import inbound, mirror, secret_door
 from bot.discord.access import AccessResult
 from bot.engine import live_state, quiet, recap, snooze, waiting
@@ -43,6 +46,7 @@ from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.directives import choices
 from bot.platform.recording import person, send_line
+from bot.services import audio
 from bot.store import event_log
 
 if TYPE_CHECKING:
@@ -55,12 +59,30 @@ log = logging.getLogger(__name__)
 _SETTLE_SECS = 2.0
 _JUST_STARTED_SECS = 15.0
 
+# How many clips of one message are written out at the same time.
+_HEAR_AT_ONCE = 3
+# The speech service goes by the ending of the name. Made here and not by the phone.
+_ENDINGS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a"}
+
 OWNER = AccessResult(allowed=True, is_owner=True)
 
 # What each one is called on a button in Discord.
 _BUTTONS: dict[Action, str] = {"merge": "merge", "discard": "discard", "stop": "kill"}
 _STALE_BRANCH = "This branch can't be merged or discarded right now. Nothing was done."
 _STALE_RUN = "That run is already over. Nothing was stopped."
+
+
+@dataclass(frozen=True)
+class _Words:
+    """What the owner wrote and said, after the secret door."""
+
+    typed: str = field(repr=False)
+    spoken: list[str] = field(default_factory=list, repr=False)
+
+    @property
+    def text(self) -> str:
+        """For the session and for Discord, the way a voice note there reads."""
+        return "\n\n".join(filter(None, (self.typed, *(f"[Voice message] {w}" for w in self.spoken))))
 
 
 @dataclass
@@ -84,11 +106,23 @@ class AppInbox:
         self._open: dict[str, _Send] = {}
         self._order: dict[str, asyncio.Lock] = {}
         self._turns: dict[asyncio.Task, float] = {}
+        self._hearing: set[asyncio.Task] = set()
         self._stopping = False
 
     # --- what the server calls ---
 
-    async def say(self, thread_id: str, client_id: str, text: str) -> State:
+    @property
+    def hears(self) -> bool:
+        return bool(config.OPENAI_API_KEY)
+
+    async def earlier(self, thread_id: str, client_id: str) -> State | None:
+        self._check(thread_id)
+        if (earlier := self._earlier(thread_id, client_id)) is not None:
+            return earlier
+        send = self._open.get(client_id)
+        return await asyncio.shield(send.task) if send else None
+
+    async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
         self._check(thread_id)
         if (earlier := self._earlier(thread_id, client_id)) is not None:
             return earlier
@@ -96,7 +130,7 @@ class AppInbox:
         if send is None:
             quiet.note_owner_seen(self._bot._store)
             send = self._open[client_id] = _Send(thread_id)
-            send.task = asyncio.create_task(self._say(send, client_id, text))
+            send.task = asyncio.create_task(self._say(send, client_id, text, clips))
             send.task.add_done_callback(_seen)
         # Shielded: a phone that hangs up must not stop a message half way.
         return await asyncio.shield(send.task)
@@ -218,6 +252,9 @@ class AppInbox:
         """Take nothing new. A message that is posted gets stored, and a turn
         that was just started gets the time to reach the restart queue."""
         self._stopping = True
+        # Nothing of these is posted yet, and one can take minutes.
+        for task in self._hearing:
+            task.cancel()
         if tasks := [s.task for s in self._open.values() if s.task and not s.task.done()]:
             await asyncio.wait(tasks, timeout=_SETTLE_SECS)
         now = asyncio.get_running_loop().time()
@@ -290,38 +327,86 @@ class AppInbox:
         except Exception as exc:
             log.warning("App: could not say what a session is about (%s)", type(exc).__name__)
 
+    # --- voice ---
+
+    async def _hear(self, clips: Sequence[Clip]) -> list[str]:
+        """The words of every clip, or ``NotSent`` with what is wrong and where."""
+        if not clips:
+            return []
+        if not self.hears:
+            raise NotSent("unavailable", "The bot can't write out voice: it has no OpenAI key.")
+        gate = asyncio.Semaphore(_HEAR_AT_ONCE)
+
+        def name(place: int) -> str:
+            return f"Voice clip {place + 1}" if len(clips) > 1 else "Your voice clip"
+
+        async def one(place: int, clip: Clip) -> str:
+            async with gate:
+                try:
+                    words = await audio.transcribe(
+                        clip.audio, f"clip.{_ENDINGS[clip.kind]}",
+                        content_type=clip.kind, timeout=HEAR_SECS)
+                except Exception as exc:
+                    log.warning("App: a voice clip could not be written out (%s)", type(exc).__name__)
+                    raise NotSent("unavailable", f"{name(place)} could not be written out, so nothing was sent.") from None
+            if not (words := (words or "").strip()):
+                raise NotSent("bad_request", f"{name(place)} has no words in it, so nothing was sent.")
+            return words
+
+        tasks = [asyncio.create_task(one(place, clip)) for place, clip in enumerate(clips)]
+        self._hearing.update(tasks)
+        try:
+            done, late = await asyncio.wait(
+                tasks, timeout=HEAR_SECS, return_when=asyncio.FIRST_EXCEPTION)
+            if self._stopping:
+                raise NotSent("unavailable")
+            for task in tasks:
+                if task in done:
+                    task.result()
+            if late:
+                first = name(min(tasks.index(task) for task in late))
+                raise NotSent("unavailable", f"{first} took too long to write out, so nothing was sent.")
+            return [task.result() for task in tasks]
+        finally:
+            for task in tasks:
+                task.cancel()
+                task.add_done_callback(_seen)
+            self._hearing.difference_update(tasks)
+
     # --- a message ---
 
-    async def _say(self, send: _Send, client_id: str, text: str) -> State:
+    async def _say(self, send: _Send, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
         """Everything up to the started turn."""
 
         async def resume(door: secret_door.DoorResult) -> None:
             """The owner settled the hold. Runs in the task of their tap."""
             send.held, send.resumed = False, True
             send.task = asyncio.create_task(self._freeing(
-                client_id, self._resumed(send, client_id, door.text or "")))
+                client_id, self._resumed(send, client_id, _after(door))))
             await asyncio.wait({send.task})
             if send.task.cancelled() or send.task.exception():
                 await self._say_it_failed(send.thread_id)
 
         async def screen_and_send() -> State:
+            # Not in the thread's turn yet: a long clip holds up nothing else.
+            heard = await self._hear(clips)
             async with self._in_order(send.thread_id):
                 channel = await self._channel(send.thread_id)
-                clean = await secret_door.screen_app_text(
-                    self._bot, channel, OWNER, text, resume=resume,
+                door = await secret_door.screen_app(
+                    self._bot, channel, OWNER, text, heard, resume=resume,
                     on_drop=lambda: self._open.pop(client_id, None))
-                if clean is None:
+                if door is None:
                     return HELD
-                return await self._send(send, client_id, channel, clean)
+                return await self._send(send, client_id, channel, _after(door))
 
         state = await self._freeing(client_id, screen_and_send())
         # Settled before this line? Then the id is with ``resume``.
         send.held = state == HELD and not send.resumed
         return state
 
-    async def _resumed(self, send: _Send, client_id: str, text: str) -> State:
+    async def _resumed(self, send: _Send, client_id: str, words: _Words) -> State:
         async with self._in_order(send.thread_id):
-            return await self._send(send, client_id, await self._channel(send.thread_id), text)
+            return await self._send(send, client_id, await self._channel(send.thread_id), words)
 
     async def _freeing(self, client_id: str, work: Awaitable[State]) -> State:
         """Do ``work`` and let go of the id, unless it is now on hold. Whatever
@@ -349,21 +434,22 @@ class AppInbox:
         found = self._bot.get_channel(int(thread_id))
         return found or await self._bot.fetch_channel(int(thread_id))
 
-    async def _send(self, send: _Send, client_id: str, channel: Any, text: str) -> State:
+    async def _send(self, send: _Send, client_id: str, channel: Any, words: _Words) -> State:
         """Copy it into Discord, store the id, start the turn."""
         if self._stopping:
             raise NotSent("unavailable")
         thread_id = send.thread_id
-        text = text.strip()
-        message_ids = await self._post(channel, text)
+        message_ids = await self._post(channel, words.text)
         # No await from the last post to the started turn.
         self._bot._store.put_app_send(client_id, thread_id, message_ids)
+        # Their own words only, like ``inbound.log_said`` has them.
         event_log.record(
-            "inbound", thread_id, text, actor=person(OWNER.is_owner), source="user_message",
-            message_id=message_ids[0],
-            data={"client_id": client_id, "message_ids": message_ids},
+            "inbound", thread_id, "\n\n".join(filter(None, (words.typed, *words.spoken))),
+            actor=person(OWNER.is_owner), source="user_message", message_id=message_ids[0],
+            data={"client_id": client_id, "message_ids": message_ids}
+            | ({"voice": True} if words.spoken else {}),
         )
-        self._start_turn(self._run(thread_id, channel, text, send.note, message_ids[0]))
+        self._start_turn(self._run(thread_id, channel, words, send.note, message_ids[0]))
         return SENT
 
     async def _post(self, channel: Any, text: str) -> list[str]:
@@ -388,13 +474,14 @@ class AppInbox:
             raise
         return [str(message.id) for message in posted]
 
-    async def _run(self, thread_id: str, channel: Any, text: str, note: str, message_id: str) -> None:
+    async def _run(self, thread_id: str, channel: Any, words: _Words, note: str, message_id: str) -> None:
         lookup = self._bot._forums.thread_to_project(thread_id)
         if lookup is None:  # deleted while this was on its way
             raise LookupError("the thread is gone")
         await inbound.run_typed(self._bot, inbound.Said(
             channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
-            access=OWNER, text=text, note=note, typed=text, message_id=message_id, logged=True,
+            access=OWNER, text=words.text, note=note, typed=words.typed, spoken=words.spoken,
+            message_id=message_id, logged=True,
         ), *lookup)
 
     async def _say_it_failed(self, thread_id: str) -> None:
@@ -510,6 +597,10 @@ class AppInbox:
         self._turns.pop(task, None)
         if not task.cancelled() and (exc := task.exception()):
             log.error("App: a turn started from the app failed (%s)", type(exc).__name__)
+
+
+def _after(door: secret_door.DoorResult) -> _Words:
+    return _Words((door.text or "").strip(), [door.transcripts[k] for k in sorted(door.transcripts)])
 
 
 def _seen(task: asyncio.Task) -> None:

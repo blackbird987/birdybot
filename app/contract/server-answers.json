@@ -2038,7 +2038,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   {
    "thread": {
@@ -2186,7 +2187,8 @@
     "branch": null,
     "later": null
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   {
    "thread": {
@@ -2213,7 +2215,8 @@
     "branch": null,
     "later": null
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   {
    "thread": {
@@ -2240,7 +2243,8 @@
     "branch": null,
     "later": null
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   {
    "thread": {
@@ -2294,7 +2298,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   {
    "thread": {
@@ -2366,7 +2371,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   {
    "thread": {
@@ -2393,7 +2399,8 @@
     "branch": null,
     "later": null
    },
-   "live_page": true
+   "live_page": true,
+   "voice": true
   }
  ],
  "live": {
@@ -3149,6 +3156,17 @@
    }
   }
  ],
+ "voice": {
+  "bytes": 20000000,
+  "clips": 10,
+  "kinds": [
+   "audio/mp4",
+   "audio/ogg",
+   "audio/webm"
+  ],
+  "upload_secs": 180.0,
+  "hear_secs": 180.0
+ },
  "sent": [
   {
    "state": "sent",
@@ -3250,7 +3268,8 @@
     "until": null
    }
   },
-  "live_page": false
+  "live_page": false,
+  "voice": true
  },
  "with_actions": {
   "act_held": {
@@ -3329,7 +3348,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   "act_failed": {
    "thread": {
@@ -3436,7 +3456,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   "act_resolving": {
    "thread": {
@@ -3517,7 +3538,8 @@
     "branch": null,
     "later": null
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   "act_paused": {
    "thread": {
@@ -3586,7 +3608,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   "act_busy": {
    "thread": {
@@ -3664,7 +3687,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   "act_gone": {
    "thread": {
@@ -3737,7 +3761,8 @@
      "until": null
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   },
   "act_parked": {
    "thread": {
@@ -3774,7 +3799,8 @@
     "branch": null,
     "later": null
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   }
  },
  "snoozed": {
@@ -4224,7 +4250,8 @@
      "until": 1800010800.0
     }
    },
-   "live_page": false
+   "live_page": false,
+   "voice": true
   }
  },
  "started": [

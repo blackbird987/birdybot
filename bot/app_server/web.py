@@ -4,8 +4,8 @@ Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
-merge, a discard, a stop, a new session, the pairing) must also be JSON and come
-from a page of this server.
+merge, a discard, a stop, a new session, the pairing) must also come from a page
+of this server and be JSON, or a form for a message with voice in it.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -28,12 +28,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlsplit
 
-from aiohttp import web
+from aiohttp import BodyPartReader, web
+from aiohttp.http_exceptions import BadHttpMessage
 
 from bot.app_server import live_page
 from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Inbox, NotSent, Start, State
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Clip, Inbox, NotSent, Start, State
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
@@ -53,13 +54,19 @@ PAIR_BYTES = 4096
 SAY_CHARS = 16_000
 SAY_BYTES = 80_000
 READ_SECS = 10.0
+# A message with voice. The app keeps to the same limits (app/src/lib/clips.ts), and
+# waits longer than UPLOAD_SECS and inbox.HEAR_SECS together.
+VOICE_BYTES = 20_000_000
+VOICE_CLIPS = 10
+VOICE_KINDS = frozenset({"audio/webm", "audio/ogg", "audio/mp4"})
+UPLOAD_SECS = 180.0
 GZIP_FROM = 1024
 DEFAULT_LIMIT = 100
 
 HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; connect-src 'self'; font-src 'self'; "
-        "style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; "
+        "style-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; form-action 'none'; "
         "frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
@@ -173,16 +180,20 @@ def _from_the_app(request: web.Request) -> bool:
     return origin.scheme in ("http", "https") and origin.netloc.lower() == request.headers["Host"].lower()
 
 
+def _check_sender(request: web.Request, content_type: str, otherwise: str) -> None:
+    if request.content_type != content_type:
+        raise Refused(415, "bad_request", otherwise)
+    if not _from_the_app(request):
+        raise Refused(403, "bad_request", "This works from the app itself only.")
+
+
 async def _sent_json(request: web.Request, limit: int, *, too_long: str = "That is too long.") -> dict:
     """The body of a request that changes something.
 
     A browser sends JSON to another site only after asking, and nothing here
     answers that question. The Origin says the same once more.
     """
-    if request.content_type != "application/json":
-        raise Refused(415, "bad_request", "Send JSON.")
-    if not _from_the_app(request):
-        raise Refused(403, "bad_request", "This works from the app itself only.")
+    _check_sender(request, "application/json", "Send JSON.")
     refused = Refused(413, "bad_request", too_long)
     if (request.content_length or 0) > limit:
         raise refused
@@ -203,20 +214,70 @@ async def _sent_json(request: web.Request, limit: int, *, too_long: str = "That 
     return value
 
 
+_TOO_LONG = f"That message is too long. {SAY_CHARS:,} characters is the most."
+_NOTHING_IN_IT = "There is nothing in that message."
+_TOO_MUCH_VOICE = "That is too much voice for one message. Send it in parts."
+_TOO_SLOW = "The voice clips did not arrive in time."
+_NO_FORM = "Send a form with a text and clips."
+
+
+def _typed(text: str) -> str:
+    # Half an emoji cannot be written to a file, and a NUL ends an argument.
+    text = text.encode("utf-8", "replace").decode("utf-8").replace("\0", "").strip()
+    if len(text) > SAY_CHARS:
+        raise Refused(413, "bad_request", _TOO_LONG)
+    return text
+
+
 async def _sent_text(request: web.Request) -> tuple[dict, str]:
     """The body of a request that sends something the owner typed, and those words."""
-    too_long = f"That message is too long. {SAY_CHARS:,} characters is the most."
-    asked = await _sent_json(request, SAY_BYTES, too_long=too_long)
+    asked = await _sent_json(request, SAY_BYTES, too_long=_TOO_LONG)
     text = asked.get("text")
     if not isinstance(text, str):
         raise Refused(400, "bad_request", "Send a text.")
-    # Half an emoji cannot be written to a file, and a NUL ends an argument.
-    text = text.encode("utf-8", "replace").decode("utf-8").replace("\0", "").strip()
-    if not text:
-        raise Refused(400, "bad_request", "There is nothing in that message.")
-    if len(text) > SAY_CHARS:
-        raise Refused(413, "bad_request", too_long)
+    if not (text := _typed(text)):
+        raise Refused(400, "bad_request", _NOTHING_IN_IT)
     return asked, text
+
+
+async def _sent_voice(request: web.Request) -> tuple[str, list[Clip]]:
+    """The form of a message with voice: what was typed, if anything, and every
+    clip in the order they were recorded in."""
+    left = VOICE_BYTES
+
+    async def whole(part: BodyPartReader, limit: int, too_long: str) -> bytes:
+        nonlocal left
+        body = bytearray()
+        while chunk := await part.read_chunk():
+            left -= len(chunk)
+            body += chunk
+            if left < 0 or len(body) > limit:
+                raise Refused(413, "bad_request", too_long)
+        return bytes(body)
+
+    text, clips = "", []
+    try:
+        async for part in await request.multipart():
+            if not isinstance(part, BodyPartReader):
+                raise Refused(400, "bad_request", _NO_FORM)
+            kind = part.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+            if part.name == "text" and not text and not clips:
+                text = _typed((await whole(part, SAY_BYTES, _TOO_LONG)).decode("utf-8", "replace"))
+            elif part.name != "clip":
+                raise Refused(400, "bad_request", _NO_FORM)
+            elif kind not in VOICE_KINDS:
+                raise Refused(415, "bad_request", "The bot can't listen to this kind of recording.")
+            elif len(clips) == VOICE_CLIPS:
+                raise Refused(413, "bad_request", f"{VOICE_CLIPS} voice clips is the most for one message.")
+            else:
+                clips.append(Clip(await whole(part, VOICE_BYTES, _TOO_MUCH_VOICE), kind))
+    except ConnectionError:  # nobody reads this answer any more
+        raise Refused(400, "bad_request", _TOO_SLOW) from None
+    except (ValueError, AssertionError, BadHttpMessage, web.RequestPayloadError):
+        raise Refused(400, "bad_request", _NO_FORM) from None
+    if not clips or not all(clip.audio for clip in clips):
+        raise Refused(400, "bad_request", _NOTHING_IN_IT)
+    return text, clips
 
 
 def _about(value: Any) -> tuple[str, str] | None:
@@ -306,6 +367,8 @@ class Api:
         self._inbox = inbox
         self._files = files
         self._hosts = hosts
+        # The voice message each device is uploading: its id, and the reading.
+        self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
 
     def make_app(self) -> web.Application:
         app = web.Application(middlewares=[self._guard], client_max_size=SAY_BYTES, logger=SILENT_LOG)
@@ -324,6 +387,7 @@ class Api:
         app.router.add_post("/api/v1/pair", self.pair)
         app.router.add_post("/api/v1/repos/{name}/sessions", self.start)
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
+        app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_aloud)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
@@ -421,7 +485,8 @@ class Api:
             if not world.log_on:
                 raise LogUnavailable("the log is off")
             found = world.thread(tid, self._source.events.page(tid, after=after, before=before, limit=limit))
-            return found | {"live_page": _live_page(world, world.repo_of(tid)) is not None}
+            return found | {"live_page": _live_page(world, world.repo_of(tid)) is not None,
+                            "voice": self._inbox.hears}
 
         return await self._ask(request, question)
 
@@ -453,6 +518,48 @@ class Api:
             return self._sent(client_id, await self._inbox.say(tid, client_id, text))
 
         return await self._send(request, asked, send)
+
+    async def say_aloud(self, request: web.Request) -> web.Response:
+        """A message with voice in it. Its id is in the address, so that everything
+        that can be refused or answered without the clips is, before they are read."""
+        _check_sender(request, "multipart/form-data", "Send a form.")
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            state = await self._inbox.earlier(tid, client_id)
+            if state is None:
+                if not self._inbox.hears:
+                    raise NotSent("unavailable", "The bot can't write out voice: it has no OpenAI key.")
+                text, clips = await self._upload(request, client_id)
+                state = await self._inbox.say(tid, client_id, text, clips)
+            return self._sent(client_id, state)
+
+        return await self._send(request, {"id": request.match_info["send"]}, send)
+
+    async def _upload(self, request: web.Request, client_id: str) -> tuple[str, list[Clip]]:
+        """The clips, one message at a time for each device. When the same message
+        comes again the phone has lost the first try, so that one makes way."""
+        if (request.content_length or 0) > VOICE_BYTES + SAY_BYTES:
+            raise Refused(413, "bad_request", _TOO_MUCH_VOICE)
+        device = request["device"]
+        going = self._uploads.get(device)
+        if going is not None:
+            if going[0] != client_id:
+                raise Refused(429, "rate_limited", "Another voice message is still on its way.", 5)
+            going[1].cancel()
+        mine = (client_id, asyncio.create_task(_sent_voice(request)))
+        self._uploads[device] = mine
+        try:
+            done, _ = await asyncio.wait({mine[1]}, timeout=UPLOAD_SECS)
+            if not done:
+                raise Refused(400, "bad_request", _TOO_SLOW)
+            if mine[1].cancelled():
+                raise Refused(409, "stale", "This message was sent again.")
+            return mine[1].result()
+        finally:
+            mine[1].cancel()
+            if self._uploads.get(device) is mine:
+                del self._uploads[device]
 
     async def pick(self, request: web.Request) -> web.Response:
         asked = await _sent_json(request, PAIR_BYTES)

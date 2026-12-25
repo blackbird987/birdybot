@@ -7,8 +7,8 @@ has its own (scripts/_app_world.py).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
@@ -19,6 +19,20 @@ State = Literal["sent", "held"]
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
+
+
+# How long writing out all clips of one message may take. The app waits longer
+# than this and the upload together (VOICE_TIMEOUT in app/src/lib/client.ts), so
+# that it always hears from the bot what went wrong.
+HEAR_SECS = 180.0
+
+
+@dataclass(frozen=True)
+class Clip:
+    """Something the owner said, as the phone recorded it."""
+
+    audio: bytes = field(repr=False)
+    kind: str  # one of the types web.py takes, without its parameters
 
 
 @dataclass(frozen=True)
@@ -42,8 +56,17 @@ class NotSent(Exception):
 
 
 class Inbox(Protocol):
-    async def say(self, thread_id: str, client_id: str, text: str) -> State:
-        """Send ``text`` to a session as the owner's words. Raises ``NotSent``."""
+    @property
+    def hears(self) -> bool:
+        """Whether the bot can write out what somebody says."""
+
+    async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
+        """Send ``text`` and then what is said in ``clips`` to a session as the
+        owner's words, all of it or nothing. Raises ``NotSent``."""
+
+    async def earlier(self, thread_id: str, client_id: str) -> State | None:
+        """What came of a message with this id that is here already. Waits for one
+        that is still being written out. None: send it. Raises ``NotSent``."""
 
     async def pick(self, thread_id: str, client_id: str, button: str) -> State:
         """Tap a choice; ``button`` is its callback. Raises ``NotSent``."""

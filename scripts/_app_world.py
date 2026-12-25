@@ -19,7 +19,7 @@ import os
 import sqlite3
 import subprocess
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from bot import config
 from bot.app_server import capture
 from bot.app_server.events import Page
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Start, State
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
@@ -223,6 +223,12 @@ class Postbox:
 
     # A message with this in it waits for the owner, like one with a likely key.
     LIKELY_KEY = "a likely key"
+    # What is heard in the clips of a message, in turn. The audio goes nowhere.
+    HEARD = (
+        "Make the week view start on Monday, and keep the colours as they are.",
+        "And when there is time left, look at the empty days too.",
+        "That is all for now.",
+    )
     # What the actions are called on a button in Discord, and what is said after one.
     ACTS: dict[Action, tuple[str, str]] = {
         "merge": ("merge", "Merged `{}` into `master`."),
@@ -241,6 +247,11 @@ class Postbox:
         self._one_act = asyncio.Lock()
         self.stopped = False
         self.act_secs = 0.0                    # how long a merge or discard takes
+        self.hears = True
+        self.hear_secs = 0.0                   # how long writing out the clips takes
+        self.unheard = ""                      # why that fails, when it does
+        self.clips: list[list[Clip]] = []      # of each message with voice
+        self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
 
     def _check(self, tid: str, client_id: str) -> None:
@@ -257,15 +268,32 @@ class Postbox:
         self.got.append((tid, what))
         return str(7000 + len(self.got))
 
-    async def say(self, tid: str, client_id: str, text: str) -> State:
+    async def earlier(self, tid: str, client_id: str) -> State | None:
         self._check(tid, client_id)
+        if client_id in self._hearing:
+            return await asyncio.shield(self._hearing[client_id])
+        return SENT if client_id in self.taken else HELD if client_id in self._held else None
+
+    async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
+        if (earlier := await self.earlier(tid, client_id)) is not None:
+            return earlier
+        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips))
+        task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
+        return await asyncio.shield(task)
+
+    async def _say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip]) -> State:
+        if clips:
+            await asyncio.sleep(self.hear_secs)
+            if self.unheard:
+                raise NotSent("unavailable", self.unheard)
+            self.clips.append(list(clips))
         if self.LIKELY_KEY in text:
             self._held[client_id] = tid
             return HELD
-        if client_id not in self.taken:
-            mid = self._take(tid, client_id, text)
-            self._stage.say(tid, "inbound", text, self._stage.ago(), actor="owner", source="user_message",
-                            message_id=mid, client_id=client_id, message_ids=[mid])
+        said = "\n\n".join(filter(None, (text, *(self.HEARD[k % len(self.HEARD)] for k in range(len(clips))))))
+        mid = self._take(tid, client_id, said)
+        self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
+                        message_id=mid, client_id=client_id, message_ids=[mid], **({"voice": True} if clips else {}))
         return SENT
 
     async def pick(self, tid: str, client_id: str, button: str) -> State:

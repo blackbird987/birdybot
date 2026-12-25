@@ -103,7 +103,7 @@ key. `/action` takes `{id, action, instance_id}`, see the next section.
 and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
 
 1. **The secret door comes before Discord.** Nothing is posted, stored or logged
-   before `secret_door.screen_app_text` has passed the text, and when it throws,
+   before `secret_door.screen_app` has passed the text, and when it throws,
    nothing is sent. A key it is sure about is taken out. One it is not sure about
    puts the message on hold, and the owner answers that in Discord.
 2. **Discord gets a copy.** Discord stays complete that way, and the judge, the

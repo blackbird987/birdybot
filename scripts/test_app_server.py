@@ -39,6 +39,7 @@ import traceback
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -74,7 +75,7 @@ from bot.app_server.access import (  # noqa: E402
 from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
-from bot.app_server.inbox import NotSent  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, Clip, NotSent  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
@@ -95,6 +96,7 @@ SEEN: list[str] = []      # everything any logger said during the whole run
 SECRETS: list[str] = []   # codes and tokens that were handed out
 # What the tests write to a session starts with this, so the log can be searched.
 WORDS = "Quayside words"
+EDGE = "----edge-of-a-part"  # what a form puts between its parts
 
 
 def check(cond: object, label: str, detail: object = "") -> None:
@@ -258,11 +260,29 @@ class Phone:
         status, _, body = await self.ask("POST", "/api/v1/" + path, body=body, **headers)
         return status, json.loads(body)
 
-    async def raw(self, request: str) -> str:
+    async def say_aloud(self, to: str, id_: str, *parts: tuple[str, str, bytes], **headers: str):
+        """``(status, value)`` of a form with these parts: name, type and content."""
+        form = b"".join(
+            f'--{EDGE}\r\nContent-Disposition: form-data; name="{name}"\r\nContent-Type: {kind}\r\n\r\n'.encode() + body + b"\r\n"
+            for name, kind, body in parts) + f"--{EDGE}--\r\n".encode()
+        return await self.form(to, id_, form, **headers)
+
+    async def form(self, to: str, id_: str, data: object, **headers: str):
+        """The same with a body as it comes, also one that is still being written."""
+        sent = {"Authorization": f"Bearer {self.token}", "Origin": self.base,
+                "Content-Type": f"multipart/form-data; boundary={EDGE}"}
+        sent |= {k.replace("_", "-"): v for k, v in headers.items()}
+        async with (aiohttp.ClientSession() as session,
+                    session.post(f"{self.base}/api/v1/threads/{to}/voice/{id_}", data=data, headers=sent) as r):
+            return r.status, await r.json()
+
+    async def raw(self, request: str, *, whole: bool = True) -> str:
+        """What comes back, or its first line: a body that never came keeps the
+        connection open for a while after the answer."""
         reader, writer = await asyncio.open_connection(HOST, self.port)
         writer.write(request.encode("latin-1"))
         await writer.drain()
-        got = await asyncio.wait_for(reader.read(), 5)
+        got = await asyncio.wait_for(reader.read() if whole else reader.readline(), 5)
         writer.close()
         return got.decode("utf-8", "replace")
 
@@ -711,6 +731,157 @@ async def test_sending() -> None:
             await paired(server)
             await server.stop()
             check(order == ["open"] and not is_open(server), "messages that are half way come first, and nothing holds up the stop", order)
+
+
+def typed(text: str) -> tuple[str, str, bytes]:
+    return "text", "text/plain", text.encode()
+
+
+def clip(sound: bytes = b"sound", kind: str = "audio/webm;codecs=opus") -> tuple[str, str, bytes]:
+    return "clip", kind, sound
+
+
+async def test_voice() -> None:
+    print("\nA message with voice in it")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone, other = await paired(server), await paired(server, "Tablet")
+            to = t["parent"]
+            check((await phone.get(f"threads/{to}"))[1]["voice"] is True, "a session says that the bot can listen")
+
+            print("\n  Refused before anything of it is read")
+            read = MagicMock(wraps=web._sent_voice)
+            with patched(web, _sent_voice=read):
+                for label, asker, id_, headers, status in (
+                    ("no token", Phone(server), "voice-0000000001", {}, 401),
+                    ("another site's page", phone, "voice-0000000001", {"Origin": "http://evil.example"}, 403),
+                    ("no origin", phone, "voice-0000000001", {"Origin": ""}, 403),
+                    ("JSON", phone, "voice-0000000001", {"Content_Type": "application/json"}, 415),
+                    ("a short id", phone, "short", {}, 400),
+                    ("an odd id", phone, "voice-00000000.1", {}, 400),
+                    ("far too much", phone, "voice-0000000001", {}, 413),
+                ):
+                    if label == "far too much":  # said and not sent, so this one is written by hand
+                        got = await phone.raw(
+                            f"POST /api/v1/threads/{to}/voice/{id_} HTTP/1.1\r\nHost: {HOST}:{server._port}\r\nOrigin: {phone.base}\r\n"
+                            f"Authorization: Bearer {phone.token}\r\nContent-Type: multipart/form-data; boundary={EDGE}\r\n"
+                            f"Content-Length: {web.VOICE_BYTES * 2}\r\n\r\n", whole=False)
+                        check(" 413 " in got, label, got)
+                        continue
+                    got = await asker.say_aloud(to, id_, clip(), **headers)
+                    check(got[0] == status, label, got)
+                check((await phone.say_aloud("5", "voice-0000000001", clip()))[0] == 404, "a session that is not there")
+                with patched(inbox, hears=False):
+                    status, got = await phone.say_aloud(to, "voice-0000000001", clip())
+                    check(status == 503 and "key" in got["error"]["message"], "a bot that cannot listen says why", got)
+                    check((await phone.get(f"threads/{to}"))[1]["voice"] is False, "and so does the session")
+                check(read.call_count == 0, "no form was read for any of these", read.call_count)
+
+            print("\n  Refused while it is read")
+            clock.now += SENDS_SECS
+            small = {"VOICE_BYTES": 4_000}
+            for label, parts, status, says in (
+                ("nothing in it", (), 400, ""),
+                ("words alone", (typed(WORDS),), 400, "nothing"),
+                ("a clip without sound", (typed(WORDS), clip(b"")), 400, "nothing"),
+                ("one of two without sound", (clip(), clip(b"")), 400, "nothing"),
+                ("another kind of file", (clip(kind="audio/wav"),), 415, "kind"),
+                ("a page", (clip(kind="text/html"),), 415, "kind"),
+                ("a clip with no type", (("clip", "", b"sound"),), 415, "kind"),
+                ("a part nobody knows", (clip(), ("name", "text/plain", b"x")), 400, "form"),
+                ("words after a clip", (clip(), typed(WORDS)), 400, "form"),
+                ("words twice", (typed(WORDS), typed(WORDS), clip()), 400, "form"),
+                ("a form in the form", (("clip", "multipart/mixed; boundary=b", b"--b\r\n\r\nx\r\n--b--"),), 400, "form"),
+                ("too many clips", (clip(),) * (web.VOICE_CLIPS + 1), 413, "10 voice clips"),
+                ("too long a text", (typed("x" * (web.SAY_CHARS + 1)), clip()), 413, "16,000"),
+                ("too large a clip", (clip(b"x" * 4_001),), 413, "too much voice"),
+                ("clips that are too large together", (clip(b"x" * 2_001),) * 2, 413, "too much voice"),
+            ):
+                clock.now += SENDS_SECS
+                with patched(web, **(small if "large" in label else {})):
+                    status_, got = await phone.say_aloud(to, "voice-0000000001", *parts)
+                check(status_ == status and says in got["error"]["message"], label, (status_, got))
+            for label, form in (("no form at all", b"nothing like a form"),
+                                ("half a form", f'--{EDGE}\r\nContent-Disposition: form-data; name="clip"\r\nContent-Type: audio/ogg\r\n\r\nso'.encode()),
+                                ("odd headers", f"--{EDGE}\r\n\0: \xff\r\n\r\nx\r\n--{EDGE}--".encode("latin-1"))):
+                got = await phone.form(to, "voice-0000000001", form)
+                check(got[0] == 400 and got[1]["error"]["code"] == "bad_request", label, got)
+            check(inbox.got == [] and not server_uploads(server), "none of these reached a session", inbox.got)
+
+            print("\n  Taken")
+            clock.now += SENDS_SECS
+            sounds = [bytes([k]) * 100_000 for k in (1, 2, 3)]
+            status, got = await phone.say_aloud(to, "voice-0000000002", typed(f" {WORDS}\0 "), clip(sounds[0]), clip(sounds[1], "audio/ogg"), clip(sounds[2], "audio/mp4"))
+            check((status, got) == (200, sent_now(s)), "words and three clips are taken", got)
+            check(inbox.clips == [[Clip(sounds[0], "audio/webm"), Clip(sounds[1], "audio/ogg"), Clip(sounds[2], "audio/mp4")]], "every clip whole, and in order")
+            said = "\n\n".join((WORDS, *Postbox.HEARD))
+            check(inbox.got == [(to, said)], "with what was typed on top", inbox.got)
+            last = (await phone.get(f"threads/{to}"))[1]["events"][-1]
+            check(last["body"] == said and last["data"]["voice"] is True, "and the session shows it as voice", last)
+            check((await phone.say_aloud(to, "voice-0000000003", clip()))[0] == 200 and inbox.got[-1][1] == Postbox.HEARD[0], "a clip alone is a message")
+            ten = (await phone.say_aloud(to, "voice-0000000004", *(clip(),) * web.VOICE_CLIPS))[0]
+            check(ten == 200 and len(inbox.clips[-1]) == web.VOICE_CLIPS, "and so are ten of them", ten)
+
+            print("\n  Sent again")
+            async def never():  # noqa: ANN202
+                yield b"--"  # the headers go out with the first of it
+                await asyncio.sleep(30)
+
+            count = len(inbox.got)
+            with patched(web, _sent_voice=MagicMock(side_effect=AssertionError("read"))):
+                got = await asyncio.wait_for(phone.form(to, "voice-0000000002", never()), 5)
+            check(got == (200, sent_now(s)) and len(inbox.got) == count, "one that arrived is answered without its clips", got)
+            check((await phone.say_aloud(t["branch"], "voice-0000000002", clip()))[0] == 400, "but not as a message of another session")
+
+            clock.now += SENDS_SECS
+            with patched(inbox, hear_secs=0.3):
+                first = asyncio.create_task(phone.say_aloud(to, "voice-0000000005", clip()))
+                await until(lambda: "voice-0000000005" in inbox._hearing)
+                again = await phone.form(to, "voice-0000000005", b"")
+                check(again == await first == (200, sent_now(s)) and len(inbox.got) == count + 1, "a retry while it is written out waits for the same one", again)
+
+            async def slowly(secs: float):  # noqa: ANN202
+                yield f'--{EDGE}\r\nContent-Disposition: form-data; name="clip"\r\nContent-Type: audio/ogg\r\n\r\nsou'.encode()
+                await asyncio.sleep(secs)
+                yield f"nd\r\n--{EDGE}--\r\n".encode()
+
+            first = asyncio.create_task(phone.form(to, "voice-0000000006", slowly(2)))
+            await until(lambda: bool(server_uploads(server)))
+            status, got = await phone.say_aloud(to, "voice-0000000007", clip())
+            check(status == 429 and got["error"]["retry_after"], "one upload at a time for a phone", got)
+            check((await other.say_aloud(to, "voice-0000000008", clip()))[0] == 200, "which does not hold up another")
+            check((await phone.send(f"{to}/messages", {"id": "message-0000000099", "text": WORDS}))[0] == 200, "nor a message without voice")
+            again = await phone.say_aloud(to, "voice-0000000006", clip())
+            status, got = await first
+            check(again[0] == 200 and status == 409 and got["error"]["code"] == "stale", "the same message sent again takes the place of the first try", (again, got))
+            check([c for c in inbox.taken if c == "voice-0000000006"] and not server_uploads(server), "and arrives once")
+
+            print("\n  Too slow, and gone")
+            count = len(inbox.got)
+            with patched(web, UPLOAD_SECS=0.2):
+                status, got = await phone.form(to, "voice-0000000009", slowly(1))
+                check(status == 400 and "in time" in got["error"]["message"], "an upload has a time limit", got)
+            gone = asyncio.create_task(phone.form(to, "voice-0000000010", slowly(30)))
+            await until(lambda: bool(server_uploads(server)))
+            gone.cancel()
+            check(await until(lambda: not server_uploads(server)) and len(inbox.got) == count, "a phone that is gone leaves nothing behind")
+            clock.now += SENDS_SECS
+            with patched(inbox, unheard="Voice clip 2 has no words in it, so nothing was sent."):
+                status, got = await phone.say_aloud(to, "voice-0000000011", clip(), clip())
+                check(status == 503 and "clip 2" in got["error"]["message"] and len(inbox.got) == count, "the app hears which clip it was", got)
+            check((await phone.say_aloud(to, "voice-0000000011", clip()))[0] == 200, "and the same id can try again")
+
+            clock.now += SENDS_SECS
+            got = [(await phone.say_aloud(to, "voice-0000000011", clip()))[0] for _ in range(SENDS + 1)]
+            check(got == [200] * SENDS + [429], "and they count like any other message", got)
+
+
+def server_uploads(server: AppServer) -> dict:
+    """What is being uploaded right now."""
+    return server._api._uploads
 
 
 async def test_live_page() -> None:
@@ -1732,6 +1903,9 @@ async def answers() -> str:
                              + [await get("repos/driftwood/live/players/wren")],
                 "errors": [(await Phone(server).get("home"))[1], (await phone.get("threads/5"))[1],
                            (await phone.send(f"{t['question']}/choice", {"id": "tap-000000000001", "button": "choice:q-49:0"}))[1]],
+                # Said on both sides: the app keeps to these, and waits longer than both together.
+                "voice": {"bytes": web.VOICE_BYTES, "clips": web.VOICE_CLIPS, "kinds": sorted(web.VOICE_KINDS),
+                          "upload_secs": web.UPLOAD_SECS, "hear_secs": HEAR_SECS},
                 "sent": [(await phone.send(to, {"id": f"message-000000000{n}", "text": text}))[1]
                          for n, text in enumerate(("The three nearest, please.", f"Here is {Postbox.LIKELY_KEY}."))],
             }
@@ -1774,7 +1948,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_behind_https, test_sending, test_live_page, test_starting, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_behind_https, test_sending, test_voice, test_live_page, test_starting, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
