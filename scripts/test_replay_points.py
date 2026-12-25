@@ -171,6 +171,7 @@ def test_watcher():
         "talking about /watch arms nothing", wakes=True)
     is_([_bash("a", SOAK, timeout=600_000), _tasks(1), _end()], "moved", "a foreground run the CLI moved")
     is_([_bash("a", SOAK), _answer("a"), _end()], "done", "a foreground run that was over in the call")
+    is_([_bash("n", SOAK), _answer("n"), *BACK, _end()], "pass", "a small part in the foreground, then the job behind")
     is_([_bash("a", "cat scripts/soak.py"), _end()], "none", "looking at the job does not start it")
     is_([_bash("a", LOOP), _end()], "none", "waiting before the start is not polling the job")
     is_([_bash("a", SOAK, run_in_background=True), _answer("a", error=True), _end()], "none",

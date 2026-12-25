@@ -510,6 +510,8 @@ class Watcher:
             self.wrote_job = True
         if in_back and self.start:
             self.reach = max(self.reach, limit or BASH_BACKGROUND_SECS)
+            if self.start["how"] == "foreground" and any(runs_job(t, self.job) for t in read.ran):
+                self.start["how"] = "background"    # a small part first, then the job itself
         if not self.start:
             launched = [s for s in read.launched if runs_job(s, self.job)
                         or (self.wrote_job and not self.job.search(s))]
