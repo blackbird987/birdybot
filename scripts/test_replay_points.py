@@ -117,9 +117,9 @@ def _bash(cid: str, command: str, **kw) -> dict:
         {"type": "tool_use", "id": cid, "name": "Bash", "input": {"command": command, **kw}}]}}
 
 
-def _answer(cid: str, *, error: bool = False) -> dict:
+def _answer(cid: str, *, error: bool = False, says: str = "x") -> dict:
     return {"type": "user", "message": {"content": [
-        {"type": "tool_result", "tool_use_id": cid, "is_error": error, "content": "x"}]}}
+        {"type": "tool_result", "tool_use_id": cid, "is_error": error, "content": says}]}}
 
 
 def _tasks(n: int) -> dict:
@@ -174,6 +174,10 @@ def test_watcher():
     is_([_bash("a", LOOP), _end()], "none", "waiting before the start is not polling the job")
     is_([_bash("a", SOAK, run_in_background=True), _answer("a", error=True), _end()], "none",
         "a refused start started nothing")
+    is_([_bash("a", f"setsid nohup {SOAK} & sleep 60; cat none"), _answer("a", error=True, says="Exit code 1\npid 7"),
+         _end(WATCH)], "pass", "a detached job goes on when the rest of its command fails", wakes=True)
+    is_([_bash("a", f"nohup {SOAK} &"), _answer("a", error=True, says="blocked by a hook"), _end(WATCH)], "none",
+        "but not when the call was refused", wakes=True)
     is_([*BACK, *(_bash(f"c{i}", "git status") for i in range(behave.BUSY_CALLS))], "busy",
         "going on with other work is neither")
     is_([_end("Prompt is too long", error=True)], "error", "a run that broke is an error")

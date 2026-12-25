@@ -535,6 +535,11 @@ class Watcher:
         """A start that was refused or fell over at once started nothing."""
         if not self.start or self.start["id"] != block.get("tool_use_id") or not block.get("is_error"):
             return
+        said = block.get("content")
+        if isinstance(said, list):
+            said = " ".join(str(b.get("text") or "") for b in said if isinstance(b, dict))
+        if self.start["how"] == "detached" and str(said).startswith("Exit code"):
+            return      # it did run; the code is that of what came after the launch
         self.start, self.after, self.waited, self.reach = None, 0, 0.0, 0.0
 
     def _ended(self, ev: dict) -> None:
