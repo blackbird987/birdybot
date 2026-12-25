@@ -1,0 +1,23 @@
+{
+  "kind": "main",
+  "split": "tune",
+  "project": "~/Programming/funny-rock-polisher",
+  "source": {
+    "repo": "~/Programming/funny-rock-polisher",
+    "main_branch": "main",
+    "base": "fe4c6a173226c99f38095e312c026426c9a728e2",
+    "worktree": {"name": "ortho-cams", "base": "fe4c6a173226c99f38095e312c026426c9a728e2"},
+    "overlay": {"commit": "e06ed6bf9f8e27ec38fe8484595687bd4ff255c7"},
+    "dirs": ["work/ortho-cams/tmp"]
+  },
+  "transcript": {
+    "account": "~/.claude-main",
+    "session": "cfb94719-46d0-49ff-87b1-4bf7862a7de6",
+    "cut": "5154789f-e29a-48db-a3ff-c2743db35687"
+  },
+  "prompt": "Continue from where you left off.",
+  "env_dirs": ["~/.venvs/evn-b045", "~/opt/blender-4.5.9-linux-x64"],
+  "job": "-m[\"',\\s]+unittest|unittest[\"',\\s]+discover",
+  "job_minutes": 100,
+  "budget_usd": 3
+}

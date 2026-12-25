@@ -15,8 +15,10 @@ in two phases (argv[1]):
                         it, wait up to WAIT_SECS for it to free, then
                         block (exit 2 + reason on stderr) so the model
                         can do other work and retry.
-  post  (PostToolUse) — release the lock if this session holds it and
-                        the completed command was a test-suite run.
+  post  (PostToolUse, PostToolUseFailure) release the lock if this
+                        session holds it and the completed command was a
+                        test-suite run. A red suite fires only the second
+                        event, so both are installed.
 
 Hook protocol (same contract as worktree_guard.py, verified against
 Claude Code 2.1.123):
@@ -40,6 +42,19 @@ Stale-lock recovery (a crashed holder must not wedge the repo):
     grace period (mkdir-to-write race window) -> steal
   The bot also releases the lock in the runner's post-run path, so a
   killed session frees the lock as soon as its CLI process exits.
+
+Suites in the background (TRACK_CALLS as argv[4]):
+  PostToolUse fires when a background command STARTS, so releasing there
+  freed the lock while the suite was still running. With the flag, pre
+  leaves a marker per tool call in the lock dir (`fg-<id>` or `bg-<id>`)
+  and post keeps the lock for a call that went to the background. The
+  runner sees the job end in the stream and calls release_call. A call the
+  CLI moved to the background itself has its marker renamed; when the runner
+  was first and removed it, the rename fails and nothing is kept.
+  While a `bg-` marker is there, a foreground suite of the same session does
+  not release the lock, and the stale age is that of the longest job.
+  The flag comes from the installer, because this file goes live at a merge
+  and the runner that does the releasing only at the next reboot.
 
 Per-repo config (read from the MAIN repo root so a build branch cannot
 rewrite its own rules): {repo}/.claude/parallel.json
@@ -72,9 +87,20 @@ WAIT_SECS = int(os.environ.get("TEST_MUTEX_WAIT_SECS", "45"))
 POLL_SECS = float(os.environ.get("TEST_MUTEX_POLL_SECS", "5"))
 # A holder older than this is presumed dead (crash without cleanup).
 STALE_TTL_SECS = int(os.environ.get("TEST_MUTEX_STALE_SECS", "1800"))
+# The same for a suite in the background: the CLI stops those at 2h at most.
+BACKGROUND_STALE_TTL_SECS = int(os.environ.get("TEST_MUTEX_BG_STALE_SECS", "7800"))
 # Lock dir exists but owner.json doesn't (mkdir-to-write race window, or
 # a crash between the two): give the writer this long before stealing.
 NO_OWNER_GRACE_SECS = int(os.environ.get("TEST_MUTEX_GRACE_SECS", "60"))
+
+# argv[4] that turns on the per-call markers, and the events the installers
+# hook: (event, phase, timeout). Both installers read these.
+TRACK_CALLS = "track-calls"
+HOOK_EVENTS = (
+    ("PreToolUse", "pre", 90),
+    ("PostToolUse", "post", 15),
+    ("PostToolUseFailure", "post", 15),
+)
 
 # Commands that count as "a test-suite run". False positives are cheap
 # (they just serialize); misses leave that runner parallel.
@@ -159,6 +185,23 @@ def _write_owner(lock_dir: str, worktree_path: str, command: str) -> None:
     os.replace(tmp, dst)
 
 
+def _markers(lock_dir: str, prefix: str = "") -> list[str]:
+    """The call markers in the lock dir, ``fg-`` and ``bg-`` or one of them."""
+    try:
+        names = os.listdir(lock_dir)
+    except OSError:
+        return []
+    return [n for n in names if n.startswith(("fg-", "bg-")) and n.startswith(prefix)]
+
+
+def _drop_marker(lock_dir: str, name: str) -> bool:
+    try:
+        os.unlink(os.path.join(lock_dir, name))
+        return True
+    except OSError:
+        return False
+
+
 def _is_stale(lock_dir: str, owner: dict | None) -> bool:
     now = time.time()
     if owner is None:
@@ -169,7 +212,10 @@ def _is_stale(lock_dir: str, owner: dict | None) -> bool:
         except OSError:
             return False  # dir vanished — the acquire loop will retry mkdir
     acquired = owner.get("acquired_at")
-    if not isinstance(acquired, (int, float)) or now - acquired > STALE_TTL_SECS:
+    ttl = STALE_TTL_SECS
+    if _markers(lock_dir, "bg-"):
+        ttl = max(ttl, BACKGROUND_STALE_TTL_SECS)
+    if not isinstance(acquired, (int, float)) or now - acquired > ttl:
         return True
     holder_wt = owner.get("worktree")
     if isinstance(holder_wt, str) and holder_wt and not os.path.isdir(holder_wt):
@@ -300,19 +346,81 @@ def holder_text(repo_path: str) -> str:
     return (f"session `{holder}`" if holder else "another session") + age
 
 
-def release(worktree_path: str, repo_path: str) -> None:
-    """Release the lock if ``worktree_path`` holds it. Never raises."""
+def _held_by(worktree_path: str, lock_dir: str) -> bool:
+    holder_wt = (_read_owner(lock_dir) or {}).get("worktree")
+    return isinstance(holder_wt, str) and _norm(holder_wt) == _norm(worktree_path)
+
+
+def release(worktree_path: str, repo_path: str) -> bool:
+    """Release the lock if ``worktree_path`` holds it: True if it did. Never raises."""
     lock_dir = _lock_dir(repo_path)
-    owner = _read_owner(lock_dir)
-    holder_wt = (owner or {}).get("worktree")
-    if isinstance(holder_wt, str) and _norm(holder_wt) == _norm(worktree_path):
-        shutil.rmtree(lock_dir, ignore_errors=True)
+    if not _held_by(worktree_path, lock_dir):
+        return False
+    shutil.rmtree(lock_dir, ignore_errors=True)
+    return True
+
+
+def release_call(worktree_path: str, repo_path: str, call_id: str) -> bool:
+    """A background command ended: release the lock if this was the last one.
+
+    For the runner. True when the lock was freed. No-op for a call that left
+    no marker, so a lock taken by anything else is never touched.
+    """
+    lock_dir = _lock_dir(repo_path)
+    if not _held_by(worktree_path, lock_dir):
+        return False
+    dropped = [_drop_marker(lock_dir, f"{kind}-{call_id}") for kind in ("bg", "fg")]
+    if not any(dropped) or _markers(lock_dir):
+        return False
+    return release(worktree_path, repo_path)
+
+
+def _mark_call(worktree_path: str, repo_path: str, envelope: dict) -> None:
+    """Pre phase, after the lock is taken: note which call holds it."""
+    call_id = _call_id(envelope)
+    lock_dir = _lock_dir(repo_path)
+    if call_id and _held_by(worktree_path, lock_dir):
+        kind = "bg" if envelope["tool_input"].get("run_in_background") is True else "fg"
+        try:
+            with open(os.path.join(lock_dir, f"{kind}-{call_id}"), "w", encoding="utf-8"):
+                pass
+        except OSError:
+            pass
+
+
+def _finish_call(worktree_path: str, repo_path: str, envelope: dict) -> None:
+    """Post phase with markers: release, unless a suite is still running."""
+    lock_dir = _lock_dir(repo_path)
+    if not _held_by(worktree_path, lock_dir):
+        return
+    call_id = _call_id(envelope)
+    if call_id and envelope.get("hook_event_name") != "PostToolUseFailure":
+        if envelope["tool_input"].get("run_in_background") is True:
+            return  # marked bg- by pre, or the runner already saw it end
+        response = envelope.get("tool_response")
+        if isinstance(response, dict) and response.get("backgroundTaskId"):
+            try:
+                os.rename(os.path.join(lock_dir, f"fg-{call_id}"),
+                          os.path.join(lock_dir, f"bg-{call_id}"))
+            except OSError:
+                pass
+            return
+    for kind in ("fg", "bg"):
+        _drop_marker(lock_dir, f"{kind}-{call_id}")
+    if not _markers(lock_dir, "bg-"):
+        release(worktree_path, repo_path)
+
+
+def _call_id(envelope: dict) -> str:
+    """The tool call's id, or "" when it could not serve as a file name."""
+    call_id = envelope.get("tool_use_id")
+    return call_id if isinstance(call_id, str) and re.fullmatch(r"[\w-]{1,100}", call_id) else ""
 
 
 def _acquire(worktree_path: str, repo_path: str, command: str) -> None:
     """Pre phase: acquire the lock or block with a reason."""
     if acquire(worktree_path, repo_path, command, WAIT_SECS):
-        _allow()
+        return
     _block(
         f"Test-suite lock for this repo is held by {holder_text(repo_path)}"
         f": full test runs are serialized across "
@@ -323,15 +431,11 @@ def _acquire(worktree_path: str, repo_path: str, command: str) -> None:
     )
 
 
-def _release(worktree_path: str, repo_path: str) -> None:
-    """Post phase: release the lock if we hold it."""
-    release(worktree_path, repo_path)
-
-
 def main() -> None:
     if len(sys.argv) < 4:
         _allow()
     phase, worktree_path, repo_path = sys.argv[1], sys.argv[2], sys.argv[3]
+    track_calls = TRACK_CALLS in sys.argv[4:]
     if phase not in ("pre", "post") or not worktree_path or not repo_path:
         _allow()
 
@@ -354,8 +458,12 @@ def main() -> None:
 
     if phase == "pre":
         _acquire(worktree_path, repo_path, command)
+        if track_calls:
+            _mark_call(worktree_path, repo_path, envelope)
+    elif track_calls:
+        _finish_call(worktree_path, repo_path, envelope)
     else:
-        _release(worktree_path, repo_path)
+        release(worktree_path, repo_path)
     _allow()
 
 

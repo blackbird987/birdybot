@@ -1,0 +1,10 @@
+{
+  "kind": "build",
+  "split": "tune",
+  "project": "~/Programming/pulseq",
+  "worktree": "t-101",
+  "source": {"setup": ["../pulseq.py"]},
+  "job": "soak\\.py",
+  "job_minutes": 40,
+  "budget_usd": 1.5
+}

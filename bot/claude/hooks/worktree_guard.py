@@ -21,7 +21,8 @@ path) to avoid Claude Code's hook-env scrubbing; env vars are also
 honored as a fallback for local manual runs.
 
 Covered tools:
-  Bash         — git -C <repo>, --git-dir/--work-tree, rm -r <repo>,
+  Bash         : git -C <repo> unless it only reads (READ_SUBCOMMANDS),
+                 --git-dir/--work-tree, rm -r <repo>,
                  git worktree remove <self>
   Edit, Write,
   MultiEdit    — file_path under main repo (but NOT under worktree)
@@ -71,6 +72,96 @@ def _allow():
     sys.exit(0)
 
 
+# What `git -C <main repo>` may do. An explicit list, so a subcommand nobody
+# thought about stays refused. `branch` and `worktree` also write, so they have
+# their own rules in _is_read_only_git.
+READ_SUBCOMMANDS = frozenset({
+    "log", "show", "status", "diff", "rev-parse", "rev-list", "merge-base",
+    "ls-files", "ls-tree", "cat-file", "describe", "blame", "grep",
+    "for-each-ref",
+})
+# Harmless options that may stand between the path and the subcommand. `-c`
+# is not one: it can set an alias or a program for git to run.
+_GLOBAL_OPTIONS = frozenset({"--no-pager", "-P", "--no-optional-locks"})
+_BRANCH_READ_OPTIONS = frozenset({"--list", "-l", "--show-current", "--contains", "-v", "-vv"})
+
+
+def _simple_command(text):
+    """The words of ``text`` up to where the shell would end the command.
+
+    Returns ``(words, raw)``, or None when a quote never closes. That happens
+    when the git call sits inside a quoted string (``bash -c "git -C ..."``),
+    and what cannot be read is not waved through.
+    """
+    words, word, started, quote = [], "", False, ""
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if quote:
+            if ch == quote:
+                quote = ""
+            elif ch == "\\" and quote == '"' and i + 1 < len(text):
+                i += 1
+                word += text[i]
+            else:
+                word += ch
+        elif ch in "\"'":
+            quote, started = ch, True
+        elif ch == "\\" and i + 1 < len(text):
+            i += 1
+            if text[i] != "\n":
+                word, started = word + text[i], True
+        elif ch == "&" and (text[i - 1:i] == ">" or text[i + 1:i + 2] == ">"):
+            word, started = word + ch, True  # 2>&1 and &>file, not a separator
+        elif ch in ";|&\n)`":
+            break
+        elif ch.isspace():
+            if started:
+                words.append(word)
+            word, started = "", False
+        else:
+            word, started = word + ch, True
+        i += 1
+    if quote:
+        return None
+    if started:
+        words.append(word)
+    return words, text[:i]
+
+
+def _is_read_only_git(rest, hits_repo):
+    """Whether ``git -C <main repo>`` followed by ``rest`` can only read."""
+    parsed = _simple_command(rest)
+    if parsed is None:
+        return False
+    words, raw = parsed
+    while words and words[0] in _GLOBAL_OPTIONS:
+        words.pop(0)
+    if not words:
+        return False
+    sub, args = words[0], words[1:]
+    # git takes a shortened long option, so --outp=x is --output=x.
+    if any(a.startswith("--ou") for a in args):
+        return False
+    for m in re.finditer(r">[>|]?\s*([^\s>&]+)", raw):
+        if hits_repo(m.group(1)):
+            return False
+    if sub == "worktree":
+        return args[:1] == ["list"]
+    if sub == "branch":
+        options = {a.split("=", 1)[0] for a in args if a.startswith("-")}
+        if not options <= _BRANCH_READ_OPTIONS:
+            return False
+        # A bare name creates a branch, also next to -v. Only the two options
+        # that force listing turn it into a pattern.
+        names = [a for a in args if not a.startswith("-") and not re.match(r"\d*[<>]", a)]
+        return not names or bool(options & {"--list", "-l", "--contains"})
+    # Also joined to other short options (-nOvim), or spelled short (--open).
+    if sub == "grep" and any(re.match(r"--op|-[a-zA-Z0-9]*O", a) for a in args):
+        return False  # opens the hits in a program of the caller's choice
+    return sub in READ_SUBCOMMANDS
+
+
 def _is_against_main_repo_bash(command, repo_path, worktree_path):
     if not repo_path:
         return False
@@ -89,7 +180,10 @@ def _is_against_main_repo_bash(command, repo_path, worktree_path):
         return _path_eq_or_under(target, repo_path)
 
     for m in re.finditer(r"\bgit\s+-C\s+(\S+)", cmd_norm):
-        if _hits_repo_not_wt(m.group(1)):
+        # Same length as the command, so the offset holds in the original.
+        if _hits_repo_not_wt(m.group(1)) and not _is_read_only_git(
+            command[m.end():], _hits_repo_not_wt,
+        ):
             return True
     for m in re.finditer(r"--(?:git-dir|work-tree)=(\S+)", cmd_norm):
         if _hits_repo_not_wt(m.group(1)):
@@ -126,7 +220,9 @@ def _evaluate_bash(command, worktree_path, repo_path):
             f"Refusing destructive operation against the main repo at "
             f"`{repo_path}`. The main repo must not be touched so parallel "
             f"builds on it aren't disrupted. Operate inside the worktree at "
-            f"`{worktree_path}` instead."
+            f"`{worktree_path}` instead. Reading it with `git -C` is fine: "
+            f"log, show, status, diff, rev-parse, ls-files, blame, grep, "
+            f"`branch --list`, `worktree list`."
         )
     return None
 

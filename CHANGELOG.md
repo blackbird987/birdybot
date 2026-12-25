@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## v0.102.59, Longer waits for background jobs, and an eval for habits (2026-12-25)
+
+### Added
+- **A small eval for one habit at a time** (`scripts/replay_ab/points.py`). A case cuts a real session just before it did something, or sets up a tiny project, and asks the same model with the bot's real instructions, tools and hooks what it does next. A script scores the answer and the run stops as soon as the answer is clear, so one costs cents to three dollars, usually about a quarter. The first six cases ask whether a session waits for a long job by looking at it again and again. A replay runs in a closed box: of the disk it sees only the system folders, read-only, and a fresh copy of the project. It gets the account's sign-in but none of the bot's stored keys, and it cannot reach your other programs, this machine's own services or the home network, only the internet, because the model is there. Every run is charged to one ledger, also one that was stopped early. Harness: `scripts/test_replay_points.py`.
+
+### Changed
+- **Sessions are told to end their turn while a long job runs, and that they are woken when it ends.** The instructions still said that a background job dies with the turn, so sessions sat and looked at the log every few minutes: about 250 hours in 30 days. Replayed on real sessions and a small made-up project, the new text took that from every run to about one in five on the cases it was written on, but only from every run to nine in ten on two it had not seen. A session that already waits in a loop mostly keeps doing it. Numbers and limits: `study/findings/2026-12-25-new-waiting-instructions-helped-where-tuned-hardly-elsewhere.md`.
+- The automatic "finish the build" turn no longer says that background jobs die, and asks for the same way of waiting.
+
+### Fixed
+- **A build may read the main checkout with git again.** The guard refused every `git -C <main repo>`, also a plain `log` or `show`, and about half of its refusals were such reads. An explicit list of reading commands now passes. Everything that can write, unknown options and `--output` are still refused.
+- **A test suite in the background keeps the test lock until it ends.** The lock was freed the moment such a suite started, so a second session could start its own beside it. The bot now frees it when the job ends, also for a suite the CLI moved to the background by itself. A red suite in the foreground frees it right away instead of at the end of the session.
+- **A session may wait for a job of up to 2 hours.** The bot stopped waiting after an hour, and in a session older than 4 hours after 30 minutes, also when the job had been given more time. It now waits as long as the time limit the job was started with, plus a short margin. A job started with no limit is stopped by the CLI itself after 10 minutes, and nothing changes for a session that is silent without a job.
+- **Read-only sessions are told that Bash is off.** Only guests were told, so the bot's own reviewers and checks called it 20 to 30 times a week and got an error back.
+
 ## v0.102.58, An inbox, Later and voice in the own app (2026-12-25)
 
 ### Added

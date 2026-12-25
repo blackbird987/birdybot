@@ -82,26 +82,37 @@ What follows from that, and must not drift:
 
 - **`background_tasks_changed` is the authority**, kept in
   `_Watchdog.background_tasks`. While it lists anything, the silence limit is
-  `END_OF_TURN_BACKGROUND_MAX_SECS` (1h) instead of the grace. If a future CLI
+  `_Watchdog.background_wait_limit` instead of the grace:
+  `END_OF_TURN_BACKGROUND_MAX_SECS` (1h), or the longest `timeout` an open job's
+  call named plus the grace when that is more (2h is the CLI's maximum). The CLI
+  stops a job at its named timeout and wakes the model (probe on 2.1.354), so a
+  wait that long ends by itself. The reader loop, the note in the report and the
+  lifetime net all read that one property. If a future CLI
   stops sending it, behaviour falls back to the old kill, not to a hang.
 - **The last task ending disarms the watchdog.** The model is about to take a
   turn, and that call or a compaction can run past 30s (94-126s seen). Its own
   `result` re-arms it. A CLI that hangs in that gap falls to the stall warning
   and to the lifetime net above.
 - **The wait is not a stall.** No "quiet, /kill if stuck" card while it lasts;
-  the card names the job. Both limits still bound it.
+  the card names the job. The reader loop's limit still bounds it, and so does
+  the lifetime net: for a run past its age that is in this wait, the net's
+  silence limit is that same number plus three ticks, not the usual 30 minutes.
+  Before 2026-12-25 it was 30 minutes here too, so a session over 4h old lost any
+  job longer than that. The reader goes first because it ends the run as finished
+  and names the job; the net is for a run the reader missed. The 24h hard cap
+  applies during a wait like at any other time.
 - **A `result` is not final while a task is open or just ended.**
   `_turn_completed_successfully` says so, or a job that hits the memory ceiling
   stands the reap down and is reported as its own "started" message.
 - **Passing the ceiling adds a line to the report** naming the job, because the
   last message was written expecting to hear back and terminating the CLI stops
-  the job. A job meant to outlive the session belongs in `/watch`. The ceiling
-  is the only bound short of the lifetime net: the CLI's 10-minute limit applies
-  to a command it moved to the background itself, and a `run_in_background` job
-  with no timeout ran its full 23 minutes and woke the model in a probe. A dev
-  server left running after a finished report therefore holds the session for the
-  full hour, where it used to be cut off at 30s. The card names it, and Kill or
-  Steer ends the wait.
+  the job. A job meant to outlive the session belongs in `/watch`. The CLI has a
+  bound of its own: a `run_in_background` job with no `timeout` is stopped at 10
+  minutes and the model is woken (probe on 2.1.354, 2026-12-25; an older CLI let
+  one run its full 23 minutes). So a longer job needs its `timeout` named, and a
+  dev server left running after a finished report holds the session for those 10
+  minutes, or for as long as its call named. The card names it, and Kill or Steer
+  ends the wait.
 
 The last `result` wins in `extract_result`: its cost and `duration_api_ms` are
 already cumulative, while `num_turns` and `duration_ms` are per `result` and are

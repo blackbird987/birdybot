@@ -395,6 +395,22 @@ def test_score_and_cap(case, w: dict, tmp: Path):
         {"is_error": False, "result_text": "fixed the usage limit parser"}),
            "limit: a finished run that only mentions a limit is a result")
 
+    def no_disk():
+        raise OSError("no space left")
+
+    ran.clear()
+    scored.clear()
+    jobs = [mk(1), mk(2)]       # m1 is always limited
+    jobs[0].rebuild = no_disk
+    ab_run.run_one, ab_run.slice_headroom_mb = limited_run_one, lambda: None
+    try:
+        res = ab_run.run_all(jobs, concurrency=1, total_cap_usd=99.0, log=lambda *_: None,
+                             on_done=lambda j: scored.append(j.label), limit_wait_s=0)
+    finally:
+        ab_run.run_one, ab_run.slice_headroom_mb = orig_one, orig_room
+    _check(scored == ["m2"] and any(r.get("limit_hit") for r in res),
+           "limit: a run that cannot be set up again is marked, the round goes on")
+
     ran.clear()
     scored.clear()
     rebuilt.clear()
@@ -445,7 +461,8 @@ def test_hiding(tmp: Path):
     home = tmp / "home"
     own, other = home / ".claude-a", home / ".claude-b"
     live, runs = tmp / "live", tmp / "runs"
-    for d in (own / "projects" / "p", own / "plans", other / "projects", live / ".venv" / "bin",
+    stale, beside = tmp / "live.stale-20260807", tmp / "livelier"
+    for d in (stale, beside, own / "projects" / "p", own / "plans", other / "projects", live / ".venv" / "bin",
               live / "data" / "results", runs / "x" / "repo"):
         d.mkdir(parents=True)
     for f in (own / "history.jsonl", own / "settings.json"):
@@ -454,6 +471,8 @@ def test_hiding(tmp: Path):
     hidden = ab_run.hidden_paths(account=own, live_root=live, runs_root=runs, home=home)
     _check({live, runs, other, own / "projects", own / "plans", own / "history.jsonl"} <= set(hidden),
            "hide: live checkout, run root, other accounts, own transcripts and history")
+    _check(stale in hidden and beside not in hidden,
+           "hide: an old copy of the checkout too, another project beside it not")
     _check(own not in hidden and own / "settings.json" not in hidden and own / "todos" not in hidden,
            "hide: own account settings kept, absent paths skipped")
     _check(home not in ab_run.hidden_paths(account=own, live_root=live, runs_root=home, home=home),

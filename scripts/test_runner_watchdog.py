@@ -38,8 +38,12 @@ This test pins these contracts:
      probe.
   6. **Re-arms after the wake**: a CLI that hangs after that second `result` is
      still terminated.
-  7. **Bounds a job that never ends**: past END_OF_TURN_BACKGROUND_MAX_SECS the
-     run is ended, and the report says the job did not finish.
+  7. **Bounds a job that never ends**: past END_OF_TURN_BACKGROUND_MAX_SECS, or
+     the longer timeout the job's own call named, the run is ended, and the
+     report says the job did not finish.
+  8. **Says which tool call a job belonged to when it ends**, so the test lock
+     is released for a suite in the background. Event order is from a live CLI
+     2.1.354 probe.
 
 Run: ``python scripts/test_runner_watchdog.py``  (exit 0 on pass).
 """
@@ -61,6 +65,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from bot import config
 from bot.claude.parser import last_assistant_text
 from bot.claude.runner import ClaudeRunner
+from bot.claude.runner.watchdog import _Watchdog
 from bot.claude.types import Instance, InstanceStatus, InstanceType
 from bot.store.state import StateStore
 
@@ -566,6 +571,92 @@ async def test_background_ceiling(tmp: str, store: StateStore) -> list[str]:
     return failures
 
 
+def _bash_call(call: str, **tool_input) -> dict:
+    return {
+        "type": "assistant", "session_id": SESSION_ID,
+        "message": {"role": "assistant", "stop_reason": None, "content": [
+            {"type": "tool_use", "id": call, "name": "Bash",
+             "input": {"command": "./suite.sh", **tool_input}},
+        ]},
+    }
+
+
+def _task_started(call: str, task: str = "b0") -> dict:
+    return {"type": "system", "subtype": "task_started", "task_id": task,
+            "tool_use_id": call, "task_type": "local_bash", "session_id": SESSION_ID}
+
+
+def _tool_error(call: str) -> dict:
+    return {"type": "user", "session_id": SESSION_ID, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call, "is_error": True, "content": "refused"},
+    ]}}
+
+
+def test_wait_limit() -> list[str]:
+    """The ceiling follows the longest timeout an OPEN job's call named."""
+    failures: list[str] = []
+    instance = _make_instance("/tmp")
+    saved = (config.END_OF_TURN_BACKGROUND_MAX_SECS, config.END_OF_TURN_GRACE_SECS)
+    config.END_OF_TURN_BACKGROUND_MAX_SECS, config.END_OF_TURN_GRACE_SECS = 3600, 30
+
+    def limit(*events: dict) -> float:
+        dog = _Watchdog(None, instance, None, [], None, None)  # type: ignore[arg-type]
+        for event in events:
+            dog.background_jobs.note(event)
+        return dog.background_wait_limit
+
+    def job(call: str, **args) -> list[dict]:
+        return [_bash_call(call, run_in_background=True, **args)]
+
+    opened = [_tasks_changed(JOB), _task_started("toolu_a")]
+    try:
+        for name, want, events in (
+            ("no timeout named", 3600, job("toolu_a") + opened),
+            ("a short one", 3600, job("toolu_a", timeout=600_000) + opened),
+            ("90 minutes", 5430, job("toolu_a", timeout=5_400_000) + opened),
+            ("more than the CLI allows", 7230, job("toolu_a", timeout=99_000_000) + opened),
+            ("a job that is gone", 3600, job("toolu_a", timeout=5_400_000) + opened + [_tasks_changed()]),
+            ("a foreground call", 3600, [_bash_call("toolu_a", timeout=5_400_000)] + opened),
+        ):
+            got = limit(*events)
+            if got != want:
+                failures.append(f"{name}: expected {want}, got {got}")
+    finally:
+        config.END_OF_TURN_BACKGROUND_MAX_SECS, config.END_OF_TURN_GRACE_SECS = saved
+    return failures
+
+
+async def test_job_end_names_its_call(tmp: str, store: StateStore) -> list[str]:
+    failures: list[str] = []
+    repo_dir = os.path.join(tmp, "wd_bg_call")
+    os.makedirs(repo_dir, exist_ok=True)
+    runner = ClaudeRunner(store=store)
+    released: list[str] = []
+    runner._release_test_mutex_call = lambda repo, wt, call: released.append(call)  # type: ignore[method-assign]
+    runner._copy_session_from_worktree = lambda *a: None  # type: ignore[method-assign]
+    instance = _make_instance(repo_dir)
+    instance.worktree_path = os.path.join(repo_dir, ".worktrees", "t-1")
+    proc = _FakeProc()
+    _push(
+        proc,
+        _bash_call("toolu_refused", run_in_background=True), _tool_error("toolu_refused"),
+        _bash_call("toolu_a", run_in_background=True), _tasks_changed(JOB), _task_started("toolu_a"),
+        _tasks_changed(JOB, "Build"), _task_started("toolu_b", "b1"),
+        # A task that fails is reported by its own events, not a second time here.
+        _tool_error("toolu_b"),
+        _tasks_changed(JOB),
+    )
+    proc.stdout.push_eof()
+    proc.returncode = 0
+    await asyncio.wait_for(
+        runner._stream_output(proc, instance, None, None),  # type: ignore[arg-type]
+        timeout=20,
+    )
+    if released != ["toolu_refused", "toolu_b"]:
+        failures.append(f"expected the refused call and the ended job, got {released!r}")
+    return failures
+
+
 # ---------------------------------------------------------------------------
 # Suite runner
 # ---------------------------------------------------------------------------
@@ -585,6 +676,8 @@ async def _amain() -> int:
         sync_fails = test_sidechain_filtered()
         if sync_fails:
             all_failures.append(("sidechain_filtered", sync_fails))
+        if sync_fails := test_wait_limit():
+            all_failures.append(("wait_limit", sync_fails))
 
         for name, coro in (
             ("trips_on_silence", test_watchdog_trips_on_silence(tmp, store)),
@@ -595,6 +688,7 @@ async def _amain() -> int:
             ("no_stall_warning_during_wait", test_no_stall_warning_during_wait(tmp, store)),
             ("rearms_after_wake", test_rearms_after_wake(tmp, store)),
             ("background_ceiling", test_background_ceiling(tmp, store)),
+            ("job_end_names_its_call", test_job_end_names_its_call(tmp, store)),
         ):
             fails = await coro
             if fails:
@@ -614,7 +708,7 @@ async def _amain() -> int:
                 print(f"    - {f}")
         return 1
 
-    print("PASS: end-of-turn watchdog regression suite (8 cases)")
+    print("PASS: end-of-turn watchdog regression suite (10 cases)")
     return 0
 
 

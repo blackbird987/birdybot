@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from bot import config
 from bot.claude import memory
+from bot.claude.parser import BackgroundJobs
 from bot.claude.runner.common import _notify
 from bot.claude.runner.reaping import (
     _capture_process_snapshot,
@@ -33,6 +34,9 @@ if TYPE_CHECKING:
     from bot.claude.types import Instance
 
 log = logging.getLogger(__name__)
+
+# Watchdog ticks the reader loop gets to end a wait before the lifetime check may.
+_READER_MARGIN_TICKS = 3
 
 
 class _Watchdog:
@@ -63,6 +67,8 @@ class _Watchdog:
         # anything, a quiet session after its turn ended is waiting, not hung:
         # the CLI wakes the model when the job ends.
         self.background_tasks: list[str] = []
+        # The same tasks by the tool call that started them.
+        self.background_jobs = BackgroundJobs()
 
         self.lifetime_exceeded = False
         # Set alongside lifetime_exceeded so the failure the user reads can say
@@ -95,6 +101,29 @@ class _Watchdog:
         self._old_but_alive_logged = float("-inf")
         self._mem_last_checked = 0.0
         self._mem_warned = False
+
+    @property
+    def background_wait_limit(self) -> float:
+        """How long the CLI may be silent after its turn with a job open.
+
+        A job that named a longer ``timeout`` than the usual limit gets that
+        long: the CLI stops it there and wakes the model, so waiting on it ends
+        by itself. The reader loop and the lifetime check both read this.
+        """
+        named = min(self.background_jobs.longest_timeout(), config.BACKGROUND_TIMEOUT_MAX_SECS)
+        if named:
+            named += config.END_OF_TURN_GRACE_SECS
+        return max(config.END_OF_TURN_BACKGROUND_MAX_SECS, named)
+
+    def _silence_limit(self) -> float:
+        """How long a run past its age may be silent before it counts as orphaned.
+
+        For a session waiting on its job, a little past the reader loop's own
+        limit: the reader ends the run cleanly, this only catches one it missed.
+        """
+        if self.end_of_turn_seen and self.background_tasks:
+            return self.background_wait_limit + _READER_MARGIN_TICKS * config.WATCHDOG_TICK_SECS
+        return config.MAX_PROCESS_SILENCE_SECS
 
     def stand_down(self) -> None:
         """Forget a reap the run's own ending has overruled.
@@ -151,10 +180,8 @@ class _Watchdog:
             hit_hard_cap = (
                 hard_cap > 0 and elapsed_since_start > hard_cap
             )
-            silent_enough = (
-                elapsed_since_output
-                >= config.MAX_PROCESS_SILENCE_SECS
-            )
+            silence_limit = self._silence_limit()
+            silent_enough = elapsed_since_output >= silence_limit
             if not silent_enough and not hit_hard_cap:
                 # Old is not orphaned. Logged on its own slow cadence
                 # so a legitimate all-day run still leaves a trail
@@ -170,7 +197,7 @@ class _Watchdog:
                         "(reap after %ds silent)",
                         self._instance.id, int(elapsed_since_start),
                         int(elapsed_since_output),
-                        config.MAX_PROCESS_SILENCE_SECS,
+                        int(silence_limit),
                     )
             else:
                 self.lifetime_exceeded = True

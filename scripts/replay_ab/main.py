@@ -10,6 +10,9 @@ Usage::
     python scripts/replay_ab/main.py score <run-dir>     # re-score after a scoring fix
     python scripts/replay_ab/main.py clean <run-dir>
 
+Short cases, one moment of a session and one yes or no question about it, are
+run by points.py instead.
+
 A run directory lives under ``~/.cache/replay-ab/runs/<run-id>/`` (or
 ``$REPLAY_AB_HOME``), never under the bot's ``data/``::
 
@@ -51,6 +54,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from common import RUNS_ROOT, assert_outside_live_data, read_json, write_json  # noqa: E402
+from cost import Ledger  # noqa: E402
 import extract as extract_mod  # noqa: E402
 import prompt as prompt_mod  # noqa: E402
 import run as run_mod  # noqa: E402
@@ -139,7 +143,7 @@ def cmd_run(args) -> int:
               f"{len(s['diff']['files'])} files, overlap {s['diff']['file_jaccard']}")
 
     run_mod.run_all(jobs, concurrency=args.max_parallel, total_cap_usd=args.budget,
-                    on_done=on_done)
+                    on_done=on_done, ledger=Ledger(args.ledger) if args.ledger else None)
     # A replicate the cap never started still holds a forked transcript in
     # the account's projects/, where it would sit in every session listing.
     for job in jobs:
@@ -168,7 +172,9 @@ def _metric(s: dict) -> dict:
         "own": (own["passed"] / own["total"]) if own.get("total") else None,
         "ok": 1.0 if s["run_ok"] else 0.0,
         "turns": st.get("num_turns"),
-        "cost": st.get("total_cost_usd"),
+        # Runs scored before 2026-12-25 have only the CLI's total, which on a
+        # resumed session includes what the original one had spent.
+        "cost": st["own_cost_usd"] if st.get("own_cost_usd") is not None else st.get("total_cost_usd"),
         "wall": st.get("wall_s"),
         "files": len(s["diff"]["files"]),
         "overlap": s["diff"]["file_jaccard"],
@@ -279,6 +285,8 @@ def main(argv=None) -> int:
     r.add_argument("--max-parallel", type=int, default=2)
     r.add_argument("--suite", action="store_true", help="also run scripts/run_harnesses.py per replicate")
     r.add_argument("--run-id", default=None)
+    r.add_argument("--ledger", type=Path, default=None,
+                   help="count --budget over every run written to this file, not just this one")
     rp = sub.add_parser("report")
     rp.add_argument("run_dir")
     sc = sub.add_parser("score")
@@ -288,6 +296,8 @@ def main(argv=None) -> int:
     c.add_argument("run_dir")
     c.add_argument("--all", action="store_true", help="also delete the results")
     args = ap.parse_args(argv)
+    if args.cmd == "run":
+        run_mod.stop_on_signal()
     return {"run": cmd_run, "report": cmd_report, "score": cmd_score, "clean": cmd_clean,
             "extract": cmd_extract}[args.cmd](args)
 

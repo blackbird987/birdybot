@@ -20,6 +20,7 @@ from bot.procutil import run_capture
 from bot.claude import sandbox
 from bot.claude.branch_utils import canonical_branch, clear_stale_branches
 from bot.claude.gitpaths import git_common_dir
+from bot.claude.hooks import test_mutex
 from bot.claude.provider import ProviderConfig
 from bot.claude.types import (
     Instance, InstanceOrigin, InstanceStatus, merge_msg_is_failure,
@@ -230,8 +231,8 @@ class WorktreeMixin:
         merge back into the repo's default branch.
 
         Guard hook (worktree_guard.py, PreToolUse) covers:
-          - Bash: git -C <repo>, --git-dir/--work-tree <repo>, rm -r <repo>,
-            git worktree remove <self>
+          - Bash: git -C <repo> that can write, --git-dir/--work-tree <repo>,
+            rm -r <repo>, git worktree remove <self>
           - Edit/Write/MultiEdit/NotebookEdit: any file_path/notebook_path
             under the main repo but not under the worktree (path-poisoning
             from a resumed planning session)
@@ -239,7 +240,9 @@ class WorktreeMixin:
         Test-mutex hook (test_mutex.py, gated on TEST_MUTEX_ENABLED):
           - Bash PreToolUse: acquire the per-repo test-suite lock (or
             wait/block) when the command is a full test-suite run
-          - Bash PostToolUse: release the lock when the run finishes
+          - Bash PostToolUse and PostToolUseFailure: release the lock when
+            the run finishes. A run in the background keeps it until the
+            runner sees the job end (_release_test_mutex_call)
 
         Schema is the canonical Claude Code form:
           {"hooks": {"PreToolUse": [{"matcher": "Bash|Edit|Write|MultiEdit|NotebookEdit",
@@ -299,10 +302,7 @@ class WorktreeMixin:
         if config.TEST_MUTEX_ENABLED:
             mutex_script = _HOOKS_DIR / "test_mutex.py"
             if mutex_script.is_file():
-                for event, phase, timeout in (
-                    ("PreToolUse", "pre", 90),
-                    ("PostToolUse", "post", 15),
-                ):
+                for event, phase, timeout in test_mutex.HOOK_EVENTS:
                     mutex_entries.append((event, {
                         "matcher": "Bash",
                         "_owner": "claude-telegram-bot-test-mutex",
@@ -311,7 +311,8 @@ class WorktreeMixin:
                                 "type": "command",
                                 "command": (
                                     f'"{python_exe}" "{mutex_script}" {phase} '
-                                    f'"{wt_dir}" "{repo_path}"'
+                                    f'"{wt_dir}" "{repo_path}" '
+                                    f'{test_mutex.TRACK_CALLS}'
                                 ),
                                 "timeout": timeout,
                             }
@@ -356,13 +357,13 @@ class WorktreeMixin:
         # Group the bot's entries by hook event, then for each event drop
         # any prior bot-owned entries (all `_owner` values share the
         # "claude-telegram-bot" prefix) and append the fresh ones.
-        # PostToolUse starts present-but-empty so a re-install with the
+        # The mutex events start present-but-empty so a re-install with the
         # test mutex flipped OFF sweeps stale mutex entries instead of
         # leaving them active.
         new_entries: dict[str, list[dict]] = {
-            "PreToolUse": [bot_hook_entry],
-            "PostToolUse": [],
+            event: [] for event, _, _ in test_mutex.HOOK_EVENTS
         }
+        new_entries["PreToolUse"].append(bot_hook_entry)
         for event, entry in mutex_entries:
             new_entries.setdefault(event, []).append(entry)
 
@@ -436,6 +437,21 @@ class WorktreeMixin:
         )
 
     @staticmethod
+    def _release_test_mutex_call(
+        repo_path: str | None, worktree_path: str | None, call_id: str,
+    ) -> None:
+        """Free the test-suite mutex when a suite in the background has ended.
+
+        The hook cannot: its post phase runs when the job starts. No-op for a
+        job that never held the lock.
+        """
+        if not repo_path or not worktree_path:
+            return
+        if test_mutex.release_call(worktree_path, repo_path, call_id):
+            log.info("Released test-suite mutex for %s: background suite ended (%s)",
+                     repo_path, worktree_path)
+
+    @staticmethod
     def _release_test_mutex(
         repo_path: str | None, worktree_path: str | None,
     ) -> None:
@@ -449,23 +465,7 @@ class WorktreeMixin:
         """
         if not repo_path or not worktree_path:
             return
-        lock_dir = Path(repo_path) / ".worktrees" / ".test-mutex"
-        try:
-            data = _json_mod.loads(
-                (lock_dir / "owner.json").read_text(encoding="utf-8")
-            )
-            holder = str(data.get("worktree", ""))
-        except (OSError, ValueError):
-            return
-
-        def _norm(p: str) -> str:
-            # Case-fold only on Windows — mirrors _norm in hooks/test_mutex.py
-            # so both sides agree on what "same worktree" means.
-            p = p.replace("\\", "/").rstrip("/")
-            return p.lower() if os.name == "nt" else p
-
-        if holder and _norm(holder) == _norm(str(worktree_path)):
-            shutil.rmtree(lock_dir, ignore_errors=True)
+        if test_mutex.release(worktree_path, repo_path):
             log.info(
                 "Released test-suite mutex for %s (was held by %s)",
                 repo_path, worktree_path,

@@ -36,18 +36,24 @@ def parse_stream_line(line: str) -> dict | None:
         return None
 
 
+def _content_blocks(event: dict, block_type: str):
+    """Yield the blocks of one type in a message event."""
+    content = event.get("content", [])
+    if not content:
+        msg = event.get("message", {})
+        if isinstance(msg, dict):
+            content = msg.get("content", [])
+    for block in content if isinstance(content, list) else []:
+        if isinstance(block, dict) and block.get("type") == block_type:
+            yield block
+
+
 def iter_tool_blocks(event: dict):
     """Yield (tool_name, tool_input) for each tool_use block in an event."""
     etype = event.get("type", "")
     if etype == "assistant":
-        content = event.get("content", [])
-        if not content:
-            msg = event.get("message", {})
-            if isinstance(msg, dict):
-                content = msg.get("content", [])
-        for block in content if isinstance(content, list) else []:
-            if isinstance(block, dict) and block.get("type") == "tool_use":
-                yield block.get("name", ""), block.get("input", {})
+        for block in _content_blocks(event, "tool_use"):
+            yield block.get("name", ""), block.get("input", {})
     elif etype == "content_block_start":
         cb = event.get("content_block", {})
         if cb.get("type") == "tool_use":
@@ -182,6 +188,64 @@ def open_background_tasks(event: dict) -> list[str] | None:
         for t in (tasks if isinstance(tasks, list) else [])
         if isinstance(t, dict)
     ]
+
+
+class BackgroundJobs:
+    """Which tool call each background task belongs to, read from the stream.
+
+    ``background_tasks_changed`` says what is open but not whose it is, and it
+    comes just before the ``task_started`` that does, so the two are joined when
+    asked and not when a task starts.
+    """
+
+    def __init__(self) -> None:
+        self._open: set[str] = set()
+        self._call_of: dict[str, str] = {}
+        self._timeout_of: dict[str, float] = {}
+
+    def longest_timeout(self) -> float:
+        """The longest ``timeout`` in seconds that an open job's call named, or 0."""
+        return max((self._timeout_of.get(self._call_of.get(t, ""), 0.0) for t in self._open),
+                   default=0.0)
+
+    def note(self, event: dict) -> list[str]:
+        """Take one event. Returns the ids of the tool calls that just ended.
+
+        A call that came back as an error without starting a task counts as
+        ended too: a hook refused it, so no task event will ever name it.
+        """
+        kind = event.get("type")
+        if kind == "assistant":
+            for block in _content_blocks(event, "tool_use"):
+                args = block.get("input")
+                if isinstance(args, dict) and args.get("run_in_background") is True:
+                    ms = args.get("timeout")
+                    if isinstance(ms, (int, float)) and isinstance(block.get("id"), str):
+                        self._timeout_of[block["id"]] = ms / 1000
+            return []
+        if kind == "user":
+            started = set(self._call_of.values())
+            return [
+                call for block in _content_blocks(event, "tool_result")
+                if block.get("is_error")
+                and isinstance(call := block.get("tool_use_id"), str)
+                and call not in started
+            ]
+        if kind != "system":
+            return []
+        if event.get("subtype") == "task_started":
+            task, call = event.get("task_id"), event.get("tool_use_id")
+            if isinstance(task, str) and isinstance(call, str):
+                self._call_of[task] = call
+        elif event.get("subtype") == "background_tasks_changed":
+            tasks = event.get("tasks")
+            now_open = {
+                t["task_id"] for t in (tasks if isinstance(tasks, list) else [])
+                if isinstance(t, dict) and isinstance(t.get("task_id"), str)
+            }
+            ended, self._open = self._open - now_open, now_open
+            return [self._call_of[t] for t in sorted(ended) if t in self._call_of]
+        return []
 
 
 def last_assistant_text(events: list[dict]) -> str:

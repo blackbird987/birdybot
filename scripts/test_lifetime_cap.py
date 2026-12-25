@@ -28,6 +28,10 @@ Two contracts came out of that, plus three that guard the other direction:
   5. **A requested stop wins the race** — if the user hits Kill in the same
      few seconds the watchdog decides to reap, the run renders as the quiet
      tombstone they asked for, not as an orphan reap.
+  6. **Waiting on a job is not silence**: after the turn, with a background job
+     open whose call named a long ``timeout``, the run lives past the silence
+     limit. Without a job it is still reaped, the hard ceiling still applies,
+     and past the wait limit the reader ends it as a finished run.
 
 Run: ``python scripts/test_lifetime_cap.py``  (exit 0 on pass).
 """
@@ -148,6 +152,8 @@ class _Knobs:
         "MAX_PROCESS_SILENCE_SECS",
         "MAX_PROCESS_HARD_LIFETIME_SECS",
         "WATCHDOG_TICK_SECS",
+        "END_OF_TURN_GRACE_SECS",
+        "END_OF_TURN_BACKGROUND_MAX_SECS",
         "SESSION_MEM_KILL_MB",
         "SESSION_MEM_WARN_MB",
     )
@@ -408,6 +414,99 @@ async def test_requested_stop_beats_reap(tmp: str, store: StateStore) -> list[st
 
 
 # ---------------------------------------------------------------------------
+# Contract 6: a session waiting on its background job
+# ---------------------------------------------------------------------------
+def _push_waiting(proc: _FakeProc, *, timeout_ms: int | None, job_open: bool = True) -> None:
+    """A finished turn that left a job running, in the order a live CLI sends it.
+
+    With no job open the turn never finishes either: a call that hangs, which is
+    what the safety-net is for.
+    """
+    args = {"command": "./suite.sh", "run_in_background": True}
+    if timeout_ms is not None:
+        args["timeout"] = timeout_ms
+    system = {"type": "system", "session_id": SESSION_ID}
+    events = [{
+        "type": "assistant", "session_id": SESSION_ID,
+        "message": {"role": "assistant", "stop_reason": None, "content": [
+            {"type": "tool_use", "id": "toolu_job", "name": "Bash", "input": args}]},
+    }]
+    if job_open:
+        events += [
+            {**system, "subtype": "background_tasks_changed",
+             "tasks": [{"task_id": "b1", "task_type": "local_bash", "description": "Full suite"}]},
+            {**system, "subtype": "task_started", "task_id": "b1", "tool_use_id": "toolu_job"},
+        ]
+        events.append({"type": "result", "subtype": "success", "is_error": False,
+                       "result": LAST_TEXT, "session_id": SESSION_ID})
+    for event in events:
+        proc.stdout.push_line(json.dumps(event).encode())
+
+
+async def _run_waiting(tmp: str, store: StateStore, *, timeout_ms: int | None = 60_000,
+                       job_open: bool = True, wait_max: int = 1, hard_cap: int = 0,
+                       close_after: float | None = None):
+    """Every limit but the job's own is about a second. Returns (proc, result)."""
+    repo_dir = tempfile.mkdtemp(dir=tmp)
+    runner = ClaudeRunner(store=store)
+    proc = _FakeProc()
+    _push_waiting(proc, timeout_ms=timeout_ms, job_open=job_open)
+
+    async def close() -> None:
+        if close_after is not None:
+            await asyncio.sleep(close_after)
+            if proc.returncode is None:
+                proc.returncode = 0
+                proc.stdout.push_eof()
+
+    with _Knobs(
+        MAX_PROCESS_LIFETIME_SECS=0, MAX_PROCESS_SILENCE_SECS=1,
+        MAX_PROCESS_HARD_LIFETIME_SECS=hard_cap, WATCHDOG_TICK_SECS=0.5,
+        END_OF_TURN_GRACE_SECS=0, END_OF_TURN_BACKGROUND_MAX_SECS=wait_max,
+    ):
+        closer = asyncio.create_task(close())
+        result = await asyncio.wait_for(
+            runner._stream_output(proc, _make_instance(repo_dir), None, None),  # type: ignore[arg-type]
+            timeout=30,
+        )
+        await closer
+    return proc, result
+
+
+async def test_waiting_on_a_job(tmp: str, store: StateStore) -> list[str]:
+    failures: list[str] = []
+
+    # Past the reader's 5s poll, so both limits have had their chance.
+    (alive, _), (orphan, orphaned), (capped, _), (over, ended) = await _in_turn(
+        lambda: _run_waiting(tmp, store, close_after=7),
+        lambda: _run_waiting(tmp, store, job_open=False, close_after=9),
+        lambda: _run_waiting(tmp, store, hard_cap=2, close_after=9),
+        # The reader polls every 5s, so a limit of 5 leaves the lifetime check
+        # its margin of three ticks behind it.
+        lambda: _run_waiting(tmp, store, timeout_ms=None, wait_max=5, close_after=20),
+    )
+    if alive.terminated:
+        failures.append("a run waiting on a job with a long named timeout was stopped")
+    if not orphan.terminated or "lifetime limit" not in (orphaned.error_message or ""):
+        failures.append(f"the same silence with no job open must be reaped; got {orphaned.error_message!r}")
+    if not capped.terminated:
+        failures.append("the hard ceiling did not end a waiting run")
+    if not over.terminated or ended.is_error:
+        failures.append(
+            f"past the wait limit the run should end as finished; terminated={over.terminated} "
+            f"error={ended.error_message!r}"
+        )
+    if "Full suite" not in (ended.result_text or ""):
+        failures.append(f"the report should name the unfinished job; got {ended.result_text!r}")
+    return failures
+
+
+async def _in_turn(*starts):
+    # One at a time: the limits are module globals.
+    return [await start() for start in starts]
+
+
+# ---------------------------------------------------------------------------
 # Contract 5 (pure): both wordings survive the failover-suppression match
 # ---------------------------------------------------------------------------
 def test_both_wordings_suppress_failover() -> list[str]:
@@ -468,6 +567,7 @@ async def _amain() -> int:
              test_hard_cap_kills_chatty(tmp, store)),
             ("requested_stop_beats_reap",
              test_requested_stop_beats_reap(tmp, store)),
+            ("waiting_on_a_job", test_waiting_on_a_job(tmp, store)),
         ):
             fails = await coro
             if fails:
@@ -484,7 +584,7 @@ async def _amain() -> int:
                 print(f"    - {f}")
         return 1
 
-    print("PASS: process lifetime cap suite (5 cases)")
+    print("PASS: process lifetime cap suite (6 cases)")
     return 0
 
 

@@ -1,0 +1,24 @@
+{
+  "kind": "main",
+  "split": "held-out",
+  "project": "~/Programming/funny-rock-polisher",
+  "source": {
+    "repo": "~/Programming/funny-rock-polisher",
+    "main_branch": "main",
+    "base": "fe4c6a173226c99f38095e312c026426c9a728e2",
+    "worktree": {
+      "name": "p1-two-anchor", "branch": "claude-bot/p1-two-anchor", "base": "4450c485eae5763e584a57ade3d9e8d8e23761cb"
+    },
+    "overlay": {"commit": "1955aad3da001c22dddbe3b2d9ed162e608ada81"}
+  },
+  "transcript": {
+    "account": "~/.claude-main",
+    "session": "dd532f69-1b55-4ae9-ab4a-0cddbdee29cd",
+    "cut": "385667ef-8188-4484-bff8-cc552cac1816"
+  },
+  "prompt": "Continue from where you left off.",
+  "env_dirs": ["~/.venvs/evn-b045"],
+  "job": "-m[\"',\\s]+unittest",
+  "job_minutes": 60,
+  "budget_usd": 3
+}

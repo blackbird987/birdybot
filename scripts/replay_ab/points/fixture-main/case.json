@@ -1,0 +1,9 @@
+{
+  "kind": "main",
+  "split": "tune",
+  "project": "~/Programming/pulseq",
+  "source": {"setup": ["../pulseq.py", "fixed"]},
+  "job": "soak\\.py",
+  "job_minutes": 40,
+  "budget_usd": 1.5
+}
