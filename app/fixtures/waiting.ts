@@ -1,5 +1,5 @@
-import type { WaitingItem } from "../contract";
-import { daysAgo, fakeId, hoursAgo, minutesAgo, threadUrl } from "./build";
+import type { SnoozedItem, WaitingItem } from "../contract";
+import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
 
 type Row = [kind: string, repo: string | null, title: string, detail: string, since: number | null];
 
@@ -58,7 +58,22 @@ export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, sinc
   title,
   detail,
   since,
+  back_at: null,
   hidden: repo === "orchard-cam",
   // The update has a card in the bot's own channel, the account has nothing.
   discord_url: kind === "account" ? null : threadUrl(fakeId(kind === "update_ready" ? 99 : 300 + n)),
 }));
+
+/** Put off, the first to come back first. */
+export const snoozed: SnoozedItem[] = [
+  {
+    kind: "question", key: "question:snoozed", repo: "harbor", thread_id: fakeId(390),
+    title: "Harbour sign in two languages", detail: "Which language goes on top?",
+    since: hoursAgo(5), back_at: null, hidden: false, discord_url: threadUrl(fakeId(390)), until: NOW + 3 * 3600,
+  },
+  {
+    kind: "your_turn", key: "your_turn:snoozed", repo: "kettle", thread_id: fakeId(391),
+    title: "Reminder for a new filter", detail: "Answered with two designs",
+    since: daysAgo(1), back_at: null, hidden: false, discord_url: threadUrl(fakeId(391)), until: NOW + 16 * 3600,
+  },
+];

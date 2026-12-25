@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ActiveSessions, FamilySummary, LiveSession, ParentLink, ThreadState, ThreadSummary, WaitingItem } from "../../contract";
+import type { ActiveSessions, FamilySummary, LiveSession, ParentLink, SnoozedItem, ThreadState, ThreadSummary, WaitingItem } from "../../contract";
 import { NOW } from "../../fixtures/build";
 import { doneMembers, repoPage } from "../../fixtures/home";
 import {
@@ -17,7 +17,7 @@ const child = (id: string, round: number | null, state?: ThreadState, repo = "ha
 };
 const waits = (threadId: string | null, kind: string, ago = 60): WaitingItem => ({
   kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "",
-  since: NOW - ago, hidden: false, discord_url: null,
+  since: NOW - ago, back_at: null, hidden: false, discord_url: null,
 });
 const runs = (threadId: string, ago = 60, headline = ""): LiveSession => ({
   instance_id: `q-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, headline, activity: "",
@@ -29,17 +29,19 @@ const family = (active: ThreadSummary[], done: FamilySummary["done"] = []): Fami
     parent: thread("1"), active, done,
     counts: {
       running: count("running") + count("queued"), needs_you: count("waiting"), your_turn: count("your_turn"), failed: count("failed"),
-      done: done.reduce((sum, d) => sum + d.count, 0),
+      snoozed: count("snoozed"), done: done.reduce((sum, d) => sum + d.count, 0),
     },
   };
 };
 const group = (some: Partial<ActiveSessions>, threads?: ThreadSummary[]) => {
-  const groups = groupSessions({ generated_at: NOW, waiting: [], running: [], families: [], ...some }, threads);
+  const groups = groupSessions({ generated_at: NOW, waiting: [], running: [], snoozed: [], families: [], ...some }, threads);
   const { needsYou, running, yourTurn, pinned } = groups;
   const keys = (entries: Entry[]) => entries.map((e) => e.key);
   return { needsYou: keys(needsYou), running: keys(running), yourTurn: keys(yourTurn), pinned: keys(pinned) };
 };
 const NONE = { needsYou: [], running: [], yourTurn: [], pinned: [] };
+/** Put off for an hour. */
+const off = (threadId: string, kind = "your_turn", ago = 60): SnoozedItem => ({ ...waits(threadId, kind, ago), until: NOW + 3600 });
 
 describe("which group a session is in", () => {
   it("your turn apart from everything else that waits", () => {
@@ -61,6 +63,23 @@ describe("which group a session is in", () => {
   it("what needs you does not go away by itself", () => {
     expect(group({ waiting: [waits("7", "question", 90 * 86_400)] })).toEqual({ ...NONE, needsYou: ["7"] });
   });
+  it("one that was put off counts from when it came back", () => {
+    const old = 30 * 86_400;
+    const back = (kind: string, ago: number) => group({ waiting: [{ ...waits("7", kind, old), back_at: NOW - ago }] });
+    expect(back("your_turn", YOUR_TURN_FOR)).toEqual({ ...NONE, yourTurn: ["7"] });
+    expect(back("your_turn", YOUR_TURN_FOR + 1)).toEqual(NONE);
+    expect(back("failed_run", FAILED_FOR)).toEqual({ ...NONE, needsYou: ["7"] });
+    expect(back("failed_run", FAILED_FOR + 1)).toEqual(NONE);
+    // Something new after it came back makes it younger, never older.
+    expect(group({ waiting: [{ ...waits("7", "your_turn", 60), back_at: NOW - old }] })).toEqual({ ...NONE, yourTurn: ["7"] });
+    // It is the newest one on the list again.
+    const waiting = [waits("8", "your_turn", 120), { ...waits("7", "your_turn", old), back_at: NOW - 60 }, waits("9", "your_turn", 90)];
+    expect(group({ waiting }).yourTurn).toEqual(["7", "9", "8"]);
+  });
+  it("one that is put off is only under what is", () => {
+    const threads = [thread("7", "snoozed", { pinned: true }), thread("8", "completed", { pinned: true })];
+    expect(group({ snoozed: [off("7")] }, threads)).toEqual({ ...NONE, pinned: ["8"] });
+  });
   it("also without a thread, or without knowing since when", () => {
     expect(group({ waiting: [waits(null, "update_ready"), { ...waits("7", "your_turn"), since: null }] }))
       .toEqual({ ...NONE, needsYou: ["update_ready:null"], yourTurn: ["7"] });
@@ -76,7 +95,7 @@ describe("which group a session is in", () => {
 
 describe("the line for what works", () => {
   const all = (running: LiveSession[], families: FamilySummary[] = []) =>
-    workingText(groupSessions({ generated_at: NOW, waiting: [], running, families }).running);
+    workingText(groupSessions({ generated_at: NOW, waiting: [], running, snoozed: [], families }).running);
   it("names what is not simply working", () => {
     expect(all([runs("7"), runs("8")])).toBe("2 working");
     expect(all([runs("7"), { ...runs("8"), state: "stalled" }, { ...runs("9"), state: "queued" }])).toBe("1 working, 1 stalled, 1 queued");
@@ -91,13 +110,14 @@ describe("the line for what works", () => {
 
 it("an empty inbox says what is true of the rest", () => {
   const says = (some: Partial<ActiveSessions>, notSent = 0, threads: ThreadSummary[] = []) =>
-    emptyInbox(groupSessions({ generated_at: NOW, waiting: [], running: [], families: [], ...some }, threads), notSent);
+    emptyInbox(groupSessions({ generated_at: NOW, waiting: [], running: [], snoozed: [], families: [], ...some }, threads), notSent);
   expect(says({})).toBe("Nothing needs you and nothing is running");
   expect(says({}, 0, [thread("7", "completed", { pinned: true })])).toBe("Nothing needs you and nothing is running");
   expect(says({ running: [runs("7")] })).toBe("Nothing needs you right now");
   expect(says({ waiting: [waits("7", "your_turn")] })).toBeNull();
   expect(says({ waiting: [waits("7", "question")] })).toBeNull();
   expect(says({}, 1)).toBeNull();
+  expect(says({ snoozed: [off("7")] })).toBe("Nothing needs you right now");
 });
 
 it("a new line of output does not move a row", () => {
@@ -137,10 +157,10 @@ describe("a family", () => {
     const link: ParentLink = { thread_id: "5", title: "Thread 5", repo: "harbor", link: "spawn", round: 1 };
     const helper = thread("50", "running", { parent: link });
     expect(group({ families: [family([answered, helper])], waiting: turn })).toEqual({ ...NONE, running: ["1"] });
-    expect(isFamilyActive(family([answered, helper]), { generated_at: NOW, waiting: turn, running: [], families: [] })).toBe(true);
+    expect(isFamilyActive(family([answered, helper]), { generated_at: NOW, waiting: turn, running: [], snoozed: [], families: [] })).toBe(true);
   });
   it("goes to the archive when nothing goes on, unless its parent is pinned", () => {
-    const nothing: ActiveSessions = { generated_at: NOW, waiting: [], running: [], families: [] };
+    const nothing: ActiveSessions = { generated_at: NOW, waiting: [], running: [], snoozed: [], families: [] };
     const over = family([], [{ round: 1, repo: "harbor", count: 4 }]);
     expect(isFamilyActive(over, nothing)).toBe(false);
     expect(isFamilyActive({ ...over, parent: thread("1", "completed", { pinned: true }) }, nothing)).toBe(true);
@@ -148,6 +168,18 @@ describe("a family", () => {
     expect(isFamilyActive(over, { ...nothing, waiting: [waits("1", "your_turn")] })).toBe(true);
     // Another session that runs says nothing about this family.
     expect(isFamilyActive(over, { ...nothing, running: [runs("50")] })).toBe(false);
+  });
+  it("is active as long as one of it is put off, and shows no row for that alone", () => {
+    const nothing: ActiveSessions = { generated_at: NOW, waiting: [], running: [], snoozed: [], families: [] };
+    const later = family([child("2", null, "snoozed")]);
+    expect(isFamilyActive(later, { ...nothing, snoozed: [off("2")] })).toBe(true);
+    expect(isFamilyActive(family([]), { ...nothing, snoozed: [off("1")] })).toBe(true);
+    expect(isFamilyActive(family([]), { ...nothing, snoozed: [off("50")] })).toBe(false);
+    expect(group({ families: [later], snoozed: [off("2")] })).toEqual(NONE);
+    expect(familyText(later)).toBe("1 snoozed");
+    // The others of it go on.
+    const both = family([child("2", null, "snoozed"), child("3", null, "waiting")]);
+    expect(group({ families: [both], snoozed: [off("2")], waiting: [waits("3", "question")] })).toEqual({ ...NONE, needsYou: ["1"] });
   });
   it("says how it stands in one line, without what there is none of", () => {
     expect(familyText(family(members, [{ round: 1, repo: "harbor", count: 24 }]))).toBe("1 needs you, 1 running, 1 your turn, 24 done");

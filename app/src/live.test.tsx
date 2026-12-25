@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ActionRequest, BranchAction, PickRequest, SayRequest, ThreadResponse } from "../contract";
+import type { ActionRequest, BranchAction, PickRequest, SayRequest, SnoozeRequest, ThreadResponse } from "../contract";
 import { fakeId, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { BUSY_REPO, busyHome, MAIN_THREAD, repoPage, summaries } from "../fixtures/home";
@@ -8,6 +8,7 @@ import { RESULTS_REPO } from "../fixtures/live";
 import { App } from "./app";
 import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
+import { backAt, laterOptions } from "./lib/later";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
@@ -287,7 +288,7 @@ function talk() {
   const page = (more: Partial<ThreadResponse> = {}): ThreadResponse => ({
     thread: TALK, events: [...r.events], next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
     latest_id: r.events.at(-1)!.id, log_started_at: null, live: null,
-    actions: { stop: null, branch: null }, family: null, live_page: false, ...more,
+    actions: { stop: null, branch: null, later: null }, family: null, live_page: false, ...more,
   });
   return { r, page };
 }
@@ -475,7 +476,7 @@ describe("a list in pages", () => {
   });
 });
 
-type Told = SayRequest & PickRequest & ActionRequest;
+type Told = SayRequest & PickRequest & ActionRequest & SnoozeRequest;
 /** A session on a bot that takes messages, unless `answer` says otherwise. */
 function session(answer: (path: string, body: Told) => Answer | Promise<Answer> = () => sent) {
   const thread = talk();
@@ -1084,8 +1085,8 @@ describe("merge, discard and stop", () => {
   const STALE = "This branch can't be merged or discarded right now. Nothing was done.";
   const OVER = "That run is already over. Nothing was stopped.";
   const branch: BranchAction = { instance_id: "t-90", name: "work/t-90", into: "main", busy: false };
-  const offer = (change: Partial<BranchAction> = {}) => ({ actions: { stop: null, branch: { ...branch, ...change } } });
-  const nothing = { actions: { stop: null, branch: null } };
+  const offer = (change: Partial<BranchAction> = {}) => ({ actions: { stop: null, branch: { ...branch, ...change }, later: null } });
+  const nothing = { actions: { stop: null, branch: null, later: null } };
   const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
   const noButton = (name: string) => expect(screen.queryByRole("button", { name })).toBeNull();
   const tap = (name: string) => fireEvent.click(button(name));
@@ -1273,7 +1274,7 @@ describe("merge, discard and stop", () => {
   });
 
   const run = { instance_id: "q-92", thread_id: TALK.id, title: TALK.title, repo: TALK.repo, headline: "Building", activity: "Edits a file", state: "running", started_at: NOW - 60 };
-  const running = { live: run as NonNullable<ThreadResponse["live"]>, actions: { stop: "q-92", branch: null } };
+  const running = { live: run as NonNullable<ThreadResponse["live"]>, actions: { stop: "q-92", branch: null, later: null } };
 
   it("stops a run after a second tap", async () => {
     const wait = later();
@@ -1327,7 +1328,7 @@ describe("merge, discard and stop", () => {
 
   it("offers no stop for what can't be stopped", async () => {
     const it = session();
-    it.says({ ...running, actions: { stop: null, branch: null } });
+    it.says({ ...running, actions: { stop: null, branch: null, later: null } });
     const container = await enter();
     expect(container.textContent).toContain("Edits a file");
     noButton("Stop");
@@ -1339,5 +1340,132 @@ describe("merge, discard and stop", () => {
     start(homeHref(), paired());
     const link = await screen.findByRole("link", { name: "Decide here" });
     expect(link.getAttribute("href")).toBe(threadHref(waiting[0]!.thread_id!));
+  });
+});
+
+describe("putting a session off", () => {
+  const ID = expect.stringMatching(/^[0-9a-f]{32}$/) as string;
+  const path = `threads/${TALK.id}/snooze`;
+  const [hour] = laterOptions(NOW);
+  const morning = laterOptions(NOW).at(-1)!;
+  const inbox = { actions: { stop: null, branch: null, later: { until: null } } };
+  const off = (until: number) => ({ actions: { stop: null, branch: null, later: { until } } });
+  const sheet = () => screen.getByRole("dialog");
+  const pick = (name: string) => fireEvent.click(within(sheet()).getByRole("button", { name: new RegExp(`^${name}`) }));
+  const later = (title = TALK.title) => fireEvent.click(screen.getByRole("button", { name: `Later: ${title}` }));
+  const undo = () => fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+  it("says when each one is, takes you back, and can be undone", async () => {
+    const it = session();
+    it.says(inbox);
+    await enter();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    later();
+    for (const { name, until } of laterOptions(NOW)) {
+      const said = within(sheet()).getByRole("button", { name: new RegExp(`^${name}`) }).textContent;
+      expect(said).toContain(backAt(until, NOW).replace(/^at /, ""));
+    }
+    expect(within(sheet()).queryByRole("button", { name: /^Back to inbox/ })).toBeNull();
+    pick(morning.name);
+    await home();
+    expect(window.location.hash).toBe(homeHref());
+    expect(it.told).toEqual([{ path, id: ID, until: morning.until }]);
+    expect(noteText()).toContain(`${TALK.title} comes back ${backAt(morning.until, NOW)}`);
+    undo();
+    await waitFor(() => expect(noteText()).toContain(`${TALK.title} is back in the inbox`));
+    expect(it.told[1]).toEqual({ path, id: ID, until: null });
+    expect(it.told[1]!.id).not.toBe(it.told[0]!.id);
+    // Undoing that is just doing it again.
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+  it("is where you change it too, and undo then means the time it had", async () => {
+    const it = session();
+    const before = NOW + 5 * 3600;
+    it.says(off(before));
+    await enter();
+    later();
+    expect(within(sheet()).getByRole("heading").textContent).toBe(`Snoozed, back ${backAt(before, NOW)}`);
+    pick(hour!.name);
+    await home();
+    undo();
+    await waitFor(() => expect(it.told).toHaveLength(2));
+    expect(it.told.map(({ until }) => until)).toEqual([hour!.until, before]);
+    await open();
+    later();
+    pick("Back to inbox");
+    await waitFor(() => expect(it.told).toHaveLength(3));
+    expect(it.told[2]!.until).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // You are not sent away from what you just took back.
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("says why it was refused, and stays", async () => {
+    const RUNS = "This session is running, so there is nothing to put off.";
+    const it = session(() => refuse(409, "stale", RUNS));
+    it.says(inbox);
+    await enter();
+    later();
+    pick(hour!.name);
+    await within(sheet()).findByText(RUNS);
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+    pick(hour!.name);
+    await waitFor(() => expect(it.told).toHaveLength(2));
+    // The bot said no to that tap, so this is another one.
+    expect(it.told[1]!.id).not.toBe(it.told[0]!.id);
+  });
+
+  it("can be tapped again when no answer came, as the same tap", async () => {
+    const it = session(down);
+    it.says(inbox);
+    await enter();
+    later();
+    pick(morning.name);
+    await within(sheet()).findByText(UNKNOWN);
+    it.reply(() => sent);
+    pick(morning.name);
+    await home();
+    expect(it.told).toHaveLength(2);
+    expect(it.told[1]).toEqual(it.told[0]);
+  });
+
+  it("is not there for a session that has nothing to put off", async () => {
+    session();
+    await enter();
+    expect(screen.queryByRole("button", { name: /^Later/ })).toBeNull();
+  });
+
+  it("is on every card and row of the inbox, for the one that asks", async () => {
+    const it = session();
+    const { parent, active } = busyHome.families[0]!;
+    const member = active.find((t) => t.id !== parent.id)!;
+    const asker = busyHome.waiting.find((w) => w.kind === "question")!;
+    const [, other] = busyHome.snoozed;
+    const waiting = [
+      { ...asker, thread_id: member.id, title: member.title, repo: member.repo },
+      { ...asker, kind: "your_turn", key: "turn", thread_id: TALK.id, title: TALK.title, repo: TALK.repo },
+      { ...asker, kind: "update_ready", key: "update", thread_id: null, title: "A new version" },
+    ];
+    let page = { ...busyHome, threads: [TALK], waiting, snoozed: [other!] };
+    const usually = handler;
+    handler = (path, init) => (path === "home" ? { body: page } : usually(path, init));
+    start(homeHref(), paired());
+    await home();
+    expect(screen.getAllByRole("button", { name: /^Later/ }).map((b) => b.getAttribute("aria-label")).sort())
+      .toEqual([`Later: ${member.title}`, `Later: ${TALK.title}`].sort());
+    page = { ...page, waiting: waiting.slice(1), snoozed: [{ ...waiting[0]!, until: hour!.until }, other!] };
+    later(member.title);
+    pick(hour!.name);
+    // The member that asks, and not its family.
+    await waitFor(() => expect(it.told).toEqual([{ path: `threads/${member.id}/snooze`, id: ID, until: hour!.until }]));
+    // At once, without waiting for the next round.
+    const line = await screen.findByRole("button", { name: "2 snoozed" });
+    expect(screen.queryByRole("button", { name: `Later: ${member.title}` })).toBeNull();
+    fireEvent.click(line);
+    page = { ...page, snoozed: [other!] };
+    fireEvent.click(screen.getByRole("button", { name: `Back to inbox: ${member.title}` }));
+    await screen.findByRole("button", { name: "1 snoozed" });
+    expect(it.told[1]).toEqual({ path: `threads/${member.id}/snooze`, id: ID, until: null });
   });
 });

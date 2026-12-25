@@ -11,7 +11,13 @@ import { livePage, livePageCount, liveRow } from "./live";
 function shortThread(summary: ThreadSummary): ThreadResponse {
   const live = busyHome.running.find((s) => s.thread_id === summary.id) ?? null;
   const old = summary.id === OLD_THREAD;
-  const actions: ThreadActions = { stop: live && live.state !== "queued" ? live.instance_id : null, branch: null };
+  const put = busyHome.snoozed.find((s) => s.thread_id === summary.id);
+  const asks = !live && busyHome.waiting.some((w) => w.thread_id === summary.id);
+  const actions: ThreadActions = {
+    stop: live && live.state !== "queued" ? live.instance_id : null,
+    branch: null,
+    later: put ? { until: put.until } : asks ? { until: null } : null,
+  };
   const minutes = (NOW - summary.last_activity_at) / 60;
   const r = recorder(summary.id, 46_000);
   if (!old) {

@@ -136,8 +136,11 @@ function BranchRow({ branch, repo }: { branch: BranchEntry; repo: string }) {
 /** Everything in a project that is not in its archive. */
 function activeIn(page: RepoResponse) {
   const groups = groupSessions(page, page.threads);
-  const { needsYou, running, yourTurn, pinned } = groups;
-  return { groups, active: new Set([...needsYou, ...running, ...yourTurn, ...pinned].map((entry) => entry.key)) };
+  const { needsYou, running, yourTurn, pinned, snoozed } = groups;
+  const shown = [...needsYou, ...running, ...yourTurn, ...pinned].map((entry) => entry.key);
+  // The family of one that is put off has no row of its own when nothing else goes on in it.
+  const quiet = [...snoozed.map((item) => item.thread_id ?? item.key), ...page.families.map((family) => family.parent.id)];
+  return { groups, active: new Set([...shown, ...quiet]) };
 }
 
 function Repo({ page }: { page: RepoResponse }) {

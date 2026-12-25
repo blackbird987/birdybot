@@ -11,6 +11,7 @@ import { App } from "./app";
 import { CopyButton } from "./components/copy-button";
 import { Markdown } from "./components/markdown";
 import { type AppData, DataContext } from "./lib/data";
+import { backAt } from "./lib/later";
 import { askHref, familyHref, homeHref, liveHref, parseRoute, repoHref, rowHref, threadHref } from "./lib/router";
 import { waitingGroup } from "./lib/sessions";
 import { RowFacts } from "./screens/live";
@@ -147,7 +148,22 @@ describe("home", () => {
   it("puts what needs you first, then your turn, and what runs in one line", async () => {
     await open(homeHref());
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
-    expect(names).toEqual(["Needs you", "Your turn", "5 working, 1 stalled", "Projects", "Usage"]);
+    expect(names).toEqual(["Needs you", "Your turn", "5 working, 1 stalled", "2 snoozed", "Projects", "Usage"]);
+  });
+
+  it("has what is put off in one closed line, that says when it comes back", async () => {
+    const container = await open(homeHref());
+    const line = screen.getByRole("button", { name: "2 snoozed" });
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    const [first, second] = busyHome.snoozed;
+    expect(container.textContent).not.toContain(first!.title);
+    fireEvent.click(line);
+    const text = line.closest("section")!.textContent!;
+    expect(text).toContain(`Back ${backAt(first!.until, NOW)}`);
+    expect(text).toContain(`Back ${backAt(second!.until, NOW)}`);
+    expect(text.indexOf(first!.title)).toBeLessThan(text.indexOf(second!.title));
+    // Sample data can't be put off, or brought back.
+    expect(screen.queryByRole("button", { name: /^(Later|Back to inbox)/ })).toBeNull();
   });
 
   it("leads to every project", async () => {

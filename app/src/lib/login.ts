@@ -69,6 +69,8 @@ export interface Login {
   pick(threadId: string, id: string, button: string): Promise<SentResponse>;
   /** Merges, discards or stops what `ThreadResponse.actions` named. `id` and rejecting like with `pick`. */
   act(threadId: string, id: string, action: SessionAction, instanceId: string): Promise<SentResponse>;
+  /** Puts a session off until then (unix seconds), or takes that back with null. `id` and rejecting like with `pick`. */
+  snooze(threadId: string, id: string, until: number | null): Promise<SentResponse>;
 }
 
 /** Null where there is nothing to log in to or to send to, like with sample data. */

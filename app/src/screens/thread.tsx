@@ -4,6 +4,7 @@ import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { type Act, ActingContext, BranchCard, StopRun, useActing } from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
+import { LaterButton } from "../components/later";
 import { DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
@@ -351,11 +352,13 @@ function FamilyStrip({ family, id }: { family: FamilySummary; id: string }) {
 }
 
 /** Also there while the messages are not, from what the row said that led here. */
-const Header = ({ heading, state, live, children }: {
+const Header = ({ heading, state, live, later, children }: {
   heading: Heading;
   state: string | null;
   /** Its project has a Live page. */
   live: boolean;
+  /** The way to put it off, where that can be done. */
+  later?: ReactNode;
   children?: ReactNode;
 }) => (
   <TopBar
@@ -373,7 +376,12 @@ const Header = ({ heading, state, live, children }: {
         </span>
       )
     }
-    side={live && <LiveLink repo={heading.repo} />}
+    side={
+      <>
+        {live && <LiveLink repo={heading.repo} />}
+        {later}
+      </>
+    }
   >
     {children}
   </TopBar>
@@ -473,6 +481,8 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   const login = use(LoginContext);
   const refresh = view?.refresh;
   const answered = useAnswered(heading);
+  const leave = useLeave();
+  const later = view?.actions.later;
   const pick = useMemo<Pick | null>(
     () =>
       login &&
@@ -495,7 +505,20 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   return (
     <div ref={root} className="mx-auto flex min-h-dvh max-w-2xl flex-col">
       {heading && (
-        <Header heading={heading} state={view && (view.live?.state ?? view.thread.state)} live={view?.live_page ?? false}>
+        <Header
+          heading={heading}
+          state={view && (view.live?.state ?? view.thread.state)}
+          live={view?.live_page ?? false}
+          later={
+            later && (
+              <LaterButton
+                session={{ id, title: heading.title, until: later.until }}
+                className="-me-2"
+                onDone={(until) => until !== null && leave()}
+              />
+            )
+          }
+        >
           {view?.family && <FamilyStrip family={view.family} id={id} />}
         </Header>
       )}

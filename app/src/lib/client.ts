@@ -1,6 +1,6 @@
 import type {
   ActionRequest, ArchivePage, ErrorResponse, FamilyPage, HomeResponse, LivePageResponse, LiveRowResponse, PairRequest, PairResponse,
-  PickRequest, RepoResponse, SayRequest, SentResponse, StartRequest, StartResponse, ThreadResponse,
+  PickRequest, RepoResponse, SayRequest, SentResponse, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
@@ -91,7 +91,10 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     );
 
   /** Asking again with the same id is safe, but only the owner does that. */
-  async function tell<T extends SentResponse>(path: string, body: SayRequest | PickRequest | ActionRequest | StartRequest): Promise<T> {
+  async function tell<T extends SentResponse>(
+    path: string,
+    body: SayRequest | PickRequest | ActionRequest | SnoozeRequest | StartRequest,
+  ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
@@ -149,6 +152,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`)),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, action, instanceId) => tell(`threads/${threadId}/action`, { id, action, instance_id: instanceId }),
+      snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
     },
   };
 }

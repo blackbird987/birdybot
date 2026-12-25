@@ -1,10 +1,13 @@
 import { type ReactNode, use } from "react";
-import type { LiveSession, WaitingItem } from "../../contract";
+import type { LiveSession, SnoozedItem, WaitingItem } from "../../contract";
+import { useData } from "../lib/data";
+import { backAt } from "../lib/later";
 import { LoginContext } from "../lib/login";
 import type { Entry, Groups } from "../lib/sessions";
 import { workingText } from "../lib/sessions";
 import { settledHere, wantsAnswer } from "../lib/waiting";
 import { FamilyFold } from "./family";
+import { BackToInbox, LaterButton, type PutOff } from "./later";
 import { DiscordLink, useThreadLink } from "./links";
 import { More } from "./more";
 import { FoldArrow, Slide, Unfold, useFold } from "./motion";
@@ -27,6 +30,9 @@ function about({ family, thread }: Entry, of?: WaitingItem | LiveSession): RowTo
 const saying = (to: RowTo, of: WaitingItem | LiveSession, text: string): string =>
   of.thread_id === to.id || of.thread_id === null ? text : [of.title, text].filter(Boolean).join(": ");
 
+/** The session that asks can be put off, and in a family that is only the one member. */
+const asking = ({ thread_id: id, title }: WaitingItem): PutOff | null => (id === null ? null : { id, title, until: null });
+
 type Props = { entry: Entry; here?: string | undefined };
 
 /** How an entry reads as a row. */
@@ -39,7 +45,8 @@ function rowOf(entry: Entry): Omit<RowProps, "place"> {
     const said = saying(to, item, item.detail);
     // Amber and white say what it is, these two do not.
     const line = status.tone === "fail" || status.tone === "quiet" ? [status.label, said].filter(Boolean).join(": ") : said;
-    return { status, to, line, time: item.since, from };
+    const session = asking(item);
+    return { status, to, line, time: item.since, from, side: session && <LaterButton session={session} className="-my-2 -me-3" /> };
   }
   const run = live.find((s) => s.thread_id === family?.parent.id) ?? live[0];
   if (run) {
@@ -130,11 +137,12 @@ function NeedCard({ entry, here }: Props) {
   // The one that asks, which in a family is not always the one on the card.
   const asker = leadsTo({ id: item.thread_id, title: item.title, repo: item.repo });
   const settle = canSend && asker ? settledHere(item.kind) : null;
+  const session = asking(item);
   return (
     <EntryPanel entry={entry}>
       <div className="bg-linear-to-b from-need-from to-need-to">
         <div className="relative px-4 pt-[0.9375rem] pb-3.5">
-          <RowHead {...row} place={PLACE} here={here} line={status.label} />
+          <RowHead {...row} place={PLACE} here={here} line={status.label} side={null} />
           {line && <p className="mt-2.5 line-clamp-4 text-[0.9375rem] text-need-text wrap-anywhere">{line}</p>}
           {more.length > 0 && <p className="mt-1 text-sm text-need-text/80">and {more.length} more open here</p>}
         </div>
@@ -146,6 +154,7 @@ function NeedCard({ entry, here }: Props) {
             </DiscordLink>
           )}
           {heading && !settle && <OpenHere to={heading} settle={null} />}
+          {session && <LaterButton session={session} variant="soft" />}
         </div>
       </div>
     </EntryPanel>
@@ -183,13 +192,39 @@ function Folded({ name, status, title, children }: { name: string; status: Statu
   );
 }
 
+/** What is put off, and when it is back. */
+function SnoozedRows({ items, here }: { items: readonly SnoozedItem[]; here?: string | undefined }) {
+  const now = useData().now();
+  return (
+    <Slide>
+      <Panel>
+        <ul className="divided">
+          {items.map(({ key, kind, thread_id: id, title, repo, until }) => (
+            <li key={key}>
+              <Row
+                status={waitingStatus(kind)}
+                to={{ id, title, repo }}
+                place={PLACE}
+                here={here}
+                line={`Back ${backAt(until, now)}`}
+                side={id !== null && <BackToInbox session={{ id, title, until }} />}
+              />
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </Slide>
+  );
+}
+
 /**
  * What is active, on top of every page. It is an inbox: first what you can do
- * something about, then one line for what works, then what you keep at hand.
+ * something about, then one line for what works, then what you keep at hand,
+ * and last one line for what you put off.
  * `here`: the project whose page this is.
  */
 export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }) {
-  const { needsYou, running, yourTurn, pinned } = groups;
+  const { needsYou, running, yourTurn, pinned, snoozed } = groups;
   const stuck = useStuck(here);
   const rows = (name: string, title: string, entries: Entry[]) =>
     entries.length > 0 && (
@@ -225,6 +260,13 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
         </Folded>
       )}
       {rows("pinned", "Pinned", pinned)}
+      {snoozed.length > 0 && (
+        <Folded name="snoozed" status={statusOf("snoozed")} title={`${snoozed.length} snoozed`}>
+          <More name="put-off" items={snoozed} first={ROWS}>
+            {(shown) => <SnoozedRows items={shown} here={here} />}
+          </More>
+        </Folded>
+      )}
     </>
   );
 }

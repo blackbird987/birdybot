@@ -29,7 +29,7 @@ function counts({ threadId, at }: OnItsWay, { generated_at, waiting, running }: 
   return !waiting.some((item) => item.thread_id === threadId && item.since !== null && item.since > at);
 }
 
-const COUNTED = { waiting: "needs_you", your_turn: "your_turn", failed: "failed" } as const;
+const COUNTED = { waiting: "needs_you", your_turn: "your_turn", failed: "failed", snoozed: "snoozed" } as const;
 
 /** The same family with these members at work. */
 function atWork(family: FamilySummary, ids: ReadonlySet<string>): FamilySummary {
@@ -61,6 +61,7 @@ export function layOver<T extends ActiveSessions>(
   return {
     ...page,
     waiting: page.waiting.filter((item) => item.thread_id === null || !ids.has(item.thread_id)),
+    snoozed: page.snoozed.filter((item) => item.thread_id === null || !ids.has(item.thread_id)),
     running: [...page.running, ...extra],
     families: page.families.map((family) => atWork(family, ids)),
   };
