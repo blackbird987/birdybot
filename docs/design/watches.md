@@ -67,6 +67,38 @@ a delay, and the thread stays visibly busy until the job actually ends.
 - Knobs: `WATCH_*` in `bot/config.py`. Harness:
   `python scripts/test_watch.py`
 
+### A job on this machine: one background call first, a watch for the rest
+
+A job started with the Bash tool's `run_in_background` needs no watch. Measured
+on CLI 2.1.354: it goes on after the turn's first `result`, the CLI stays alive,
+and when the job ends the model is woken in the same session and a second
+`result` follows. The runner waits for that (`docs/design/orphan-safety-net.md`).
+
+- With no `timeout` the CLI stops the job after exactly 10 minutes. An explicit
+  one may be up to 7200000 ms, two hours. The runner's own wait follows that
+  limit, so nothing else cuts it short.
+- A watch is for what that cannot cover: longer than two hours, or a job that
+  must outlive the session. `/watch` and `/wake` stay refused in a worktree
+  build, so there the background call is the only way.
+- What is not a way to wait: a `sleep` or `until` loop, `tail --pid`, or a look
+  at the log every few minutes. In the 30 days to 2026-12-25 there were 239
+  chains of three or more such waits, about 250 hours of sessions sitting on a
+  job. In about half of them the job was already a background call that would
+  have woken the session, in the other half it was detached with `nohup` or
+  `setsid`. The instructions still said that a background job dies with the
+  turn, which stopped being true on 2026-11-04. They say the above since
+  2026-12-25.
+- Wording alone does not finish this. In the replays it took the loops from
+  every run to one in five on the cases it was written on, and only to nine in
+  ten on two it had not seen
+  (`study/findings/2026-12-25-new-waiting-instructions-helped-where-tuned-hardly-elsewhere.md`).
+- `UNATTENDED_TURN_PROTOCOL` and the promise nudge still say that the process
+  exits with the turn. They were not part of the measurement and were left.
+- `scripts/replay_ab/points.py` measures how often a session does this, by
+  replaying the moment. Run it before and after touching the wording of
+  `WAKE_GUIDANCE`, "Continuing after your turn" or build rule 4 in
+  `bot/config.py`.
+
 ### A promise to report back is nudged, never auto-armed
 
 `lifecycle.check_wake_request` is where a finished turn is judged, and a turn

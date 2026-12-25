@@ -253,11 +253,13 @@ async def _attempt_finishup_nudge(
 ) -> tuple[Instance | None, bool]:
     """Spawn one corrective continuation turn for a build whose HEAD didn't move.
 
-    Dominant cause (t-5592): the agent started its test suite with
-    run_in_background and ended its turn expecting to be re-invoked — but
-    headless -p processes exit with the turn, the background job dies, and
-    nothing resumes the session. This resumes the same session in the same
-    worktree once, with a self-contained corrective prompt (post-compact-safe:
+    The cause it was written for (t-5592), a suite started with
+    run_in_background that died with the turn, is gone: since 2026-11-04 the
+    runner waits for such a job and the session is woken. What still ends a
+    build without a commit is a job that was detached instead, one that hit
+    its time limit, or a turn that simply stopped. This resumes the same
+    session in the same worktree once, with a self-contained corrective prompt
+    (post-compact-safe:
     the parent typically died near the context ceiling, so the prompt
     re-states worktree, branch, and the parent's own final words instead of
     relying on in-memory history). The nudged instance runs under the same
