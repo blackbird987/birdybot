@@ -12,13 +12,19 @@ anything.
   * the output figure in the stream is a running count taken early, so the
     visible characters set a floor, and thinking, which is not in it at all,
     comes from the CLI's own ``thinking_tokens`` events;
+  * a compaction is a request of its own that no assistant event shows, only
+    its ``compact_boundary``. One in the middle of a run reads its context
+    from the cache; one that opens a run pays the input price for all of it;
   * a request may have been in flight when the run was stopped. It is charged
     as one more read of the last context;
   * 10% on top.
 
-Checked on 66 finished runs against the CLI's own figure (2026-12-25): with
-the 10% the estimate was 0.90 to 1.09 times the real cost, median 1.02. Left
-out, the thinking events alone made it 20 to 30% too low.
+Checked on finished runs against the CLI's own figure (2026-12-25): with the
+10% the estimate was 0.90 to 1.14 times the real cost, median 1.06, and for
+the 42 with a compaction 1.06 to 1.20. Left out, the thinking events alone
+made it 20 to 30% too low (one stream of an older CLI has none and stays too
+low). A replay stopped right after an opening compaction of 164,699 tokens
+cost 0.72 dollars; this says 0.88.
 
 A run that carries no usable usage, or names a model that has no price here,
 is charged its full per-run budget. So is an attempt the ledger has a start
@@ -90,11 +96,15 @@ def _tokens(usage: dict) -> tuple[int, int, int, int]:
 def estimate(events: list[dict], *, in_flight: bool = False) -> float | None:
     """Dollars for these events by the price list, or None when they cannot say."""
     msgs: dict[str, dict] = {}
+    compactions = []   # (tokens before, tokens after, whether it opened the run)
     thinking = 0
     last = None
     for ev in events:
         if ev.get("type") == "system" and ev.get("subtype") == "thinking_tokens":
             thinking += ev.get("estimated_tokens_delta") or 0
+        if ev.get("type") == "system" and ev.get("subtype") == "compact_boundary":
+            meta = ev.get("compact_metadata") or {}
+            compactions.append((meta.get("pre_tokens") or 0, meta.get("post_tokens") or 0, not msgs))
         if ev.get("type") != "assistant":
             continue
         m = ev.get("message") or {}
@@ -120,6 +130,8 @@ def estimate(events: list[dict], *, in_flight: bool = False) -> float | None:
         total += sum(n * q for n, q in zip(r["tokens"], p)) + max(r["out"], r["chars"] / 3) * p[4]
     p = price(last["model"], sum(last["tokens"]))
     total += thinking * p[4]
+    for before, after, opening in compactions:
+        total += before * (p[0] if opening else p[3]) + after * p[4]
     if in_flight:
         total += sum(last["tokens"]) * p[3]
     return MARGIN * total / 1e6

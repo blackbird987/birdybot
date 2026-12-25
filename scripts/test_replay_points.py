@@ -223,6 +223,13 @@ def test_cost(tmp: Path):
         got = cost.charge(_stream(tmp / "bad.jsonl", events), 3.0)
         _check(got["kind"] == "full" and got["cost"] == 3.0, f"cost: {name} is charged the whole budget", got)
 
+    packed = {"type": "system", "subtype": "compact_boundary",
+              "compact_metadata": {"pre_tokens": 165_000, "post_tokens": 7_000}}
+    plain = cost.estimate(cut)
+    opening, middle = cost.estimate([packed, *cut]) - plain, cost.estimate([cut[0], packed, cut[1]]) - plain
+    _check(0.72 < opening < 1.0, "cost: a compaction that opens a run is charged at the input price", opening)
+    _check(0.1 < middle < 0.3, "cost: one in the middle is charged as a read plus its summary", middle)
+
     file = tmp / "ledger" / "l.jsonl"
     one = cost.Ledger(file)
     one.finish(one.start("a", 3.0), {"cost": 0.9, "measured": 0.0, "estimated": 0.9, "kind": "estimated"})
