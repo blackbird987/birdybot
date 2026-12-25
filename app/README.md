@@ -70,8 +70,9 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `message.tsx` holds the
-  answers to tap, `actions.tsx` merge, discard and stop. `live/` draws the Live page: `blocks.tsx` has one component per
-  kind of block, `card.tsx` is the section around them.
+  answers to tap, `actions.tsx` merge, discard and stop. `live/` draws the Live
+  page: `blocks.tsx` has one component per kind of block, `card.tsx` is the section
+  around them.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
   (`live.tsx`), starting a session from there (`ask.tsx`), thread and pairing

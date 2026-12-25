@@ -950,6 +950,24 @@ async def test_action() -> None:
               "a line in the thread says so", bot.posts.sent)
         check(any("a turn started from the app failed (RuntimeError)" in s for s in SEEN) and not branch_actions.branches_in_flight(), "and the bot's log, by its type")
 
+        bot = new_bot()
+        built(bot)
+        inst, one = ran(bot), new_id()
+        inbox = AppInbox(bot)
+        with handled() as calls:
+            with patched(bot._store, put_app_send=MagicMock(side_effect=OSError("disk full"))):
+                try:
+                    await inbox.act(T, one, "merge", inst.id)
+                    failed = False
+                except OSError:
+                    failed = True
+            await settle()
+            check(failed and not calls and not branch_actions.branches_in_flight(),
+                  "a tap that can't be stored does nothing, and does not hold the branch", (failed, calls, branch_actions.branches_in_flight()))
+            check(await refused(inbox.act(T, one, "merge", inst.id)) == "no: sent", "so the same tap works after that")
+            await settle()
+            check(len(calls) == 1, "once", calls)
+
 
 async def test_action_for_real() -> None:
     print("\nOn a real branch of a throwaway repo")

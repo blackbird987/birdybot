@@ -492,7 +492,7 @@ def with_actions(s: Stage, t: dict[str, str]) -> None:
     s.run(t["act_held"], ago=45 * MIN, id="q-90", origin=InstanceOrigin.RECAP, **work(build))
     s.store.put_recap(t["act_held"], {
         "repo": "ropewalk", "headline": "Rope can have two colours", "open_items": [], "held": True, "posted_at": s.now - 44 * MIN,
-        "instance_id": "t-90", "branch_instance_id": "t-90", "message_id": "90"})
+        "instance_id": "t-90", "branch_instance_id": "t-90", "msg_id": "90"})
 
     build = built("act_failed", "t-91", "Prices per meter", 3 * HOUR, "Every rope has its price.")
     s.store.set_pending_merge("t-91", session_id=build.session_id, channel_id=t["act_failed"], repo_name="ropewalk",

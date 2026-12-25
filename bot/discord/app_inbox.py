@@ -157,22 +157,25 @@ class AppInbox:
             raise NotSent("bad_request", "That is not something this session takes.")
         store = self._bot._store
         quiet.note_owner_seen(store)
-        message_id, over = None, None
+        message_id, target = None, None
         if action == "stop":
             fits = self._runs_here(thread_id, instance_id)
         else:
             offer = self._branch_offer(thread_id)
             fits = offer is not None and not offer.busy and offer.inst.id == instance_id
             if fits:
+                target = offer.inst
                 message_id = recap.branch_message_id(
-                    store, thread_id, offer.inst, self._bot.messenger.platform_name)
-                over = announce_branch_action(offer.inst)
+                    store, thread_id, target, self._bot.messenger.platform_name)
         if not fits:
             self._log_tap(thread_id, f"{_BUTTONS[action]}:{instance_id}", stale=True)
             raise NotSent("stale", _STALE_RUN if action == "stop" else _STALE_BRANCH)
         store.put_app_send(client_id, thread_id, [])
         task = self._start_turn(self._act(thread_id, action, instance_id, message_id))
-        if over:
+        if target:
+            # Only now: a claim with no task to end it would hold the branch
+            # until a restart.
+            over = announce_branch_action(target)
             task.add_done_callback(lambda _: over())
         return SENT
 

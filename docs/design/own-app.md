@@ -290,9 +290,8 @@ app in a desktop browser at phone size with an invented bot. The owner has the
 read-only app on their phone since 2026-12-24. Typing and tapping were only checked
 in that browser: how the text box behaves above a real phone keyboard is open. Merge,
 discard and stop were tried on a throwaway repo and on the invented bot, not yet on a
-real session. The usage numbers
-are one month of logs. The PWA limits (push buttons, widgets, background
-recording) are unverified on the owner's phone. The phase order comes from
+real session. The usage numbers are one month of logs. The PWA limits (push buttons,
+widgets, background recording) are unverified on the owner's phone. The phase order comes from
 reading the code; what is left of phases 3 to 5 has not been sized or tried. The
 Telegram reading in section 3 is inferred from commit counts, since no reason for the
 strip was recorded.
@@ -372,7 +371,7 @@ and says so.
   button that is there does something.
 - The branch is one card at the end of the thread, where the reading ends. Stop is at
   the bottom of the panel of the run it stops.
-- What cannot be undone asks once more, in the same place, and says what is lost. The
+- What cannot be undone asks once more, in the same place, and says what happens. The
   keyboard lands on Cancel, so Enter does no harm. Merge is one tap: it keeps the work.
 - While something is going on there is a line that says what, and no buttons. It also
   shows a merge that was started in Discord.

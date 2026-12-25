@@ -26,8 +26,8 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class Run:
-    """What the app needs of one instance, under the names the instance has them
-    under: ``chain_git.branch_offer`` reads either."""
+    """What the app needs of one instance. The names are the instance's own, so
+    ``chain_git.branch_offer`` can read either."""
     id: str
     session_id: str | None
     status: InstanceStatus

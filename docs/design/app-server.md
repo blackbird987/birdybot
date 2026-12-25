@@ -90,7 +90,8 @@ removes one. All three are owner-only and only the owner sees the answer.
 
 `POST /api/v1/threads/{id}/messages` with `{id, text}` and `/choice` with
 `{id, button}`. The answer is `sent`, or `held` for a message that may hold a
-key. `/action` takes `{id, action, instance_id}`, see the next section. `POST /api/v1/repos/{name}/sessions` with `{id, text, about}` starts a session
+key. `/action` takes `{id, action, instance_id}`, see the next section.
+`POST /api/v1/repos/{name}/sessions` with `{id, text, about}` starts a session
 and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
 
 1. **The secret door comes before Discord.** Nothing is posted, stored or logged
