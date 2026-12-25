@@ -231,7 +231,8 @@ The same drift will hit Discord once the owner moves, and guests stay there
   decided, what is open, from the recap end card including the Decided line of
   v0.102.44) with Merge, Reply, Close, Later.
 - Catch-up screen: what merged, what failed, what the bot decided during quiet
-  hours, each with undo. Snooze a thread.
+  hours, each with undo.
+- Snooze a thread. **Status: built 2026-12-25** ("Later", `needs-you.md`).
 
 **Talking to it**
 
@@ -311,8 +312,20 @@ strip was recorded.
 
 **Order** (`app/src/lib/sessions.ts`)
 
-- Active sessions are always on top: needs you, running, your turn. The owner
-  did not want them pushed down by finished work.
+- The list is an inbox (asked for 2026-12-25). From the top: what was not sent, needs
+  you, your turn, one line for what works, pinned, one line for what is put off. Both
+  lines are closed until you tap them, and the first names what is not simply working:
+  "3 working, 1 stalled".
+- Active sessions stay above finished work. The owner did not want them pushed down.
+- What runs is folded away, so an answer comes before it: a family goes to "your turn"
+  when one member answered, also while another works. The exception is a session that
+  waits for the ones it started itself. A branch does not count as that.
+- After sending you are back where you came from, and the session is gone from the inbox
+  until it answers. That holds for text, a tapped choice and a new session. A choice
+  leaves only once the bot took it. Merge, discard and stop stay where they are.
+- "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
+  (09:00), each with the time it means, in the time of the phone. In a family it is for
+  the member that asks. Undo is in the note that follows.
 - A failed session counts as "needs you" for 3 days. The waiting kind
   `your_turn` goes to "your turn", every other kind to "needs you".
 - A row moves when its state changes, not on every new line of output.

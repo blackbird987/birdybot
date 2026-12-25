@@ -61,16 +61,20 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   code blocks and headings. `data.ts` is what the screens call for data, and
   asks again while the page is visible. `client.ts` asks the server, `login.ts`
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
-  on the phone until the thread shows it), `refused.ts` why something was not
-  sent, `pages.ts` is the small memory that makes going back instant,
-  `router.ts` the addresses. `live.ts` says how old a result is and `chart.ts` works
+  on the phone until the thread shows it), `overlay.ts` shows that session as
+  working before the bot does, `refused.ts` says why something was not sent,
+  `later.ts` when "tonight" is, `note.ts` holds the short note at the bottom,
+  `pages.ts` is the small memory that makes going back instant, `router.ts` the
+  addresses. `live.ts` says how old a result is and `chart.ts` works
   out where the bars and lines of a chart go.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `message.tsx` holds the
-  answers to tap, `actions.tsx` merge, discard and stop. `live/` draws the Live
+  answers to tap, `actions.tsx` merge, discard and stop, `later.tsx` the menu to
+  put a session off, `not-sent.tsx` what did not get out, `entries.tsx` the inbox
+  itself. `live/` draws the Live
   page: `blocks.tsx` has one component per kind of block, `card.tsx` is the section
   around them.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.

@@ -1,10 +1,10 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login. A paired device reads everything and can do four
+Tailscale, behind a login. A paired device reads everything and can do five
 things: send a message to a session, pick one of the answers a session offers,
-start a session from a project's Live page, and merge, discard or stop what a
-session made or is doing. So a paired phone instructs sessions like the owner's
+start a session from a project's Live page, merge, discard or stop what a
+session made or is doing, and put a session off until later. So a paired phone instructs sessions like the owner's
 Discord account does. Every other action still happens in Discord.
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
@@ -75,8 +75,8 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Five requests change something: the pairing, a message, a pick, an action
-    and a new session.** They take JSON only, and only from a page of this server
+12. **Six requests change something: the pairing, a message, a pick, an action,
+    a snooze and a new session.** They take JSON only, and only from a page of this server
     (`_sent_json`). Everything else is GET. No CORS headers. The policy in `HEADERS`
     allows this server and nothing else. The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
@@ -132,6 +132,28 @@ and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`)
    with it gives the same thread.
 10. **What a session is about comes from the project's file, never from the client**,
     and goes in as `Said.note`, apart from the owner's words (`live-page.md`, rule 8).
+11. **The answer carries the bot's own time of the send** (`SentResponse.at`). The app
+    shows a session it just sent to as working before the bot says so, and compares that
+    time with `generated_at` of the page. So a phone with a wrong clock changes nothing.
+12. **`GET /api/v1/sends/{id}` says what became of a message** that got no answer: sent,
+    held, or nothing known. The app asks it before it shows "Not sent", so a message that
+    did arrive does not stay there. It gives the state and the thread, never the words.
+
+## Snoozing: rules that must hold
+
+`POST /api/v1/threads/{id}/snooze` with `{id, until}`, unix seconds, or null to take it
+back. When a session is put off and when it returns is decided in `waiting.collect` and
+`bot/engine/snooze.py` (`needs-you.md`), so Discord and the app agree. Here:
+
+1. **It is not a message.** Nothing is posted, no turn starts and `last_human_at` stays as
+   it is: a word of the owner ends a snooze, so it would end the one it sets.
+2. **No await up to the stored id**, like the others. The same id again gets the same
+   answer and does not move the time.
+3. **At most 14 days, and in the future.** A thread that runs is refused: nothing waits
+   there.
+4. **`snoozed` is a state of its own** and a list next to `waiting`. Such a session is not
+   in the archive and is not counted as needing the owner. A spawned child that failed
+   has no item (its parent answers it), so it cannot be put off.
 
 ## Merge, discard and stop: rules that must hold
 
@@ -182,12 +204,13 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
 In this order, the first that fits (`World._find_state`):
 
 1. it runs, or its start waits for a place or for usage: `running`, `queued`
-2. something in it needs the owner (`waiting.collect`): `waiting`
-3. its newest run failed or was stopped: `failed`, `killed`
-4. it answered less than 48 hours ago: `your_turn`
-5. it has an end card, or its last word in the log is that it closed: `closed`
-6. it has a run on record: `completed`
-7. nothing is known: `unknown`, shown as "No record"
+2. the owner put it off: `snoozed`
+3. something in it needs the owner (`waiting.collect`): `waiting`
+4. its newest run failed or was stopped: `failed`, `killed`
+5. it answered less than 48 hours ago: `your_turn`
+6. it has an end card, or its last word in the log is that it closed: `closed`
+7. it has a run on record: `completed`
+8. nothing is known: `unknown`, shown as "No record"
 
 `waiting` is only given when there is an item for it, and an item is dropped when
 it disagrees with the state of its session. So the lists and the rows cannot say
@@ -199,7 +222,8 @@ be shown as completed (191 of 4,021 threads on 2026-12-23).
 
 What is active follows `groupSessions` and `isFamilyActive` in
 `app/src/lib/sessions.ts`, and everything else is the archive. Change one and
-change the other: the shared answers catch it. A cursor is a time plus an id, not
+change the other: the shared answers catch it. The ages (`asks_for_owner` here,
+`waitingGroup` there) count from `back_at` when that is later than `since`. A cursor is a time plus an id, not
 an offset, so a session that moves while somebody scrolls is not shown twice and
 hides no other.
 
