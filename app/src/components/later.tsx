@@ -107,9 +107,8 @@ function Choices({ session, onDone }: { session: PutOff; onDone(until: number | 
  * Opens the ways to put a session off. Not there where nothing can be sent.
  * `onDone` is for once the bot has done it.
  */
-export function LaterButton({ session, variant = "icon", className, onDone }: {
+export function LaterButton({ session, className, onDone }: {
   session: PutOff;
-  variant?: "icon" | "soft";
   className?: string;
   onDone?: (until: number | null) => void;
 }) {
@@ -124,18 +123,17 @@ export function LaterButton({ session, variant = "icon", className, onDone }: {
   return (
     <>
       <Button
-        variant={variant}
+        variant="icon"
         aria-haspopup="dialog"
         aria-label={title ? `Later: ${title}` : "Later"}
         // Over the link that covers a whole row.
-        className={cn("relative", variant === "icon" && "[&>svg]:size-5", className)}
+        className={cn("relative [&>svg]:size-5", className)}
         onClick={() => {
           setOpened((n) => n + 1);
           dialog.current?.showModal();
         }}
       >
         <AlarmClock aria-hidden />
-        {variant !== "icon" && "Later"}
       </Button>
       <dialog
         ref={dialog}

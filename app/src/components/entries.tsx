@@ -137,12 +137,11 @@ function NeedCard({ entry, here }: Props) {
   // The one that asks, which in a family is not always the one on the card.
   const asker = leadsTo({ id: item.thread_id, title: item.title, repo: item.repo });
   const settle = canSend && asker ? settledHere(item.kind) : null;
-  const session = asking(item);
   return (
     <EntryPanel entry={entry}>
       <div className="bg-linear-to-b from-need-from to-need-to">
         <div className="relative px-4 pt-[0.9375rem] pb-3.5">
-          <RowHead {...row} place={PLACE} here={here} line={status.label} side={null} />
+          <RowHead {...row} place={PLACE} here={here} line={status.label} />
           {line && <p className="mt-2.5 line-clamp-4 text-[0.9375rem] text-need-text wrap-anywhere">{line}</p>}
           {more.length > 0 && <p className="mt-1 text-sm text-need-text/80">and {more.length} more open here</p>}
         </div>
@@ -154,7 +153,6 @@ function NeedCard({ entry, here }: Props) {
             </DiscordLink>
           )}
           {heading && !settle && <OpenHere to={heading} settle={null} />}
-          {session && <LaterButton session={session} variant="soft" />}
         </div>
       </div>
     </EntryPanel>
