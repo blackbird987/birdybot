@@ -104,13 +104,16 @@ def stop_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def run_step(name: str, npm: str, args: list[str], cwd: Path, timeout: int) -> None:
+def run_step(name: str, tool: str, args: list[str], cwd: Path, timeout: int,
+             env: dict[str, str] | None = None) -> str:
+    """Run one tool to its end and give what it said. ``env`` comes on top of
+    the short list; also used by ``shell_build.py``."""
     print(f"{name} ...", flush=True)
     start = time.monotonic()
     # A file and not a pipe: a grandchild that lives on would keep a pipe open.
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
-            [npm, *args], cwd=cwd, env=npm_env(), stdin=subprocess.DEVNULL,
+            [tool, *args], cwd=cwd, env=npm_env() | (env or {}), stdin=subprocess.DEVNULL,
             stdout=log, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
         )
         try:
@@ -127,6 +130,7 @@ def run_step(name: str, npm: str, args: list[str], cwd: Path, timeout: int) -> N
         tail = "\n".join(output.rstrip().splitlines()[-TAIL_LINES:])
         raise BuildError(f"{name} failed: {problem}\n{tail}")
     print(f"{name} done in {time.monotonic() - start:.0f}s", flush=True)
+    return output
 
 
 def check_current(current: Path) -> None:
@@ -171,7 +175,7 @@ def committed_app(root: Path, into: Path) -> tuple[Path, str]:
     return into / "committed" / "app", tree
 
 
-def prune(out: Path) -> None:
+def prune(out: Path, keep: int = KEEP_BUILDS) -> None:
     """Old builds and leftover scratch folders, only what this script named."""
     live = (out / "current").resolve()
     builds = sorted(
@@ -179,7 +183,7 @@ def prune(out: Path) -> None:
          if BUILD_ID_RE.fullmatch(p.name) and p.is_dir() and not p.is_symlink()),
         reverse=True,
     )
-    for old in builds[KEEP_BUILDS:]:
+    for old in builds[keep:]:
         if old.resolve() != live:
             shutil.rmtree(old, ignore_errors=True)
     for note in (out / "builds").glob("*.json"):

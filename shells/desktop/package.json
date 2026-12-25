@@ -1,0 +1,9 @@
+{
+  "name": "own-app",
+  "productName": "Own app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The own app in a window of its own",
+  "main": "main.js",
+  "desktopName": "app.own.shell.desktop"
+}
