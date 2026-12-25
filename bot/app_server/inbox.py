@@ -60,5 +60,12 @@ class Inbox(Protocol):
         about can be gone. Gives the thread too. Raises ``NotSent``, as ``find``
         may, and then there is no thread either."""
 
+    def sent_at(self, client_id: str) -> float | None:
+        """When what has this id went to its session. None while it is held."""
+
+    def thread_of(self, client_id: str) -> str | None:
+        """The session that what has this id went to, or will go to. Empty while
+        that is being opened, None when nothing with this id is known."""
+
     async def stop(self) -> None:
         """Take nothing new, and finish what is half way."""

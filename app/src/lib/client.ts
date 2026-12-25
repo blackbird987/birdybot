@@ -54,11 +54,19 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return response;
   }
 
-  /** The same object again when nothing changed. Null when it does not exist. */
-  async function get<T>(path: string, keep = false): Promise<T | null> {
+  /**
+   * The same object again when nothing changed. Null when it does not exist.
+   * `dated`: then it is a new one all the same, that says it still holds now.
+   */
+  async function get<T>(path: string, keep = false, dated = false): Promise<T | null> {
     const before = known.get(path);
     const response = await askAsDevice(path, before ? { headers: { "If-None-Match": before.etag } } : {});
-    if (response.status === 304 && before) return before.value as T;
+    if (response.status === 304 && before) {
+      const now = Date.parse(response.headers.get("Date") ?? "") / 1000;
+      const { generated_at: was } = before.value as { generated_at: number };
+      if (dated && now > was) before.value = { ...(before.value as T), generated_at: now };
+      return before.value as T;
+    }
     if (response.status === 404) {
       known.delete(path);
       return null;
@@ -111,11 +119,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       every: { page: 5_000, thread: 2_500 },
       now: () => Date.now() / 1000 + ahead,
       async home() {
-        const home = await get<HomeResponse>("home", true);
+        const home = await get<HomeResponse>("home", true, true);
         if (!home) throw new Error("There is no home");
         return home;
       },
-      repo: (name) => get<RepoResponse>(repoPath(name), true),
+      repo: (name) => get<RepoResponse>(repoPath(name), true, true),
       archive: (name, cursor) => get<ArchivePage>(`${repoPath(name)}/archive${query({ cursor })}`),
       livePage: (name) => get<LivePageResponse>(`${repoPath(name)}/live`, true),
       liveRow: (name, { card, row }) =>

@@ -147,12 +147,13 @@ it("what is sent has a schema too", () => {
   expect(errorsOf("ActionRequest", { id, action: "merge", instance_id: "t-1" })).toEqual([]);
   expect(errorsOf("ActionRequest", { id, action: "merge" })).not.toEqual([]);
   expect(errorsOf("ActionRequest", { id, action: "release", instance_id: "t-1" })).not.toEqual([]);
-  expect(errorsOf("SentResponse", { state: "held" })).toEqual([]);
-  expect(errorsOf("SentResponse", { state: "lost" })).not.toEqual([]);
+  expect(errorsOf("SentResponse", { state: "held", at: null })).toEqual([]);
+  expect(errorsOf("SentResponse", { state: "sent" })).not.toEqual([]);
+  expect(errorsOf("SentResponse", { state: "lost", at: null })).not.toEqual([]);
   const row = { kind: "row", card: "scans", row: "scan 1/2" };
   expect(errorsOf("StartRequest", { id, text: "Add the week", about: { kind: "page" } })).toEqual([]);
   expect(errorsOf("StartRequest", { id, text: "Why this one?", about: row })).toEqual([]);
   expect(errorsOf("StartRequest", { id, text: "Why this one?", about: { kind: "row", card: "scans" } })).not.toEqual([]);
-  expect(errorsOf("StartResponse", { state: "sent", thread_id: "900000000000000001" })).toEqual([]);
-  expect(errorsOf("StartResponse", { state: "sent" })).not.toEqual([]);
+  expect(errorsOf("StartResponse", { state: "sent", at: 1, thread_id: "900000000000000001" })).toEqual([]);
+  expect(errorsOf("StartResponse", { state: "sent", at: 1 })).not.toEqual([]);
 });

@@ -33,7 +33,7 @@ from aiohttp import web
 from bot.app_server import live_page
 from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
-from bot.app_server.inbox import ACTIONS, Inbox, NotSent, Start
+from bot.app_server.inbox import ACTIONS, Inbox, NotSent, Start, State
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import may_connect
@@ -308,6 +308,7 @@ class Api:
             "/api/v1/repos/{name}/live/{card}/{row}": self.live_row,
             "/api/v1/threads/{id}": self.thread,
             "/api/v1/threads/{id}/family": self.family,
+            "/api/v1/sends/{id}": self.send_state,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
         app.router.add_post("/api/v1/pair", self.pair)
@@ -436,7 +437,7 @@ class Api:
         tid = request.match_info["id"]
 
         async def send(client_id: str) -> dict:
-            return {"state": await self._inbox.say(tid, client_id, text)}
+            return self._sent(client_id, await self._inbox.say(tid, client_id, text))
 
         return await self._send(request, asked, send)
 
@@ -448,7 +449,7 @@ class Api:
         tid = request.match_info["id"]
 
         async def send(client_id: str) -> dict:
-            return {"state": await self._inbox.pick(tid, client_id, button)}
+            return self._sent(client_id, await self._inbox.pick(tid, client_id, button))
 
         return await self._send(request, asked, send)
 
@@ -462,7 +463,7 @@ class Api:
         tid = request.match_info["id"]
 
         async def send(client_id: str) -> dict:
-            return {"state": await self._inbox.act(tid, client_id, action, instance_id)}
+            return self._sent(client_id, await self._inbox.act(tid, client_id, action, instance_id))
 
         return await self._send(request, asked, send)
 
@@ -486,9 +487,25 @@ class Api:
 
         async def send(client_id: str) -> dict:
             state, thread_id = await self._inbox.start(repo, client_id, lambda: self._source.ask(find))
-            return {"state": state, "thread_id": thread_id}
+            return self._sent(client_id, state) | {"thread_id": thread_id}
 
         return await self._send(request, asked, send)
+
+    def _sent(self, client_id: str, state: State) -> dict:
+        """``SentResponse``."""
+        return {"state": state, "at": self._inbox.sent_at(client_id)}
+
+    async def send_state(self, request: web.Request) -> web.Response:
+        """What became of something an app sent and lost track of. ``held`` for as
+        long as it did not go to its session. The answer has no words in it."""
+        client_id = request.match_info["id"]
+        thread_id = self._inbox.thread_of(client_id)
+        if thread_id is None:
+            raise Refused(404, "not_found", "The bot has nothing with this id.")
+        at = self._inbox.sent_at(client_id)
+        return web.json_response(
+            self._sent(client_id, HELD if at is None else SENT) | {"thread_id": thread_id},
+            headers={"Cache-Control": "no-store"})
 
     async def _send(self, request: web.Request, asked: dict,
                     send: Callable[[str], Awaitable[dict]]) -> web.Response:

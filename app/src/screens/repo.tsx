@@ -6,6 +6,7 @@ import { FamilyFold } from "../components/family";
 import { BackLink, isPlainTap } from "../components/links";
 import { More, PagedRows } from "../components/more";
 import { FoldArrow, Slide, Unfold, useFold } from "../components/motion";
+import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { Empty, Panel } from "../components/panel";
 import { ProjectMark } from "../components/project";
@@ -13,8 +14,9 @@ import { Row, RowTitle } from "../components/row";
 import { statusOf } from "../components/status";
 import { type Loaded, useData, usePaged, useRepo } from "../lib/data";
 import { shortAgo } from "../lib/format";
+import { layOver, type OnItsWay } from "../lib/overlay";
 import { liveHref, replaceAddress, repoHref, type Tab } from "../lib/router";
-import { groupSessions } from "../lib/sessions";
+import { emptyInbox, groupSessions } from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { LiveTab, SetUpLive } from "./live";
 
@@ -141,7 +143,9 @@ function activeIn(page: RepoResponse) {
 function Repo({ page }: { page: RepoResponse }) {
   const { repo, branches, archive, live_page: live } = page;
   const { groups, active } = activeIn(page);
-  const blank = active.size === 0 && archive.count === 0 && branches.length === 0;
+  const stuck = useStuck(repo.name).length;
+  const empty = active.size + stuck === 0 ? "Nothing is active here now" : emptyInbox(groups, stuck);
+  const blank = active.size + stuck === 0 && archive.count === 0 && branches.length === 0;
   if (blank) {
     return (
       <div className="space-y-2 px-3 pt-[1.375rem]">
@@ -156,9 +160,9 @@ function Repo({ page }: { page: RepoResponse }) {
   }
   return (
     <>
-      {active.size === 0 && (
+      {empty && (
         <div className="px-3 pt-[1.375rem]">
-          <Empty>Nothing is active here now</Empty>
+          <Empty>{empty}</Empty>
         </div>
       )}
       <ActiveGroups groups={groups} here={repo.name} />
@@ -228,8 +232,19 @@ function SessionsTab({ loaded }: { loaded: Loaded<RepoResponse | null> }) {
   return <Content loaded={loaded}>{(page) => page && <Repo page={page} />}</Content>;
 }
 
-export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
+/** A project's page, with what was just sent from here. */
+function useRepoNow(name: string): Loaded<RepoResponse | null> {
   const loaded = useRepo(name);
+  const sends = useOnItsWay();
+  if (loaded.state !== "ready" || !loaded.value) return loaded;
+  const { families } = loaded.value;
+  const ours = ({ threadId, repo }: OnItsWay) =>
+    repo === name || families.some(({ parent, active }) => parent.id === threadId || active.some((m) => m.id === threadId));
+  return { ...loaded, value: layOver(loaded.value, sends, ours) };
+}
+
+export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
+  const loaded = useRepoNow(name);
   useTitle(tab === "live" ? `Live, ${name}` : name);
   if (loaded.state === "ready" && !loaded.value) {
     return (

@@ -3587,10 +3587,18 @@
             "held"
           ],
           "description": "`held`: it may hold a secret. The bot asks about it in Discord, and it goes on from there when the owner says so."
+        },
+        "at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it went to the session, on the server's clock and the same for every repeat. Null while it is held."
         }
       },
       "required": [
-        "state"
+        "state",
+        "at"
       ],
       "additionalProperties": false
     },
@@ -3664,12 +3672,20 @@
           ],
           "description": "`held`: it may hold a secret. The bot asks about it in Discord, and it goes on from there when the owner says so."
         },
+        "at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it went to the session, on the server's clock and the same for every repeat. Null while it is held."
+        },
         "thread_id": {
           "type": "string",
           "description": "The session that was started, also when what was typed is held."
         }
       },
       "required": [
+        "at",
         "state",
         "thread_id"
       ],

@@ -38,16 +38,27 @@ export interface Entry {
 
 export interface Groups {
   needsYou: Entry[];
-  running: Entry[];
   yourTurn: Entry[];
+  /** Working, or about to: nothing to do here until it answers. */
+  running: Entry[];
   /** Pinned, and nothing else is going on. */
   pinned: Entry[];
 }
 
 /**
+ * Whether a session started others that are still at it. Then its own answer
+ * only waits for theirs. A branch goes its own way, so that one does not count.
+ */
+const waitsForOthers = (family: FamilySummary | null, id: string | null): boolean =>
+  family?.active.some(
+    ({ parent, state }) => parent?.thread_id === id && parent.link === "spawn" && (state === "running" || state === "queued"),
+  ) ?? false;
+
+/**
  * Sorts what is active into its groups. Each session is in one group, once: in
  * the most pressing one that fits. A family is one entry, in the most pressing
- * group of any of its members.
+ * group of any of its members. What runs is folded away, so an answer comes
+ * before it: a member that still works must not hide that another one is done.
  */
 export function groupSessions(
   { generated_at: now, waiting, running, families }: ActiveSessions,
@@ -75,21 +86,27 @@ export function groupSessions(
     return found;
   };
 
+  const working = new Set(running.map((s) => s.thread_id));
   for (const item of sortWaiting(waiting)) {
     const group = waitingGroup(item, now);
     if (group === "needs_you") unit(item.thread_id, item.key).needs.push(item);
-    if (group === "your_turn") unit(item.thread_id, item.key).turns.push(item);
+    if (group === "your_turn") {
+      const { family, turns } = unit(item.thread_id, item.key);
+      // At work again itself, then that answer is an old one.
+      const old = item.thread_id !== null && working.has(item.thread_id);
+      if (!old && !waitsForOthers(family, item.thread_id)) turns.push(item);
+    }
   }
   for (const live of running) unit(live.thread_id, live.thread_id).live.push(live);
   for (const family of families) unit(family.parent.id, family.parent.id);
   for (const { id, pinned } of threads) if (pinned) unit(id, id);
 
-  const groups: Groups = { needsYou: [], running: [], yourTurn: [], pinned: [] };
+  const groups: Groups = { needsYou: [], yourTurn: [], running: [], pinned: [] };
   for (const { needs, turns, pinned, ...entry } of units.values()) {
     const busy = entry.live.length > 0 || (entry.family?.counts.running ?? 0) > 0;
     if (needs.length > 0) groups.needsYou.push({ ...entry, waiting: needs });
-    else if (busy) groups.running.push({ ...entry, waiting: [] });
     else if (turns.length > 0) groups.yourTurn.push({ ...entry, waiting: turns });
+    else if (busy) groups.running.push({ ...entry, waiting: [] });
     else if (pinned) groups.pinned.push({ ...entry, waiting: [] });
   }
 
@@ -98,6 +115,23 @@ export function groupSessions(
   groups.running.sort((a, b) => started(b) - started(a));
   groups.yourTurn.sort((a, b) => since(b) - since(a));
   return groups;
+}
+
+/** `3 working, 1 stalled, 1 queued`: what is behind the folded line, session by session. */
+export function workingText(running: readonly Entry[]): string {
+  const counts = { running: 0, stalled: 0, queued: 0 };
+  for (const { live, family } of running) {
+    for (const { state } of live) counts[state] += 1;
+    if (live.length === 0) counts.running += family?.counts.running ?? 0;
+  }
+  const parts = [[counts.running, "working"], [counts.stalled, "stalled"], [counts.queued, "queued"]] as const;
+  return parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(", ");
+}
+
+/** What an inbox with nothing in it says, or null when there is something in it. */
+export function emptyInbox({ needsYou, yourTurn, running }: Groups, notSent: number): string | null {
+  if (needsYou.length + yourTurn.length + notSent > 0) return null;
+  return running.length > 0 ? "Nothing needs you right now" : "Nothing needs you and nothing is running";
 }
 
 /** Whether anything in this family keeps it out of the archive. */

@@ -3,7 +3,8 @@ import type { ActiveSessions, FamilySummary, LiveSession, ParentLink, ThreadStat
 import { NOW } from "../../fixtures/build";
 import { doneMembers, repoPage } from "../../fixtures/home";
 import {
-  doneByRepo, type Entry, FAILED_FOR, familyRounds, familyText, groupSessions, isFamilyActive, roundIn, sortMembers, YOUR_TURN_FOR,
+  doneByRepo, emptyInbox, type Entry, FAILED_FOR, familyRounds, familyText, groupSessions, isFamilyActive, roundIn, sortMembers,
+  workingText, YOUR_TURN_FOR,
 } from "./sessions";
 
 const thread = (id: string, state: ThreadState = "completed", more: Partial<ThreadSummary> = {}): ThreadSummary => ({
@@ -27,7 +28,7 @@ const family = (active: ThreadSummary[], done: FamilySummary["done"] = []): Fami
   return {
     parent: thread("1"), active, done,
     counts: {
-      running: count("running"), needs_you: count("waiting"), your_turn: count("your_turn"), failed: count("failed"),
+      running: count("running") + count("queued"), needs_you: count("waiting"), your_turn: count("your_turn"), failed: count("failed"),
       done: done.reduce((sum, d) => sum + d.count, 0),
     },
   };
@@ -73,6 +74,32 @@ describe("which group a session is in", () => {
   });
 });
 
+describe("the line for what works", () => {
+  const all = (running: LiveSession[], families: FamilySummary[] = []) =>
+    workingText(groupSessions({ generated_at: NOW, waiting: [], running, families }).running);
+  it("names what is not simply working", () => {
+    expect(all([runs("7"), runs("8")])).toBe("2 working");
+    expect(all([runs("7"), { ...runs("8"), state: "stalled" }, { ...runs("9"), state: "queued" }])).toBe("1 working, 1 stalled, 1 queued");
+    expect(all([{ ...runs("9"), state: "queued" }])).toBe("1 queued");
+  });
+  it("counts the members of a family, also when only the family itself says that they run", () => {
+    const members = [child("2", 1, "running"), child("3", 1, "running")];
+    expect(all([runs("2"), runs("3"), runs("7")], [family(members)])).toBe("3 working");
+    expect(all([], [family(members)])).toBe("2 working");
+  });
+});
+
+it("an empty inbox says what is true of the rest", () => {
+  const says = (some: Partial<ActiveSessions>, notSent = 0, threads: ThreadSummary[] = []) =>
+    emptyInbox(groupSessions({ generated_at: NOW, waiting: [], running: [], families: [], ...some }, threads), notSent);
+  expect(says({})).toBe("Nothing needs you and nothing is running");
+  expect(says({}, 0, [thread("7", "completed", { pinned: true })])).toBe("Nothing needs you and nothing is running");
+  expect(says({ running: [runs("7")] })).toBe("Nothing needs you right now");
+  expect(says({ waiting: [waits("7", "your_turn")] })).toBeNull();
+  expect(says({ waiting: [waits("7", "question")] })).toBeNull();
+  expect(says({}, 1)).toBeNull();
+});
+
 it("a new line of output does not move a row", () => {
   const threads = ["7", "8", "9"].map((id) => thread(id, "running"));
   const running = [runs("7", 300), runs("8", 100), runs("9", 200)];
@@ -89,8 +116,28 @@ describe("a family", () => {
     const active = { families: [family(members)], waiting: [waits("3", "question"), waits("4", "your_turn")], running: [runs("2")] };
     expect(group(active, [thread("1"), ...members])).toEqual({ ...NONE, needsYou: ["1"] });
   });
-  it("runs while any member runs", () => {
-    expect(group({ families: [family([members[0]!])], waiting: [waits("1", "your_turn")] })).toEqual({ ...NONE, running: ["1"] });
+  it("only waits for the sessions it started, as long as one of them works", () => {
+    for (const state of ["running", "queued"] as const) {
+      expect(group({ families: [family([child("2", 1, state)])], waiting: [waits("1", "your_turn")] })).toEqual({ ...NONE, running: ["1"] });
+    }
+    // Another repo makes no difference, and neither does one that is done.
+    const mixed = [child("2", 1, "completed"), child("3", 1, "running", "kettle")];
+    expect(group({ families: [family(mixed)], waiting: [waits("1", "your_turn")] })).toEqual({ ...NONE, running: ["1"] });
+    expect(group({ families: [family([mixed[0]!])], waiting: [waits("1", "your_turn")] })).toEqual({ ...NONE, yourTurn: ["1"] });
+  });
+  it("does not hide an answer behind another member that works", () => {
+    // In a branch, while the session it came from works, and while its sibling does.
+    const [answered, busy] = [child("5", null, "your_turn"), child("6", null, "running")];
+    const turn = [waits("5", "your_turn")];
+    expect(group({ families: [family([answered, busy])], waiting: turn, running: [runs("6")] })).toEqual({ ...NONE, yourTurn: ["1"] });
+    expect(group({ families: [family([answered])], waiting: turn, running: [runs("1")] })).toEqual({ ...NONE, yourTurn: ["1"] });
+    // The parent answered, and a branch of it works: that is not one it waits for.
+    expect(group({ families: [family([busy])], waiting: [waits("1", "your_turn")], running: [runs("6")] })).toEqual({ ...NONE, yourTurn: ["1"] });
+    // The one that answered started others itself.
+    const link: ParentLink = { thread_id: "5", title: "Thread 5", repo: "harbor", link: "spawn", round: 1 };
+    const helper = thread("50", "running", { parent: link });
+    expect(group({ families: [family([answered, helper])], waiting: turn })).toEqual({ ...NONE, running: ["1"] });
+    expect(isFamilyActive(family([answered, helper]), { generated_at: NOW, waiting: turn, running: [], families: [] })).toBe(true);
   });
   it("goes to the archive when nothing goes on, unless its parent is pinned", () => {
     const nothing: ActiveSessions = { generated_at: NOW, waiting: [], running: [], families: [] };

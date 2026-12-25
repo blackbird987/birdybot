@@ -179,6 +179,16 @@ class AppInbox:
             task.add_done_callback(lambda _: over())
         return SENT
 
+    def sent_at(self, client_id: str) -> float | None:
+        record = self._bot._store.get_app_send(client_id)
+        return record["at"] if record else None
+
+    def thread_of(self, client_id: str) -> str | None:
+        if record := self._bot._store.get_app_send(client_id):
+            return record["thread_id"]
+        send = self._open.get(client_id)
+        return send.thread_id if send else None
+
     async def stop(self) -> None:
         """Take nothing new. A message that is posted gets stored, and a turn
         that was just started gets the time to reach the restart queue."""

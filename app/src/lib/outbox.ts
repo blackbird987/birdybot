@@ -1,4 +1,5 @@
 import type { SentResponse } from "../../contract";
+import { COUNTS_FOR, type OnItsWay } from "./overlay";
 import { whyNotSent } from "./refused";
 
 /*
@@ -13,8 +14,14 @@ import { whyNotSent } from "./refused";
  * soon as the bot says which one it is.
  */
 
+/** What a message is for, so it can be named where its thread is not at hand. */
+export interface About {
+  title: string;
+  repo: string;
+}
+
 /** Something you wrote that is not in the thread yet. */
-export interface Unsent {
+export interface Unsent extends About {
   /** What makes a second try the same message. */
   id: string;
   text: string;
@@ -26,17 +33,31 @@ export interface Unsent {
   problem: string | null;
 }
 
+/** One of them, with where it goes. */
+export interface Addressed extends Unsent {
+  to: string;
+}
+
+/** How sending it ended, and the thread it is in by then. */
+export interface Delivered {
+  to: string;
+  state: "sent" | "held" | "failed";
+}
+
 export interface Outbox {
   /** The same list again as long as nothing changed. */
   of(to: string): readonly Unsent[];
-  /**
-   * Ends with the thread it is in, or null when the bot said no or nothing.
-   * Never rejects: how it went is in `of`.
-   */
-  send(to: string, text: string): Promise<string | null>;
+  /** Never rejects: why it failed is in `of`. */
+  send(to: string, about: About, text: string): Promise<Delivered>;
   /** The same message once more. */
-  retry(to: string, id: string): Promise<string | null>;
+  retry(to: string, id: string): Promise<Delivered>;
   remove(to: string, ids: readonly string[]): void;
+  /** What failed or is held, for every thread there is, oldest first. The same list like with `of`. */
+  stuck(): readonly Addressed[];
+  /** The threads something was just sent to, or is being sent to. The same list like with `of`. */
+  onItsWay(): readonly OnItsWay[];
+  /** For what goes to a thread without being a message, like the answer to a question. */
+  went(sent: OnItsWay): void;
   /** What is in the text box and was not sent. */
   draft(to: string): string;
   keepDraft(to: string, text: string): void;
@@ -77,6 +98,16 @@ function createStorage() {
         memory.set(key, value);
       }
     },
+    /** What comes after `prefix`, for every key that starts with it. */
+    under(prefix: string): string[] {
+      const keys = new Set([...memory.keys()].filter((key) => memory.get(key) !== null));
+      try {
+        for (const key of Object.keys(localStorage)) if (!memory.has(key)) keys.add(key);
+      } catch {
+        // Then there is only what this page has.
+      }
+      return [...keys].filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+    },
   };
 }
 
@@ -87,10 +118,13 @@ const isUnsent = (value: unknown): value is Unsent => {
   return typeof id === "string" && typeof text === "string" && typeof at === "number" && STATES.has(state);
 };
 
+/** Those from before this app kept a title still go where they were going. */
+const named = (message: Unsent): Unsent => ({ ...message, title: message.title ?? "", repo: message.repo ?? "" });
+
 function parse(raw: string | null): Unsent[] {
   try {
     const list: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(list) ? list.filter(isUnsent) : [];
+    return Array.isArray(list) ? list.filter(isUnsent).map(named) : [];
   } catch {
     return [];
   }
@@ -106,9 +140,20 @@ export function createOutbox(
   const shown = new Map<string, readonly Unsent[]>();
   /** Messages this page is waiting for an answer about. */
   const inFlight = new Set<string>();
+  /** By thread, what the bot took from this page a moment ago. */
+  const taken = new Map<string, OnItsWay>();
+  let stuck: readonly Addressed[] | null = null;
+  let onItsWay: readonly OnItsWay[] | null = null;
 
   const tell = () => {
+    stuck = null;
+    onItsWay = null;
     for (const listener of listeners) listener();
+  };
+  const went = (sent: OnItsWay) => {
+    for (const [id, { at }] of taken) if (at !== null && sent.at !== null && sent.at - at > COUNTS_FOR) taken.delete(id);
+    taken.set(sent.threadId, sent);
+    tell();
   };
   // From storage every time: another tab can have changed it.
   const load = (to: string) =>
@@ -125,7 +170,7 @@ export function createOutbox(
     tell();
   });
 
-  async function deliver(to: string, message: Unsent): Promise<string | null> {
+  async function deliver(to: string, message: Unsent): Promise<Delivered> {
     const { id, text } = message;
     /** Not when it is gone by now: its event came before the answer did. */
     const become = (how: Pick<Unsent, "state" | "problem">) =>
@@ -133,43 +178,60 @@ export function createOutbox(
     inFlight.add(id);
     become({ state: "sending", problem: null });
     try {
-      const { state, thread_id: thread = to } = await say(to, id, text);
+      const { state, at, thread_id: thread = to } = await say(to, id, text);
       inFlight.delete(id);
+      if (state === "sent") went({ threadId: thread, title: message.title, repo: message.repo, at });
       if (thread === to) become({ state, problem: null });
       else {
         // First there and then gone here, so it is never in neither.
         change(thread, (list) => [...list.filter((m) => m.id !== id), { ...message, state, problem: null }]);
         change(to, (list) => list.filter((m) => m.id !== id));
       }
-      return thread;
+      return { to: thread, state };
     } catch (error) {
       inFlight.delete(id);
       become({ state: "failed", problem: whyNotSent(error) });
-      return null;
+      return { to, state: "failed" };
     }
   }
 
+  function of(to: string): readonly Unsent[] {
+    let list = shown.get(to);
+    if (!list) {
+      // Nobody is waiting for the answer any more: the page went away meanwhile.
+      list = load(to).map((m) =>
+        m.state === "sending" && !inFlight.has(m.id) ? { ...m, state: "failed", problem: whyNotSent(null) } : m,
+      );
+      shown.set(to, list);
+    }
+    return list;
+  }
+  const everything = (): Addressed[] =>
+    storage.under(UNSENT).flatMap((to) => of(to).map((m) => ({ ...m, to }))).sort((a, b) => a.at - b.at);
+
   return {
-    of(to) {
-      let list = shown.get(to);
-      if (!list) {
-        // Nobody is waiting for the answer any more: the page went away meanwhile.
-        list = load(to).map((m) =>
-          m.state === "sending" && !inFlight.has(m.id) ? { ...m, state: "failed", problem: whyNotSent(null) } : m,
-        );
-        shown.set(to, list);
-      }
-      return list;
-    },
-    async send(to, text) {
-      const message: Unsent = { id: newId(), text, at: Date.now(), state: "sending", problem: null };
+    of,
+    stuck: () => (stuck ??= everything().filter((m) => m.state === "failed" || m.state === "held")),
+    onItsWay: () =>
+      (onItsWay ??= [
+        ...new Map([
+          ...taken,
+          // From an ask screen there is no thread yet, so there is nothing to show as working.
+          ...everything()
+            .filter((m) => m.state === "sending" && /^\d+$/.test(m.to))
+            .map(({ to, title, repo }) => [to, { threadId: to, title, repo, at: null }] as const),
+        ]).values(),
+      ]),
+    went,
+    async send(to, { title, repo }, text) {
+      const message: Unsent = { title, repo, id: newId(), text, at: Date.now(), state: "sending", problem: null };
       inFlight.add(message.id);
       change(to, (list) => [...list, message]);
       return deliver(to, message);
     },
     async retry(to, id) {
       const message = load(to).find((m) => m.id === id);
-      return message && !inFlight.has(id) ? deliver(to, message) : null;
+      return message && !inFlight.has(id) ? deliver(to, message) : { to, state: "failed" };
     },
     remove(to, ids) {
       if (load(to).some((m) => ids.includes(m.id))) {

@@ -3115,13 +3115,16 @@
  ],
  "sent": [
   {
-   "state": "sent"
+   "state": "sent",
+   "at": 1800000000.0
   },
   {
-   "state": "held"
+   "state": "held",
+   "at": null
   },
   {
-   "state": "sent"
+   "state": "sent",
+   "at": 1800000000.0
   }
  ],
  "after_sending": {
@@ -3721,10 +3724,12 @@
  "started": [
   {
    "state": "sent",
+   "at": 1800000000.0,
    "thread_id": "9000000000000000097"
   },
   {
    "state": "held",
+   "at": null,
    "thread_id": "9000000000000000098"
   }
  ]

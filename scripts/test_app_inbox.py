@@ -427,7 +427,10 @@ async def test_once() -> None:
         bot = new_bot()
         inbox, one = AppInbox(bot), new_id()
         thread = bot.threads[T]
+        check(inbox.sent_at(one) is None, "nothing was sent yet")
         check([await inbox.say(T, one, WORDS) for _ in range(3)] == [SENT] * 3, "the same id gets the same answer")
+        sent = inbox.sent_at(one)
+        check(sent is not None and abs(time.time() - sent) < 5, "and says when that was", sent)
         two = new_id()
         thread.slow = asyncio.Event()
         both = [asyncio.create_task(inbox.say(T, two, WORDS)) for _ in range(3)]
@@ -444,6 +447,7 @@ async def test_once() -> None:
         store = StateStore(bot._store._file, bot._store._results_dir)
         again = new_bot(store)
         check(await AppInbox(again).say(T, one, WORDS) == SENT and not again.threads[T].messages, "after a restart it is still known")
+        check(AppInbox(again).sent_at(one) == sent, "and from when it is")
 
         store._app_sends = {f"old-{n}": {"thread_id": T, "message_ids": ["1"], "at": time.time() - (91 * 86400 if n < 5 else 0)} for n in range(10)}
         with patched(StateStore, APP_SENDS_MAX=4):
@@ -506,6 +510,7 @@ async def test_door() -> None:
             bot = new_bot()
             inbox, one, text = AppInbox(bot), new_id(), f"{WORDS}: try {UNSURE} now"
             check(await inbox.say(T, one, text) == HELD and not bot.threads[T].messages, f"{choice}: held, and not posted")
+            check(inbox.sent_at(one) is None, "and not sent at any time yet")
             asked = bot.posts.sent[-1][1]
             check("from the app" in asked and UNSURE not in asked, "the question is in Discord, without the text", asked)
             check(await inbox.say(T, one, text) == HELD and len(secret_door._holds) == 1, "asking again opens no second one")

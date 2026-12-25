@@ -233,9 +233,10 @@ class Postbox:
     def __init__(self, stage: Stage) -> None:
         self._stage = stage
         self.taken: dict[str, str] = {}        # client id -> thread
+        self.at: dict[str, float] = {}         # client id -> when
         self.got: list[tuple[str, str]] = []   # (thread, words or button), each once
         self.started: list[Start] = []
-        self._held: set[str] = set()
+        self._held: dict[str, str] = {}        # client id -> thread
         self._one_start = asyncio.Lock()
         self._one_act = asyncio.Lock()
         self.stopped = False
@@ -252,12 +253,14 @@ class Postbox:
 
     def _take(self, tid: str, client_id: str, what: str) -> str:
         self.taken[client_id] = tid
+        self.at[client_id] = self._stage.now - self._stage.ago()
         self.got.append((tid, what))
         return str(7000 + len(self.got))
 
     async def say(self, tid: str, client_id: str, text: str) -> State:
         self._check(tid, client_id)
         if self.LIKELY_KEY in text:
+            self._held[client_id] = tid
             return HELD
         if client_id not in self.taken:
             mid = self._take(tid, client_id, text)
@@ -352,6 +355,9 @@ class Postbox:
                     self.taken[client_id] = tid
                     self._held.add(client_id)
         return HELD if client_id in self._held else SENT, self.taken[client_id]
+
+    def sent_at(self, client_id: str) -> float | None:
+        return self.at.get(client_id)
 
     async def stop(self) -> None:
         self.stopped = True

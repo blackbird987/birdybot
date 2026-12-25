@@ -47,6 +47,9 @@ function openAll(container: HTMLElement) {
   for (let next; (next = folded(container)[0]); ) fireEvent.click(next);
 }
 
+/** What works is folded into one line. */
+const openWorking = () => fireEvent.click(screen.getByRole("button", { name: /^\d+ (working|stalled|queued)/ }));
+
 /** No markup from a message made it to the page. */
 function expectHarmless(container: HTMLElement) {
   expect(container.querySelector("script, iframe, img, object, embed, [onerror], [onclick]")).toBeNull();
@@ -141,10 +144,10 @@ describe("home", () => {
     expectHarmless(container);
   });
 
-  it("puts what needs you first, then what runs, then your turn", async () => {
+  it("puts what needs you first, then your turn, and what runs in one line", async () => {
     await open(homeHref());
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
-    expect(names).toEqual(["Needs you", "Running", "Your turn", "Projects", "Usage"]);
+    expect(names).toEqual(["Needs you", "Your turn", "5 working, 1 stalled", "Projects", "Usage"]);
   });
 
   it("leads to every project", async () => {
@@ -178,7 +181,9 @@ describe("a project", () => {
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
     expect(names.slice(-2)).toEqual(["Archive", "Branches and merges"]);
     expect(names[0]).toBe("Needs you");
-    expect(names).toContain("Running");
+    // What runs is one line, that opens.
+    expect(names).not.toContain("Running");
+    expect(screen.getByRole("button", { name: /\d+ working/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
   it("keeps a pinned session in sight, and out of the archive", async () => {
@@ -193,6 +198,7 @@ describe("a project", () => {
 
   it("says where a session from another project came from, and does not list that project's family", async () => {
     const container = await open(repoHref("paper-lantern"));
+    openWorking();
     expect(container.textContent).toContain(`from ${BOOKLET.title}, ${BOOKLET.repo}`);
     expect(threadIds(container)).not.toContain(BOOKLET.thread_id);
   });
@@ -217,6 +223,7 @@ describe("a project", () => {
 
   it("shows a big family in parts", async () => {
     const container = await open(repoHref(MOSS_PAGES.repo));
+    openWorking();
     fireEvent.click(screen.getByRole("button", { name: /running, .*2\d\d done/ }));
     fireEvent.click(screen.getByRole("button", { name: /^2\d\d done in \d projects/ }));
     await screen.findAllByRole("button", { name: "Show older" });
@@ -500,6 +507,7 @@ describe("a thread", () => {
   it("says that it waits for its place, and not that it runs", async () => {
     const waits = busyHome.running.find((s) => s.state === "queued")!;
     const row = await open(repoHref(waits.repo!));
+    openWorking();
     expect(row.textContent).toContain(`Queued: ${waits.headline}`);
     cleanup();
     const container = await open(threadHref(waits.thread_id));

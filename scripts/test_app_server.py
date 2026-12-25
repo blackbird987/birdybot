@@ -440,6 +440,11 @@ async def test_doors() -> None:
             check(await until(lambda: not is_open(server)), "with the last device gone the port closes")
 
 
+def sent_now(s: Stage) -> dict:
+    """``SentResponse`` for what went out on the frozen clock of a stage."""
+    return {"state": "sent", "at": s.now}
+
+
 async def test_sending() -> None:
     print("\nA message")
     with stage() as (s, t):
@@ -481,26 +486,26 @@ async def test_sending() -> None:
             clock.now += SENDS_SECS
             most = (WORDS + "\U0001f9ed" * web.SAY_CHARS)[:web.SAY_CHARS]
             check((await phone.send(to, body("message-most-0001", most)))[0] == 200, "the longest message fits, in any script")
-            check((await phone.send(to, body("message-half-0001", f"  {WORDS} \ud83d and \0 on "))) == (200, {"state": "sent"})
+            check((await phone.send(to, body("message-half-0001", f"  {WORDS} \ud83d and \0 on "))) == (200, sent_now(s))
                   and inbox.got[-1][1] == f"{WORDS} ? and  on", "half a character and a NUL do not get through", inbox.got[-1])
             inbox.got.clear()
 
             status, headers, raw = await phone.ask("POST", f"/api/v1/threads/{to}", body=body(),
                                                    Content_Type="application/json", Origin=phone.base)
-            check(status == 200 and json.loads(raw) == {"state": "sent"} and headers["Cache-Control"] == "no-store", "a message is sent", raw)
+            check(status == 200 and json.loads(raw) == sent_now(s) and headers["Cache-Control"] == "no-store", "a message is sent", raw)
             check(inbox.got == [(t["parent"], words)], "with the words as they were written", inbox.got)
             last = (await phone.get(f"threads/{t['parent']}"))[1]["events"][-1]
             check(last["kind"] == "inbound" and last["body"] == words and last["data"]["client_id"] == one,
                   "the conversation has it right away, with the id of the app", last)
 
             print("\nThe same message again")
-            check(await phone.send(to, body()) == (200, {"state": "sent"}) and len(inbox.got) == 1, "a retry gets the same answer and is no second message")
+            check(await phone.send(to, body()) == (200, sent_now(s)) and len(inbox.got) == 1, "a retry gets the same answer and is no second message")
             got = await asyncio.gather(*(phone.send(to, body("message-0000000002")) for _ in range(4)))
-            check(got == [(200, {"state": "sent"})] * 4 and len(inbox.got) == 2, "and four at once are one", got)
+            check(got == [(200, sent_now(s))] * 4 and len(inbox.got) == 2, "and four at once are one", got)
             status, got = await phone.send(f"{t['resting']}/messages", body())
             check(status == 400 and len(inbox.got) == 2, "an id of one session is not for another", got)
             likely = body("message-0000000003", f"{WORDS} with {Postbox.LIKELY_KEY}")
-            check(await phone.send(to, likely) == (200, {"state": "held"}) and len(inbox.got) == 2, "a message that may hold a key waits")
+            check(await phone.send(to, likely) == (200, {"state": "held", "at": None}) and len(inbox.got) == 2, "a message that may hold a key waits")
 
             print("\nAn answer")
             clock.now += SENDS_SECS
@@ -515,8 +520,8 @@ async def test_sending() -> None:
             for label, button in {"another question": "choice:q-49:0", "an answer that is not there": "choice:q-50:7"}.items():
                 status, got = await phone.send(to, tap | {"button": button})
                 check(status == 409 and got["error"] == {"code": "stale", "message": choices.STALE_TAP_TEXT}, f"{label} is out of date", got)
-            check(await phone.send(to, tap) == (200, {"state": "sent"}), "an answer is taken")
-            check(await phone.send(to, tap) == (200, {"state": "sent"}) and inbox.got[-2:] != [inbox.got[-1]] * 2, "and once, also when it is sent again")
+            check(await phone.send(to, tap) == (200, sent_now(s)), "an answer is taken")
+            check(await phone.send(to, tap) == (200, sent_now(s)) and inbox.got[-2:] != [inbox.got[-1]] * 2, "and once, also when it is sent again")
             status, got = await phone.send(to, tap | {"id": "tap-000000000002", "button": "choice:q-50:0"})
             check(status == 409, "after that the question is closed", got)
             kinds = [e["kind"] for e in (await phone.get(f"threads/{t['question']}"))[1]["events"]]
@@ -674,7 +679,7 @@ async def test_starting() -> None:
             clock.now += SENDS_SECS
             got = await asyncio.gather(*(phone.post(to, body()) for _ in range(4)))
             tid = got[0][1]["thread_id"]
-            check(got == [(200, {"state": "sent", "thread_id": tid})] * 4, "a session is started, and four at once are one", got)
+            check(got == [(200, sent_now(s) | {"thread_id": tid})] * 4, "a session is started, and four at once are one", got)
             check(inbox.got == [(tid, f"{WORDS}: show the fees.")] and tid in s.projects["magpie"].threads, "with the owner's words as its first message", inbox.got)
             check((await phone.get(f"threads/{tid}"))[1]["thread"]["repo"] == "magpie", "and it is there right away")
             start = inbox.started[0]
@@ -767,7 +772,7 @@ async def test_actions() -> None:
 
             got = await asyncio.gather(*(phone.send(to, merge) for _ in range(4)))
             check([g[0] for g in got] == [200] * 4 and inbox.got == [(t["act_held"], "merge:t-90")], "a merge is taken, and once", got)
-            check(await phone.send(to, merge) == (200, {"state": "sent"}) and len(inbox.got) == 1, "sent again it is the same one")
+            check(await phone.send(to, merge) == (200, sent_now(s)) and len(inbox.got) == 1, "sent again it is the same one")
             check(await now("act_held") == nothing, "and the thread says at once that there is nothing left")
             events = (await phone.get(f"threads/{t['act_held']}"))[1]["events"]
             check([e["kind"] for e in events[-2:]] == ["tap", "message"], "with the tap and what came of it in the conversation", events[-2:])

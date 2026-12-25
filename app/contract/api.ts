@@ -481,6 +481,11 @@ export interface SentResponse {
    * on from there when the owner says so.
    */
   state: "sent" | "held";
+  /**
+   * When it went to the session, on the server's clock and the same for every
+   * repeat. Null while it is held.
+   */
+  at: number | null;
 }
 
 /** Starts a session in a project, about its Live page or one row of it. */
