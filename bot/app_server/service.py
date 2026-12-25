@@ -21,7 +21,7 @@ from bot.app_server.access import Access, Device, DevicesFull, DevicesUnreadable
 from bot.app_server.builds import Builds
 from bot.app_server.inbox import Inbox
 from bot.app_server.source import Source
-from bot.app_server.tailnet import Tailnet, TailnetDown
+from bot.app_server.tailnet import LOOPBACK, Tailnet, TailnetDown
 from bot.app_server.web import SHUTDOWN_SECS, SILENT_LOG, Api, Files
 
 log = logging.getLogger(__name__)
@@ -44,6 +44,7 @@ class Offer:
     code: str
     link: str
     outdated: bool     # the app is being built again right now
+    note: str = ""     # what this link can't do, and what to switch on for it
 
 
 class AppServer:
@@ -105,14 +106,17 @@ class AppServer:
 
     async def _open(self) -> None:
         net = await self._read_net()
-        for address in set(self._sites) - set(net.addresses):
+        # This machine itself as well: `tailscale serve` comes from there when it
+        # puts https in front. It gives nobody on this machine anything new.
+        addresses = tuple(dict.fromkeys((*net.addresses, LOOPBACK)))
+        for address in set(self._sites) - set(addresses):
             await self._sites.pop(address).stop()
         if self._runner is None:
             self._runner = web.AppRunner(
                 self._api.make_app(), access_log=None, logger=SILENT_LOG, shutdown_timeout=SHUTDOWN_SECS)
             await self._runner.setup()
         problem, fresh = None, False
-        for address in net.addresses:
+        for address in addresses:
             if address in self._sites or self._stopping:
                 continue
             site = web.TCPSite(self._runner, address, self._port)
@@ -142,13 +146,17 @@ class AppServer:
             self._net = Tailnet((self._host,), ("localhost",))
         elif fresh or self._net is None or time.monotonic() - self._net_at > ADDRESS_SECS:
             try:
-                self._net = await asyncio.to_thread(tailnet.read)
+                self._net = await asyncio.to_thread(tailnet.read, self._port)
             except TailnetDown:
                 # A port that is open stays open: the address comes back.
                 if fresh or not self._sites:
                     raise
             self._net_at = time.monotonic()
         return self._net
+
+    def _is_open(self) -> bool:
+        """For the owner's devices, which is more than for this machine alone."""
+        return self._net is not None and any(a in self._sites for a in self._net.addresses)
 
     def _hosts(self) -> frozenset[str]:
         return frozenset((*self._net.names, *self._net.addresses)) if self._net else frozenset()
@@ -195,7 +203,17 @@ class AppServer:
         if not await self._wait_until_open():
             self._access.drop_code()
             raise AppProblem(f"{self._said or 'The port did not open.'} There is no code yet, run `/app pair` again later.")
-        return Offer(code, f"http://{net.link_host}:{self._port}/#/pair/{code}", self._builds.running)
+        link, note = net.https_link, ""
+        if link is None or LOOPBACK not in self._sites:
+            link, note = f"http://{net.link_host}:{self._port}", self._no_https(net)
+        return Offer(code, f"{link}/#/pair/{code}", self._builds.running, note)
+
+    @staticmethod
+    def _no_https(net: Tailnet) -> str:
+        first = "" if net.has_certs else (
+            "press Enable HTTPS on the DNS page of the Tailscale admin console, then ")
+        return (f"Voice does not work on this link, because it needs https. To switch that on, {first}"
+                "run `python scripts/app_https.py on` on the bot's machine and `/app pair` again.")
 
     def _no_build(self, failed_before: bool) -> str:
         if not self._builds.running:
@@ -208,13 +226,13 @@ class AppServer:
         async def opened() -> None:
             async with self._changed:
                 self._wake.set()
-                await self._changed.wait_for(lambda: bool(self._sites))
+                await self._changed.wait_for(self._is_open)
 
         try:
             await asyncio.wait_for(opened(), OPEN_WAIT_SECS)
         except TimeoutError:
             # It can be open while the first look at the build still runs.
-            return bool(self._sites)
+            return self._is_open()
         return True
 
     async def devices(self) -> tuple[list[Device], str]:
@@ -229,7 +247,7 @@ class AppServer:
         elif devices and not await asyncio.to_thread(self._builds.is_current):
             note = "The app is older than the bot" + (
                 ": the last build failed." if self._builds.failed else ". It is built again at the next `/app pair`.")
-        if devices and not self._sites:
+        if devices and not self._is_open():
             note = " ".join(filter(None, (self._said or "The port is not open yet.", note)))
         return devices, note
 

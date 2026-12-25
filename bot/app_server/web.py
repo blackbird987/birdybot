@@ -36,7 +36,7 @@ from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import ACTIONS, HELD, SENT, Inbox, NotSent, Start, State
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
-from bot.app_server.tailnet import may_connect
+from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
 from bot.fsutil import open_contained
 
 log = logging.getLogger(__name__)
@@ -152,6 +152,16 @@ def _host_name(host: str) -> str:
         return (urlsplit(f"//{host}").hostname or "").rstrip(".")
     except ValueError:
         return ""
+
+
+def _who(request: web.Request) -> str:
+    """The address that asks, and only for counting. Behind `tailscale serve`
+    everybody comes from this machine, and the proxy says who it really is.
+    A program on this machine can make that up, so it opens no door."""
+    remote = parse_address(request.remote or "")
+    if remote is not None and remote.is_loopback:
+        remote = parse_address(request.headers.get("X-Forwarded-For", "")) or remote
+    return str(remote)
 
 
 def _from_the_app(request: web.Request) -> bool:
@@ -332,6 +342,8 @@ class Api:
         try:
             if not may_connect(request.remote or ""):
                 raise Refused(403, "bad_request", "This address is not on the tailnet.")
+            if FUNNEL_HEADER in request.headers:
+                raise Refused(403, "bad_request", "The app is not for the public internet.")
             if _host_name(request.headers.get("Host", "")) not in self._hosts():
                 raise Refused(403, "bad_request", "This is not a name of this machine.")
             if request.path.startswith("/api/") and request.path != "/api/v1/pair":
@@ -551,7 +563,7 @@ class Api:
         if not (isinstance(code, str) and isinstance(name, str)):
             raise Refused(400, "bad_request", "Send a code.")
         try:
-            got = await self._source.run(self._access.redeem, code, name)
+            got = await self._source.run(self._access.redeem, code, name, _who(request))
         except TooManyTries as exc:
             raise Refused(429, "rate_limited", "Too many tries. Wait a moment.", exc.retry_after) from None
         except DevicesFull:

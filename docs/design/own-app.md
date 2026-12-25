@@ -107,8 +107,8 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   this machine can reach the port and forge them. Built without `tailscale
   serve` in front, which was the first plan: changing that needs root on this
   machine (no operator is set). The bot listens on its own tailnet address
-  instead (`app-server.md`). The price is plain http, so no service worker, push
-  or microphone until https comes, and then every device pairs again.
+  instead (`app-server.md`). For https, which the microphone needs, the owner can put
+  `tailscale serve` in front later with one script; every device then pairs again.
 - **Client:** an installable web app (PWA). React, Vite, Tailwind with shadcn,
   and Streamdown for streaming markdown. It keeps a local copy of threads on
   the phone and shows it first, then syncs. It resumes from a log cursor after

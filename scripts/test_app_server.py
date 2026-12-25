@@ -49,6 +49,7 @@ TMP = Path(tempfile.mkdtemp(prefix="app_server_"))
 config.VAULT_DIR = TMP / "vault"
 
 import aiohttp  # noqa: E402
+import aiohttp.web  # noqa: E402
 
 from _app_world import DAY, HOUR, MIN, Postbox, Stage, invented, iso, with_actions  # noqa: E402
 
@@ -62,6 +63,7 @@ from bot.app_server.access import (  # noqa: E402
     SENDS,
     SENDS_SECS,
     TRIES,
+    TRIES_EACH,
     TRIES_SECS,
     UNUSED_SECS,
     Access,
@@ -184,13 +186,13 @@ class Build(Builds):
 
 @contextlib.asynccontextmanager
 async def serving(s: Stage, *, access: Access | None = None, world_secs: float = 0.0, app_dir: Path | None = None,
-                  inbox: Postbox | None = None):
+                  inbox: Postbox | None = None, host: str = HOST):
     """The whole server, running."""
     folder = Path(tempfile.mkdtemp(dir=TMP))
     app_dir = app_dir or app_folder(folder)
     server = AppServer(
         access=access or Access(folder / "devices.json"), source=s.source(world_secs),
-        inbox=inbox or Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=HOST)
+        inbox=inbox or Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port(), host=host)
     server.folder = folder
     task = asyncio.create_task(server.run())
     try:
@@ -301,13 +303,20 @@ async def test_codes() -> None:
     clock.now += TRIES_SECS
     good = access.new_code()
     SECRETS.append(good)
-    for _ in range(TRIES):
-        access.redeem("WRONG", "x")
-    try:
-        access.redeem(good, "x")
-        check(False, "too many tries are slowed down")
-    except TooManyTries as exc:
-        check(0 < exc.retry_after <= TRIES_SECS + 1, "too many tries are slowed down", exc.retry_after)
+
+    def slowed(label: str, who: str) -> None:
+        try:
+            access.redeem(good, "x", who)
+            check(False, label)
+        except TooManyTries as exc:
+            check(0 < exc.retry_after <= TRIES_SECS + 1, label, exc.retry_after)
+
+    for _ in range(TRIES_EACH):
+        access.redeem("WRONG", "x", "100.64.0.9")
+    slowed("one address that keeps guessing is slowed down", "100.64.0.9")
+    for n in range(TRIES - TRIES_EACH):
+        check(access.redeem("WRONG", "x", f"100.64.1.{n}") is None, "and the others can still try")
+    slowed("too many tries together are slowed down", "100.64.2.1")
     clock.now += TRIES_SECS
     check(access.redeem(good, "x") is not None, "wrong tries never use up the code")
 
@@ -438,6 +447,109 @@ async def test_doors() -> None:
 
             check(server.forget("Test phone"), "the device is forgotten")
             check(await until(lambda: not is_open(server)), "with the last device gone the port closes")
+
+
+@contextlib.asynccontextmanager
+async def in_front(server: AppServer):
+    """What ``tailscale serve`` does, without the certificate: it comes from this
+    machine, keeps the Host, and says who asks. ``front.public`` makes it Funnel."""
+    class Front:
+        port, peer, public = free_port(), "100.64.0.21", False
+
+    async def forward(request):  # noqa: ANN001, ANN202
+        headers = {k: v for k, v in request.headers.items() if not k.lower().startswith(("tailscale-", "x-forwarded-"))}
+        headers |= {"X-Forwarded-For": Front.peer, "X-Forwarded-Host": request.headers["Host"], "X-Forwarded-Proto": "https"}
+        headers |= {"Tailscale-Funnel-Request": "?1"} if Front.public else {"Tailscale-User-Login": "owner@example.invalid"}
+        async with (aiohttp.ClientSession(auto_decompress=False) as session,
+                    session.request(request.method, f"http://{tailnet.LOOPBACK}:{server._port}{request.path_qs}",
+                                    data=await request.read(), headers=headers) as got):
+            kept = {k: v for k, v in got.headers.items() if k.lower() not in ("content-length", "transfer-encoding")}
+            return aiohttp.web.Response(status=got.status, body=await got.read(), headers=kept)
+
+    app = aiohttp.web.Application()
+    app.router.add_route("*", "/{path:.*}", forward)
+    runner = aiohttp.web.AppRunner(app, access_log=None)
+    await runner.setup()
+    await aiohttp.web.TCPSite(runner, HOST, Front.port).start()
+    try:
+        yield Front
+    finally:
+        await runner.cleanup()
+
+
+async def test_behind_https() -> None:
+    print("\nBehind tailscale serve")
+    name, own = "harbor.example.ts.net", "127.0.0.2"
+    at = f"https://{name}:8443"
+    net = tailnet.Tailnet((own,), (name, "harbor"), 8443, True)
+    with stage() as (s, t), patched(tailnet, read=lambda _port: net):
+        async with serving(s, host="") as server, in_front(server) as front:
+            offer = await server.pair()
+            SECRETS.append(offer.code)
+            check(offer.link == f"{at}/#/pair/{offer.code}" and offer.note == "", "/app pair gives the https link", offer.link)
+            check(set(server._sites) == {own, tailnet.LOOPBACK}, "it listens for the proxy too", set(server._sites))
+            phone = Phone(server)
+            phone.base = f"http://{HOST}:{front.port}"
+            there = {"Host": f"{name}:8443", "Origin": at}
+            check((await phone.get("home", Host=f"{name}:8443"))[0] == 401, "a name in front of the app is not a login")
+            for label, headers in {"another host": {"Host": "evil.example:8443", "Origin": "https://evil.example:8443"},
+                                   "another port of this machine": {**there, "Origin": f"https://{name}"},
+                                   "another site's page": {**there, "Origin": "https://evil.example"}}.items():
+                check((await phone.pair(offer.code, **headers))[0] == 403, f"no pairing from {label}")
+            for _ in range(TRIES_EACH):
+                await phone.pair("ABCDEFGH", **there)
+            status, got = await phone.pair(offer.code, **there)
+            check(status == 429 and got["error"]["retry_after"] > 0, "guessing is slowed down there as well", got)
+            front.peer = "100.64.0.22"
+            check((await phone.pair(offer.code, **there))[0] == 200, "and does not stop another device")
+            check((await phone.get("home", Host=f"{name}:8443"))[0] == 200, "which gets in")
+            path = f"{t['parent']}/messages"
+            body = {"id": "behind-the-proxy-1", "text": WORDS}
+            check((await phone.send(path, body, Host=f"{name}:8443", Origin="https://evil.example"))[0] == 403, "no message from another site")
+            status, got = await phone.send(path, body, **there)
+            check(status == 200, "a message goes through", got)
+            front.public = True
+            for ask in (phone.get("home", Host=f"{name}:8443"), phone.pair("ABCDEFGH", **there)):
+                status, got = await ask
+                check(status == 403 and "public internet" in got["error"]["message"], "nothing for the public internet", got)
+            status, _, body = await phone.ask("GET", "/", Host=f"{name}:8443")
+            check(status == 403 and b"public internet" in body, "not even the empty app")
+            front.public = False
+            plain = Phone(server, phone.token)
+            plain.base = f"http://{own}:{server._port}"
+            check((await plain.get("home"))[0] == 200, "the plain address works next to it")
+
+            print("\nThe link without https")
+            for certs, said in ((True, "To switch that on, run `python"), (False, "press Enable HTTPS")):
+                net = tailnet.Tailnet((own,), (name, "harbor"), None, certs)
+                offer = await server.pair()
+                SECRETS.append(offer.code)
+                check(offer.link == f"http://{name}:{server._port}/#/pair/{offer.code}" and said in offer.note, "is plain http, and says what voice needs", offer.note)
+            net = tailnet.Tailnet((own,), (name, "harbor"), 8443, True)
+            await server._sites.pop(tailnet.LOOPBACK).stop()
+
+            async def nothing() -> None:
+                pass
+
+            with patched(server, _open=nothing):
+                offer = await server.pair()
+            SECRETS.append(offer.code)
+            check(offer.link.startswith("http://"), "no https link when the proxy would find nobody", offer.link)
+
+        with socket.socket() as taken:
+            port = free_port()
+            taken.bind((tailnet.LOOPBACK, port))
+            taken.listen()
+            folder = Path(tempfile.mkdtemp(dir=TMP))
+            access = Access(folder / "devices.json")
+            app_dir = app_folder(folder)
+            server = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=port)
+            task = asyncio.create_task(server.run())
+            offer = await server.pair()
+            SECRETS.append(offer.code)
+            check(offer.link.startswith("http://") and set(server._sites) == {own}, "a port that is taken here does not hold up the tailnet", offer.link)
+            await server.stop()
+            await asyncio.wait_for(task, 5)
 
 
 def sent_now(s: Stage) -> dict:
@@ -1414,7 +1526,7 @@ async def test_service() -> None:
         access = Access(folder / "devices.json")
         server = AppServer(access=access, source=s.source(), inbox=Postbox(s), builds=Build(app_dir), files=web.Files(app_dir), port=free_port())
 
-        def down() -> tailnet.Tailnet:
+        def down(_port: int) -> tailnet.Tailnet:
             raise tailnet.TailnetDown("Tailscale is not running on this machine, or is signed out.")
 
         with patched(service, RETRY_SECS=0.05), patched(tailnet, read=down):
@@ -1428,7 +1540,7 @@ async def test_service() -> None:
             server._wake.set()
             await asyncio.sleep(0.2)
             check(not task.done() and not server._sites, "the bot goes on without it")
-            with patched(tailnet, read=lambda: tailnet.Tailnet((HOST,), ("harbor.example", "harbor"))):
+            with patched(tailnet, read=lambda _port: tailnet.Tailnet((HOST,), ("harbor.example", "harbor"))):
                 check(await until(lambda: is_open(server)), "and the port opens when it is back")
                 check(server._hosts() == {HOST, "harbor.example", "harbor"}, "under the names of this machine")
         await server.stop()
@@ -1662,7 +1774,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_sending, test_live_page, test_starting, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_behind_https, test_sending, test_live_page, test_starting, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

@@ -4,10 +4,12 @@
 
 ### Added
 - **"Later" in the own app.** Everything that waits can be put off for an hour, until tonight or until the morning, each with the time it means. It leaves the inbox, The Ark, the Control Rooms and `/list attention`, and comes back by itself: at that time, or sooner when the session answers, you write in it or something new turns up. What is put off is one line at the bottom, with "Back to inbox", and the note after a tap has Undo.
+- **The own app can have an https address**, which a browser asks for before it gives a page the microphone. `python scripts/app_https.py on` puts Tailscale's own https in front of the app, only on your tailnet, and `status` and `off` go with it. It needs "Enable HTTPS" in the Tailscale admin console once. `/app pair` then gives that link, and until then says what is missing. Every device pairs once more on the new address.
 - **"Not sent" on top of the inbox**, with why, Try again and Remove. A message that got no answer is looked up first, so one that did arrive does not stay there.
 
 ### Changed
 - **The list in the own app is an inbox.** What needs you and what is your turn is on top, and what works is one line that opens. After you send something you are back in the list and that session is gone from it until it answers.
+- One device that keeps guessing pairing codes no longer holds up the others.
 - An answer in one branch of a family is no longer hidden while another branch still works.
 
 Design: `docs/design/needs-you.md`, "Snooze", and `docs/design/app-server.md`.

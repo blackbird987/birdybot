@@ -27,6 +27,7 @@ Discord account does. Every other action still happens in Discord.
   or discard, and which run that is for. The server and the inbox both ask it.
 - `scripts/test_app_server.py` with `scripts/_app_world.py`, the invented bot, and
   `scripts/test_app_inbox.py` for what happens to a message.
+- `scripts/app_https.py` with `scripts/test_app_https.py`: https in front of it all.
 
 ## Use
 
@@ -45,20 +46,27 @@ removes one. All three are owner-only and only the owner sees the answer.
 2. **It listens only while somebody could use it**: a device is paired or a code
    is open. A bot whose owner never ran `/app pair` opens nothing, and that
    includes the second machine.
-3. **Only on this machine's tailnet addresses, never 0.0.0.0.** The answer of
-   `tailscale ip` is checked against Tailscale's ranges before anything binds.
+3. **Only on this machine's tailnet addresses and on 127.0.0.1, never 0.0.0.0.** The
+   answer of `tailscale ip` is checked against Tailscale's ranges before anything
+   binds. 127.0.0.1 is there because `tailscale serve` comes from this machine when it
+   puts https in front, and it gives nobody more: every program here already reached
+   the tailnet address, both ask for the same token, and a confined session has a
+   network of its own whose list of hosts takes no `localhost` and no address.
    Peers outside those ranges and loopback are refused, and so is a `Host` that
    is not this machine (a web page could otherwise point a name of its own at
    this address).
-4. **Tailscale's identity headers are never trusted.** Without `tailscale serve`
-   in front anybody can send them.
+4. **Tailscale's identity headers are never trusted.** On the plain address and from
+   this machine anybody can send them. A request with `Tailscale-Funnel-Request` is
+   refused: `tailscale serve` puts that on what comes from the public internet.
 5. **Only a hash of the token is stored**, and the token goes in a header and not
    in a cookie: a cookie is shared by every port of a host, and other projects
    are served on other ports of the same name.
 6. **A wrong code never voids the right one.** It is slowed down instead (10
-   tries a minute for everybody together), so one bad guess does not send the
-   owner back for a new code. Somebody who keeps guessing can still hold up
-   pairing. That is accepted, because only the tailnet reaches the port.
+   tries a minute for everybody together, 5 for one address), so one bad guess does
+   not send the owner back for a new code and one guesser does not hold up the
+   others. Behind the proxy everybody is 127.0.0.1, so there `X-Forwarded-For` says
+   who it is. A program on this machine can make that up, which is why it only counts
+   and never lets in: together they still get 10.
 7. **A device file that cannot be read lets nobody in**, and nothing overwrites
    it. The log says so once, and the file is tried again every half minute.
 8. **Code, token and what somebody wrote never reach `bot.log`**, also not with an
@@ -199,6 +207,41 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
 9. **Three actions and no others** (`inbox.ACTIONS`). There is no way to ask for any other
    button of the bot's. Each new one is a decision about what a lost phone may do.
 
+## Https
+
+A browser gives a page the microphone only on a secure page, so voice needs https. The
+plain address keeps working next to it, for everything else.
+
+`tailscale serve` stands in front, because it fetches and renews the certificate by
+itself. It passes everything on to 127.0.0.1 on the app's port. The bot only reads what
+it has set up (`tailnet.read_serve`): with an https address that leads to the app,
+`/app pair` gives that link, otherwise the plain one and a line on what voice needs.
+Changing it needs root and is done by hand:
+
+```bash
+python scripts/app_https.py status   # changes nothing
+python scripts/app_https.py on
+python scripts/app_https.py off
+```
+
+1. **`on` refuses before it changes anything**: no certificates for the tailnet, an app
+   that does not answer on 127.0.0.1, no free port, or Funnel on the app's port.
+2. **Other projects have ports in `tailscale serve` too.** The script takes 8443, or the
+   next one that is free, and `off` removes only the app's own path on it. Never
+   `tailscale serve reset`.
+3. **Never Funnel.** The script does not switch it on, an address that has it is not
+   offered, and the server refuses what comes in that way.
+
+The first time, after the merge:
+
+1. Switch HTTPS on: Tailscale admin console, DNS page, Enable HTTPS. Only the owner can.
+   It puts this machine's name in the public list of certificates.
+2. Restart the bot, so that it listens on 127.0.0.1.
+3. `python scripts/app_https.py on`. The first certificate can take a minute.
+4. `/app pair` and pair every device again: for a browser this is a new place, so the
+   login, drafts and settings of the old address stay behind there. The old entry can go
+   with `/app forget`.
+
 ## What a session's state is
 
 In this order, the first that fits (`World._find_state`):
@@ -265,10 +308,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 
 ## Known limits
 
-- No https, because nothing is in front of the port. The tailnet encrypts the
-  traffic, but the browser gives a plain http page no service worker, push or
-  microphone. Changing `tailscale serve` needs root on this machine. When https
-  comes the address changes, and every device has to pair again.
+- The plain address has no microphone, and no address has push or works offline.
 - Conversations start on 2026-12-22, when the event log did. Older sessions show
   their last line and a link to Discord.
 - A stopped run shows the result before it once its instance is pruned, because
