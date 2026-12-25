@@ -1994,9 +1994,10 @@ async def test_secrets() -> None:
         check(half not in text and "sk-proj" not in text, "a key that is cut off in a row never shows its start", text[max(0, text.find("sk-proj") - 80):][:200])
         check(KEY[12:36] not in text, "nor its end")
         check(half not in plain_line("**" + "a " * 900 + KEY, 2000), "nor in a long text")
-        started = time.monotonic()
+        # Processor time: on a busy machine the clock says nothing about this code.
+        started = time.thread_time()
         line = plain_line("\n" * 200_000 + "  ## Done\n  ```py\n- it works", 100)
-        check(line == "Done it works" and time.monotonic() - started < 1, "a text of blank lines is read quickly", line)
+        check(line == "Done it works" and time.thread_time() - started < 1, "a text of blank lines is read quickly", line)
 
     with patched(history_mod, HISTORY_FILE=TMP / "history-secret.jsonl"):
         with stage(full=False) as (s, _):
