@@ -2,6 +2,7 @@ import type { HomeResponse, RepoSummary } from "../../contract";
 import { ActiveGroups } from "../components/entries";
 import { WHOLE_ROW } from "../components/links";
 import { useFold } from "../components/motion";
+import { NewSession } from "../components/new-session";
 import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
@@ -10,6 +11,7 @@ import { StatusWord, statusOf } from "../components/status";
 import { fullestWeek, UsageAccount } from "../components/usage";
 import { useData, useHome } from "../lib/data";
 import { layOverHome } from "../lib/overlay";
+import { byRecent } from "../lib/project";
 import { repoHref, type Sample } from "../lib/router";
 import { emptyInbox, groupSessions } from "../lib/sessions";
 
@@ -67,9 +69,7 @@ const CARDS = 3;
 
 function Projects({ repos }: { repos: readonly RepoSummary[] }) {
   const [all, toggle] = useFold("projects");
-  const sorted = [...repos].sort(
-    (a, b) => Number(a.hidden) - Number(b.hidden) || (b.last_activity_at ?? 0) - (a.last_activity_at ?? 0),
-  );
+  const sorted = byRecent(repos);
   return (
     <Section
       title="Projects"
@@ -145,8 +145,11 @@ export function HomeScreen({ sample }: { sample: Sample }) {
   return (
     <main className="mx-auto max-w-5xl pb-10">
       <header className="flex items-center justify-between gap-4 px-5 pt-5">
-        <h1 className="text-[1.75rem] leading-[1.1] font-bold tracking-[-0.035em]">Home</h1>
-        {week !== null && <p className="text-[0.8125rem] text-muted-foreground">Week {Math.round(week)}% used</p>}
+        <div className="min-w-0">
+          <h1 className="text-[1.75rem] leading-[1.1] font-bold tracking-[-0.035em]">Home</h1>
+          {week !== null && <p className="pt-0.5 text-[0.8125rem] text-muted-foreground">Week {Math.round(week)}% used</p>}
+        </div>
+        {loaded.state === "ready" && <NewSession repos={loaded.value.repos} />}
       </header>
       <Content loaded={loaded}>{(home) => <Home home={home} />}</Content>
     </main>

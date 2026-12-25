@@ -5,7 +5,7 @@ import { UnknownRoute } from "./components/page";
 import { LoginContext, usePaired } from "./lib/login";
 import { PageContext, type Pages, PagesContext, usePages, visit } from "./lib/pages";
 import { pageAddress, parseRoute, type Route, useAddress } from "./lib/router";
-import { AskScreen } from "./screens/ask";
+import { AskScreen, NewScreen } from "./screens/ask";
 import { HomeScreen } from "./screens/home";
 import { RowScreen } from "./screens/live";
 import { PairScreen } from "./screens/pair";
@@ -22,6 +22,8 @@ function screenOf(route: Route): ReactNode {
       return <RowScreen name={route.name} place={route} />;
     case "ask":
       return <AskScreen name={route.name} about={route.about} />;
+    case "new":
+      return <NewScreen name={route.name} />;
     case "thread":
       return <ThreadScreen id={route.id} family={route.family} />;
     // With sample data there is nothing to connect to.

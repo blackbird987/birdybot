@@ -504,7 +504,8 @@ describe("a thread", () => {
     const container = await open(threadHref(id));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
     expectHarmless(container);
-    expect(screen.getAllByRole("link", { name: /in Discord/ }).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Settings of this session" }));
+    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
   });
 
   it("draws the rare things", async () => {
@@ -556,8 +557,12 @@ describe("a thread", () => {
     const container = await open(threadHref(MAIN_THREAD));
     expect(screen.getByRole("textbox", { name: "Message" }).getAttribute("placeholder")).toBe("Sample data, nothing can be sent");
     expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
     expect(container.querySelectorAll("[aria-label='Sent from here']")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Settings of this session" }));
+    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
+    // What it is set to is there to see, not to change.
+    expect(screen.getByRole("button", { name: "Build", pressed: true })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Plan, default", pressed: false })).toHaveProperty("disabled", true);
   });
 
   it("with sample data asks on an amber card, and answers go to Discord", async () => {

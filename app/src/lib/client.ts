@@ -1,12 +1,13 @@
 import type {
-  ActionRequest, ArchivePage, ErrorResponse, FamilyPage, HomeResponse, LivePageResponse, LiveRowResponse, PairRequest, PairResponse,
-  PickRequest, RepoResponse, SayRequest, SentResponse, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
+  ActionRequest, ArchivePage, ErrorResponse, FamilyPage, HomeResponse, LivePageResponse, LiveRowResponse, Opening, PairRequest,
+  PairResponse, PickRequest, RepoResponse, SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse,
+  ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
-import { createOutbox } from "./outbox";
+import { createOutbox, type Outgoing } from "./outbox";
 import { Refused } from "./refused";
-import { parseRoute } from "./router";
+import { parseRoute, type Route } from "./router";
 
 /** A phone that changes networks leaves requests behind that never end. */
 const TIMEOUT = 15_000;
@@ -27,6 +28,13 @@ async function refusal(response: Response): Promise<Refused> {
   const body = (await response.json().catch(() => null)) as Partial<ErrorResponse> | null;
   const error = body?.error;
   return new Refused(response.status, error?.code ?? null, error?.message ?? null, error?.retry_after ?? null);
+}
+
+/** What a session that is started there is about. Null where none is started. */
+function aboutOf(route: Route): { name: string; about: Opening["about"] } | null {
+  if (route.page === "new") return { name: route.name, about: { kind: "new" } };
+  if (route.page !== "ask") return null;
+  return { name: route.name, about: route.about ? { kind: "row", ...route.about } : { kind: "page" } };
 }
 
 /** The bot this app came from. */
@@ -99,7 +107,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
   /** Asking again with the same id is safe, but only the owner does that. */
   async function tell<T extends SentResponse>(
     path: string,
-    body: SayRequest | PickRequest | ActionRequest | SnoozeRequest | StartRequest,
+    body: SayRequest | PickRequest | ActionRequest | SnoozeRequest | SettingsRequest | StartRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -107,23 +115,32 @@ export function createClient(device: Device): { data: AppData; login: Login } {
   }
 
   /** The words and then the clips. The id is in the address, so the bot can answer before it has read them. */
-  async function speak(threadId: string, id: string, text: string, clips: readonly Blob[]): Promise<SentResponse> {
+  async function speak<T extends SentResponse>(
+    path: string, text: string, clips: readonly Blob[], start: Opening | null = null,
+  ): Promise<T> {
     const form = new FormData();
+    // The first thing in it, so the bot knows what it is for before it reads the rest.
+    if (start) form.append("start", new Blob([JSON.stringify(start)], { type: "application/json" }));
     // Not as a string: a form changes the line ends in those.
     if (text !== "") form.append("text", new Blob([text], { type: "text/plain" }));
     for (const clip of clips) form.append("clip", clip);
-    const response = await askAsDevice(`threads/${threadId}/voice/${id}`, { method: "POST", body: form }, VOICE_TIMEOUT);
+    const response = await askAsDevice(path, { method: "POST", body: form }, VOICE_TIMEOUT);
     if (!response.ok) throw await refusal(response);
-    return (await response.json()) as SentResponse;
+    return (await response.json()) as T;
   }
 
-  /** To a thread, or from an ask screen, see `Outbox`. Clips only go to a thread. */
-  function say(to: string, id: string, text: string, clips: readonly Blob[]): Promise<SentResponse & { thread_id?: string }> {
-    if (clips.length > 0) return speak(to, id, text, clips);
+  /** To a thread, or from a screen that starts a session, see `Outbox`. */
+  function say(
+    to: string, { id, text, settings }: Outgoing, clips: readonly Blob[],
+  ): Promise<SentResponse & { thread_id?: string }> {
     const route = parseRoute(to);
-    if (route.page !== "ask") return tell(`threads/${to}/messages`, { id, text });
-    const about: StartRequest["about"] = route.about ? { kind: "row", ...route.about } : { kind: "page" };
-    return tell<StartResponse>(`${repoPath(route.name)}/sessions`, { id, text, about });
+    const about = aboutOf(route);
+    if (about === null) return clips.length > 0 ? speak(`threads/${to}/voice/${id}`, text, clips) : tell(`threads/${to}/messages`, { id, text });
+    const sessions = `${repoPath(about.name)}/sessions`;
+    const start: Opening = { about: about.about, ...settings };
+    return clips.length > 0
+      ? speak<StartResponse>(`${sessions}/${id}/voice`, text, clips, start)
+      : tell<StartResponse>(sessions, { id, text, ...start });
   }
 
   const query = (values: Record<string, string | number | null | undefined>): string => {
@@ -171,6 +188,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, action, instanceId) => tell(`threads/${threadId}/action`, { id, action, instance_id: instanceId }),
       snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
+      set: (threadId, id, settings) => tell(`threads/${threadId}/settings`, { id, ...settings }),
     },
   };
 }

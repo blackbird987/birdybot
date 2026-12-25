@@ -529,7 +529,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
           </Content>
         </PickContext>
       </div>
-      {view && <Composer key={id} thread={view.thread} hears={view.voice} outdated={loaded.state === "ready" && loaded.outdated} />}
+      {view && <Composer key={id} view={view} outdated={loaded.state === "ready" && loaded.outdated} />}
       {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
     </div>
   );

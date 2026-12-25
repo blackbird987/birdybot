@@ -1,3 +1,5 @@
+import type { RepoSummary } from "../../contract";
+
 /** The names are in index.css under `[data-project=...]`. */
 export const PROJECT_COLORS = ["blue", "cyan", "violet", "pink", "steel"] as const;
 export type ProjectColor = (typeof PROJECT_COLORS)[number];
@@ -13,3 +15,12 @@ export function projectColor(name: string): ProjectColor {
   for (let i = 0; i < name.length; i++) hash = Math.imul(hash ^ name.charCodeAt(i), 0x01000193);
   return PROJECT_COLORS[(hash >>> 0) % PROJECT_COLORS.length]!;
 }
+
+/** What something happened in last comes first, and what is hidden last. */
+export const byRecent = (repos: readonly RepoSummary[]): RepoSummary[] =>
+  [...repos].sort((a, b) => Number(a.hidden) - Number(b.hidden) || (b.last_activity_at ?? 0) - (a.last_activity_at ?? 0));
+
+const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+/** Those whose name has it in it. Spaces, dashes and capitals make no difference. */
+export const named = (repos: readonly RepoSummary[], text: string): RepoSummary[] =>
+  repos.filter(({ name }) => plain(name).includes(plain(text)));

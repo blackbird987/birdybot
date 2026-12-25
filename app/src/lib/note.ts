@@ -32,11 +32,8 @@ export function useSentNote(): (to: string, about: About, sent: Promise<Delivere
   );
 }
 
-/**
- * For once something is sent: what works needs nobody to look at it, so back to
- * the page you came from. Nothing happens when you left this one already.
- */
-export function useLeave(): () => void {
+/** Whether you still look at the page this is used on. */
+export function useHere(): () => boolean {
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
@@ -44,7 +41,16 @@ export function useLeave(): () => void {
       here.current = false;
     };
   }, []);
+  return useCallback(() => here.current, []);
+}
+
+/**
+ * For once something is sent: what works needs nobody to look at it, so back to
+ * the page you came from. Nothing happens when you left this one already.
+ */
+export function useLeave(): () => void {
+  const here = useHere();
   return useCallback(() => {
-    if (here.current) goBack(homeHref());
-  }, []);
+    if (here()) goBack(homeHref());
+  }, [here]);
 }

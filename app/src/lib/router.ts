@@ -18,6 +18,8 @@ export type Route =
   | ({ page: "row"; name: string } & RowPlace)
   /** Starts a session about a project's Live page, or about one row of it. */
   | { page: "ask"; name: string; about: RowPlace | null }
+  /** Starts a session in a project, about whatever you say. */
+  | { page: "new"; name: string }
   /** `family`: the sheet with its family is open on top of it. */
   | { page: "thread"; id: string; family: boolean }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
@@ -43,6 +45,7 @@ function repoRoute(name: string, rest: readonly string[], params: URLSearchParam
     const about = { card: params.get("card"), row: params.get("row") };
     return { page: "ask", name, about: about.card && about.row ? { card: about.card, row: about.row } : null };
   }
+  if (side === "new" && card === undefined) return { page: "new", name };
   if (side !== "live" || more.length > 0) return null;
   if (card === undefined) return { page: "repo", name, tab: "live" };
   return row === undefined ? null : { page: "row", name, card, row };
@@ -78,8 +81,9 @@ export const rowHref = (name: string, { card, row }: RowPlace): string =>
   `${liveHref(name)}/${encodeURIComponent(card)}/${encodeURIComponent(row)}`;
 export const askHref = (name: string, about: RowPlace | null = null): string =>
   `${repoHref(name)}/ask${about ? `?${new URLSearchParams({ card: about.card, row: about.row })}` : ""}`;
+export const newHref = (name: string): string => `${repoHref(name)}/new`;
 export const threadHref = (id: string): string => `#/thread/${id}`;
-/** The page of what a message goes to, see `Outbox`: the id of a thread, or an ask screen's own address. */
+/** The page of what a message goes to, see `Outbox`: the id of a thread, or the address of a screen that starts one. */
 export const placeHref = (to: string): string => (to.startsWith("#") ? to : threadHref(to));
 export const familyHref = (id: string): string => `${threadHref(id)}?family`;
 export const pairHref = (): string => "#/pair";
@@ -96,6 +100,8 @@ export function pageAddress(route: Route): string | null {
       return rowHref(route.name, route);
     case "ask":
       return askHref(route.name, route.about);
+    case "new":
+      return newHref(route.name);
     case "thread":
       return threadHref(route.id);
     case "pair":

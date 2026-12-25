@@ -1,5 +1,5 @@
-import { AlarmClock, X } from "lucide-react";
-import { use, useCallback, useId, useRef, useState } from "react";
+import { AlarmClock } from "lucide-react";
+import { use, useCallback, useRef, useState } from "react";
 import { askAgain, useData } from "../lib/data";
 import { backAt, laterOptions } from "../lib/later";
 import { LoginContext } from "../lib/login";
@@ -7,6 +7,7 @@ import { NoteContext } from "../lib/note";
 import { newId } from "../lib/outbox";
 import { UNKNOWN, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
+import { Sheet, useSheet } from "./sheet";
 import { Button } from "./ui/button";
 
 /*
@@ -112,14 +113,10 @@ export function LaterButton({ session, className, onDone }: {
   className?: string;
   onDone?: (until: number | null) => void;
 }) {
-  const heading = useId();
-  const dialog = useRef<HTMLDialogElement>(null);
-  /** What is in the sheet starts anew every time it is opened. */
-  const [opened, setOpened] = useState(0);
+  const sheet = useSheet();
   const { title, until } = session;
   const now = useData().now();
   if (use(LoginContext) === null) return null;
-  const close = () => dialog.current?.close();
   return (
     <>
       <Button
@@ -128,48 +125,27 @@ export function LaterButton({ session, className, onDone }: {
         aria-label={title ? `Later: ${title}` : "Later"}
         // Over the link that covers a whole row.
         className={cn("relative [&>svg]:size-5", className)}
-        onClick={() => {
-          setOpened((n) => n + 1);
-          dialog.current?.showModal();
-        }}
+        onClick={sheet.open}
       >
         <AlarmClock aria-hidden />
       </Button>
-      <dialog
-        ref={dialog}
-        aria-labelledby={heading}
-        onClick={(event) => {
-          // What is in the sheet covers all of it, so this is next to it.
-          if (event.target === event.currentTarget) close();
-        }}
-        className="sheet"
+      <Sheet
+        dialog={sheet.dialog}
+        title={until === null ? "Later" : `Snoozed, back ${backAt(until, now)}`}
+        line={title || "This session"}
+        close={sheet.close}
       >
-        {opened > 0 && (
-          <div className="max-h-[inherit] overflow-y-auto px-3 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] whitespace-normal">
-            <div className="flex items-start gap-3 ps-2 pb-2">
-              <div className="min-w-0 flex-1 py-2">
-                <h2 id={heading} className="text-[1.0625rem] leading-snug font-bold tracking-[-0.02em]">
-                  {until === null ? "Later" : `Snoozed, back ${backAt(until, now)}`}
-                </h2>
-                <p className="line-clamp-2 text-sm text-muted-foreground wrap-anywhere">
-                  {title || "This session"}
-                </p>
-              </div>
-              <Button variant="icon" aria-label="Close" onClick={close}>
-                <X aria-hidden />
-              </Button>
-            </div>
-            <Choices
-              key={opened}
-              session={session}
-              onDone={(chosen) => {
-                close();
-                onDone?.(chosen);
-              }}
-            />
-          </div>
+        {sheet.opened > 0 && (
+          <Choices
+            key={sheet.opened}
+            session={session}
+            onDone={(chosen) => {
+              sheet.close();
+              onDone?.(chosen);
+            }}
+          />
         )}
-      </dialog>
+      </Sheet>
     </>
   );
 }

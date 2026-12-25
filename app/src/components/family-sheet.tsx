@@ -1,5 +1,4 @@
-import { X } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { FamilySummary, ThreadSummary } from "../../contract";
 import { closeTo, threadHref } from "../lib/router";
 import { familyRounds, familyText, roundIn } from "../lib/sessions";
@@ -7,8 +6,8 @@ import { Members } from "./family";
 import { IN_SHEET } from "./links";
 import { Panel } from "./panel";
 import { Row } from "./row";
+import { Sheet } from "./sheet";
 import { statusOf } from "./status";
-import { Button } from "./ui/button";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -32,7 +31,7 @@ function FamilyList({ family, thread }: { family: FamilySummary; thread: ThreadS
   // The round you are in first, then the newest.
   rounds.sort((a, b) => Number(b.round === mine) - Number(a.round === mine));
   return (
-    <div className="space-y-5 px-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+    <div className="space-y-5">
       <Group title="Started from">
         {isParent ? (
           <p aria-current="page" className="bg-card px-4 py-3 font-semibold wrap-anywhere">
@@ -59,7 +58,6 @@ function FamilyList({ family, thread }: { family: FamilySummary; thread: ThreadS
  * open is in the address, so the browser's Back closes it.
  */
 export function FamilySheet({ family, thread, open }: { family: FamilySummary; thread: ThreadSummary; open: boolean }) {
-  const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   /** Closing is under way, and must not be asked for twice. */
   const closing = useRef(false);
@@ -81,39 +79,19 @@ export function FamilySheet({ family, thread, open }: { family: FamilySummary; t
     closeTo(threadHref(thread.id));
   };
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby={title}
+    <Sheet
+      dialog={dialog}
+      title={family.parent.title}
+      line={familyText(family)}
+      close={close}
       // The address decides, so Escape asks for that instead of closing it here.
       onCancel={(event) => {
         event.preventDefault();
         close();
       }}
       onClose={close}
-      onClick={(event) => {
-        // What is in the sheet covers all of it, so this is next to it.
-        if (event.target === event.currentTarget) close();
-      }}
-      className="sheet"
     >
-      {filled && (
-        <div className="flex max-h-[inherit] flex-col">
-          <div className="flex items-start gap-3 py-2 ps-5 pe-3">
-            <div className="min-w-0 flex-1 py-2">
-              <h2 id={title} className="line-clamp-2 text-[1.0625rem] leading-snug font-bold tracking-[-0.02em] wrap-anywhere">
-                {family.parent.title}
-              </h2>
-              <p className="text-sm text-muted-foreground">{familyText(family)}</p>
-            </div>
-            <Button variant="icon" aria-label="Close" onClick={close}>
-              <X aria-hidden />
-            </Button>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <FamilyList family={family} thread={thread} />
-          </div>
-        </div>
-      )}
-    </dialog>
+      {filled && <FamilyList family={family} thread={thread} />}
+    </Sheet>
   );
 }

@@ -6,6 +6,7 @@ import { FamilyFold } from "../components/family";
 import { BackLink, isPlainTap } from "../components/links";
 import { More, PagedRows } from "../components/more";
 import { FoldArrow, Slide, Unfold, useFold } from "../components/motion";
+import { NewSessionIn } from "../components/new-session";
 import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { Empty, Panel } from "../components/panel";
@@ -267,6 +268,7 @@ export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
           <h1 className="min-w-0 flex-1 text-[1.5625rem] leading-[1.1] font-bold tracking-[-0.035em]">
             <span className="line-clamp-3 wrap-anywhere">{name}</span>
           </h1>
+          {page?.settings && <NewSessionIn name={name} />}
         </div>
         {repo && (repo.description || repo.hidden) && (
           <p className="ps-3 pt-3 text-[0.9375rem] text-muted-foreground">

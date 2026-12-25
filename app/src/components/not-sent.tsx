@@ -23,7 +23,7 @@ export function useStuck(repo?: string): readonly Addressed[] {
 }
 
 /** While somebody looks at them, find out whether they did arrive or were let go in Discord. */
-function useCheck() {
+export function useCheck() {
   const outbox = use(LoginContext)?.outbox;
   const every = useData().every?.page ?? null;
   useEffect(() => {

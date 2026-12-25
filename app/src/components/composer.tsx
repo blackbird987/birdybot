@@ -1,30 +1,44 @@
-import { ArrowUp, ExternalLink, LoaderCircle, Mic, Square } from "lucide-react";
+import { ArrowUp, LoaderCircle, Mic, Square } from "lucide-react";
 import { type ReactNode, type RefObject, use, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ThreadSummary } from "../../contract";
 import { bytesOf, MAX_BYTES } from "../lib/clips";
+import type { ThreadView } from "../lib/data";
 import { LoginContext, useOutbox } from "../lib/login";
-import { useLeave, useSentNote } from "../lib/note";
+import { useHere, useSentNote } from "../lib/note";
 import { type About, type Delivered, MAX_CHARS, type Unsent } from "../lib/outbox";
 import { projectColor } from "../lib/project";
 import { UNKNOWN } from "../lib/refused";
+import { goBack, homeHref, parseRoute, placeHref, replaceAddress } from "../lib/router";
 import { cn } from "../lib/utils";
 import { DiscordLink } from "./links";
 import { Markdown } from "./markdown";
+import { useCheck } from "./not-sent";
 import { Outdated } from "./page";
+import { SessionSettings } from "./settings";
 import { statusOf, StatusIcon } from "./status";
-import { Button, buttonVariants } from "./ui/button";
+import { Button } from "./ui/button";
 import { Clips, RecordingBar, useVoice } from "./voice";
 
 /** Less than this is a browser's own bar that slides, and no keyboard. */
 const KEYBOARD = 80;
 
-/** For something that is being sent to `to`: says so, and leaves. */
+/**
+ * For something that is being sent to `to`: says so, and leaves. What works
+ * needs nobody to look at it. Only from the page for a new session you go on to
+ * the session itself, as soon as there is one.
+ */
 function useSent(to: string, { title, repo }: About): (sent: Promise<Delivered>) => void {
   const note = useSentNote();
-  const leave = useLeave();
+  const here = useHere();
   return (sent) => {
-    note(to, { title, repo }, sent);
-    leave();
+    if (parseRoute(to).page !== "new") {
+      note(to, { title, repo }, sent);
+      if (here()) goBack(homeHref());
+      return;
+    }
+    void sent.then(({ to: thread }) => {
+      if (!here()) note(to, { title, repo }, sent);
+      else if (thread !== to) replaceAddress(placeHref(thread), "forward");
+    });
   };
 }
 
@@ -52,19 +66,18 @@ function useAboveKeyboard(bar: RefObject<HTMLElement | null>) {
   }, [bar]);
 }
 
-/**
- * The bar at the bottom of a page where you write. `to`: see `Outbox`. Once you
- * sent it you are done here, so that leads back to where you came from.
- */
-export function TextBar({ to, about, placeholder, start = "", before, hears, outdated }: {
+/** The bar at the bottom of a page where you write. `to`: see `Outbox`, and `useSent` for where sending leads. */
+export function TextBar({ to, about, placeholder, start = "", above, before, hears, outdated }: {
   to: string;
   about: About;
   placeholder: string;
   /** What is in it when you wrote nothing yet. */
   start?: string;
+  /** On top of the bar. */
+  above?: ReactNode;
   /** On the left of what you write. */
   before?: ReactNode;
-  /** Whether the bot can write out voice. Left out where voice can't go at all. */
+  /** Whether the bot can write out voice. Left out as long as that is not known. */
   hears?: boolean;
   outdated: boolean;
 }) {
@@ -111,6 +124,7 @@ export function TextBar({ to, about, placeholder, start = "", before, hears, out
       className="pointer-events-none sticky bottom-[var(--note,0px)] z-10 space-y-2 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
     >
       {outdated && <Outdated />}
+      {above && <div className="pointer-events-auto">{above}</div>}
       <div className="pointer-events-auto rounded-3xl bg-muted shadow-[inset_0_1px_0_#ffffff0f] outline-foreground/45 has-[textarea:focus-visible]:outline-1">
         {tooLong && (
           <p role="status" className="px-4 pt-3 text-sm text-medium">
@@ -191,24 +205,14 @@ export function TextBar({ to, about, placeholder, start = "", before, hears, out
 }
 
 /** Where you write to a session. */
-export const Composer = ({ thread, hears, outdated }: { thread: ThreadSummary; hears: boolean; outdated: boolean }) => (
+export const Composer = ({ view, outdated }: { view: ThreadView; outdated: boolean }) => (
   <TextBar
-    to={thread.id}
-    about={thread}
+    to={view.thread.id}
+    about={view.thread}
     placeholder="Message this session"
-    hears={hears}
+    hears={view.voice}
     outdated={outdated}
-    before={
-      <a
-        href={thread.discord_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Open in Discord"
-        className={cn(buttonVariants({ variant: "icon" }), "rounded-full [&>svg]:size-[1.125rem]")}
-      >
-        <ExternalLink aria-hidden />
-      </a>
-    }
+    before={<SessionSettings view={view} />}
   />
 );
 
@@ -234,6 +238,7 @@ export function OnTheWay({ to, about, discord = null, arrived = NONE }: {
   if (!outbox || waiting.length === 0) return null;
   return (
     <section aria-label="Sent from here" className="space-y-[1.125rem] pt-5">
+      {waiting.some(({ state }) => state === "held" || state === "failed") && <Checking />}
       {waiting.map((message) => (
         <Waiting
           key={message.id}
@@ -247,6 +252,12 @@ export function OnTheWay({ to, about, discord = null, arrived = NONE }: {
       ))}
     </section>
   );
+}
+
+/** As long as this is there, the bot is asked what became of them. */
+function Checking() {
+  useCheck();
+  return null;
 }
 
 function Waiting({ message, repo, discord, retry, remove, leaveOut }: {
