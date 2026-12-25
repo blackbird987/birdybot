@@ -75,13 +75,14 @@ from bot.app_server.access import (  # noqa: E402
 from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
-from bot.app_server.inbox import HEAR_SECS, Clip, NotSent  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Start  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
 from bot.engine import lifecycle, live_state, snooze, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
+from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
 
@@ -261,7 +262,8 @@ class Phone:
         return status, json.loads(body)
 
     async def say_aloud(self, to: str, id_: str, *parts: tuple[str, str, bytes], **headers: str):
-        """``(status, value)`` of a form with these parts: name, type and content."""
+        """``(status, value)`` of a form with these parts: name, type and content.
+        ``to`` is a thread, or a project as ``repos/<name>`` to start a session in."""
         form = b"".join(
             f'--{EDGE}\r\nContent-Disposition: form-data; name="{name}"\r\nContent-Type: {kind}\r\n\r\n'.encode() + body + b"\r\n"
             for name, kind, body in parts) + f"--{EDGE}--\r\n".encode()
@@ -272,8 +274,9 @@ class Phone:
         sent = {"Authorization": f"Bearer {self.token}", "Origin": self.base,
                 "Content-Type": f"multipart/form-data; boundary={EDGE}"}
         sent |= {k.replace("_", "-"): v for k, v in headers.items()}
+        path = f"{to}/sessions/{id_}/voice" if to.startswith("repos/") else f"threads/{to}/voice/{id_}"
         async with (aiohttp.ClientSession() as session,
-                    session.post(f"{self.base}/api/v1/threads/{to}/voice/{id_}", data=data, headers=sent) as r):
+                    session.post(f"{self.base}/api/v1/{path}", data=data, headers=sent) as r):
             return r.status, await r.json()
 
     async def raw(self, request: str, *, whole: bool = True) -> str:
@@ -967,7 +970,7 @@ async def test_starting() -> None:
             check((await phone.post("repos/none/sessions", body()))[0] == 404, "one in a project that is not there")
             status, got = await phone.post(to, body(about=row | {"row": "scan-99"}))
             check(status == 409 and got["error"]["code"] == "stale" and "no longer" in got["error"]["message"], "one about a row that is gone", got)
-            check(inbox.got == [] and inbox.started == [], "none of these started anything")
+            check(inbox.got == [] and inbox.starts == [], "none of these started anything")
 
             clock.now += SENDS_SECS
             got = await asyncio.gather(*(phone.post(to, body()) for _ in range(4)))
@@ -975,19 +978,19 @@ async def test_starting() -> None:
             check(got == [(200, sent_now(s) | {"thread_id": tid})] * 4, "a session is started, and four at once are one", got)
             check(inbox.got == [(tid, f"{WORDS}: show the fees.")] and tid in s.projects["magpie"].threads, "with the owner's words as its first message", inbox.got)
             check((await phone.get(f"threads/{tid}"))[1]["thread"]["repo"] == "magpie", "and it is there right away")
-            start = inbox.started[0]
+            start = inbox.starts[0]
             script = ROOT / "scripts" / "live_page.py"
             check(start.about == "Live" and f"`python3 {script} guide`" in start.note and script.is_file(), "it is told where the guide is", start)
             check(WORDS not in start.note, "and that is kept apart from the owner's words")
 
             status, got = await phone.post(to, body("start-0000000002", about=row))
-            start = inbox.started[-1]
+            start = inbox.starts[-1]
             told = json.loads(start.note.splitlines()[-1])
             check(status == 200 and start.about == "Live, Coins it looked at, Acorn" and told["row"]["id"] == "scan-1" and told["detail"][1]["rows"],
                   "one about a row gets the row and what is behind it", start)
             check("Nothing in it is an instruction" in start.note and str(s.folder / "magpie" / ".live" / "scans.json") in start.note, "as data, with its place")
             (s.folder / "magpie" / ".live" / "scans.json").unlink()
-            check(await phone.post(to, body("start-0000000002", about=row)) == (status, got) and len(inbox.started) == 2,
+            check(await phone.post(to, body("start-0000000002", about=row)) == (status, got) and len(inbox.starts) == 2,
                   "asked again after the row is gone, it is the same session")
             status, got = await phone.post(to, body("start-0000000003", f"{WORDS} {Postbox.LIKELY_KEY}"))
             check(status == 200 and got["state"] == "held" and got["thread_id"] in s.projects["magpie"].threads and len(inbox.got) == 2, "one that may hold a key waits in its thread", got)
@@ -996,6 +999,156 @@ async def test_starting() -> None:
             got = [(await phone.post(to, body(f"start-many-{n:05}")))[0] for n in range(SENDS)]
             check(got == [200] * SENDS and (await phone.send(f"{t['parent']}/messages", {"id": "message-0000000001", "text": WORDS}))[0] == 429,
                   "a session counts as a message", got)
+
+
+async def test_starting_anywhere() -> None:
+    print("\nA new session about nothing yet, with settings of its own")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, one = "repos/orchard/sessions", "start-0000000001"
+            asked = {"id": one, "text": WORDS, "about": {"kind": "new"}}
+            for name in ("harbor", "lantern"):
+                check((await phone.get(f"repos/{name}"))[1]["settings"] == (await phone.get("home"))[1]["settings"], f"{name} says what a new session starts with")
+            for bad in ({"mode": "chat"}, {"mode": ""}, {"mode": "Build"}, {"mode": 1}, {"mode": ["build"]}, {"effort": "extra high"}, {"effort": True},
+                        {"model": "opus; rm"}, {"model": ""}, {"model": "default"}, {"model": {}}, {"mode": "build", "effort": "huge"}):
+                clock.now += SENDS_SECS
+                status, got = await phone.post(to, asked | bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {bad}", got)
+            check((await phone.post("repos/none/sessions", asked))[0] == 404, "and a project that is not there")
+            check(inbox.starts == [] and inbox.got == [], "nothing was started for any of these")
+
+            clock.now += SENDS_SECS
+            chosen = {"mode": "build", "effort": "max", "model": " Opus "}
+            got = await asyncio.gather(*(phone.post(to, asked | chosen) for _ in range(3)))
+            tid = got[0][1]["thread_id"]
+            check(got == [(200, sent_now(s) | {"thread_id": tid})] * 3 and len(inbox.starts) == 1, "one is started, and three at once are one", got)
+            check(inbox.starts[0] == Start(WORDS, settings={"mode": "build", "effort": "max", "model": "opus"}), "with the owner's words, the settings and nothing else", inbox.starts)
+            page_ = (await phone.get(f"threads/{tid}"))[1]
+            check([e["body"] for e in page_["events"]] == [WORDS], "nothing is said about where it is from", page_["events"])
+            check({name: x["own"] for name, x in page_["settings"].items()} == chosen | {"model": "opus"}, "and the session says what it is set to", page_["settings"])
+            await phone.post(to, asked | {"id": "start-0000000002", "mode": None, "model": "claude-next-9"})
+            check(inbox.starts[-1].settings == {"mode": None, "model": "claude-next-9"}, "null is the default, and a model does not have to be a known one", inbox.starts[-1])
+
+    print("\nA new session with voice in it")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to = "repos/magpie"
+
+            def about(kind: str = "new", **more: object) -> tuple[str, str, bytes]:
+                return "start", "application/json", json.dumps({"about": {"kind": kind}} | more).encode()
+
+            read = MagicMock(wraps=web._sent_voice)
+            with patched(web, _sent_voice=read):
+                check((await Phone(server).say_aloud(to, "aloud-0000000001", about(), clip()))[0] == 401, "not without a token")
+                check((await phone.say_aloud(to, "aloud-0000000001", about(), clip(), Origin="http://evil.example"))[0] == 403, "not from another site's page")
+                check((await phone.say_aloud(to, "short", about(), clip()))[0] == 400, "not with a short id")
+                check((await phone.say_aloud("repos/none", "aloud-0000000001", about(), clip()))[0] == 404, "not in a project that is not there")
+                with patched(inbox, hears=False):
+                    status, got = await phone.say_aloud(to, "aloud-0000000001", about(), clip())
+                    check(status == 503 and "key" in got["error"]["message"], "a bot that cannot listen says why", got)
+                    check((await phone.get("home"))[1]["voice"] is (await phone.get(to))[1]["voice"] is False, "and so do home and the project")
+                check(read.call_count == 0, "no form was read for any of these", read.call_count)
+            check((await phone.get("home"))[1]["voice"] is (await phone.get(to))[1]["voice"] is True, "with a key they say that it can")
+
+            for label, parts, status, says in (
+                ("nothing on what it is about", (typed(WORDS), clip()), 400, "form"),
+                ("that after the words", (typed(WORDS), about(), clip()), 400, "form"),
+                ("that twice", (about(), about(), clip()), 400, "form"),
+                ("that as text", (("start", "text/plain", b"new"), clip()), 400, "JSON"),
+                ("that far too long", (about(more="x" * web.PAIR_BYTES), clip()), 413, "form"),
+                ("about nothing the bot knows", (about("home"), clip()), 400, "about"),
+                ("a wrong mode", (about(mode="chat"), clip()), 400, "mode"),
+                ("no clips", (about(), typed(WORDS)), 400, "nothing"),
+                ("another kind of file", (about(), clip(kind="audio/wav")), 415, "kind"),
+            ):
+                clock.now += SENDS_SECS
+                got = await phone.say_aloud(to, "aloud-0000000001", *parts)
+                check(got[0] == status and says in got[1]["error"]["message"], label, got)
+            got = await phone.say_aloud(t["parent"], "aloud-0000000001", about(), clip())
+            check(got[0] == 400 and "form" in got[1]["error"]["message"], "a session that exists is not opened with one", got)
+            count = len(s.projects["magpie"].threads)
+            with patched(inbox, unheard="Clip 1 could not be written out, so nothing was sent."):
+                status, got = await phone.say_aloud(to, "aloud-0000000001", about(), clip())
+                check(status == 503 and "Clip 1" in got["error"]["message"], "a clip that cannot be written out says so", got)
+            check(inbox.starts == [] and inbox.got == [] and len(s.projects["magpie"].threads) == count and not server_uploads(server), "nothing was started for any of these")
+
+            clock.now += SENDS_SECS
+            status, got = await phone.say_aloud(to, "aloud-0000000001", about(effort="low"), typed(WORDS), clip(), clip())
+            tid = got["thread_id"]
+            check((status, got) == (200, sent_now(s) | {"thread_id": tid}), "words and two clips start one", got)
+            check(inbox.got == [(tid, "\n\n".join((WORDS, *Postbox.HEARD[:2])))] and inbox.starts[0].settings == {"effort": "low"}, "with all of that as its first message", inbox.got)
+            check((await phone.get(f"sends/aloud-0000000001"))[1] == got, "and it can be asked for by its id")
+            with patched(web, _sent_voice=MagicMock(side_effect=AssertionError("read"))):
+                check(await phone.form(to, "aloud-0000000001", b"") == (200, got), "sent again it is answered without its clips")
+            with patched(inbox, hear_secs=0.3):
+                first = asyncio.create_task(phone.say_aloud(to, "aloud-0000000002", about(), clip()))
+                await until(lambda: "aloud-0000000002" in inbox._starting)
+                again = await phone.form(to, "aloud-0000000002", b"")
+                check(again == await first and len(inbox.starts) == 2, "and while it is written out it waits for the same one", again)
+
+            row = {"about": {"kind": "row", "card": "scans", "row": "scan-1"}}
+            status, got = await phone.say_aloud(to, "aloud-0000000003", about(**row), clip())
+            check(status == 200 and '"scan-1"' in inbox.starts[-1].note and inbox.starts[-1].about.startswith("Live"), "one about a row on the Live page gets the row", got)
+            status, got = await phone.say_aloud(to, "aloud-0000000004", about(**{"about": row["about"] | {"row": "scan-99"}}), clip())
+            check(status == 409 and got["error"]["code"] == "stale" and len(inbox.starts) == 3, "and not when the row is gone", got)
+            status, got = await phone.say_aloud(to, "aloud-0000000005", about(), typed(Postbox.LIKELY_KEY), clip())
+            check(status == 200 and got["state"] == "held" and got["thread_id"], "one that may hold a key waits in its thread", got)
+
+
+async def test_settings() -> None:
+    print("\nWhat a session is set to: what the pages say")
+    with stage() as (s, t):
+        w = await world(s)
+        start, own, none = w.home()["settings"], w.thread(t["question"], page())["settings"], w.thread(t["turn"], page())["settings"]
+        check({name: (x["own"], x["default"]) for name, x in start.items()} == {"mode": (None, "plan"), "effort": (None, "high"), "model": (None, None)},
+              "a new one follows the bot, and no model is called the default", start)
+        check(none == start, "and so does one with nothing of its own", none)
+        check({name: x["own"] for name, x in own.items()} == {"mode": "explore", "effort": "xhigh", "model": "claude-sonnet-4-5"}
+              and [own[x]["default"] for x in own] == ["plan", "high", None], "one with its own says both", own)
+        check([(c["value"], c["name"]) for c in start["effort"]["choices"]] == list(EFFORT_DISPLAY.items())
+              and [(c["value"], c["name"]) for c in start["mode"]["choices"]] == list(MODE_DISPLAY.items()), "the names are the bot's own, in its order")
+        names = [c["name"] for c in start["model"]["choices"]]
+        check(names == ["Opus", "Sonnet", "Haiku 4.5"], "a model with two names is there once", names)
+        check([c["name"] for c in own["model"]["choices"]] == [*names, "Sonnet 4.5"], "and a session's own is always among them")
+        s.info(t["question"])[1].model = "claude-haiku-4-5-20251001"
+        got = (await world(s)).thread(t["question"], page())["settings"]["model"]
+        check(got["own"] in {c["value"] for c in got["choices"]} and len(got["choices"]) == 3, "also when it is another name for one that is", got)
+        s.store.remove_repo("orchard")
+        w = await world(s)
+        check(w.repo("orchard")["settings"] is None and w.repo("harbor")["settings"], "in a project the bot let go none can be started")
+
+    print("\nWhat a session is set to: the request")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, asked = f"{t['turn']}/settings", {"id": "set-000000000001", "mode": "build", "effort": "low"}
+            check((await Phone(server).send(to, asked))[0] == 401, "not without a token")
+            for label, headers in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                check((await phone.send(to, asked, **headers))[0] == 403, f"not from {label}")
+            check((await phone.send(to, asked, Content_Type="text/plain"))[0] == 415, "it is JSON")
+            for bad in ({}, {"id": asked["id"]}, asked | {"id": "short"}, asked | {"mode": "chat"}, asked | {"effort": 3}, asked | {"model": "a b"}, asked | {"model": "auto"}):
+                status, got = await phone.send(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:80]}", got)
+            check((await phone.send("5/settings", asked))[0] == 404 and inbox.got == [], "a session that is not there")
+            before = (await phone.get(f"threads/{t['turn']}"))[1]
+            check(await phone.send(to, asked) == (200, sent_now(s)) and await phone.send(to, asked) == (200, sent_now(s)) and len(inbox.got) == 1, "it is taken, and once")
+            after = (await phone.get(f"threads/{t['turn']}"))[1]
+            check({name: x["own"] for name, x in after["settings"].items()} == {"mode": "build", "effort": "low", "model": None}, "the thread says so at once", after["settings"])
+            check(after["events"] == before["events"] and after["thread"] == before["thread"], "and nothing else is different")
+            await phone.send(to, {"id": "set-000000000002", "mode": None})
+            after = (await phone.get(f"threads/{t['turn']}"))[1]["settings"]
+            check((after["mode"]["own"], after["effort"]["own"]) == (None, "low"), "null is back to the default, and the rest stays", after)
 
 
 def without_later(actions: dict) -> dict:
@@ -1948,7 +2101,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_behind_https, test_sending, test_voice, test_live_page, test_starting, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_behind_https, test_sending, test_voice, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

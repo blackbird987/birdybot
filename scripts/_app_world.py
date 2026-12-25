@@ -27,7 +27,7 @@ from types import SimpleNamespace
 from bot import config
 from bot.app_server import capture
 from bot.app_server.events import Page
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Start, State
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Settings, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
@@ -66,6 +66,10 @@ class Stage:
         self._announced: list[Callable[[], None]] = []
         self._old_queue = config.USAGE_QUEUE_FILE
         config.USAGE_QUEUE_FILE = folder / "queue.json"
+        # Else the list has what this machine runs. Two of these are one model.
+        self._old_models = config.MODEL_CHOICES
+        config.MODEL_CHOICES = ["opus", "sonnet", "claude-haiku-4-5", "claude-haiku-4-5-20251001"]
+        self.store.mode, self.store.effort = "plan", "high"
         live_state._entries.clear()
         event_log.stop()
         event_log.start(self.log_file)
@@ -76,6 +80,7 @@ class Stage:
         event_log.stop()
         live_state._entries.clear()
         config.USAGE_QUEUE_FILE = self._old_queue
+        config.MODEL_CHOICES = self._old_models
 
     # --- Building blocks ---
 
@@ -241,9 +246,9 @@ class Postbox:
         self.taken: dict[str, str] = {}        # client id -> thread
         self.at: dict[str, float] = {}         # client id -> when
         self.got: list[tuple[str, str]] = []   # (thread, words or button), each once
-        self.started: list[Start] = []
+        self.starts: list[Start] = []
         self._held: dict[str, str] = {}        # client id -> thread
-        self._one_start = asyncio.Lock()
+        self._starting: dict[str, asyncio.Task] = {}
         self._one_act = asyncio.Lock()
         self.stopped = False
         self.act_secs = 0.0                    # how long a merge or discard takes
@@ -282,18 +287,24 @@ class Postbox:
         return await asyncio.shield(task)
 
     async def _say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip]) -> State:
+        return self._screen(tid, client_id, text, await self._hear(clips))
+
+    async def _hear(self, clips: Sequence[Clip]) -> list[str]:
         if clips:
             await asyncio.sleep(self.hear_secs)
             if self.unheard:
                 raise NotSent("unavailable", self.unheard)
             self.clips.append(list(clips))
+        return [self.HEARD[k % len(self.HEARD)] for k in range(len(clips))]
+
+    def _screen(self, tid: str, client_id: str, text: str, heard: list[str]) -> State:
         if self.LIKELY_KEY in text:
             self._held[client_id] = tid
             return HELD
-        said = "\n\n".join(filter(None, (text, *(self.HEARD[k % len(self.HEARD)] for k in range(len(clips))))))
+        said = "\n\n".join(filter(None, (text, *heard)))
         mid = self._take(tid, client_id, said)
         self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
-                        message_id=mid, client_id=client_id, message_ids=[mid], **({"voice": True} if clips else {}))
+                        message_id=mid, client_id=client_id, message_ids=[mid], **({"voice": True} if heard else {}))
         return SENT
 
     async def pick(self, tid: str, client_id: str, button: str) -> State:
@@ -325,6 +336,15 @@ class Postbox:
             snooze.take_back(self._stage.store, tid, now=now)
         else:
             snooze.put_off(self._stage.store, tid, until, now=now)
+        return SENT
+
+    async def change_settings(self, tid: str, client_id: str, chosen: Settings) -> State:
+        self._check(tid, client_id)
+        if client_id not in self.taken:
+            self._take(tid, client_id, f"set {json.dumps(dict(chosen), sort_keys=True)}")
+            _, info = self._stage.info(tid)
+            for name, value in chosen.items():
+                setattr(info, name, value)
         return SENT
 
     async def act(self, tid: str, client_id: str, action: Action, instance_id: str) -> State:
@@ -382,21 +402,31 @@ class Postbox:
         name = inst.branch if action != "stop" else inst.id
         s.say(tid, "message", self.ACTS[action][1].format(name), s.ago())
 
-    async def start(self, repo: str, client_id: str, find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
+    async def started(self, repo: str, client_id: str) -> tuple[State, str] | None:
         if self.stopped:
             raise NotSent("unavailable")
         if repo not in self._stage.projects:
             raise NotSent("not_found")
-        async with self._one_start:
-            if client_id not in self.taken:
-                start = await find()
-                self.started.append(start)
-                tid = self._stage.thread(repo, "new-session", self._stage.ago(), human=self._stage.ago())
-                self._stage.say(tid, "message", f"-# About: {start.about}", self._stage.ago(), silent=True)
-                if await self.say(tid, client_id, start.text) == HELD:
-                    self.taken[client_id] = tid
-                    self._held[client_id] = tid
-        return HELD if client_id in self._held else SENT, self.taken[client_id]
+        if client_id in self._starting:
+            return await asyncio.shield(self._starting[client_id])
+        tid = self.thread_of(client_id)
+        return None if tid is None else (HELD if client_id in self._held else SENT, tid)
+
+    async def start(self, repo: str, client_id: str, find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
+        if (known := await self.started(repo, client_id)) is not None:
+            return known
+        task = self._starting[client_id] = asyncio.create_task(self._start(repo, client_id, find))
+        task.add_done_callback(lambda _: self._starting.pop(client_id, None))
+        return await asyncio.shield(task)
+
+    async def _start(self, repo: str, client_id: str, find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
+        s, start = self._stage, await find()
+        heard = await self._hear(start.clips)
+        self.starts.append(start)
+        tid = s.thread(repo, "new-session", s.ago(), human=s.ago(), **start.settings)
+        if start.about:
+            s.say(tid, "message", f"-# About: {start.about}", s.ago(), silent=True)
+        return self._screen(tid, client_id, start.text, heard), tid
 
     def sent_at(self, client_id: str) -> float | None:
         return self.at.get(client_id)
@@ -426,7 +456,8 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
     t["old_a"] = s.thread("harbor", "What the harbor master asks for", 8 * HOUR, parent_thread_id=t["parent"])
     t["old_b"] = s.thread("orchard", "How the photo page does its swiping", 8 * HOUR - 10, parent_thread_id=t["parent"])
     t["asks"] = s.thread("harbor", "Swipe between weeks", 2 * HOUR, parent_thread_id=t["parent"])
-    t["busy_child"] = s.thread("orchard", "One date picker for both projects", 2 * HOUR - 5, parent_thread_id=t["parent"])
+    t["busy_child"] = s.thread("orchard", "One date picker for both projects", 2 * HOUR - 5, parent_thread_id=t["parent"],
+                               mode="build")
     t["failed_child"] = s.thread("harbor", "Berths that overlap", 2 * HOUR - 10, parent_thread_id=t["parent"])
     t["branch"] = s.thread("harbor", "What if weeks start on Sunday", 90 * MIN, branched_from=t["parent"],
                            turn=80 * MIN, human=70 * MIN)
@@ -453,7 +484,8 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
              "prompt": "Make it fit on A4", "created_at": iso(now - 5 * MIN), "run_at": iso(now)})
 
     # Waiting for the owner.
-    t["question"] = s.thread("harbor", "Which harbors come first", 7 * HOUR, turn=100 * MIN, human=3 * HOUR)
+    t["question"] = s.thread("harbor", "Which harbors come first", 7 * HOUR, turn=100 * MIN, human=3 * HOUR,
+                             mode="explore", effort="xhigh", model="claude-sonnet-4-5")
     s.run(t["question"], ago=100 * MIN, id="q-50", needs_input=True, summary="Start with the three nearest ones?")
     s.store.put_choice_offer(t["question"], {
         "instance_id": "q-50", "msg_id": "41", "labels": ["The three nearest", "All of them"], "repo": "harbor",

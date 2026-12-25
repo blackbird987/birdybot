@@ -33,7 +33,7 @@ import tempfile
 import time
 import traceback
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -224,12 +224,12 @@ class Forums:
         self.wake_repo_if_dormant = AsyncMock()
         self.finalize_pending_thread = AsyncMock()
         self.attached: list[str] = []
-        self.persisted = 0
+        self.persisted = self.saved = 0
 
     def thread_to_project(self, tid: str):
         return (self.project, self.infos[tid]) if tid in self.infos else None
 
-    async def get_or_create_session_thread(self, repo: str, session_id: None, topic: str) -> Thread:
+    async def get_or_create_session_thread(self, repo: str, session_id: None, topic: str, *, settings: dict | None = None) -> Thread:
         if self.slow is not None:
             await self.slow.wait()
         thread = Thread(str(300 + len(self.made)))
@@ -237,7 +237,7 @@ class Forums:
         tid = str(thread.id)
         self.made.append(tid)
         self.threads[tid] = thread
-        self.infos[tid] = ThreadInfo(thread_id=tid, session_id=session_id, topic=topic)
+        self.infos[tid] = ThreadInfo(thread_id=tid, session_id=session_id, topic=topic, **(settings or {}))
         return thread
 
     async def discard_session_thread(self, tid: str) -> None:
@@ -246,11 +246,12 @@ class Forums:
     def attach_session_callbacks(self, _ctx, _info, channel_id: str) -> None:
         self.attached.append(channel_id)
 
-    def persist_ctx_settings(self, _ctx) -> None:
+    def persist_ctx_settings(self, ctx) -> None:  # noqa: ANN001
         self.persisted += 1
+        ForumManager.persist_ctx_settings(self, ctx)
 
     def save_forum_map(self, *, persist: bool = True) -> None:
-        pass
+        self.saved += 1
 
     def get_latest_summary(self, _tid: str) -> None:
         return None
@@ -277,7 +278,7 @@ def new_bot(store: StateStore | None = None) -> ClaudeBot:
     bot._schedule_pending_image_sweep = lambda: None
     bot.calls = []
     bot._cancel_sleep = lambda cid: bot.calls.append(("cancel_sleep", cid))
-    for name in ("_clear_thread_sleeping", "_set_thread_active_tag", "_refresh_dashboard", "_after_turn", "_generate_smart_title"):
+    for name in ("_clear_thread_sleeping", "_set_thread_active_tag", "_refresh_dashboard", "_after_turn", "_generate_smart_title", "_try_apply_tags_after_run"):
         async def called(*args: object, name: str = name) -> None:
             bot.calls.append((name, *(a.id if isinstance(a, Thread) else a for a in args if isinstance(a, (Thread, str, bool)))))
 
@@ -1286,6 +1287,76 @@ async def test_snooze() -> None:
         check(not log.turns and not log.events and not bot.threads[T].messages, "no turn, and nothing is said anywhere", log.events)
 
 
+async def test_settings() -> None:
+    print("\nMode, effort and model of a session")
+    async with running() as log:
+        bot = new_bot()
+        store, thread, inbox, one = bot._store, bot._forums.thread_to_project(T)[1], AppInbox(bot), new_id()
+        human, changed = thread.last_human_at, MagicMock()
+        with patched(waiting, _listener=changed):
+            check(await inbox.change_settings(T, one, {"mode": "plan", "model": "sonnet"}) == SENT, "taken")
+            check((thread.mode, thread.effort, thread.model) == ("plan", "high", "sonnet") and bot._forums.saved == 1, "only what was asked changes, and it is saved", thread)
+            await settle()
+            check(bot.calls == [("_try_apply_tags_after_run", T)] and changed.call_count == 1, "the tag and the lists in Discord follow", bot.calls)
+            check(await inbox.change_settings(T, one, {"mode": "build"}) == SENT and thread.mode == "plan" and changed.call_count == 1, "the same id again changes nothing")
+            check(await refused(inbox.change_settings(OTHER, one, {"mode": "build"})) == "bad_request", "and belongs to one session")
+            check(await inbox.change_settings(T, new_id(), {"mode": None, "effort": None}) == SENT and (thread.mode, thread.effort, thread.model) == (None, None, "sonnet"), "back to the default")
+            check(quiet._state(store).get("owner_seen", 0) > time.time() - 60 and thread.last_human_at == human, "the owner is here, but said nothing")
+            tracks(bot, ran(bot))
+            check(await inbox.change_settings(T, new_id(), {"effort": "max"}) == SENT and thread.effort == "max", "a session that works takes them too")
+            for label, where in {"a thread nobody knows": "5", "a control room": CONTROL, "The Ark": ARK}.items():
+                check(await refused(inbox.change_settings(where, new_id(), {"mode": "build"})) == "not_found", f"refused: {label}")
+            await inbox.stop()
+            check(await refused(inbox.change_settings(T, new_id(), {"mode": "build"})) == "unavailable" and thread.mode is None, "a bot that stops takes nothing")
+        await settle()
+        check(not log.turns and not log.events and not bot.threads[T].messages and not bot.posts.sent, "no turn, and nothing is said anywhere", log.events)
+
+    print("\nChanged while a turn runs")
+
+    def real_end() -> ClaudeBot:
+        bot = new_bot()
+        bot._after_turn = MethodType(ClaudeBot._after_turn, bot)
+        return bot
+
+    for label, change, want in (
+        ("in the app", lambda bot: AppInbox(bot).change_settings(T, new_id(), {"mode": "plan", "effort": "low", "model": "sonnet"}), ("plan", "low", "sonnet")),
+        ("back to the default", lambda bot: AppInbox(bot).change_settings(T, new_id(), {"mode": None, "effort": None}), (None, None, "opus")),
+        ("nowhere", None, ("build", "high", "opus")),
+    ):
+        async def turn(ctx, _prompt, change=change) -> None:  # noqa: ANN001
+            before = (ctx.mode, ctx.effort, ctx.model)
+            if change:
+                await change(bot)
+            check(before == (ctx.mode, ctx.effort, ctx.model) == ("build", "high", "opus"), "the turn goes on as it began", before)
+
+        async with running(turn):
+            bot = real_end()
+            thread = bot._forums.infos[T]
+            thread.model = "opus"
+            await AppInbox(bot).say(T, new_id(), WORDS)
+            await settle()
+            check(bot._forums.persisted > 0 and (thread.mode, thread.effort, thread.model) == want, f"{label}: that is what holds after it", thread)
+
+    async def typed(ctx, _prompt) -> None:  # noqa: ANN001
+        ctx.mode = "explore"  # what /mode in the thread does
+        await AppInbox(bot).change_settings(T, new_id(), {"effort": "low"})
+
+    async with running(typed):
+        bot = real_end()
+        thread = bot._forums.infos[T]
+        await AppInbox(bot).say(T, new_id(), WORDS)
+        await settle()
+        check((thread.mode, thread.effort) == ("explore", "low"), "a setting the turn changed itself is kept, next to one from the app", thread)
+
+    ctx = bot._ctx(T, None, "harbor", thread)
+    ctx.effort = "max"
+    ForumManager.persist_ctx_settings(bot._forums, ctx)
+    bot.set_thread_settings(T, {"effort": "medium"})
+    ForumManager.persist_ctx_settings(bot._forums, ctx)
+    check(thread.effort == "medium", "and it is written back once, not again at the next write", thread.effort)
+    await settle()
+
+
 async def test_action_for_real() -> None:
     print("\nOn a real branch of a throwaway repo")
 
@@ -1474,6 +1545,76 @@ async def test_start() -> None:
         check(await inbox.start("harbor", one, find) == (SENT, tid) and not inbox._open, "and from then on it is sent")
 
 
+async def test_start_anywhere() -> None:
+    print("\nA session about nothing in particular, with its own settings")
+    chosen = {"mode": "build", "effort": "low", "model": "sonnet"}
+
+    def new(text: str = WORDS, said=(), settings=chosen):  # noqa: ANN001, ANN202
+        async def find() -> Start:
+            return Start(text, clips=said, settings=settings)
+        return find
+
+    async with running() as log:
+        bot = new_bot()
+        inbox = AppInbox(bot)
+        state, tid = await inbox.start("harbor", new_id(), new())
+        await settle()
+        info, [(ctx, prompt)] = bot._forums.infos[tid], log.turns
+        check(state == SENT and prompt == WORDS and bot.threads[tid].said() == [f"{mirror.MARKER}\n{WORDS}"], "only their own words, in the session and in Discord", (prompt, bot.threads[tid].said()))
+        check((ctx.mode, ctx.effort, ctx.model) == ("build", "low", "sonnet"), "the first turn has the settings", as_facts(ctx))
+        check((info.mode, info.effort, info.model) == ("build", "low", "sonnet"), "and the thread keeps them", info)
+        state, tid = await inbox.start("harbor", new_id(), new(settings={"model": None}))
+        await settle()
+        info = bot._forums.infos[tid]
+        check((info.mode, info.effort, info.model) == (None, None, None) == tuple(getattr(log.turns[-1][0], n) for n in chosen), "nothing chosen is the default", info)
+
+    print("\nStarted with voice")
+    one_said, two_said = f"{WORDS} one.", f"{WORDS} two."
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        with listening() as heard:
+            check(await inbox.started("harbor", one) is None, "the server can ask before it reads the clips")
+            state, tid = await inbox.start("harbor", one, new(said=clips(one_said, two_said)))
+            await settle()
+            whole = f"{WORDS}\n\n[Voice message] {one_said}\n\n[Voice message] {two_said}"
+            check(state == SENT and [p for _, p in log.turns] == [whole] and bot.threads[tid].said() == [f"{mirror.MARKER}\n{whole}"], "one prompt, as in a session that exists", log.turns)
+            check(await inbox.started("harbor", one) == (SENT, tid) == await inbox.start("harbor", one, new(said=clips("x"))) and len(heard.asked) == 2, "the same id is not listened to again")
+            check(await refused(inbox.started("ferry", one)) == "bad_request" and await refused(inbox.started("nobody", new_id())) == "not_found", "asked for another project it is refused")
+            state, tid = await inbox.start("harbor", new_id(), new("", clips(one_said)))
+            await settle()
+            check(state == SENT and log.turns[-1][1] == f"[Voice message] {one_said}", "a clip alone is enough")
+        check(bot._forums.finalize_pending_thread.await_count == 2, "both get a title")
+    check([e["data"].get("voice") for e in log.events if e["kind"] == "inbound"] == [True, True], "the log knows it was voice")
+
+    print("\nA voice start that fails")
+    for label, code, hear, change in (
+        ("a clip that fails", "unavailable", AsyncMock(side_effect=lambda w: w if w == one_said else (_ for _ in ()).throw(RuntimeError(WORDS))), {}),
+        ("a clip without words", "bad_request", AsyncMock(side_effect=lambda w: w if w == one_said else " "), {}),
+        ("no speech service", "unavailable", None, {"OPENAI_API_KEY": ""}),
+    ):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one = AppInbox(bot), new_id()
+            with listening(hear), patched(config, **change):
+                got = await refused(inbox.start("harbor", one, new(said=clips(one_said, two_said))))
+            check(got == code and not bot._forums.made and not log.turns and not inbox._open and not bot._store.list_app_sends(), f"{label}: no thread is ever made", (got, bot._forums.made))
+            with listening():
+                check((await inbox.start("harbor", one, new(said=clips(one_said))))[0] == SENT and len(bot._forums.made) == 1, "and the same id can be tried again")
+                await settle()
+
+    async with running() as log:
+        bot = new_bot()
+        inbox, one = AppInbox(bot), new_id()
+        with listening():
+            state, tid = await inbox.start("harbor", one, new(said=clips(f"try {UNSURE} now")))
+            check(state == HELD and not bot.threads[tid].messages and "voice clip" in bot.posts.sent[-1][1] and await inbox.started("harbor", one) == (HELD, tid),
+                  "a secret in a clip is asked about in the new thread", bot.posts.sent)
+            await secret_door.resolve_hold(bot, hold_id(), "yes")
+            await settle()
+        check([p for _, p in log.turns] == [f"{WORDS}\n\n[Voice message] [secret removed]"] and log.turns[0][0].mode == "build", "answered: it goes on without it, with its settings", log.turns)
+
+
 async def test_start_fails() -> None:
     print("\nA start that fails leaves no thread")
 
@@ -1502,8 +1643,8 @@ async def test_start_fails() -> None:
             bot = new_bot()
             inbox, one = AppInbox(bot), new_id()
 
-            async def made(*args: object, bot=bot, refuse_from=refuse_from) -> Thread:  # noqa: ANN001
-                thread = await real(bot._forums, *args)
+            async def made(*args: object, bot=bot, refuse_from=refuse_from, **kw: object) -> Thread:  # noqa: ANN001
+                thread = await real(bot._forums, *args, **kw)
                 thread.refuse_from = refuse_from
                 return thread
 
@@ -1605,8 +1746,8 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_failures, test_choice, test_action, test_snooze, test_action_for_real, test_who_said_it,
-         test_start, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
+TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_who_said_it,
+         test_start, test_start_anywhere, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 
 async def main() -> None:

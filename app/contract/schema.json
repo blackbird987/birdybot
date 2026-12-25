@@ -675,6 +675,14 @@
           "items": {
             "$ref": "#/definitions/RepoSummary"
           }
+        },
+        "settings": {
+          "$ref": "#/definitions/Settings",
+          "description": "What a new session starts with, in any project."
+        },
+        "voice": {
+          "type": "boolean",
+          "description": "Whether the bot can write out voice clips."
         }
       },
       "required": [
@@ -682,11 +690,83 @@
         "generated_at",
         "repos",
         "running",
+        "settings",
         "snoozed",
         "usage",
+        "voice",
         "waiting"
       ],
       "additionalProperties": false
+    },
+    "Settings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "$ref": "#/definitions/Setting"
+        },
+        "effort": {
+          "$ref": "#/definitions/Setting"
+        },
+        "model": {
+          "$ref": "#/definitions/Setting"
+        }
+      },
+      "required": [
+        "mode",
+        "effort",
+        "model"
+      ],
+      "additionalProperties": false,
+      "description": "How a session works. What counts is its own, or else the default."
+    },
+    "Setting": {
+      "type": "object",
+      "properties": {
+        "own": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What this session has of its own. Null: it follows the default."
+        },
+        "default": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null when there is no one answer: the bot picks a model for what it does."
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SettingChoice"
+          },
+          "description": "In the order to show them. Of models only those the bot has seen."
+        }
+      },
+      "required": [
+        "own",
+        "default",
+        "choices"
+      ],
+      "additionalProperties": false
+    },
+    "SettingChoice": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "What a setting can be put on. The name is the bot's own, and nothing to look up."
     },
     "ArchiveEntry": {
       "type": "object",
@@ -875,6 +955,21 @@
             }
           ],
           "description": "What the Live page of this project holds. Null when it puts out nothing."
+        },
+        "settings": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Settings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a new session here starts with. Null when none can be started."
+        },
+        "voice": {
+          "type": "boolean",
+          "description": "Whether the bot can write out voice clips."
         }
       },
       "required": [
@@ -885,8 +980,10 @@
         "live_page",
         "repo",
         "running",
+        "settings",
         "snoozed",
         "threads",
+        "voice",
         "waiting"
       ],
       "additionalProperties": false,
@@ -938,6 +1035,31 @@
         }
       ],
       "description": "Newer than `after`, older than `before`, or with neither the newest page."
+    },
+    "ChosenSettings": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "Null goes back to the default, and what is left out stays as it is."
     },
     "BranchAction": {
       "type": "object",
@@ -1085,6 +1207,10 @@
           ],
           "description": "The family it is in, as the parent or as a member."
         },
+        "settings": {
+          "$ref": "#/definitions/Settings",
+          "description": "What it is set to from its next turn on."
+        },
         "live_page": {
           "type": "boolean",
           "description": "Whether its project has a Live page."
@@ -1105,6 +1231,7 @@
         "live",
         "actions",
         "family",
+        "settings",
         "live_page",
         "voice"
       ],
@@ -3744,6 +3871,39 @@
       "additionalProperties": false,
       "description": "Puts a session off until later. It is not a message, and nothing is posted."
     },
+    "SettingsRequest": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "Changes how a session works from its next turn on. Nothing is posted."
+    },
     "SentResponse": {
       "type": "object",
       "properties": {
@@ -3769,9 +3929,113 @@
       ],
       "additionalProperties": false
     },
+    "StartAbout": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "new"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "page"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "row"
+            },
+            "card": {
+              "type": "string"
+            },
+            "row": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "card",
+            "row"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "What a new session is about: nothing but the owner's words, or a project's Live page, or one row of it. Which row, not what it says: the server reads that itself."
+    },
+    "Opening": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "about": {
+          "$ref": "#/definitions/StartAbout"
+        }
+      },
+      "required": [
+        "about"
+      ],
+      "additionalProperties": false,
+      "description": "The first part of the form that starts a session with voice, as JSON."
+    },
     "StartRequest": {
       "type": "object",
       "properties": {
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "about": {
+          "$ref": "#/definitions/StartAbout"
+        },
         "id": {
           "type": "string",
           "description": "Like the one of `SayRequest`.",
@@ -3779,54 +4043,15 @@
         },
         "text": {
           "type": "string"
-        },
-        "about": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "const": "page"
-                }
-              },
-              "required": [
-                "kind"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "object",
-              "properties": {
-                "kind": {
-                  "type": "string",
-                  "const": "row"
-                },
-                "card": {
-                  "type": "string"
-                },
-                "row": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "kind",
-                "card",
-                "row"
-              ],
-              "additionalProperties": false
-            }
-          ],
-          "description": "Which row, not what it says: the server reads that itself."
         }
       },
       "required": [
+        "about",
         "id",
-        "text",
-        "about"
+        "text"
       ],
       "additionalProperties": false,
-      "description": "Starts a session in a project, about its Live page or one row of it."
+      "description": "Starts a session in a project."
     },
     "StartResponse": {
       "type": "object",

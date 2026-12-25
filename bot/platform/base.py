@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from bot.platform.modes import cap_mode
 
@@ -316,6 +316,11 @@ UNATTENDED_SOURCES: frozenset[str] = frozenset({
 })
 
 
+# What a thread can have of its own. The names are the same on ``RequestContext``
+# and on ``ThreadInfo`` (bot/discord/forums.py).
+THREAD_SETTINGS = ("mode", "context", "verbose_level", "effort", "model")
+
+
 @dataclass
 class RequestContext:
     """Everything an engine function needs to operate on a request."""
@@ -334,6 +339,9 @@ class RequestContext:
     # Per-thread model pin (/model). None=inherit normal routing, ""=explicitly
     # cleared back to routing, str=this exact --model for every run in the thread.
     model: str | None = None
+    # What the thread had for the five above when this was made, so that only
+    # what the turn itself changed goes back to it (``settings_to_keep``).
+    thread_had: dict[str, Any] | None = None
     # Session resolution callbacks (Discord race-condition fix)
     resolve_session_id: Callable[[], str | None] | None = None
     # Async so the platform wrapper can post a user-visible message when it
@@ -477,6 +485,19 @@ class RequestContext:
     def update_model(self, value: str | None) -> None:
         """Pin *value* as this thread's model; "" / None clears back to routing."""
         self.model = value or ""
+
+    def settings_to_keep(self) -> dict[str, Any]:
+        """The settings the thread should have from now on, by name.
+
+        Only those this turn changed itself. A turn takes minutes, and the owner
+        can change a setting on the welcome card or in the own app meanwhile:
+        the copy the turn started with must not undo that.
+        """
+        now = {name: getattr(self, name) for name in THREAD_SETTINGS}
+        had = self.thread_had or {}
+        self.thread_had = now
+        return {name: value for name, value in now.items()
+                if value is not None and value != had.get(name)}
 
 
 class NotificationService:

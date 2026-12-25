@@ -16,7 +16,7 @@ Text goes out redacted first and cut after, always.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -29,6 +29,8 @@ from bot.claude.types import InstanceStatus
 from bot.engine import recap, waiting
 from bot.engine.chain_git import branch_offer
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
+from bot.platform.formatting import short_model_label
+from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
 
 TITLE_CHARS = 140
 LINE_CHARS = 200
@@ -429,6 +431,7 @@ class World:
             "families": [self._family(root) for root in self._members if self._is_active(root)],
             "usage": self._usage,
             "repos": [self._repo_summary(name) for name in self._cap.repos],
+            "settings": self._settings(),
         }
 
     def repo(self, name: str) -> dict | None:
@@ -447,6 +450,8 @@ class World:
                                         if t in self._asking and t not in in_active]),
             "archive": {**self._archive_page(archive, None), "count": len(archive)},
             "branches": self._branches(name),
+            # A project the bot no longer has can still have sessions.
+            "settings": self._settings() if name in self._cap.repos else None,
         }
 
     def archive(self, name: str, cursor: str | None) -> dict | None:
@@ -471,6 +476,28 @@ class World:
             "has_more": page.has_more, "has_earlier": page.has_earlier, "latest_id": page.latest_id,
             "log_started_at": begun if begun is not None and created_at(tid) < begun else None,
             "live": self._live.get(tid), "family": self._family(tid), "actions": self._actions(tid),
+            "settings": self._settings(self._threads[tid]),
+        }
+
+    def _settings(self, of: ThreadRef | None = None) -> dict:
+        """What a session is set to and could be, or a new one without ``of``."""
+        cap = self._cap
+        model = of.model if of else None
+        models: dict[str, str] = {}   # by name: several ids can be one model
+        for one in (*cap.models, *([model] if model else [])):
+            models.setdefault(short_model_label(one), one)
+        if model:
+            models[short_model_label(model)] = model
+
+        def setting(own: str | None, default: str | None, names: Mapping[str, str]) -> dict:
+            return {"own": own, "default": default,
+                    "choices": [{"value": value, "name": name} for value, name in names.items()]}
+
+        return {
+            "mode": setting(of.mode if of else None, cap.mode, MODE_DISPLAY),
+            "effort": setting(of.effort if of else None, cap.effort, EFFORT_DISPLAY),
+            # Which one the default is depends on what the session does.
+            "model": setting(model, None, {value: name for name, value in models.items()}),
         }
 
     def _actions(self, tid: str) -> dict:

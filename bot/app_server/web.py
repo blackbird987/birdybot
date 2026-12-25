@@ -4,8 +4,8 @@ Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
-merge, a discard, a stop, a new session, the pairing) must also come from a page
-of this server and be JSON, or a form for a message with voice in it.
+merge, a discard, a stop, a setting, a new session, the pairing) must also come
+from a page of this server and be JSON, or a form for a message with voice in it.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -22,10 +22,10 @@ import hashlib
 import json
 import logging
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from aiohttp import BodyPartReader, web
@@ -34,11 +34,14 @@ from aiohttp.http_exceptions import BadHttpMessage
 from bot.app_server import live_page
 from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
-from bot.app_server.inbox import ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Start, State
+from bot.app_server.inbox import (
+    ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Settings, Start, State,
+)
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
 from bot.fsutil import open_contained
+from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 
 log = logging.getLogger(__name__)
 # aiohttp puts pieces of a broken request in its messages, so it gets a logger
@@ -205,12 +208,16 @@ async def _sent_json(request: web.Request, limit: int, *, too_long: str = "That 
         raise Refused(400, "bad_request", "The message did not arrive in time.") from None
     if len(body) > limit:
         raise refused
+    return _json_object(body)
+
+
+def _json_object(body: bytes) -> dict:
     try:
         value = json.loads(body)
     except (ValueError, RecursionError):
         value = None
     if not isinstance(value, dict):
-        raise Refused(400, "bad_request", "Send a JSON object.")
+        raise Refused(400, "bad_request", _NO_JSON)
     return value
 
 
@@ -219,6 +226,7 @@ _NOTHING_IN_IT = "There is nothing in that message."
 _TOO_MUCH_VOICE = "That is too much voice for one message. Send it in parts."
 _TOO_SLOW = "The voice clips did not arrive in time."
 _NO_FORM = "Send a form with a text and clips."
+_NO_JSON = "Send a JSON object."
 
 
 def _typed(text: str) -> str:
@@ -240,10 +248,26 @@ async def _sent_text(request: web.Request) -> tuple[dict, str]:
     return asked, text
 
 
-async def _sent_voice(request: web.Request) -> tuple[str, list[Clip]]:
+@dataclass(frozen=True)
+class Opening:
+    """What a new session is about and what it is set to: all but the words."""
+    about: Literal["new", "page"] | tuple[str, str]   # or the card and the row
+    settings: Settings
+
+
+@dataclass(frozen=True)
+class Spoken:
+    """A form with voice in it."""
+    text: str
+    clips: list[Clip]
+    opening: Opening | None   # only of a new session
+
+
+async def _sent_voice(request: web.Request, *, opens: bool) -> Spoken:
     """The form of a message with voice: what was typed, if anything, and every
-    clip in the order they were recorded in."""
-    left = VOICE_BYTES
+    clip in the order they were recorded in. One that ``opens`` a session starts
+    with what it is about, so a wrong one is refused before the clips are read."""
+    left, opening = VOICE_BYTES, None
 
     async def whole(part: BodyPartReader, limit: int, too_long: str) -> bytes:
         nonlocal left
@@ -261,7 +285,11 @@ async def _sent_voice(request: web.Request) -> tuple[str, list[Clip]]:
             if not isinstance(part, BodyPartReader):
                 raise Refused(400, "bad_request", _NO_FORM)
             kind = part.headers.get("Content-Type", "").partition(";")[0].strip().lower()
-            if part.name == "text" and not text and not clips:
+            if opens and opening is None:
+                if part.name != "start":
+                    raise Refused(400, "bad_request", _NO_FORM)
+                opening = _opening(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
+            elif part.name == "text" and not text and not clips:
                 text = _typed((await whole(part, SAY_BYTES, _TOO_LONG)).decode("utf-8", "replace"))
             elif part.name != "clip":
                 raise Refused(400, "bad_request", _NO_FORM)
@@ -277,18 +305,42 @@ async def _sent_voice(request: web.Request) -> tuple[str, list[Clip]]:
         raise Refused(400, "bad_request", _NO_FORM) from None
     if not clips or not all(clip.audio for clip in clips):
         raise Refused(400, "bad_request", _NOTHING_IN_IT)
-    return text, clips
+    return Spoken(text, clips, opening)
 
 
-def _about(value: Any) -> tuple[str, str] | None:
-    """The card and the row a new session is about, or None for the page."""
-    if isinstance(value, dict):
-        card, row = value.get("card"), value.get("row")
-        if value.get("kind") == "page":
-            return None
-        if value.get("kind") == "row" and isinstance(card, str) and isinstance(row, str):
-            return card, row
+def _opening(asked: dict) -> Opening:
+    about = asked.get("about")
+    if isinstance(about, dict):
+        kind, card, row = about.get("kind"), about.get("card"), about.get("row")
+        if kind in ("new", "page"):
+            return Opening(kind, _settings(asked))
+        if kind == "row" and isinstance(card, str) and isinstance(row, str):
+            return Opening((card, row), _settings(asked))
     raise Refused(400, "bad_request", "Say what it is about.")
+
+
+def _model(value: str) -> str | None:
+    # A word that takes the pin off in /model would be a model here.
+    return None if value in MODEL_CLEAR_WORDS else normalize_model(value)
+
+
+# What each one can be set to. The lists are the bot's own.
+_FITS: dict[str, Callable[[str], str | None]] = {
+    "mode": lambda value: value if value in VALID_MODES else None,
+    "effort": lambda value: value if value in VALID_EFFORTS else None,
+    "model": _model,
+}
+
+
+def _settings(asked: dict) -> Settings:
+    """The mode, effort and model that were sent. Null is back to the default."""
+    chosen: dict[str, str | None] = {}
+    for name in _FITS.keys() & asked.keys():
+        value = asked[name]
+        chosen[name] = _FITS[name](value) if isinstance(value, str) else None
+        if chosen[name] is None and value is not None:
+            raise Refused(400, "bad_request", f"The bot has no such {name}.")
+    return chosen
 
 
 def _live_page(world: World, repo: str) -> dict | None:
@@ -386,11 +438,13 @@ class Api:
             app.router.add_get(path, handler, allow_head=False)
         app.router.add_post("/api/v1/pair", self.pair)
         app.router.add_post("/api/v1/repos/{name}/sessions", self.start)
+        app.router.add_post("/api/v1/repos/{name}/sessions/{send}/voice", self.start_aloud)
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
         app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_aloud)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
+        app.router.add_post("/api/v1/threads/{id}/settings", self.change_settings)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
         return app
 
@@ -448,14 +502,14 @@ class Api:
         return _respond(request, ready)
 
     async def home(self, request: web.Request) -> web.Response:
-        return await self._ask(request, World.home)
+        return await self._ask(request, lambda world: world.home() | {"voice": self._inbox.hears})
 
     async def repo(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
 
         def question(world: World) -> dict | None:
             found = world.repo(name)
-            return found and found | {"live_page": _live_page(world, name)}
+            return found and found | {"live_page": _live_page(world, name), "voice": self._inbox.hears}
 
         return await self._ask(request, question)
 
@@ -528,17 +582,17 @@ class Api:
         async def send(client_id: str) -> dict:
             state = await self._inbox.earlier(tid, client_id)
             if state is None:
-                if not self._inbox.hears:
-                    raise NotSent("unavailable", NO_VOICE)
-                text, clips = await self._upload(request, client_id)
-                state = await self._inbox.say(tid, client_id, text, clips)
+                sent = await self._upload(request, client_id)
+                state = await self._inbox.say(tid, client_id, sent.text, sent.clips)
             return self._sent(client_id, state)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)
 
-    async def _upload(self, request: web.Request, client_id: str) -> tuple[str, list[Clip]]:
+    async def _upload(self, request: web.Request, client_id: str, *, opens: bool = False) -> Spoken:
         """The clips, one message at a time for each device. When the same message
         comes again the phone has lost the first try, so that one makes way."""
+        if not self._inbox.hears:
+            raise NotSent("unavailable", NO_VOICE)
         if (request.content_length or 0) > VOICE_BYTES + SAY_BYTES:
             raise Refused(413, "bad_request", _TOO_MUCH_VOICE)
         device = request["device"]
@@ -547,7 +601,7 @@ class Api:
             if going[0] != client_id:
                 raise Refused(429, "rate_limited", "Another voice message is still on its way.", 5)
             going[1].cancel()
-        mine = (client_id, asyncio.create_task(_sent_voice(request)))
+        mine = (client_id, asyncio.create_task(_sent_voice(request, opens=opens)))
         self._uploads[device] = mine
         try:
             done, _ = await asyncio.wait({mine[1]}, timeout=UPLOAD_SECS)
@@ -599,29 +653,71 @@ class Api:
 
         return await self._send(request, asked, send)
 
-    async def start(self, request: web.Request) -> web.Response:
-        """A new session about a project's Live page, or about one row on it."""
-        asked, text = await _sent_text(request)
-        repo, about = request.match_info["name"], _about(asked.get("about"))
+    async def change_settings(self, request: web.Request) -> web.Response:
+        """The mode, effort and model a session goes on with, any of them."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        if not (chosen := _settings(asked)):
+            raise Refused(400, "bad_request", "Send a mode, an effort or a model.")
+        tid = request.match_info["id"]
 
-        def find(world: World) -> Start:
-            """From the file, never from what the client says is in it."""
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.change_settings(tid, client_id, chosen))
+
+        return await self._send(request, asked, send)
+
+    async def start(self, request: web.Request) -> web.Response:
+        """A new session in a project: about nothing yet, or about its Live page
+        or one row on it."""
+        asked, text = await _sent_text(request)
+        repo, find = request.match_info["name"], self._finder(request, _opening(asked), text)
+
+        async def send(client_id: str) -> dict:
+            return self._started(client_id, await self._inbox.start(repo, client_id, find))
+
+        return await self._send(request, asked, send)
+
+    async def start_aloud(self, request: web.Request) -> web.Response:
+        """A new session that starts with voice, asked in the order of ``say_aloud``."""
+        _check_sender(request, "multipart/form-data", "Send a form.")
+        repo = request.match_info["name"]
+
+        async def send(client_id: str) -> dict:
+            known = await self._inbox.started(repo, client_id)
+            if known is None:
+                sent = await self._upload(request, client_id, opens=True)
+                find = self._finder(request, sent.opening, sent.text, sent.clips)
+                known = await self._inbox.start(repo, client_id, find)
+            return self._started(client_id, known)
+
+        return await self._send(request, {"id": request.match_info["send"]}, send)
+
+    def _finder(self, request: web.Request, opening: Opening, text: str,
+                clips: Sequence[Clip] = ()) -> Callable[[], Awaitable[Start]]:
+        """What the session gets to read. What a Live page says comes from its
+        file, never from what the client says is in it."""
+        repo = request.match_info["name"]
+
+        def read(world: World) -> tuple[str, str]:
             path = world.repo_path(repo)
             if path is None:
                 raise NotSent("not_found", "The bot does not know this project.")
-            if about is None:
-                return Start(text, live_page.about_page(LIVE_PAGE_SCRIPT), "Live")
-            found = self._source.live_pages.row(path, *about, world.now)
+            if opening.about == "page":
+                return live_page.about_page(LIVE_PAGE_SCRIPT), "Live"
+            found = self._source.live_pages.row(path, *opening.about, world.now)
             if found is None:
                 raise NotSent("stale", "This result is no longer on the page, so nothing was sent.")
-            return Start(text, live_page.about_row(LIVE_PAGE_SCRIPT, path, found),
-                         ", ".join(("Live", found["card"]["title"], found["row"]["title"])))
+            return (live_page.about_row(LIVE_PAGE_SCRIPT, path, found),
+                    ", ".join(("Live", found["card"]["title"], found["row"]["title"])))
 
-        async def send(client_id: str) -> dict:
-            state, thread_id = await self._inbox.start(repo, client_id, lambda: self._source.ask(find))
-            return self._sent(client_id, state) | {"thread_id": thread_id}
+        async def find() -> Start:
+            note, about = ("", "") if opening.about == "new" else await self._source.ask(read)
+            return Start(text, note, about, clips, opening.settings)
 
-        return await self._send(request, asked, send)
+        return find
+
+    def _started(self, client_id: str, got: tuple[State, str]) -> dict:
+        """``StartResponse``."""
+        return self._sent(client_id, got[0]) | {"thread_id": got[1]}
 
     def _sent(self, client_id: str, state: State) -> dict:
         """``SentResponse``."""

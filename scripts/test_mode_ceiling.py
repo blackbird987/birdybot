@@ -30,7 +30,7 @@ import asyncio
 import re
 import sys
 from pathlib import Path
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -40,6 +40,7 @@ import discord  # noqa: E402
 from bot.discord import interactions  # noqa: E402
 from bot.discord.access import AccessResult, RepoAccess, effective_mode  # noqa: E402
 from bot.discord.forums import ThreadInfo  # noqa: E402
+from bot.discord.thread_ctx import ThreadContextMixin  # noqa: E402
 from bot.platform.base import RequestContext  # noqa: E402
 from bot.platform.modes import cap_mode  # noqa: E402
 
@@ -109,10 +110,12 @@ def _bot(info: ThreadInfo | None) -> SimpleNamespace:
         thread_to_project=lambda tid: (SimpleNamespace(), info) if info else None,
         save_forum_map=lambda: saved.append(True),
     )
-    return SimpleNamespace(
+    bot = SimpleNamespace(
         _forums=forums, _store=SimpleNamespace(mode="explore", effort="high"),
         _try_apply_tags_after_run=tags, saved=saved,
     )
+    bot.set_thread_settings = MethodType(ThreadContextMixin.set_thread_settings, bot)
+    return bot
 
 
 def _field(inter: SimpleNamespace, name: str) -> str | None:

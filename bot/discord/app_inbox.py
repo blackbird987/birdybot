@@ -16,6 +16,8 @@ From here a message goes the same way as one typed in Discord:
 4. The turn, through bot/discord/inbound.py. Never through a copy of it.
 
 A new session (``start``) is an empty thread and then the same four steps in it.
+Its clips are written out before that thread is made, and its mode, effort and
+model are on the thread before the first turn reads them.
 
 A merge, a discard and a stop (``act``) are what the buttons in Discord do, through
 ``inbound.run_action``. Which instance they are for is worked out again here, on
@@ -39,7 +41,7 @@ import discord
 
 from bot import config
 from bot.app_server.inbox import (
-    ACTIONS, HEAR_SECS, HELD, NO_VOICE, SENT, Action, Clip, NotSent, Start, State,
+    ACTIONS, HEAR_SECS, HELD, NO_VOICE, SENT, Action, Clip, NotSent, Settings, Start, State,
 )
 from bot.discord import inbound, mirror, secret_door
 from bot.discord.access import AccessResult
@@ -125,21 +127,17 @@ class AppInbox:
         return await asyncio.shield(send.task) if send else None
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
-        self._check(thread_id)
-        if (earlier := self._earlier(thread_id, client_id)) is not None:
+        # No suspension when that is None, so nobody else can take the id.
+        if (earlier := await self.earlier(thread_id, client_id)) is not None:
             return earlier
-        send = self._open.get(client_id)
-        if send is None:
-            quiet.note_owner_seen(self._bot._store)
-            send = self._open[client_id] = _Send(thread_id)
-            send.task = asyncio.create_task(self._say(send, client_id, text, clips))
-            send.task.add_done_callback(_seen)
+        quiet.note_owner_seen(self._bot._store)
+        send = self._open[client_id] = _Send(thread_id)
+        send.task = asyncio.create_task(self._say(send, client_id, text, clips))
+        send.task.add_done_callback(_seen)
         # Shielded: a phone that hangs up must not stop a message half way.
         return await asyncio.shield(send.task)
 
-    async def start(self, repo: str, client_id: str,
-                    find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
-        """A new session, with ``find().text`` as the owner's first message."""
+    async def started(self, repo: str, client_id: str) -> tuple[State, str] | None:
         self._check_ready()
         store = self._bot._store
         if repo not in store.list_repos():
@@ -151,14 +149,22 @@ class AppInbox:
             return SENT, record["thread_id"]
         send = self._open.get(client_id)
         if send is None:
-            quiet.note_owner_seen(store)
-            send = self._open[client_id] = _Send("", repo)
-            send.task = asyncio.create_task(self._begin(send, client_id, find))
-            send.task.add_done_callback(_seen)
-        elif send.repo != repo:
+            return None
+        if send.repo != repo:
             raise NotSent("bad_request", "That id belongs to another session.")
         if send.held:
             return HELD, send.thread_id
+        return await asyncio.shield(send.task), send.thread_id
+
+    async def start(self, repo: str, client_id: str,
+                    find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
+        """A new session, with ``find()`` as the owner's first message."""
+        if (known := await self.started(repo, client_id)) is not None:
+            return known
+        quiet.note_owner_seen(self._bot._store)
+        send = self._open[client_id] = _Send("", repo)
+        send.task = asyncio.create_task(self._begin(send, client_id, find))
+        send.task.add_done_callback(_seen)
         return await asyncio.shield(send.task), send.thread_id
 
     async def pick(self, thread_id: str, client_id: str, button: str) -> State:
@@ -240,6 +246,20 @@ class AppInbox:
         waiting.notify_changed()
         return SENT
 
+    async def change_settings(self, thread_id: str, client_id: str, chosen: Settings) -> State:
+        """Like ``snooze``: nothing is posted. The mode shows in the thread's tag."""
+        self._check(thread_id)
+        if (earlier := self._earlier(thread_id, client_id)) is not None:
+            return earlier
+        if client_id in self._open:
+            raise NotSent("bad_request", "That id is taken.")
+        store = self._bot._store
+        quiet.note_owner_seen(store)
+        self._bot.set_thread_settings(thread_id, chosen)
+        store.put_app_send(client_id, thread_id, [])
+        waiting.notify_changed()
+        return SENT
+
     def sent_at(self, client_id: str) -> float | None:
         record = self._bot._store.get_app_send(client_id)
         return record["at"] if record else None
@@ -303,15 +323,18 @@ class AppInbox:
         async def open_and_say() -> State:
             start = await find()
             send.note = start.note
+            heard = await self._hear(start.clips)
             # Not named after what they wrote: that has not been screened yet.
             # The first turn gives the thread its title.
-            thread = await self._bot._forums.get_or_create_session_thread(send.repo, None, "new-session")
+            thread = await self._bot._forums.get_or_create_session_thread(
+                send.repo, None, "new-session", settings=start.settings)
             if thread is None:
                 raise NotSent("unavailable")
             send.thread_id = str(thread.id)
             self._check(send.thread_id)
-            await self._post_about(thread, start.about)
-            return await self._say(send, client_id, start.text)
+            if start.about:
+                await self._post_about(thread, start.about)
+            return await self._screen(send, client_id, start.text, heard)
 
         try:
             return await self._freeing(client_id, open_and_say())
@@ -377,8 +400,15 @@ class AppInbox:
 
     # --- a message ---
 
-    async def _say(self, send: _Send, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
-        """Everything up to the started turn."""
+    async def _say(self, send: _Send, client_id: str, text: str, clips: Sequence[Clip]) -> State:
+        async def hear_and_say() -> State:
+            # Not in the thread's turn yet: a long clip holds up nothing else.
+            return await self._screen(send, client_id, text, await self._hear(clips))
+
+        return await self._freeing(client_id, hear_and_say())
+
+    async def _screen(self, send: _Send, client_id: str, text: str, heard: list[str]) -> State:
+        """Everything from the secret door up to the started turn."""
 
         async def resume(door: secret_door.DoorResult) -> None:
             """The owner settled the hold. Runs in the task of their tap."""
@@ -389,22 +419,16 @@ class AppInbox:
             if send.task.cancelled() or send.task.exception():
                 await self._say_it_failed(send.thread_id)
 
-        async def screen_and_send() -> State:
-            # Not in the thread's turn yet: a long clip holds up nothing else.
-            heard = await self._hear(clips)
-            async with self._in_order(send.thread_id):
-                channel = await self._channel(send.thread_id)
-                door = await secret_door.screen_app(
-                    self._bot, channel, OWNER, text, heard, resume=resume,
-                    on_drop=lambda: self._open.pop(client_id, None))
-                if door is None:
-                    return HELD
-                return await self._send(send, client_id, channel, _after(door))
-
-        state = await self._freeing(client_id, screen_and_send())
-        # Settled before this line? Then the id is with ``resume``.
-        send.held = state == HELD and not send.resumed
-        return state
+        async with self._in_order(send.thread_id):
+            channel = await self._channel(send.thread_id)
+            door = await secret_door.screen_app(
+                self._bot, channel, OWNER, text, heard, resume=resume,
+                on_drop=lambda: self._open.pop(client_id, None))
+            if door is None:
+                # Settled before this line? Then the id is with ``resume``.
+                send.held = not send.resumed
+                return HELD
+            return await self._send(send, client_id, channel, _after(door))
 
     async def _resumed(self, send: _Send, client_id: str, words: _Words) -> State:
         async with self._in_order(send.thread_id):
