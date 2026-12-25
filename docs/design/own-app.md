@@ -114,13 +114,17 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   the phone and shows it first, then syncs. It resumes from a log cursor after
   a dropped connection or a bot reboot. A service-worker outbox holds messages
   sent during a reboot.
+  **Open, 2026-12-25:** the owner asked for installed apps on the desktop and on Android
+  instead of a web page. Recommended: an Android app and a desktop app that show the
+  screens there are now, from the bot's https address, with push done natively. The
+  alternative is a fully native app with every screen built again. Not decided, and
+  nothing of it is built. The rules for snooze, voice and secrets are on the server, so
+  both can use them.
 - **Push:** Web Push. Chrome probably shows only about 2 action buttons and has
   no inline reply. Unverified on the phone.
-- **Voice:** Chrome records webm/opus and stops on screen lock. The caller
-  already passes the real filename (`bot/discord/attachments.py`), but
-  `bot/services/audio.py` hardcodes the content type `audio/ogg` and sends no
-  language. An upload from the app needs the real content type and language
-  `nl`.
+- **Voice:** Chrome records webm/opus and stops on screen lock. Built 2026-12-25, with
+  the real type and name of a clip. The language stays automatic, because the owner
+  speaks Dutch and English.
 - **Discord is also a transport today:** the peer link
   (`bot/discord/peer_link.py`) and credential sync
   (`bot/services/auth_sync.py`). Both must move, or deliberately stay, before
@@ -164,8 +168,9 @@ Discord keeps working at every step.
    (`docs/design/app-server.md`, "Sending"). Each message is copied into the
    Discord thread. A session can be started from a project's Live page only.
    **Merge, discard and stop, built 2026-12-25** (same doc, "Merge, discard and
-   stop"). Not there yet: starting a session anywhere else, voice, pictures, steer,
-   retry, settings, push.
+   stop"). **An inbox, "Later" and voice, built 2026-12-25** (`needs-you.md`, "Snooze",
+   and `app-server.md`, "Voice" and "Https"). Not there yet: starting a session anywhere
+   else, pictures, steer, retry, settings, push.
 5. **Discord becomes one of two front ends.** Guests stay on Discord. The app is
    owner-only, with no guest path.
 
@@ -237,7 +242,8 @@ The same drift will hit Discord once the owner moves, and guests stay there
 **Talking to it**
 
 - Model and effort chosen per message in the compose box.
-- Compose: hold-to-talk voice, Android share target, paste images. Queued
+- Compose: voice (**Status: built 2026-12-25**, tap to record, several clips and typed
+  text in one message, written out only when it is sent), Android share target, paste images. Queued
   messages ("send when the build finishes").
 - Walkie-talkie mode: answers read back aloud for a hands-free back-and-forth.
 
@@ -405,8 +411,14 @@ and says so.
   a tap on a bar says its value.
 - What does not fit is on a page of its own behind the row, one level deep.
 
+**Voice waits for Send.** Tap to record, tap to stop, and it is a small chip next to what
+you type: play it, take it out, or record another. Nothing is written out before you send
+it, and there is no question after it. The microphone is always there, and where it cannot
+work it says why and what to do. The recording bar has no colour of its own: red stays for
+what failed.
+
 **Sending is honest.** A message is a pale bubble until it is in the thread, and
 says what happens to it: sending, sent, not sent, or held because it may contain a
 secret. "Sent" only after the server said so. When no answer came the app says that
 it does not know, and trying again cannot send it twice. Text is never lost: a
-draft and an unsent message survive a reload and a new login.
+draft and an unsent message survive a reload and a new login, with their voice clips.

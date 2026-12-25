@@ -83,10 +83,12 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Six requests change something: the pairing, a message, a pick, an action,
-    a snooze and a new session.** They take JSON only, and only from a page of this server
-    (`_sent_json`). Everything else is GET. No CORS headers. The policy in `HEADERS`
-    allows this server and nothing else. The browser check of 2026-12-23 found no
+12. **Seven requests change something: the pairing, a message, a message with voice, a
+    pick, an action, a snooze and a new session.** They take JSON only, and only from a
+    page of this server (`_sent_json`). Voice is the exception: that one is a form, and
+    keeps the same checks (see "Voice"). Everything else is GET. No CORS headers. The policy in `HEADERS`
+    allows this server and nothing else, and sound the page itself recorded
+    (`media-src blob:`). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
     the server says about the invented bot in `app/contract/server-answers.json`.
@@ -207,6 +209,40 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
 9. **Three actions and no others** (`inbox.ACTIONS`). There is no way to ask for any other
    button of the bot's. Each new one is a decision about what a lost phone may do.
 
+## Voice: rules that must hold
+
+`POST /api/v1/threads/{id}/voice/{message id}` with a form: a `text` if there is one,
+then one to ten times `clip`. The rules for sending hold for it, and these on top:
+
+1. **The id is in the address, and every check comes before the body is read**: the
+   token, where the page is from, the id, the send limit. So a retry of a message that
+   arrived gets its answer without uploading again, and nobody without a token can make
+   the bot take 20 MB.
+2. **The bot gives up first and says why, and the app waits longer than that.** 180
+   seconds to upload (`web.UPLOAD_SECS`), 180 seconds to write out all clips of one
+   message (`inbox.HEAR_SECS`), 400 seconds in the app (`VOICE_TIMEOUT` in
+   `app/src/lib/client.ts`). The other way round the app says "Not sent" while the bot
+   goes on and starts the turn. `app/contract/server.test.ts` fails when somebody changes
+   one side alone. Everything else the app sends keeps its 30 seconds.
+3. **Limits** (`web.VOICE_BYTES`, `VOICE_CLIPS`, `VOICE_KINDS`): 20 MB, ten clips, and
+   webm, ogg or mp4. The app stays under them (`app/src/lib/clips.ts`). One upload at a
+   time for each device. The same id sent again joins the work that is going on and is
+   not refused by that. The name the speech service gets is made from the checked type.
+4. **Nothing is written out before the owner taps Send**, and then all of it or nothing.
+   A clip that fails, holds no words or takes too long stops the whole message: nothing
+   is posted, the id is free again, and the answer says which clip it was.
+5. **It is written out before the thread's own order lock**, so a slow clip holds up
+   nothing else in that thread. Three clips at a time.
+6. **One prompt**: the typed text, then every clip as `[Voice message] ...`, in the order
+   they were recorded. `inbound.Said` keeps typed and spoken apart, so spoken words are
+   treated like those of a Discord voice note.
+7. **The secret door has the rules for speech** (`secret-intake.md`, "Voice from the own
+   app").
+8. **The sound is never stored on the bot**, and neither the words nor the sound reach
+   its log. The clips live in the browser until the bot has the message.
+9. **Without a key for the speech service** a thread's answer says `voice: false`, and the
+   microphone in the app explains that.
+
 ## Https
 
 A browser gives a page the microphone only on a secure page, so voice needs https. The
@@ -293,7 +329,9 @@ python scripts/app_build.py --from-head --out /tmp/app-check
 python scripts/test_app_server.py --serve 8092 --grow --app-dir /tmp/app-check
 ```
 
-Serves the invented bot on 127.0.0.1 and prints a pairing link. `--grow` lets one
+Serves the invented bot on 127.0.0.1, which a browser takes for a secure page, so the
+microphone works there. The words of a clip are invented too: no sound leaves the machine.
+It prints a pairing link. `--grow` lets one
 thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
 there too: the invented session takes them and never answers. A text with "a likely
 key" in it is held. The projects `magpie` and `driftwood` have a Live page, with a file
@@ -335,7 +373,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   owner tries again or removes it.
 - A `/ref` that waits in a thread goes along with the next message, also when that
   one comes from the app. Its event then lacks the `ref` note.
-- The app sends no slash commands, voice or pictures. Text that starts with a slash
+- Voice needs the https address, a session that exists (not the screen that starts one)
+  and a page that stays on the screen: a phone that locks or a call ends the clip, and
+  what was said until then is kept.
+- Clips that were not sent are in the browser of that one device.
+- The app sends no slash commands or pictures. Text that starts with a slash
   is treated like the same text typed in Discord.
 - The ids of a copy are kept for 90 days, 2,000 at most. After that a copy reads as
   the bot's own message.

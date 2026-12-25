@@ -61,7 +61,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   code blocks and headings. `data.ts` is what the screens call for data, and
   asks again while the page is visible. `client.ts` asks the server, `login.ts`
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
-  on the phone until the thread shows it), `overlay.ts` shows that session as
+  on the phone until the thread shows it), `recorder.ts` records one voice clip and
+  `clips.ts` keeps them in the browser with the limits for them, `overlay.ts` shows that session as
   working before the bot does, `refused.ts` says why something was not sent,
   `later.ts` when "tonight" is, `note.ts` holds the short note at the bottom,
   `pages.ts` is the small memory that makes going back instant, `router.ts` the
@@ -71,7 +72,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
-  the text box and the bubbles of what is on its way, `message.tsx` holds the
+  the text box and the bubbles of what is on its way, `voice.tsx` the microphone, the
+  recording bar and the clips, `message.tsx` holds the
   answers to tap, `actions.tsx` merge, discard and stop, `later.tsx` the menu to
   put a session off, `not-sent.tsx` what did not get out, `entries.tsx` the inbox
   itself. `live/` draws the Live
