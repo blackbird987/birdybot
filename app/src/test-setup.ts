@@ -1,8 +1,18 @@
-import { cleanup, configure } from "@testing-library/react";
+import { act, cleanup, configure, getConfig } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 // For the same reason as `testTimeout` in vite.config.ts.
 configure({ asyncUtilTimeout: 10_000 });
+// What a `find` or `waitFor` waited for can be on the page a moment before React runs
+// its effects, and a click in between misses what they listen to.
+const { asyncWrapper } = getConfig();
+configure({
+  asyncWrapper: async (wait) => {
+    const result = await asyncWrapper(wait);
+    await act(async () => {});
+    return result;
+  },
+});
 afterEach(cleanup);
 
 // jsdom knows the element, but not how to open or close it. The contract test runs without a page.

@@ -19,7 +19,7 @@ import os
 import sqlite3
 import subprocess
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -27,12 +27,12 @@ from types import SimpleNamespace
 from bot import config
 from bot.app_server import capture
 from bot.app_server.events import Page
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Start, State
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state
+from bot.engine import live_state, snooze
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
@@ -223,6 +223,12 @@ class Postbox:
 
     # A message with this in it waits for the owner, like one with a likely key.
     LIKELY_KEY = "a likely key"
+    # What is heard in the clips of a message, in turn. The audio goes nowhere.
+    HEARD = (
+        "Make the week view start on Monday, and keep the colours as they are.",
+        "And when there is time left, look at the empty days too.",
+        "That is all for now.",
+    )
     # What the actions are called on a button in Discord, and what is said after one.
     ACTS: dict[Action, tuple[str, str]] = {
         "merge": ("merge", "Merged `{}` into `master`."),
@@ -233,13 +239,19 @@ class Postbox:
     def __init__(self, stage: Stage) -> None:
         self._stage = stage
         self.taken: dict[str, str] = {}        # client id -> thread
+        self.at: dict[str, float] = {}         # client id -> when
         self.got: list[tuple[str, str]] = []   # (thread, words or button), each once
         self.started: list[Start] = []
-        self._held: set[str] = set()
+        self._held: dict[str, str] = {}        # client id -> thread
         self._one_start = asyncio.Lock()
         self._one_act = asyncio.Lock()
         self.stopped = False
         self.act_secs = 0.0                    # how long a merge or discard takes
+        self.hears = True
+        self.hear_secs = 0.0                   # how long writing out the clips takes
+        self.unheard = ""                      # why that fails, when it does
+        self.clips: list[list[Clip]] = []      # of each message with voice
+        self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
 
     def _check(self, tid: str, client_id: str) -> None:
@@ -252,17 +264,36 @@ class Postbox:
 
     def _take(self, tid: str, client_id: str, what: str) -> str:
         self.taken[client_id] = tid
+        self.at[client_id] = self._stage.now - self._stage.ago()
         self.got.append((tid, what))
         return str(7000 + len(self.got))
 
-    async def say(self, tid: str, client_id: str, text: str) -> State:
+    async def earlier(self, tid: str, client_id: str) -> State | None:
         self._check(tid, client_id)
+        if client_id in self._hearing:
+            return await asyncio.shield(self._hearing[client_id])
+        return SENT if client_id in self.taken else HELD if client_id in self._held else None
+
+    async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
+        if (earlier := await self.earlier(tid, client_id)) is not None:
+            return earlier
+        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips))
+        task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
+        return await asyncio.shield(task)
+
+    async def _say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip]) -> State:
+        if clips:
+            await asyncio.sleep(self.hear_secs)
+            if self.unheard:
+                raise NotSent("unavailable", self.unheard)
+            self.clips.append(list(clips))
         if self.LIKELY_KEY in text:
+            self._held[client_id] = tid
             return HELD
-        if client_id not in self.taken:
-            mid = self._take(tid, client_id, text)
-            self._stage.say(tid, "inbound", text, self._stage.ago(), actor="owner", source="user_message",
-                            message_id=mid, client_id=client_id, message_ids=[mid])
+        said = "\n\n".join(filter(None, (text, *(self.HEARD[k % len(self.HEARD)] for k in range(len(clips))))))
+        mid = self._take(tid, client_id, said)
+        self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
+                        message_id=mid, client_id=client_id, message_ids=[mid], **({"voice": True} if clips else {}))
         return SENT
 
     async def pick(self, tid: str, client_id: str, button: str) -> State:
@@ -280,6 +311,20 @@ class Postbox:
         self._stage.say(tid, "buttons_removed", "", self._stage.ago(), message_id=offer["msg_id"], prefix="choice:")
         self._stage.say(tid, "tap", "", self._stage.ago(), actor="owner", message_id=offer["msg_id"],
                         callback=button, label=label)
+        return SENT
+
+    async def snooze(self, tid: str, client_id: str, until: float | None) -> State:
+        self._check(tid, client_id)
+        now = self._stage.now - self._stage.ago()
+        if client_id in self.taken:
+            return SENT
+        if until is not None and not now < until <= now + snooze.MAX_DAYS * 86_400:
+            raise NotSent("bad_request", "Pick a time that is still to come.")
+        self._take(tid, client_id, f"until {until}")
+        if until is None:
+            snooze.take_back(self._stage.store, tid, now=now)
+        else:
+            snooze.put_off(self._stage.store, tid, until, now=now)
         return SENT
 
     async def act(self, tid: str, client_id: str, action: Action, instance_id: str) -> State:
@@ -350,8 +395,14 @@ class Postbox:
                 self._stage.say(tid, "message", f"-# About: {start.about}", self._stage.ago(), silent=True)
                 if await self.say(tid, client_id, start.text) == HELD:
                     self.taken[client_id] = tid
-                    self._held.add(client_id)
+                    self._held[client_id] = tid
         return HELD if client_id in self._held else SENT, self.taken[client_id]
+
+    def sent_at(self, client_id: str) -> float | None:
+        return self.at.get(client_id)
+
+    def thread_of(self, client_id: str) -> str | None:
+        return self.taken.get(client_id) or self._held.get(client_id)
 
     async def stop(self) -> None:
         self.stopped = True

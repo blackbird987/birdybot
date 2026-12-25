@@ -1,15 +1,19 @@
 import { type ReactNode, use } from "react";
-import type { LiveSession, WaitingItem } from "../../contract";
+import type { LiveSession, SnoozedItem, WaitingItem } from "../../contract";
+import { useData } from "../lib/data";
+import { backAt } from "../lib/later";
 import { LoginContext } from "../lib/login";
-import type { Entry, Groups } from "../lib/sessions";
+import { type Entry, type Groups, workingText } from "../lib/sessions";
 import { settledHere, wantsAnswer } from "../lib/waiting";
 import { FamilyFold } from "./family";
+import { BackToInbox, LaterButton, type PutOff } from "./later";
 import { DiscordLink, useThreadLink } from "./links";
 import { More } from "./more";
-import { Slide } from "./motion";
+import { FoldArrow, Slide, Unfold, useFold } from "./motion";
+import { NotSent, useStuck } from "./not-sent";
 import { Panel, Section } from "./panel";
 import { leadsTo, Row, RowHead, type RowProps, type RowTo } from "./row";
-import { statusOf, waitingStatus } from "./status";
+import { type Status, statusOf, StatusIcon, waitingStatus } from "./status";
 import { buttonVariants } from "./ui/button";
 
 const PLACE = "row";
@@ -25,6 +29,9 @@ function about({ family, thread }: Entry, of?: WaitingItem | LiveSession): RowTo
 const saying = (to: RowTo, of: WaitingItem | LiveSession, text: string): string =>
   of.thread_id === to.id || of.thread_id === null ? text : [of.title, text].filter(Boolean).join(": ");
 
+/** The session that asks can be put off, and in a family that is only the one member. */
+const asking = ({ thread_id: id, title }: WaitingItem): PutOff | null => (id === null ? null : { id, title, until: null });
+
 type Props = { entry: Entry; here?: string | undefined };
 
 /** How an entry reads as a row. */
@@ -37,14 +44,15 @@ function rowOf(entry: Entry): Omit<RowProps, "place"> {
     const said = saying(to, item, item.detail);
     // Amber and white say what it is, these two do not.
     const line = status.tone === "fail" || status.tone === "quiet" ? [status.label, said].filter(Boolean).join(": ") : said;
-    return { status, to, line, time: item.since, from };
+    const session = asking(item);
+    return { status, to, line, time: item.since, from, side: session && <LaterButton session={session} className="-my-2 -me-3" /> };
   }
   const run = live.find((s) => s.thread_id === family?.parent.id) ?? live[0];
   if (run) {
     const status = statusOf(run.state);
     const to = about(entry, run);
     const said = saying(to, run, run.headline);
-    // It is under Running, so only what is not quite that says so.
+    // It is under what works, so only what is not quite that says so.
     const line = run.state === "running" ? said : `${status.label}: ${said}`;
     return { status, to, line, time: run.started_at, from };
   }
@@ -153,12 +161,71 @@ function NeedCard({ entry, here }: Props) {
 const CARDS = 3;
 const ROWS = 6;
 
-/** What is active, on top of every page: needs you, running, your turn. */
+/** A group with nothing to do in it now: one line, until you want to see it. */
+function Folded({ name, status, title, children }: { name: string; status: Status; title: string; children: ReactNode }) {
+  const [open, toggle] = useFold(name);
+  return (
+    <Slide>
+      <section className="px-3 pt-[1.375rem]">
+        <h2>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={toggle}
+            className="flex min-h-12 w-full items-center gap-[0.8125rem] rounded-[1.125rem] border px-4 py-2.5 text-start text-[0.9375rem] font-medium text-medium hover:bg-muted"
+          >
+            <StatusIcon status={status} hidden />
+            <span className="min-w-0 flex-1">{title}</span>
+            <FoldArrow open={open} />
+          </button>
+        </h2>
+        {open && (
+          <Unfold>
+            <div className="space-y-2 pt-2">{children}</div>
+          </Unfold>
+        )}
+      </section>
+    </Slide>
+  );
+}
+
+/** What is put off, and when it is back. */
+function SnoozedRows({ items, here }: { items: readonly SnoozedItem[]; here?: string | undefined }) {
+  const now = useData().now();
+  return (
+    <Slide>
+      <Panel>
+        <ul className="divided">
+          {items.map(({ key, kind, thread_id: id, title, repo, until }) => (
+            <li key={key}>
+              <Row
+                status={waitingStatus(kind)}
+                to={{ id, title, repo }}
+                place={PLACE}
+                here={here}
+                line={`Back ${backAt(until, now)}`}
+                side={id !== null && <BackToInbox session={{ id, title, until }} />}
+              />
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </Slide>
+  );
+}
+
+/**
+ * What is active, on top of every page. It is an inbox: first what you can do
+ * something about, then one line for what works, then what you keep at hand,
+ * and last one line for what you put off.
+ * `here`: the project whose page this is.
+ */
 export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }) {
-  const { needsYou, running, yourTurn, pinned } = groups;
-  const rows = (name: string, title: string, entries: Entry[], className?: string) =>
+  const { needsYou, running, yourTurn, pinned, snoozed } = groups;
+  const stuck = useStuck(here);
+  const rows = (name: string, title: string, entries: Entry[]) =>
     entries.length > 0 && (
-      <Section title={title} count={entries.length} {...(className ? { className } : {})}>
+      <Section title={title} count={entries.length}>
         <More name={name} items={entries} first={ROWS}>
           {(shown) => <EntryRows entries={shown} here={here} />}
         </More>
@@ -166,6 +233,7 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
     );
   return (
     <>
+      <NotSent messages={stuck} />
       {needsYou.length > 0 && (
         <Section title="Needs you" count={needsYou.length} className="text-need">
           <More name="needs" items={needsYou} first={CARDS}>
@@ -180,9 +248,22 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
           </More>
         </Section>
       )}
-      {rows("running", "Running", running, "text-run")}
       {rows("turn", "Your turn", yourTurn)}
+      {running.length > 0 && (
+        <Folded name="running" status={statusOf("running")} title={workingText(running)}>
+          <More name="working" items={running} first={ROWS}>
+            {(shown) => <EntryRows entries={shown} here={here} />}
+          </More>
+        </Folded>
+      )}
       {rows("pinned", "Pinned", pinned)}
+      {snoozed.length > 0 && (
+        <Folded name="snoozed" status={statusOf("snoozed")} title={`${snoozed.length} snoozed`}>
+          <More name="put-off" items={snoozed} first={ROWS}>
+            {(shown) => <SnoozedRows items={shown} here={here} />}
+          </More>
+        </Folded>
+      )}
     </>
   );
 }

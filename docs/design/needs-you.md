@@ -80,6 +80,36 @@ failure: their parent's wave answers for them. Manual recovery still shows.
   15-line budget, and mostly finished research. Lists stay for every other
   kind.
 
+## Snooze: rules that must not drift
+
+The owner can put a session off until later, from the own app. One record per
+thread in `state.json` (`snoozes`), one reader (`bot/engine/snooze.py`,
+asked by `collect`), so The Ark, the Control Rooms, `/list attention` and the app
+leave out the same sessions.
+
+- **It ends by itself, without a write**: when its time comes, when a turn ends or
+  the owner writes in the thread, and when an item turns up that is newer than the
+  snooze. That is decided per thread over all its items, before one item per
+  thread is picked, so a new item brings the others back with it. An item without
+  a time does not count as new.
+- **What comes back shows for its full age again.** Several kinds drop out by age,
+  so a session put off until tomorrow could run out while nobody saw it. Every
+  reader with an age limit asks `_Ctx.fresh`, which counts from the end of the
+  snooze when the item was still young enough at the moment it was put off. A new
+  reader with a maximum age must ask it too. The item carries that moment as
+  `back_at`, and it sorts by it.
+- **Taking it back** within 60 seconds is a slip and puts everything as it was.
+  Later it ends the snooze now, so what is old by then still comes back.
+- **At most 14 days.** Old records go when a new one is written.
+- **It is not a word of the owner.** It leaves `last_human_at` alone.
+- `/list attention` ends with one line that says how many are put off and when the
+  first is back. The Ark and the rooms do not mention them. Setting one and taking
+  it back redraws (`notify_changed`), one that runs out is seen by the 5-minute
+  sweep.
+- **A question with one-tap answers expires after 7 days** (`choices.expire_stale`),
+  put off or not. Then the thread comes back as "your turn" and the answer has to
+  be typed.
+
 ## What closes an item, and when the list hears about it
 
 Every finished turn redraws (`_after_turn` stamps the thread and requests a

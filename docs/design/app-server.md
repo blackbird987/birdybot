@@ -1,10 +1,10 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login. A paired device reads everything and can do four
+Tailscale, behind a login. A paired device reads everything and can do five
 things: send a message to a session, pick one of the answers a session offers,
-start a session from a project's Live page, and merge, discard or stop what a
-session made or is doing. So a paired phone instructs sessions like the owner's
+start a session from a project's Live page, merge, discard or stop what a
+session made or is doing, and put a session off until later. So a paired phone instructs sessions like the owner's
 Discord account does. Every other action still happens in Discord.
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
@@ -27,6 +27,7 @@ Discord account does. Every other action still happens in Discord.
   or discard, and which run that is for. The server and the inbox both ask it.
 - `scripts/test_app_server.py` with `scripts/_app_world.py`, the invented bot, and
   `scripts/test_app_inbox.py` for what happens to a message.
+- `scripts/app_https.py` with `scripts/test_app_https.py`: https in front of it all.
 
 ## Use
 
@@ -45,20 +46,27 @@ removes one. All three are owner-only and only the owner sees the answer.
 2. **It listens only while somebody could use it**: a device is paired or a code
    is open. A bot whose owner never ran `/app pair` opens nothing, and that
    includes the second machine.
-3. **Only on this machine's tailnet addresses, never 0.0.0.0.** The answer of
-   `tailscale ip` is checked against Tailscale's ranges before anything binds.
+3. **Only on this machine's tailnet addresses and on 127.0.0.1, never 0.0.0.0.** The
+   answer of `tailscale ip` is checked against Tailscale's ranges before anything
+   binds. 127.0.0.1 is there because `tailscale serve` comes from this machine when it
+   puts https in front, and it gives nobody more: every program here already reached
+   the tailnet address, both ask for the same token, and a confined session has a
+   network of its own whose list of hosts takes no `localhost` and no address.
    Peers outside those ranges and loopback are refused, and so is a `Host` that
    is not this machine (a web page could otherwise point a name of its own at
    this address).
-4. **Tailscale's identity headers are never trusted.** Without `tailscale serve`
-   in front anybody can send them.
+4. **Tailscale's identity headers are never trusted.** On the plain address and from
+   this machine anybody can send them. A request with `Tailscale-Funnel-Request` is
+   refused: `tailscale serve` puts that on what comes from the public internet.
 5. **Only a hash of the token is stored**, and the token goes in a header and not
    in a cookie: a cookie is shared by every port of a host, and other projects
    are served on other ports of the same name.
 6. **A wrong code never voids the right one.** It is slowed down instead (10
-   tries a minute for everybody together), so one bad guess does not send the
-   owner back for a new code. Somebody who keeps guessing can still hold up
-   pairing. That is accepted, because only the tailnet reaches the port.
+   tries a minute for everybody together, 5 for one address), so one bad guess does
+   not send the owner back for a new code and one guesser does not hold up the
+   others. Behind the proxy everybody is 127.0.0.1, so there `X-Forwarded-For` says
+   who it is. A program on this machine can make that up, which is why it only counts
+   and never lets in: together they still get 10.
 7. **A device file that cannot be read lets nobody in**, and nothing overwrites
    it. The log says so once, and the file is tried again every half minute.
 8. **Code, token and what somebody wrote never reach `bot.log`**, also not with an
@@ -75,10 +83,12 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Five requests change something: the pairing, a message, a pick, an action
-    and a new session.** They take JSON only, and only from a page of this server
-    (`_sent_json`). Everything else is GET. No CORS headers. The policy in `HEADERS`
-    allows this server and nothing else. The browser check of 2026-12-23 found no
+12. **Seven requests change something: the pairing, a message, a message with voice, a
+    pick, an action, a snooze and a new session.** They take JSON only, and only from a
+    page of this server (`_sent_json`). Voice is the exception: that one is a form, and
+    keeps the same checks (see "Voice"). Everything else is GET. No CORS headers. The policy in `HEADERS`
+    allows this server and nothing else, and sound the page itself recorded
+    (`media-src blob:`). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
     the server says about the invented bot in `app/contract/server-answers.json`.
@@ -95,7 +105,7 @@ key. `/action` takes `{id, action, instance_id}`, see the next section.
 and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
 
 1. **The secret door comes before Discord.** Nothing is posted, stored or logged
-   before `secret_door.screen_app_text` has passed the text, and when it throws,
+   before `secret_door.screen_app` has passed the text, and when it throws,
    nothing is sent. A key it is sure about is taken out. One it is not sure about
    puts the message on hold, and the owner answers that in Discord.
 2. **Discord gets a copy.** Discord stays complete that way, and the judge, the
@@ -132,6 +142,28 @@ and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`)
    with it gives the same thread.
 10. **What a session is about comes from the project's file, never from the client**,
     and goes in as `Said.note`, apart from the owner's words (`live-page.md`, rule 8).
+11. **The answer carries the bot's own time of the send** (`SentResponse.at`). The app
+    shows a session it just sent to as working before the bot says so, and compares that
+    time with `generated_at` of the page. So a phone with a wrong clock changes nothing.
+12. **`GET /api/v1/sends/{id}` says what became of a message** that got no answer: sent,
+    held, or nothing known. The app asks it before it shows "Not sent", so a message that
+    did arrive does not stay there. It gives the state and the thread, never the words.
+
+## Snoozing: rules that must hold
+
+`POST /api/v1/threads/{id}/snooze` with `{id, until}`, unix seconds, or null to take it
+back. When a session is put off and when it returns is decided in `waiting.collect` and
+`bot/engine/snooze.py` (`needs-you.md`), so Discord and the app agree. Here:
+
+1. **It is not a message.** Nothing is posted, no turn starts and `last_human_at` stays as
+   it is: a word of the owner ends a snooze, so it would end the one it sets.
+2. **No await up to the stored id**, like the others. The same id again gets the same
+   answer and does not move the time.
+3. **At most 14 days, and in the future.** A thread that runs is refused: nothing waits
+   there.
+4. **`snoozed` is a state of its own** and a list next to `waiting`. Such a session is not
+   in the archive and is not counted as needing the owner. A spawned child that failed
+   has no item (its parent answers it), so it cannot be put off.
 
 ## Merge, discard and stop: rules that must hold
 
@@ -177,17 +209,87 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
 9. **Three actions and no others** (`inbox.ACTIONS`). There is no way to ask for any other
    button of the bot's. Each new one is a decision about what a lost phone may do.
 
+## Voice: rules that must hold
+
+`POST /api/v1/threads/{id}/voice/{message id}` with a form: a `text` if there is one,
+then one to ten times `clip`. The rules for sending hold for it, and these on top:
+
+1. **The id is in the address, and every check comes before the body is read**: the
+   token, where the page is from, the id, the send limit. So a retry of a message that
+   arrived gets its answer without uploading again, and nobody without a token can make
+   the bot take 20 MB.
+2. **The bot gives up first and says why, and the app waits longer than that.** 180
+   seconds to upload (`web.UPLOAD_SECS`), 180 seconds to write out all clips of one
+   message (`inbox.HEAR_SECS`), 400 seconds in the app (`VOICE_TIMEOUT` in
+   `app/src/lib/client.ts`). The other way round the app says "Not sent" while the bot
+   goes on and starts the turn. `app/contract/server.test.ts` fails when somebody changes
+   one side alone. Everything else the app sends keeps its 30 seconds.
+3. **Limits** (`web.VOICE_BYTES`, `VOICE_CLIPS`, `VOICE_KINDS`): 20 MB, ten clips, and
+   webm, ogg or mp4. The app stays under them (`app/src/lib/clips.ts`). One upload at a
+   time for each device. The same id sent again joins the work that is going on and is
+   not refused by that. The name the speech service gets is made from the checked type.
+4. **Nothing is written out before the owner taps Send**, and then all of it or nothing.
+   A clip that fails, holds no words or takes too long stops the whole message: nothing
+   is posted, the id is free again, and the answer says which clip it was.
+5. **It is written out before the thread's own order lock**, so a slow clip holds up
+   nothing else in that thread. Three clips at a time.
+6. **One prompt**: the typed text, then every clip as `[Voice message] ...`, in the order
+   they were recorded. `inbound.Said` keeps typed and spoken apart, so spoken words are
+   treated like those of a Discord voice note.
+7. **The secret door has the rules for speech** (`secret-intake.md`, "Voice from the own
+   app").
+8. **The sound is never stored on the bot**, and neither the words nor the sound reach
+   its log. The clips live in the browser until the bot has the message.
+9. **Without a key for the speech service** a thread's answer says `voice: false`, and the
+   microphone in the app explains that.
+
+## Https
+
+A browser gives a page the microphone only on a secure page, so voice needs https. The
+plain address keeps working next to it, for everything else.
+
+`tailscale serve` stands in front, because it fetches and renews the certificate by
+itself. It passes everything on to 127.0.0.1 on the app's port. The bot only reads what
+it has set up (`tailnet.read_serve`): with an https address that leads to the app,
+`/app pair` gives that link, otherwise the plain one and a line on what voice needs.
+Changing it needs root and is done by hand:
+
+```bash
+python scripts/app_https.py status   # changes nothing
+python scripts/app_https.py on
+python scripts/app_https.py off
+```
+
+1. **`on` refuses before it changes anything**: no certificates for the tailnet, an app
+   that does not answer on 127.0.0.1, no free port, or Funnel on the app's port.
+2. **Other projects have ports in `tailscale serve` too.** The script takes 8443, or the
+   next one that is free, and `off` removes only the app's own path on it. Never
+   `tailscale serve reset`.
+3. **Never Funnel.** The script does not switch it on, an address that has it is not
+   offered, and the server refuses what comes in that way.
+
+The first time, after the merge:
+
+1. Switch HTTPS on: Tailscale admin console, DNS page, Enable HTTPS. Only the owner can.
+   It puts this machine's name in the public list of certificates.
+2. Restart the bot, so that it listens on 127.0.0.1.
+3. `python scripts/app_https.py on`. The first certificate can take a minute.
+4. `/app pair` and pair every device again: for a browser this is a new place, so the
+   login, drafts and settings of the old address stay behind there. The old entry can go
+   with `/app forget`.
+
 ## What a session's state is
 
 In this order, the first that fits (`World._find_state`):
 
 1. it runs, or its start waits for a place or for usage: `running`, `queued`
-2. something in it needs the owner (`waiting.collect`): `waiting`
-3. its newest run failed or was stopped: `failed`, `killed`
-4. it answered less than 48 hours ago: `your_turn`
-5. it has an end card, or its last word in the log is that it closed: `closed`
-6. it has a run on record: `completed`
-7. nothing is known: `unknown`, shown as "No record"
+2. the owner put it off: `snoozed`
+3. something in it needs the owner (`waiting.collect`): `waiting`
+4. its newest run failed or was stopped: `failed`, `killed`
+5. it answered less than 48 hours ago: `your_turn`
+6. it has an end card, or its last word in the log is that it closed: `closed`
+7. it has a run on record: `completed`
+8. nothing is known: `unknown`, shown as "No record"
 
 `waiting` is only given when there is an item for it, and an item is dropped when
 it disagrees with the state of its session. So the lists and the rows cannot say
@@ -199,7 +301,8 @@ be shown as completed (191 of 4,021 threads on 2026-12-23).
 
 What is active follows `groupSessions` and `isFamilyActive` in
 `app/src/lib/sessions.ts`, and everything else is the archive. Change one and
-change the other: the shared answers catch it. A cursor is a time plus an id, not
+change the other: the shared answers catch it. The ages (`asks_for_owner` here,
+`waitingGroup` there) count from `back_at` when that is later than `since`. A cursor is a time plus an id, not
 an offset, so a session that moves while somebody scrolls is not shown twice and
 hides no other.
 
@@ -226,7 +329,9 @@ python scripts/app_build.py --from-head --out /tmp/app-check
 python scripts/test_app_server.py --serve 8092 --grow --app-dir /tmp/app-check
 ```
 
-Serves the invented bot on 127.0.0.1 and prints a pairing link. `--grow` lets one
+Serves the invented bot on 127.0.0.1, which a browser takes for a secure page, so the
+microphone works there. The words of a clip are invented too: no sound leaves the machine.
+It prints a pairing link. `--grow` lets one
 thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
 there too: the invented session takes them and never answers. A text with "a likely
 key" in it is held. The projects `magpie` and `driftwood` have a Live page, with a file
@@ -241,10 +346,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 
 ## Known limits
 
-- No https, because nothing is in front of the port. The tailnet encrypts the
-  traffic, but the browser gives a plain http page no service worker, push or
-  microphone. Changing `tailscale serve` needs root on this machine. When https
-  comes the address changes, and every device has to pair again.
+- The plain address has no microphone, and no address has push or works offline.
 - Conversations start on 2026-12-22, when the event log did. Older sessions show
   their last line and a link to Discord.
 - A stopped run shows the result before it once its instance is pruned, because
@@ -271,7 +373,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   owner tries again or removes it.
 - A `/ref` that waits in a thread goes along with the next message, also when that
   one comes from the app. Its event then lacks the `ref` note.
-- The app sends no slash commands, voice or pictures. Text that starts with a slash
+- Voice needs the https address, a session that exists (not the screen that starts one)
+  and a page that stays on the screen: a phone that locks or a call ends the clip, and
+  what was said until then is kept.
+- Clips that were not sent are in the browser of that one device.
+- The app sends no slash commands or pictures. Text that starts with a slash
   is treated like the same text typed in Discord.
 - The ids of a copy are kept for 90 days, 2,000 at most. After that a copy reads as
   the bot's own message.

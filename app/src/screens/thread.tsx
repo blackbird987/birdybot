@@ -1,9 +1,10 @@
 import { ChevronRight, Network } from "lucide-react";
-import { type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { type Act, ActingContext, BranchCard, StopRun, useActing } from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
+import { LaterButton } from "../components/later";
 import { DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
@@ -19,9 +20,10 @@ import {
 } from "../lib/fold";
 import { date, minutes, when } from "../lib/format";
 import { LoginContext } from "../lib/login";
+import { NoteContext, useLeave } from "../lib/note";
 import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
-import { familyHref } from "../lib/router";
+import { familyHref, threadHref } from "../lib/router";
 import { familySize } from "../lib/sessions";
 import { asksOwner, loneNote, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
 import { cn } from "../lib/utils";
@@ -350,11 +352,13 @@ function FamilyStrip({ family, id }: { family: FamilySummary; id: string }) {
 }
 
 /** Also there while the messages are not, from what the row said that led here. */
-const Header = ({ heading, state, live, children }: {
+const Header = ({ heading, state, live, later, children }: {
   heading: Heading;
   state: string | null;
   /** Its project has a Live page. */
   live: boolean;
+  /** The way to put it off, where that can be done. */
+  later?: ReactNode;
   children?: ReactNode;
 }) => (
   <TopBar
@@ -372,7 +376,12 @@ const Header = ({ heading, state, live, children }: {
         </span>
       )
     }
-    side={live && <LiveLink repo={heading.repo} />}
+    side={
+      <>
+        {live && <LiveLink repo={heading.repo} />}
+        {later}
+      </>
+    }
   >
     {children}
   </TopBar>
@@ -396,7 +405,7 @@ function useFirstWhole(turns: readonly Turn[]): number {
 }
 
 function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
-  const { thread, live, items, actions, refresh } = view;
+  const { thread, live, items, actions } = view;
   const acting = useActing(act, actions);
   const turns = groupTurns(items);
   const arrived = useMemo(
@@ -436,16 +445,31 @@ function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
       )}
       <OnTheWay
         to={thread.id}
-        repo={thread.repo}
+        about={thread}
         discord={thread.discord_url}
         arrived={arrived}
-        onSend={(sent) => void sent.then(refresh)}
       />
       <BranchCard branch={actions.branch} elsewhere={elsewhere} discordUrl={thread.discord_url} />
       <Facts view={view} />
     </main>
   );
   return <ActingContext value={acting}>{page}</ActingContext>;
+}
+
+/** What comes after a question is answered: the same as after a message, once it is certain. */
+function useAnswered(about: Heading | null): (at: number | null) => void {
+  const login = use(LoginContext);
+  const show = use(NoteContext);
+  const leave = useLeave();
+  const { id, title, repo } = about ?? { id: "", title: "", repo: "" };
+  return useCallback(
+    (at) => {
+      login?.outbox.went({ threadId: id, title, repo, at });
+      show({ text: `Sent to ${title}`, href: threadHref(id) });
+      leave();
+    },
+    [login, show, leave, id, title, repo],
+  );
 }
 
 export function ThreadScreen({ id, family: familyOpen }: { id: string; family: boolean }) {
@@ -456,9 +480,17 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   const heading = view?.thread ?? page.heading;
   const login = use(LoginContext);
   const refresh = view?.refresh;
+  const answered = useAnswered(heading);
+  const leave = useLeave();
+  const later = view?.actions.later;
   const pick = useMemo<Pick | null>(
-    () => login && ((tap, button) => login.pick(id, tap, button).finally(refresh)),
-    [login, id, refresh],
+    () =>
+      login &&
+      (async (tap, button) => {
+        const { at } = await login.pick(id, tap, button).finally(refresh);
+        answered(at);
+      }),
+    [login, id, refresh, answered],
   );
   const act: Act | null = login && ((tap, action, run) => login.act(id, tap, action, run).finally(refresh));
   useTitle(heading?.title ?? "Thread");
@@ -473,7 +505,20 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   return (
     <div ref={root} className="mx-auto flex min-h-dvh max-w-2xl flex-col">
       {heading && (
-        <Header heading={heading} state={view && (view.live?.state ?? view.thread.state)} live={view?.live_page ?? false}>
+        <Header
+          heading={heading}
+          state={view && (view.live?.state ?? view.thread.state)}
+          live={view?.live_page ?? false}
+          later={
+            later && (
+              <LaterButton
+                session={{ id, title: heading.title, until: later.until }}
+                className="-me-2"
+                onDone={(until) => until !== null && leave()}
+              />
+            )
+          }
+        >
           {view?.family && <FamilyStrip family={view.family} id={id} />}
         </Header>
       )}
@@ -484,7 +529,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
           </Content>
         </PickContext>
       </div>
-      {view && <Composer key={id} thread={view.thread} outdated={loaded.state === "ready" && loaded.outdated} refresh={view.refresh} />}
+      {view && <Composer key={id} thread={view.thread} hears={view.voice} outdated={loaded.state === "ready" && loaded.outdated} />}
       {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
     </div>
   );

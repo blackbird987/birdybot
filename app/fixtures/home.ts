@@ -7,7 +7,7 @@ import { BOOKLET, branched, liveMembers, members, parents, thread } from "./fami
 import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
 import { ODD_THREAD, oddThread } from "./odd-thread";
-import { waiting } from "./waiting";
+import { snoozed, waiting } from "./waiting";
 
 /** Older than the recording: its page has no events at all. */
 export const OLD_THREAD = fakeId(399);
@@ -82,6 +82,8 @@ export const summaries: ThreadSummary[] = [
       pinned: w.title === "Ferry times in spring",
       parent: w.title === "Moon phase on the chart" ? branched(BOOKLET) : null,
     })),
+  ...snoozed.map(({ thread_id, repo, title, detail, since }) =>
+    ({ ...thread(0, repo!, title, "snoozed", detail, since!), id: thread_id!, discord_url: threadUrl(thread_id!) })),
   ...parents,
   ...members,
   ...older,
@@ -108,7 +110,7 @@ const families: FamilySummary[] = [...Map.groupBy(summaries, rootOf)].filter(([,
     parent,
     counts: {
       running: count("running", "queued"), needs_you: count("waiting"), your_turn: count("your_turn"),
-      failed: count("failed"), done: count(...DONE),
+      failed: count("failed"), snoozed: count("snoozed"), done: count(...DONE),
     },
     active: kids.filter((t) => !DONE.has(t.state)),
     done: [],
@@ -150,7 +152,7 @@ const repos: RepoSummary[] = [
   repo("orchard-cam", "Counts apples on two cameras.", true),
 ];
 
-const everything: ActiveSessions = { generated_at: NOW, waiting, running, families };
+const everything: ActiveSessions = { generated_at: NOW, waiting, running, snoozed, families };
 
 export const busyHome: HomeResponse = {
   ...everything,
@@ -177,6 +179,7 @@ export const emptyHome: HomeResponse = {
   generated_at: NOW,
   waiting: [],
   running: [],
+  snoozed: [],
   families: [],
   usage: [],
   repos: [],
@@ -216,13 +219,16 @@ export function repoPage(name: string): RepoPage | null {
   const here = (item: { repo: string | null; thread_id: string | null }) =>
     item.repo === name || (item.thread_id !== null && inFamily.has(item.thread_id));
 
-  const active: ActiveSessions = { generated_at: NOW, waiting: waiting.filter(here), running: running.filter(here), families: ownFamilies };
+  const active: ActiveSessions = {
+    generated_at: NOW, waiting: waiting.filter(here), running: running.filter(here), snoozed: snoozed.filter(here), families: ownFamilies,
+  };
   active.families = ownFamilies.filter((f) => isFamilyActive(f, active));
 
-  const busy = new Set([...active.waiting, ...active.running].map((i) => i.thread_id));
+  const busy = new Set([...active.waiting, ...active.running, ...active.snoozed].map((i) => i.thread_id));
   const inActive = idsIn(active.families);
   const threads = own.filter((t) => !inActive.has(t.id) && (t.pinned || busy.has(t.id)));
-  const shown = new Set(Object.values(groupSessions(active, threads)).flat().map((entry) => entry.key));
+  const { snoozed: later, ...groups } = groupSessions(active, threads);
+  const shown = new Set([...Object.values(groups).flat().map((entry) => entry.key), ...later.map((item) => item.thread_id)]);
   return {
     ...active,
     repo: summary,

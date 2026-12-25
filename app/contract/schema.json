@@ -36,6 +36,13 @@
             "null"
           ]
         },
+        "back_at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it came back after the owner had put it off. Its age counts from then. Null when it was not put off, or is no longer."
+        },
         "hidden": {
           "type": "boolean",
           "description": "Its repo is hidden."
@@ -56,11 +63,85 @@
         "title",
         "detail",
         "since",
+        "back_at",
         "hidden",
         "discord_url"
       ],
       "additionalProperties": false,
       "description": "Something that waits on the owner. `kind` is one of `WAITING_KINDS` in `src/lib/waiting.ts`. An unknown one is legal and gets a neutral row."
+    },
+    "SnoozedItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "key": {
+          "type": "string",
+          "description": "Stable, for lists and dedup."
+        },
+        "repo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "thread_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The thread it lives in. Null for things that have none."
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "since": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "back_at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it came back after the owner had put it off. Its age counts from then. Null when it was not put off, or is no longer."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Its repo is hidden."
+        },
+        "discord_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where to answer it: its thread, or the card of something without one."
+        },
+        "until": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "back_at",
+        "detail",
+        "discord_url",
+        "hidden",
+        "key",
+        "kind",
+        "repo",
+        "since",
+        "thread_id",
+        "title",
+        "until"
+      ],
+      "additionalProperties": false,
+      "description": "Put off by the owner. It comes back by itself, sooner when something new happens."
     },
     "ScopedUsage": {
       "type": "object",
@@ -259,6 +340,7 @@
         "running",
         "waiting",
         "your_turn",
+        "snoozed",
         "completed",
         "failed",
         "killed",
@@ -417,6 +499,9 @@
             "failed": {
               "type": "integer"
             },
+            "snoozed": {
+              "type": "integer"
+            },
             "done": {
               "type": "integer"
             }
@@ -426,6 +511,7 @@
             "needs_you",
             "your_turn",
             "failed",
+            "snoozed",
             "done"
           ],
           "additionalProperties": false,
@@ -520,18 +606,26 @@
             "$ref": "#/definitions/LiveSession"
           }
         },
+        "snoozed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SnoozedItem"
+          },
+          "description": "The first to come back first. None of these is in `waiting`."
+        },
         "families": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the two above."
+          "description": "Families with a member, or a parent, that is in one of the three above."
         }
       },
       "required": [
         "generated_at",
         "waiting",
         "running",
+        "snoozed",
         "families"
       ],
       "additionalProperties": false,
@@ -556,12 +650,19 @@
             "$ref": "#/definitions/LiveSession"
           }
         },
+        "snoozed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SnoozedItem"
+          },
+          "description": "The first to come back first. None of these is in `waiting`."
+        },
         "families": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the two above."
+          "description": "Families with a member, or a parent, that is in one of the three above."
         },
         "usage": {
           "type": "array",
@@ -581,6 +682,7 @@
         "generated_at",
         "repos",
         "running",
+        "snoozed",
         "usage",
         "waiting"
       ],
@@ -690,12 +792,19 @@
             "$ref": "#/definitions/LiveSession"
           }
         },
+        "snoozed": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SnoozedItem"
+          },
+          "description": "The first to come back first. None of these is in `waiting`."
+        },
         "families": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the two above."
+          "description": "Families with a member, or a parent, that is in one of the three above."
         },
         "repo": {
           "$ref": "#/definitions/RepoSummary"
@@ -705,7 +814,7 @@
           "items": {
             "$ref": "#/definitions/ThreadSummary"
           },
-          "description": "The threads behind `waiting` and `running`, and those that are pinned. Members of a family in `families` are inside that family and not in here."
+          "description": "The threads behind the three lists above, and those that are pinned. Members of a family in `families` are inside that family and not in here."
         },
         "archive": {
           "type": "object",
@@ -776,6 +885,7 @@
         "live_page",
         "repo",
         "running",
+        "snoozed",
         "threads",
         "waiting"
       ],
@@ -879,14 +989,43 @@
               "type": "null"
             }
           ]
+        },
+        "later": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LaterAction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when nothing here waits for the owner, so there is nothing to put off."
         }
       },
       "required": [
         "stop",
-        "branch"
+        "branch",
+        "later"
       ],
       "additionalProperties": false,
       "description": "What can be done in a thread now. The server works it out from the state of the bot. The buttons on older messages say nothing about it."
+    },
+    "LaterAction": {
+      "type": "object",
+      "properties": {
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Until when it is put off. Null when it is not."
+        }
+      },
+      "required": [
+        "until"
+      ],
+      "additionalProperties": false,
+      "description": "To put a session off, or to have it back."
     },
     "ThreadResponse": {
       "type": "object",
@@ -949,6 +1088,10 @@
         "live_page": {
           "type": "boolean",
           "description": "Whether its project has a Live page."
+        },
+        "voice": {
+          "type": "boolean",
+          "description": "Whether the bot can write out voice clips."
         }
       },
       "required": [
@@ -962,7 +1105,8 @@
         "live",
         "actions",
         "family",
-        "live_page"
+        "live_page",
+        "voice"
       ],
       "additionalProperties": false
     },
@@ -3577,6 +3721,29 @@
       "additionalProperties": false,
       "description": "The same as Merge, Discard or Kill in Discord."
     },
+    "SnoozeRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "At most 14 days from now. Null: back in the inbox."
+        }
+      },
+      "required": [
+        "id",
+        "until"
+      ],
+      "additionalProperties": false,
+      "description": "Puts a session off until later. It is not a message, and nothing is posted."
+    },
     "SentResponse": {
       "type": "object",
       "properties": {
@@ -3587,10 +3754,18 @@
             "held"
           ],
           "description": "`held`: it may hold a secret. The bot asks about it in Discord, and it goes on from there when the owner says so."
+        },
+        "at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it went to the session, on the server's clock and the same for every repeat. Null while it is held."
         }
       },
       "required": [
-        "state"
+        "state",
+        "at"
       ],
       "additionalProperties": false
     },
@@ -3664,16 +3839,25 @@
           ],
           "description": "`held`: it may hold a secret. The bot asks about it in Discord, and it goes on from there when the owner says so."
         },
+        "at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it went to the session, on the server's clock and the same for every repeat. Null while it is held."
+        },
         "thread_id": {
           "type": "string",
-          "description": "The session that was started, also when what was typed is held."
+          "description": "The session it went to, also when it is held. Empty as long as that is still being opened."
         }
       },
       "required": [
+        "at",
         "state",
         "thread_id"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "description": "Also what `GET sends/{id}` says about anything that was sent before."
     },
     "StreamMessage": {
       "anyOf": [

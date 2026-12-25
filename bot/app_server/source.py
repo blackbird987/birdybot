@@ -113,8 +113,9 @@ class Source:
                 said = self.events.index()
             except LogUnavailable as exc:
                 log.warning("App: the event log could not be read (%s)", exc)
-        items = waiting.collect(self._store, cap.threads, now=cap.now, git=self._git)
-        return World(cap, history=self._history, log=said, items=items, git=self._git,
+        snoozed: list[waiting.WaitingItem] = []
+        items = waiting.collect(self._store, cap.threads, now=cap.now, git=self._git, snoozed=snoozed)
+        return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, git=self._git,
                      bodies=self._read_bodies, usage=usage)
 
     def _read_bodies(self, ids: list[int]) -> dict[int, str]:

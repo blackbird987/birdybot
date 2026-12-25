@@ -41,6 +41,11 @@ export type Loaded<T> =
   /** `outdated`: this is what we had, asking again did not work. */
   | { state: "ready"; value: T; outdated: boolean };
 
+/** How to ask again, of every page that is there. */
+const asking = new Set<() => void>();
+/** For when something was changed from here, and the page can't know. */
+export const askAgain = (): void => asking.forEach((ask) => ask());
+
 const takeFresh = <T>(_: T, fresh: T): T => fresh;
 
 /** Without news a page is still drawn again this often, for the times on it. */
@@ -122,6 +127,7 @@ function usePage<T>(
     };
     ask();
     askNow.current = ask;
+    asking.add(ask);
     if (every !== null) {
       document.addEventListener("visibilitychange", onReturn);
       window.addEventListener("online", onReturn);
@@ -129,6 +135,7 @@ function usePage<T>(
     return () => {
       asked = -1;
       askNow.current = () => {};
+      asking.delete(ask);
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", onReturn);
       window.removeEventListener("online", onReturn);

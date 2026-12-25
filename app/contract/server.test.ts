@@ -2,7 +2,11 @@
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
+import { VOICE_TIMEOUT } from "../src/lib/client";
+import { MAX_BYTES, MAX_CLIPS } from "../src/lib/clips";
 import { foldThread } from "../src/lib/fold";
+import { MAX_CHARS } from "../src/lib/outbox";
+import { KINDS } from "../src/lib/recorder";
 import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/lib/sessions";
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
@@ -31,6 +35,10 @@ interface Answers {
   started: StartResponse[];
   /** Threads with work to merge, to discard or to stop, or with none of that. By what they are about. */
   with_actions: Record<string, ThreadResponse>;
+  /** With two sessions put off, and one of those opened. */
+  snoozed: { home: HomeResponse; thread: ThreadResponse };
+  /** What the server takes of a message with voice, and how long it gives itself for it. */
+  voice: { bytes: number; clips: number; kinds: string[]; upload_secs: number; hear_secs: number };
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -50,13 +58,13 @@ const activeIds = (entries: readonly Entry[]) =>
 
 describe("the server's answers", () => {
   it("fit the contract", () => {
-    expect(errorsOf("HomeResponse", answers.home)).toEqual([]);
+    for (const page of [answers.home, answers.snoozed.home]) expect(errorsOf("HomeResponse", page)).toEqual([]);
     for (const [name, page] of repos) expect(errorsOf("RepoResponse", page), name).toEqual([]);
     for (const [name, pages] of Object.entries(answers.archive)) {
       for (const page of pages) expect(errorsOf("ArchivePage", page), name).toEqual([]);
     }
     for (const [id, page] of Object.entries(answers.families)) expect(errorsOf("FamilyPage", page), id).toEqual([]);
-    for (const page of [...answers.threads, answers.after_sending, ...Object.values(answers.with_actions)]) {
+    for (const page of [...answers.threads, answers.after_sending, answers.snoozed.thread, ...Object.values(answers.with_actions)]) {
       expect(errorsOf("ThreadResponse", page), page.thread.title).toEqual([]);
       for (const event of page.events.filter(isKnownEvent)) {
         expect(errorsOf("KnownEvent", event), `${page.thread.title}: ${event.kind} ${event.id}`).toEqual([]);
@@ -86,16 +94,36 @@ describe("the server's answers", () => {
 
   it("say what can be done with a session, and with which run", () => {
     const actions = Object.fromEntries(Object.entries(answers.with_actions).map(([name, page]) => [name, page.actions]));
+    const later = { until: null };
     const branch = (id: string, busy = false) => ({ instance_id: id, name: `claude-bot/${id}`, into: "master", busy });
     expect(actions).toEqual({
-      act_held: { stop: null, branch: branch("t-90") },
-      act_failed: { stop: null, branch: branch("t-91") },
-      act_resolving: { stop: "q-92", branch: null },
-      act_paused: { stop: null, branch: null },
-      act_busy: { stop: null, branch: { ...branch("q-94", true), name: "claude-bot/t-94" } },
-      act_gone: { stop: null, branch: null },
-      act_parked: { stop: null, branch: null },
+      act_held: { stop: null, branch: branch("t-90"), later },
+      act_failed: { stop: null, branch: branch("t-91"), later },
+      act_resolving: { stop: "q-92", branch: null, later: null },
+      act_paused: { stop: null, branch: null, later },
+      act_busy: { stop: null, branch: { ...branch("q-94", true), name: "claude-bot/t-94" }, later },
+      act_gone: { stop: null, branch: null, later },
+      act_parked: { stop: null, branch: null, later: null },
     });
+  });
+
+  it("know a session that was put off by its state, and list it only there", () => {
+    const { home, thread } = answers.snoozed;
+    expect(home.snoozed.length).toBeGreaterThan(1);
+    expect(thread.thread.state).toBe("snoozed");
+    const item = home.snoozed.find(({ thread_id }) => thread_id === thread.thread.id);
+    expect(thread.actions.later).toEqual({ until: item?.until });
+    const off = new Set(home.snoozed.map(({ thread_id }) => thread_id));
+    for (const other of [...home.waiting, ...home.running]) expect(off).not.toContain(other.thread_id);
+    const members = home.families.flatMap((family) => [family.parent, ...family.active]);
+    for (const member of members) expect(member.state === "snoozed", member.title).toBe(off.has(member.id));
+    for (const { active, counts } of home.families) {
+      expect(counts.snoozed).toBe(active.filter(({ state }) => state === "snoozed").length);
+    }
+    const shown = activeIds(entriesOf(groupSessions(home)));
+    for (const { thread_id: id, title } of home.snoozed) {
+      if (!members.some((member) => member.id === id)) expect(shown, title).not.toContain(id);
+    }
   });
 
   it("have something of everything, so the rest of this file is about something", () => {
@@ -107,7 +135,7 @@ describe("the server's answers", () => {
     expect(states).toContain("unknown");
   });
 
-  const active: [string, ActiveSessions][] = [["home", answers.home], ...repos];
+  const active: [string, ActiveSessions][] = [["home", answers.home], ["snoozed", answers.snoozed.home], ...repos];
   it.each(active)("%s only brings families that are active", (_, page) => {
     for (const family of page.families) expect(isFamilyActive(family, page), family.parent.title).toBe(true);
   });
@@ -139,5 +167,15 @@ describe("the server's answers", () => {
       expect(new Set(ids).size).toBe(ids.length);
       for (const member of page.members) expect(["running", "queued", "waiting"]).not.toContain(member.state);
     }
+  });
+
+  it("have room for every voice message the app sends, and give up on it before the app does", () => {
+    const { bytes, clips, kinds, upload_secs, hear_secs } = answers.voice;
+    expect(MAX_CLIPS).toBeLessThanOrEqual(clips);
+    // Next to the clips there is the text, at up to 4 bytes a character.
+    expect(MAX_BYTES + 4 * MAX_CHARS).toBeLessThan(bytes);
+    for (const kind of KINDS) expect(kinds).toContain(kind.split(";")[0]);
+    // Otherwise the app says that it failed while the bot goes on and starts the turn.
+    expect(VOICE_TIMEOUT / 1000).toBeGreaterThan(upload_secs + hear_secs + 30);
   });
 });

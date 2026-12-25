@@ -11,7 +11,10 @@ Pinned against fakes:
   * choice offers are read through ``choices.open_offers`` and its TTL;
   * the Ark render caps at 15 lines with "and N more", stays under 4096, has
     an empty state; a Control Room render stays under 1024;
-  * the Ark embed renders the same digest when only the clock moved.
+  * the Ark embed renders the same digest when only the clock moved;
+  * a session put off is out of the list until its time, comes back early on a
+    new turn, a new item or a word of the owner, and is never too old to come
+    back; ``/list attention`` counts them.
 
 ``--live`` reads the real state (a copy of data/state.json, never saved) and
 prints per-kind counts before and after dedup, every item, and how many of the
@@ -87,7 +90,19 @@ class FakeStore:
         self.chains: dict = {}
         self.pending: dict = {}
         self.scheduled: dict = {}
+        self.snoozes: dict = {}
         self.raise_pending = False
+
+    def list_snoozes(self):  # noqa: ANN201
+        return dict(self.snoozes)
+
+    def get_snooze(self, tid):  # noqa: ANN001, ANN201
+        return self.snoozes.get(tid)
+
+    def put_snooze(self, tid, record, *, now):  # noqa: ANN001, ANN201
+        self.snoozes.pop(tid, None)
+        if record is not None:
+            self.snoozes[tid] = record
 
     def list_instances(self, all_=False):  # noqa: ANN001, ANN201
         return list(self.instances)
@@ -396,6 +411,163 @@ def arm_records() -> None:
               "a kind that raises hides only itself")
 
 
+def arm_snooze() -> None:
+    print("snooze")
+    from bot.engine import snooze, waiting
+    hour, day = 3600.0, 86400.0
+
+    def at(store, threads, now):  # noqa: ANN001, ANN202
+        later: list = []
+        items = waiting.collect(store, forum(threads), now=now, git=FakeGit(), snoozed=later)
+        return {i.thread_id: i for i in items}, {i.thread_id: i for i in later}
+
+    # Your turn, answered an hour ago. The other thread is never put off.
+    s = FakeStore()
+    th = {"t1": {"session_id": "s1", "topic": "Mine", "last_turn_at": NOW - hour},
+          "t2": {"session_id": "s2", "topic": "Other", "last_turn_at": NOW - hour}}
+    snooze.put_off(s, "t1", NOW + 2 * hour, now=NOW)
+    here, later = at(s, th, NOW + 60)
+    check("t1" not in here and "t2" in here, "a session put off is out of the list, the others stay")
+    check(later["t1"].back_at == NOW + 2 * hour and later["t1"].kind == "your_turn", "and is handed back with its time")
+    check([i.thread_id for i in waiting.collect(s, forum(th), now=NOW + 60, git=FakeGit())] == ["t2"],
+          "a caller that does not ask for them does not get them")
+    here, later = at(s, th, NOW + 2 * hour)
+    check(here["t1"].back_at == NOW + 2 * hour and not later, "back when its time is there")
+    order = [i.thread_id for i in waiting.collect(s, forum(th), now=NOW + 2 * hour, git=FakeGit())]
+    check(order == ["t1", "t2"], "sorted by when it came back")
+
+    # What ends it early.
+    for label, change in (
+        ("a new turn", {"last_turn_at": NOW + hour}),
+        ("a word of the owner", {"last_turn_at": NOW + hour, "last_human_at": NOW + hour / 2}),
+    ):
+        here, later = at(s, {**th, "t1": {**th["t1"], **change}}, NOW + hour + 60)
+        check("t1" in here and here["t1"].back_at is None and not later, f"{label} ends it early")
+    here, later = at(s, {**th, "t1": {**th["t1"], "last_human_at": NOW + 5}}, NOW + 60)
+    check("t1" not in here and not later, "the owner wrote and no answer is there yet: nothing waits, nothing is put off")
+
+    # A new item brings everything of the thread back, also what is less urgent.
+    s2 = FakeStore()
+    s2.instances = [inst("q1", "s1", needs_input=True, ago=2 * hour)]
+    snooze.put_off(s2, "t1", NOW + day, now=NOW)
+    th2 = {"t1": {"session_id": "s1", "topic": "Mine"}}
+    here, later = at(s2, th2, NOW + hour)
+    check(not here and later["t1"].kind == "question", "a question can be put off")
+    s2._recaps = {"t1": {"open_items": ["Look at it"], "posted_at": NOW + hour / 2, "repo": "a"}}
+    s2.list_recaps = lambda: s2._recaps
+    here, later = at(s2, th2, NOW + hour)
+    check(here["t1"].kind == "question" and here["t1"].back_at == NOW + hour / 2 and not later,
+          "a new item in the thread brings back the older ones with it")
+    s2._recaps["t1"]["posted_at"] = None
+    here, later = at(s2, th2, NOW + hour)
+    check(not here and "t1" in later, "an item without a time does not count as a new one")
+    s2.offers = {"t1": {"msg_id": "m1", "labels": ["A"], "offered_at": NOW - hour}}
+    here, later = at(s2, th2, NOW + hour)
+    check(later["t1"].kind == "choice_pick", "of what is put off the most urgent one is named, one per thread")
+
+    # Too old while it was away, and back all the same. Every reader with an age.
+    limits = (
+        ("your turn", waiting.YOUR_TURN_MAX_AGE), ("question", waiting.QUESTION_MAX_AGE),
+        ("failed run", waiting.FAILURE_MAX_AGE), ("open items", waiting.OPEN_ITEMS_MAX_AGE),
+    )
+    for label, limit in limits:
+        ago, s3 = limit - hour, FakeStore()
+        th3 = {"t1": {"session_id": "s1", "topic": "Mine"}}
+        if label == "your turn":
+            th3["t1"]["last_turn_at"] = NOW - ago
+        elif label == "open items":
+            s3.list_recaps = lambda ago=ago: {"t1": {"open_items": ["x"], "posted_at": NOW - ago, "repo": "a"}}
+        else:
+            s3.instances = [inst("i1", "s1", needs_input=label == "question", ago=ago,
+                                 status="failed" if label == "failed run" else "completed")]
+        gone, _ = at(s3, th3, NOW + 2 * hour)
+        check("t1" not in gone, f"{label}: too old two hours from now")
+        snooze.put_off(s3, "t1", NOW + 10 * day, now=NOW)
+        _, later = at(s3, th3, NOW + 9 * day)
+        check("t1" in later, f"{label}: still among what is put off, however old")
+        here, _ = at(s3, th3, NOW + 10 * day + 60)
+        check("t1" in here and here["t1"].back_at == NOW + 10 * day, f"{label}: back on its day")
+        here, _ = at(s3, th3, NOW + 10 * day + limit - 60)
+        check("t1" in here, f"{label}: and it stays as long as it would have")
+        here, _ = at(s3, th3, NOW + 10 * day + limit + 60)
+        check("t1" not in here, f"{label}: no longer than that")
+        # Put off once more, when it only shows because of the first time.
+        again = NOW + 10 * day + limit - 60
+        snooze.put_off(s3, "t1", again + day, now=again)
+        here, _ = at(s3, th3, again + day + 60)
+        check("t1" in here, f"{label}: put off a second time, back a second time")
+
+    # Nothing comes back that was gone before it was put off.
+    s4 = FakeStore()
+    th4 = {"t1": {"session_id": "s1", "topic": "Old", "last_turn_at": NOW - 5 * day}}
+    snooze.put_off(s4, "t1", NOW + hour, now=NOW)
+    here, later = at(s4, th4, NOW + 2 * hour)
+    check(not here and not later, "what was too old when it was put off stays away")
+
+    # Taking it back.
+    s5 = FakeStore()
+    old = {"t1": {"session_id": "s1", "topic": "Mine", "last_turn_at": NOW - 40 * hour}}
+    snooze.put_off(s5, "t1", NOW + 5 * day, now=NOW)
+    snooze.take_back(s5, "t1", now=NOW + 5)
+    here, _ = at(s5, old, NOW + 6)
+    check(here["t1"].back_at is None and not s5.snoozes, "an undo at once leaves no trace")
+    snooze.put_off(s5, "t1", NOW + 5 * day, now=NOW)
+    snooze.take_back(s5, "t1", now=NOW + 3 * day)
+    here, later = at(s5, old, NOW + 3 * day + 1)
+    check("t1" in here and here["t1"].back_at == NOW + 3 * day and not later, "taken back days later it is there, and not too old")
+    snooze.put_off(s5, "t1", NOW + 9 * day, now=NOW + 3 * day + 60)
+    snooze.take_back(s5, "t1", now=NOW + 3 * day + 65)
+    here, _ = at(s5, old, NOW + 3 * day + 70)
+    check("t1" in here and here["t1"].back_at == NOW + 3 * day, "an undo of the second one gives back the first")
+    snooze.put_off(s5, "t1", NOW + 9 * day, now=NOW + 4 * day)
+    snooze.put_off(s5, "t1", NOW + 4 * day + hour, now=NOW + 4 * day + 10)
+    snooze.take_back(s5, "t1", now=NOW + 4 * day + 20)
+    here, later = at(s5, old, NOW + 4 * day + 30)
+    check("t1" in here and not later, "changed and taken back at once: in the list, not put off to the earlier time")
+    snooze.take_back(s5, "nobody", now=NOW)
+    check("nobody" not in s5.snoozes, "taking back what is not put off does nothing")
+
+    # A broken record keeps nothing away.
+    for bad in ("x", {}, {"until": "soon", "at": 1}, {"until": NOW + day}, None):
+        s6 = FakeStore()
+        s6.snoozes = {"t1": bad}
+        here, later = at(s6, th, NOW)
+        check("t1" in here and not later, f"a broken record ({bad!r}) keeps nothing away")
+
+    # Running, and one repo.
+    s7 = FakeStore()
+    s7.instances = [inst("r1", "s1", status="running")]
+    snooze.put_off(s7, "t1", NOW + day, now=NOW)
+    here, later = at(s7, th, NOW + 60)
+    check("t1" not in here and "t1" not in later, "a session that runs is not among what is put off")
+    snooze.put_off(s7, "t2", NOW + day, now=NOW)
+    later = []
+    waiting.collect(s7, forum(th), now=NOW + 60, git=FakeGit(), repo="b", snoozed=later)
+    check(not later, "repo= holds for what is put off too")
+
+    check(waiting.snoozed_line([]) == "", "no line for none")
+    _, later = at(s, th, NOW + 60)
+    line = waiting.snoozed_line(list(later.values()))
+    check("1 snoozed" in line and f"<t:{int(NOW + 2 * hour)}:R>" in line, f"one line with when the first is back (got {line!r})")
+
+
+def arm_snooze_store() -> None:
+    print("snooze, on disk")
+    import json
+    from bot.store.state import StateStore
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "state.json"
+        store = StateStore(path, Path(tmp) / "results")
+        for n, until in (("1", NOW - 11 * 86400), ("2", NOW - 9 * 86400), ("3", NOW + 60)):
+            store._snoozes[n] = {"until": until, "at": until - 60, "before": None}
+        store._snoozes["4"] = "broken"
+        store.put_snooze("5", {"until": NOW + 5, "at": NOW, "before": None}, now=NOW)
+        check(list(store.list_snoozes()) == ["2", "3", "5"], "old and broken records go when one is written")
+        check(set(json.loads(path.read_text())["snoozes"]) == {"2", "3", "5"}, "and it is on disk at once")
+        store.put_snooze("5", None, now=NOW)
+        check(list(store.list_snoozes()) == ["2", "3"] and store.get_snooze("5") is None, "one can be dropped")
+
+
 def _many(n: int, title: str = "Topic") -> list:
     from bot.engine.waiting import WaitingItem
     ks = ["question", "failed_run", "chain_paused", "ready_to_merge"]
@@ -552,6 +724,8 @@ def main() -> int:
     arm_dedup_running_hidden()
     arm_choices_reader()
     arm_records()
+    arm_snooze()
+    arm_snooze_store()
     arm_render()
     arm_digest_stable()
     print()

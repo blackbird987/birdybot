@@ -1,4 +1,5 @@
 import {
+  AlarmClock,
   Ban,
   Bell,
   Circle,
@@ -57,6 +58,7 @@ const STATES: Record<string, Status> = {
   stalled: { tone: "quiet", label: "Gone quiet", Icon: CirclePause },
   waiting: { tone: "need", label: "Needs you" },
   your_turn: { tone: "turn", label: "Your turn" },
+  snoozed: { tone: "quiet", label: "Snoozed", Icon: AlarmClock },
   finished: DONE,
   completed: DONE,
   asking: { tone: "done", label: "Asked a question" },
@@ -104,7 +106,8 @@ export function familyStatus({ counts }: FamilySummary): Status {
   if (counts.needs_you > 0) return statusOf("waiting");
   if (counts.running > 0) return RUNNING;
   if (counts.your_turn > 0) return statusOf("your_turn");
-  return counts.failed > 0 ? statusOf("failed") : DONE;
+  if (counts.failed > 0) return statusOf("failed");
+  return counts.snoozed > 0 ? statusOf("snoozed") : DONE;
 }
 
 const QUESTION = <path d="M9.3 9.4a2.8 2.8 0 1 1 5 1.8c-.9.9-2.2 1.3-2.2 2.7M12.1 17.2v.1" strokeWidth={2.3} />;

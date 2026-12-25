@@ -16,10 +16,20 @@ export interface WaitingItem {
   title: string;
   detail: string;
   since: number | null;
+  /**
+   * When it came back after the owner had put it off. Its age counts from then.
+   * Null when it was not put off, or is no longer.
+   */
+  back_at: number | null;
   /** Its repo is hidden. */
   hidden: boolean;
   /** Where to answer it: its thread, or the card of something without one. */
   discord_url: string | null;
+}
+
+/** Put off by the owner. It comes back by itself, sooner when something new happens. */
+export interface SnoozedItem extends WaitingItem {
+  until: number;
 }
 
 /** One model's own weekly limit. */
@@ -83,6 +93,8 @@ export type ThreadState =
   | "waiting"
   /** It answered and nothing is open: the next word is the owner's. */
   | "your_turn"
+  /** One of the two above, and the owner put it off until later. */
+  | "snoozed"
   | "completed"
   | "failed"
   | "killed"
@@ -152,6 +164,8 @@ export interface FamilySummary {
     /** @asType integer */
     failed: number;
     /** @asType integer */
+    snoozed: number;
+    /** @asType integer */
     done: number;
   };
   /** Every member that is not done, failed ones too. */
@@ -178,7 +192,9 @@ export interface ActiveSessions {
   generated_at: number;
   waiting: WaitingItem[];
   running: LiveSession[];
-  /** Families with a member, or a parent, that is in one of the two above. */
+  /** The first to come back first. None of these is in `waiting`. */
+  snoozed: SnoozedItem[];
+  /** Families with a member, or a parent, that is in one of the three above. */
   families: FamilySummary[];
 }
 
@@ -218,7 +234,7 @@ export interface BranchEntry {
 export interface RepoResponse extends ActiveSessions {
   repo: RepoSummary;
   /**
-   * The threads behind `waiting` and `running`, and those that are pinned.
+   * The threads behind the three lists above, and those that are pinned.
    * Members of a family in `families` are inside that family and not in here.
    */
   threads: ThreadSummary[];
@@ -277,6 +293,14 @@ export interface ThreadActions {
   /** The run to stop. */
   stop: string | null;
   branch: BranchAction | null;
+  /** Null when nothing here waits for the owner, so there is nothing to put off. */
+  later: LaterAction | null;
+}
+
+/** To put a session off, or to have it back. */
+export interface LaterAction {
+  /** Until when it is put off. Null when it is not. */
+  until: number | null;
 }
 
 export interface ThreadResponse {
@@ -300,6 +324,8 @@ export interface ThreadResponse {
   family: FamilySummary | null;
   /** Whether its project has a Live page. */
   live_page: boolean;
+  /** Whether the bot can write out voice clips. */
+  voice: boolean;
 }
 
 /** @asType integer */
@@ -475,12 +501,28 @@ export interface ActionRequest {
   instance_id: string;
 }
 
+/** Puts a session off until later. It is not a message, and nothing is posted. */
+export interface SnoozeRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  /** At most 14 days from now. Null: back in the inbox. */
+  until: number | null;
+}
+
 export interface SentResponse {
   /**
    * `held`: it may hold a secret. The bot asks about it in Discord, and it goes
    * on from there when the owner says so.
    */
   state: "sent" | "held";
+  /**
+   * When it went to the session, on the server's clock and the same for every
+   * repeat. Null while it is held.
+   */
+  at: number | null;
 }
 
 /** Starts a session in a project, about its Live page or one row of it. */
@@ -495,8 +537,9 @@ export interface StartRequest {
   about: { kind: "page" } | { kind: "row"; card: string; row: string };
 }
 
+/** Also what `GET sends/{id}` says about anything that was sent before. */
 export interface StartResponse extends SentResponse {
-  /** The session that was started, also when what was typed is held. */
+  /** The session it went to, also when it is held. Empty as long as that is still being opened. */
   thread_id: string;
 }
 

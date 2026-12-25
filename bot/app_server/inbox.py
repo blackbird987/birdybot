@@ -7,8 +7,8 @@ has its own (scripts/_app_world.py).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
@@ -19,6 +19,21 @@ State = Literal["sent", "held"]
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
+
+# How long writing out all clips of one message may take. The app waits longer
+# than this and the upload together (VOICE_TIMEOUT in app/src/lib/client.ts), so
+# that it always hears from the bot what went wrong.
+HEAR_SECS = 180.0
+# What the owner reads when ``Inbox.hears`` is false.
+NO_VOICE = "The bot can't write out voice: it has no OpenAI key."
+
+
+@dataclass(frozen=True)
+class Clip:
+    """Something the owner said, as the phone recorded it."""
+
+    audio: bytes = field(repr=False)
+    kind: str  # one of the types web.py takes, without its parameters
 
 
 @dataclass(frozen=True)
@@ -42,8 +57,17 @@ class NotSent(Exception):
 
 
 class Inbox(Protocol):
-    async def say(self, thread_id: str, client_id: str, text: str) -> State:
-        """Send ``text`` to a session as the owner's words. Raises ``NotSent``."""
+    @property
+    def hears(self) -> bool:
+        """Whether the bot can write out what somebody says."""
+
+    async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
+        """Send ``text`` and then what is said in ``clips`` to a session as the
+        owner's words, all of it or nothing. Raises ``NotSent``."""
+
+    async def earlier(self, thread_id: str, client_id: str) -> State | None:
+        """What came of a message with this id that is here already. Waits for one
+        that is still being written out. None: send it. Raises ``NotSent``."""
 
     async def pick(self, thread_id: str, client_id: str, button: str) -> State:
         """Tap a choice; ``button`` is its callback. Raises ``NotSent``."""
@@ -53,12 +77,23 @@ class Inbox(Protocol):
         ``instance_id`` is the one the app was offered, and ``stale`` is raised
         when that is no longer what this would act on. Raises ``NotSent``."""
 
+    async def snooze(self, thread_id: str, client_id: str, until: float | None) -> State:
+        """Put a session off until then, or back in the inbox without a time.
+        Nothing is posted and no turn starts. Raises ``NotSent``."""
+
     async def start(self, repo: str, client_id: str,
                     find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
         """Open a session in a project and send it what ``find`` gives. That is
         asked for a new id only: by the time an app asks again, the result it is
         about can be gone. Gives the thread too. Raises ``NotSent``, as ``find``
         may, and then there is no thread either."""
+
+    def sent_at(self, client_id: str) -> float | None:
+        """When what has this id went to its session. None while it is held."""
+
+    def thread_of(self, client_id: str) -> str | None:
+        """The session that what has this id went to, or will go to. Empty while
+        that is being opened, None when nothing with this id is known."""
 
     async def stop(self) -> None:
         """Take nothing new, and finish what is half way."""
