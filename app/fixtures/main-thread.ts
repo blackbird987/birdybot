@@ -133,6 +133,7 @@ export const mainThread: ThreadResponse = {
     context_pct: 41,
     state: "running",
   },
+  actions: { stop: "t-906", branch: null },
   family: null,
   live_page: true,
 };

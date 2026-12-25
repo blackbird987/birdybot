@@ -7,12 +7,12 @@
     "kind": "question",
     "key": "question:q-50",
     "repo": "harbor",
-    "thread_id": "9000000000000000070",
+    "thread_id": "9000000000000000073",
     "title": "Which harbors come first",
     "detail": "",
     "since": 1799994000.0,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000070"
+    "discord_url": "https://discord.com/channels/1/9000000000000000073"
    },
    {
     "kind": "failed_run",
@@ -73,7 +73,7 @@
   "running": [
    {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000074",
+    "thread_id": "9000000000000000091",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -84,7 +84,7 @@
    },
    {
     "instance_id": "q-8",
-    "thread_id": "9000000000000000072",
+    "thread_id": "9000000000000000087",
     "repo": "orchard",
     "title": "Count apples behind leaves",
     "headline": "Count apples behind leaves",
@@ -95,7 +95,7 @@
    },
    {
     "instance_id": "t-70",
-    "thread_id": "9000000000000000071",
+    "thread_id": "9000000000000000080",
     "repo": "harbor",
     "title": "Tides in the berth list",
     "headline": "Between two steps",
@@ -138,13 +138,13 @@
     },
     "active": [
      {
-      "id": "9000000000000000074",
+      "id": "9000000000000000091",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "discord_url": "https://discord.com/channels/1/9000000000000000091",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000067",
@@ -155,13 +155,13 @@
       }
      },
      {
-      "id": "9000000000000000075",
+      "id": "9000000000000000092",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000075",
+      "discord_url": "https://discord.com/channels/1/9000000000000000092",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000067",
@@ -266,12 +266,12 @@
      "kind": "question",
      "key": "question:q-50",
      "repo": "harbor",
-     "thread_id": "9000000000000000070",
+     "thread_id": "9000000000000000073",
      "title": "Which harbors come first",
      "detail": "",
      "since": 1799994000.0,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000070"
+     "discord_url": "https://discord.com/channels/1/9000000000000000073"
     },
     {
      "kind": "ready_to_merge",
@@ -310,7 +310,7 @@
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000074",
+     "thread_id": "9000000000000000091",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -321,7 +321,7 @@
     },
     {
      "instance_id": "t-70",
-     "thread_id": "9000000000000000071",
+     "thread_id": "9000000000000000080",
      "repo": "harbor",
      "title": "Tides in the berth list",
      "headline": "Between two steps",
@@ -364,13 +364,13 @@
      },
      "active": [
       {
-       "id": "9000000000000000074",
+       "id": "9000000000000000091",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000074",
+       "discord_url": "https://discord.com/channels/1/9000000000000000091",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000067",
@@ -381,13 +381,13 @@
        }
       },
       {
-       "id": "9000000000000000075",
+       "id": "9000000000000000092",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
        "last_line": "",
        "last_activity_at": 1799997000.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000075",
+       "discord_url": "https://discord.com/channels/1/9000000000000000092",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000067",
@@ -432,13 +432,13 @@
    },
    "threads": [
     {
-     "id": "9000000000000000071",
+     "id": "9000000000000000080",
      "title": "Tides in the berth list",
      "repo": "harbor",
      "state": "running",
      "last_line": "Built.",
      "last_activity_at": 1799999880.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000071",
+     "discord_url": "https://discord.com/channels/1/9000000000000000080",
      "pinned": false,
      "parent": null
     },
@@ -465,13 +465,13 @@
      "parent": null
     },
     {
-     "id": "9000000000000000070",
+     "id": "9000000000000000073",
      "title": "Which harbors come first",
      "repo": "harbor",
      "state": "waiting",
      "last_line": "Start with the three nearest ones, or with all of them?",
      "last_activity_at": 1799994000.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000070",
+     "discord_url": "https://discord.com/channels/1/9000000000000000073",
      "pinned": false,
      "parent": null
     },
@@ -831,7 +831,7 @@
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000074",
+     "thread_id": "9000000000000000091",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -842,7 +842,7 @@
     },
     {
      "instance_id": "q-8",
-     "thread_id": "9000000000000000072",
+     "thread_id": "9000000000000000087",
      "repo": "orchard",
      "title": "Count apples behind leaves",
      "headline": "Count apples behind leaves",
@@ -863,13 +863,13 @@
    },
    "threads": [
     {
-     "id": "9000000000000000074",
+     "id": "9000000000000000091",
      "title": "One date picker for both projects",
      "repo": "orchard",
      "state": "running",
      "last_line": "First half done: the picker is one component now.",
      "last_activity_at": 1799999760.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000074",
+     "discord_url": "https://discord.com/channels/1/9000000000000000091",
      "pinned": false,
      "parent": {
       "thread_id": "9000000000000000067",
@@ -880,13 +880,13 @@
      }
     },
     {
-     "id": "9000000000000000072",
+     "id": "9000000000000000087",
      "title": "Count apples behind leaves",
      "repo": "orchard",
      "state": "running",
      "last_line": "",
      "last_activity_at": 1799997600.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000072",
+     "discord_url": "https://discord.com/channels/1/9000000000000000087",
      "pinned": false,
      "parent": null
     },
@@ -918,13 +918,13 @@
     "entries": [
      {
       "thread": {
-       "id": "9000000000000000069",
+       "id": "9000000000000000071",
        "title": "How the photo page does its swiping",
        "repo": "orchard",
        "state": "completed",
        "last_line": "It uses the browser's own scrolling.",
        "last_activity_at": 1799972640.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000069",
+       "discord_url": "https://discord.com/channels/1/9000000000000000071",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000067",
@@ -1212,13 +1212,13 @@
   "9000000000000000067": {
    "members": [
     {
-     "id": "9000000000000000073",
+     "id": "9000000000000000090",
      "title": "Swipe between weeks",
      "repo": "harbor",
      "state": "completed",
      "last_line": "Should a swipe skip empty weeks?",
      "last_activity_at": 1799998200.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000073",
+     "discord_url": "https://discord.com/channels/1/9000000000000000090",
      "pinned": false,
      "parent": {
       "thread_id": "9000000000000000067",
@@ -1229,13 +1229,13 @@
      }
     },
     {
-     "id": "9000000000000000076",
+     "id": "9000000000000000094",
      "title": "What if weeks start on Sunday",
      "repo": "harbor",
      "state": "completed",
      "last_line": "Four places assume Monday.",
      "last_activity_at": 1799995800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000076",
+     "discord_url": "https://discord.com/channels/1/9000000000000000094",
      "pinned": false,
      "parent": {
       "thread_id": "9000000000000000067",
@@ -1263,13 +1263,13 @@
      }
     },
     {
-     "id": "9000000000000000069",
+     "id": "9000000000000000071",
      "title": "How the photo page does its swiping",
      "repo": "orchard",
      "state": "completed",
      "last_line": "It uses the browser's own scrolling.",
      "last_activity_at": 1799972640.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000069",
+     "discord_url": "https://discord.com/channels/1/9000000000000000071",
      "pinned": false,
      "parent": {
       "thread_id": "9000000000000000067",
@@ -1952,13 +1952,13 @@
     },
     "active": [
      {
-      "id": "9000000000000000074",
+      "id": "9000000000000000091",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "discord_url": "https://discord.com/channels/1/9000000000000000091",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000067",
@@ -1969,13 +1969,13 @@
       }
      },
      {
-      "id": "9000000000000000075",
+      "id": "9000000000000000092",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000075",
+      "discord_url": "https://discord.com/channels/1/9000000000000000092",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000067",
@@ -2009,17 +2009,21 @@
      }
     ]
    },
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
    "live_page": false
   },
   {
    "thread": {
-    "id": "9000000000000000074",
+    "id": "9000000000000000091",
     "title": "One date picker for both projects",
     "repo": "orchard",
     "state": "running",
     "last_line": "First half done: the picker is one component now.",
     "last_activity_at": 1799999760.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000074",
+    "discord_url": "https://discord.com/channels/1/9000000000000000091",
     "pinned": false,
     "parent": {
      "thread_id": "9000000000000000067",
@@ -2033,7 +2037,7 @@
     {
      "id": 9,
      "ts": 1799999640.0,
-     "thread_id": "9000000000000000074",
+     "thread_id": "9000000000000000091",
      "kind": "inbound",
      "actor": "bot",
      "source": "spawn_dispatch",
@@ -2047,7 +2051,7 @@
     {
      "id": 10,
      "ts": 1799999760.0,
-     "thread_id": "9000000000000000074",
+     "thread_id": "9000000000000000091",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -2064,7 +2068,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000074",
+    "thread_id": "9000000000000000091",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -2094,13 +2098,13 @@
     },
     "active": [
      {
-      "id": "9000000000000000074",
+      "id": "9000000000000000091",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000074",
+      "discord_url": "https://discord.com/channels/1/9000000000000000091",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000067",
@@ -2111,13 +2115,13 @@
       }
      },
      {
-      "id": "9000000000000000075",
+      "id": "9000000000000000092",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000075",
+      "discord_url": "https://discord.com/channels/1/9000000000000000092",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000067",
@@ -2151,6 +2155,10 @@
      }
     ]
    },
+   "actions": {
+    "stop": "q-7",
+    "branch": null
+   },
    "live_page": false
   },
   {
@@ -2173,6 +2181,10 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
    "live_page": false
   },
   {
@@ -2195,6 +2207,10 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
    "live_page": false
   },
   {
@@ -2242,17 +2258,21 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
    "live_page": false
   },
   {
    "thread": {
-    "id": "9000000000000000070",
+    "id": "9000000000000000073",
     "title": "Which harbors come first",
     "repo": "harbor",
     "state": "waiting",
     "last_line": "Start with the three nearest ones, or with all of them?",
     "last_activity_at": 1799994000.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000070",
+    "discord_url": "https://discord.com/channels/1/9000000000000000073",
     "pinned": false,
     "parent": null
    },
@@ -2260,7 +2280,7 @@
     {
      "id": 11,
      "ts": 1799989200.0,
-     "thread_id": "9000000000000000070",
+     "thread_id": "9000000000000000073",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -2272,7 +2292,7 @@
     {
      "id": 12,
      "ts": 1799994000.0,
-     "thread_id": "9000000000000000070",
+     "thread_id": "9000000000000000073",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -2307,6 +2327,10 @@
    "log_started_at": null,
    "live": null,
    "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
    "live_page": false
   },
   {
@@ -2329,6 +2353,10 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
    "live_page": true
   }
  ],
@@ -3077,6 +3105,12 @@
     "code": "stale",
     "message": "That choice is out of date: the conversation moved on."
    }
+  },
+  {
+   "error": {
+    "code": "stale",
+    "message": "That is over."
+   }
   }
  ],
  "sent": [
@@ -3085,17 +3119,20 @@
   },
   {
    "state": "held"
+  },
+  {
+   "state": "sent"
   }
  ],
  "after_sending": {
   "thread": {
-   "id": "9000000000000000070",
+   "id": "9000000000000000073",
    "title": "Which harbors come first",
    "repo": "harbor",
    "state": "waiting",
    "last_line": "The three nearest, please.",
    "last_activity_at": 1800000000.0,
-   "discord_url": "https://discord.com/channels/1/9000000000000000070",
+   "discord_url": "https://discord.com/channels/1/9000000000000000073",
    "pinned": false,
    "parent": null
   },
@@ -3103,7 +3140,7 @@
    {
     "id": 11,
     "ts": 1799989200.0,
-    "thread_id": "9000000000000000070",
+    "thread_id": "9000000000000000073",
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
@@ -3115,7 +3152,7 @@
    {
     "id": 12,
     "ts": 1799994000.0,
-    "thread_id": "9000000000000000070",
+    "thread_id": "9000000000000000073",
     "kind": "result",
     "actor": "bot",
     "source": "",
@@ -3145,7 +3182,7 @@
    {
     "id": 16,
     "ts": 1800000000.0,
-    "thread_id": "9000000000000000070",
+    "thread_id": "9000000000000000073",
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
@@ -3167,16 +3204,528 @@
   "log_started_at": null,
   "live": null,
   "family": null,
+  "actions": {
+   "stop": null,
+   "branch": null
+  },
   "live_page": false
+ },
+ "with_actions": {
+  "act_held": {
+   "thread": {
+    "id": "9000000000000000093",
+    "title": "Rope in two colours",
+    "repo": "ropewalk",
+    "state": "waiting",
+    "last_line": "Two strands can have a colour of their own.",
+    "last_activity_at": 1799997000.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000093",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 17,
+     "ts": 1799995200.0,
+     "thread_id": "9000000000000000093",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000095",
+     "instance_id": null,
+     "body": "Rope in two colours, please.",
+     "data": {}
+    },
+    {
+     "id": 18,
+     "ts": 1799997000.0,
+     "thread_id": "9000000000000000093",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "9000000000000000096",
+     "instance_id": "t-90",
+     "body": "Two strands can have a colour of their own.",
+     "data": {
+      "status": "completed",
+      "origin": "build",
+      "shape": "inline",
+      "meta": {
+       "Branch": "claude-bot/t-90"
+      },
+      "buttons": [
+       [
+        {
+         "label": "Merge",
+         "data": "merge:t-90"
+        },
+        {
+         "label": "Discard",
+         "data": "discard:t-90"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "next_after": 29,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 29,
+   "log_started_at": null,
+   "live": null,
+   "family": null,
+   "actions": {
+    "stop": null,
+    "branch": {
+     "instance_id": "t-90",
+     "name": "claude-bot/t-90",
+     "into": "master",
+     "busy": false
+    }
+   },
+   "live_page": false
+  },
+  "act_failed": {
+   "thread": {
+    "id": "9000000000000000084",
+    "title": "Prices per meter",
+    "repo": "ropewalk",
+    "state": "waiting",
+    "last_line": "The merge did not go through: a check in the project said no.",
+    "last_activity_at": 1799989560.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000084",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 19,
+     "ts": 1799987400.0,
+     "thread_id": "9000000000000000084",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000086",
+     "instance_id": null,
+     "body": "Prices per meter, please.",
+     "data": {}
+    },
+    {
+     "id": 20,
+     "ts": 1799989200.0,
+     "thread_id": "9000000000000000084",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "9000000000000000088",
+     "instance_id": "t-91",
+     "body": "Every rope has its price.",
+     "data": {
+      "status": "completed",
+      "origin": "build",
+      "shape": "inline",
+      "meta": {
+       "Branch": "claude-bot/t-91"
+      },
+      "buttons": [
+       [
+        {
+         "label": "Merge",
+         "data": "merge:t-91"
+        },
+        {
+         "label": "Discard",
+         "data": "discard:t-91"
+        }
+       ]
+      ]
+     }
+    },
+    {
+     "id": 21,
+     "ts": 1799989560.0,
+     "thread_id": "9000000000000000084",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "9000000000000000089",
+     "instance_id": null,
+     "body": "The merge did not go through: a check in the project said no.",
+     "data": {
+      "buttons": [
+       [
+        {
+         "label": "Resolve with Claude",
+         "data": "resolve_merge:t-91"
+        },
+        {
+         "label": "Try Merge Again",
+         "data": "merge:t-91"
+        },
+        {
+         "label": "Discard",
+         "data": "discard:t-91"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "next_after": 29,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 29,
+   "log_started_at": null,
+   "live": null,
+   "family": null,
+   "actions": {
+    "stop": null,
+    "branch": {
+     "instance_id": "t-91",
+     "name": "claude-bot/t-91",
+     "into": "master",
+     "busy": false
+    }
+   },
+   "live_page": false
+  },
+  "act_resolving": {
+   "thread": {
+    "id": "9000000000000000081",
+    "title": "Order by phone",
+    "repo": "ropewalk",
+    "state": "running",
+    "last_line": "Orders by phone get a number.",
+    "last_activity_at": 1799985600.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000081",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 22,
+     "ts": 1799983800.0,
+     "thread_id": "9000000000000000081",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000083",
+     "instance_id": null,
+     "body": "Order by phone, please.",
+     "data": {}
+    },
+    {
+     "id": 23,
+     "ts": 1799985600.0,
+     "thread_id": "9000000000000000081",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "9000000000000000085",
+     "instance_id": "t-92",
+     "body": "Orders by phone get a number.",
+     "data": {
+      "status": "completed",
+      "origin": "build",
+      "shape": "inline",
+      "meta": {
+       "Branch": "claude-bot/t-92"
+      },
+      "buttons": [
+       [
+        {
+         "label": "Merge",
+         "data": "merge:t-92"
+        },
+        {
+         "label": "Discard",
+         "data": "discard:t-92"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "next_after": 29,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 29,
+   "log_started_at": null,
+   "live": {
+    "instance_id": "q-92",
+    "thread_id": "9000000000000000081",
+    "repo": "ropewalk",
+    "title": "Order by phone",
+    "headline": "Resolving a merge conflict",
+    "activity": "Reading both sides",
+    "started_at": 1799999820.0,
+    "context_pct": 12,
+    "state": "running"
+   },
+   "family": null,
+   "actions": {
+    "stop": "q-92",
+    "branch": null
+   },
+   "live_page": false
+  },
+  "act_paused": {
+   "thread": {
+    "id": "9000000000000000077",
+    "title": "Knots with pictures",
+    "repo": "ropewalk",
+    "state": "waiting",
+    "last_line": "Every knot has a picture. The check did not pass.",
+    "last_activity_at": 1799982000.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000077",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 24,
+     "ts": 1799980200.0,
+     "thread_id": "9000000000000000077",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000079",
+     "instance_id": null,
+     "body": "Knots with pictures, please.",
+     "data": {}
+    },
+    {
+     "id": 25,
+     "ts": 1799982000.0,
+     "thread_id": "9000000000000000077",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "9000000000000000082",
+     "instance_id": "t-93",
+     "body": "Every knot has a picture. The check did not pass.",
+     "data": {
+      "status": "completed",
+      "origin": "build",
+      "shape": "inline",
+      "meta": {
+       "Branch": "claude-bot/t-93"
+      },
+      "buttons": [
+       [
+        {
+         "label": "Continue Autopilot",
+         "data": "continue_autopilot:t-93"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "next_after": 29,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 29,
+   "log_started_at": null,
+   "live": null,
+   "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
+   "live_page": false
+  },
+  "act_busy": {
+   "thread": {
+    "id": "9000000000000000074",
+    "title": "Longer ropes",
+    "repo": "ropewalk",
+    "state": "waiting",
+    "last_line": "Ropes of up to 400 meters.",
+    "last_activity_at": 1799980200.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000074",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 26,
+     "ts": 1799976600.0,
+     "thread_id": "9000000000000000074",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000076",
+     "instance_id": null,
+     "body": "Longer ropes, please.",
+     "data": {}
+    },
+    {
+     "id": 27,
+     "ts": 1799978400.0,
+     "thread_id": "9000000000000000074",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "9000000000000000078",
+     "instance_id": "t-94",
+     "body": "Ropes of up to 400 meters.",
+     "data": {
+      "status": "completed",
+      "origin": "build",
+      "shape": "inline",
+      "meta": {
+       "Branch": "claude-bot/t-94"
+      },
+      "buttons": [
+       [
+        {
+         "label": "Merge",
+         "data": "merge:t-94"
+        },
+        {
+         "label": "Discard",
+         "data": "discard:t-94"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "next_after": 29,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 29,
+   "log_started_at": null,
+   "live": null,
+   "family": null,
+   "actions": {
+    "stop": null,
+    "branch": {
+     "instance_id": "q-94",
+     "name": "claude-bot/t-94",
+     "into": "master",
+     "busy": true
+    }
+   },
+   "live_page": false
+  },
+  "act_gone": {
+   "thread": {
+    "id": "9000000000000000069",
+    "title": "Ropes for a swing",
+    "repo": "ropewalk",
+    "state": "your_turn",
+    "last_line": "A swing gets a thicker rope.",
+    "last_activity_at": 1799974800.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000069",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 28,
+     "ts": 1799973000.0,
+     "thread_id": "9000000000000000069",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000072",
+     "instance_id": null,
+     "body": "Ropes for a swing, please.",
+     "data": {}
+    },
+    {
+     "id": 29,
+     "ts": 1799974800.0,
+     "thread_id": "9000000000000000069",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": "9000000000000000075",
+     "instance_id": "t-95",
+     "body": "A swing gets a thicker rope.",
+     "data": {
+      "status": "completed",
+      "origin": "build",
+      "shape": "inline",
+      "meta": {
+       "Branch": "claude-bot/t-95"
+      },
+      "buttons": [
+       [
+        {
+         "label": "Merge",
+         "data": "merge:t-95"
+        },
+        {
+         "label": "Discard",
+         "data": "discard:t-95"
+        }
+       ]
+      ]
+     }
+    }
+   ],
+   "next_after": 29,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 29,
+   "log_started_at": null,
+   "live": null,
+   "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
+   "live_page": false
+  },
+  "act_parked": {
+   "thread": {
+    "id": "9000000000000000070",
+    "title": "Weigh a rope by its length",
+    "repo": "ropewalk",
+    "state": "queued",
+    "last_line": "",
+    "last_activity_at": 1799999400.0,
+    "discord_url": "https://discord.com/channels/1/9000000000000000070",
+    "pinned": false,
+    "parent": null
+   },
+   "events": [],
+   "next_after": 29,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 29,
+   "log_started_at": null,
+   "live": {
+    "instance_id": "q-96",
+    "thread_id": "9000000000000000070",
+    "repo": "ropewalk",
+    "title": "Weigh a rope by its length",
+    "headline": "A start that waits",
+    "activity": "Waits for the usage limit",
+    "started_at": 1799999400.0,
+    "context_pct": null,
+    "state": "queued"
+   },
+   "family": null,
+   "actions": {
+    "stop": null,
+    "branch": null
+   },
+   "live_page": false
+  }
  },
  "started": [
   {
    "state": "sent",
-   "thread_id": "9000000000000000077"
+   "thread_id": "9000000000000000097"
   },
   {
    "state": "held",
-   "thread_id": "9000000000000000078"
+   "thread_id": "9000000000000000098"
   }
  ]
 }

@@ -258,6 +258,27 @@ export type ThreadRequest = (
   limit?: number;
 };
 
+/** A branch with finished work in it, that can be merged or thrown away now. */
+export interface BranchAction {
+  /** Goes back with the tap. It is not always the run that ended last. */
+  instance_id: string;
+  name: string;
+  /** The branch it goes into. */
+  into: string | null;
+  /** A merge or discard of it is going on, wherever that was started. */
+  busy: boolean;
+}
+
+/**
+ * What can be done in a thread now. The server works it out from the state of
+ * the bot. The buttons on older messages say nothing about it.
+ */
+export interface ThreadActions {
+  /** The run to stop. */
+  stop: string | null;
+  branch: BranchAction | null;
+}
+
 export interface ThreadResponse {
   thread: ThreadSummary;
   /** Oldest first, with the gaps that fall inside the page's id range. */
@@ -274,6 +295,7 @@ export interface ThreadResponse {
    */
   log_started_at: number | null;
   live: LiveSession | null;
+  actions: ThreadActions;
   /** The family it is in, as the parent or as a member. */
   family: FamilySummary | null;
   /** Whether its project has a Live page. */
@@ -436,6 +458,21 @@ export interface PickRequest {
   id: string;
   /** `Button.data`, starting with `choice:`. */
   button: string;
+}
+
+/** Everything that can be done to a session from here, besides talking to it. */
+export type SessionAction = "merge" | "discard" | "stop";
+
+/** The same as Merge, Discard or Kill in Discord. */
+export interface ActionRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  action: SessionAction;
+  /** The one that `ThreadActions` named. */
+  instance_id: string;
 }
 
 export interface SentResponse {

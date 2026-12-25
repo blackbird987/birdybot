@@ -268,7 +268,8 @@ function talk() {
   r.add(28, "result", "First answer.", { status: "completed", buttons: [] }, { msg: 3, run: "q-1" });
   const page = (more: Partial<ThreadResponse> = {}): ThreadResponse => ({
     thread: TALK, events: [...r.events], next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
-    latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, family: null, live_page: false, ...more,
+    latest_id: r.events.at(-1)!.id, log_started_at: null, live: null,
+    actions: { stop: null, branch: null }, family: null, live_page: false, ...more,
   });
   return { r, page };
 }

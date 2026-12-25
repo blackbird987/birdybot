@@ -50,7 +50,7 @@ config.VAULT_DIR = TMP / "vault"
 
 import aiohttp  # noqa: E402
 
-from _app_world import DAY, HOUR, MIN, Postbox, Stage, invented, iso  # noqa: E402
+from _app_world import DAY, HOUR, MIN, Postbox, Stage, invented, iso, with_actions  # noqa: E402
 
 from bot.app_server import builds as builds_mod  # noqa: E402
 from bot.app_server import service, tailnet, web  # noqa: E402
@@ -77,7 +77,7 @@ from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, crea
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
-from bot.engine import lifecycle, waiting  # noqa: E402
+from bot.engine import lifecycle, live_state, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
@@ -700,6 +700,99 @@ async def test_starting() -> None:
                   "a session counts as a message", got)
 
 
+async def test_actions() -> None:
+    print("\nMerge, discard and stop: what is offered")
+    with stage() as (s, t):
+        with_actions(s, t)
+
+        async def offered(name: str) -> dict:
+            return (await world(s)).thread(t[name], page())["actions"]
+
+        def branch(id_: str, name: str, busy: bool = False) -> dict:
+            return {"stop": None, "branch": {"instance_id": id_, "name": f"claude-bot/{name}", "into": "master", "busy": busy}}
+
+        nothing = {"stop": None, "branch": None}
+        check(await offered("ready") == branch("t-80", "t-80"), "finished work in a branch", await offered("ready"))
+        check(await offered("act_held") == branch("t-90", "t-90"), "a held chain: the build, and not the newer turn that wrote the end card", await offered("act_held"))
+        check(await offered("act_failed") == branch("t-91", "t-91"), "a merge that failed can be tried again", await offered("act_failed"))
+        check(await offered("act_resolving") == {"stop": "q-92", "branch": None}, "while a resolver works on it only that can be stopped", await offered("act_resolving"))
+        check(await offered("act_paused") == nothing, "a chain that stands still has more to it than its branch")
+        check(await offered("act_busy") == branch("q-94", "t-94", True), "one that is being merged says so, also from the card of another run", await offered("act_busy"))
+        check(await offered("act_gone") == nothing, "an old card offers nothing when its branch is gone")
+        check(await offered("act_parked") == nothing, "a start that waits is no run yet")
+        check(await offered("held") == nothing and await offered("between") == nothing, "and neither is a held one, or a chain between two steps")
+        check(await offered("busy_child") == {"stop": live_id(s, t["busy_child"]), "branch": None}, "a run can be stopped")
+        check((await offered("stalled"))["stop"] == live_id(s, t["stalled"]), "also one that says nothing any more")
+        check(await offered("turn") == nothing and await offered("closed") == nothing, "a thread without a branch has nothing")
+
+        source = s.source()
+        s.sources.append(source)
+        with patched(source._git, ahead=lambda *_: None):
+            check((await source.ask(lambda w: w.thread(t["ready"], page())))["actions"] == nothing, "a git that can't answer offers nothing")
+        s.live(s.run(t["ready"], "running", ago=MIN, id="q-97"), t["ready"], MIN)
+        check(await offered("ready") == {"stop": "q-97", "branch": None}, "while the session itself runs its branch waits", await offered("ready"))
+
+    print("\nMerge, discard and stop: the request")
+    with stage() as (s, t):
+        with_actions(s, t)
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+
+            def body(id_: str, action: object, run: object) -> dict:
+                return {"id": id_, "action": action, "instance_id": run}
+
+            async def now(name: str) -> dict:
+                return (await phone.get(f"threads/{t[name]}"))[1]["actions"]
+
+            to, merge = f"{t['act_held']}/action", body("act-000000000001", "merge", "t-90")
+            for label, asker in {"no token": Phone(server), "a wrong token": Phone(server, "wrong")}.items():
+                check((await asker.send(to, merge))[0] == 401, f"{label}, no merge")
+            for label, headers in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                check((await phone.send(to, merge, **headers))[0] == 403, f"no merge from {label}")
+            check((await phone.send(to, merge, Content_Type="text/plain"))[0] == 415, "it is JSON")
+            for bad in ({}, [], merge | {"id": "short"}, merge | {"action": "retry"}, merge | {"action": "merge:t-90"}, merge | {"action": ["merge"]},
+                        merge | {"action": None}, merge | {"instance_id": 5}, merge | {"instance_id": None}):
+                status, got = await phone.send(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:80]}", got)
+            clock.now += SENDS_SECS
+            check((await phone.send("5/action", merge))[0] == 404, "one in a session that is not there")
+            for label, bad in {"the turn that wrote the card": merge | {"instance_id": "q-90"}, "a run of another thread": merge | {"instance_id": "t-91"},
+                               "a stop of what is over": merge | {"action": "stop"}}.items():
+                status, got = await phone.send(to, bad)
+                check(status == 409 and got["error"]["code"] == "stale", f"out of date: {label}", got)
+            check(inbox.got == [] and await now("act_held") == branch("t-90", "t-90"), "none of these did anything")
+
+            got = await asyncio.gather(*(phone.send(to, merge) for _ in range(4)))
+            check([g[0] for g in got] == [200] * 4 and inbox.got == [(t["act_held"], "merge:t-90")], "a merge is taken, and once", got)
+            check(await phone.send(to, merge) == (200, {"state": "sent"}) and len(inbox.got) == 1, "sent again it is the same one")
+            check(await now("act_held") == nothing, "and the thread says at once that there is nothing left")
+            events = (await phone.get(f"threads/{t['act_held']}"))[1]["events"]
+            check([e["kind"] for e in events[-2:]] == ["tap", "message"], "with the tap and what came of it in the conversation", events[-2:])
+            check((await phone.send(to, merge | {"id": "act-000000000002"}))[0] == 409, "a second merge has nothing to merge")
+
+            clock.now += SENDS_SECS
+            check((await phone.send(f"{t['act_failed']}/action", body("act-000000000003", "merge", "t-91")))[0] == 200
+                  and await now("act_failed") == branch("t-91", "t-91"), "a merge that fails again is offered again")
+            check((await phone.send(f"{t['act_failed']}/action", body("act-000000000004", "discard", "t-91")))[0] == 200
+                  and await now("act_failed") == nothing, "until it is discarded")
+            check((await phone.send(f"{t['act_busy']}/action", body("act-000000000005", "discard", "q-94")))[0] == 409, "nothing is discarded while it is merged")
+            check((await phone.send(f"{t['act_resolving']}/action", body("act-000000000006", "stop", "q-92")))[0] == 200, "a resolver is stopped")
+            check(await now("act_resolving") == branch("t-92", "t-92"), "and then its branch can be merged again", await now("act_resolving"))
+
+            async def refuse(*_args: str) -> str:
+                raise RuntimeError(f"{WORDS} {KEY}")
+
+            with patched(inbox, act=refuse):
+                got = await phone.send(to, body("act-000000000007", "merge", "t-90"))
+            check(got[0] == 500 and WORDS not in str(got), "an error says nothing about itself", got)
+            clock.now += SENDS_SECS
+            got = [(await phone.send(to, body(f"act-many-{n:08}", "merge", "t-90")))[0] for n in range(SENDS + 1)]
+            check(got == [409] * SENDS + [429], "one that is refused counts too", got)
+
+
 async def test_headers() -> None:
     print("\nHeaders and files")
     with stage() as (s, _):
@@ -910,6 +1003,11 @@ async def test_families() -> None:
         check(len(first["members"]) == FAMILY_PAGE and len(ids) == len(set(ids)) == 33 and second["cursor"] is None, "its done members come in pages", len(ids))
         entry = next(e for e in all_archive(w, "orchard") if e["thread"]["id"] == big)
         check(entry["family"]["counts"]["done"] == 33, "a family at rest is one line in the archive")
+
+
+def live_id(s: Stage, tid: str) -> str:
+    """The run that is going on in a thread."""
+    return next(e.instance_id for e in live_state._entries.values() if e.thread_id == tid)
 
 
 def page():  # noqa: ANN201
@@ -1420,6 +1518,10 @@ async def answers() -> str:
                          for n, text in enumerate(("The three nearest, please.", f"Here is {Postbox.LIKELY_KEY}."))],
             }
             value["after_sending"] = await get(f"threads/{t['question']}")
+            with_actions(s, t)
+            value["with_actions"] = {name: await get(f"threads/{t[name]}") for name in t if name.startswith("act_")}
+            value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "instance_id": "t-95"}))[1])
+            value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "instance_id": "t-90"}))[1])
             value["started"] = [
                 (await phone.post("repos/magpie/sessions", {"id": f"start-0000000000{n}", "text": text, "about": about}))[1]
                 for n, (text, about) in enumerate((
@@ -1450,7 +1552,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_doors, test_sending, test_live_page, test_starting, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_doors, test_sending, test_live_page, test_starting, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -1463,13 +1565,19 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         real_look = s.look
         s.look = lambda: replace(real_look(), now=time.time())  # type: ignore[method-assign]
         s.ago = lambda: s.now - time.time()
-        server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), inbox=Postbox(s), builds=Build(app_dir),
+        with_actions(s, t)
+        inbox = Postbox(s)
+        inbox.act_secs = 4.0
+        server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), inbox=inbox, builds=Build(app_dir),
                            files=web.Files(app_dir), port=port, host=HOST)
         task = asyncio.create_task(server.run())
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)
+        for name, tid in t.items():
+            if name.startswith("act_"):
+                print(f"To merge, discard or stop ({name[4:]}): #/thread/{tid}", flush=True)
         try:
             for n in range(1, 10_000):
                 await asyncio.sleep(3)

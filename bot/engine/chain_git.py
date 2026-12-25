@@ -194,6 +194,8 @@ def branch_offer(
     and by its inbox when one is tapped. ``running`` holds the ids the runner
     tracks and ``in_flight`` is ``branch_actions.branches_in_flight()``.
     """
+    # A chain is held as ``chain:<the run it began with>``, also between steps.
+    running = {id_.removeprefix("chain:") for id_ in running}
     active = {i.session_id for i in instances if i.id in running}
     found = ship_candidates(
         None, [("", session_id, "")], is_active=active.__contains__, ahead=ahead,

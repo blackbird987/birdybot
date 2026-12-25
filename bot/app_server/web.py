@@ -4,7 +4,8 @@ Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
-new session, the pairing) must also be JSON and come from a page of this server.
+merge, a discard, a stop, a new session, the pairing) must also be JSON and come
+from a page of this server.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -32,7 +33,7 @@ from aiohttp import web
 from bot.app_server import live_page
 from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
-from bot.app_server.inbox import Inbox, NotSent, Start
+from bot.app_server.inbox import ACTIONS, Inbox, NotSent, Start
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import may_connect
@@ -313,6 +314,7 @@ class Api:
         app.router.add_post("/api/v1/repos/{name}/sessions", self.start)
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
+        app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
         return app
 
@@ -447,6 +449,20 @@ class Api:
 
         async def send(client_id: str) -> dict:
             return {"state": await self._inbox.pick(tid, client_id, button)}
+
+        return await self._send(request, asked, send)
+
+    async def act(self, request: web.Request) -> web.Response:
+        """Merge, discard or stop. The list is fixed here: no other button of the
+        bot can be pressed through this."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        action, instance_id = asked.get("action"), asked.get("instance_id")
+        if action not in ACTIONS or not isinstance(instance_id, str):
+            raise Refused(400, "bad_request", "Send an action.")
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            return {"state": await self._inbox.act(tid, client_id, action, instance_id)}
 
         return await self._send(request, asked, send)
 

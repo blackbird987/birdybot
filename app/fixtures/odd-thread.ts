@@ -90,6 +90,7 @@ export const oddThread: ThreadResponse = {
   latest_id: last.id + 1100,
   log_started_at: LOG_STARTED,
   live: null,
+  actions: { stop: null, branch: null },
   family: null,
   live_page: false,
 };

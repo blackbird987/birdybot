@@ -26,14 +26,17 @@ from types import SimpleNamespace
 
 from bot import config
 from bot.app_server import capture
-from bot.app_server.inbox import HELD, SENT, NotSent, Start, State
+from bot.app_server.events import Page
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
 from bot.discord.forums import ForumProject, ThreadInfo
 from bot.engine import live_state
+from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
+from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log
 from bot.store.state import StateStore
 
@@ -60,6 +63,7 @@ class Stage:
         self._runs = 0
         # How long ago something is that happens now. A served stage has a real clock.
         self.ago = lambda: 0.0
+        self._announced: list[Callable[[], None]] = []
         self._old_queue = config.USAGE_QUEUE_FILE
         config.USAGE_QUEUE_FILE = folder / "queue.json"
         live_state._entries.clear()
@@ -67,6 +71,8 @@ class Stage:
         event_log.start(self.log_file)
 
     def close(self) -> None:
+        for over in self._announced:
+            over()
         event_log.stop()
         live_state._entries.clear()
         config.USAGE_QUEUE_FILE = self._old_queue
@@ -169,6 +175,23 @@ class Stage:
             live_state.stalled(inst.id)
         live_state._entries[inst.id].started_at = self.now - ago
 
+    def in_flight(self, inst: Instance) -> None:
+        """A merge or discard of its branch that goes on for as long as the stage does."""
+        self._announced.append(announce_branch_action(inst))
+
+    def branch(self, project: str, name: str, ago: float) -> dict[str, str]:
+        """A branch with one commit in a worktree of its own: the fields of a run that has it."""
+        tree = self.folder / project / ".worktrees" / name
+        self.git(project, "worktree", "add", "-q", "-b", f"claude-bot/{name}", str(tree))
+        self.git(project, "-C", str(tree), "commit", "-q", "--allow-empty", "-m", f"Work of {name}", ago=ago)
+        return {"branch": f"claude-bot/{name}", "original_branch": "master", "worktree_path": str(tree)}
+
+    def merge_failed(self, tid: str, instance_id: str, ago: float) -> None:
+        """What the bot posts then. A second time it is the same buttons on a new message."""
+        self.say(tid, "message", "The merge did not go through: a check in the project said no.", ago,
+                 message_id=self.id_at(ago), buttons=[
+                     [{"label": b.label, "data": b.callback_data} for b in row] for row in merge_failed_button_specs(instance_id)])
+
     def queue(self, *entries: dict) -> None:
         config.USAGE_QUEUE_FILE.write_text(json.dumps(entries), encoding="utf-8")
 
@@ -200,6 +223,12 @@ class Postbox:
 
     # A message with this in it waits for the owner, like one with a likely key.
     LIKELY_KEY = "a likely key"
+    # What the actions are called on a button in Discord, and what is said after one.
+    ACTS: dict[Action, tuple[str, str]] = {
+        "merge": ("merge", "Merged `{}` into `master`."),
+        "discard": ("discard", "Discarded `{}`. The branch and its work are gone."),
+        "stop": ("kill", "Killed `{}`."),
+    }
 
     def __init__(self, stage: Stage) -> None:
         self._stage = stage
@@ -208,7 +237,10 @@ class Postbox:
         self.started: list[Start] = []
         self._held: set[str] = set()
         self._one_start = asyncio.Lock()
+        self._one_act = asyncio.Lock()
         self.stopped = False
+        self.act_secs = 0.0                    # how long a merge or discard takes
+        self._acts: set[asyncio.Task] = set()
 
     def _check(self, tid: str, client_id: str) -> None:
         if self.stopped:
@@ -250,6 +282,61 @@ class Postbox:
                         callback=button, label=label)
         return SENT
 
+    async def act(self, tid: str, client_id: str, action: Action, instance_id: str) -> State:
+        self._check(tid, client_id)
+        if action not in ACTIONS:
+            raise NotSent("bad_request")
+        # The bot has nothing to wait for between the look and the claim. This has.
+        async with self._one_act:
+            if client_id not in self.taken:
+                await self._act(tid, client_id, action, instance_id)
+        return SENT
+
+    async def _act(self, tid: str, client_id: str, action: Action, instance_id: str) -> None:
+        s = self._stage
+        source = s.source()
+        try:
+            now = (await source.ask(lambda w: w.thread(tid, Page([], 0, False, False, 0))))["actions"]
+        finally:
+            source.stop()
+        branch = now["branch"] or {"instance_id": None, "busy": False}
+        if branch["busy"] or instance_id != (now["stop"] if action == "stop" else branch["instance_id"]):
+            raise NotSent("stale", "That is over.")
+        button, _ = self.ACTS[action]
+        self._take(tid, client_id, f"{button}:{instance_id}")
+        s.say(tid, "tap", "", s.ago(), actor="owner", callback=f"{button}:{instance_id}", label=action.capitalize())
+        inst = s.store.get_instance(instance_id)
+        if action == "stop":
+            self._over(tid, action, inst)
+            return
+        done = announce_branch_action(inst)
+        task = asyncio.create_task(self._settle(tid, action, inst))
+        self._acts.add(task)
+        task.add_done_callback(lambda _: (done(), self._acts.discard(task)))
+        if not self.act_secs:
+            await task
+
+    async def _settle(self, tid: str, action: Action, inst: Instance) -> None:
+        await asyncio.sleep(self.act_secs)
+        self._over(tid, action, inst)
+
+    def _over(self, tid: str, action: Action, inst: Instance) -> None:
+        """What is different afterwards. A merge that failed before fails again."""
+        s = self._stage
+        if action == "stop":
+            s.runner.tracked_ids -= {inst.id}
+            live_state._entries.pop(inst.id, None)
+            inst.status, inst.finished_at = InstanceStatus.KILLED, iso(s.now - s.ago())
+            s.store.update_instance(inst)
+        elif action == "merge" and inst.id in s.store.list_pending_merges():
+            s.merge_failed(tid, inst.id, s.ago())
+            return
+        else:
+            s.git(inst.repo_name or "", "worktree", "remove", "--force", inst.worktree_path or "")
+            s.git(inst.repo_name or "", "branch", "-q", "-D", inst.branch or "")
+        name = inst.branch if action != "stop" else inst.id
+        s.say(tid, "message", self.ACTS[action][1].format(name), s.ago())
+
     async def start(self, repo: str, client_id: str, find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
         if self.stopped:
             raise NotSent("unavailable")
@@ -268,6 +355,8 @@ class Postbox:
 
     async def stop(self) -> None:
         self.stopped = True
+        if self._acts:
+            await asyncio.wait(self._acts)
 
 
 def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
@@ -375,6 +464,70 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
         week_resets_at=datetime.fromtimestamp(now + 3 * DAY, tz=timezone.utc),
         scoped=[("Largest model", 80.0, None)], error="an address in here", fetched_at=now - 40)]
     return s, t
+
+
+def with_actions(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with a thread for every answer to "what can be done
+    here now". Apart from ``invented``, so that nothing there has to count them."""
+    s.project("ropewalk", "Rope by the meter, made to order.")
+    s.git("ropewalk", "init", "-q", "-b", "master")
+    s.git("ropewalk", "commit", "-q", "--allow-empty", "-m", "Start", ago=20 * DAY)
+
+    def built(key: str, name: str, topic: str, ago: float, said: str, tree: dict[str, str] | None = None,
+              buttons: list[list[dict[str, str]]] | None = None) -> Instance:
+        t[key] = s.thread("ropewalk", topic, ago + HOUR, turn=ago, human=ago + 30 * MIN)
+        s.say(t[key], "inbound", f"{topic}, please.", ago + 30 * MIN, actor="owner", source="user_message", message_id=s.id_at(ago + 30 * MIN))
+        s.say(t[key], "result", said, ago, message_id=s.id_at(ago), instance_id=name, status="completed", origin="build",
+              shape="inline", meta={"Branch": f"claude-bot/{name}"},
+              buttons=buttons or [[{"label": "Merge", "data": f"merge:{name}"}, {"label": "Discard", "data": f"discard:{name}"}]])
+        return s.run(t[key], ago=ago, id=name, origin=InstanceOrigin.BUILD, summary=said,
+                     **(s.branch("ropewalk", name, ago) if tree is None else tree))
+
+    def work(inst: Instance) -> dict[str, str | None]:
+        return {"branch": inst.branch, "original_branch": inst.original_branch, "worktree_path": inst.worktree_path}
+
+    # A chain that stops before the merge. The turn that wrote its end card has
+    # the branch too, and is newer than the build that owns it.
+    build = built("act_held", "t-90", "Rope in two colours", 50 * MIN, "Two strands can have a colour of their own.")
+    s.run(t["act_held"], ago=45 * MIN, id="q-90", origin=InstanceOrigin.RECAP, **work(build))
+    s.store.put_recap(t["act_held"], {
+        "repo": "ropewalk", "headline": "Rope can have two colours", "open_items": [], "held": True, "posted_at": s.now - 44 * MIN,
+        "instance_id": "t-90", "branch_instance_id": "t-90", "message_id": "90"})
+
+    build = built("act_failed", "t-91", "Prices per meter", 3 * HOUR, "Every rope has its price.")
+    s.store.set_pending_merge("t-91", session_id=build.session_id, channel_id=t["act_failed"], repo_name="ropewalk",
+                              message="", branch=build.branch, target="master")
+    s.merge_failed(t["act_failed"], "t-91", 2.9 * HOUR)
+
+    # The resolver works on the branch, in this thread and in a session of its own.
+    build = built("act_resolving", "t-92", "Order by phone", 4 * HOUR, "Orders by phone get a number.")
+    s.store.set_pending_merge("t-92", session_id=build.session_id, channel_id=t["act_resolving"], repo_name="ropewalk",
+                              message="", branch=build.branch, target="master")
+    s.live(s.run(t["act_resolving"], "running", ago=3 * MIN, id="q-92", origin=InstanceOrigin.RESOLVE_MERGE,
+                 prompt="Bring the branch up to date", session_id="s-resolver", **work(build)),
+           t["act_resolving"], 3 * MIN, "Reading both sides", 12)
+
+    build = built("act_paused", "t-93", "Knots with pictures", 5 * HOUR, "Every knot has a picture. The check did not pass.",
+                  buttons=[[{"label": "Continue Autopilot", "data": "continue_autopilot:t-93"}]])
+    s.store.set_autopilot_chain(build.session_id, ["verify", "merge"])
+    s.store.set_autopilot_chain_status(build.session_id, "paused", reason="failed")
+    # The store stamps this with the real clock, and nobody waits for a week.
+    s.store._autopilot_chain_meta[build.session_id]["updated_at"] = iso(s.now - 5 * HOUR)
+
+    # Merged from Discord right now, on the card of the run before the last.
+    build = built("act_busy", "t-94", "Longer ropes", 6 * HOUR, "Ropes of up to 400 meters.")
+    s.run(t["act_busy"], ago=5.5 * HOUR, id="q-94", origin=InstanceOrigin.REVIEW_CODE, summary="Looks right.", **work(build))
+    s.in_flight(build)
+
+    # Its card is still there, and its branch is not.
+    built("act_gone", "t-95", "Ropes for a swing", 7 * HOUR, "A swing gets a thicker rope.",
+          {"branch": "claude-bot/t-95", "original_branch": "master",
+           "worktree_path": str(s.folder / "ropewalk" / ".worktrees" / "t-95")})
+
+    # It starts when the limit is over. There is no run to stop before that.
+    t["act_parked"] = s.thread("ropewalk", "Weigh a rope by its length", 8 * HOUR, human=10 * MIN)
+    s.run(t["act_parked"], "failed", ago=10 * MIN, id="q-96", error="Out of usage.",
+          cooldown_retry_at=iso(s.now + HOUR), cooldown_channel_id=t["act_parked"])
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:
