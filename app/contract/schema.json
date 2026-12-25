@@ -1088,6 +1088,10 @@
         "live_page": {
           "type": "boolean",
           "description": "Whether its project has a Live page."
+        },
+        "voice": {
+          "type": "boolean",
+          "description": "Whether the bot can write out voice clips."
         }
       },
       "required": [
@@ -1101,7 +1105,8 @@
         "live",
         "actions",
         "family",
-        "live_page"
+        "live_page",
+        "voice"
       ],
       "additionalProperties": false
     },

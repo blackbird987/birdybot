@@ -51,7 +51,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   return {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
-    family: null, live_page: false,
+    family: null, live_page: false, voice: true,
   };
 }
 

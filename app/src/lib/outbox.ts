@@ -1,11 +1,13 @@
 import type { SentResponse } from "../../contract";
+import { type Clip, createClipStore } from "./clips";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
-import { UNKNOWN, whyNotSent } from "./refused";
+import { UNKNOWN, Unsendable, whyNotSent } from "./refused";
 
 /*
  * What this device still has to say. It lives outside the pages, so a message
  * goes on being sent when you look at something else, and in localStorage, so
- * it is still there after the phone threw the page away.
+ * it is still there after the phone threw the page away. Of a voice clip only
+ * the facts are here, its sound is in clips.ts.
  */
 
 /*
@@ -24,7 +26,10 @@ export interface About {
 export interface Unsent extends About {
   /** What makes a second try the same message. */
   id: string;
+  /** Empty when it is only voice. */
   text: string;
+  /** In the order they go in, after the text. Once it is sent their sound is gone. */
+  clips: readonly Clip[];
   /** Milliseconds, on this device's clock. */
   at: number;
   /** `held`: it may hold a secret, and the bot asks about it in Discord. */
@@ -47,11 +52,13 @@ export interface Delivered {
 export interface Outbox {
   /** The same list again as long as nothing changed. */
   of(to: string): readonly Unsent[];
-  /** Never rejects: why it failed is in `of`. */
+  /** With the clips that are in the draft, which has none after that. Never rejects: why it failed is in `of`. */
   send(to: string, about: About, text: string): Promise<Delivered>;
   /** The same message once more. */
   retry(to: string, id: string): Promise<Delivered>;
   remove(to: string, ids: readonly string[]): void;
+  /** Takes a clip out of a message that failed, and the message with the last of it. */
+  leaveOut(to: string, id: string, clipId: string): void;
   /** What failed or is held, for every thread there is, oldest first. The same list like with `of`. */
   stuck(): readonly Addressed[];
   /** Asks what became of those that can have arrived all the same. */
@@ -63,6 +70,13 @@ export interface Outbox {
   /** What is in the text box and was not sent. */
   draft(to: string): string;
   keepDraft(to: string, text: string): void;
+  /** The clips that go with it. The same list like with `of`. */
+  draftClips(to: string): readonly Clip[];
+  /** One more of them, just recorded. */
+  keepClip(to: string, sound: Blob, seconds: number): void;
+  dropClip(to: string, clipId: string): void;
+  /** Null when this device does not have it any more. */
+  soundOf(clipId: string): Promise<Blob | null>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -71,6 +85,7 @@ export const MAX_CHARS = 16_000;
 
 const UNSENT = "own-app:unsent:";
 const DRAFT = "own-app:draft:";
+const DRAFT_CLIPS = "own-app:draft-clips:";
 /** By then its event would have come. A bot that keeps no log never sends one. */
 const SENT_FOR = 10 * 60_000;
 
@@ -120,33 +135,50 @@ const isUnsent = (value: unknown): value is Unsent => {
   return typeof id === "string" && typeof text === "string" && typeof at === "number" && STATES.has(state);
 };
 
-/** Those from before this app kept a title still go where they were going. */
-const named = (message: Unsent): Unsent => ({ ...message, title: message.title ?? "", repo: message.repo ?? "" });
+const isClip = (value: unknown): value is Clip => {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, seconds, bytes } = value as Partial<Record<keyof Clip, unknown>>;
+  return typeof id === "string" && typeof seconds === "number" && typeof bytes === "number";
+};
+const clipsIn = (value: unknown): Clip[] => (Array.isArray(value) ? value.filter(isClip) : []);
 
-function parse(raw: string | null): Unsent[] {
+/** Those from before this app kept a title, or clips, still go where they were going. */
+const whole = (message: Unsent): Unsent => ({
+  ...message, title: message.title ?? "", repo: message.repo ?? "", clips: clipsIn(message.clips),
+});
+
+function parse(raw: string | null): unknown[] {
   try {
     const list: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(list) ? list.filter(isUnsent).map(named) : [];
+    return Array.isArray(list) ? list : [];
   } catch {
     return [];
   }
 }
+const messagesIn = (raw: string | null): Unsent[] => parse(raw).filter(isUnsent).map(whole);
 
 /** The bot asked in Discord, and there it was taken out. Or it was started again meanwhile. */
 export const LET_GO = "The bot does not hold this one any more. Look in the session before you send it again.";
+
+/** A clip this device lost, or can't read just now. */
+export const lostClip = (nr: number, of: number): string =>
+  `${of > 1 ? `Voice clip ${nr}` : "The voice clip"} can't be read on this device any more. Take it out, or try again.`;
 
 /** With the thread when that is not where it was sent to. */
 type Answer = SentResponse & { thread_id?: string };
 
 /** `find` gives what became of the message with this id, null when the bot has nothing like it. */
 export function createOutbox(
-  say: (to: string, id: string, text: string) => Promise<Answer>,
+  say: (to: string, id: string, text: string, clips: readonly Blob[]) => Promise<Answer>,
   find: (id: string) => Promise<Answer | null>,
 ): Outbox {
   const storage = createStorage();
+  const sounds = createClipStore();
   const listeners = new Set<() => void>();
   /** What `of` gave, until something changes. */
   const shown = new Map<string, readonly Unsent[]>();
+  /** The same for `draftClips`. */
+  const drafted = new Map<string, readonly Clip[]>();
   /** Messages this page is waiting for an answer about. */
   const inFlight = new Set<string>();
   /** By thread, what the bot took from this page a moment ago. */
@@ -166,7 +198,7 @@ export function createOutbox(
   };
   // From storage every time: another tab can have changed it.
   const load = (to: string) =>
-    parse(storage.read(UNSENT + to)).filter((m) => m.state !== "sent" || Date.now() - m.at < SENT_FOR);
+    messagesIn(storage.read(UNSENT + to)).filter((m) => m.state !== "sent" || Date.now() - m.at < SENT_FOR);
   const change = (to: string, next: (list: Unsent[]) => Unsent[]) => {
     const list = next(load(to));
     storage.write(UNSENT + to, list.length > 0 ? JSON.stringify(list) : null);
@@ -176,20 +208,42 @@ export function createOutbox(
   /** Out of the storage too: nobody opens those threads again just for that. */
   const sweep = () => {
     for (const to of storage.under(UNSENT)) {
-      if (parse(storage.read(UNSENT + to)).length > load(to).length) change(to, (list) => list);
+      if (messagesIn(storage.read(UNSENT + to)).length > load(to).length) change(to, (list) => list);
     }
   };
   sweep();
   window.addEventListener("storage", ({ key }) => {
-    if (key !== null && !key.startsWith(UNSENT)) return;
+    if (key !== null && !key.startsWith(UNSENT) && !key.startsWith(DRAFT_CLIPS)) return;
     shown.clear();
+    drafted.clear();
     tell();
   });
+
+  const loadClips = (to: string) => clipsIn(parse(storage.read(DRAFT_CLIPS + to)));
+  const changeClips = (to: string, next: (clips: Clip[]) => Clip[]) => {
+    const clips = next(loadClips(to));
+    storage.write(DRAFT_CLIPS + to, clips.length > 0 ? JSON.stringify(clips) : null);
+    drafted.delete(to);
+    tell();
+  };
+  const drop = (clips: readonly Clip[]) => {
+    if (clips.length > 0) void sounds.drop(clips.map((clip) => clip.id));
+  };
+  // Of what was thrown away while its sound could not be.
+  void sounds.sweep((id) =>
+    [
+      ...storage.under(DRAFT_CLIPS).flatMap(loadClips),
+      ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => (m.state === "sent" ? [] : m.clips))),
+    ].some((clip) => clip.id === id),
+  );
 
   /** The bot has it. Gives where it is now. */
   function arrived(to: string, message: Unsent, { state, at, thread_id: thread = to }: Answer): string {
     const { id, title, repo } = message;
-    if (state === "sent") went({ threadId: thread, title, repo, at });
+    if (state === "sent") {
+      went({ threadId: thread, title, repo, at });
+      drop(message.clips);
+    }
     if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? { ...m, state, problem: null } : m)));
     else {
       // First there and then gone here, so it is never in neither.
@@ -199,15 +253,31 @@ export function createOutbox(
     return thread;
   }
 
-  async function deliver(to: string, message: Unsent): Promise<Delivered> {
-    const { id, text } = message;
+  /** The bot takes one message with voice at a time from a device. */
+  let voice: Promise<unknown> = Promise.resolve();
+  function speak(to: string, { id, text, clips }: Unsent, again: boolean): Promise<Answer> {
+    const mine = voice.then(async () => {
+      // It may have arrived all the same, and then there is nothing to upload.
+      const before = again ? await find(id).catch(() => null) : null;
+      if (before) return before;
+      const found = await Promise.all(clips.map((clip) => sounds.get(clip.id)));
+      const lost = found.indexOf(null);
+      if (lost >= 0) throw new Unsendable(lostClip(lost + 1, clips.length));
+      return say(to, id, text, found.filter((sound) => sound !== null));
+    });
+    voice = mine.catch(() => {});
+    return mine;
+  }
+
+  async function deliver(to: string, message: Unsent, again = false): Promise<Delivered> {
+    const { id, text, clips } = message;
     /** Not when it is gone by now: its event came before the answer did. */
     const become = (how: Pick<Unsent, "state" | "problem">) =>
       change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
     inFlight.add(id);
     become({ state: "sending", problem: null });
     try {
-      const answer = await say(to, id, text);
+      const answer = await (clips.length > 0 ? speak(to, message, again) : say(to, id, text, []));
       inFlight.delete(id);
       return { to: arrived(to, message, answer), state: answer.state };
     } catch (error) {
@@ -261,23 +331,53 @@ export function createOutbox(
       ]),
     went,
     async send(to, { title, repo }, text) {
-      const message: Unsent = { title, repo, id: newId(), text, at: Date.now(), state: "sending", problem: null };
+      const clips = loadClips(to);
+      const message: Unsent = { title, repo, id: newId(), text, clips, at: Date.now(), state: "sending", problem: null };
       sweep();
       inFlight.add(message.id);
       change(to, (list) => [...list, message]);
+      if (clips.length > 0) changeClips(to, () => []);
       return deliver(to, message);
     },
     async retry(to, id) {
       const message = load(to).find((m) => m.id === id);
-      return message && !inFlight.has(id) ? deliver(to, message) : { to, state: "failed" };
+      return message && !inFlight.has(id) ? deliver(to, message, true) : { to, state: "failed" };
     },
     remove(to, ids) {
-      if (load(to).some((m) => ids.includes(m.id))) {
-        change(to, (list) => list.filter((m) => !ids.includes(m.id)));
-      }
+      const gone = load(to).filter((m) => ids.includes(m.id));
+      if (gone.length === 0) return;
+      change(to, (list) => list.filter((m) => !ids.includes(m.id)));
+      drop(gone.flatMap((m) => m.clips));
+    },
+    leaveOut(to, id, clipId) {
+      if (inFlight.has(id)) return;
+      change(to, (list) =>
+        list
+          .map((m) => (m.id === id ? { ...m, clips: m.clips.filter((clip) => clip.id !== clipId) } : m))
+          .filter((m) => m.id !== id || m.text !== "" || m.clips.length > 0),
+      );
+      void sounds.drop([clipId]);
     },
     draft: (to) => storage.read(DRAFT + to) ?? "",
     keepDraft: (to, text) => storage.write(DRAFT + to, text === "" ? null : text),
+    draftClips(to) {
+      let clips = drafted.get(to);
+      if (!clips) drafted.set(to, (clips = loadClips(to)));
+      return clips;
+    },
+    keepClip(to, sound, seconds) {
+      const clip: Clip = { id: newId(), seconds, bytes: sound.size };
+      // Named before it is stored, so no other tab takes it for one that nothing refers to.
+      changeClips(to, (clips) => [...clips, clip]);
+      void sounds.put(clip.id, sound).then((stays) => {
+        if (!stays) changeClips(to, (clips) => clips.map((c) => (c.id === clip.id ? { ...c, fleeting: true } : c)));
+      });
+    },
+    dropClip(to, clipId) {
+      changeClips(to, (clips) => clips.filter((clip) => clip.id !== clipId));
+      void sounds.drop([clipId]);
+    },
+    soundOf: (clipId) => sounds.get(clipId),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

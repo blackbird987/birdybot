@@ -136,4 +136,5 @@ export const mainThread: ThreadResponse = {
   actions: { stop: "t-906", branch: null, later: null },
   family: null,
   live_page: true,
+  voice: true,
 };

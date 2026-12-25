@@ -63,8 +63,8 @@ from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E
 from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
-from bot.services import audio  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
+from bot.services import audio  # noqa: E402
 from bot.store import event_log, history  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 

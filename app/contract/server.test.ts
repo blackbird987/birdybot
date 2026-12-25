@@ -2,7 +2,11 @@
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
+import { VOICE_TIMEOUT } from "../src/lib/client";
+import { MAX_BYTES, MAX_CLIPS } from "../src/lib/clips";
 import { foldThread } from "../src/lib/fold";
+import { MAX_CHARS } from "../src/lib/outbox";
+import { KINDS } from "../src/lib/recorder";
 import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/lib/sessions";
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
@@ -33,6 +37,8 @@ interface Answers {
   with_actions: Record<string, ThreadResponse>;
   /** With two sessions put off, and one of those opened. */
   snoozed: { home: HomeResponse; thread: ThreadResponse };
+  /** What the server takes of a message with voice, and how long it gives itself for it. */
+  voice: { bytes: number; clips: number; kinds: string[]; upload_secs: number; hear_secs: number };
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -161,5 +167,15 @@ describe("the server's answers", () => {
       expect(new Set(ids).size).toBe(ids.length);
       for (const member of page.members) expect(["running", "queued", "waiting"]).not.toContain(member.state);
     }
+  });
+
+  it("have room for every voice message the app sends, and give up on it before the app does", () => {
+    const { bytes, clips, kinds, upload_secs, hear_secs } = answers.voice;
+    expect(MAX_CLIPS).toBeLessThanOrEqual(clips);
+    // Next to the clips there is the text, at up to 4 bytes a character.
+    expect(MAX_BYTES + 4 * MAX_CHARS).toBeLessThan(bytes);
+    for (const kind of KINDS) expect(kinds).toContain(kind.split(";")[0]);
+    // Otherwise the app says that it failed while the bot goes on and starts the turn.
+    expect(VOICE_TIMEOUT / 1000).toBeGreaterThan(upload_secs + hear_secs + 30);
   });
 });

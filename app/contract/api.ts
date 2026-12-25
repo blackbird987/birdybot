@@ -324,6 +324,8 @@ export interface ThreadResponse {
   family: FamilySummary | null;
   /** Whether its project has a Live page. */
   live_page: boolean;
+  /** Whether the bot can write out voice clips. */
+  voice: boolean;
 }
 
 /** @asType integer */

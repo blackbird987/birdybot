@@ -93,4 +93,5 @@ export const oddThread: ThreadResponse = {
   actions: { stop: null, branch: null, later: null },
   family: null,
   live_page: false,
+  voice: true,
 };

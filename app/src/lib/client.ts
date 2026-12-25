@@ -12,6 +12,12 @@ import { parseRoute } from "./router";
 const TIMEOUT = 15_000;
 /** The bot posts a message in Discord before it answers, and Discord can make it wait. */
 const SEND_TIMEOUT = 30_000;
+/**
+ * With voice the clips have to get there first, and then be written out. The bot
+ * gives up on either by itself and says why (UPLOAD_SECS in bot/app_server/web.py
+ * and HEAR_SECS in inbox.py), so this has to be longer than both together.
+ */
+export const VOICE_TIMEOUT = 400_000;
 /** Answers to keep, so the server can say that nothing changed. */
 const KEEP = 24;
 /** The Date header counts in whole seconds, so less than this is no difference. */
@@ -100,8 +106,20 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return (await response.json()) as T;
   }
 
-  /** To a thread, or from an ask screen, see `Outbox`. */
-  function say(to: string, id: string, text: string): Promise<SentResponse & { thread_id?: string }> {
+  /** The words and then the clips. The id is in the address, so the bot can answer before it has read them. */
+  async function speak(threadId: string, id: string, text: string, clips: readonly Blob[]): Promise<SentResponse> {
+    const form = new FormData();
+    // Not as a string: a form changes the line ends in those.
+    if (text !== "") form.append("text", new Blob([text], { type: "text/plain" }));
+    for (const clip of clips) form.append("clip", clip);
+    const response = await askAsDevice(`threads/${threadId}/voice/${id}`, { method: "POST", body: form }, VOICE_TIMEOUT);
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as SentResponse;
+  }
+
+  /** To a thread, or from an ask screen, see `Outbox`. Clips only go to a thread. */
+  function say(to: string, id: string, text: string, clips: readonly Blob[]): Promise<SentResponse & { thread_id?: string }> {
+    if (clips.length > 0) return speak(to, id, text, clips);
     const route = parseRoute(to);
     if (route.page !== "ask") return tell(`threads/${to}/messages`, { id, text });
     const about: StartRequest["about"] = route.about ? { kind: "row", ...route.about } : { kind: "page" };
