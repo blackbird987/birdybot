@@ -17,8 +17,9 @@ code), and ``sudo`` without a password for ``tailscale``. It is safe to run
 twice. Other projects have ports in ``tailscale serve`` too, so this only ever
 touches the app's own, and it never opens anything to the public internet.
 
-The new address counts as a new place for the browser: run ``/app pair`` once
-more on every device.
+The new address counts as a new place for the browser, so every device pairs once
+more: with ``/app pair`` in Discord, or with a code from a device that is in already
+(Devices and apps).
 
 Harness: ``python scripts/test_app_https.py``. ``docs/design/app-server.md``.
 """
@@ -121,7 +122,8 @@ def turn_on(port: int) -> str:
                       "https://login.tailscale.com/admin/dns, press Enable HTTPS, and run this again.")
     if not is_the_app(f"http://{LOOPBACK}:{port}", net.names[0]):
         raise Problem(f"The app does not answer on {LOOPBACK}:{port}, so nothing was changed. The bot opens it while "
-                      "a device is paired or a code is open: run `/app pair`, or restart a bot that is older than this script.")
+                      "a device is paired or a code is open: run `/app pair` in Discord, or restart a bot that is older "
+                      "than this script.")
     if there is None:
         chosen = next((p for p in PORTS if p not in serve.taken | serve.public and is_free(p, net)), None)
         if chosen is None:
@@ -137,7 +139,8 @@ def turn_on(port: int) -> str:
             raise Problem(f"{net.https_link} is set up but does not answer yet. A first certificate can take a few "
                           "minutes: look again with `status`, or take it away with `off`.")
         time.sleep(AGAIN_SECS)
-    return f"The app is on {net.https_link}, only on your tailnet. Run /app pair once more on every device."
+    return (f"The app is on {net.https_link}, only on your tailnet. Every device has to connect once more: with "
+            "/app pair in Discord, or with a code from a device that is in already (Devices and apps).")
 
 
 def turn_off(port: int) -> str:

@@ -1,0 +1,495 @@
+package app.own.shell;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Insets;
+import android.media.AudioManager;
+import android.media.AudioRecordingConfiguration;
+import android.net.Uri;
+import android.net.http.SslError;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.view.View;
+import android.view.ViewGroup.LayoutParams;
+import android.view.WindowInsets;
+import android.view.inputmethod.InputMethodManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+import android.window.OnBackInvokedDispatcher;
+import java.util.List;
+
+/**
+ * The own app as an app on the phone.
+ *
+ * <p>It shows the page that the bot serves, and that page gets nothing from this
+ * app: there is no bridge, and nothing may ever be added with
+ * {@code addJavascriptInterface}. Every other screen is in {@link Screens}, and
+ * which address and link is good is in {@link Address} and {@link Links}.
+ *
+ * <p>Why it is built this way: docs/design/shells.md in the bot's repo.
+ */
+public final class MainActivity extends Activity implements Screens.Actions {
+    /** A PC that is off gives no answer at all, and WebView would wait for minutes. */
+    private static final long LOAD_MS = 15_000;
+    /** How long a page may take to say whether it did something with Back. */
+    private static final long BACK_MS = 500;
+    /** Android may take a page away when memory is short. More often than this, it says so. */
+    private static final long TAKEN_MS = 30_000;
+    private static final int ASK_MICROPHONE = 1;
+    private static final String ADDRESS = "address";
+    private static final String PLACE = "place";
+
+    /** Closes the sheet on top, the way Escape does, and says whether there was one. */
+    private static final String CLOSE_SHEET = "(function () {"
+            + "var open = document.querySelectorAll('dialog[open]'), last = open[open.length - 1];"
+            + "if (!last) return false;"
+            + "if (last.requestClose) last.requestClose();"
+            + "else if (last.dispatchEvent(new Event('cancel', { cancelable: true }))) last.close();"
+            + "return true;"
+            + "})()";
+
+    private enum Shown { PAGE, START, ASK, WAITING, OFFLINE }
+
+    private final Handler clock = new Handler(Looper.getMainLooper());
+    private final Runnable late = () -> offline(false);
+    private final Runnable leave = () -> moveTaskToBack(true);
+    private final Screens screens = new Screens(this, this);
+
+    private boolean debug;
+    private SharedPreferences settings;
+    private FrameLayout root;
+    /** The page, or null while there is none. */
+    private WebView web;
+    /** The own screen on top of it, or null. */
+    private View own;
+    private Shown shown = Shown.PAGE;
+    /** Whether the page of the bot is there, behind whatever shows. */
+    private boolean ready;
+    /** Where the page is, from the # on. */
+    private String place = "";
+    private boolean started;
+    private boolean reopen;
+    private long taken = -TAKEN_MS;
+
+    /** The address in use, or null. */
+    private String address;
+    /** What the owner is asked about, until they said yes. */
+    private Address asked;
+    private String askedCode;
+
+    private AudioManager audio;
+    /** The page, while Android asks the owner about the microphone. */
+    private PermissionRequest wanted;
+    private boolean mayHear;
+    private final AudioManager.AudioRecordingCallback recording = new AudioManager.AudioRecordingCallback() {
+        @Override
+        public void onRecordingConfigChanged(List<AudioRecordingConfiguration> now) {
+            stayAwake(now);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        debug = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+        WebView.setWebContentsDebuggingEnabled(debug);
+        settings = getSharedPreferences("settings", MODE_PRIVATE);
+        address = Address.read(settings.getString(ADDRESS, ""), debug).address;
+        audio = getSystemService(AudioManager.class);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(getColor(R.color.background));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((view, insets) -> keepClear(insets));
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
+        }
+        setContentView(root);
+        if (saved != null) place = saved.getString(PLACE, "");
+        if (saved == null && link(getIntent())) return;
+        if (address == null) start(0, "", "");
+        else open(place);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        link(intent);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        // A code is for once, and it is nobody's business afterwards.
+        if (!place.startsWith("#/pair")) state.putString(PLACE, place);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        audio.registerAudioRecordingCallback(recording, clock);
+        stayAwake(audio.getActiveRecordingConfigurations());
+        if (reopen) open(place);
+    }
+
+    // There is no onPause here that pauses the page: a recording has to go on.
+
+    @Override
+    protected void onStop() {
+        started = false;
+        audio.unregisterAudioRecordingCallback(recording);
+        super.onStop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        clock.removeCallbacksAndMessages(null);
+        drop();
+        super.onDestroy();
+    }
+
+    /** Status bar, camera, navigation bar and keyboard: the page gets the space between them. */
+    @SuppressLint("NewApi") // only asked for from Android 11 on
+    private WindowInsets keepClear(WindowInsets insets) {
+        int kinds = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime();
+        Insets taken = insets.getInsets(kinds);
+        root.setPadding(taken.left, taken.top, taken.right, taken.bottom);
+        // Newer versions of WebView make room for these themselves, and once is enough.
+        return new WindowInsets.Builder(insets).setInsets(kinds, Insets.NONE).build();
+    }
+
+    // --- the page of the bot --------------------------------------------------
+
+    /** Always in a new WebView: an old one can hold an error page, or another bot's. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private void open(String where) {
+        drop();
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.background));
+        web.setWebViewClient(new Page());
+        web.setWebChromeClient(new Around());
+        // The browser has a place for files, and shows what came in.
+        web.setDownloadListener((url, agent, disposition, type, length) -> outside(url));
+        WebSettings may = web.getSettings();
+        may.setJavaScriptEnabled(true);
+        may.setDomStorageEnabled(true);
+        may.setAllowFileAccess(false);
+        may.setAllowContentAccess(false);
+        may.setGeolocationEnabled(false);
+        may.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        may.setUserAgentString(may.getUserAgentString() + " OwnApp/" + version());
+        root.addView(web, 0, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        show(Shown.WAITING, screens.waiting(Address.host(address)));
+        clock.postDelayed(late, LOAD_MS);
+        web.loadUrl(address + "/" + where);
+    }
+
+    /** Takes the page away, with everything that still waits for it. */
+    private void drop() {
+        clock.removeCallbacks(late);
+        clock.removeCallbacks(leave);
+        ready = false;
+        reopen = false;
+        answer(false);
+        if (web == null) return;
+        WebView old = web;
+        web = null;
+        root.removeView(old);
+        // This can be called from inside one of its own calls.
+        clock.post(old::destroy);
+    }
+
+    private void arrived() {
+        clock.removeCallbacks(late);
+        ready = true;
+        if (shown == Shown.WAITING) hide();
+    }
+
+    private void offline(boolean crashed) {
+        drop();
+        // Somebody who is typing another address is not looking at this one.
+        if (shown == Shown.START || shown == Shown.ASK) return;
+        show(Shown.OFFLINE, screens.offline(Address.host(address), crashed));
+    }
+
+    private void outside(String url) {
+        if (Links.whereTo(address, url) == Links.To.NOWHERE) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException nobody) {
+            Toast.makeText(this, R.string.no_app_for_link, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private String version() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException never) {
+            throw new IllegalStateException(never);
+        }
+    }
+
+    /** What the page wants to load, and how that ends. */
+    private final class Page extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            String url = request.getUrl().toString();
+            if (Links.isOwn(address, url)) return false;
+            if (view == web && request.isForMainFrame()) {
+                // The bot sends nobody anywhere else, so this is not the bot.
+                if (request.isRedirect()) offline(false);
+                else outside(url);
+            }
+            return true;
+        }
+
+        @Override
+        public void doUpdateVisitedHistory(WebView view, String url, boolean again) {
+            if (view != web || !Links.isOwn(address, url)) return;
+            int hash = url.indexOf('#');
+            place = hash < 0 ? "" : url.substring(hash);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            if (view == web && Links.isOwn(address, url)) arrived();
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+            if (view == web && request.isForMainFrame()) offline(false);
+        }
+
+        /** {@code tailscale serve} answers for a bot that is not running, with a 502. */
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request, WebResourceResponse answer) {
+            if (view == web && request.isForMainFrame()) offline(false);
+        }
+
+        /** Never accepted, and there is no button for it either. */
+        @Override
+        public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+            handler.cancel();
+            if (view == web && !ready) offline(false);
+        }
+
+        @Override
+        public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+            if (view != web) return true;
+            long now = SystemClock.elapsedRealtime();
+            boolean again = !detail.didCrash() && now - taken > TAKEN_MS;
+            taken = now;
+            if (!again) {
+                offline(true);
+            } else if (started) {
+                open(place);
+            } else {
+                drop();
+                reopen = true;
+            }
+            return true;
+        }
+    }
+
+    // --- the microphone -------------------------------------------------------
+
+    private final class Around extends WebChromeClient {
+        /** The microphone and nothing else, for the page of the bot and nobody else. */
+        @Override
+        public void onPermissionRequest(PermissionRequest request) {
+            String[] what = request.getResources();
+            if (!Links.isOwn(address, request.getOrigin().toString())
+                    || what.length != 1 || !PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(what[0])) {
+                request.deny();
+                return;
+            }
+            answer(false);
+            wanted = request;
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) answer(true);
+            else requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, ASK_MICROPHONE);
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest request) {
+            if (request == wanted) wanted = null;
+        }
+
+        /** What a page writes there would otherwise end up in the log of the phone. */
+        @Override
+        public boolean onConsoleMessage(ConsoleMessage message) {
+            return !debug;
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == ASK_MICROPHONE) answer(results.length == 1 && results[0] == PackageManager.PERMISSION_GRANTED);
+    }
+
+    private void answer(boolean yes) {
+        if (wanted == null) return;
+        PermissionRequest request = wanted;
+        wanted = null;
+        if (yes) {
+            mayHear = true;
+            request.grant(new String[] {PermissionRequest.RESOURCE_AUDIO_CAPTURE});
+        } else {
+            request.deny();
+        }
+    }
+
+    /**
+     * Android stops the microphone of an app when the screen goes off. It does
+     * not say which app records, so this only looks once the page could.
+     */
+    private void stayAwake(List<AudioRecordingConfiguration> now) {
+        root.setKeepScreenOn(mayHear && !now.isEmpty());
+    }
+
+    // --- the own screens ------------------------------------------------------
+
+    private void show(Shown what, View screen) {
+        closeKeyboard();
+        View old = own;
+        own = screen;
+        shown = what;
+        root.addView(own, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
+        if (old != null) root.removeView(old);
+        if (web != null) web.setVisibility(View.INVISIBLE);
+        own.requestFocus();
+    }
+
+    private void hide() {
+        closeKeyboard();
+        root.removeView(own);
+        own = null;
+        shown = Shown.PAGE;
+        web.setVisibility(View.VISIBLE);
+        web.requestFocus();
+    }
+
+    private void closeKeyboard() {
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
+    }
+
+    private void start(int problem, String text, String code) {
+        show(Shown.START, screens.start(text, code, problem, address != null));
+    }
+
+    private void ask(Address read, String code) {
+        asked = read;
+        askedCode = code;
+        show(Shown.ASK, screens.ask(Address.host(read.address)));
+    }
+
+    /**
+     * {@code ownapp://pair?address=&code=}. Any page and any app can send one, so
+     * it does no more than fill in what the owner is asked about.
+     */
+    private boolean link(Intent intent) {
+        Uri link = intent.getData();
+        // Android sends the last one again when the app is opened from the overview.
+        boolean old = (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0;
+        if (old || link == null || !link.isHierarchical()
+                || !"ownapp".equals(link.getScheme()) || !"pair".equals(link.getHost())) {
+            return false;
+        }
+        String text = link.getQueryParameter("address");
+        String code = link.getQueryParameter("code");
+        look(text == null ? "" : text, code == null ? "" : code);
+        return true;
+    }
+
+    @Override
+    public void look(String text, String code) {
+        Address read = Address.read(text, debug);
+        boolean typed = !code.trim().isEmpty();
+        String good = typed ? Address.code(code) : read.code;
+        if (read.refused == Address.Refused.HTTP) start(R.string.refused_http, text, code);
+        else if (read.refused != null) start(R.string.refused_other, text, code);
+        else if (typed && good == null) start(R.string.refused_code, text, code);
+        else ask(read, good);
+    }
+
+    @Override
+    public void yes() {
+        if (asked == null) return;
+        address = asked.address;
+        settings.edit().putString(ADDRESS, address).apply();
+        String where = askedCode == null ? "" : "#/pair/" + askedCode;
+        asked = null;
+        askedCode = null;
+        open(where);
+    }
+
+    @Override
+    public void change() {
+        start(0, address == null ? "" : address, "");
+    }
+
+    @Override
+    public void back() {
+        if (ready) hide();
+        else if (address != null) open(place);
+        else leave.run();
+    }
+
+    @Override
+    public void again() {
+        open(place);
+    }
+
+    // --- Back -----------------------------------------------------------------
+
+    /** Below Android 13. From there on the system calls {@link #goBack} itself. */
+    @Override
+    @SuppressLint("GestureBackNavigation")
+    public void onBackPressed() {
+        goBack();
+    }
+
+    /** A sheet that is open, then the page before this one, then out of the app. */
+    private void goBack() {
+        if (shown == Shown.ASK && !ready) {
+            change();
+        } else if (shown == Shown.ASK || shown == Shown.START) {
+            back();
+        } else if (shown != Shown.PAGE) {
+            leave.run();
+        } else {
+            WebView page = web;
+            clock.removeCallbacks(leave);
+            // A page that hangs answers nothing, and Back has to work then too.
+            clock.postDelayed(leave, BACK_MS);
+            page.evaluateJavascript(CLOSE_SHEET, closed -> {
+                clock.removeCallbacks(leave);
+                if (page != web || "true".equals(closed)) return;
+                if (page.canGoBack()) page.goBack();
+                else leave.run();
+            });
+        }
+    }
+}

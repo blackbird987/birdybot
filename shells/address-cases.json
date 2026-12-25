@@ -9,7 +9,7 @@
     { "text": "HTTPS://Box.Example.TS.net:8443/", "address": "https://box.example.ts.net:8443" },
     { "text": "box.example.ts.net:8443", "address": "https://box.example.ts.net:8443" },
     { "text": "box.ts.net", "address": "https://box.ts.net" },
-    { "text": "https://box-2.tail0a1b2c.ts.net:8443/#/devices", "address": "https://box-2.tail0a1b2c.ts.net:8443" },
+    { "text": "https://box-2.tail-example.ts.net:8443/#/devices", "address": "https://box-2.tail-example.ts.net:8443" },
     { "text": "https://box.example.ts.net:8443/#/pair/QX7M4RTB", "address": "https://box.example.ts.net:8443", "code": "QX7M4RTB" },
     { "text": "https://box.example.ts.net:8443/#/pair/qx7m-4rtb", "address": "https://box.example.ts.net:8443", "code": "QX7M4RTB" },
     { "text": "box.example.ts.net:8443/#/pair/QX7M4RTB", "address": "https://box.example.ts.net:8443", "code": "QX7M4RTB" },

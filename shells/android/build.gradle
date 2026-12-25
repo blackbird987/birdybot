@@ -1,0 +1,63 @@
+// Built by scripts/shell_build.py, which also gets the tools and signs the
+// result. What to know before changing a version: docs/design/shells.md.
+plugins {
+    id "com.android.application" version "9.5.3"
+}
+
+android {
+    namespace = "app.own.shell"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+
+    defaultConfig {
+        applicationId = "app.own.shell"
+        minSdk = 29
+        targetSdk = 36
+        // The same as in shells/desktop/package.json. Android only updates to a
+        // higher code, and that follows from the name: 1.2.3 is 10203.
+        versionName = "1.0.0"
+        versionCode = versionName.tokenize(".").inject(0) { sum, part -> sum * 100 + part.toInteger() }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+        }
+    }
+
+    // Otherwise the tests run for the debug build alone.
+    testBuildType = "release"
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // A list of what went into the app, that only Google can read.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = true
+        // There is always a newer version of something. That is no reason to fail.
+        disable += ["AndroidGradlePluginVersion", "GradleDependency", "NewerVersionAvailable", "OldTargetApi"]
+    }
+
+    testOptions {
+        unitTests.all {
+            systemProperty "address.cases", file("../address-cases.json").path
+        }
+    }
+}
+
+dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20250517"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.compilerArgs += ["-Xlint:all", "-Xlint:-deprecation", "-Xlint:-processing", "-Xlint:-classfile", "-Werror"]
+}

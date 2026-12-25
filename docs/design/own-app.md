@@ -109,20 +109,21 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   machine (no operator is set). The bot listens on its own tailnet address
   instead (`app-server.md`). For https, which the microphone needs, the owner can put
   `tailscale serve` in front later with one script; every device then pairs again.
-- **Client:** an installable web app (PWA). React, Vite, Tailwind with shadcn,
-  and Streamdown for streaming markdown. It keeps a local copy of threads on
-  the phone and shows it first, then syncs. It resumes from a log cursor after
-  a dropped connection or a bot reboot. A service-worker outbox holds messages
-  sent during a reboot.
-  **Decided 2026-12-25:** the owner wants a real app to install, on Android and on the
-  desktop, and no web page. It is the next build: an Android app and a desktop app that
-  show the screens there are now, with push done natively. Not chosen: a fully native
-  app with every screen built again. Leaving Discord entirely is the end goal, so
-  Discord as a fallback (section 1) is a stage and not the end. Nothing of the installed
-  app is built yet. The rules for snooze, voice, settings and secrets are on the server,
-  so it needs no second copy of them.
-- **Push:** Web Push. Chrome probably shows only about 2 action buttons and has
-  no inline reply. Unverified on the phone.
+- **Client:** one set of screens (React, Vite, Tailwind with shadcn), served by the bot
+  and shown by an app to install on Android and on the Linux desktop.
+  **Decided 2026-12-25:** the owner wants a real app and no web page. **Built the same
+  day** (`shells.md`): a small Android app with one web view and a desktop window with a
+  browser engine of its own. The screens stay on the server, so a change there reaches
+  every device with a restart of the bot and no update of an app, and the rules for
+  snooze, voice, settings and secrets have no second copy. Not chosen: an installable
+  web page (PWA, the first plan), because that is still the browser; every screen built
+  again natively; Tauri on the desktop, whose web view on Linux has no microphone that
+  can be relied on. Leaving Discord entirely is the end goal, so Discord as a fallback
+  (section 1) is a stage and not the end.
+  Still planned and not there: a local copy of threads on the phone that shows first and
+  syncs after, and carrying on from a log cursor after a dropped connection.
+- **Push:** native, in the installed app, see "What comes next" in section 5. Web Push
+  was the first plan and went with the PWA.
 - **Voice:** Chrome records webm/opus and stops on screen lock. Built 2026-12-25, with
   the real type and name of a clip. The language stays automatic, because the owner
   speaks Dutch and English.
@@ -172,13 +173,29 @@ Discord keeps working at every step.
    stop"). **An inbox, "Later" and voice, built 2026-12-25** (`needs-you.md`, "Snooze",
    and `app-server.md`, "Voice" and "Https"). **Starting a session in any project, typed
    or spoken, and choosing mode, effort and model, built 2026-12-25** (`app-server.md`,
-   "Mode, effort and model"). Those were the most used taps left in Discord: from
-   2026-12-11 on 72 for a new session, 41 and 25 for the mode, 12 for the effort, and
-   nothing else reached 10. Not there yet: pictures, steer, retry, search, approvals, a
-   paused chain, push.
+   "Mode, effort and model"). **An app to install on Android and on the Linux desktop,
+   and devices managed in the app itself, built 2026-12-25** (`shells.md`, and
+   `app-server.md`, "Devices"). Starting sessions and changing settings were the most used taps left in
+   Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode, 12 for the
+   effort, and nothing else reached 10. Not there yet: pictures, steer, retry, search,
+   approvals, a paused chain, push.
 5. **Discord becomes one of two front ends**, and after that the owner leaves it
    (decided 2026-12-25). Guests stay on Discord. The app is owner-only, with no guest
    path.
+
+**What comes next, and why in this order:**
+
+- **Notifications.** Without them the owner still has to look at Discord to know that
+  something needs them. The login is in the page's own storage, where the native code of
+  the app cannot reach it, and it should stay there: it can do everything. So the page
+  hands the app a second credential that can only receive pings and nothing else, over a
+  message listener that Android binds to the one address of the bot. Still to be chosen
+  is what carries the ping: Firebase (reliable while the phone sleeps, and it passes
+  Google) or a connection of our own (nobody in between, and the phone's battery saver
+  works against it). Either way it takes one new APK.
+- **A way in without Discord.** Pairing codes live in the bot's memory, so a command on
+  this machine has to ask the running bot for one. Until that exists `/app pair` is the
+  only way in when no device is left, and Discord cannot go.
 
 ## 6. Guards against the Telegram failure
 
@@ -257,10 +274,11 @@ The same drift will hit Discord once the owner moves, and guests stay there
 
 - Instant feel: local copy first, sync behind it. Replies that resume after a
   dropped connection.
-- Push notifications with action buttons.
-- Long-press app icon shortcuts ("new session in <repo>"), supported for
-  installed web apps on Android per web.dev. A live home-screen widget is
-  unconfirmed and likely needs a thin Android wrapper.
+- An app to install, on Android and on the PC. **Status: built 2026-12-25**
+  (`shells.md`), not tried on a phone yet.
+- Push notifications with action buttons, see "What comes next" in section 5.
+- Long-press app icon shortcuts ("new session in <repo>") and a home-screen widget.
+  Both are possible now that there is an Android app.
 - PC: the same app with 2-3 sessions side by side, syntax highlighting, themes,
   keyboard shortcuts.
 
@@ -303,8 +321,8 @@ app in a desktop browser at phone size with an invented bot. The owner has the
 read-only app on their phone since 2026-12-24. Typing and tapping were only checked
 in that browser: how the text box behaves above a real phone keyboard is open. Merge,
 discard and stop were tried on a throwaway repo and on the invented bot, not yet on a
-real session. The usage numbers are one month of logs. The PWA limits (push buttons,
-widgets, background recording) are unverified on the owner's phone. The phase order comes from
+real session. The usage numbers are one month of logs. What was and was not tried of the
+installed apps is in `shells.md`. The phase order comes from
 reading the code; what is left of phases 3 to 5 has not been sized or tried. The
 Telegram reading in section 3 is inferred from commit counts, since no reason for the
 strip was recorded.

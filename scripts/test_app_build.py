@@ -3,8 +3,9 @@
 
 Three parts, and only the first always runs:
 
-1. What git would push from app/: no home folders, e-mail addresses, real
-   Discord ids or em dashes, and no installed packages or build output.
+1. What git would push from app/ and shells/: no home folders, e-mail
+   addresses, real Discord ids, real addresses in a Tailscale network or em
+   dashes, and no installed packages or build output.
 2. ``scripts/app_build.py`` against a tiny fake app without dependencies. Every
    way a build can fail must leave the previous one live. Needs npm, no network.
 3. The app's type check and unit tests. Needs ``app/node_modules``.
@@ -57,9 +58,12 @@ def git(*args: str) -> subprocess.CompletedProcess[str]:
 
 PRIVATE = {
     "home folder": re.compile(r"(?<!\w)/(?:home|Users)/[A-Za-z]|[A-Za-z]:\\+Users\\"),
-    "e-mail address": re.compile(r"[\w.+-]+@[\w-]+\.[A-Za-z]{2,}"),
+    # The address rules need a made-up address with a user in front of it.
+    "e-mail address": re.compile(r"[\w.+-]+@(?!box\.example\.ts\.net)[\w-]+\.[A-Za-z]{2,}"),
     # Sample ids all start with 90000000, which no Discord id does.
     "Discord id": re.compile(r"(?<!\d)(?!90000000)\d{17,20}(?!\d)"),
+    # An invented one is short or ends in "example".
+    "Tailscale name": re.compile(r"\b\w[\w-]{3,}(?<!example)\.ts\.net", re.I),
     "em dash": re.compile("\u2014"),
 }
 
@@ -74,17 +78,21 @@ def private_things(text: str) -> list[str]:
 
 
 def test_nothing_private() -> None:
-    print("what git would push from app/")
-    for bad in ("/home/" + "someone/x", "C:\\" + "Users\\x", "a.b@" + "example.com", "1" * 18, "a \u2014 b"):  # portability: ok
+    print("what git would push from app/ and shells/")
+    for bad in ("/home/" + "someone/x", "C:\\" + "Users\\x", "a.b@" + "example.com", "1" * 18):  # portability: ok
+        check(f"the scan sees {bad!r}", private_things(bad))
+    for bad in ("pc.tail12" + "ab.ts.net", "my-pc" + ".ts.net", "a \u2014 b"):
         check(f"the scan sees {bad!r}", private_things(bad))
     for good in ("#/dense/home/1", "90000000" + "0" * 11, "discord.com/channels/@me", "react@19.3.1"):  # portability: ok
         check(f"the scan lets {good!r} pass", not private_things(good))
+    for good in ("https://pc.example.ts.net", "a.ts.net", "https://someone@box.example.ts.net", "https://-box.ts.net"):
+        check(f"the scan lets {good!r} pass", not private_things(good))
 
-    tracked = git("ls-files", "-z", "app").stdout.split("\0")
+    tracked = git("ls-files", "-z", "app", "shells").stdout.split("\0")
     # Files that are not committed yet count too, or this would only fail later.
-    fresh = git("ls-files", "-z", "--others", "--exclude-standard", "app").stdout.split("\0")
+    fresh = git("ls-files", "-z", "--others", "--exclude-standard", "app", "shells").stdout.split("\0")
     files = sorted({f for f in [*tracked, *fresh] if f and (ROOT / f).is_file()})
-    check("app/ has files", files)
+    check("both have files", {Path(f).parts[0] for f in files} == {"app", "shells"})
     found = []
     for name in files:
         # Other people's package names and addresses, written by npm.
@@ -242,7 +250,11 @@ def test_prune(tmp: Path) -> None:
     except OSError as exc:
         print(f"  [SKIP] this machine cannot make symlinks: {exc}")
         return
+    # Where the Android app is, which scripts/shell_build.py puts there.
+    (out / "shells").mkdir()
+    (out / "shells" / "own-app.apk").write_bytes(b"x")
     app_build.prune(out)
+    check("the Android app next to them stays", (out / "shells" / "own-app.apk").is_file())
     left = {p.name for p in (out / "builds").iterdir()}
     kept = {names[0], *names[-3:], "my-own-folder"}
     check("keeps the newest three, the live one and what is not ours, each with its note",
@@ -311,7 +323,10 @@ def test_app(npm: str) -> None:
                     app_build.stop_tree(proc)
                     code = "timeout"
                 log.seek(0)
-                check(f"npm run {script}", code == 0, f"({code})\n" + log.read()[-4000:])
+                said = re.sub(r"\x1b\[[0-9;]*m", "", log.read())
+                # The end is mostly one big page dump, so the names come first.
+                names = [line.strip() for line in said.splitlines() if re.match(r"\s*(FAIL|\w*Error:) ", line)]
+                check(f"npm run {script}", code == 0, "\n".join([f"({code})", *names[:20], said[-3000:]]))
         finally:
             for _, proc, log in running:
                 if proc.poll() is None:
