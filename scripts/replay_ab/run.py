@@ -30,7 +30,13 @@ nothing.
 At most ``concurrency`` runs at a time (default 2), each one held back while
 the sessions slice is short of room. A run starts only if the recorded spend
 plus every in-flight run's own cap still fits under the total, so the total
-is a ceiling and not a point past which starts merely stop.
+is a ceiling and not a point past which starts merely stop. What a run counts
+for, also one that was stopped or crashed, is ``cost.charge``'s to say, and a
+``cost.Ledger`` on disk makes the ceiling hold over several invocations.
+
+A job may carry a ``decide`` callback. It gets every stream event as it is
+written, and the first verdict it returns ends the run: the whole scope is
+killed, since what the session would do next is no longer the question.
 """
 
 from __future__ import annotations
@@ -45,7 +51,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from common import LIVE_ROOT, RUNS_ROOT, under, write_json
+import cost
+from common import CHECKOUT, LIVE_ROOT, RUNS_ROOT, under, write_json
 
 # Top-level (no dash) since 2026-12-09, so it sits directly under user@.service.
 SLICE = "claudesessions.slice"
@@ -71,6 +78,11 @@ ACCOUNT_PRIVATE = ("projects", "file-history", "plans", "todos", "session-env",
 # Files rather than directories: masked with /dev/null.
 ACCOUNT_PRIVATE_FILES = ("history.jsonl",)
 
+# The scripts behind the hooks the bot installs in every build worktree. The
+# checkout they live in is hidden, and a hook whose script is missing exits 2,
+# which the CLI reads as "block this call".
+HOOKS_DIR = CHECKOUT / "bot" / "claude" / "hooks"
+
 
 @dataclass
 class Job:
@@ -87,6 +99,13 @@ class Job:
     # Throws this replicate's sandbox away and returns a fresh Job for it, so a
     # run an account limit cut short can start again from the same point.
     rebuild: object = None
+    # The rest is for point cases (points.py), which bring their own sandbox.
+    launch: object = None      # (cmd, unit) -> the full argv; None means ``wrap``
+    env: dict | None = None    # None means ``child_env(account)``
+    decide: object = None      # (event) -> a verdict dict that ends the run, or None
+    hidden: list | None = None  # what find_peeks looks for, and what it lets pass
+    kept: list | None = None
+    launched: bool = False     # the process exists, so the attempt costs money
 
 
 def finalize_command(cmd: list[str], *, budget_usd: float) -> list[str]:
@@ -122,7 +141,8 @@ def hidden_paths(*, account: str | Path | None, live_root: Path = LIVE_ROOT,
     accounts = {p.resolve() for p in home.glob(".claude*") if p.is_dir()}
     if own:
         accounts.add(own)
-    out = [live_root, runs_root]
+    # Old copies of the checkout sit beside it (claude-telegram-bot.stale-...).
+    out = [live_root, *sorted(live_root.parent.glob(live_root.name + ".*")), runs_root]
     for acct in sorted(accounts):
         if acct == own:
             out += [acct / n for n in ACCOUNT_PRIVATE + ACCOUNT_PRIVATE_FILES]
@@ -146,6 +166,8 @@ def kept_paths(repo: Path, *, project_dir: Path | None = None, live_root: Path =
         # the bot points into the hidden checkout, so an import that misses
         # the clone fails instead of quietly loading the shipped solution.
         out.append((venv, "ro"))
+    if HOOKS_DIR.is_dir():
+        out.append((HOOKS_DIR, "ro"))
     if project_dir:
         out.append((project_dir, "rw"))
     out.append((repo, "rw"))
@@ -300,49 +322,95 @@ def overflow_shaped(res: dict) -> bool:
     return bool(res.get("is_error")) and "prompt is too long" in (res.get("result_text") or "").lower()
 
 
+def _feed(proc: subprocess.Popen, text: str) -> None:
+    try:
+        proc.stdin.write(text)
+        proc.stdin.close()
+    except OSError:
+        pass   # it ended without reading its prompt; the exit code says so
+
+
+def _follow(proc: subprocess.Popen, stream: Path, job: Job, poll_s: float = 0.5):
+    """Wait for the run: (verdict or None, timed out)."""
+    deadline = time.monotonic() + job.timeout_s
+    rest = b""
+    with open(stream, "rb") as fh:
+        while True:
+            over = proc.poll() is not None      # asked first, so its last lines are still read
+            if job.decide:
+                *lines, rest = (rest + fh.read()).split(b"\n")
+                for line in lines:
+                    try:
+                        ev = json.loads(line)
+                    except ValueError:
+                        continue
+                    verdict = job.decide(ev) if isinstance(ev, dict) else None
+                    if verdict:
+                        return verdict, False
+            if over:
+                return None, False
+            if time.monotonic() >= deadline:
+                return None, True
+            time.sleep(poll_s)
+
+
+def _kill_scope(proc: subprocess.Popen, unit: str, *, at_once: bool) -> None:
+    for sig in ("SIGKILL",) if at_once else ("SIGTERM", "SIGKILL"):
+        subprocess.run(["systemctl", "--user", "kill", f"--signal={sig}", unit], capture_output=True)
+        try:
+            proc.wait(timeout=30)
+            return
+        except subprocess.TimeoutExpired:
+            continue
+    proc.kill()
+    proc.wait()
+
+
 def run_one(job: Job, *, log=print) -> dict:
     job.workdir.mkdir(parents=True, exist_ok=True)
     unit = f"replay-ab-{re.sub(r'[^A-Za-z0-9]+', '-', job.label)}-{secrets.token_hex(3)}.scope"
-    cmd = wrap(finalize_command(job.cmd, budget_usd=job.budget_usd), repo=job.repo, unit=unit,
-               account=job.account, project_dir=job.project_dir)
+    if job.launch:
+        cmd = job.launch(job.cmd, unit)
+    else:
+        cmd = wrap(finalize_command(job.cmd, budget_usd=job.budget_usd), repo=job.repo, unit=unit,
+                   account=job.account, project_dir=job.project_dir)
     write_json(job.workdir / "command.json", {"cmd": cmd, "unit": unit})
     stream = job.workdir / "stream.jsonl"
     started = time.time()
     log(f"  start {job.label}")
+    verdict, timed_out = None, False
     with open(stream, "w", encoding="utf-8") as out, \
             open(job.workdir / "stderr.log", "w", encoding="utf-8") as err:
-        proc = subprocess.Popen(cmd, cwd=str(job.repo), env=child_env(job.account),
+        proc = subprocess.Popen(cmd, cwd=str(job.repo),
+                                env=child_env(job.account) if job.env is None else job.env,
                                 stdin=subprocess.PIPE, stdout=out, stderr=err, text=True)
+        job.launched = True
+        threading.Thread(target=_feed, args=(proc, job.prompt), daemon=True).start()
         try:
-            proc.communicate(job.prompt, timeout=job.timeout_s)
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            subprocess.run(["systemctl", "--user", "kill", "--signal=SIGTERM", unit],
-                           capture_output=True)
-            try:
-                proc.wait(timeout=30)
-            except subprocess.TimeoutExpired:
-                subprocess.run(["systemctl", "--user", "kill", "--signal=SIGKILL", unit],
-                               capture_output=True)
-                proc.wait()
+            verdict, timed_out = _follow(proc, stream, job)
+        finally:
+            if proc.poll() is None:
+                _kill_scope(proc, unit, at_once=not timed_out)
     wall = time.time() - started
     res = summarize_stream(
         stream,
-        hidden=hidden_paths(account=job.account),
-        kept=[p for p, _ in kept_paths(job.repo, project_dir=job.project_dir)],
+        hidden=hidden_paths(account=job.account) if job.hidden is None else job.hidden,
+        kept=[p for p, _ in kept_paths(job.repo, project_dir=job.project_dir)]
+        if job.kept is None else job.kept,
     )
     stderr_tail = (job.workdir / "stderr.log").read_text(encoding="utf-8", errors="replace")[-2000:]
     res.update({
         "label": job.label, "returncode": proc.returncode, "timed_out": timed_out,
-        "wall_s": round(wall, 1), "unit": unit,
+        "wall_s": round(wall, 1), "unit": unit, "verdict": verdict,
+        "charged": cost.charge(stream, job.budget_usd),
         "resume_failed": "No conversation found" in stderr_tail
                          or "No conversation found" in (res.get("result_text") or ""),
         "stderr_tail": stderr_tail[-600:],
     })
     write_json(job.workdir / "run.json", res)
     log(f"  done  {job.label}: rc={proc.returncode} turns={res.get('num_turns')} "
-        f"cost=${res.get('total_cost_usd') or 0:.2f} wall={wall:.0f}s"
+        f"cost=${res['charged']['cost']:.2f} ({res['charged']['kind']}) wall={wall:.0f}s"
+        + (f" {verdict.get('verdict')}" if verdict else "")
         + (f" PEEKED at {len(res['peeks'])} hidden path(s)" if res.get("peeks") else ""))
     job.result = res
     return res
@@ -355,15 +423,9 @@ def summarize_stream(path: Path, *, hidden: list[Path] = (), kept: list[Path] = 
     compactions = 0
     session_id = None
     result: dict = {}
-    try:
-        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    except OSError:
-        lines = []
-    for line in lines:
-        try:
-            ev = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    results: list[dict] = []
+    week = None
+    for ev in cost.read_events(path):
         t = ev.get("type")
         if t == "system":
             if ev.get("subtype") == "init":
@@ -377,6 +439,11 @@ def summarize_stream(path: Path, *, hidden: list[Path] = (), kept: list[Path] = 
                     inputs.append(json.dumps(b.get("input"), ensure_ascii=False))
         elif t == "result":
             result = ev
+            results.append(ev)
+        elif t == "rate_limit_event":
+            windows = (ev.get("rate_limit_info") or {}).get("unifiedWindows") or {}
+            used = (windows.get("seven_day") or {}).get("utilization")
+            week = max(week or 0.0, used) if isinstance(used, (int, float)) else week
     usage = result.get("usage") or {}
     return {
         "session_id": session_id or result.get("session_id"),
@@ -384,6 +451,8 @@ def summarize_stream(path: Path, *, hidden: list[Path] = (), kept: list[Path] = 
         "subtype": result.get("subtype"),
         "num_turns": result.get("num_turns"),
         "total_cost_usd": result.get("total_cost_usd", result.get("cost_usd")),
+        "own_cost_usd": cost.own_cost(results),
+        "week_used": week,
         "duration_ms": result.get("duration_ms"),
         "input_tokens": usage.get("input_tokens"),
         "output_tokens": usage.get("output_tokens"),
@@ -396,14 +465,31 @@ def summarize_stream(path: Path, *, hidden: list[Path] = (), kept: list[Path] = 
     }
 
 
+def _spent(job: Job, res: dict) -> dict:
+    """What an attempt counts for in the ledger."""
+    if "charged" in res:
+        return res["charged"]
+    if "error" in res:      # it raised: nothing if there never was a process
+        return cost.charge(job.workdir / "stream.jsonl", job.budget_usd) if job.launched else cost.FREE
+    said = float(res.get("total_cost_usd") or 0.0)
+    return {"cost": said, "measured": said, "estimated": 0.0, "kind": "measured"}
+
+
 def run_all(jobs: list[Job], *, concurrency: int = 2, total_cap_usd: float = 20.0,
             min_headroom_mb: float = 8192, on_done=None, log=print,
-            limit_wait_s: int = 900, limit_retries: int = 40) -> list[dict]:
+            limit_wait_s: int = 900, limit_retries: int = 40,
+            ledger: cost.Ledger | None = None, stop_at_week: float | None = None,
+            max_secs: float | None = None) -> list[dict]:
     """Run jobs at bounded concurrency under a total spend ceiling.
 
     A job that cannot run, or whose scoring raises, is recorded and the queue
     moves on: one bad replicate must not silently end the round. A job never
-    started is marked ``{"skipped": True}`` on ``job.result``.
+    started is marked ``{"skipped": True}`` on ``job.result``, with why.
+
+    Every attempt is written to ``ledger``, retries included, so the ceiling
+    counts what earlier invocations spent. Without one it covers this call.
+    ``stop_at_week`` ends the round once a run reports that much of the
+    account's week as used, ``max_secs`` once that much time has passed.
 
     A run the account's usage limit ended (``limit_shaped``) is not a result.
     Its sandbox is rebuilt and it runs again after ``limit_wait_s``, up to
@@ -415,66 +501,101 @@ def run_all(jobs: list[Job], *, concurrency: int = 2, total_cap_usd: float = 20.
     no retry: the same transcript and files overflow the same way every time.
     """
     cond = threading.Condition()
-    spent = [0.0]
-    reserved = [0.0]
+    ledger = ledger or cost.Ledger()
+    flying = [0]
+    week = [0.0]
+    began = time.monotonic()
     queue = list(jobs)
     results: list[dict] = []
 
-    def skip_rest() -> None:
-        log(f"  spend cap ${total_cap_usd:.2f} reached, skipping {len(queue)} run(s)")
-        for j in queue:
-            j.result = {"label": j.label, "skipped": True}
-        queue.clear()
-        cond.notify_all()
+    def why_stop() -> str | None:
+        if stop_at_week is not None and week[0] >= stop_at_week:
+            return f"{week[0]:.0%} of the account's week is used"
+        if max_secs is not None and time.monotonic() - began >= max_secs:
+            return "out of time for this round"
+        return None
+
+    def room(job: Job) -> tuple[str | None, str]:
+        """Under ``cond``: (ledger id, "") for a start, (None, why) for no start."""
+        while True:
+            why = why_stop()
+            if why:
+                return None, why
+            if ledger.total() + job.budget_usd <= total_cap_usd:
+                flying[0] += 1
+                return ledger.start(job.label, job.budget_usd), ""
+            if not flying[0]:
+                return None, f"spend cap ${total_cap_usd:.2f} reached"
+            # A run in flight may come in under its own cap and leave room;
+            # wait for it rather than give up early.
+            cond.wait()
+
+    def skip(left: list[Job], why: str) -> None:
+        log(f"  {why}, skipping {len(left)} run(s)")
+        for j in left:
+            j.result = {"label": j.label, "skipped": True, "why": why}
+
+    def attempt(job: Job, rid: str) -> dict:
+        try:
+            wait_for_room(min_headroom_mb, log=log)
+            res = run_one(job, log=log)
+        except Exception as e:  # noqa: BLE001
+            res = {"label": job.label, "error": f"{type(e).__name__}: {e}"}
+            log(f"  {job.label} could not run: {res['error']}")
+        job.result = res
+        with cond:
+            ledger.finish(rid, _spent(job, res))
+            flying[0] -= 1
+            week[0] = max(week[0], res.get("week_used") or 0.0)
+            cond.notify_all()
+        return res
 
     def worker() -> None:
         while True:
             with cond:
-                while True:
-                    if not queue:
-                        return
-                    job = queue[0]
-                    if spent[0] + reserved[0] + job.budget_usd <= total_cap_usd:
-                        break
-                    if not reserved[0]:
-                        skip_rest()
-                        return
-                    # A run in flight may come in under its own cap and
-                    # leave room; wait for it rather than give up early.
-                    cond.wait()
+                if not queue:
+                    return
+                job = queue[0]
+                rid, why = room(job)
+                if not queue or queue[0] is not job:     # waiting let another worker in
+                    if rid:
+                        ledger.finish(rid, cost.FREE)
+                        flying[0] -= 1
+                        cond.notify_all()
+                    continue
+                if rid is None:
+                    skip(queue, why)
+                    queue.clear()
+                    cond.notify_all()
+                    return
                 queue.pop(0)
-                reserved[0] += job.budget_usd
-            try:
-                tries = 0
-                while True:
-                    wait_for_room(min_headroom_mb, log=log)
-                    res = run_one(job, log=log)
-                    if overflow_shaped(res):
-                        res["overflow"] = True
-                        job.result = res
-                        log(f"  {job.label} did not fit the context window, left unscored")
-                        break
-                    if not limit_shaped(res):
-                        break
-                    if not job.rebuild or tries >= limit_retries:
-                        res["limit_hit"] = True
-                        job.result = res
-                        log(f"  {job.label} ended on a usage limit, left unscored")
-                        break
-                    tries += 1
-                    log(f"  {job.label} hit a usage limit, retry {tries}/{limit_retries} "
-                        f"in {limit_wait_s}s")
-                    time.sleep(limit_wait_s)
-                    job = job.rebuild()
-            except Exception as e:  # noqa: BLE001
-                res = {"label": job.label, "error": f"{type(e).__name__}: {e}"}
-                job.result = res
-                log(f"  {job.label} could not run: {res['error']}")
+            tries = 0
+            while True:
+                res = attempt(job, rid)
+                if overflow_shaped(res):
+                    res["overflow"] = True
+                    log(f"  {job.label} did not fit the context window, left unscored")
+                    break
+                if not limit_shaped(res):
+                    break
+                if not job.rebuild or tries >= limit_retries:
+                    res["limit_hit"] = True
+                    log(f"  {job.label} ended on a usage limit, left unscored")
+                    break
+                tries += 1
+                log(f"  {job.label} hit a usage limit, retry {tries}/{limit_retries} "
+                    f"in {limit_wait_s}s")
+                time.sleep(limit_wait_s)
+                fresh = job.rebuild()
+                with cond:
+                    rid, why = room(fresh)
+                if rid is None:
+                    res["limit_hit"] = True
+                    log(f"  {job.label}: {why}, not tried again")
+                    break
+                job = fresh
             with cond:
-                reserved[0] -= job.budget_usd
-                spent[0] += float(res.get("total_cost_usd") or 0.0)
                 results.append(res)
-                cond.notify_all()
             if on_done and "error" not in res and not res.get("limit_hit") and not res.get("overflow"):
                 try:
                     on_done(job)

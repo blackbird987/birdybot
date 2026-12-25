@@ -6,8 +6,9 @@ so importing it in-process from this harness would point it at whatever the
 harness was launched from. The one place that needs it (``prompt.py``) runs
 it in a child process with a scratch cwd instead.
 
-``bot.procutil`` and ``bot.claude.session_fork`` are stdlib-only and are
-imported directly.
+``bot.procutil`` is stdlib-only and is imported directly. So is
+``bot.claude.session_fork``, which has been reading ``bot.config`` since
+85ea18c, so run these files with the install's virtualenv python.
 """
 
 from __future__ import annotations

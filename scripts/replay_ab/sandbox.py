@@ -25,12 +25,13 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import prompt as prompt_mod
 from common import assert_outside_live_data, git
 from bot.claude.session_fork import encode_project_path, fork_session
-
 
 
 @dataclass
@@ -60,18 +61,20 @@ def check_clone_path(dest: Path) -> None:
         )
 
 
-def make_clone(source_repo: Path, base_sha: str, dest: Path) -> Path:
+def make_clone(source_repo: Path, base_sha: str, dest: Path, *, main: str = "master",
+               work: str | None = "replay") -> Path:
     assert_outside_live_data(dest)
     check_clone_path(dest)
     if dest.exists():
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
-    git(dest, "init", "-q", "-b", "master")
+    git(dest, "init", "-q", "-b", main)
     git(dest, "fetch", "-q", "--no-tags", str(source_repo), base_sha, timeout=600)
-    git(dest, "checkout", "-q", "-B", "master", base_sha)
+    git(dest, "checkout", "-q", "-B", main, base_sha)
     # The session works on its own branch, as a build does in its worktree;
     # the prompt's location block names it.
-    git(dest, "checkout", "-q", "-b", "replay")
+    if work:
+        git(dest, "checkout", "-q", "-b", work)
     # FETCH_HEAD names the source path; nothing else in the clone does.
     (dest / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
     return dest
@@ -118,6 +121,32 @@ def apply_arm_files(repo: Path, files: dict[str, str]) -> str:
     return git(repo, "rev-parse", "HEAD")
 
 
+def install_hooks(repo: Path, *, project: Path, mounted: Path, launch) -> None:
+    """The hooks the bot puts in every build worktree, by the bot's own installer.
+
+    ``launch`` boxes the child in: the installer also adds the settings file to
+    the exclude list of ``project``, which for a whole-build replay is the live
+    checkout. That write must not land, so the clone gets the line here.
+    """
+    with tempfile.TemporaryDirectory(prefix="replay_ab_hooks_") as scratch:
+        prompt_mod.run_child(["--hooks", str(project), str(mounted)], scratch=Path(scratch),
+                             launch=lambda cmd: launch(cmd, [Path(scratch)]))
+    settings = repo / ".claude" / "settings.local.json"
+    if "worktree_guard.py" not in settings.read_text(encoding="utf-8"):
+        raise RuntimeError(f"the bot's hooks are not in {settings}")
+    with open(repo / ".git" / "info" / "exclude", "a", encoding="utf-8") as fh:
+        fh.write("\n.claude/settings.local.json\n")
+
+
+def _read_only_disk(repo: Path):
+    """``launch`` for a whole-build clone: it can write the clone and nothing else."""
+    def launch(cmd: list[str], writable: list[Path]) -> list[str]:
+        binds = [x for p in [repo, *writable] for x in ("--bind", str(p), str(p))]
+        return ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+                "--die-with-parent", *binds, "--chdir", str(writable[0]), "--", *cmd]
+    return launch
+
+
 def fork_into(account: Path, transcript: Path, cut_uuid: str, repo: Path) -> tuple[str, Path]:
     project_dir = account / "projects" / encode_project_path(str(repo))
     assert_outside_live_data(project_dir)
@@ -132,6 +161,7 @@ def build(case, root: Path, arm_files: dict[str, str] | None = None) -> Sandbox:
     problems = check_contamination(repo, [case.ref_tip, case.merge_sha])
     if problems:
         raise RuntimeError("sandbox can see the solution: " + "; ".join(problems))
+    install_hooks(repo, project=Path(case.repo_path), mounted=repo, launch=_read_only_disk(repo))
     start = apply_arm_files(repo, arm_files or {})
     sid = project_dir = None
     if case.session_id and case.cut_uuid:
