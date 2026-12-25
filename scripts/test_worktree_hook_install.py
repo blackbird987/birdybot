@@ -103,7 +103,7 @@ def _check_settings(repo: Path, wt_dir: Path) -> None:
         rc = _run_hook(command, {"file_path": str(repo / "leak.txt")})
         check("installed guard blocks a write into the main repo", rc == 2, f"exit {rc}")
 
-    for event in ("PreToolUse", "PostToolUse"):
+    for event in ("PreToolUse", "PostToolUse", "PostToolUseFailure"):
         mutex = [e for e in hooks.get(event, [])
                  if e.get("_owner") == "claude-telegram-bot-test-mutex"]
         check(f"test-mutex {event} entry installed", len(mutex) == 1,

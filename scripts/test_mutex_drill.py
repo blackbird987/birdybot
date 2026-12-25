@@ -46,6 +46,24 @@ def run_hook(phase: str, wt: Path, repo: Path, command: str,
     )
 
 
+def tracked(event: str, wt: Path, repo: Path, call: str, *, background: bool = False,
+            moved: bool = False) -> int:
+    """A hook call as the installers write it now. Shapes from a CLI 2.1.354 probe."""
+    envelope: dict = {
+        "hook_event_name": event, "tool_name": "Bash", "tool_use_id": call,
+        "tool_input": {"command": "pytest", **({"run_in_background": True} if background else {})},
+    }
+    if event == "PostToolUse":
+        envelope["tool_response"] = {
+            "stdout": "", **({"backgroundTaskId": "b1"} if background or moved else {}),
+        }
+    return subprocess.run(
+        [sys.executable, str(HOOK), "pre" if event == "PreToolUse" else "post",
+         str(wt), str(repo), "track-calls"],
+        input=json.dumps(envelope), capture_output=True, text=True, env=FAST_ENV, timeout=30,
+    ).returncode
+
+
 def check(name: str, cond: bool, detail: str = "") -> None:
     global _passed
     if not cond:
@@ -178,6 +196,65 @@ def main() -> None:
         check("non-holder backstop no-op", lock_dir(repo).exists())
         ClaudeRunner._release_test_mutex(str(repo), str(wt_a))
         check("holder backstop releases", not lock_dir(repo).exists())
+
+        print("scenario: a suite in the background keeps the lock until it ends")
+        ended = lambda wt, call: ClaudeRunner._release_test_mutex_call(str(repo), str(wt), call)  # noqa: E731
+        held = lambda: owner_of(repo) == str(wt_a)  # noqa: E731
+        tracked("PreToolUse", wt_a, repo, "toolu_1", background=True)
+        tracked("PostToolUse", wt_a, repo, "toolu_1", background=True)
+        check("held after the launch", held())
+        check("a sibling is still refused", tracked("PreToolUse", wt_b, repo, "toolu_9") == 2)
+        ended(wt_a, "toolu_other")
+        check("another job ending does not release it", held())
+        ended(wt_b, "toolu_1")
+        check("another session cannot release it", held())
+        ended(wt_a, "toolu_1")
+        check("its own end releases it", not lock_dir(repo).exists())
+
+        print("scenario: a foreground suite beside one in the background")
+        tracked("PreToolUse", wt_a, repo, "toolu_1", background=True)
+        tracked("PostToolUse", wt_a, repo, "toolu_1", background=True)
+        tracked("PreToolUse", wt_a, repo, "toolu_2")
+        tracked("PostToolUse", wt_a, repo, "toolu_2")
+        check("the foreground one ending does not release it", held())
+        tracked("PreToolUse", wt_a, repo, "toolu_3")
+        ended(wt_a, "toolu_1")
+        check("nor the background one while the other runs", held())
+        tracked("PostToolUse", wt_a, repo, "toolu_3")
+        check("the last one does", not lock_dir(repo).exists())
+
+        print("scenario: the CLI moves a slow suite to the background")
+        tracked("PreToolUse", wt_a, repo, "toolu_1")
+        tracked("PostToolUse", wt_a, repo, "toolu_1", moved=True)
+        check("held while it runs on", held())
+        ended(wt_a, "toolu_1")
+        check("released when it ends", not lock_dir(repo).exists())
+        tracked("PreToolUse", wt_a, repo, "toolu_1")
+        ended(wt_a, "toolu_1")
+        tracked("PostToolUse", wt_a, repo, "toolu_1", moved=True)
+        check("free when the runner saw the end before the hook ran", not lock_dir(repo).exists())
+
+        print("scenario: a red suite in the foreground")
+        tracked("PreToolUse", wt_a, repo, "toolu_1")
+        tracked("PostToolUseFailure", wt_a, repo, "toolu_1")
+        check("releases the lock", not lock_dir(repo).exists())
+
+        print("scenario: how old a lock may get")
+        tracked("PreToolUse", wt_a, repo, "toolu_1", background=True)
+        meta = json.loads((lock_dir(repo) / "owner.json").read_text())
+        meta["acquired_at"] = time.time() - 7000
+        (lock_dir(repo) / "owner.json").write_text(json.dumps(meta))
+        check("a two hour job is not stolen", tracked("PreToolUse", wt_b, repo, "toolu_9") == 2)
+        check("not by an old style hook either", run_hook("pre", wt_b, repo, "pytest").returncode == 2)
+        meta["acquired_at"] = time.time() - 8000
+        (lock_dir(repo) / "owner.json").write_text(json.dumps(meta))
+        check("one past every limit is", tracked("PreToolUse", wt_b, repo, "toolu_9") == 0)
+        ClaudeRunner._release_test_mutex(str(repo), str(wt_b))
+
+        print("scenario: the runner's release after the run ignores the markers")
+        tracked("PreToolUse", wt_a, repo, "toolu_1", background=True)
+        ClaudeRunner._release_test_mutex(str(repo), str(wt_a))
+        check("released", not lock_dir(repo).exists())
 
         print(f"\nALL PASS ({_passed} checks)")
     finally:

@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from bot import config
+from bot.claude.hooks import test_mutex
 from bot.fsutil import is_env_file, is_within, read_contained_text
 from bot.platform.redact import _ENV_SECRET_NAMES
 from bot.procutil import run_capture
@@ -496,14 +497,14 @@ def _hook_entries(hook_cfg: str, working_dir: str, repo_path: str, is_worktree: 
             }],
         })
     if config.TEST_MUTEX_ENABLED and (_HOOKS_DIR / "test_mutex.py").is_file():
-        for event, phase, timeout in (("PreToolUse", "pre", 90), ("PostToolUse", "post", 15)):
+        for event, phase, timeout in test_mutex.HOOK_EVENTS:
             hooks.setdefault(event, []).append({
                 "matcher": "Bash",
                 "hooks": [{
                     "type": "command",
                     "command": (
                         f'"{python_exe}" "{_HOOKS_DIR / "test_mutex.py"}" {phase} '
-                        f'"{working_dir}" "{repo_path}"'
+                        f'"{working_dir}" "{repo_path}" {test_mutex.TRACK_CALLS}'
                     ),
                     "timeout": timeout,
                 }],

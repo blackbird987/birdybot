@@ -40,6 +40,9 @@ This test pins these contracts:
      still terminated.
   7. **Bounds a job that never ends**: past END_OF_TURN_BACKGROUND_MAX_SECS the
      run is ended, and the report says the job did not finish.
+  8. **Says which tool call a job belonged to when it ends**, so the test lock
+     is released for a suite in the background. Event order is from a live CLI
+     2.1.354 probe.
 
 Run: ``python scripts/test_runner_watchdog.py``  (exit 0 on pass).
 """
@@ -566,6 +569,58 @@ async def test_background_ceiling(tmp: str, store: StateStore) -> list[str]:
     return failures
 
 
+def _bash_call(call: str, **tool_input) -> dict:
+    return {
+        "type": "assistant", "session_id": SESSION_ID,
+        "message": {"role": "assistant", "stop_reason": None, "content": [
+            {"type": "tool_use", "id": call, "name": "Bash",
+             "input": {"command": "./suite.sh", **tool_input}},
+        ]},
+    }
+
+
+def _task_started(call: str, task: str = "b0") -> dict:
+    return {"type": "system", "subtype": "task_started", "task_id": task,
+            "tool_use_id": call, "task_type": "local_bash", "session_id": SESSION_ID}
+
+
+def _tool_error(call: str) -> dict:
+    return {"type": "user", "session_id": SESSION_ID, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": call, "is_error": True, "content": "refused"},
+    ]}}
+
+
+async def test_job_end_names_its_call(tmp: str, store: StateStore) -> list[str]:
+    failures: list[str] = []
+    repo_dir = os.path.join(tmp, "wd_bg_call")
+    os.makedirs(repo_dir, exist_ok=True)
+    runner = ClaudeRunner(store=store)
+    released: list[str] = []
+    runner._release_test_mutex_call = lambda repo, wt, call: released.append(call)  # type: ignore[method-assign]
+    runner._copy_session_from_worktree = lambda *a: None  # type: ignore[method-assign]
+    instance = _make_instance(repo_dir)
+    instance.worktree_path = os.path.join(repo_dir, ".worktrees", "t-1")
+    proc = _FakeProc()
+    _push(
+        proc,
+        _bash_call("toolu_refused", run_in_background=True), _tool_error("toolu_refused"),
+        _bash_call("toolu_a", run_in_background=True), _tasks_changed(JOB), _task_started("toolu_a"),
+        _tasks_changed(JOB, "Build"), _task_started("toolu_b", "b1"),
+        # A task that fails is reported by its own events, not a second time here.
+        _tool_error("toolu_b"),
+        _tasks_changed(JOB),
+    )
+    proc.stdout.push_eof()
+    proc.returncode = 0
+    await asyncio.wait_for(
+        runner._stream_output(proc, instance, None, None),  # type: ignore[arg-type]
+        timeout=20,
+    )
+    if released != ["toolu_refused", "toolu_b"]:
+        failures.append(f"expected the refused call and the ended job, got {released!r}")
+    return failures
+
+
 # ---------------------------------------------------------------------------
 # Suite runner
 # ---------------------------------------------------------------------------
@@ -595,6 +650,7 @@ async def _amain() -> int:
             ("no_stall_warning_during_wait", test_no_stall_warning_during_wait(tmp, store)),
             ("rearms_after_wake", test_rearms_after_wake(tmp, store)),
             ("background_ceiling", test_background_ceiling(tmp, store)),
+            ("job_end_names_its_call", test_job_end_names_its_call(tmp, store)),
         ):
             fails = await coro
             if fails:
@@ -614,7 +670,7 @@ async def _amain() -> int:
                 print(f"    - {f}")
         return 1
 
-    print("PASS: end-of-turn watchdog regression suite (8 cases)")
+    print("PASS: end-of-turn watchdog regression suite (9 cases)")
     return 0
 
 

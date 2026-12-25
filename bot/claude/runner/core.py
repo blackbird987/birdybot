@@ -1237,6 +1237,10 @@ class ClaudeRunner(
                 event = parse_stream_line(decoded)
                 if event:
                     events.append(event)
+                    # A suite in the background holds the test lock past its
+                    # hook, which runs when the job starts.
+                    for _call in watchdog.background_jobs.note(event):
+                        await self._release_mutex_after_job(instance, _call)
                     # Eagerly capture session_id so it survives early termination
                     if not captured_session_id and event.get("session_id"):
                         captured_session_id = event["session_id"]
@@ -1634,6 +1638,17 @@ class ClaudeRunner(
             await asyncio.to_thread(
                 self._release_test_mutex,
                 instance.repo_path, instance.worktree_path,
+            )
+        except Exception:
+            log.exception("Test-mutex release failed for %s", instance.id)
+
+    async def _release_mutex_after_job(self, instance: Instance, call_id: str) -> None:
+        if not instance.worktree_path:
+            return
+        try:
+            await asyncio.to_thread(
+                self._release_test_mutex_call,
+                instance.repo_path, instance.worktree_path, call_id,
             )
         except Exception:
             log.exception("Test-mutex release failed for %s", instance.id)

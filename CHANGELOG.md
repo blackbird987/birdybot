@@ -4,6 +4,7 @@
 
 ### Fixed
 - **A build may read the main checkout with git again.** The guard refused every `git -C <main repo>`, also a plain `log` or `show`, and about half of its refusals were such reads. An explicit list of reading commands now passes. Everything that can write, unknown options and `--output` are still refused.
+- **A test suite in the background keeps the test lock until it ends.** The lock was freed the moment such a suite started, so a second session could start its own beside it. The bot now frees it when the job ends, also for a suite the CLI moved to the background by itself. A red suite in the foreground frees it right away instead of at the end of the session.
 
 ## v0.102.57, Merge, discard and stop from the own app (2026-12-25)
 

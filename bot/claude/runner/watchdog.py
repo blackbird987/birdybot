@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from bot import config
 from bot.claude import memory
+from bot.claude.parser import BackgroundJobs
 from bot.claude.runner.common import _notify
 from bot.claude.runner.reaping import (
     _capture_process_snapshot,
@@ -63,6 +64,8 @@ class _Watchdog:
         # anything, a quiet session after its turn ended is waiting, not hung:
         # the CLI wakes the model when the job ends.
         self.background_tasks: list[str] = []
+        # The same tasks by the tool call that started them.
+        self.background_jobs = BackgroundJobs()
 
         self.lifetime_exceeded = False
         # Set alongside lifetime_exceeded so the failure the user reads can say
