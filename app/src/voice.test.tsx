@@ -379,7 +379,10 @@ describe("the microphone button", () => {
     expect(chips()).toEqual([]);
   });
 
-  it.each([true, false])("is where a session starts too, also when the bot can hear is %s", async (can) => {
+  it.each([
+    ["records", true],
+    ["says that the bot has no key to write it out with", false],
+  ])("%s on every screen that starts a session", async (_, can) => {
     hears = can;
     await enter();
     for (const [href, title] of [

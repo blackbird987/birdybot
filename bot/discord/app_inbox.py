@@ -257,7 +257,6 @@ class AppInbox:
         quiet.note_owner_seen(store)
         self._bot.set_thread_settings(thread_id, chosen)
         store.put_app_send(client_id, thread_id, [])
-        waiting.notify_changed()
         return SENT
 
     def sent_at(self, client_id: str) -> float | None:

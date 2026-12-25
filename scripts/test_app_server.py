@@ -1085,7 +1085,7 @@ async def test_starting_anywhere() -> None:
             tid = got["thread_id"]
             check((status, got) == (200, sent_now(s) | {"thread_id": tid}), "words and two clips start one", got)
             check(inbox.got == [(tid, "\n\n".join((WORDS, *Postbox.HEARD[:2])))] and inbox.starts[0].settings == {"effort": "low"}, "with all of that as its first message", inbox.got)
-            check((await phone.get(f"sends/aloud-0000000001"))[1] == got, "and it can be asked for by its id")
+            check((await phone.get("sends/aloud-0000000001"))[1] == got, "and it can be asked for by its id")
             with patched(web, _sent_voice=MagicMock(side_effect=AssertionError("read"))):
                 check(await phone.form(to, "aloud-0000000001", b"") == (200, got), "sent again it is answered without its clips")
             with patched(inbox, hear_secs=0.3):

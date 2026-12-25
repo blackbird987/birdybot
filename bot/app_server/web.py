@@ -335,9 +335,11 @@ _FITS: dict[str, Callable[[str], str | None]] = {
 def _settings(asked: dict) -> Settings:
     """The mode, effort and model that were sent. Null is back to the default."""
     chosen: dict[str, str | None] = {}
-    for name in _FITS.keys() & asked.keys():
+    for name, fits in _FITS.items():
+        if name not in asked:
+            continue
         value = asked[name]
-        chosen[name] = _FITS[name](value) if isinstance(value, str) else None
+        chosen[name] = fits(value) if isinstance(value, str) else None
         if chosen[name] is None and value is not None:
             raise Refused(400, "bad_request", f"The bot has no such {name}.")
     return chosen
@@ -669,7 +671,8 @@ class Api:
         """A new session in a project: about nothing yet, or about its Live page
         or one row on it."""
         asked, text = await _sent_text(request)
-        repo, find = request.match_info["name"], self._finder(request, _opening(asked), text)
+        repo = request.match_info["name"]
+        find = self._finder(repo, _opening(asked), text)
 
         async def send(client_id: str) -> dict:
             return self._started(client_id, await self._inbox.start(repo, client_id, find))
@@ -685,17 +688,16 @@ class Api:
             known = await self._inbox.started(repo, client_id)
             if known is None:
                 sent = await self._upload(request, client_id, opens=True)
-                find = self._finder(request, sent.opening, sent.text, sent.clips)
+                find = self._finder(repo, sent.opening, sent.text, sent.clips)
                 known = await self._inbox.start(repo, client_id, find)
             return self._started(client_id, known)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)
 
-    def _finder(self, request: web.Request, opening: Opening, text: str,
+    def _finder(self, repo: str, opening: Opening, text: str,
                 clips: Sequence[Clip] = ()) -> Callable[[], Awaitable[Start]]:
         """What the session gets to read. What a Live page says comes from its
         file, never from what the client says is in it."""
-        repo = request.match_info["name"]
 
         def read(world: World) -> tuple[str, str]:
             path = world.repo_path(repo)

@@ -246,10 +246,10 @@ in front, JSON with what goes along with a typed start except the words. The oth
 refuses that part. The rules for sending hold for both, and these on top:
 
 1. **The id is in the address, and every check that can comes before the body is read**:
-   the token, where the page is from, the id, the project, the send limit. What a new
-   session is about and set to is the first part, so that is checked before the clips. So a retry of a message that
-   arrived gets its answer without uploading again, and nobody without a token can make
-   the bot take 20 MB.
+   the token, where the page is from, the id, the project, the send limit. So a retry of a
+   message that arrived gets its answer without uploading again, and nobody without a
+   token can make the bot take 20 MB. What a new session is about and set to is the first
+   part of the form, so that is checked before the clips are read.
 2. **The bot gives up first and says why, and the app waits longer than that.** 180
    seconds to upload (`web.UPLOAD_SECS`), 180 seconds to write out all clips of one
    message (`inbox.HEAR_SECS`), 400 seconds in the app (`VOICE_TIMEOUT` in

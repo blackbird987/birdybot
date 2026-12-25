@@ -2,6 +2,7 @@ import type { ChosenSettings, SentResponse } from "../../contract";
 import { type Clip, createClipStore } from "./clips";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
 import { UNKNOWN, Unsendable, whyNotSent } from "./refused";
+import { SETTINGS } from "./settings";
 
 /*
  * What this device still has to say. It lives outside the pages, so a message
@@ -149,10 +150,9 @@ const isClip = (value: unknown): value is Clip => {
 };
 const clipsIn = (value: unknown): Clip[] => (Array.isArray(value) ? value.filter(isClip) : []);
 
-const SETTINGS = ["mode", "effort", "model"] as const satisfies readonly (keyof ChosenSettings)[];
 const settingsIn = (value: unknown): ChosenSettings => {
   const all = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof ChosenSettings, unknown>>;
-  return Object.fromEntries(SETTINGS.flatMap((name) => (typeof all[name] === "string" ? [[name, all[name]]] : [])));
+  return Object.fromEntries(SETTINGS.flatMap(({ name }) => (typeof all[name] === "string" ? [[name, all[name]]] : [])));
 };
 
 /** Those from before this app kept a title, clips or settings still go where they were going. */

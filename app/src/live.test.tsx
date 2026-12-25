@@ -1138,19 +1138,28 @@ describe("starting a session in any project", () => {
     expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toBe(threadHref(TALK.id));
   });
 
-  it("shows on the page that is open that nobody let a held one through", async () => {
+  it.each(["stays open", "is opened again"])("says that nobody let a held one through, on a page that %s", async (page) => {
     const { told, became, reply } = session(() => ({ body: { state: "held", at: null, thread_id: TALK.id } }));
-    await enterNew();
-    choose("Mode", "Build");
-    say("Use abc123");
-    await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
-    await screen.findByText(/This may hold a secret, so it was not sent yet/);
-    // Ten minutes later the bot has let it go.
-    became(null);
-    act(() => void window.dispatchEvent(new Event("online")));
-    cleanup();
-    start(threadHref(TALK.id), createClient(createDevice()));
-    await screen.findByText(LET_GO);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await enterNew();
+      choose("Mode", "Build");
+      say("Use abc123");
+      await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
+      await screen.findByText(/This may hold a secret, so it was not sent yet/);
+      // Ten minutes later the bot has let it go.
+      became(null);
+      if (page === "stays open") {
+        expect(screen.queryByText(LET_GO)).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(6_000));
+      } else {
+        cleanup();
+        start(threadHref(TALK.id), createClient(createDevice()));
+      }
+      await screen.findByText(LET_GO);
+    } finally {
+      vi.useRealTimers();
+    }
     expect(onTheWay()!.textContent).toContain("Use abc123");
     // The thread is there and has its settings, so now it is a message like any other.
     reply(() => sent);

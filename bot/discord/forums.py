@@ -811,7 +811,8 @@ class ForumManager:
         if not forum:
             return None
 
-        thread, own = None, dict(settings or {})
+        thread = None
+        own = dict(settings or {})
         # Hold _thread_lock across the Discord create call. Two messages
         # arriving concurrently for the same session_id would otherwise both
         # create real Discord threads and orphan one of them. Serializing

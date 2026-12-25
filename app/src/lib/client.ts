@@ -30,11 +30,11 @@ async function refusal(response: Response): Promise<Refused> {
   return new Refused(response.status, error?.code ?? null, error?.message ?? null, error?.retry_after ?? null);
 }
 
-/** What a session that is started there is about. Null where none is started. */
-function aboutOf(route: Route): { name: string; about: Opening["about"] } | null {
-  if (route.page === "new") return { name: route.name, about: { kind: "new" } };
+/** The project a session is started in there, and what it is about. Null where none is started. */
+function openedAt(route: Route): { repo: string; about: Opening["about"] } | null {
+  if (route.page === "new") return { repo: route.name, about: { kind: "new" } };
   if (route.page !== "ask") return null;
-  return { name: route.name, about: route.about ? { kind: "row", ...route.about } : { kind: "page" } };
+  return { repo: route.name, about: route.about ? { kind: "row", ...route.about } : { kind: "page" } };
 }
 
 /** The bot this app came from. */
@@ -133,11 +133,14 @@ export function createClient(device: Device): { data: AppData; login: Login } {
   function say(
     to: string, { id, text, settings }: Outgoing, clips: readonly Blob[],
   ): Promise<SentResponse & { thread_id?: string }> {
-    const route = parseRoute(to);
-    const about = aboutOf(route);
-    if (about === null) return clips.length > 0 ? speak(`threads/${to}/voice/${id}`, text, clips) : tell(`threads/${to}/messages`, { id, text });
-    const sessions = `${repoPath(about.name)}/sessions`;
-    const start: Opening = { about: about.about, ...settings };
+    const opens = openedAt(parseRoute(to));
+    if (opens === null) {
+      return clips.length > 0
+        ? speak(`threads/${to}/voice/${id}`, text, clips)
+        : tell(`threads/${to}/messages`, { id, text });
+    }
+    const sessions = `${repoPath(opens.repo)}/sessions`;
+    const start: Opening = { about: opens.about, ...settings };
     return clips.length > 0
       ? speak<StartResponse>(`${sessions}/${id}/voice`, text, clips, start)
       : tell<StartResponse>(sessions, { id, text, ...start });

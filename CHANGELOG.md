@@ -12,7 +12,7 @@
 
 ### Fixed
 - **A setting you change while a session runs stays changed.** When the turn ended it wrote its own older copy back, so a mode or effort picked meanwhile was undone, also one tapped on the card in Discord.
-- **The own app says so when a held message was let go.** A message that may hold a secret is dropped after 10 minutes without an answer in Discord. The page you had open kept showing it as held. It now says it was not sent, keeps your words and clips, and offers Try again.
+- **The own app says so when a held message was let go.** A message that may hold a secret is dropped after 10 minutes without an answer in Discord. Home noticed that, but the session's own page kept showing it as held. That page now finds out by itself too, and both say plainly that you can send it again.
 
 Design: `docs/design/app-server.md`, "Mode, effort and model" and "Voice". Harnesses: `scripts/test_app_server.py`, `scripts/test_app_inbox.py`.
 
