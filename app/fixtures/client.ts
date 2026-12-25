@@ -1,4 +1,4 @@
-import type { ThreadResponse, ThreadSummary } from "../contract";
+import type { ThreadActions, ThreadResponse, ThreadSummary } from "../contract";
 import type { AppData } from "../src/lib/data";
 import { roundIn } from "../src/lib/sessions";
 import { answerEvents } from "./answer-thread";
@@ -11,6 +11,7 @@ import { livePage, livePageCount, liveRow } from "./live";
 function shortThread(summary: ThreadSummary): ThreadResponse {
   const live = busyHome.running.find((s) => s.thread_id === summary.id) ?? null;
   const old = summary.id === OLD_THREAD;
+  const actions: ThreadActions = { stop: live && live.state !== "queued" ? live.instance_id : null, branch: null };
   const minutes = (NOW - summary.last_activity_at) / 60;
   const r = recorder(summary.id, 46_000);
   if (!old) {
@@ -31,6 +32,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
         result_file: "q-990.md", meta: { Cost: "$0.3000", Duration: "6m 00s" },
       }, { msg: 3, run: "q-990" });
       if (kind === "merge_held") {
+        actions.branch = { instance_id: "q-990", name: "work/q-990", into: "main", busy: false };
         r.add(minutes, "message", "**Merge held.** The branch is ready, review and tests passed.", {
           mention: true,
           buttons: [[{ label: "Merge", data: "merge:q-990" }, { label: "Discard", data: "discard:q-990" }]],
@@ -42,7 +44,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   const latest = events.at(-1)?.id ?? 46_000;
   return {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
-    latest_id: latest, log_started_at: old ? LOG_STARTED : null, live,
+    latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
     family: null, live_page: false,
   };
 }

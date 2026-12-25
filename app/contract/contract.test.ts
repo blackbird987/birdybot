@@ -144,6 +144,9 @@ it("what is sent has a schema too", () => {
   expect(errorsOf("SayRequest", { id })).not.toEqual([]);
   expect(errorsOf("PickRequest", { id, button: "choice:q-1:0" })).toEqual([]);
   expect(errorsOf("PickRequest", { id: `${id} `, button: "choice:q-1:0" })).not.toEqual([]);
+  expect(errorsOf("ActionRequest", { id, action: "merge", instance_id: "t-1" })).toEqual([]);
+  expect(errorsOf("ActionRequest", { id, action: "merge" })).not.toEqual([]);
+  expect(errorsOf("ActionRequest", { id, action: "release", instance_id: "t-1" })).not.toEqual([]);
   expect(errorsOf("SentResponse", { state: "held" })).toEqual([]);
   expect(errorsOf("SentResponse", { state: "lost" })).not.toEqual([]);
   const row = { kind: "row", card: "scans", row: "scan 1/2" };

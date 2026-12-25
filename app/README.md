@@ -5,10 +5,10 @@ A web app for the bot's threads, next to Discord. Why and in which order:
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
-Discord lets a phone in. You can write to a session, tap one of its answers and
-start a session from a project's Live page. Every other action is a link to the
-Discord thread. The rules for colour, order, families and motion are in section 11
-of the design doc.
+Discord lets a phone in. You can write to a session, tap one of its answers, merge or
+discard its branch, stop its run and start a session from a project's Live page. Every
+other action is a link to the Discord thread. The rules for colour, order, families and
+motion are in section 11 of the design doc.
 
 "Live" is the second tab of a project: what the project itself puts out, built from
 blocks (`docs/design/live-page.md`). In the code that is `livePage`, `LiveCard` and
@@ -70,8 +70,9 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `message.tsx` holds the
-  answers to tap. `live/` draws the Live page: `blocks.tsx` has one component per
-  kind of block, `card.tsx` is the section around them.
+  answers to tap, `actions.tsx` merge, discard and stop. `live/` draws the Live
+  page: `blocks.tsx` has one component per kind of block, `card.tsx` is the section
+  around them.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
   (`live.tsx`), starting a session from there (`ask.tsx`), thread and pairing
@@ -104,6 +105,8 @@ Addresses:
 - An unknown kind is legal and shows as a plain line. That means the
   `ThreadEvent` schema also accepts a malformed known event, so check events of
   a known kind against `KnownEvent`.
+- What can be merged, discarded or stopped is only in a page's `actions`. A `merge:`,
+  `discard:` or `kill:` button in an event says nothing about now.
 - `progress` with state `started` has no `instance_id` yet. Join it to the later
   states by `message_id`.
 - An `inbound` event with a `client_id` was sent from the app. Its bubble goes

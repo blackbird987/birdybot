@@ -1,16 +1,32 @@
-import { type AnswerItem, type ContentItem, type ViewItem, isContent, isOpenQuestion } from "./fold";
+import { type AnswerItem, type ButtonView, type ContentItem, type ViewItem, isContent, isOpenQuestion } from "./fold";
 import { headline } from "./format";
 
 /** Buttons that only change how Discord shows a message. */
 const VIEW_ONLY = ["expand:", "collapse:", "mode:", "diff:", "log:"];
 
-/** What a message still offers to do, by button label. Empty once one was used. */
-export function openActions(item: ContentItem): string[] {
-  if (!item.delivered) return [];
-  const actions = item.buttons.filter(
-    (b) => !b.choice && !VIEW_ONLY.some((prefix) => b.data.startsWith(prefix)),
-  );
-  return actions.some((b) => b.picked) ? [] : actions.map((b) => b.label);
+/**
+ * What becomes of a branch. The bot says whether that can be done now
+ * (`ThreadResponse.actions`). An old message only knows what could be done
+ * then, and most of those branches are long gone.
+ */
+const BRANCH = ["merge:", "discard:"];
+
+const startsWith = (prefixes: readonly string[], b: ButtonView): boolean => prefixes.some((prefix) => b.data.startsWith(prefix));
+
+/** What can still be done with a message. Nothing once one of them was used. */
+function unused(item: ContentItem): ButtonView[] {
+  const actions = item.buttons.filter((b) => !b.choice && !startsWith(VIEW_ONLY, b));
+  return !item.delivered || actions.some((b) => b.picked) ? [] : actions;
+}
+
+/** What a message still offers to do, by button label. Without its branch, that is up to the bot. */
+export const openActions = (item: ContentItem): string[] =>
+  unused(item).filter((b) => !startsWith(BRANCH, b)).map((b) => b.label);
+
+/** What Discord offers to do with a branch, by the label on the last message that does. */
+export function branchButtons(items: readonly ViewItem[]): string[] {
+  const offers = items.map((item) => (isContent(item) ? unused(item).filter((b) => startsWith(BRANCH, b)) : []));
+  return offers.findLast((buttons) => buttons.length > 0)?.map((b) => b.label) ?? [];
 }
 
 /** What the thread still wants from the owner, one line each. */

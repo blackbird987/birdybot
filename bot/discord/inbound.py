@@ -1,9 +1,9 @@
-"""One way in for what a person says to a session, wherever they said it.
+"""One way in for what a person says or does to a session, wherever they did it.
 
-Two doors lead here: a message or a tapped choice in Discord, and the same two
-from the own app (bot/discord/app_inbox.py). Each door does what only it can
-(screening an upload, deferring an interaction, mirroring words into the
-thread) and then calls ``run_typed`` or ``run_choice``.
+Two doors lead here: a message, a tapped choice or a button in Discord, and the
+same from the own app (bot/discord/app_inbox.py). Each door does what only it
+can (screening an upload, deferring an interaction, mirroring words into the
+thread) and then calls ``run_typed``, ``run_choice`` or ``run_action``.
 
 Never copy one of these for a new door: add a field instead. A second front end
 that copied the turn's setup went stale and was removed (35beac3), and what
@@ -250,3 +250,42 @@ async def run_choice(bot: ClaudeBot, picked: Picked) -> None:
         await commands.on_text(ctx, choices_mod.tap_text(offer, idx, label))
     finally:
         await bot._after_turn(ctx, channel_id)
+
+
+@dataclass
+class Pressed:
+    """A button that acts on something the bot already has: merge, discard,
+    kill, a log, a mode. Never one that starts a session, which needs the
+    usage gate and the channel's lock."""
+
+    channel_id: str
+    user_id: int
+    user_name: str
+    access: AccessResult
+    action: str
+    instance_id: str
+    # The message the button is on. The outcome is written there, and it is what
+    # tells an end card from an ordinary one.
+    source_msg_id: str | None
+
+
+async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
+    """Do what a button says, and wait until it is done."""
+    channel_id, action = pressed.channel_id, pressed.action
+    lookup = bot._forums.thread_to_project(channel_id)
+    t_info = lookup[1] if lookup else None
+    ctx = bot._ctx(channel_id, session_id=t_info.session_id if t_info else None,
+                   thread_info=t_info, access_result=pressed.access)
+    ctx.user_id = str(pressed.user_id)
+    ctx.user_name = pressed.user_name
+    if t_info:
+        bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
+    try:
+        await commands.handle_callback(ctx, action, pressed.instance_id, pressed.source_msg_id)
+    finally:
+        bot._forums.persist_ctx_settings(ctx)
+        if action.startswith("mode_"):
+            asyncio.create_task(bot._refresh_dashboard())
+            # Refresh forum tag immediately so the mode tag matches the
+            # toggle without waiting for the next run to finish.
+            asyncio.create_task(bot._try_apply_tags_after_run(channel_id))

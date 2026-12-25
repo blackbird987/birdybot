@@ -9,11 +9,16 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Literal, Protocol, get_args
 
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
 HELD = "held"  # it may hold a secret: the owner settles that in Discord
 State = Literal["sent", "held"]
+
+# Everything a device can have done to a session, and nothing gets added by
+# accident: there is no way to ask for any other button of the bot's.
+Action = Literal["merge", "discard", "stop"]
+ACTIONS: tuple[Action, ...] = get_args(Action)
 
 
 @dataclass(frozen=True)
@@ -42,6 +47,11 @@ class Inbox(Protocol):
 
     async def pick(self, thread_id: str, client_id: str, button: str) -> State:
         """Tap a choice; ``button`` is its callback. Raises ``NotSent``."""
+
+    async def act(self, thread_id: str, client_id: str, action: Action, instance_id: str) -> State:
+        """Merge or discard the branch of a session, or stop its run.
+        ``instance_id`` is the one the app was offered, and ``stale`` is raised
+        when that is no longer what this would act on. Raises ``NotSent``."""
 
     async def start(self, repo: str, client_id: str,
                     find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:

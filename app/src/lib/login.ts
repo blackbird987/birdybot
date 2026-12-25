@@ -1,5 +1,5 @@
 import { createContext, use, useSyncExternalStore } from "react";
-import type { SentResponse } from "../../contract";
+import type { SentResponse, SessionAction } from "../../contract";
 import type { Outbox } from "./outbox";
 
 /*
@@ -67,6 +67,8 @@ export interface Login {
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */
   pick(threadId: string, id: string, button: string): Promise<SentResponse>;
+  /** Merges, discards or stops what `ThreadResponse.actions` named. `id` and rejecting like with `pick`. */
+  act(threadId: string, id: string, action: SessionAction, instanceId: string): Promise<SentResponse>;
 }
 
 /** Null where there is nothing to log in to or to send to, like with sample data. */

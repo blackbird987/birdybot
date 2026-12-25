@@ -2,7 +2,7 @@ import { type ReactNode, use } from "react";
 import type { LiveSession, WaitingItem } from "../../contract";
 import { LoginContext } from "../lib/login";
 import type { Entry, Groups } from "../lib/sessions";
-import { isAnsweredHere, wantsAnswer } from "../lib/waiting";
+import { settledHere, wantsAnswer } from "../lib/waiting";
 import { FamilyFold } from "./family";
 import { DiscordLink, useThreadLink } from "./links";
 import { More } from "./more";
@@ -101,11 +101,12 @@ function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string
   });
 }
 
-function OpenHere({ to, answer }: { to: NonNullable<ReturnType<typeof leadsTo>>; answer: boolean }) {
+/** `settle`: what to call it when this is where the thing is settled, and not only read. */
+function OpenHere({ to, settle }: { to: NonNullable<ReturnType<typeof leadsTo>>; settle: string | null }) {
   const { href, onClick } = useThreadLink(to, PLACE);
   return (
-    <a href={href} onClick={onClick} className={buttonVariants({ variant: answer ? "need" : "soft" })}>
-      {answer ? "Answer here" : "Read here"}
+    <a href={href} onClick={onClick} className={buttonVariants({ variant: settle ? "need" : "soft" })}>
+      {settle ?? "Read here"}
     </a>
   );
 }
@@ -126,7 +127,7 @@ function NeedCard({ entry, here }: Props) {
   const heading = leadsTo(to);
   // The one that asks, which in a family is not always the one on the card.
   const asker = leadsTo({ id: item.thread_id, title: item.title, repo: item.repo });
-  const answerHere = canSend && asker !== null && isAnsweredHere(item.kind);
+  const settle = canSend && asker ? settledHere(item.kind) : null;
   return (
     <EntryPanel entry={entry}>
       <div className="bg-linear-to-b from-need-from to-need-to">
@@ -136,13 +137,13 @@ function NeedCard({ entry, here }: Props) {
           {more.length > 0 && <p className="mt-1 text-sm text-need-text/80">and {more.length} more open here</p>}
         </div>
         <div className="flex flex-wrap gap-[0.5625rem] px-4 pb-4 *:flex-1 *:whitespace-nowrap">
-          {answerHere && <OpenHere to={asker} answer />}
+          {asker && settle && <OpenHere to={asker} settle={settle} />}
           {item.discord_url && (
-            <DiscordLink href={item.discord_url} variant={answerHere ? "soft" : "need"}>
-              {wantsAnswer(item.kind) && !answerHere ? "Answer in Discord" : "Open in Discord"}
+            <DiscordLink href={item.discord_url} variant={settle ? "soft" : "need"}>
+              {wantsAnswer(item.kind) && !settle ? "Answer in Discord" : "Open in Discord"}
             </DiscordLink>
           )}
-          {heading && !answerHere && <OpenHere to={heading} answer={false} />}
+          {heading && !settle && <OpenHere to={heading} settle={null} />}
         </div>
       </div>
     </EntryPanel>

@@ -32,5 +32,9 @@ message and leaves it False, so lifecycle resolves the card to `⏹ stopped`
 instead of stranding it on "thinking...". `steered` is reserved for
 `reason="steer"`, where a replacement run really is starting.
 
+The own app's Stop comes in through `inbound.run_action` and `handle_callback` like the
+Kill button, but without a `source_msg_id`: there is no card it sat on, so lifecycle
+resolves the live one, as with `/kill` (`docs/design/app-server.md`).
+
 Harness: `python scripts/test_kill_shape.py` (add `--live` to terminate the real
 CLI and check the returncode it actually produces).

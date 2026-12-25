@@ -1028,6 +1028,12 @@ def open_items_for(store, channel_id: str | None) -> list[str]:
     return [str(x) for x in (rec.get("open_items") or []) if str(x).strip()]
 
 
+def card_instance_id(rec: dict | None) -> str | None:
+    """The instance an end card's Merge and Discard are for."""
+    found = (rec.get("branch_instance_id") or rec.get("instance_id")) if rec else None
+    return str(found) if found else None
+
+
 def _holds_branch(store, rec: dict | None) -> bool:
     """The card's held branch is still waiting for Merge or Discard.
 
@@ -1038,11 +1044,11 @@ def _holds_branch(store, rec: dict | None) -> bool:
     """
     if not rec or not rec.get("held"):
         return False
-    bid = rec.get("branch_instance_id") or rec.get("instance_id")
+    bid = card_instance_id(rec)
     if not bid:
         return False
     try:
-        inst = store.get_instance(str(bid))
+        inst = store.get_instance(bid)
     except Exception:
         return False
     return bool(inst is not None and getattr(inst, "branch", None))
@@ -1097,6 +1103,25 @@ def card_record(store, channel_id: str | None, msg_id: str | None) -> dict | Non
     if str(rec.get("msg_id")) == mid or mid in {str(m) for m in rec.get("cards") or []}:
         return rec
     return None
+
+
+def branch_message_id(store, channel_id: str | None, inst: Instance, platform: str) -> str | None:
+    """The message a merge or discard of ``inst``'s branch acts on when it was
+    not tapped on one (the own app).
+
+    The thread's end card when that is about this branch: its row has to go
+    and the thread closes through it. ``held`` is not asked, because Close
+    empties it and leaves the row. Else the instance's own card, unless that
+    was left to the end card: then its last message is a status line.
+    """
+    rec = _record(store, channel_id)
+    named = card_instance_id(rec)
+    on_card = store.get_instance(named) if named else None
+    if (on_card is not None and rec.get("msg_id") and on_card.branch
+            and (on_card.repo_name, on_card.branch) == (inst.repo_name, inst.branch)):
+        return str(rec["msg_id"])
+    ids = inst.message_ids.get(platform) or []
+    return str(ids[-1]) if ids and not inst.card_left_out else None
 
 
 async def _strip(ctx, msg_id: str | None, prefix: str) -> None:

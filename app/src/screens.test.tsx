@@ -545,6 +545,22 @@ describe("a thread", () => {
   });
 });
 
+describe("with sample data nothing is merged or stopped", () => {
+  it("shows the branch, and leaves it to Discord", async () => {
+    const held = busyHome.waiting.find((w) => w.kind === "merge_held" && w.thread_id)!;
+    await open(threadHref(held.thread_id!));
+    const card = screen.getByRole("region", { name: "Branch" });
+    expect(card.textContent).toContain("Merge this work?");
+    expect(within(card).getByRole("link", { name: /Merge or Discard in Discord/ })).toBeTruthy();
+    expect(within(card).queryAllByRole("button")).toEqual([]);
+  });
+
+  it("offers no stop", async () => {
+    await open(threadHref(MAIN_THREAD));
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+  });
+});
+
 describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
   const broken: AppData = {

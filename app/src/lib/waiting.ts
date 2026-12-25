@@ -49,7 +49,12 @@ const ANSWERABLE = new Set(["secret_request", "peer_run_once", "choice_pick", "q
 /** Whether it takes an answer, and not a look. */
 export const wantsAnswer = (kind: string): boolean => ANSWERABLE.has(kind);
 
-const HERE = new Set(["choice_pick", "question"]);
+const HERE = new Map([
+  ["choice_pick", "Answer here"],
+  ["question", "Answer here"],
+  ["merge_held", "Decide here"],
+  ["ready_to_merge", "Decide here"],
+]);
 
-/** Whether this app can give that answer, and not only Discord. */
-export const isAnsweredHere = (kind: string): boolean => HERE.has(kind);
+/** What to call the way to its thread, when that is where it is settled. Null for what only Discord can do. */
+export const settledHere = (kind: string): string | null => HERE.get(kind) ?? null;

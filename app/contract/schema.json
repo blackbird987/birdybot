@@ -829,6 +829,65 @@
       ],
       "description": "Newer than `after`, older than `before`, or with neither the newest page."
     },
+    "BranchAction": {
+      "type": "object",
+      "properties": {
+        "instance_id": {
+          "type": "string",
+          "description": "Goes back with the tap. It is not always the run that ended last."
+        },
+        "name": {
+          "type": "string"
+        },
+        "into": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The branch it goes into."
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "A merge or discard of it is going on, wherever that was started."
+        }
+      },
+      "required": [
+        "instance_id",
+        "name",
+        "into",
+        "busy"
+      ],
+      "additionalProperties": false,
+      "description": "A branch with finished work in it, that can be merged or thrown away now."
+    },
+    "ThreadActions": {
+      "type": "object",
+      "properties": {
+        "stop": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The run to stop."
+        },
+        "branch": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BranchAction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "stop",
+        "branch"
+      ],
+      "additionalProperties": false,
+      "description": "What can be done in a thread now. The server works it out from the state of the bot. The buttons on older messages say nothing about it."
+    },
     "ThreadResponse": {
       "type": "object",
       "properties": {
@@ -873,6 +932,9 @@
             }
           ]
         },
+        "actions": {
+          "$ref": "#/definitions/ThreadActions"
+        },
         "family": {
           "anyOf": [
             {
@@ -898,6 +960,7 @@
         "latest_id",
         "log_started_at",
         "live",
+        "actions",
         "family",
         "live_page"
       ],
@@ -3480,6 +3543,39 @@
       ],
       "additionalProperties": false,
       "description": "A tap on one of the answers of an open question."
+    },
+    "SessionAction": {
+      "type": "string",
+      "enum": [
+        "merge",
+        "discard",
+        "stop"
+      ],
+      "description": "Everything that can be done to a session from here, besides talking to it."
+    },
+    "ActionRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "action": {
+          "$ref": "#/definitions/SessionAction"
+        },
+        "instance_id": {
+          "type": "string",
+          "description": "The one that `ThreadActions` named."
+        }
+      },
+      "required": [
+        "id",
+        "action",
+        "instance_id"
+      ],
+      "additionalProperties": false,
+      "description": "The same as Merge, Discard or Kill in Discord."
     },
     "SentResponse": {
       "type": "object",

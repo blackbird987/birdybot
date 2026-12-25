@@ -291,10 +291,24 @@ describe("questions", () => {
   it("asks nothing in a message that never arrived", () => {
     const items = fold((add) => {
       add(2, "result", "Which?", { delivered: false, buttons: [choices("q-1", "One", "Two")] });
-      add(1, "message", "Held", { delivered: false, buttons: [[{ label: "Merge", data: "merge:1" }]] });
+      add(1, "message", "Held", { delivered: false, buttons: [[{ label: "Retry", data: "retry:1" }]] });
     });
     expect(items).toHaveLength(2);
     expect(openPoints(items)).toEqual([]);
+  });
+
+  it("offers a merge again when it failed, but a question is asked once", () => {
+    const failed = [[{ label: "Resolve", data: "resolve:1" }, { label: "Try Merge Again", data: "merge:1" }]];
+    const [question, held] = fold((add) => {
+      ask(add);
+      add(8, "tap", "", { callback: "choice:q-1:1" }, { actor: "owner", msg: 1 });
+      add(8, "edit", "", { text_unchanged: true, buttons: [choices("q-1", "One", "Two")] }, { msg: 1 });
+      add(7, "message", "Held", { buttons: [[{ label: "Merge", data: "merge:1" }]] }, { msg: 2 });
+      add(6, "tap", "", { callback: "merge:1" }, { actor: "owner", msg: 2 });
+      add(5, "edit", "It did not go through", { buttons: failed }, { msg: 2 });
+    }).filter((item) => item.type !== "tap");
+    expect(question).toMatchObject({ buttons: [{ picked: false }, { label: "Two", picked: true }] });
+    expect(held).toMatchObject({ buttons: [{ label: "Resolve", picked: false }, { label: "Try Merge Again", picked: false }] });
   });
 
   it("other buttons go when they are removed", () => {

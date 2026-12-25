@@ -162,9 +162,10 @@ Discord keeps working at every step.
    push. From here the app is the owner's daily driver.
    **Status: typing and tapping an answer, built 2026-12-24**
    (`docs/design/app-server.md`, "Sending"). Each message is copied into the
-   Discord thread. A session can be started from a project's Live page only. Not
-   there yet: starting one anywhere else, voice, pictures, merge and discard, kill
-   and steer, settings, push.
+   Discord thread. A session can be started from a project's Live page only.
+   **Merge, discard and stop, built 2026-12-25** (same doc, "Merge, discard and
+   stop"). Not there yet: starting a session anywhere else, voice, pictures, steer,
+   retry, settings, push.
 5. **Discord becomes one of two front ends.** Guests stay on Discord. The app is
    owner-only, with no guest path.
 
@@ -287,10 +288,10 @@ Phases 1 and 2 have code, and the first parts of 3 and 4. The server was checked
 on a copy of the live data (counts, timings and the shape of every answer) and the
 app in a desktop browser at phone size with an invented bot. The owner has the
 read-only app on their phone since 2026-12-24. Typing and tapping were only checked
-in that browser: how the text box behaves above a real phone keyboard is open. The
-usage numbers
-are one month of logs. The PWA limits (push buttons, widgets, background
-recording) are unverified on the owner's phone. The phase order comes from
+in that browser: how the text box behaves above a real phone keyboard is open. Merge,
+discard and stop were tried on a throwaway repo and on the invented bot, not yet on a
+real session. The usage numbers are one month of logs. The PWA limits (push buttons,
+widgets, background recording) are unverified on the owner's phone. The phase order comes from
 reading the code; what is left of phases 3 to 5 has not been sized or tried. The
 Telegram reading in section 3 is inferred from commit counts, since no reason for the
 strip was recorded.
@@ -360,8 +361,21 @@ keeps what it had and says "This is from earlier". Text that was removed from th
 log goes from the phone at the next answer.
 
 **What the app cannot do is visible.** Writing to a session, tapping one of its
-answers and starting one from a Live page work here. Every other action is a link
-that says it goes to Discord. Sample data sends nothing and says so.
+answers, starting one from a Live page, merging, discarding and stopping work here.
+Every other action is a link that says it goes to Discord. Sample data sends nothing
+and says so.
+
+**Only what works now has a button** (`components/actions.tsx`)
+
+- The bot says what can be merged, discarded or stopped, not an old message. So a
+  button that is there does something.
+- The branch is one card at the end of the thread, where the reading ends. Stop is at
+  the bottom of the panel of the run it stops.
+- What cannot be undone asks once more, in the same place, and says what happens. The
+  keyboard lands on Cancel, so Enter does no harm. Merge is one tap: it keeps the work.
+- While something is going on there is a line that says what, and no buttons. It also
+  shows a merge that was started in Discord.
+- When it was too late, the reason stays readable, also when the buttons are gone.
 
 **Live shows results** (`docs/design/live-page.md`)
 

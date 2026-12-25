@@ -445,12 +445,19 @@ async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
         await handler(bot, interaction, action, instance_id, btn_access)
         return
 
-    # --- Generic query button dispatch (plan, build, review, etc.) ---
+    # --- Everything that ends in commands.handle_callback ---
     channel_id = str(interaction.channel_id)
     source_msg_id = str(interaction.message.id) if interaction.message else None
 
-    is_query = action in _QUERY_ACTIONS
+    if action not in _QUERY_ACTIONS:
+        await inbound.run_action(bot, inbound.Pressed(
+            channel_id=channel_id, user_id=interaction.user.id,
+            user_name=interaction.user.display_name, access=btn_access,
+            action=action, instance_id=instance_id, source_msg_id=source_msg_id,
+        ))
+        return
 
+    # --- Buttons that start a session (plan, build, review, etc.) ---
     # Build ctx early so the usage-limit gate can see user info.
     lookup = bot._forums.thread_to_project(channel_id)
     t_info = lookup[1] if lookup else None
@@ -461,24 +468,25 @@ async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
 
     # Usage-limit gate: during throttle windows, offer Run/Queue/Cancel
     # before spawning a Claude session.  Skipped when an instance is
-    # already running on the channel — the existing pending UI
+    # already running on the channel: the existing pending UI
     # (Steer/Cancel) owns the mid-run case, and the gate would hide it.
-    if is_query:
-        from bot.engine.commands import _get_channel_lock as _peek_channel_lock
-        if not _peek_channel_lock(channel_id).locked():
-            handled = await bot._offer_usage_limit_choice_for_callback(
-                ctx, action, instance_id, source_msg_id,
-            )
-            if handled:
-                return
+    from bot.engine.commands import (
+        _enqueue_with_pending_ui, _finish_pending_on_acquire, _get_channel_lock,
+    )
+    lock = _get_channel_lock(channel_id)
+    if not lock.locked():
+        handled = await bot._offer_usage_limit_choice_for_callback(
+            ctx, action, instance_id, source_msg_id,
+        )
+        if handled:
+            return
 
-    # Cosmetic side-effects flip the thread to "active" — do this only
+    # Cosmetic side-effects flip the thread to "active": do this only
     # after we've decided the query is actually going to run.
-    if is_query:
-        bot._cancel_sleep(channel_id)
-        asyncio.create_task(bot._clear_thread_sleeping(interaction.channel))
-        asyncio.create_task(bot._set_thread_active_tag(interaction.channel, True))
-        asyncio.create_task(bot._refresh_dashboard())
+    bot._cancel_sleep(channel_id)
+    asyncio.create_task(bot._clear_thread_sleeping(interaction.channel))
+    asyncio.create_task(bot._set_thread_active_tag(interaction.channel, True))
+    asyncio.create_task(bot._refresh_dashboard())
 
     if t_info:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
@@ -486,39 +494,23 @@ async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
     # Acquire channel lock for query actions to prevent concurrent spawns
     # (matches the serialization in _run_query for text messages).
     # Mid-run button taps register an interactive Queued entry with Steer/Cancel.
-    if is_query:
-        from bot.engine.commands import (
-            _finish_pending_on_acquire, _get_channel_lock,
-            _enqueue_with_pending_ui,
-        )
-        lock = _get_channel_lock(channel_id)
-        # Buttons trigger callbacks rather than raw prompts — capture the
-        # callback args in structured fields so Steer can re-dispatch without
-        # string encoding.  ``_enqueue_with_pending_ui`` no-ops when the lock
-        # is free.
-        pending = await _enqueue_with_pending_ui(
-            ctx, "",
-            callback_action=action,
-            callback_instance_id=instance_id,
-            callback_source_msg_id=source_msg_id,
-        )
-        async with lock:
-            if await _finish_pending_on_acquire(ctx, pending):
-                return
-            try:
-                await commands.handle_callback(ctx, action, instance_id, source_msg_id)
-            finally:
-                await bot._after_turn(ctx, channel_id, pending_thread=True)
-    else:
+    # Buttons trigger callbacks rather than raw prompts: capture the
+    # callback args in structured fields so Steer can re-dispatch without
+    # string encoding.  ``_enqueue_with_pending_ui`` no-ops when the lock
+    # is free.
+    pending = await _enqueue_with_pending_ui(
+        ctx, "",
+        callback_action=action,
+        callback_instance_id=instance_id,
+        callback_source_msg_id=source_msg_id,
+    )
+    async with lock:
+        if await _finish_pending_on_acquire(ctx, pending):
+            return
         try:
             await commands.handle_callback(ctx, action, instance_id, source_msg_id)
         finally:
-            bot._forums.persist_ctx_settings(ctx)
-            if action.startswith("mode_"):
-                asyncio.create_task(bot._refresh_dashboard())
-                # Refresh forum tag immediately so the mode tag matches the
-                # toggle without waiting for the next run to finish.
-                asyncio.create_task(bot._try_apply_tags_after_run(channel_id))
+            await bot._after_turn(ctx, channel_id, pending_thread=True)
 
 
 # --- Individual handlers ---

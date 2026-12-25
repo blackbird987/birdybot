@@ -4,7 +4,7 @@ import { fixtureData } from "../../fixtures/client";
 import { busyHome, MAIN_THREAD } from "../../fixtures/home";
 import { mainThread } from "../../fixtures/main-thread";
 import { copyText } from "./copy";
-import { openPoints, threadFacts } from "./facts";
+import { branchButtons, openPoints, threadFacts } from "./facts";
 import { foldThread } from "./fold";
 import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
@@ -148,8 +148,25 @@ describe("facts of a thread", () => {
   it("lists what is open, without what only changes the view", () => {
     const r = recorder("1", 1);
     r.add(3, "result", "Which one?", { buttons: [choices("q-1", "A", "B"), [{ label: "Mode", data: "mode:q-1" }]] }, { msg: 1 });
-    r.add(2, "message", "**Held.** Look first.", { buttons: [[{ label: "Merge", data: "merge:1" }, { label: "Discard", data: "discard:1" }]] }, { msg: 2 });
-    expect(openPoints(foldThread(r.events))).toEqual(["Pick one: A, B", "Merge or Discard: Held. Look first."]);
+    r.add(2, "message", "**Paused.** Look first.", { buttons: [[{ label: "Go on", data: "continue_autopilot:1" }, { label: "Done", data: "done:1" }]] }, { msg: 2 });
+    expect(openPoints(foldThread(r.events))).toEqual(["Pick one: A, B", "Go on or Done: Paused. Look first."]);
+  });
+  it("leaves a branch to the bot, which knows whether it is still there", () => {
+    const merge = { label: "Merge", data: "merge:1" };
+    const discard = { label: "Discard", data: "discard:1" };
+    const r = recorder("1", 1);
+    r.add(9, "message", "Held.", { buttons: [[merge, discard]] }, { msg: 1 });
+    expect(openPoints(foldThread(r.events))).toEqual([]);
+    expect(branchButtons(foldThread(r.events))).toEqual(["Merge", "Discard"]);
+    // The last one that offers something counts, and one that was used offers nothing.
+    r.add(8, "message", "It failed.", { buttons: [[{ label: "Resolve", data: "resolve:1" }, { ...merge, label: "Try again" }]] }, { msg: 2 });
+    expect(openPoints(foldThread(r.events))).toEqual(["Resolve: It failed."]);
+    expect(branchButtons(foldThread(r.events))).toEqual(["Try again"]);
+    r.add(7, "tap", "Try again", { callback: "merge:1", label: "Try again" }, { msg: 2 });
+    expect(openPoints(foldThread(r.events))).toEqual([]);
+    expect(branchButtons(foldThread(r.events))).toEqual(["Merge", "Discard"]);
+    r.add(6, "tap", "Merge", { callback: "merge:1", label: "Merge" }, { msg: 1 });
+    expect(branchButtons(foldThread(r.events))).toEqual([]);
   });
   it("knows no cost when nobody named one", () => {
     expect(threadFacts([])).toEqual({ cost: null, branch: null });

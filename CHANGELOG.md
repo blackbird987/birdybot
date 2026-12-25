@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+## v0.102.57, Merge, discard and stop from the own app (2026-12-25)
+
+### Added
+- **You can merge, discard and stop from the own app.** When a session has finished work on a branch, the end of its thread shows what would be merged and where it goes, with Merge and Discard. A session that is running has a Stop. Discard and Stop ask once more and say what happens, Merge is one tap. While it is going on you see that, also when it was started in Discord, and the outcome appears in the thread and on the card in Discord as if you had tapped it there.
+- The app shows these buttons only when they work. The bot checks when you open the thread and again when you tap: not while something still works on the branch, such as "Resolve with Claude", and not twice. When it was too late it says so and does nothing.
+- Home leads to it: "Decide here" on a session whose work waits to be merged.
+
+### Changed
+- **A paired phone can now also merge, discard and stop.** `/app pair` and `/app devices` say so.
+- The app no longer offers "Merge in Discord" from old cards, because most of those have no branch behind them any more. When a paused chain still holds one, the thread points to Discord.
+
+### Fixed
+- The outcome of a merge or discard is posted as a new message when the card it belongs on is gone. It used to vanish.
+- After a failed merge the app hid what you could do next, because it took the new buttons for used. It now offers Merge again and points to "Resolve with Claude" in Discord.
+
+Design: `docs/design/app-server.md`, "Merge, discard and stop". Harnesses: `scripts/test_branch_offer.py`, `scripts/test_app_inbox.py`.
+
 ## v0.102.56, A Live page per project in the own app (2026-12-24)
 
 ### Added

@@ -5,7 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from bot.procutil import run_capture
 from bot.claude.gitpaths import git_dir_stat, ref_sha
@@ -13,6 +16,7 @@ from bot.claude.types import (
     Instance, InstanceOrigin,
     InstanceStatus,
 )
+from bot.engine.waiting import _NOT_A_TURN
 
 log = logging.getLogger(__name__)
 
@@ -83,7 +87,7 @@ def _find_session_branch_instance(
 
 
 def ship_candidates(
-    store, threads, *, is_active, ahead, instances=None,
+    store, threads, *, is_active, ahead, instances=None, chained=None,
 ) -> list[tuple[str, str, Instance, str]]:
     """Threads whose session has built work that is not merged yet.
 
@@ -96,10 +100,14 @@ def ship_candidates(
     paused chain owns its thread (it merges on resume). One target per branch.
 
     Synchronous and runs git: call it off the event loop. Shared by fleet
-    ship and the "Needs you" list, so "ready to merge" means one thing.
-    Returns ``(thread_id, session_id, instance, topic)``.
+    ship, the "Needs you" list and the own app (``branch_offer``), so "ready to
+    merge" means one thing. With ``instances`` and ``chained`` (the sessions
+    that have chain state) given, ``store`` is not touched.
+    Returns ``(thread_id, session_id, instance, topic)``. That instance says a
+    branch is ready, not which one to merge: that is ``acting_instance``.
     """
-    chained = set((store.get_all_autopilot_chains() or {}).keys())
+    if chained is None:
+        chained = set((store.get_all_autopilot_chains() or {}).keys())
     pool = list(store.list_instances(all_=True)) if instances is None else instances
     by_session: dict[str, list[Instance]] = {}
     for inst in pool:  # keeps newest-first within each session
@@ -121,6 +129,90 @@ def ship_candidates(
         seen_branches.add(inst.branch)
         out.append((tid, sid, inst, topic))
     return out
+
+
+@dataclass(frozen=True, slots=True)
+class BranchOffer:
+    """A branch that can be merged or discarded, and the instance to do it on."""
+    inst: Any
+    busy: bool    # a merge or discard of this branch is going on
+
+
+def _is_on(inst: Any, repo: str | None, branch: str) -> bool:
+    return inst.branch == branch and (inst.repo_name or None) == (repo or None)
+
+
+def is_branch_worked_on(
+    instances: Sequence[Any], running: Collection[str], repo: str | None, branch: str,
+) -> bool:
+    """Whether a run that is going on may change this branch.
+
+    Asked by branch and not by session: the merge resolver edits the build's
+    worktree from a session of its own. Helpers copy the branch and never
+    write to it, so they do not count.
+    """
+    return any(i.id in running and _is_on(i, repo, branch) and i.origin not in _NOT_A_TURN
+               for i in instances)
+
+
+def acting_instance(
+    instances: Sequence[Any], *, session_id: str | None, repo: str | None, branch: str,
+    pending: Collection[str], card_instance: str | None,
+) -> Any | None:
+    """The instance a merge or discard of this branch has to name.
+
+    Not simply the newest one with the branch: the turn that writes the end
+    card copies it, finishes after the build and owns nothing. The card, a
+    pending merge and the resolver all go by the build's id, so acting on
+    another one would lose the outcome and its retry buttons. In this order,
+    and only while that instance still has exactly this branch:
+
+    1. the one with a pending merge (``pending``, ids),
+    2. the one the thread's end card names (``recap.card_instance_id``),
+    3. the newest completed turn of the session that is not a helper.
+
+    ``instances`` is newest first. Pure: the loop asks it of the store's
+    instances, the app's server of its own copies.
+    """
+    on_it = [i for i in instances if _is_on(i, repo, branch)]
+    return (
+        next((i for i in on_it if i.id in pending), None)
+        or next((i for i in on_it if i.id == card_instance), None)
+        or next((i for i in on_it if i.session_id == session_id
+                 and i.status == InstanceStatus.COMPLETED and i.origin not in _NOT_A_TURN), None)
+    )
+
+
+def branch_offer(
+    session_id: str | None, *, instances: Sequence[Any], chained: Collection[str],
+    running: Collection[str], pending: Collection[str], card_instance: str | None,
+    in_flight: Collection[tuple[str, str]], ahead: Callable[[str, str, str], int],
+) -> BranchOffer | None:
+    """The branch the thread of this session can merge or discard right now.
+
+    One rule for the own app, asked twice: by its server to show the buttons
+    and by its inbox when one is tapped. ``running`` holds the ids the runner
+    tracks and ``in_flight`` is ``branch_actions.branches_in_flight()``.
+    """
+    # A chain is held as ``chain:<the run it began with>``, also between steps.
+    running = {id_.removeprefix("chain:") for id_ in running}
+    active = {i.session_id for i in instances if i.id in running}
+    found = ship_candidates(
+        None, [("", session_id, "")], is_active=active.__contains__, ahead=ahead,
+        instances=instances, chained=chained,
+    )
+    if not found:
+        return None
+    ready = found[0][2]
+    if is_branch_worked_on(instances, running, ready.repo_name, ready.branch):
+        return None
+    inst = acting_instance(
+        instances, session_id=session_id, repo=ready.repo_name, branch=ready.branch,
+        pending=pending, card_instance=card_instance,
+    )
+    if inst is None:
+        return None
+    return BranchOffer(inst, (ready.repo_name or "", ready.branch) in in_flight)
 
 
 def _find_mergeable_instance(store, session_id: str | None) -> Instance | None:

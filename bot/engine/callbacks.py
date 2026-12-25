@@ -121,7 +121,7 @@ async def _on_merge(ctx: RequestContext, inst: Instance, source_msg_id: str | No
             "Cannot retry merge while the resolver is running. Tap **Cancel** first.",
         )
         return
-    with branch_action_slot(inst.id) as claimed:
+    with branch_action_slot(inst) as claimed:
         if not claimed:
             # The first tap's progress line is already on the card.
             log.info("Merge tap on %s ignored: one is already running", inst.id)
@@ -166,7 +166,7 @@ async def _off_card(ctx: RequestContext, source_msg_id: str | None,
 
 
 async def _on_discard(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
-    with branch_action_slot(inst.id) as claimed:
+    with branch_action_slot(inst) as claimed:
         if not claimed:
             log.info("Discard tap on %s ignored: a merge or discard is running", inst.id)
             return

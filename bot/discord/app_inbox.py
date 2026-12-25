@@ -1,4 +1,4 @@
-"""What the owner says and picks in the own app, brought into the bot.
+"""What the owner says, picks and does in the own app, brought into the bot.
 
 The HTTP side (bot/app_server/web.py) has checked the device and the request.
 From here a message goes the same way as one typed in Discord:
@@ -15,6 +15,10 @@ From here a message goes the same way as one typed in Discord:
 
 A new session (``start``) is an empty thread and then the same four steps in it.
 
+A merge, a discard and a stop (``act``) are what the buttons in Discord do, through
+``inbound.run_action``. Which instance they are for is worked out again here, on
+the loop: what the app showed can be a minute old.
+
 Up to step 3 a failure leaves nothing behind: posts are taken back, a thread that
 was made for it is removed, and the id is free again. Text is never written to
 the bot's log here, not even with an error.
@@ -30,10 +34,12 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
-from bot.app_server.inbox import HELD, SENT, NotSent, Start, State
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Start, State
 from bot.discord import inbound, mirror, secret_door
 from bot.discord.access import AccessResult
-from bot.engine import quiet
+from bot.engine import live_state, quiet, recap
+from bot.engine.branch_actions import announce_branch_action, branches_in_flight
+from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.directives import choices
 from bot.platform.recording import person, send_line
 from bot.store import event_log
@@ -49,6 +55,11 @@ _SETTLE_SECS = 2.0
 _JUST_STARTED_SECS = 15.0
 
 OWNER = AccessResult(allowed=True, is_owner=True)
+
+# What each one is called on a button in Discord.
+_BUTTONS: dict[Action, str] = {"merge": "merge", "discard": "discard", "stop": "kill"}
+_STALE_BRANCH = "This branch can't be merged or discarded right now. Nothing was done."
+_STALE_RUN = "That run is already over. Nothing was stopped."
 
 
 @dataclass
@@ -133,6 +144,39 @@ class AppInbox:
             raise NotSent("stale", choices.STALE_TAP_TEXT)
         self._bot._store.put_app_send(client_id, thread_id, [])
         self._start_turn(self._pick(thread_id, button, instance_id, offer, idx, label))
+        return SENT
+
+    async def act(self, thread_id: str, client_id: str, action: Action, instance_id: str) -> State:
+        """No await up to the store, for the same reason as in ``pick``."""
+        self._check(thread_id)
+        if (earlier := self._earlier(thread_id, client_id)) is not None:
+            return earlier
+        if client_id in self._open:
+            raise NotSent("bad_request", "That id is taken.")
+        if action not in ACTIONS:
+            raise NotSent("bad_request", "That is not something this session takes.")
+        store = self._bot._store
+        quiet.note_owner_seen(store)
+        message_id, target = None, None
+        if action == "stop":
+            fits = self._runs_here(thread_id, instance_id)
+        else:
+            offer = self._branch_offer(thread_id)
+            fits = offer is not None and not offer.busy and offer.inst.id == instance_id
+            if fits:
+                target = offer.inst
+                message_id = recap.branch_message_id(
+                    store, thread_id, target, self._bot.messenger.platform_name)
+        if not fits:
+            self._log_tap(thread_id, f"{_BUTTONS[action]}:{instance_id}", stale=True)
+            raise NotSent("stale", _STALE_RUN if action == "stop" else _STALE_BRANCH)
+        store.put_app_send(client_id, thread_id, [])
+        task = self._start_turn(self._act(thread_id, action, instance_id, message_id))
+        if target:
+            # Only now: a claim with no task to end it would hold the branch
+            # until a restart.
+            over = announce_branch_action(target)
+            task.add_done_callback(lambda _: over())
         return SENT
 
     async def stop(self) -> None:
@@ -319,26 +363,21 @@ class AppInbox:
         ), *lookup)
 
     async def _say_it_failed(self, thread_id: str) -> None:
+        await self._tell(
+            thread_id, "I could not send that message to the session. Send it again from the app.")
+
+    async def _tell(self, thread_id: str, text: str) -> None:
         """The app has its answer already, so this one is told in the thread."""
         try:
-            await self._bot.messenger.send_text(
-                thread_id, "I could not send that message to the session. Send it again from the app.")
+            await self._bot.messenger.send_text(thread_id, text)
         except Exception as exc:
-            log.warning("App: could not report a failed send (%s)", type(exc).__name__)
+            log.warning("App: could not report a failure (%s)", type(exc).__name__)
 
     # --- a choice ---
 
     async def _pick(self, thread_id: str, button: str, instance_id: str,
                     offer: dict, idx: int, label: str) -> None:
-        # The choice is claimed, so from here the turn runs whatever Discord says.
-        channel: Any = self._bot.get_partial_messageable(int(thread_id))
-        try:
-            channel = await self._channel(thread_id)
-            # An archived thread refuses every edit, the button row's included.
-            if getattr(channel, "archived", False):
-                await channel.edit(archived=False)
-        except Exception as exc:
-            log.warning("App: a tapped thread could not be opened (%s)", type(exc).__name__)
+        channel = await self._woken(thread_id)
         await choices._strip(self._bot.messenger, thread_id, offer.get("msg_id"))
         await inbound.run_choice(self._bot, inbound.Picked(
             channel=channel, channel_id=thread_id, user_id=self._bot._discord_user_id,
@@ -347,6 +386,66 @@ class AppInbox:
             log_tap=lambda: self._log_tap(
                 thread_id, button, label=label, message_id=offer.get("msg_id")),
         ))
+
+    async def _woken(self, thread_id: str) -> Any:
+        """The thread of a tap, open. The tap is already claimed, so from here it
+        goes on whatever Discord says."""
+        channel: Any = self._bot.get_partial_messageable(int(thread_id))
+        try:
+            channel = await self._channel(thread_id)
+            # An archived thread refuses every edit, the button row's included.
+            if getattr(channel, "archived", False):
+                await channel.edit(archived=False)
+        except Exception as exc:
+            log.warning("App: a tapped thread could not be opened (%s)", type(exc).__name__)
+        return channel
+
+    # --- merge, discard and stop ---
+
+    def _branch_offer(self, thread_id: str) -> BranchOffer | None:
+        """What the server offers for this thread, asked of the bot itself. Only
+        the commits are not counted again: that is a git process, and a merge
+        of a branch without any does nothing."""
+        store = self._bot._store
+        lookup = self._bot._forums.thread_to_project(thread_id)
+        return branch_offer(
+            lookup[1].session_id if lookup else None,
+            instances=store.list_instances(all_=True),
+            chained=store.get_all_autopilot_chains().keys(),
+            running=self._bot._runner.tracked_ids,
+            pending=store.list_pending_merges().keys(),
+            card_instance=recap.card_instance_id(store.get_recap(thread_id)),
+            in_flight=branches_in_flight(), ahead=lambda *_: 1,
+        )
+
+    def _runs_here(self, thread_id: str, instance_id: str) -> bool:
+        """Whether this run goes on, in this thread. By thread first: the merge
+        resolver works here in a session of its own."""
+        runner = self._bot._runner
+        if instance_id not in runner.tracked_ids:
+            return False
+        for entry in live_state.snapshot(runner):
+            if entry.instance_id == instance_id:
+                return entry.thread_id == thread_id
+        inst = self._bot._store.get_instance(instance_id)
+        lookup = self._bot._forums.thread_to_project(thread_id)
+        return bool(inst and lookup and inst.session_id and inst.session_id == lookup[1].session_id)
+
+    async def _act(self, thread_id: str, action: Action, instance_id: str,
+                   message_id: str | None) -> None:
+        channel, button = await self._woken(thread_id), _BUTTONS[action]
+        self._log_tap(thread_id, f"{button}:{instance_id}", message_id=message_id)
+        try:
+            await inbound.run_action(self._bot, inbound.Pressed(
+                channel_id=thread_id, user_id=self._bot._discord_user_id,
+                user_name=self._owner_name(channel), access=OWNER, action=button,
+                instance_id=instance_id, source_msg_id=message_id,
+            ))
+        except Exception:
+            # The app was told it is on its way. Say here that it went wrong.
+            await self._tell(thread_id, f"Something went wrong with that {action} from the app. "
+                             "Look at the session before you try it again.")
+            raise
 
     def _log_tap(self, thread_id: str, button: str, *, label: str | None = None,
                  message_id: str | None = None, stale: bool = False) -> None:
@@ -365,11 +464,12 @@ class AppInbox:
         user = (guild.get_member(user_id) if guild else None) or self._bot.get_user(user_id)
         return user.display_name if user else "Owner"
 
-    def _start_turn(self, coro) -> None:
+    def _start_turn(self, coro) -> asyncio.Task:
         """Apart from the request: a turn takes as long as it takes."""
         task = asyncio.create_task(coro)
         self._turns[task] = asyncio.get_running_loop().time()
         task.add_done_callback(self._turn_ended)
+        return task
 
     def _turn_ended(self, task: asyncio.Task) -> None:
         self._turns.pop(task, None)

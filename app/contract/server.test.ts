@@ -29,6 +29,8 @@ interface Answers {
   live: Record<string, LivePageResponse>;
   live_rows: LiveRowResponse[];
   started: StartResponse[];
+  /** Threads with work to merge, to discard or to stop, or with none of that. By what they are about. */
+  with_actions: Record<string, ThreadResponse>;
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -54,7 +56,7 @@ describe("the server's answers", () => {
       for (const page of pages) expect(errorsOf("ArchivePage", page), name).toEqual([]);
     }
     for (const [id, page] of Object.entries(answers.families)) expect(errorsOf("FamilyPage", page), id).toEqual([]);
-    for (const page of [...answers.threads, answers.after_sending]) {
+    for (const page of [...answers.threads, answers.after_sending, ...Object.values(answers.with_actions)]) {
       expect(errorsOf("ThreadResponse", page), page.thread.title).toEqual([]);
       for (const event of page.events.filter(isKnownEvent)) {
         expect(errorsOf("KnownEvent", event), `${page.thread.title}: ${event.kind} ${event.id}`).toEqual([]);
@@ -63,7 +65,7 @@ describe("the server's answers", () => {
     }
     for (const error of answers.errors) expect(errorsOf("ErrorResponse", error)).toEqual([]);
     for (const sent of answers.sent) expect(errorsOf("SentResponse", sent)).toEqual([]);
-    expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held"]);
+    expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held", "sent"]);
     for (const [name, page] of Object.entries(answers.live)) expect(errorsOf("LivePageResponse", page), name).toEqual([]);
     for (const row of answers.live_rows) expect(errorsOf("LiveRowResponse", row), row.row.title).toEqual([]);
     for (const started of answers.started) expect(errorsOf("StartResponse", started)).toEqual([]);
@@ -80,6 +82,20 @@ describe("the server's answers", () => {
   it("know a message that was sent from here by the id it got here", () => {
     const said = foldThread(answers.after_sending.events).filter((item) => item.type === "said");
     expect(said.at(-1)).toMatchObject({ actor: "owner", clientId: "message-0000000000" });
+  });
+
+  it("say what can be done with a session, and with which run", () => {
+    const actions = Object.fromEntries(Object.entries(answers.with_actions).map(([name, page]) => [name, page.actions]));
+    const branch = (id: string, busy = false) => ({ instance_id: id, name: `claude-bot/${id}`, into: "master", busy });
+    expect(actions).toEqual({
+      act_held: { stop: null, branch: branch("t-90") },
+      act_failed: { stop: null, branch: branch("t-91") },
+      act_resolving: { stop: "q-92", branch: null },
+      act_paused: { stop: null, branch: null },
+      act_busy: { stop: null, branch: { ...branch("q-94", true), name: "claude-bot/t-94" } },
+      act_gone: { stop: null, branch: null },
+      act_parked: { stop: null, branch: null },
+    });
   });
 
   it("have something of everything, so the rest of this file is about something", () => {

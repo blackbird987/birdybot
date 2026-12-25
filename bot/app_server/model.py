@@ -26,7 +26,8 @@ from bot.app_server.events import LogIndex, Page
 from bot.app_server.history import History
 from bot.app_server.text import plain_line
 from bot.claude.types import InstanceStatus
-from bot.engine import waiting
+from bot.engine import recap, waiting
+from bot.engine.chain_git import branch_offer
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
 
 TITLE_CHARS = 140
@@ -120,6 +121,7 @@ class World:
         self._families: dict[str, dict] = {}
         self._archives: dict[str, list[str]] = {}
 
+        self._stoppable: dict[str, str] = {}   # thread -> the run in it that can be stopped
         self._records = self._find_records()
         self._live = self._find_live()
         self._items = [(i, self._known(i.thread_id)) for i in items if i.thread_id not in self._live]
@@ -181,8 +183,10 @@ class World:
         found: dict[str, dict] = {}
 
         def add(tid: str | None, id_: str, headline: str, activity: str, started: float,
-                state: str, context: int | None = None) -> None:
+                state: str, context: int | None = None, *, stop: bool = False) -> None:
             if tid is not None and tid not in found:
+                if stop:
+                    self._stoppable[tid] = id_
                 found[tid] = {
                     "instance_id": id_, "thread_id": tid, "repo": self._repo_of(tid),
                     "title": self.title(tid), "headline": headline, "activity": activity,
@@ -198,7 +202,8 @@ class World:
             queued = run is not None and run.status == InstanceStatus.QUEUED
             state = "queued" if queued else "stalled" if e.stalled else "running"
             add(self._known(e.thread_id), e.instance_id, one_line(e.headline, HEADLINE_CHARS),
-                plain_line(e.activity, HEADLINE_CHARS), e.started_at, state, e.context_pct)
+                plain_line(e.activity, HEADLINE_CHARS), e.started_at, state, e.context_pct,
+                stop=e.instance_id in self._cap.tracked)
 
         # What the runner holds without an entry: a chain between two of its
         # steps, and a run that has no thread of its own.
@@ -211,7 +216,8 @@ class World:
             last = self._records.get(tid)
             started = (last.at if last else None) or (run.created_at if run else None) or self.now
             headline = "Between two steps" if chain else "Working"
-            add(tid, id_, headline, "", started, "running")
+            # Between two steps there is no run, and Kill would say so.
+            add(tid, id_, headline, "", started, "running", stop=not chain)
 
         for h in sorted(self._cap.held, key=lambda h: h.asked_at):
             add(self._known(h.thread_id), h.id, one_line(h.prompt, HEADLINE_CHARS) or "A start that waits",
@@ -447,7 +453,27 @@ class World:
             "thread": self._summary(tid), "events": page.events, "next_after": page.next_after,
             "has_more": page.has_more, "has_earlier": page.has_earlier, "latest_id": page.latest_id,
             "log_started_at": begun if begun is not None and created_at(tid) < begun else None,
-            "live": self._live.get(tid), "family": self._family(tid),
+            "live": self._live.get(tid), "family": self._family(tid), "actions": self._actions(tid),
+        }
+
+    def _actions(self, tid: str) -> dict:
+        """What can be done in this thread now. From the state of the bot and
+        never from the buttons in the log: most old ones are about branches that
+        are long gone. The inbox asks the same again when one is tapped."""
+        cap = self._cap
+        offer = branch_offer(
+            self._threads[tid].session_id, instances=cap.runs, chained=cap.chained,
+            running=cap.tracked, pending=cap.pending_merges,
+            card_instance=recap.card_instance_id(cap.recaps.get(tid)), in_flight=cap.in_flight,
+            # A git that cannot answer offers nothing.
+            ahead=lambda path, base, branch: self._git.ahead(path, base, branch) or 0,
+        )
+        return {
+            "stop": self._stoppable.get(tid),
+            "branch": offer and {
+                "instance_id": offer.inst.id, "name": offer.inst.branch,
+                "into": offer.inst.original_branch, "busy": offer.busy,
+            },
         }
 
     def repo_path(self, name: str) -> str | None:
@@ -503,7 +529,7 @@ class World:
         path = self._cap.repos.get(name)
         if not path:
             return []
-        runs = {r.branch: r for r in reversed(self._cap.runs) if r.branch and r.repo == name}
+        runs = {r.branch: r for r in reversed(self._cap.runs) if r.branch and r.repo_name == name}
         found: dict[str, dict] = {}
 
         def add(branch: str, tid: str | None, state: str, at: float) -> None:
@@ -515,7 +541,7 @@ class World:
             run = runs.get(branch)
             tid = (self._thread_of_id(run.id) if run else None) or self._known(
                 self._history.branches.get((name, branch)))
-            if tid and (self._git.ahead(path, (run.base if run else None) or "HEAD", branch) or 0) > 0:
+            if tid and (self._git.ahead(path, (run.original_branch if run else None) or "HEAD", branch) or 0) > 0:
                 add(branch, tid, "open", at)
         for branch, by, at in self._git.merges(path):
             add(branch, self._thread_of_id(by) or self._thread_of_id(branch.rpartition("/")[2]), "merged", at)
