@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.62, A slow or failed Discord start no longer drops interrupted work (2026-12-26)
+
 ### Fixed
 - **A slow start of Discord no longer drops the work a restart interrupted.** Interrupted chains, the prompt a session left for itself after a reboot, and the loops for merges, account alerts and memory checks waited one minute for Discord and then gave up for good. On 2026-12-26 that stranded three chains. They now wait as long as it takes, with one warning in the log after a minute.
 - **Starting up is quicker when Discord is limiting the bot.** Adding people to pinned threads took over a minute that night and the bot did not count as ready until it was done. It now runs in the background afterwards, once per start.
