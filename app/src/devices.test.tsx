@@ -241,6 +241,12 @@ describe("adding a device", () => {
     expect(await screen.findByText("Tablet is connected.")).toBeTruthy();
     expect(container.textContent).not.toContain(CODE);
     expect(list()).toHaveLength(5);
+    // The code is used up, also when the device that came in with it is gone again.
+    gone([newcomer("Tablet").id]);
+    await askAgain();
+    await waitFor(() => expect(list()).toHaveLength(4));
+    expect(container.textContent).not.toContain(CODE);
+    expect(screen.getByRole("button", { name: "Make a code" })).toBeTruthy();
   });
 
   it("says why there is none", async () => {

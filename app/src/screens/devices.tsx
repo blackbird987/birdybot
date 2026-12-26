@@ -48,25 +48,35 @@ interface Codes {
   make(place: string): void;
 }
 
+type CodesState = Omit<Codes, "make"> & {
+  /** The devices that were there before the code was. */
+  before: readonly string[];
+};
+
 function useCodes(devices: readonly KnownDevice[]): Codes {
   const login = use(LoginContext);
-  const [state, setState] = useState<Pick<Codes, "place" | "busy" | "problem" | "offer"> & { before: readonly string[] }>({
-    place: null, busy: false, problem: null, offer: null, before: [],
+  const [state, setState] = useState<CodesState>({
+    place: null, busy: false, problem: null, offer: null, joined: null, before: [],
   });
+  const { before, ...now } = state;
+  // Kept, and the code is gone with it: that device can be forgotten while this is still open.
+  const came = now.offer && devices.find(({ id }) => !before.includes(id));
+  if (came) setState({ ...state, offer: null, joined: came.name });
+
   const make = async (place: string) => {
-    if (!login || state.busy) return;
-    const before = devices.map(({ id }) => id);
-    setState({ place, busy: true, problem: null, offer: null, before });
+    if (!login || now.busy) return;
+    const asked: CodesState = {
+      place, busy: true, problem: null, offer: null, joined: null, before: devices.map(({ id }) => id),
+    };
+    setState(asked);
     try {
       const offer = await login.addDevice();
-      setState({ place, busy: false, problem: null, offer, before });
+      setState({ ...asked, busy: false, offer });
     } catch (error) {
-      setState({ place, busy: false, problem: whyNot(error), offer: null, before });
+      setState({ ...asked, busy: false, problem: whyNot(error) });
     }
   };
-  const { before, ...now } = state;
-  const joined = state.offer ? devices.find(({ id }) => !before.includes(id)) : undefined;
-  return { ...now, joined: joined?.name ?? null, make: (place) => void make(place) };
+  return { ...now, make: (place) => void make(place) };
 }
 
 /** The seconds that are left until then, counting down. */

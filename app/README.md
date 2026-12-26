@@ -6,10 +6,11 @@ Android and the Linux desktop, which are in `shells/` (`docs/design/shells.md`).
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
-Discord lets the first device in, and any device that is in lets in the next. You can write to a session, tap one of its answers, merge or
-discard its branch, stop its run, choose its mode, effort and model, start a session
-in any project, and manage the devices. Every other action is a link to the Discord thread. The rules for colour, order, families and
-motion are in section 11 of the design doc.
+Discord lets the first device in, and any device that is in lets in the next. You can
+write to a session, tap one of its answers, merge or discard its branch, stop its run,
+choose its mode, effort and model, start a session in any project, and manage the
+devices. Every other action is a link to the Discord thread. The rules for colour, order,
+families and motion are in section 11 of the design doc.
 
 "Live" is the second tab of a project: what the project itself puts out, built from
 blocks (`docs/design/live-page.md`). In the code that is `livePage`, `LiveCard` and
@@ -68,10 +69,10 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
   `later.ts` when "tonight" is, `shell.ts` knows whether the page runs in an installed
-  app and makes the link that opens it, `version.ts` sees that the bot has a newer app, `note.ts` holds the short note at the bottom,
-  `pages.ts` is the small memory that makes going back instant, `router.ts` the
-  addresses. `live.ts` says how old a result is and `chart.ts` works
-  out where the bars and lines of a chart go.
+  app and makes the link that opens it, `version.ts` sees that the bot has a newer app,
+  `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
+  going back instant, `router.ts` the addresses. `live.ts` says how old a result is and
+  `chart.ts` works out where the bars and lines of a chart go.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, `motion.tsx` the only one that names a transition

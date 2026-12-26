@@ -23,7 +23,7 @@
       </form>
     </main>
     <main id="ask" hidden>
-      <h1>Is this your bot?</h1>
+      <h1 tabindex="-1">Is this your bot?</h1>
       <p class="host" data-host></p>
       <p>Only go on when you know this address. What is on it can show itself as your app and hear what you say to it.</p>
       <button class="primary" data-act="yes">Connect</button>
@@ -31,6 +31,7 @@
     </main>
     <main id="wait" hidden>
       <h1 role="status">Connecting</h1>
+      <p class="host" data-host></p>
     </main>
     <main id="offline" hidden>
       <h1 id="what" role="alert"></h1>

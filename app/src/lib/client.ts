@@ -1,7 +1,7 @@
 import type {
   ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
-  HomeResponse, LivePageResponse, LiveRowResponse, Opening, PairRequest, PairResponse, PickRequest, RepoResponse, SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse,
-  ThreadResponse,
+  HomeResponse, LivePageResponse, LiveRowResponse, Opening, PairRequest, PairResponse, PickRequest, RepoResponse,
+  SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";

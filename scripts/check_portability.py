@@ -344,11 +344,9 @@ def check_windows_only_apis(files: list[tuple[str, str]]) -> None:
                 continue
             if ALLOW_RE.search(line) or (i > 1 and ALLOW_RE.search(lines[i - 2])):
                 continue
-            m = WIN_ONLY_API_RE.search(line)
-            if not m:
-                continue
             if GUARD_RE.search("\n".join(lines[max(0, i - 7):i])):
                 continue
+            m = WIN_ONLY_API_RE.search(line)
             problems.append(
                 f"{path}:{i} Windows-only {m.group(0).strip()} outside a "
                 f"platform branch — it does not exist on Linux"

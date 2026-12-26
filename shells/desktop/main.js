@@ -5,9 +5,9 @@
  *
  * The window shows the page that the bot serves, and that page gets nothing
  * from this app: no preload, no bridge, no Node. What it may do is in
- * `rules.js`. The two screens this app has itself, for the first start and for
- * when the bot can't be reached, live in a view of their own on top of it
- * (`local/`), which never loads anything else.
+ * `rules.js`. The screens this app has itself, for the first start and for while
+ * there is no page, live in a view of their own on top of it (`local/`), which
+ * never loads anything else.
  *
  * Why it is built this way: docs/design/shells.md in the bot's repo.
  */
@@ -23,6 +23,7 @@ const BACKGROUND = "#0b0c0e";
 /** A PC that is off gives no answer at all, and Chromium would wait for minutes. */
 const LOAD_MS = 15_000;
 const LOCAL_PAGE = path.join(__dirname, "local", "page.html");
+const hostOf = (address) => new URL(address).host;
 
 app.enableSandbox();
 app.setPath("userData", path.join(app.getPath("appData"), "own-app-desktop"));
@@ -31,22 +32,27 @@ app.setPath("userData", path.join(app.getPath("appData"), "own-app-desktop"));
 let win = null;
 /** @type {WebContentsView | null} The own screens, only there while one of them shows. */
 let overlay = null;
-/** What the own screen shows. The page in it only draws this. */
-let shown = { screen: "start" };
+/** What is in front: the page, or an own screen that only draws what is in here. */
+const PAGE = { screen: "page" };
+let shown = PAGE;
 /** What the owner is asked about, until they said yes. */
 let asked = { address: "", code: null };
 /** Whether the page of the bot is there, behind whatever shows. */
 let ready = false;
+/** Where the page is, or has to go, from the # on. */
+let place = "";
 let settings;
 let timer;
 
 // --- the page of the bot -----------------------------------------------------
 
-/** Opens the page, or another part of it. The own screen stays until it is there. */
-function open(place = "") {
+/** Opens the page, and without a place to go where it was. The own screen stays until it is there. */
+function open(where = place) {
   const contents = win?.webContents;
   if (!contents) return;
-  show({ screen: "wait" });
+  // Also the place to go when this fails and is tried again.
+  place = where;
+  show({ screen: "wait", host: hostOf(settings.address) });
   clearTimeout(timer);
   timer = setTimeout(() => {
     contents.stop();
@@ -64,19 +70,18 @@ function arrived() {
   // What came before was no page of the bot.
   if (!ready) win.webContents.navigationHistory.clear();
   ready = true;
-  hide();
+  if (shown.screen === "wait") hide();
 }
 
 function offline(crashed = false) {
   clearTimeout(timer);
   ready = false;
-  show({ screen: "offline", host: new URL(settings.address).host, crashed });
+  if (!asking()) show({ screen: "offline", host: hostOf(settings.address), crashed });
 }
 
 function reload() {
-  if (!settings.address) return;
-  if (overlay) act("again");
-  else win?.webContents.reload();
+  if (shown.screen === "offline") open();
+  else if (shown === PAGE) win?.webContents.reload();
 }
 
 function outside(url) {
@@ -108,11 +113,14 @@ function watchPage(contents) {
   contents.on("did-navigate", (_event, url, status) => {
     if (whereTo(settings.address, url) !== "inside") return;
     // `tailscale serve` answers for a bot that is not running, with a 502.
-    if (status >= 400) offline();
-    else arrived();
+    if (status >= 400) return offline();
+    place = new URL(url).hash;
+    arrived();
   });
-  contents.on("did-navigate-in-page", (_event, _url, isMainFrame) => {
-    if (isMainFrame && ready && shown.screen === "wait") arrived();
+  contents.on("did-navigate-in-page", (_event, url, isMainFrame) => {
+    if (!isMainFrame || !ready) return;
+    place = new URL(url).hash;
+    arrived();
   });
   contents.on("did-fail-load", (_event, code, _what, _url, isMainFrame) => {
     // -3 is a load that made room for another one.
@@ -132,23 +140,29 @@ function watchPage(contents) {
 }
 
 /** What a page may use. The own screens are in a session where nothing is allowed. */
-function guard(place, own) {
-  place.setPermissionRequestHandler((contents, permission, answer, details) => {
+function guard(partition, own) {
+  partition.setPermissionRequestHandler((contents, permission, answer, details) => {
     const origin = details.securityOrigin || details.requestingUrl;
     answer(contents === win?.webContents && details.isMainFrame && mayUse(own(), permission, origin, details.mediaTypes));
   });
-  place.setPermissionCheckHandler((contents, permission, origin, details) =>
+  partition.setPermissionCheckHandler((contents, permission, origin, details) =>
     contents === win?.webContents && details.isMainFrame && mayUse(own(), permission, origin, [details.mediaType]));
-  place.on("will-download", (event, item) => {
+  partition.on("will-download", (event, item) => {
     event.preventDefault();
     // The browser has a place for files, and shows what came in.
     const url = item.getURL();
     if (whereTo(own(), url) !== "nowhere") shell.openExternal(url).catch(() => {});
   });
-  place.setSpellCheckerEnabled(false);    // it would get its word lists from Google
+  partition.setSpellCheckerEnabled(false);    // it would get its word lists from Google
 }
 
 // --- the own screens ---------------------------------------------------------
+
+/**
+ * Whether the owner is typing an address or is asked about one. Nothing but the
+ * owner takes those screens away, whatever happens to the page behind them.
+ */
+const asking = () => shown.screen === "start" || shown.screen === "ask";
 
 function show(state) {
   shown = state;
@@ -180,6 +194,7 @@ function show(state) {
 }
 
 function hide() {
+  shown = PAGE;
   if (!overlay || !win) return;
   win.contentView.removeChildView(overlay);
   overlay.webContents.close();
@@ -206,13 +221,15 @@ function act(what, text = "", code = "") {
     else if (code.trim() !== "" && typed === null) start("code", text, code);
     else {
       asked = { address, code: typed };
-      show({ screen: "ask", host: new URL(address).host });
+      show({ screen: "ask", host: hostOf(address) });
     }
   } else if (what === "yes" && asked.address) {
+    // The page of another bot does not stay behind this one, for Back to find.
+    if (asked.address !== settings.address) ready = false;
     settings.save({ address: asked.address });
-    const place = asked.code ? `#/pair/${asked.code}` : "";
+    const where = asked.code ? `#/pair/${asked.code}` : "";
     asked = { address: "", code: null };
-    open(place);
+    open(where);
   } else if (what === "change") {
     start();
   } else if (what === "back" && ready) {
@@ -231,17 +248,17 @@ ipcMain.on("own-app:act", (event, what, text, code) => {
 // --- the window --------------------------------------------------------------
 
 function makeWindow() {
-  const { maximized, ...place } = settings.window;
+  const { maximized, ...bounds } = settings.window;
   // The screen it was on can be gone.
-  const onScreen = place.x !== undefined && screen.getAllDisplays().some(({ workArea: area }) =>
-    place.x < area.x + area.width - 80 && place.x + place.width > area.x + 80
-    && place.y < area.y + area.height - 80 && place.y >= area.y - 40);
+  const onScreen = bounds.x !== undefined && screen.getAllDisplays().some(({ workArea: area }) =>
+    bounds.x < area.x + area.width - 80 && bounds.x + bounds.width > area.x + 80
+    && bounds.y < area.y + area.height - 80 && bounds.y >= area.y - 40);
   if (!onScreen) {
-    delete place.x;
-    delete place.y;
+    delete bounds.x;
+    delete bounds.y;
   }
   win = new BrowserWindow({
-    ...place,
+    ...bounds,
     minWidth: 360,
     minHeight: 480,
     title: app.name,
@@ -275,7 +292,7 @@ function keys() {
   const page = () => win?.webContents;
   const go = (step) => {
     const history = page()?.navigationHistory;
-    if (!overlay && history?.canGoToOffset(step)) history.goToOffset(step);
+    if (shown === PAGE && history?.canGoToOffset(step)) history.goToOffset(step);
   };
   return Menu.buildFromTemplate([
     {
@@ -285,7 +302,7 @@ function keys() {
         more("F5", reload),
         more("Alt+Left", () => go(-1)),
         more("Alt+Right", () => go(1)),
-        more("CmdOrCtrl+L", () => start()),
+        more("CmdOrCtrl+L", () => shown.screen === "start" || start()),
         { role: "zoomIn" },
         more("CmdOrCtrl+=", () => page()?.setZoomLevel(page().getZoomLevel() + 0.5)),
         { role: "zoomOut" },
@@ -309,9 +326,9 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => app.quit());
   app.whenReady().then(() => {
     settings = new Settings(app.getPath("userData"), TEST);
-    const place = session.fromPartition("persist:own-app");
-    place.setUserAgent(userAgent(process.versions.chrome, app.getVersion()));
-    guard(place, () => settings.address);
+    const own = session.fromPartition("persist:own-app");
+    own.setUserAgent(userAgent(process.versions.chrome, app.getVersion()));
+    guard(own, () => settings.address);
     for (const other of [session.fromPartition("own-screens"), session.defaultSession]) guard(other, () => null);
     Menu.setApplicationMenu(keys());
     makeWindow();

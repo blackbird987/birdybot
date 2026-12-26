@@ -85,9 +85,10 @@ public final class MainActivity extends Activity implements Screens.Actions {
     private Shown shown = Shown.PAGE;
     /** Whether the page of the bot is there, behind whatever shows. */
     private boolean ready;
-    /** Where the page is, from the # on. */
+    /** Where the page is, or has to go, from the # on. */
     private String place = "";
     private boolean started;
+    /** Whether Android took the page away while nobody was looking at it. */
     private boolean reopen;
     private long taken = -TAKEN_MS;
 
@@ -151,7 +152,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
         started = true;
         audio.registerAudioRecordingCallback(recording, clock);
         stayAwake(audio.getActiveRecordingConfigurations());
-        if (reopen) open(place);
+        if (reopen && !asking()) open(place);
     }
 
     // There is no onPause here that pauses the page: a recording has to go on.
@@ -186,6 +187,8 @@ public final class MainActivity extends Activity implements Screens.Actions {
     @SuppressLint("SetJavaScriptEnabled")
     private void open(String where) {
         drop();
+        // Also the place to go when this fails and is tried again.
+        place = where;
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.background));
         web.setWebViewClient(new Page());
@@ -229,8 +232,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
 
     private void offline(boolean crashed) {
         drop();
-        // Somebody who is typing another address is not looking at this one.
-        if (shown == Shown.START || shown == Shown.ASK) return;
+        if (asking()) return;
         show(Shown.OFFLINE, screens.offline(Address.host(address), crashed));
     }
 
@@ -303,7 +305,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
             taken = now;
             if (!again) {
                 offline(true);
-            } else if (started) {
+            } else if (started && !asking()) {
                 open(place);
             } else {
                 drop();
@@ -370,6 +372,14 @@ public final class MainActivity extends Activity implements Screens.Actions {
     }
 
     // --- the own screens ------------------------------------------------------
+
+    /**
+     * Whether the owner is typing an address or is asked about one. Nothing but
+     * the owner takes those screens away, whatever happens to the page behind them.
+     */
+    private boolean asking() {
+        return shown == Shown.START || shown == Shown.ASK;
+    }
 
     private void show(Shown what, View screen) {
         closeKeyboard();
@@ -475,7 +485,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
     private void goBack() {
         if (shown == Shown.ASK && !ready) {
             change();
-        } else if (shown == Shown.ASK || shown == Shown.START) {
+        } else if (asking()) {
             back();
         } else if (shown != Shown.PAGE) {
             leave.run();

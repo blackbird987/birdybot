@@ -4,9 +4,9 @@ Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
-merge, a discard, a stop, a setting, a new session, a device to add or forget, the
-pairing) must also come
-from a page of this server and be JSON, or a form for a message with voice in it.
+merge, a discard, a stop, a setting, a new session, a device to add or forget,
+the pairing) must also come from a page of this server and be JSON, or a form for
+a message with voice in it.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 

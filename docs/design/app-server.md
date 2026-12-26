@@ -91,11 +91,11 @@ All three commands are owner-only and only the owner sees the answer.
     because those were cut first.
 12. **Eleven requests change something: the pairing, a message, a pick, an action, a
     snooze, the settings of a session, a new session, a message and a new session with
-    voice, a code for one more device, and forgetting one.** They take JSON only, and only from a page of this server
-    (`_sent_json`). The two with voice are the exception: those are forms, and keep the
-    same checks (see "Voice"). Everything else is GET. No CORS headers. The policy in `HEADERS`
-    allows this server and nothing else, and sound the page itself recorded
-    (`media-src blob:`). The browser check of 2026-12-23 found no
+    voice, a code for one more device, and forgetting one.** They take JSON only, and
+    only from a page of this server (`_sent_json`). The two with voice are the exception:
+    those are forms, and keep the same checks (see "Voice"). Everything else is GET. No
+    CORS headers. The policy in `HEADERS` allows this server and nothing else, and sound
+    the page itself recorded (`media-src blob:`). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
     the server says about the invented bot in `app/contract/server-answers.json`.
@@ -391,7 +391,7 @@ in the background, from `git archive` and not from the working folder. If it
 fails the old one stays and `/app devices` says so. A new `app/` therefore needs
 a merge and a restart, nothing else. A page that is open does not load itself again: it
 shows a button "New version" on home (`app/src/lib/version.ts`), because a page
-that reloads by itself loses what somebody is typing.
+that reloads by itself stops a recording or a message on its way. What was typed is kept.
 
 The installed apps are not part of that build. They show the pages the bot serves, so a
 new `app/` reaches them the same way.

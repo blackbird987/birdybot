@@ -19,11 +19,14 @@ window.ownApp.onState((state) => {
     at("problem").hidden = !state.problem;
     at("back").hidden = !state.back;
     (state.problem === "code" || (state.text && !state.problem) ? at("code") : at("text")).focus();
+  } else if (state.screen === "ask") {
+    // Not a button: an Enter that is still down from the form would answer it.
+    at("ask").querySelector("h1").focus();
   } else if (state.screen === "offline") {
     at("what").textContent = state.crashed ? "The page stopped" : "Can't reach the bot";
     at("hints").hidden = state.crashed;
+    at("offline").querySelector("button").focus();
   }
-  if (state.screen !== "start") at(state.screen).querySelector("button")?.focus();
 });
 
 document.querySelector("form").addEventListener("submit", (event) => {

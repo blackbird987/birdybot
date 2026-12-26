@@ -40,14 +40,13 @@ import stat
 import sys
 import tarfile
 import tempfile
-import time
 import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from app_build import (
-    BUILD_ID_RE, ROOT, SCRATCH_PREFIX, BuildError, check_current, default_out, prune, run_step, switch,
+    BUILD_ID_RE, ROOT, SCRATCH_PREFIX, BuildError, check_current, default_out, go_live, in_worktree, run_step, scratch_in,
 )
 
 APP_ID = "app.own.shell"
@@ -216,10 +215,6 @@ class Key:
     password: Path      # a file: a command line is readable for the whole machine
 
 
-def in_worktree() -> bool:
-    return (ROOT / ".git").is_file()
-
-
 def key_dir() -> Path:
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "own-app"
 
@@ -301,8 +296,7 @@ def put(source: Path, target: Path) -> None:
 def build_android(out: Path) -> Path:
     version = android_version()
     tools = android_tools()
-    with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX, dir=cache_dir()) as folder:
-        scratch = Path(folder)
+    with scratch_in(cache_dir()) as scratch:
         work = scratch / "shells" / "android"
         shutil.copytree(SHELLS / "android", work, ignore=shutil.ignore_patterns("build", ".gradle", "local.properties"))
         shutil.copy(SHELLS / "address-cases.json", scratch / "shells")
@@ -351,28 +345,15 @@ def build_desktop(out: Path) -> Path:
     """Electron as it was released, with our files in the place for them."""
     electron = fetch(PINS["electron"])
     check_current(out / "current")
-    (out / "builds").mkdir(parents=True, exist_ok=True)
-    build_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
-    target = out / "builds" / build_id
-    scratch = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=out))
-    try:
+    with scratch_in(out) as scratch:
         work = scratch / "own-app"
         shutil.copytree(electron, work, symlinks=True)
         (work / "electron").rename(work / "own-app")
         (work / "resources" / "default_app.asar").unlink()
         shutil.copytree(SHELLS / "desktop", work / "resources" / "app",
                         ignore=shutil.ignore_patterns("test", "node_modules"))
-        os.replace(work, target)
-        try:
-            switch(out / "current", build_id)
-        except BuildError:
-            shutil.rmtree(target, ignore_errors=True)
-            raise
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    # An app that is open runs from the build before this one.
-    prune(out, KEEP_INSTALLED)
-    return target
+        # An app that is open runs from the build before this one.
+        return go_live(work, out, keep=KEEP_INSTALLED)
 
 
 @dataclass(frozen=True)

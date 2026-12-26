@@ -3,9 +3,9 @@ import type { AppData } from "../src/lib/data";
 import { roundIn } from "../src/lib/sessions";
 import { answerEvents } from "./answer-thread";
 import { choices, LOG_STARTED, NOW, recorder } from "./build";
+import { devices } from "./devices";
 import { ANSWER_THREAD } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
-import { devices } from "./devices";
 import { livePage, livePageCount, liveRow } from "./live";
 import { settings } from "./settings";
 

@@ -5,8 +5,9 @@ import { shellOf } from "./shell";
 
 /*
  * What lets this device in: a token the server gives once, in return for a
- * code from another device or from Discord. It is in localStorage and not in a cookie, because a
- * cookie goes to every port of a machine and other things are served there.
+ * code from another device or from Discord. It is in localStorage and not in a
+ * cookie, because a cookie goes to every port of a machine and other things are
+ * served there.
  */
 
 const KEY = "own-app:device";

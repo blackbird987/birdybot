@@ -1,13 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="App" parent="android:Theme.Material.NoActionBar">
-        <item name="android:colorAccent">@color/foreground</item>
-        <item name="android:colorBackground">@color/background</item>
-        <item name="android:navigationBarColor">@color/background</item>
-        <item name="android:statusBarColor">@color/background</item>
-        <item name="android:windowBackground">@color/background</item>
-        <item name="android:windowLightNavigationBar">false</item>
-        <item name="android:windowLightStatusBar">false</item>
+    <style name="App" parent="Base">
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/mark</item>
         <item name="android:windowSplashScreenBackground">@color/background</item>
     </style>

@@ -15,8 +15,10 @@ PC, on the way out of Discord (`own-app.md`).
   rules, without any Android in them. `Screens` draws the app's own screens and
   `MainActivity` does the rest.
 - `shells/desktop/`: Electron. `rules.js` and `settings.js` have no Electron in them,
-  `main.js` is the window, `local/` the app's own screens and `preload.js` what those may
-  ask for.
+  `main.js` is the window (its test gives it a made-up Electron), `local/` the app's own
+  screens and `preload.js` what those may ask for.
+- `scripts/app_build.py`: how a finished build gets its place and the old ones go
+  (`scratch_in`, `go_live`), the same for the screens and for the desktop app.
 - `scripts/shell_build.py`: gets the tools, builds, tests, signs and installs.
 - `scripts/test_shells.py`: everything that can be checked without a download.
 
@@ -69,9 +71,12 @@ the same key. An open desktop app stays the old version until it is started agai
    notifications, also not when it asks for them together with the microphone.
 8. **No key, no address and no name in the repo.** It is public. The address is in the
    phone's own settings, the key in `~/.config/own-app/`.
-9. **The version is the same in both** (`build.gradle` and `package.json`), and goes up with
-   every APK that is handed out. The page compares it with the one the bot has to say that
-   there is an update, and Android refuses one that is lower.
+9. **Nothing but the owner takes away a screen where they type an address or are asked
+   about one** (`asking()` in both apps). Behind it the page can arrive, fail or crash.
+   The rest of the app follows once they are done with that screen.
+10. **The version is the same in both** (`build.gradle` and `package.json`), and goes up with
+    every APK that is handed out. The page compares it with the one the bot has to say that
+    there is an update, and Android refuses one that is lower.
 
 ## The signing key
 
@@ -135,7 +140,9 @@ its name, so an old one can simply be deleted.
   gets a screen with "Try again".
 - **No backup to Google or to a new phone** (`allowBackup`, `keep_here.xml`), because the
   login is in there. A new phone gets its own.
-- A pairing link never becomes the place to come back to, so its code is not kept.
+- A code from a pairing link goes along again with "Try again", so a bot that was away for a
+  moment does not cost a new one. It is only in memory: the place that Android keeps for the
+  app is never a pairing link.
 
 ## Desktop: why it is like this
 
@@ -147,6 +154,10 @@ its name, so an old one can simply be deleted.
 - **The name of the menu entry is the id of the app** (`app.own.shell.desktop`, and
   `desktopName` in `package.json`). Plasma on Wayland finds the icon with that.
 - **Two builds stay installed**, since an open app runs from the one before.
+- **One window for every address and every try**, unlike on Android. So what the page of a bot
+  that was changed for another one leaves behind goes out of the history when the new one is
+  there, and until then nothing that the old page does counts as an arrival. "Try again" goes
+  back to where the page was, or to the code that did not get there.
 - Ctrl+R loads the page again, Ctrl+L changes the address, Alt with the arrows goes back and
   forward. There is no menu bar, no spelling checker (it gets its word lists from Google)
   and nothing for developers without the test switch.

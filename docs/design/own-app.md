@@ -175,10 +175,10 @@ Discord keeps working at every step.
    or spoken, and choosing mode, effort and model, built 2026-12-25** (`app-server.md`,
    "Mode, effort and model"). **An app to install on Android and on the Linux desktop,
    and devices managed in the app itself, built 2026-12-25** (`shells.md`, and
-   `app-server.md`, "Devices"). Starting sessions and changing settings were the most used taps left in
-   Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode, 12 for the
-   effort, and nothing else reached 10. Not there yet: pictures, steer, retry, search,
-   approvals, a paused chain, push.
+   `app-server.md`, "Devices"). Starting sessions and changing settings were the most used
+   taps left in Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode,
+   12 for the effort, and nothing else reached 10. Not there yet: pictures, steer, retry,
+   search, approvals, a paused chain, push.
 5. **Discord becomes one of two front ends**, and after that the owner leaves it
    (decided 2026-12-25). Guests stay on Discord. The app is owner-only, with no guest
    path.

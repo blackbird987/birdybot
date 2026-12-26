@@ -141,10 +141,9 @@ def run_one(python: str, path: Path, timeout: int) -> tuple[str, float, str]:
             stdin=subprocess.DEVNULL,
         )
     except subprocess.TimeoutExpired as exc:
-        out = (exc.stdout or "") + (exc.stderr or "")
-        if isinstance(out, bytes):
-            out = out.decode(errors="replace")
-        return "TIMEOUT", time.monotonic() - start, out
+        # Bytes in spite of text=True, and None where nothing was said.
+        out = b"".join(s if isinstance(s, bytes) else s.encode() for s in (exc.stdout, exc.stderr) if s)
+        return "TIMEOUT", time.monotonic() - start, out.decode(errors="replace")
     elapsed = time.monotonic() - start
     output = (proc.stdout or "") + (proc.stderr or "")
     return ("PASS" if proc.returncode == 0 else f"FAIL rc={proc.returncode}"), elapsed, output

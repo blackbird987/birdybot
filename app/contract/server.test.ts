@@ -11,8 +11,8 @@ import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/l
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
-  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type RepoResponse, type SentResponse, type StartResponse,
-  type ThreadResponse,
+  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type RepoResponse, type SentResponse,
+  type StartResponse, type ThreadResponse,
 } from ".";
 
 /*

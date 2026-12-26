@@ -14,8 +14,9 @@ function reason(error: unknown): string {
 }
 
 /**
- * Lets this device in, with a code from another device or from Discord. The
- * link that comes with it fills it in, and it is only used after a tap: a preview that opens the link must not use it up.
+ * Lets this device in, with a code from another device or from Discord. The link
+ * that comes with it fills it in, and it is only used after a tap: a preview that
+ * opens the link must not use it up.
  */
 export function PairScreen({ code: given }: { code: string }) {
   const login = use(LoginContext);

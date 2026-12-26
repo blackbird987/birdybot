@@ -27,6 +27,7 @@ import sys, time
 from pathlib import Path
 at = Path({log!r}) / Path(sys.argv[0]).stem
 start = time.time()
+print("started", at.name, flush=True)
 time.sleep({secs})
 at.write_text(f"{{start}} {{time.time()}}")
 print("said by", at.name)
@@ -86,6 +87,7 @@ def main() -> int:
 
     code, out, _ = run({"test_a": (0, 0), "test_slow": (30, 0)}, {"test_slow"}, "--timeout", "3")
     check("one that hangs there is stopped and fails the run", code == 1 and "TIMEOUT: test_slow.py" in out, out)
+    check("and what it said until then is shown", "    | started test_slow" in out, out)
 
     code, out, at = run({"test_a": (0, 0), "test_slow": (0, 0)}, {"test_slow"}, opt_out={"test_slow": "not here"})
     check("opted out wins over the second lane", code == 0 and "test_slow" not in at and "1 skipped" in out, out)

@@ -28,6 +28,9 @@ h1 {
   font-weight: 650;
   line-height: 1.25;
 }
+h1:focus {
+  outline: none;
+}
 p,
 ul {
   margin: 0;

@@ -253,7 +253,7 @@ def test_prune(tmp: Path) -> None:
     # Where the Android app is, which scripts/shell_build.py puts there.
     (out / "shells").mkdir()
     (out / "shells" / "own-app.apk").write_bytes(b"x")
-    app_build.prune(out)
+    app_build.prune(out, app_build.KEEP_BUILDS)
     check("the Android app next to them stays", (out / "shells" / "own-app.apk").is_file())
     left = {p.name for p in (out / "builds").iterdir()}
     kept = {names[0], *names[-3:], "my-own-folder"}
