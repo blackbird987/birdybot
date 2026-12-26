@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.61, Install the own app on Android and on a Linux PC, and manage devices in it (2026-12-26)
+
 ### Added
 - **The own app can be installed, on Android and on a Linux PC.** The same screens and the same login, in a window of its own, with its own icon and no browser around it. `python scripts/shell_build.py android` makes the Android app (54 KB) and the bot hands it out to the phone, `python scripts/shell_build.py desktop --install` puts "Own app" in the menu. A new version of the screens reaches both with a restart of the bot. Both only open a Tailscale address (`https://....ts.net`), ask before they use a new one, and give the page the microphone and nothing else. **The Android app has not run on a phone yet**, only its build, rules, signature and permissions were tested. The desktop app was tested on X11, not on Wayland.
 - **"Devices and apps" in the own app.** See which devices are in, let one more in with a code or a link, and forget one. Only the very first device still needs `/app pair` in Discord. A device remembers which one let it in, so a lost phone can be forgotten together with everything it let in, and you get a message in Discord whenever a device lets in another. The last device can only be forgotten in Discord, or one tap could lock you out.
