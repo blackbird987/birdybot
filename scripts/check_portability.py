@@ -209,10 +209,18 @@ def check_hardcoded_paths(files: list[tuple[str, str]]) -> None:
         except OSError:
             continue
 
-        skip = _doc_and_comment_lines(text)
         lines = text.splitlines()
+        # Most files hold no such line, and parsing all of them took 20 s.
+        suspects = [
+            i for i, line in enumerate(lines, 1)
+            if "/home/" in line or DRIVE_RE.search(line)
+        ]
+        if not suspects:
+            continue
+        skip = _doc_and_comment_lines(text)
 
-        for i, line in enumerate(lines, 1):
+        for i in suspects:
+            line = lines[i - 1]
             if i in skip:
                 continue
             # `# portability: ok` on the line itself or the one above it.
@@ -323,18 +331,22 @@ def check_windows_only_apis(files: list[tuple[str, str]]) -> None:
         except OSError:
             continue
 
-        skip = _doc_and_comment_lines(text) | _import_error_guarded_lines(text)
         lines = text.splitlines()
-        for i, line in enumerate(lines, 1):
+        suspects = [
+            i for i, line in enumerate(lines, 1) if WIN_ONLY_API_RE.search(line)
+        ]
+        if not suspects:
+            continue
+        skip = _doc_and_comment_lines(text) | _import_error_guarded_lines(text)
+        for i in suspects:
+            line = lines[i - 1]
             if i in skip:
                 continue
             if ALLOW_RE.search(line) or (i > 1 and ALLOW_RE.search(lines[i - 2])):
                 continue
-            m = WIN_ONLY_API_RE.search(line)
-            if not m:
-                continue
             if GUARD_RE.search("\n".join(lines[max(0, i - 7):i])):
                 continue
+            m = WIN_ONLY_API_RE.search(line)
             problems.append(
                 f"{path}:{i} Windows-only {m.group(0).strip()} outside a "
                 f"platform branch — it does not exist on Linux"

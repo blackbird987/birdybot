@@ -10,9 +10,9 @@ import { KINDS } from "../src/lib/recorder";
 import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/lib/sessions";
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
-  type ActiveSessions, type ArchivePage, type ErrorResponse, type FamilyPage, type HomeResponse, isKnownEvent,
-  type LivePageResponse, type LiveRowResponse, type RepoResponse, type SentResponse, type StartResponse,
-  type ThreadResponse,
+  type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
+  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type RepoResponse, type SentResponse,
+  type StartResponse, type ThreadResponse,
 } from ".";
 
 /*
@@ -39,6 +39,9 @@ interface Answers {
   snoozed: { home: HomeResponse; thread: ThreadResponse };
   /** What the server takes of a message with voice, and how long it gives itself for it. */
   voice: { bytes: number; clips: number; kinds: string[]; upload_secs: number; hear_secs: number };
+  /** A code made on a device that is in already, and who is in after it was used. */
+  offer: CodeResponse;
+  devices: DevicesResponse;
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -78,6 +81,9 @@ describe("the server's answers", () => {
     for (const row of answers.live_rows) expect(errorsOf("LiveRowResponse", row), row.row.title).toEqual([]);
     for (const started of answers.started) expect(errorsOf("StartResponse", started)).toEqual([]);
     expect(answers.started.map((started) => started.state)).toEqual(["sent", "held"]);
+    expect(errorsOf("CodeResponse", answers.offer)).toEqual([]);
+    expect(errorsOf("DevicesResponse", answers.devices)).toEqual([]);
+    expect(answers.devices.devices.filter((device) => device.this)).toHaveLength(1);
   });
 
   it("say on the project's page what its Live page holds", () => {

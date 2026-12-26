@@ -51,3 +51,10 @@ scripts/make_hypotheek_dossier.py
 
 # Web app (app/): installed packages
 node_modules/
+
+# Android app (shells/android/): what a build leaves, and every app and key
+.gradle/
+local.properties
+*.apk
+*.jks
+*.keystore

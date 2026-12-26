@@ -1,4 +1,5 @@
-"""Opens and closes the app's port, and answers the ``/app`` commands.
+"""Opens and closes the app's port, and makes codes and forgets devices, for the
+``/app`` commands and for the app itself.
 
 The port is open only while somebody could use it: a device is paired, or a
 pairing code is waiting. So a bot whose owner never ran ``/app pair`` listens on
@@ -12,12 +13,14 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
 
 from aiohttp import web
 
 from bot.app_server import tailnet
-from bot.app_server.access import Access, Device, DevicesFull, DevicesUnreadable
+from bot.app_server.access import (
+    MAX_DEVICES, Access, AppProblem, Device, DevicesFull, DevicesUnreadable, Forgotten, Offer, Paired,
+)
 from bot.app_server.builds import Builds
 from bot.app_server.inbox import Inbox
 from bot.app_server.source import Source
@@ -33,30 +36,22 @@ RETRY_SECS = 30.0
 ADDRESS_SECS = 300.0
 OPEN_WAIT_SECS = 5.0
 STOP_SECS = 5.0
-
-
-class AppProblem(Exception):
-    """Why ``/app`` cannot do it, in words for the owner."""
-
-
-@dataclass(frozen=True)
-class Offer:
-    code: str
-    link: str
-    outdated: bool     # the app is being built again right now
-    note: str = ""     # what this link can't do, and what to switch on for it
+TELL_SECS = 30.0
 
 
 class AppServer:
     """Made and used on the event loop only."""
 
     def __init__(self, *, access: Access, source: Source, inbox: Inbox, builds: Builds,
-                 files: Files, port: int, host: str = "") -> None:
+                 files: Files, port: int, host: str = "",
+                 tell_owner: Callable[[str], Awaitable[None]] | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
         self._builds = builds
-        self._api = Api(access, source, inbox, files, self._hosts)
+        self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired)
+        self._tell_owner = tell_owner
+        self._telling: set[asyncio.Task] = set()
         self._port = port
         self._host = host          # only for tests: instead of the tailnet
         self._net: Tailnet | None = None
@@ -172,6 +167,8 @@ class AppServer:
         except Exception as exc:
             log.warning("App: messages did not end cleanly (%s)", type(exc).__name__)
         self._source.stop()
+        for task in self._telling:
+            task.cancel()
         ends = [asyncio.create_task(self._close()), asyncio.create_task(self._builds.stop())]
         done, late = await asyncio.wait(ends, timeout=STOP_SECS)
         for task in late:
@@ -180,47 +177,71 @@ class AppServer:
             if task.exception() is not None:
                 log.warning("App: did not close cleanly (%s)", type(task.exception()).__name__)
 
-    # --- The commands ---
+    # --- Devices ---
 
-    async def pair(self) -> Offer:
-        """A code and the link that has it. Raises ``AppProblem``."""
+    async def pair(self, by: str = "") -> Offer:
+        """A code for one more device, and the link that has it. ``by`` is the
+        device that asks (its hash), or nothing for ``/app pair``. Raises
+        ``AppProblem``, and ``NotPaired`` when that device was just forgotten."""
         if not self._port:
             raise AppProblem("The app is turned off on this machine (`APP_PORT` is 0).")
         try:
             net = await self._read_net(fresh=True)
         except TailnetDown as exc:
-            raise AppProblem(f"{exc} The app needs it, so turn it on and run `/app pair` again.") from None
+            raise AppProblem(f"{exc} The app needs it, so turn it on and try again.") from None
         failed_before = self._builds.failed
         await self._builds.refresh()
         if not await asyncio.to_thread(self._builds.exists):
             raise AppProblem(self._no_build(failed_before))
         try:
-            code = self._access.new_code()
+            code = self._access.new_code(by)
         except DevicesFull:
-            raise AppProblem("There are ten paired devices already. Remove one with `/app forget` first.") from None
+            raise AppProblem(f"There are {MAX_DEVICES} paired devices already. Forget one first.") from None
         except DevicesUnreadable:
             raise AppProblem("The list of paired devices can't be read, so nobody gets in and nothing was changed.") from None
-        if not await self._wait_until_open():
+        is_open = await self._wait_until_open()
+        until = self._access.code_until()
+        if not is_open or until is None:
             self._access.drop_code()
-            raise AppProblem(f"{self._said or 'The port did not open.'} There is no code yet, run `/app pair` again later.")
+            raise AppProblem(f"{self._said or 'The port did not open.'} There is no code yet, try again later.")
         link, note = net.https_link, ""
         if link is None or LOOPBACK not in self._sites:
             link, note = f"http://{net.link_host}:{self._port}", self._no_https(net)
-        return Offer(code, f"{link}/#/pair/{code}", self._builds.running, note)
+        return Offer(code, f"{link}/#/pair/{code}", until, self._builds.running, note)
+
+    def _paired(self, new: Paired) -> None:
+        """A device came in. The owner hears of one that another device let in: a
+        code from Discord was asked for by the owner. Holds nothing up."""
+        if not new.added_by or self._tell_owner is None or self._stopping:
+            return
+
+        async def tell() -> None:
+            try:
+                await asyncio.wait_for(self._tell_owner(
+                    f"📱 `{new.name}` can now open the own app. It was added with a code from "
+                    f"`{new.added_by}`. If that was not you, run `/app forget {new.name}`, and the "
+                    f"same for `{new.added_by}`."), TELL_SECS)
+            except Exception as exc:
+                log.warning("App: could not say that a device was added (%s)", type(exc).__name__)
+
+        task = asyncio.create_task(tell())
+        self._telling.add(task)
+        task.add_done_callback(self._telling.discard)
 
     @staticmethod
     def _no_https(net: Tailnet) -> str:
         first = "" if net.has_certs else (
             "press Enable HTTPS on the DNS page of the Tailscale admin console, then ")
-        return (f"Voice does not work on this link, because it needs https. To switch that on, {first}"
-                "run `python scripts/app_https.py on` on the bot's machine and `/app pair` again.")
+        return ("This link has no https. Voice does not work on it, and the installed apps refuse it. "
+                f"To switch that on, {first}run `python scripts/app_https.py on` on the bot's machine, "
+                "and then ask for a new code.")
 
     def _no_build(self, failed_before: bool) -> str:
         if not self._builds.running:
             return "There is no app to open yet. Build it with `python scripts/app_build.py`."
         again = "The last try to build the app failed, so I started another. " if failed_before else (
             "There is no app to open yet, so I started building it. ")
-        return again + "Run `/app pair` again in a few minutes."
+        return again + "Try again in a few minutes."
 
     async def _wait_until_open(self) -> bool:
         async def opened() -> None:
@@ -246,13 +267,14 @@ class AppServer:
             note = "A newer version of the app is being built."
         elif devices and not await asyncio.to_thread(self._builds.is_current):
             note = "The app is older than the bot" + (
-                ": the last build failed." if self._builds.failed else ". It is built again at the next `/app pair`.")
+                ": the last build failed." if self._builds.failed else ". It is built again with the next code.")
         if devices and not self._is_open():
             note = " ".join(filter(None, (self._said or "The port is not open yet.", note)))
         return devices, note
 
-    def forget(self, name: str) -> bool:
-        """At once: the next request with its token is refused."""
+    def forget(self, name: str) -> Forgotten | None:
+        """At once: the next request with its token is refused. None when no
+        device has that name."""
         try:
             gone = self._access.forget(name)
         except DevicesUnreadable:
@@ -263,9 +285,11 @@ class AppServer:
         return gone
 
 
-def for_bot(bot, store, runner, inbox: Inbox) -> AppServer:  # noqa: ANN001
+def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
+            tell_owner: Callable[[str], Awaitable[None]]) -> AppServer:
     """The server of the running bot. Reads its settings and opens nothing.
-    ``inbox`` comes from the Discord layer, which this package never imports."""
+    ``inbox`` and ``tell_owner`` come from the Discord layer, which this package
+    never imports."""
     from bot import config
     from bot.app_server import capture
     from bot.engine import plan_usage
@@ -282,4 +306,4 @@ def for_bot(bot, store, runner, inbox: Inbox) -> AppServer:  # noqa: ANN001
                       events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage),
         inbox=inbox,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
-        port=config.APP_PORT, host=config.APP_HOST)
+        port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner)

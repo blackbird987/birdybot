@@ -1128,7 +1128,8 @@ def setup(bot: ClaudeBot) -> None:
                 f"Or type the code there: `{offer.code}`\n"
                 "It works once, for five minutes. That device can then read your sessions, start "
                 "new ones and write to them as you, choose their mode, effort and model, and "
-                "merge, discard or stop them, until you lock it out with `/app forget`."
+                "merge, discard or stop them, and add or forget devices, until you lock it out "
+                "with `/app forget`."
                 + ("\nA newer version of the app is being built. Reload in a few minutes."
                    if offer.outdated else "")
                 + (f"\n{offer.note}" if offer.note else "")
@@ -1140,10 +1141,11 @@ def setup(bot: ClaudeBot) -> None:
         async def answer(server: AppServer) -> str:
             devices, note = await server.devices()
             lines = [f"`{d.name}`: paired <t:{int(d.created_at)}:R>, last seen <t:{int(d.last_seen_at)}:R>"
+                     + (f", added by `{d.added_by_name}`" if d.added_by_name else "")
                      for d in devices] or ["No device is paired. Run `/app pair`."]
             if devices:
-                lines.append("They can read your sessions, write to them as you, and merge, "
-                             "discard or stop them.")
+                lines.append("They can read your sessions, write to them as you, merge, discard or "
+                             "stop them, and add or forget devices.")
             return "\n".join([*lines, note] if note else lines)
         await _app_reply(interaction, answer)
 
@@ -1151,8 +1153,14 @@ def setup(bot: ClaudeBot) -> None:
     @app_commands.describe(device="Its name in /app devices")
     async def cmd_app_forget(interaction: discord.Interaction, device: str):
         async def answer(server: AppServer) -> str:
-            gone = server.forget(device)
-            return "It can no longer open the app." if gone else "No paired device has that name. See `/app devices`."
+            done = server.forget(device)
+            if done is None:
+                return "No paired device has that name. See `/app devices`."
+            if not done.left:
+                return "It can no longer open the app."
+            left = ", ".join(f"`{name}`" for name in done.left)
+            return ("It can no longer open the app. These came in through it and still can: "
+                    f"{left}. Forget them the same way if they are not yours.")
         await _app_reply(interaction, answer)
 
     bot.tree.add_command(app_group)

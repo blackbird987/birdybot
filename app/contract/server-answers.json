@@ -3976,7 +3976,7 @@
   {
    "error": {
     "code": "unauthorized",
-    "message": "This device is not paired. Run /app pair in Discord."
+    "message": "This device is not paired. Get a code on one that is, or with /app pair in Discord."
    }
   },
   {
@@ -5756,5 +5756,36 @@
    "at": null,
    "thread_id": "9000000000000000098"
   }
- ]
+ ],
+ "offer": {
+  "code": "QX7M4RTB",
+  "link": "http://localhost:8082/#/pair/QX7M4RTB",
+  "until": 1800000300.0,
+  "note": "This link has no https. Voice does not work on it, and the installed apps refuse it. To switch that on, press Enable HTTPS on the DNS page of the Tailscale admin console, then run `python scripts/app_https.py on` on the bot's machine, and then ask for a new code."
+ },
+ "devices": {
+  "devices": [
+   {
+    "id": "0000000000000001",
+    "name": "Phone",
+    "created_at": 1800000000.0,
+    "last_seen_at": 1800000000.0,
+    "this": true,
+    "added_by": null,
+    "added": [
+     "0000000000000002"
+    ]
+   },
+   {
+    "id": "0000000000000002",
+    "name": "Tablet",
+    "created_at": 1800000000.0,
+    "last_seen_at": 1800000000.0,
+    "this": false,
+    "added_by": "Phone",
+    "added": []
+   }
+  ],
+  "android": null
+ }
 }

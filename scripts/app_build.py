@@ -30,6 +30,7 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -41,6 +42,7 @@ import sys
 import tarfile
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -73,6 +75,10 @@ class BuildError(Exception):
     """Something the person who runs this has to know. The old build stays."""
 
 
+def in_worktree() -> bool:
+    return (ROOT / ".git").is_file()
+
+
 def default_out() -> Path:
     """``DATA_DIR/app``, and never the live data folder from a build worktree."""
     sys.path.insert(0, str(ROOT))
@@ -80,8 +86,7 @@ def default_out() -> Path:
 
     # A relative DATA_DIR counts from the checkout, where the bot starts.
     out = (ROOT / DATA_DIR / "app").resolve()
-    in_worktree = (ROOT / ".git").is_file()
-    if in_worktree and not out.is_relative_to(ROOT):
+    if in_worktree() and not out.is_relative_to(ROOT):
         raise BuildError(
             f"this is a worktree and DATA_DIR points outside it ({out}). Name a folder with --out."
         )
@@ -104,13 +109,16 @@ def stop_tree(proc: subprocess.Popen) -> None:
     proc.wait()
 
 
-def run_step(name: str, npm: str, args: list[str], cwd: Path, timeout: int) -> None:
+def run_step(name: str, tool: str, args: list[str], cwd: Path, timeout: int,
+             env: dict[str, str] | None = None) -> str:
+    """Run one tool to its end and give what it said. ``env`` comes on top of
+    the short list; also used by ``shell_build.py``."""
     print(f"{name} ...", flush=True)
     start = time.monotonic()
     # A file and not a pipe: a grandchild that lives on would keep a pipe open.
     with tempfile.TemporaryFile() as log:
         proc = subprocess.Popen(
-            [npm, *args], cwd=cwd, env=npm_env(), stdin=subprocess.DEVNULL,
+            [tool, *args], cwd=cwd, env=npm_env() | (env or {}), stdin=subprocess.DEVNULL,
             stdout=log, stderr=subprocess.STDOUT, start_new_session=os.name != "nt",
         )
         try:
@@ -127,6 +135,7 @@ def run_step(name: str, npm: str, args: list[str], cwd: Path, timeout: int) -> N
         tail = "\n".join(output.rstrip().splitlines()[-TAIL_LINES:])
         raise BuildError(f"{name} failed: {problem}\n{tail}")
     print(f"{name} done in {time.monotonic() - start:.0f}s", flush=True)
+    return output
 
 
 def check_current(current: Path) -> None:
@@ -153,6 +162,14 @@ def switch(current: Path, build_id: str) -> None:
         ) from exc
 
 
+@contextlib.contextmanager
+def scratch_in(out: Path) -> Iterator[Path]:
+    """A folder to build in, on the same disk as where the result goes."""
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=SCRATCH_PREFIX, dir=out, ignore_cleanup_errors=True) as folder:
+        yield Path(folder)
+
+
 def committed_app(root: Path, into: Path) -> tuple[Path, str]:
     """The committed ``app/`` of a checkout, unpacked, and its tree hash."""
     def git(*args: str) -> bytes:
@@ -171,7 +188,7 @@ def committed_app(root: Path, into: Path) -> tuple[Path, str]:
     return into / "committed" / "app", tree
 
 
-def prune(out: Path) -> None:
+def prune(out: Path, keep: int) -> None:
     """Old builds and leftover scratch folders, only what this script named."""
     live = (out / "current").resolve()
     builds = sorted(
@@ -179,7 +196,7 @@ def prune(out: Path) -> None:
          if BUILD_ID_RE.fullmatch(p.name) and p.is_dir() and not p.is_symlink()),
         reverse=True,
     )
-    for old in builds[KEEP_BUILDS:]:
+    for old in builds[keep:]:
         if old.resolve() != live:
             shutil.rmtree(old, ignore_errors=True)
     for note in (out / "builds").glob("*.json"):
@@ -190,6 +207,30 @@ def prune(out: Path) -> None:
             shutil.rmtree(left, ignore_errors=True)
 
 
+def go_live(made: Path, out: Path, *, keep: int = KEEP_BUILDS, note: dict | None = None) -> Path:
+    """Give a finished folder its place in ``builds/`` and point ``current`` at
+    it, or leave everything as it was. Also used by ``shell_build.py``."""
+    build_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+    target = out / "builds" / build_id
+    about = target.with_name(f"{build_id}.json")
+    target.parent.mkdir(exist_ok=True)
+    os.replace(made, target)
+    try:
+        if note:
+            about.write_text(json.dumps(note) + "\n", encoding="utf-8")
+        switch(out / "current", build_id)
+    except (BuildError, OSError):
+        shutil.rmtree(target, ignore_errors=True)
+        about.unlink(missing_ok=True)
+        raise
+    # The new build is live by now, so trouble in here is not a failed build.
+    try:
+        prune(out, keep)
+    except OSError as exc:
+        print(f"Old builds could not be cleaned up: {exc}", file=sys.stderr)
+    return target
+
+
 def build(app_dir: Path, out: Path, tree: str | None = None) -> Path:
     if not (app_dir / "package-lock.json").is_file():
         raise BuildError(f"{app_dir} has no package-lock.json, so it is not the app")
@@ -198,38 +239,15 @@ def build(app_dir: Path, out: Path, tree: str | None = None) -> Path:
     npm = shutil.which("npm")
     if npm is None:
         raise BuildError("npm is not on the PATH. Install Node.js first.")
-    current = out / "current"
-    check_current(current)
-
-    (out / "builds").mkdir(parents=True, exist_ok=True)
-    build_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
-    scratch = Path(tempfile.mkdtemp(prefix=SCRATCH_PREFIX, dir=out))
-    try:
+    check_current(out / "current")
+    with scratch_in(out) as scratch:
         work = scratch / "app"
         shutil.copytree(app_dir, work, symlinks=True, ignore=shutil.ignore_patterns("node_modules", "dist"))
         for name, args, timeout in STEPS:
             run_step(name, npm, args, work, timeout)
         if not (work / "dist" / "index.html").is_file():
             raise BuildError("the build passed but made no dist/index.html")
-        target = out / "builds" / build_id
-        note = target.with_name(f"{build_id}.json")
-        os.replace(work / "dist", target)
-        try:
-            if tree:
-                note.write_text(json.dumps({"tree": tree}) + "\n", encoding="utf-8")
-            switch(current, build_id)
-        except (BuildError, OSError):
-            shutil.rmtree(target, ignore_errors=True)
-            note.unlink(missing_ok=True)
-            raise
-    finally:
-        shutil.rmtree(scratch, ignore_errors=True)
-    # The new build is live by now, so trouble in here is not a failed build.
-    try:
-        prune(out)
-    except OSError as exc:
-        print(f"Old builds could not be cleaned up: {exc}", file=sys.stderr)
-    return target
+        return go_live(work / "dist", out, note={"tree": tree} if tree else None)
 
 
 def main() -> int:

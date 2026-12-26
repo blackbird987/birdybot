@@ -4,8 +4,9 @@ Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
-merge, a discard, a stop, a setting, a new session, the pairing) must also come
-from a page of this server and be JSON, or a form for a message with voice in it.
+merge, a discard, a stop, a setting, a new session, a device to add or forget,
+the pairing) must also come from a page of this server and be JSON, or a form for
+a message with voice in it.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -32,7 +33,10 @@ from aiohttp import BodyPartReader, web
 from aiohttp.http_exceptions import BadHttpMessage
 
 from bot.app_server import live_page
-from bot.app_server.access import Access, DevicesFull, DevicesUnreadable, TooManyTries
+from bot.app_server.access import (
+    Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired,
+    TooManyTries, with_added,
+)
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
     ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Settings, Start, State,
@@ -61,6 +65,7 @@ READ_SECS = 10.0
 # waits longer than UPLOAD_SECS and inbox.HEAR_SECS together.
 VOICE_BYTES = 20_000_000
 VOICE_CLIPS = 10
+APK_TYPE = "application/vnd.android.package-archive"
 VOICE_KINDS = frozenset({"audio/webm", "audio/ogg", "audio/mp4"})
 UPLOAD_SECS = 180.0
 GZIP_FROM = 1024
@@ -221,6 +226,13 @@ def _json_object(body: bytes) -> dict:
     return value
 
 
+def _not_paired() -> Refused:
+    return Refused(401, "unauthorized", "This device is not paired. Get a code on one that is, "
+                                        "or with /app pair in Discord.")
+
+
+_BEING_BUILT = "A newer version of the app is being built, so reload it in a few minutes."
+_NO_LIST = "The list of paired devices can't be read, so nothing changed."
 _TOO_LONG = f"That message is too long. {SAY_CHARS:,} characters is the most."
 _NOTHING_IN_IT = "There is nothing in that message."
 _TOO_MUCH_VOICE = "That is too much voice for one message. Send it in parts."
@@ -364,11 +376,22 @@ def _whole(query: Any, name: str, *, low: int, high: int) -> int | None:
 
 
 class Files:
-    """The build that ``current`` points at. Nothing in it is private."""
+    """The build that ``current`` points at, and the Android app next to it.
+    Nothing in either is private."""
 
     def __init__(self, app_dir: Path) -> None:
         self._dir = app_dir.resolve()
         self._cached: dict[Path, Answer] = {}
+        # Written by scripts/shell_build.py.
+        self.apk = self._dir / "shells" / "own-app.apk"
+
+    def android(self) -> dict | None:
+        """The Android app this machine hands out, or None. Runs in a worker."""
+        try:
+            about = json.loads((self.apk.parent / "own-app.json").read_text(encoding="utf-8"))
+            return {"version": str(about["version"]), "bytes": self.apk.stat().st_size}
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     def get(self, name: str) -> Answer | None:
         """Runs in a worker."""
@@ -415,12 +438,15 @@ class Files:
 
 class Api:
     def __init__(self, access: Access, source: Source, inbox: Inbox, files: Files,
-                 hosts: Callable[[], frozenset[str]]) -> None:
+                 hosts: Callable[[], frozenset[str]], *, offer: Callable[[str], Awaitable[Offer]],
+                 paired: Callable[[Paired], None]) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
         self._files = files
         self._hosts = hosts
+        self._offer = offer     # a code for one more device, asked for by this one
+        self._paired = paired   # told of each device that came in
         # The voice message each device is uploading: its id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
 
@@ -436,6 +462,7 @@ class Api:
             "/api/v1/threads/{id}": self.thread,
             "/api/v1/threads/{id}/family": self.family,
             "/api/v1/sends/{id}": self.send_state,
+            "/api/v1/devices": self.devices,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
         app.router.add_post("/api/v1/pair", self.pair)
@@ -447,6 +474,9 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
         app.router.add_post("/api/v1/threads/{id}/settings", self.change_settings)
+        app.router.add_post("/api/v1/devices", self.add_device)
+        app.router.add_post("/api/v1/devices/{id}/forget", self.forget_device)
+        app.router.add_get("/shells/own-app.apk", self.apk, allow_head=False)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
         return app
 
@@ -485,7 +515,7 @@ class Api:
         kind, _, token = request.headers.get("Authorization", "").partition(" ")
         device = self._access.check(token.strip()) if kind.lower() == "bearer" else None
         if device is None:
-            raise Refused(401, "unauthorized", "This device is not paired. Run /app pair in Discord.")
+            raise _not_paired()
         request["device"] = device
 
     async def _ask(self, request: web.Request, question: Callable[[World], dict | None]) -> web.Response:
@@ -772,11 +802,80 @@ class Api:
         except TooManyTries as exc:
             raise Refused(429, "rate_limited", "Too many tries. Wait a moment.", exc.retry_after) from None
         except DevicesFull:
-            raise Refused(503, "unavailable", "There are too many devices already. Forget one with /app forget.") from None
+            raise Refused(503, "unavailable", "There are too many devices already. Forget one first.") from None
         except (DevicesUnreadable, OSError):
             raise Refused(503, "unavailable", "The bot could not save this device.") from None
         if got is None:
             raise Refused(401, "unauthorized", "This code is wrong or no longer valid.")
-        token, name = got
         log.info("App: a device was paired")
-        return web.json_response({"token": token, "name": name}, headers={"Cache-Control": "no-store"})
+        self._paired(got)
+        return web.json_response({"token": got.token, "name": got.name}, headers={"Cache-Control": "no-store"})
+
+    # --- Devices ---
+
+    async def devices(self, request: web.Request) -> web.Response:
+        def look() -> dict:
+            known = self._access.devices()
+            return {
+                "devices": [{
+                    "id": d.id, "name": d.name, "created_at": d.created_at, "last_seen_at": d.last_seen_at,
+                    "this": d.hash == request["device"],
+                    "added_by": d.added_by_name or None,
+                    "added": [other.id for other in with_added(d, known)[1:]],
+                } for d in known],
+                "android": self._files.android(),
+            }
+
+        try:
+            found = await self._source.run(look)
+        except DevicesUnreadable:
+            raise Refused(503, "unavailable", _NO_LIST) from None
+        return web.json_response(found, headers={"Cache-Control": "no-store"})
+
+    async def add_device(self, request: web.Request) -> web.Response:
+        """A code and its link, for the owner to use on another device."""
+        await _sent_json(request, PAIR_BYTES)
+        try:
+            self._access.count_code(request["device"])
+            offer = await self._offer(request["device"])
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot of codes. Wait a moment.", exc.retry_after) from None
+        except NotPaired:
+            raise _not_paired() from None
+        except AppProblem as exc:
+            raise Refused(503, "unavailable", str(exc)) from None
+        note = " ".join(filter(None, (offer.note, _BEING_BUILT if offer.outdated else "")))
+        return web.json_response(
+            {"code": offer.code, "link": offer.link, "until": offer.until, "note": note or None},
+            headers={"Cache-Control": "no-store"})
+
+    async def forget_device(self, request: web.Request) -> web.Response:
+        """Locks a device out at once, and those it added when asked to. Never
+        everybody: only Discord could let somebody in after that."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        those_too = asked.get("with_added")
+        if not isinstance(those_too, bool):
+            raise Refused(400, "bad_request", "Say whether those it added go too.")
+        try:
+            gone = await self._source.run(
+                lambda: self._access.forget_id(request.match_info["id"], with_those_it_added=those_too))
+        except LastDevice:
+            raise Refused(409, "stale", "Nobody could open the app after that. Add another device first, "
+                                        "or use /app forget in Discord.") from None
+        except DevicesUnreadable:
+            raise Refused(503, "unavailable", _NO_LIST) from None
+        except OSError:
+            raise Refused(503, "unavailable", "The bot could not save this, so the device can still get in.") from None
+        if gone is None:
+            raise Refused(404, "not_found", "That device was forgotten already.")
+        log.info("App: %d of the devices forgotten from the app", len(gone.gone))
+        return web.json_response({"gone": len(gone.gone)}, headers={"Cache-Control": "no-store"})
+
+    async def apk(self, _request: web.Request) -> web.StreamResponse:
+        """The Android app, for a browser on the phone. It is sent from the disk
+        in pieces, and as it is."""
+        if not await self._source.run(self._files.apk.is_file):
+            raise web.HTTPNotFound
+        return web.FileResponse(self._files.apk, headers={
+            "Content-Type": APK_TYPE, "Cache-Control": "no-cache",
+            "Content-Disposition": 'attachment; filename="own-app.apk"'})

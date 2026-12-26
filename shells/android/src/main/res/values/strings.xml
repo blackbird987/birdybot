@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Own app</string>
+
+    <string name="start_title">Connect this app</string>
+    <string name="start_text">Make a link on a device that is connected, under Devices and apps, or with /app pair in Discord. Paste it here, or type the address and the code.</string>
+    <string name="start_address">Link or address</string>
+    <string name="start_code">Code</string>
+    <string name="start_next">Next</string>
+    <string name="back">Back</string>
+
+    <string name="refused_http">This address has no https, and without it the microphone would not work. Turn https on for the bot first, then make a new link.</string>
+    <string name="refused_other">This is not an address in a Tailscale network. It looks like https://pc.example.ts.net:8443.</string>
+    <string name="refused_code">This is not a code. It has eight letters and digits.</string>
+
+    <string name="ask_title">Is this your bot?</string>
+    <string name="ask_text">Only go on when you know this address. What is on it can show itself as your app and hear what you say to it.</string>
+    <string name="ask_yes">Connect</string>
+    <string name="ask_no">Use another address</string>
+
+    <string name="wait_title">Connecting</string>
+
+    <string name="offline_title">Can\'t reach the bot</string>
+    <string name="offline_text">Is Tailscale on, here and on the PC with the bot?\nIs that PC on, and is the bot running?</string>
+    <string name="crashed_title">The page stopped</string>
+    <string name="again">Try again</string>
+    <string name="change">Change address</string>
+
+    <string name="no_app_for_link">Nothing on this phone opens this link.</string>
+</resources>

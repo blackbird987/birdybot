@@ -1,3 +1,5 @@
+import { ChevronRight, MonitorSmartphone, RotateCw } from "lucide-react";
+import { use } from "react";
 import type { HomeResponse, RepoSummary } from "../../contract";
 import { ActiveGroups } from "../components/entries";
 import { WHOLE_ROW } from "../components/links";
@@ -8,12 +10,14 @@ import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { ProjectMark } from "../components/project";
 import { StatusWord, statusOf } from "../components/status";
+import { Button } from "../components/ui/button";
 import { fullestWeek, UsageAccount } from "../components/usage";
 import { useData, useHome } from "../lib/data";
 import { layOverHome } from "../lib/overlay";
 import { byRecent } from "../lib/project";
-import { repoHref, type Sample } from "../lib/router";
+import { devicesHref, repoHref, type Sample } from "../lib/router";
 import { emptyInbox, groupSessions } from "../lib/sessions";
+import { NewVersionContext } from "../lib/version";
 
 function Counts({ repo }: { repo: RepoSummary }) {
   if (repo.waiting === 0 && repo.running === 0) return null;
@@ -132,7 +136,38 @@ function Home({ home: answer }: { home: HomeResponse }) {
             </Panel>
           </Section>
         )}
+        <nav aria-label="More" className="px-3 pt-[1.375rem]">
+          <Panel className="bg-card">
+            <a
+              href={devicesHref()}
+              className="flex min-h-14 items-center gap-3 px-4 text-[0.9375rem] font-medium text-medium hover:bg-white/3 focus-visible:-outline-offset-2 active:bg-white/5"
+            >
+              <MonitorSmartphone aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+              <span className="flex-1">Devices and apps</span>
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            </a>
+          </Panel>
+        </nav>
       </div>
+    </div>
+  );
+}
+
+/**
+ * The bot has a newer app than this one. It waits for a tap: loading again by
+ * itself would stop a recording, or a message on its way.
+ */
+function NewVersion() {
+  const newer = use(NewVersionContext);
+  const sending = useOnItsWay().some(({ at }) => at === null);
+  return (
+    <div role="status" className="px-5 pt-3 empty:hidden">
+      {newer && !sending && (
+        <Button className="text-sm" onClick={() => window.location.reload()}>
+          <RotateCw aria-hidden />
+          New version
+        </Button>
+      )}
     </div>
   );
 }
@@ -151,6 +186,7 @@ export function HomeScreen({ sample }: { sample: Sample }) {
         </div>
         {loaded.state === "ready" && <NewSession repos={loaded.value.repos} />}
       </header>
+      <NewVersion />
       <Content loaded={loaded}>{(home) => <Home home={home} />}</Content>
     </main>
   );

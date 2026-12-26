@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colours of the own app, see app/src/index.css. -->
+<resources>
+    <color name="background">#0b0c0e</color>
+    <color name="foreground">#f1f2f4</color>
+    <color name="medium">#c3c8d1</color>
+    <color name="card">#15171b</color>
+    <color name="button">#1c1f25</color>
+    <color name="border">#262a31</color>
+    <color name="need">#f7b84b</color>
+    <color name="fail">#ff7a76</color>
+    <color name="touched">#40808080</color>
+</resources>

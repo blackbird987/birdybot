@@ -22,6 +22,8 @@ export type Route =
   | { page: "new"; name: string }
   /** `family`: the sheet with its family is open on top of it. */
   | { page: "thread"; id: string; family: boolean }
+  /** Who is let in, and how to add one more. */
+  | { page: "devices" }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
   | { page: "pair" }
   | { page: "unknown" };
@@ -63,6 +65,7 @@ export function parseRoute(hash: string): Route {
   const [page, arg, ...rest] = parts;
   if (page === undefined) return { page: "home", sample: params.get("sample") === "empty" ? "empty" : "busy" };
   if (page === "pair") return { page: "pair" };
+  if (page === "devices" && arg === undefined) return { page: "devices" };
   if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
     return { page: "thread", id: arg, family: params.has("family") };
   }
@@ -86,6 +89,7 @@ export const threadHref = (id: string): string => `#/thread/${id}`;
 /** The page of what a message goes to, see `Outbox`: the id of a thread, or the address of a screen that starts one. */
 export const placeHref = (to: string): string => (to.startsWith("#") ? to : threadHref(to));
 export const familyHref = (id: string): string => `${threadHref(id)}?family`;
+export const devicesHref = (): string => "#/devices";
 export const pairHref = (): string => "#/pair";
 
 /** One address per page, whatever is open on top of it. Null where there is no page. */
@@ -104,6 +108,8 @@ export function pageAddress(route: Route): string | null {
       return newHref(route.name);
     case "thread":
       return threadHref(route.id);
+    case "devices":
+      return devicesHref();
     case "pair":
       return pairHref();
     case "unknown":

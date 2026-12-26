@@ -5,7 +5,9 @@ import { UnknownRoute } from "./components/page";
 import { LoginContext, usePaired } from "./lib/login";
 import { PageContext, type Pages, PagesContext, usePages, visit } from "./lib/pages";
 import { pageAddress, parseRoute, type Route, useAddress } from "./lib/router";
+import { NewVersionContext, useNewVersion } from "./lib/version";
 import { AskScreen, NewScreen } from "./screens/ask";
+import { DevicesScreen } from "./screens/devices";
 import { HomeScreen } from "./screens/home";
 import { RowScreen } from "./screens/live";
 import { PairScreen } from "./screens/pair";
@@ -26,6 +28,8 @@ function screenOf(route: Route): ReactNode {
       return <NewScreen name={route.name} />;
     case "thread":
       return <ThreadScreen id={route.id} family={route.family} />;
+    case "devices":
+      return <DevicesScreen />;
     // With sample data there is nothing to connect to.
     case "pair":
     case "unknown":
@@ -66,6 +70,11 @@ export function App() {
   const login = use(LoginContext);
   const paired = usePaired();
   const route = parseRoute(hash);
+  const newer = useNewVersion(login !== null);
   if (login && (!paired || route.page === "pair")) return <PairScreen key={code} code={code} />;
-  return <Reader route={route} />;
+  return (
+    <NewVersionContext value={newer}>
+      <Reader route={route} />
+    </NewVersionContext>
+  );
 }

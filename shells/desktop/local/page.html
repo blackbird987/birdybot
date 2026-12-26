@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'" />
+    <title>Connection</title>
+    <link rel="stylesheet" href="page.css" />
+    <script src="page.js" defer></script>
+  </head>
+  <body>
+    <main id="start" hidden>
+      <h1>Connect this app</h1>
+      <p>
+        Make a link on a device that is connected, under Devices and apps, or with <code>/app pair</code> in Discord.
+        Paste it here, or type the address and the code.
+      </p>
+      <form novalidate>
+        <label>Link or address <input id="text" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
+        <label>Code <input id="code" class="code" autocomplete="off" spellcheck="false" maxlength="20" /></label>
+        <p id="problem" role="alert" hidden></p>
+        <button class="primary">Next</button>
+        <button type="button" data-act="back" id="back">Back</button>
+      </form>
+    </main>
+    <main id="ask" hidden>
+      <h1 tabindex="-1">Is this your bot?</h1>
+      <p class="host" data-host></p>
+      <p>Only go on when you know this address. What is on it can show itself as your app and hear what you say to it.</p>
+      <button class="primary" data-act="yes">Connect</button>
+      <button data-act="change">Use another address</button>
+    </main>
+    <main id="wait" hidden>
+      <h1 role="status">Connecting</h1>
+      <p class="host" data-host></p>
+    </main>
+    <main id="offline" hidden>
+      <h1 id="what" role="alert"></h1>
+      <p class="host" data-host></p>
+      <ul id="hints">
+        <li>Is Tailscale on, here and on the PC with the bot?</li>
+        <li>Is that PC on, and is the bot running?</li>
+      </ul>
+      <button class="primary" data-act="again">Try again</button>
+      <button data-act="change">Change address</button>
+    </main>
+  </body>
+</html>

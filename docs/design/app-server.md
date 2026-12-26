@@ -1,12 +1,14 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login. A paired device reads everything and can do six
+Tailscale, behind a login. A paired device reads everything and can do seven
 things: send a message to a session, pick one of the answers a session offers,
 start a session in any project, set a session's mode, effort and model, merge,
-discard or stop what a session made or is doing, and put a session off until
-later. So a paired phone instructs sessions like the owner's Discord account
-does. Every other action still happens in Discord.
+discard or stop what a session made or is doing, put a session off until
+later, and let another device in or lock one out. So a paired phone instructs
+sessions like the owner's Discord account does. Every other action still happens
+in Discord. The app for Android and for the desktop that shows these pages has a
+note of its own (`shells.md`).
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
@@ -32,9 +34,12 @@ does. Every other action still happens in Discord.
 
 ## Use
 
-`/app pair` gives a link with a code. Open it on a device that is on the
-tailnet and tap Connect. `/app devices` lists what is paired, `/app forget`
-removes one. All three are owner-only and only the owner sees the answer.
+The first device comes in with `/app pair`: it gives a link with a code. Open it on
+a device that is on the tailnet and tap Connect. Every next one can also come from a
+device that is in already: **Devices and apps**, at the bottom of home, gives the same
+link and code, lists what is paired, forgets one, and hands out the Android app.
+In Discord `/app devices` and `/app forget` do the last two, also when no device is left.
+All three commands are owner-only and only the owner sees the answer.
 `APP_PORT` in `.env` moves the port (8082), `0` turns the app off.
 
 ## Rules that must hold
@@ -84,13 +89,13 @@ removes one. All three are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Nine requests change something: the pairing, a message, a pick, an action, a
-    snooze, the settings of a session, a new session, and the first and the last of
-    those with voice.** They take JSON only, and only from a page of this server
-    (`_sent_json`). The two with voice are the exception: those are forms, and keep the
-    same checks (see "Voice"). Everything else is GET. No CORS headers. The policy in `HEADERS`
-    allows this server and nothing else, and sound the page itself recorded
-    (`media-src blob:`). The browser check of 2026-12-23 found no
+12. **Eleven requests change something: the pairing, a message, a pick, an action, a
+    snooze, the settings of a session, a new session, a message and a new session with
+    voice, a code for one more device, and forgetting one.** They take JSON only, and
+    only from a page of this server (`_sent_json`). The two with voice are the exception:
+    those are forms, and keep the same checks (see "Voice"). Everything else is GET. No
+    CORS headers. The policy in `HEADERS` allows this server and nothing else, and sound
+    the page itself recorded (`media-src blob:`). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
     the server says about the invented bot in `app/contract/server-answers.json`.
@@ -237,6 +242,37 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
 9. **Three actions and no others** (`inbox.ACTIONS`). There is no way to ask for any other
    button of the bot's. Each new one is a decision about what a lost phone may do.
 
+## Devices: rules that must hold
+
+`GET /api/v1/devices` lists them, `POST /api/v1/devices` gives a code and its link, and
+`POST /api/v1/devices/{id}/forget` with `{with_added}` locks one out.
+
+1. **A device may let another one in.** It could already do everything else the owner
+   can do here, so a code adds no power. What it adds is time: whoever holds a lost
+   phone could let in a second device and keep that after the phone is forgotten. The
+   next four rules are there for that.
+2. **A device remembers whose code let it in**, by hash and by the name of that moment
+   (`Device.added_by`). Forgetting one says which others came in through it and are still
+   in, and the app offers to forget those along with it. When one in the middle goes,
+   the ones behind it hang on whoever had added that one, so a gap never hides anybody.
+3. **A code is void when the device that asked for it is forgotten**, and a device that
+   was forgotten while its request was on its way gets none. There is one open code at a
+   time, whoever asked for it, and 5 per device in 5 minutes.
+4. **The owner hears of every device that another one let in** (a message through
+   `_alert_owner`, with the names and what to type). A code from Discord was asked for by
+   the owner, so that one is not announced. The message holds nothing up, and when it
+   fails the device is in all the same and the log says that it failed.
+5. **The last device can only be forgotten in Discord.** Codes live in the bot's memory
+   and Discord is the only other place that can ask for one. Without this rule one tap
+   shuts the app for good for somebody who does not open Discord any more.
+6. **What the app calls a device is not its hash** (`Device.id`). Neither the hash nor
+   the token leaves this machine after the pairing.
+7. **The Android app is served at `/shells/own-app.apk` without a login**, from the data
+   folder, sent from the disk and never read into memory. A phone's browser downloads it
+   without the page's token, and there is nothing private in it: no address, no name, no
+   key. Only a machine on the tailnet reaches it. What is there comes from
+   `scripts/shell_build.py android`, and without it the app shows no download.
+
 ## Voice: rules that must hold
 
 `POST /api/v1/threads/{id}/voice/{message id}` with a form: a `text` if there is one,
@@ -283,7 +319,8 @@ plain address keeps working next to it, for everything else.
 `tailscale serve` stands in front, because it fetches and renews the certificate by
 itself. It passes everything on to 127.0.0.1 on the app's port. The bot only reads what
 it has set up (`tailnet.read_serve`): with an https address that leads to the app,
-`/app pair` gives that link, otherwise the plain one and a line on what voice needs.
+a code comes with that link, otherwise with the plain one and a line on what does not work
+there: voice, and the installed apps, which refuse an address without https (`shells.md`).
 Changing it needs root and is done by hand:
 
 ```bash
@@ -306,9 +343,9 @@ The first time, after the merge:
    It puts this machine's name in the public list of certificates.
 2. Restart the bot, so that it listens on 127.0.0.1.
 3. `python scripts/app_https.py on`. The first certificate can take a minute.
-4. `/app pair` and pair every device again: for a browser this is a new place, so the
-   login, drafts and settings of the old address stay behind there. The old entry can go
-   with `/app forget`.
+4. Pair every device again, with a code from `/app pair` or from a device that is in: for
+   a browser this is a new place, so the login, drafts and settings of the old address
+   stay behind there. The old entry can be forgotten.
 
 ## What a session's state is
 
@@ -349,10 +386,15 @@ What has no known session is left out.
 ## The app's build
 
 A build remembers the tree hash of `HEAD:app` it was made from. When the port
-opens or `/app pair` runs and that is not the committed `app/`, one build starts
+opens or somebody asks for a code and that is not the committed `app/`, one build starts
 in the background, from `git archive` and not from the working folder. If it
 fails the old one stays and `/app devices` says so. A new `app/` therefore needs
-a merge and a restart, nothing else.
+a merge and a restart, nothing else. A page that is open does not load itself again: it
+shows a button "New version" on home (`app/src/lib/version.ts`), because a page
+that reloads by itself stops a recording or a message on its way. What was typed is kept.
+
+The installed apps are not part of that build. They show the pages the bot serves, so a
+new `app/` reaches them the same way.
 
 ## Checking it by hand
 
@@ -379,6 +421,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 ## Known limits
 
 - The plain address has no microphone, and no address has push or works offline.
+- Without any paired device and without Discord nobody can get in: codes live in the
+  bot's memory and there is no command on this machine that asks for one yet
+  (`own-app.md`, section 5).
+- Whoever has the owner's unlocked phone can add a device. The owner hears of it, in
+  Discord only.
 - Conversations start on 2026-12-22, when the event log did. Older sessions show
   their last line and a link to Discord.
 - A stopped run shows the result before it once its instance is pruned, because

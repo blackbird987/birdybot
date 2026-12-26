@@ -1,14 +1,16 @@
 # Own app
 
-A web app for the bot's threads, next to Discord. Why and in which order:
-`docs/design/own-app.md`.
+The screens of our own app for the bot's threads, next to Discord. Why and in which
+order: `docs/design/own-app.md`. They run in a browser and in the apps to install for
+Android and the Linux desktop, which are in `shells/` (`docs/design/shells.md`).
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
-Discord lets a phone in. You can write to a session, tap one of its answers, merge or
-discard its branch, stop its run, choose its mode, effort and model, and start a session
-in any project. Every other action is a link to the Discord thread. The rules for colour, order, families and
-motion are in section 11 of the design doc.
+Discord lets the first device in, and any device that is in lets in the next. You can
+write to a session, tap one of its answers, merge or discard its branch, stop its run,
+choose its mode, effort and model, start a session in any project, and manage the
+devices. Every other action is a link to the Discord thread. The rules for colour, order,
+families and motion are in section 11 of the design doc.
 
 "Live" is the second tab of a project: what the project itself puts out, built from
 blocks (`docs/design/live-page.md`). In the code that is `livePage`, `LiveCard` and
@@ -66,10 +68,11 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   session you just wrote to as working before the bot does, `refused.ts` says why
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
-  `later.ts` when "tonight" is, `note.ts` holds the short note at the bottom,
-  `pages.ts` is the small memory that makes going back instant, `router.ts` the
-  addresses. `live.ts` says how old a result is and `chart.ts` works
-  out where the bars and lines of a chart go.
+  `later.ts` when "tonight" is, `shell.ts` knows whether the page runs in an installed
+  app and makes the link that opens it, `version.ts` sees that the bot has a newer app,
+  `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
+  going back instant, `router.ts` the addresses. `live.ts` says how old a result is and
+  `chart.ts` works out where the bars and lines of a chart go.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, `motion.tsx` the only one that names a transition
@@ -85,8 +88,10 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   around them.
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
-  (`live.tsx`), starting a session, from there or about nothing yet (`ask.tsx`), thread
-  and pairing (`pair.tsx`).
+  (`live.tsx`), starting a session, from there or about nothing yet (`ask.tsx`), thread,
+  pairing (`pair.tsx`) and devices and apps (`devices.tsx`).
+- `src/icon.svg`: the icon, also of the desktop app. Android has its own copy as a drawable,
+  and `scripts/test_shells.py` compares the two.
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 
 Addresses:
@@ -98,6 +103,7 @@ Addresses:
 - `#/repo/<name>/ask` starts a session about the Live page, with
   `?card=<card>&row=<row>` about one result
 - `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open
+- `#/devices` is devices and apps
 - `#/pair/<code>` fills in a pairing code. It leaves the address before the first
   request
 - `#/<look>/home` and `#/<look>/thread/<id>`, from when there were three looks,

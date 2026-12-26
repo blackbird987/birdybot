@@ -56,10 +56,10 @@
   },
 
   "test_gate": "block",
-  "_test_gate_note": "The chain runs harnesses.all as the last sensor after every build (bot/engine/sensors.py, docs/design/sensors.md). block: a failing suite gets the sensor fix rounds, then halts the chain if still red. Takes about 3 minutes; test_timeout_s defaults to 600.",
+  "_test_gate_note": "The chain runs harnesses.all as the last sensor after every build (bot/engine/sensors.py, docs/design/sensors.md). block: a failing suite gets the sensor fix rounds, then halts the chain if still red. Takes 3 to 5 minutes, the longer when the branch changes app/; test_timeout_s defaults to 600.",
 
   "harnesses": {
-    "_note": "Standalone runners for logic with no live surface. Exit 0 = pass. 'all' runs every scripts/test_*, verify_* and check_portability serially by glob, so a harness missing from this list still runs there. test_session_cgroups is deliberately absent: it creates real systemd scopes and runs daemon-reload.",
+    "_note": "Standalone runners for logic with no live surface. Exit 0 = pass. 'all' runs every scripts/test_*, verify_* and check_portability by glob, never more than two at a time, so a harness missing from this list still runs there. test_session_cgroups is deliberately absent: it creates real systemd scopes and runs daemon-reload.",
     "all": "python scripts/run_harnesses.py",
     "secret_intake": "python scripts/test_secret_intake.py",
     "session_sandbox": "python scripts/test_session_sandbox.py",
@@ -193,6 +193,8 @@
     "event_log": "python scripts/test_event_log.py",
     "live_state": "python scripts/test_live_state.py",
     "app_build": "python scripts/test_app_build.py",
+    "shells": "python scripts/test_shells.py",
+    "run_harnesses": "python scripts/test_run_harnesses.py",
     "drain_queue": "python scripts/test_drain_queue.py",
     "usage_brake": "python scripts/test_usage_brake.py",
     "app_server": "python scripts/test_app_server.py"

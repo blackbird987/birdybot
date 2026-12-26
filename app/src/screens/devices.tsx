@@ -1,0 +1,430 @@
+import { Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
+import { type ReactNode, use, useEffect, useRef, useState } from "react";
+import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice } from "../../contract";
+import { CopyButton } from "../components/copy-button";
+import { BackLink } from "../components/links";
+import { Content, useScroll, useTitle } from "../components/page";
+import { Panel, Section } from "../components/panel";
+import { Sheet, useSheet } from "../components/sheet";
+import { Button, buttonVariants } from "../components/ui/button";
+import { askAgain, useData, useDevices } from "../lib/data";
+import { bytes, MINUTE, since } from "../lib/format";
+import { LoginContext } from "../lib/login";
+import { NoteContext } from "../lib/note";
+import { Refused } from "../lib/refused";
+import { isNewer, openInApp, type Shell, shellOf } from "../lib/shell";
+import { cn } from "../lib/utils";
+
+/** Where the bot gives the Android app away. */
+const APK = "shells/own-app.apk";
+const MAKE_APK = "python scripts/shell_build.py android";
+const INSTALL_HERE = "python scripts/shell_build.py desktop --install";
+
+const Mono = ({ children }: { children: string }) => <code className="font-mono text-[0.9em] text-foreground">{children}</code>;
+
+/** What the bot says is also meant for Discord, with `code` between backticks. */
+const Said = ({ text }: { text: string }) => text.split("`").map((part, i) => (i % 2 ? <Mono key={i}>{part}</Mono> : part));
+
+function whyNot(error: unknown): string {
+  return (error instanceof Refused && error.said) || "The bot could not be reached. Is Tailscale on?";
+}
+
+const Problem = ({ children }: { children: string | null }) =>
+  children && (
+    <p role="alert" className="text-[0.9375rem] font-medium wrap-anywhere">
+      <Said text={children} />
+    </p>
+  );
+
+/** The code that is shown, there is only one: the bot drops the last one for it. */
+interface Codes {
+  /** Which part of the page asked for it. */
+  place: string | null;
+  busy: boolean;
+  problem: string | null;
+  offer: CodeResponse | null;
+  /** What the device is called that came in with it. */
+  joined: string | null;
+  make(place: string): void;
+}
+
+type CodesState = Omit<Codes, "make"> & {
+  /** The devices that were there before the code was. */
+  before: readonly string[];
+};
+
+function useCodes(devices: readonly KnownDevice[]): Codes {
+  const login = use(LoginContext);
+  const [state, setState] = useState<CodesState>({
+    place: null, busy: false, problem: null, offer: null, joined: null, before: [],
+  });
+  const { before, ...now } = state;
+  // Kept, and the code is gone with it: that device can be forgotten while this is still open.
+  const came = now.offer && devices.find(({ id }) => !before.includes(id));
+  if (came) setState({ ...state, offer: null, joined: came.name });
+
+  const make = async (place: string) => {
+    if (!login || now.busy) return;
+    const asked: CodesState = {
+      place, busy: true, problem: null, offer: null, joined: null, before: devices.map(({ id }) => id),
+    };
+    setState(asked);
+    try {
+      const offer = await login.addDevice();
+      setState({ ...asked, busy: false, offer });
+    } catch (error) {
+      setState({ ...asked, busy: false, problem: whyNot(error) });
+    }
+  };
+  return { ...now, make: (place) => void make(place) };
+}
+
+/** The seconds that are left until then, counting down. */
+function useLeft(until: number): number {
+  const { now } = useData();
+  const read = () => Math.max(0, Math.ceil(until - now()));
+  const [left, setLeft] = useState(read);
+  const over = left === 0;
+  useEffect(() => {
+    if (over) return;
+    const timer = window.setInterval(() => setLeft(Math.max(0, Math.ceil(until - now()))), 1000);
+    return () => window.clearInterval(timer);
+  }, [until, now, over]);
+  return left;
+}
+
+/** As long as the code works what to do with it, and after that a way to get another. */
+function WhileItWorks({ offer, again, children }: { offer: CodeResponse; again: ReactNode; children: ReactNode }) {
+  const left = useLeft(offer.until);
+  const box = useRef<HTMLDivElement>(null);
+  // The button that asked for it is gone.
+  useEffect(() => box.current?.focus({ preventScroll: true }), []);
+  return (
+    <div ref={box} tabIndex={-1} role="group" aria-label="Code for another device" className="flex flex-col gap-3 outline-none">
+      {left > 0 ? (
+        <>
+          {children}
+          <p role="timer" className="text-sm text-muted-foreground tabular-nums">
+            Works once, for another {Math.floor(left / MINUTE)}:{String(left % MINUTE).padStart(2, "0")}
+          </p>
+        </>
+      ) : (
+        <>
+          <p role="status" className="text-[0.9375rem] text-medium">
+            This code no longer works.
+          </p>
+          {again}
+        </>
+      )}
+    </div>
+  );
+}
+
+/** One part of the page that makes a code: the button, and then what `children` does with it. */
+function WithCode({ place, codes, label, children }: {
+  place: string;
+  codes: Codes;
+  label: string;
+  children: (offer: CodeResponse) => ReactNode;
+}) {
+  const login = use(LoginContext);
+  const mine = codes.place === place;
+  if (!login) return null;
+  const button = (
+    <Button variant="primary" className="self-start" disabled={codes.busy} onClick={() => codes.make(place)}>
+      {mine && codes.busy ? "Making a code" : label}
+    </Button>
+  );
+  if (!mine) return button;
+  if (codes.joined !== null) {
+    return (
+      <>
+        <p role="status" className="text-[0.9375rem] font-medium wrap-anywhere">
+          {codes.joined} is connected.
+        </p>
+        {button}
+      </>
+    );
+  }
+  if (codes.offer) {
+    return (
+      <WhileItWorks key={codes.offer.code} offer={codes.offer} again={button}>
+        {children(codes.offer)}
+      </WhileItWorks>
+    );
+  }
+  return (
+    <>
+      <Problem>{codes.problem}</Problem>
+      {button}
+    </>
+  );
+}
+
+function AddDevice({ codes }: { codes: Codes }) {
+  return (
+    <Section title="Add a device" side={null}>
+      <Panel className="flex flex-col gap-3 bg-card p-4">
+        <p className="text-[0.9375rem] text-medium">
+          It can then do everything this one can. You will see it in the list above.
+        </p>
+        <WithCode place="other" codes={codes} label="Make a code">
+          {({ code, link, note }) => (
+            <>
+              <p className="font-mono text-[2rem] leading-tight font-semibold tracking-[0.1em]">
+                <span>{code.slice(0, 4)}</span>
+                <span className="ms-2">{code.slice(4)}</span>
+              </p>
+              <p className="text-[0.9375rem] text-medium">
+                Open the link on the other device, or type the code there. In an installed app you can paste the link.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <CopyButton text={code} label="Copy code" />
+                <CopyButton text={link} label="Copy link" />
+              </div>
+              {note !== null && (
+                <p className="text-sm text-muted-foreground wrap-anywhere">
+                  <Said text={note} />
+                </p>
+              )}
+            </>
+          )}
+        </WithCode>
+      </Panel>
+    </Section>
+  );
+}
+
+/** A command for the computer the bot runs on. */
+const Command = ({ children }: { children: string }) => (
+  <div className="flex items-center overflow-hidden rounded-[0.8125rem] bg-sunken">
+    <code className="min-w-0 flex-1 px-3.5 py-2.5 font-mono text-[0.8125rem] text-code wrap-anywhere">{children}</code>
+    <CopyButton text={children} />
+  </div>
+);
+
+const Part = ({ title, line, children }: { title: string; line: ReactNode; children?: ReactNode }) => (
+  <li className="flex flex-col gap-3 p-4">
+    <div>
+      <h3 className="font-semibold">{title}</h3>
+      <p className="text-[0.9375rem] text-medium">{line}</p>
+    </div>
+    {children}
+  </li>
+);
+
+const DownloadLink = ({ children }: { children: string }) => (
+  <a href={APK} className={cn(buttonVariants({ variant: "primary" }), "self-start")}>
+    <Download aria-hidden />
+    {children}
+  </a>
+);
+
+/** In the Android app: whether the bot has a newer one. */
+const OwnVersion = ({ shell, android }: { shell: Shell; android: AndroidApp | null }) => {
+  const newer = shell.on === "android" && android && isNewer(android.version, shell.version) ? android : null;
+  if (!newer) return <Part title="This app" line={`Version ${shell.version}.`} />;
+  return (
+    <Part title="This app" line={`Version ${shell.version}. The bot has ${newer.version}, and this device stays connected.`}>
+      <DownloadLink>Update the app</DownloadLink>
+    </Part>
+  );
+};
+
+/** In a browser on an Android phone: get the app, and then let it in. */
+function GetAndroid({ android, codes }: { android: AndroidApp; codes: Codes }) {
+  // The app takes no other address, so without it there is nothing to connect to.
+  const secure = window.location.protocol === "https:";
+  return (
+    <>
+      <Part
+        title="1. Download the app"
+        line={`Version ${android.version}, ${bytes(android.bytes)}. Your phone asks once if this browser may install apps.`}
+      >
+        <DownloadLink>Download the app</DownloadLink>
+      </Part>
+      <Part
+        title="2. Connect the app"
+        line={
+          secure
+            ? "Once it is installed. It gets this address and a code of its own."
+            : "The app only takes an address with https, and this page was opened without. Open it there and come back here."
+        }
+      >
+        {secure && (
+          <WithCode place="app" codes={codes} label="Connect the app">
+            {({ code }) => (
+              <a
+                href={openInApp(window.location.origin, code, window.location.href)}
+                className={cn(buttonVariants({ variant: "primary" }), "self-start")}
+              >
+                <ExternalLink aria-hidden />
+                Open the app
+              </a>
+            )}
+          </WithCode>
+        )}
+      </Part>
+    </>
+  );
+}
+
+function Apps({ android, codes }: { android: AndroidApp | null; codes: Codes }) {
+  const agent = navigator.userAgent;
+  const shell = shellOf(agent);
+  const onAndroid = /Android/.test(agent);
+  return (
+    <Section title="Apps" side={null}>
+      <Panel className="bg-card">
+        <ul className="divided">
+          {shell && <OwnVersion shell={shell} android={android} />}
+          {!shell && onAndroid && android && <GetAndroid android={android} codes={codes} />}
+          {!onAndroid && android && (
+            <Part title="Android" line="Open this page in the browser of your phone, and install the app from there." />
+          )}
+          {!android && (
+            <Part title="Android" line="The app was not built yet. Do that in the bot's folder on its computer:">
+              <Command>{MAKE_APK}</Command>
+            </Part>
+          )}
+          {!onAndroid && !shell && (
+            <Part title="Linux" line="On the computer the bot runs on, in its folder:">
+              <Command>{INSTALL_HERE}</Command>
+            </Part>
+          )}
+        </ul>
+      </Panel>
+    </Section>
+  );
+}
+
+function Device({ device, onForget }: { device: KnownDevice; onForget: (() => void) | null }) {
+  const now = useData().now();
+  const { name, created_at, last_seen_at, added_by } = device;
+  const Icon = /iPhone|iPad|Android/.test(name) ? Smartphone : Monitor;
+  return (
+    <li className="flex items-center gap-3 py-3 ps-4 pe-2">
+      <Icon aria-hidden className="size-5 shrink-0 self-start text-muted-foreground" />
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold wrap-anywhere">{name}</p>
+        <p className="text-sm text-medium">{device.this ? "This device" : `Seen ${since(last_seen_at, now)}`}</p>
+        <p className="text-sm text-muted-foreground wrap-anywhere">
+          Added {since(created_at, now)} {added_by === null ? "from Discord" : `from ${added_by}`}
+        </p>
+      </div>
+      {onForget && (
+        <Button variant="ghost" aria-label={`Forget ${name}`} aria-haspopup="dialog" onClick={onForget}>
+          Forget
+        </Button>
+      )}
+    </li>
+  );
+}
+
+/** Asks first, and says what goes with it. */
+function Forget({ device, devices, close }: { device: KnownDevice; devices: readonly KnownDevice[]; close: () => void }) {
+  const login = use(LoginContext);
+  const note = use(NoteContext);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const [state, setState] = useState<{ busy: boolean; problem: string | null }>({ busy: false, problem: null });
+  // Not on another one: Enter must not go through on its own.
+  useEffect(() => cancel.current?.focus(), []);
+  const added = devices.filter(({ id }) => device.added.includes(id));
+  const forget = async (withAdded: boolean) => {
+    if (!login || state.busy) return;
+    setState({ busy: true, problem: null });
+    try {
+      const gone = await login.forget(device, withAdded);
+      close();
+      note({ text: gone > 1 ? `${gone} devices are forgotten` : `${device.name} is forgotten` });
+      askAgain();
+    } catch (error) {
+      setState({ busy: false, problem: whyNot(error) });
+      // It may be gone all the same, or somebody else did it.
+      askAgain();
+    }
+  };
+  return (
+    <div className="flex flex-col gap-4 px-2 pt-1">
+      {added.length > 0 && (
+        <p className="text-[0.9375rem] text-medium wrap-anywhere">
+          It added {added.map((one) => (one.this ? `${one.name} (this device)` : one.name)).join(" and ")}. If you don't
+          have it any more, forget {added.length === 1 ? "that one" : "those"} too.
+        </p>
+      )}
+      <Problem>{state.problem}</Problem>
+      <div className="flex flex-col gap-2">
+        {added.length > 0 && (
+          <Button variant="primary" disabled={state.busy} onClick={() => void forget(true)}>
+            Forget it and the {added.length === 1 ? "one" : added.length} it added
+          </Button>
+        )}
+        <Button variant={added.length > 0 ? "soft" : "primary"} disabled={state.busy} onClick={() => void forget(false)}>
+          {added.length > 0 ? "Only this one" : "Forget it"}
+        </Button>
+        <Button ref={cancel} variant="ghost" onClick={close}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Devices({ devices, android }: DevicesResponse) {
+  // With sample data there is nothing to change.
+  const mayChange = use(LoginContext) !== null;
+  const codes = useCodes(devices);
+  const sheet = useSheet();
+  const [asked, setAsked] = useState<KnownDevice | null>(null);
+  const sorted = [...devices].sort((a, b) => Number(b.this) - Number(a.this) || b.last_seen_at - a.last_seen_at);
+  return (
+    <>
+      <Section title="Connected" count={devices.length}>
+        <Panel className="bg-card">
+          <ul className="divided">
+            {sorted.map((device) => (
+              <Device
+                key={device.id}
+                device={device}
+                onForget={
+                  mayChange
+                    ? () => {
+                        setAsked(device);
+                        sheet.open();
+                      }
+                    : null
+                }
+              />
+            ))}
+          </ul>
+        </Panel>
+      </Section>
+      {mayChange && <AddDevice codes={codes} />}
+      <Apps android={android} codes={codes} />
+      <Sheet
+        dialog={sheet.dialog}
+        title={`Forget ${asked?.name ?? "it"}?`}
+        line={asked?.this ? "You are logged out here right away." : "It can no longer read or send anything."}
+        close={sheet.close}
+      >
+        {asked && <Forget key={sheet.opened} device={asked} devices={devices} close={sheet.close} />}
+      </Sheet>
+    </>
+  );
+}
+
+/** Who is let in, a way to let one more in, and the apps to do that with. */
+export function DevicesScreen() {
+  const loaded = useDevices();
+  useTitle("Devices and apps");
+  useScroll(loaded.state === "ready");
+  return (
+    <main className="mx-auto max-w-2xl pb-10">
+      <header className="z-10 flex items-center gap-2 bg-background py-2.5 ps-1 pe-4 tall:sticky tall:top-0">
+        <BackLink />
+        <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Devices and apps</h1>
+      </header>
+      <Content loaded={loaded}>{(answer) => <Devices {...answer} />}</Content>
+    </main>
+  );
+}

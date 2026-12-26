@@ -1,11 +1,13 @@
 import { createContext, use, useSyncExternalStore } from "react";
-import type { ChosenSettings, SentResponse, SessionAction } from "../../contract";
+import type { ChosenSettings, CodeResponse, KnownDevice, SentResponse, SessionAction } from "../../contract";
 import type { Outbox } from "./outbox";
+import { shellOf } from "./shell";
 
 /*
  * What lets this device in: a token the server gives once, in return for a
- * code from Discord. It is in localStorage and not in a cookie, because a
- * cookie goes to every port of a machine and other things are served there.
+ * code from another device or from Discord. It is in localStorage and not in a
+ * cookie, because a cookie goes to every port of a machine and other things are
+ * served there.
  */
 
 const KEY = "own-app:device";
@@ -63,6 +65,13 @@ export interface Login {
   device: Device;
   /** Hands in a code. Rejects when it is not taken, see `Refused` in refused.ts. */
   pair(code: string): Promise<void>;
+  /** Makes a code for one more device. Rejects like `pair`. */
+  addDevice(): Promise<CodeResponse>;
+  /**
+   * Takes a device's way in away, and with `withAdded` that of every one it
+   * let in. This one itself is then logged out here too. Says how many went.
+   */
+  forget(device: KnownDevice, withAdded: boolean): Promise<number>;
   /** What you write to a session goes through here, and what starts one. */
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */
@@ -94,8 +103,10 @@ export function useOutbox<T>(read: (outbox: Outbox) => T, none: T): T {
   return useSyncExternalStore(outbox?.subscribe ?? never, () => (outbox ? read(outbox) : none));
 }
 
-/** What `/app devices` calls this one. */
+/** What the list of devices calls this one. */
 export function deviceName(agent: string): string {
+  const shell = shellOf(agent);
+  if (shell) return shell.on === "android" ? "Android app" : "Linux app";
   const kinds: [RegExp, string][] = [
     [/iPhone/, "iPhone"], [/iPad/, "iPad"], [/Android/, "Android"], [/Windows/, "Windows"],
     [/Macintosh/, "Mac"], [/CrOS/, "Chromebook"], [/Linux/, "Linux"],

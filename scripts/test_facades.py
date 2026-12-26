@@ -51,11 +51,20 @@ def check(label: str, ok: bool, detail: str = "") -> None:
         FAILS.append(label)
 
 
+# The only kinds of node the checks below look at.
+_KINDS = (ast.ImportFrom, ast.Import, ast.Assign, ast.Tuple, ast.Call, ast.Attribute)
+
+
+def _nodes(tree: ast.Module) -> list[ast.AST]:
+    return [n for n in ast.walk(tree) if isinstance(n, _KINDS)]
+
+
 def _sources():
+    """Every file with its nodes, walked once: walking 400 files is the slow part."""
     for base in (ROOT / "bot", ROOT / "scripts"):
         for path in sorted(base.rglob("*.py")):
             try:
-                yield path, ast.parse(path.read_text(encoding="utf-8"))
+                yield path, _nodes(ast.parse(path.read_text(encoding="utf-8")))
             except SyntaxError:
                 continue
 
@@ -67,10 +76,10 @@ def _split_modules(facade: str) -> list[str]:
                    if isinstance(n, ast.ImportFrom) and (n.module or "").startswith("bot.engine.")})
 
 
-def _facade_aliases(tree: ast.Module, facade: str) -> set[str]:
+def _facade_aliases(nodes: list[ast.AST], facade: str) -> set[str]:
     pkg, _, leaf = facade.rpartition(".")
     out = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.ImportFrom) and node.module == pkg:
             out |= {a.asname or a.name for a in node.names if a.name == leaf}
         elif isinstance(node, ast.Import):
@@ -78,10 +87,10 @@ def _facade_aliases(tree: ast.Module, facade: str) -> set[str]:
     return out
 
 
-def _patched_names(tree: ast.Module, aliases: set[str], facade: str) -> list[tuple[int, str]]:
+def _patched_names(nodes: list[ast.AST], aliases: set[str], facade: str) -> list[tuple[int, str]]:
     """Every name a file assigns or patches on the facade."""
     out = []
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Assign):
             for t in node.targets:
                 elts = t.elts if isinstance(t, ast.Tuple) else [t]
@@ -110,17 +119,17 @@ def check_facade(facade: str, patchable: set[str], leaves: set[str], sources) ->
     short = facade.rpartition(".")[2]
     mod = importlib.import_module(facade)
     blind, unresolved = [], []
-    for path, tree in sources:
+    for path, nodes in sources:
         rel = path.relative_to(ROOT)
-        aliases = _facade_aliases(tree, facade)
-        for node in ast.walk(tree):
+        aliases = _facade_aliases(nodes, facade)
+        for node in nodes:
             if isinstance(node, ast.ImportFrom) and node.module == facade:
                 unresolved += [f"{rel}: {a.name}" for a in node.names if not hasattr(mod, a.name)]
             if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
                     and node.value.id in aliases and not hasattr(mod, node.attr)
                     and node.attr != "__name__"):
                 unresolved.append(f"{rel}:{node.lineno} {node.value.id}.{node.attr}")
-        blind += [f"{rel}:{ln} {nm}" for ln, nm in _patched_names(tree, aliases, facade)
+        blind += [f"{rel}:{ln} {nm}" for ln, nm in _patched_names(nodes, aliases, facade)
                   if nm not in patchable]
     check(f"[{short}] no harness patches a facade name that is read elsewhere", not blind,
           "; ".join(blind))
@@ -143,10 +152,10 @@ def check_facade(facade: str, patchable: set[str], leaves: set[str], sources) ->
             if m in leaves and (node.module in mods
                                 or (node.module == pkg and names & {x.rpartition(".")[2] for x in mods})):
                 leaf.append(f"{m} -> {node.module}")
-    for path, tree in sources:
+    for path, nodes in sources:
         if not str(path.relative_to(ROOT)).startswith("bot/engine") or path.stem == short:
             continue
-        for node in ast.walk(tree):
+        for node in nodes:
             if isinstance(node, ast.ImportFrom) and node.module in mods:
                 hit = {a.name for a in node.names} & patchable
                 if hit:
@@ -162,13 +171,13 @@ def main() -> int:
     for facade, (patchable, leaves) in FACADES.items():
         check_facade(facade, patchable, leaves, sources)
 
-    probe = ast.parse("from bot.engine import commands as c\nc.check_budget = None\n"
-                      "pairs = [(c, 'budget_warning', 1)]\n")
+    probe = _nodes(ast.parse("from bot.engine import commands as c\nc.check_budget = None\n"
+                             "pairs = [(c, 'budget_warning', 1)]\n"))
     names = {nm for _, nm in _patched_names(probe, _facade_aliases(probe, "bot.engine.commands"),
                                             "bot.engine.commands")}
     check("self-test: an assignment and a setattr triple are both recognised",
           names == {"check_budget", "budget_warning"}, str(names))
-    probe = ast.parse("from bot.engine import workflows\nworkflows.spawn_from = None\n")
+    probe = _nodes(ast.parse("from bot.engine import workflows\nworkflows.spawn_from = None\n"))
     names = {nm for _, nm in _patched_names(probe, _facade_aliases(probe, "bot.engine.workflows"),
                                             "bot.engine.workflows")}
     check("self-test: a workflows facade patch is recognised", names == {"spawn_from"}, str(names))

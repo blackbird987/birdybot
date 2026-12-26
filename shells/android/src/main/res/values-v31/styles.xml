@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="App" parent="Base">
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/mark</item>
+        <item name="android:windowSplashScreenBackground">@color/background</item>
+    </style>
+</resources>

@@ -8,14 +8,15 @@ import { homeHref, parseRoute, replaceAddress } from "../lib/router";
 
 function reason(error: unknown): string {
   if (!(error instanceof Refused)) return "The bot could not be reached. Is Tailscale on?";
-  if (error.code === "unauthorized") return "This code is wrong, used or too old. Run /app pair again for a new one.";
+  if (error.code === "unauthorized") return "This code is wrong, used or too old. Ask for a new one.";
   if (error.code === "rate_limited") return `Too many tries. Try again in ${minutes(error.retryAfter ?? 60)}.`;
   return error.said ?? "Something went wrong in the bot.";
 }
 
 /**
- * Lets this device in, with a code from Discord. The link there fills it in,
- * and it is only used after a tap: a preview that opens the link must not use it up.
+ * Lets this device in, with a code from another device or from Discord. The link
+ * that comes with it fills it in, and it is only used after a tap: a preview that
+ * opens the link must not use it up.
  */
 export function PairScreen({ code: given }: { code: string }) {
   const login = use(LoginContext);
@@ -39,8 +40,8 @@ export function PairScreen({ code: given }: { code: string }) {
   return (
     <Message title={paired ? "Connect this device again" : "Connect this device"}>
       <p className="text-medium">
-        Run <code className="font-mono text-foreground">/app pair</code> in Discord. The code you get works once, for five
-        minutes.
+        Get a code on a device that is connected, under Devices and apps, or with{" "}
+        <code className="font-mono text-foreground">/app pair</code> in Discord. It works once, for five minutes.
       </p>
       <form onSubmit={connect} className="flex w-full flex-col gap-3">
         <label className="flex flex-col gap-1.5 text-sm font-medium text-medium">
