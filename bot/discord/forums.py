@@ -1174,14 +1174,14 @@ class ForumManager:
                 await asyncio.gather(*tasks, return_exceptions=True)
                 await asyncio.sleep(0.5)
 
-        # A copy: a forum can be added while this waits on Discord.
+        # Copies: a forum or a guest can be added while this waits on Discord.
         for repo_name, proj in list(self._forum_projects.items()):
             await follow_batch(
-                (proj.control_thread_id, proj.archive_thread_id, proj.monitor_thread_id),
+                sorted(proj.post_ids),
                 lambda ch, r=repo_name: self._auto_follow_thread(ch, r),
             )
         # Re-read: _ensure_user_posts may have just created archives.
-        for uid, ua in load_access_config().users.items():
+        for uid, ua in list(load_access_config().users.items()):
             await follow_batch(
                 (ua.control_thread_id if ua.control_room else None, ua.archive_thread_id),
                 lambda ch, u=uid: self._auto_follow_user_thread(ch, u),

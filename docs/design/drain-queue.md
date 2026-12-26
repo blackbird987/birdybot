@@ -94,8 +94,12 @@ A wait of a minute gives one warning, and one line when it goes on. Shutdown can
 the prompt was gone when that process never got ready. It goes just before the prompt is
 sent, so a prompt is never sent twice, and only when it is still the same note: a reboot
 ordered during the wait has already written its own. A note with no thread to resume is
-removed when it is announced. A start that never gets ready says "back online" again the
-next time.
+removed when it is announced. After a start that never gets ready, "back online" can be
+said a second time.
+
+**A resume looks at the chain again once it has the thread's lock.** The usage-limit retry
+does not wait for Discord, so on a slow start it can hold the thread first and carry the
+chain on. A chain it moved, ended or paused is not resumed.
 
 ## Shutdown
 

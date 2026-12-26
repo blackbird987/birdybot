@@ -179,8 +179,8 @@ async def _arm_ready_before_follow() -> None:
         waiting.set_listener(None)
 
 
-async def _arm_follow_during_new_forum() -> None:
-    print("a forum made during the follow pass")
+async def _arm_changes_during_follow() -> None:
+    print("a forum made, or access granted, during the follow pass")
     fm = _manager(_Store())
     fm._forum_projects = {
         n: ForumProject(repo_name=n, forum_channel_id=n, control_thread_id=n) for n in ("1", "2")}
@@ -193,12 +193,21 @@ async def _arm_follow_during_new_forum() -> None:
         followed.append(repo)
         fm._forum_projects.setdefault("new", ForumProject(repo_name="new", forum_channel_id="9"))
 
+    # load_access_config hands out one cached object, and /access grant adds to it.
+    cfg = AccessConfig(users={
+        u: UserAccess(user_id=u, display_name=u, archive_thread_id=u) for u in ("71", "72")})
+
+    async def follow_user(_ch, uid) -> None:  # noqa: ANN001
+        followed.append(uid)
+        cfg.users.setdefault("73", UserAccess(user_id="73", display_name="new"))
+
     async def no_sleep(_s) -> None:  # noqa: ANN001
         return None
 
     fm._fetch_thread, fm._auto_follow_thread = fetch, follow
+    fm._auto_follow_user_thread = follow_user
     orig_cfg, orig_sleep = forums.load_access_config, forums.asyncio.sleep
-    forums.load_access_config = lambda: AccessConfig()
+    forums.load_access_config = lambda: cfg
     forums.asyncio.sleep = no_sleep
     error = None
     try:
@@ -207,7 +216,8 @@ async def _arm_follow_during_new_forum() -> None:
         error = exc
     finally:
         forums.load_access_config, forums.asyncio.sleep = orig_cfg, orig_sleep
-    check(error is None and followed == ["1", "2"], f"the pass goes on (got {followed}, {error})")
+    check(error is None and followed == ["1", "2", "71", "72"],
+          f"the pass goes on (got {followed}, {error})")
 
 
 async def _arm_hidden_repos() -> None:
@@ -355,7 +365,7 @@ async def _arm_thread_names() -> None:
 async def main() -> int:
     await _arm_phase_order()
     await _arm_ready_before_follow()
-    await _arm_follow_during_new_forum()
+    await _arm_changes_during_follow()
     await _arm_hidden_repos()
     await _arm_auto_follow()
     await _arm_thread_names()

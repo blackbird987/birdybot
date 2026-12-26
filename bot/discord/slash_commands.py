@@ -1244,14 +1244,13 @@ def setup(bot: ClaudeBot) -> None:
         # runs once per process, so it does not catch up on a grant made later.
         proj = bot._forums.forum_projects.get(repo)
         if proj:
-            for tid in (proj.control_thread_id, proj.archive_thread_id, proj.monitor_thread_id):
-                if tid:
-                    try:
-                        ch = await bot.fetch_channel(int(tid))
-                        if isinstance(ch, discord.Thread):
-                            await ch.add_user(user)
-                    except Exception:
-                        log.debug("Auto-follow failed for user %s thread %s", user.id, tid)
+            for tid in proj.post_ids:
+                try:
+                    ch = await bot.fetch_channel(int(tid))
+                    if isinstance(ch, discord.Thread):
+                        await ch.add_user(user)
+                except Exception:
+                    log.debug("Auto-follow failed for user %s thread %s", user.id, tid)
 
         await interaction.followup.send(
             f"Granted **{user.display_name}** access to `{repo}` "

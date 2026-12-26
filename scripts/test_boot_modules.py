@@ -383,6 +383,48 @@ def test_slow_start_still_resumes() -> None:
               mine == [logging.WARNING, logging.INFO], str(logged))
 
 
+def test_chain_paused_while_waiting_for_lock() -> None:
+    """A limit retry does not wait for Discord, so on a slow start it can already
+    hold the thread and pause the chain on the step the resume read."""
+    from unittest import mock
+
+    from bot.claude.types import Instance, InstanceStatus, InstanceType
+    from bot.engine import chain_runner
+    from bot.engine.cmd_state import _get_channel_lock
+    from bot.store.state import StateStore
+
+    resumed: list[str] = []
+
+    async def fake_chain(ctx, source_id, msg, steps, session_id, **kw):
+        resumed.append(session_id)
+
+    async def scenario(tmp: Path) -> str | None:
+        clock = _Clock()
+        store = StateStore(tmp / "state.json", tmp / "results")
+        store.set_autopilot_chain("sess-lock", ["review", "verify"])
+        store.update_instance(Instance(
+            id="q-lock", name=None, instance_type=InstanceType.QUERY,
+            prompt="x", repo_name="r", repo_path=str(tmp),
+            status=InstanceStatus.COMPLETED, session_id="sess-lock",
+        ))
+        bot = _slow_bot()
+        bot.become_ready()
+        with mock.patch.object(asyncio, "sleep", clock.sleep):
+            async with _get_channel_lock("thread-sess-lock"):
+                asyncio.create_task(boot_recovery.resume_interrupted_chains(store, bot, set()))
+                await clock.run_to(10)
+                store.set_autopilot_chain_status("sess-lock", "paused", reason="needs_input")
+            await clock.run_to(20)
+            await _cancel_rest()
+        return (store.get_autopilot_chain_meta("sess-lock") or {}).get("status")
+
+    with tempfile.TemporaryDirectory() as tmp, \
+            mock.patch.object(chain_runner, "_run_autopilot_chain", fake_chain):
+        status = asyncio.run(asyncio.wait_for(scenario(Path(tmp)), 20))
+    check("a chain that paused while its resume waited for the thread stays paused",
+          resumed == [] and status == "paused", f"resumed={resumed}, status={status}")
+
+
 def test_reboot_note_kept_until_used() -> None:
     from unittest import mock
 
@@ -467,6 +509,7 @@ def main() -> int:
     test_announce_without_note()
     test_chains_resume_in_parallel()
     test_slow_start_still_resumes()
+    test_chain_paused_while_waiting_for_lock()
     test_reboot_note_kept_until_used()
     print()
     print(f"{len(FAILS)} failure(s)" if FAILS else "All checks passed")
