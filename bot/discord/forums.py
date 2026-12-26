@@ -939,9 +939,13 @@ class ForumManager:
         deliberately parked (``_ensure_repo_posts`` here, and
         ``_pin_scopes`` in the pin pass). The rest -- thread-name
         normalization, stale-tag clearing, legacy verify cleanup, archive
-        migration, auto-follow -- deliberately still run on hidden repos:
-        they repair state that must be correct whenever the forum comes
-        back, and skipping them would leave a woken repo subtly stale.
+        migration -- deliberately still run on hidden repos: they repair
+        state that must be correct whenever the forum comes back, and
+        skipping them would leave a woken repo subtly stale. So does
+        ``_auto_follow_pinned``, which on_ready starts afterwards.
+
+        The bot counts as ready only once this returns, so nothing that can
+        take minutes belongs here.
         """
         guild = self._client.get_guild(self._guild_id)
         if not guild or not self._category_id:
@@ -963,7 +967,6 @@ class ForumManager:
         await self._drop_legacy_verify_boards()
         await self._migrate_archive_channels(guild)
         await self._ensure_user_posts()
-        await self._auto_follow_pinned()
 
     def _validated_projects(
         self, guild: discord.Guild, category: discord.CategoryChannel,
@@ -1154,7 +1157,11 @@ class ForumManager:
 
     async def _auto_follow_pinned(self) -> None:
         """Auto-follow every pinned thread, batched per forum with a 0.5s
-        sleep between batches."""
+        sleep between batches.
+
+        Discord limits these adds, and a full pass has taken over a minute, so
+        nothing may wait for it.
+        """
         async def follow_batch(thread_ids, follow) -> None:  # noqa: ANN001
             tasks = []
             for tid in thread_ids:
@@ -1167,13 +1174,14 @@ class ForumManager:
                 await asyncio.gather(*tasks, return_exceptions=True)
                 await asyncio.sleep(0.5)
 
-        for repo_name, proj in self._forum_projects.items():
+        # Copies: a forum or a guest can be added while this waits on Discord.
+        for repo_name, proj in list(self._forum_projects.items()):
             await follow_batch(
-                (proj.control_thread_id, proj.archive_thread_id, proj.monitor_thread_id),
+                sorted(proj.post_ids),
                 lambda ch, r=repo_name: self._auto_follow_thread(ch, r),
             )
         # Re-read: _ensure_user_posts may have just created archives.
-        for uid, ua in load_access_config().users.items():
+        for uid, ua in list(load_access_config().users.items()):
             await follow_batch(
                 (ua.control_thread_id if ua.control_room else None, ua.archive_thread_id),
                 lambda ch, u=uid: self._auto_follow_user_thread(ch, u),

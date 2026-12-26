@@ -101,6 +101,12 @@ class StartupMixin:
             self._forum_pins_reconciled = True
             asyncio.create_task(self._forums.reconcile_forum_pins())
 
+        # Put the owner and guests on every pinned thread (one-time,
+        # non-blocking). After the reconcile, which makes the missing threads.
+        if not getattr(self, '_pinned_threads_followed', False):
+            self._pinned_threads_followed = True
+            asyncio.create_task(self._follow_pinned_threads())
+
         # Threads a usage limit message got saved as the title of (one-time,
         # non-blocking; no-ops once none are left).
         if not getattr(self, '_limit_titles_repaired', False):
@@ -186,6 +192,12 @@ class StartupMixin:
 
         # Clean up stale worktrees/branches from interrupted autopilot chains
         asyncio.create_task(self._startup_worktree_cleanup())
+
+    async def _follow_pinned_threads(self) -> None:
+        try:
+            await self._forums._auto_follow_pinned()
+        except Exception:
+            log.exception("Following the pinned threads failed")
 
     async def _startup_worktree_cleanup(self) -> None:
         """Recover partial worktrees, merge pending results, clean orphans.

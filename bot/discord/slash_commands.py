@@ -1240,17 +1240,17 @@ def setup(bot: ClaudeBot) -> None:
             ua.forum_channel_id = str(forum.id)
         access_mod.save_access_config(cfg)
 
-        # Auto-follow: add user to repo's control room + archive threads
+        # Auto-follow: add user to the repo's pinned threads. The startup pass
+        # runs once per process, so it does not catch up on a grant made later.
         proj = bot._forums.forum_projects.get(repo)
         if proj:
-            for tid in (proj.control_thread_id, proj.archive_thread_id):
-                if tid:
-                    try:
-                        ch = await bot.fetch_channel(int(tid))
-                        if isinstance(ch, discord.Thread):
-                            await ch.add_user(user)
-                    except Exception:
-                        log.debug("Auto-follow failed for user %s thread %s", user.id, tid)
+            for tid in proj.post_ids:
+                try:
+                    ch = await bot.fetch_channel(int(tid))
+                    if isinstance(ch, discord.Thread):
+                        await ch.add_user(user)
+                except Exception:
+                    log.debug("Auto-follow failed for user %s thread %s", user.id, tid)
 
         await interaction.followup.send(
             f"Granted **{user.display_name}** access to `{repo}` "

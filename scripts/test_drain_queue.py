@@ -37,6 +37,7 @@ from bot import app, boot_recovery, config, replay_queue  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import InstanceOrigin, InstanceType  # noqa: E402
 from bot.discord import usage_gate  # noqa: E402
+from bot.discord.thread_ctx import ThreadContextMixin  # noqa: E402
 from bot.engine import commands, pending, query, workflows  # noqa: E402
 from bot.engine.cmd_state import _get_channel_lock  # noqa: E402
 from bot.platform.base import RequestContext  # noqa: E402
@@ -230,7 +231,6 @@ async def case_not_ready() -> None:
     projects = bot._forums.forum_projects
     saved, config.DRAIN_REPLAY_STAGGER_SECS = config.DRAIN_REPLAY_STAGGER_SECS, 0.01
     try:
-        await bot._usage_queue_startup_drain()
         loop = asyncio.create_task(bot._usage_queue_replay_loop())
         await asyncio.sleep(0.05)
         check(bot.started == [] and waiting_prompts() == ["patient"], "not ready: it stays on disk")
@@ -244,6 +244,21 @@ async def case_not_ready() -> None:
         check(bot.started == ["patient"] and on_disk() == [], "ready: the loop starts it", bot.started)
         loop.cancel()
         await asyncio.gather(loop, return_exceptions=True)
+
+        # The way on_ready starts it: the first release, with the real wait, then the loop.
+        draining_runner().queue_for_replay(text("31", "late start"))
+        bot = _Bot("31")
+        bot._wait_for_ready = ThreadContextMixin._wait_for_ready.__get__(bot)
+        bot._ready_event.clear()
+        first = asyncio.create_task(bot._usage_queue_startup_drain())
+        await asyncio.sleep(0.05)
+        check(not first.done() and waiting_prompts() == ["late start"],
+              "not ready: the first release waits and the entry stays on disk")
+        bot._ready_event.set()
+        await asyncio.wait_for(first, 5)
+        await asyncio.sleep(0.05)
+        check(bot.started == ["late start"] and on_disk() == [], "ready: the first release starts it",
+              bot.started)
     finally:
         config.DRAIN_REPLAY_STAGGER_SECS = saved
 
@@ -453,7 +468,7 @@ async def case_waiting_prompts() -> None:
             edits.append((message_id, content, buttons))
 
     async def ready(_label):
-        return True
+        return None
     fake = SimpleNamespace(messenger=_Messenger(), _wait_for_ready=ready)
     await boot_recovery.restore_pending_prompts(fake, result.imported, result.leftovers)
     check(sorted(edits) == [
@@ -465,12 +480,16 @@ async def case_waiting_prompts() -> None:
     await boot_recovery.restore_pending_prompts(fake, result.imported, [])
     check(edits == [], "a message already released keeps its running card")
 
-    answers = [False, False, True]
+    connected = asyncio.Event()
 
     async def slow(_label):
-        return answers.pop(0)
+        await connected.wait()
     fake._wait_for_ready = slow
-    await boot_recovery.restore_pending_prompts(fake, [], result.leftovers)
+    telling = asyncio.create_task(boot_recovery.restore_pending_prompts(fake, [], result.leftovers))
+    await asyncio.sleep(0.01)
+    check(edits == [], "no card is edited while Discord is not ready", edits)
+    connected.set()
+    await telling
     check([e[0] for e in edits] == ["502"], "a slow Discord connection still gets the lost card told", edits)
 
 

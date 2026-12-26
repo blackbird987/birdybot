@@ -107,8 +107,7 @@ async def run_resource_check(bot: ClaudeBot) -> None:
     happens to start first. It is cached either way; running it here only moves
     the one WARNING that says scopes are unavailable to where it is read.
     """
-    if not await bot._wait_for_ready("resource_alerts"):
-        return
+    await bot._wait_for_ready("resource_alerts")
     try:
         await cgroups.ensure_scope_support()
     except Exception:

@@ -26,8 +26,7 @@ async def autonomy_loop(store, runner, discord_bot) -> None:
     from datetime import datetime as dt, timezone as tz_mod
     if not discord_bot:
         return
-    if not await discord_bot._wait_for_ready("autonomy_loop"):
-        return
+    await discord_bot._wait_for_ready("autonomy_loop")
     sweep_running = {"v": False}
     ticks = 0
     while True:

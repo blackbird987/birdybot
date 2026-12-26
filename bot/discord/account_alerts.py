@@ -504,8 +504,7 @@ async def run_account_alert_notifier(
     bot: ClaudeBot, stop_event: asyncio.Event,
 ) -> None:
     """Background task: surface signed-out accounts in The Ark."""
-    if not await bot._wait_for_ready("account_alerts"):
-        return
+    await bot._wait_for_ready("account_alerts")
     while not stop_event.is_set():
         # Wait on the stop event rather than sleeping blind, so shutdown isn't
         # held up for a minute by a loop that has nothing to do.
