@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A slow start of Discord no longer drops the work a restart interrupted.** Interrupted chains, the prompt a session left for itself after a reboot, and the loops for merges, account alerts and memory checks waited one minute for Discord and then gave up for good. On 2026-12-26 that stranded three chains. They now wait as long as it takes, with one warning in the log after a minute.
+- **Starting up is quicker when Discord is limiting the bot.** Adding people to pinned threads took over a minute that night and the bot did not count as ready until it was done. It now runs in the background afterwards, once per start.
+- **The prompt for after a reboot survives a start where Discord never connects.** The note holding it was deleted before the prompt was sent, now only when it is. After such a start "back online" is said again the next time.
+- **Someone given access to a repo is now also added to its monitor thread right away**, not at the next reconnect.
+
+Design: `docs/design/drain-queue.md`, "Boot". Harnesses: `scripts/test_boot_modules.py`, `scripts/test_reconcile_forums.py`.
+
 ## v0.102.61, Install the own app on Android and on a Linux PC, and manage devices in it (2026-12-26)
 
 ### Added

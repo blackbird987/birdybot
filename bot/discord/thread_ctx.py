@@ -9,6 +9,7 @@ queued prompt. Moved out of bot.py unchanged.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Mapping
 
@@ -25,6 +26,9 @@ from bot.platform.base import THREAD_SETTINGS, RequestContext, SpawnArgs, SpawnR
 from bot.platform.modes import cap_mode
 
 log = logging.getLogger(__name__)
+
+# How long _wait_for_ready is silent before it says once that it still waits.
+READY_WARN_SECS = 60
 
 
 class ThreadContextMixin:
@@ -631,29 +635,39 @@ class ThreadContextMixin:
         await self._after_turn(ctx, channel_id, dashboard=False)
         return True
 
-    async def _wait_for_ready(self, label: str) -> bool:
-        """Wait up to 60s for bot + forum map. Returns False on timeout."""
-        for _ in range(60):
-            if self._ready_event.is_set() and self._forums.forum_projects:
-                return True
+    async def _wait_for_ready(self, label: str) -> None:
+        """Wait until the bot is ready and the forum map is loaded, however long.
+
+        It never gives up: what waits here is work a restart interrupted, or a
+        loop that has to run, and nothing starts either a second time in this
+        process (docs/design/drain-queue.md, "Boot"). Shutdown cancels it like
+        any other task.
+        """
+        waited = 0
+        while not (self._ready_event.is_set() and self._forums.forum_projects):
             await asyncio.sleep(1)
-        log.warning("%s: timed out waiting for bot ready + forum map", label)
-        return False
+            waited += 1
+            if waited == READY_WARN_SECS:
+                log.warning("%s: bot or forum map not ready after %ds, still waiting",
+                            label, waited)
+        if waited >= READY_WARN_SECS:
+            log.info("%s: ready after %ds, going on", label, waited)
 
     async def dispatch_resume(
         self, channel_id: str, prompt: str, announce: str | None = None,
     ) -> None:
-        """Dispatch a query to a forum thread after reboot, resuming the session."""
-        if not await self._wait_for_ready("dispatch_resume"):
-            return
+        """Dispatch a query to a forum thread after reboot, resuming the session.
+
+        The reboot note stays on disk until the wait is over, so a process that
+        never gets ready leaves the prompt to the next one. It goes before the
+        prompt is sent, so no later start can send it again.
+        """
+        await self._wait_for_ready("dispatch_resume")
 
         if announce:
             asyncio.create_task(self._send_temp_lobby_msg(announce, delay=10))
 
-        try:
-            config.REBOOT_MSG_FILE.unlink(missing_ok=True)
-        except Exception:
-            pass
+        self._remove_reboot_note(channel_id, prompt)
 
         if not prompt:
             return
@@ -661,6 +675,20 @@ class ThreadContextMixin:
         log.info("Resuming post-reboot in thread %s: %s", channel_id, prompt[:80])
         if await self._replay_to_thread(channel_id, prompt):
             asyncio.create_task(self._refresh_dashboard())
+
+    @staticmethod
+    def _remove_reboot_note(channel_id: str, prompt: str) -> None:
+        """Delete the note this resume came from, not one a newer reboot wrote."""
+        try:
+            note = json.loads(config.REBOOT_MSG_FILE.read_text(encoding="utf-8"))
+            if (note.get("channel_id"), note.get("resume_prompt") or "") != (channel_id, prompt):
+                log.info("The reboot note on disk is a newer one, left for the next start")
+                return
+            config.REBOOT_MSG_FILE.unlink()
+        except FileNotFoundError:
+            pass
+        except Exception:
+            log.warning("Could not remove the reboot note", exc_info=True)
 
     def _entry_ctx(self, entry: dict) -> RequestContext | None:
         """The context a queued button press or chain runs with, as who asked.

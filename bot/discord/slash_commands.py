@@ -1240,10 +1240,11 @@ def setup(bot: ClaudeBot) -> None:
             ua.forum_channel_id = str(forum.id)
         access_mod.save_access_config(cfg)
 
-        # Auto-follow: add user to repo's control room + archive threads
+        # Auto-follow: add user to the repo's pinned threads. The startup pass
+        # runs once per process, so it does not catch up on a grant made later.
         proj = bot._forums.forum_projects.get(repo)
         if proj:
-            for tid in (proj.control_thread_id, proj.archive_thread_id):
+            for tid in (proj.control_thread_id, proj.archive_thread_id, proj.monitor_thread_id):
                 if tid:
                     try:
                         ch = await bot.fetch_channel(int(tid))

@@ -671,11 +671,11 @@ class UsageGateMixin:
 
         Same release path as the loop. The stagger clock starts at "never
         released", so the oldest due entry goes now and the rest follow one
-        per stagger from the loop. When Discord is not ready in time this gives
-        up and the loop releases once it is.
+        per stagger from the loop. The loop waits for this, and loses nothing by
+        it: until Discord is ready and has a project, it may not release either
+        (``_queue_may_release``).
         """
-        if not await self._wait_for_ready("usage_queue_startup_drain"):
-            return
+        await self._wait_for_ready("usage_queue_startup_drain")
         await self._migrate_relative_image_paths()
         await self._fire_due_entries(datetime.now(timezone.utc))
         await self._sweep_pending_images()
@@ -690,7 +690,7 @@ class UsageGateMixin:
         return 60
 
     async def _usage_queue_replay_loop(self) -> None:
-        """Periodic tick. Runs AFTER startup drain completes, also when that gave up.
+        """Periodic tick. Runs AFTER startup drain completes, also when that failed.
 
         Never awaits a session: ``_fire_due_entries`` only starts tasks.
         """

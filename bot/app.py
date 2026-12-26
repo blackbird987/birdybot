@@ -755,8 +755,7 @@ async def run() -> int | None:
         _fleet_bot = discord_bot
 
         async def _drain_fleet_verify() -> None:
-            if not await _fleet_bot._wait_for_ready("fleet_verify_drain"):
-                return
+            await _fleet_bot._wait_for_ready("fleet_verify_drain")
             from bot.discord import fleet
             n = await fleet.drain_pending_verify(_fleet_bot)
             if n:

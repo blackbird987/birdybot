@@ -85,16 +85,12 @@ async def restore_pending_prompts(
     The runs those prompts waited for are gone. *imported* ones are in the restart
     queue and will run on their own; *leftovers* (button presses, see
     ``docs/design/drain-queue.md``) are lost. Nothing on disk remembers those, so
-    a slow Discord connection is waited out (about half an hour) and not given up
-    on after a minute: the card would say "Queued" for good.
+    a slow Discord connection is waited out: otherwise the card would say
+    "Queued" for good.
     """
     if not imported and not leftovers:
         return
-    for _ in range(30):
-        if await discord_bot._wait_for_ready("restore_pending_prompts"):
-            break
-    else:
-        return
+    await discord_bot._wait_for_ready("restore_pending_prompts")
     log.info("Updating %d kept and %d lost pending-prompt cards", len(imported), len(leftovers))
 
     async def _say(p: PendingPrompt, text: str) -> None:
@@ -210,8 +206,7 @@ async def resume_interrupted_chains(
     from bot.engine import chain_runner
     from bot.engine.cmd_state import _get_channel_lock
 
-    if not await discord_bot._wait_for_ready("resume_interrupted_chains"):
-        return
+    await discord_bot._wait_for_ready("resume_interrupted_chains")
 
     # Brief delay to let the first queued message start and take its lock
     await asyncio.sleep(5)
@@ -454,9 +449,11 @@ async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
         asyncio.create_task(discord_bot.dispatch_resume(
             _resume_channel, _resume_prompt or "", announce=None,
         ))
-        log.info("Dispatched post-reboot resume to discord channel %s", _resume_channel)
+        log.info("Post-reboot resume waits for discord channel %s", _resume_channel)
+        # dispatch_resume removes the note once Discord is ready. Removing it
+        # here lost the prompt whenever this process never got that far.
+        return
 
-    # Clean up reboot file (dispatch_resume also tries via unlink(missing_ok=True))
     try:
         config.REBOOT_MSG_FILE.unlink(missing_ok=True)
     except Exception:

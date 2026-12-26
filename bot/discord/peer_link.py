@@ -150,8 +150,8 @@ async def run_peer_publisher(bot: ClaudeBot, stop_event: asyncio.Event) -> None:
         # The reader would reject every record, so say why here rather than there.
         log.warning("Peer link: MACHINE_NAME is not a usable name, not publishing")
         return
-    # Not _wait_for_ready: that gives up after a minute, and a slow start would
-    # then make this machine look offline until the next reboot.
+    # Not _wait_for_ready: this ends at once when the bot stops, and a machine
+    # with no projects yet still has something to publish.
     while not bot._ready_event.is_set():
         if await _stopped_within(stop_event, _READY_POLL_SECS):
             return

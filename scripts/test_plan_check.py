@@ -585,7 +585,7 @@ check("no halted run is counted as checked", [r["outcome"] for r in sc.rows()] =
 # Boot recovery, for real, up to the chain it starts.
 sc.runner.is_draining = False
 bot = MagicMock()
-bot._wait_for_ready = AsyncMock(return_value=True)
+bot._wait_for_ready = AsyncMock(return_value=None)
 bot._forums.session_to_thread = lambda s: ("chan-1", MagicMock())
 bot._ctx = lambda *a, **k: sc.ctx
 bot._after_turn = AsyncMock()

@@ -11,6 +11,9 @@
 - ``boot_recovery.announce_reboot``: a boot with no reboot note says nothing.
 - ``boot_recovery.resume_interrupted_chains``: chains in different threads
   resume side by side, so one long chain does not hold up the rest.
+- A slow Discord start (``_wait_for_ready``): what a restart interrupted still
+  resumes when Discord takes longer than a minute, a paused chain stays paused,
+  and the reboot note stays on disk until its resume is dispatched.
 
 Run: python scripts/test_boot_modules.py
 Exit 0 = all pass.
@@ -170,7 +173,7 @@ def test_chains_resume_in_parallel() -> None:
             )
 
         async def _wait_for_ready(self, _why):
-            return True
+            return None
 
         def _ctx(self, thread_id, session_id=None, thread_info=None):
             return SimpleNamespace(messenger=FakeMessenger(), channel_id=thread_id)
@@ -223,11 +226,248 @@ def test_chains_resume_in_parallel() -> None:
           sorted(after_turn) == ["thread-sess-a", "thread-sess-b"], str(after_turn))
 
 
+class _Clock:
+    """Seconds that pass only when told to, for everything that sleeps."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self._real_sleep = asyncio.sleep
+
+    async def sleep(self, delay, *_a, **_k):
+        target = self.now + delay
+        await self._real_sleep(0)
+        while self.now < target:
+            await self._real_sleep(0)
+
+    async def run_to(self, second: float) -> None:
+        while self.now < second:
+            self.now += 1
+            for _ in range(5):
+                await self._real_sleep(0)
+
+
+class _Notifier:
+    def __init__(self) -> None:
+        self._messengers = [object()]
+        self.sent: list[str] = []
+
+    async def broadcast(self, text, **_):
+        self.sent.append(text)
+
+
+def _slow_bot():
+    """The real wait and the real resume, on a bot whose Discord is not up yet."""
+    from bot.discord.thread_ctx import ThreadContextMixin
+
+    class SlowBot(ThreadContextMixin):
+        def __init__(self) -> None:
+            self._ready_event = asyncio.Event()
+            self._forums = SimpleNamespace(
+                forum_projects={},
+                session_to_thread=lambda sid: (f"thread-{sid}", object()),
+                attach_session_callbacks=lambda *a, **k: None,
+            )
+            self.replayed: list[tuple[str, str]] = []
+
+        def become_ready(self) -> None:
+            self._forums.forum_projects = {"r": object()}
+            self._ready_event.set()
+
+        def _ctx(self, thread_id, session_id=None, thread_info=None):
+            async def send_text(*_a, **_k):
+                return "m"
+            return SimpleNamespace(
+                messenger=SimpleNamespace(send_text=send_text), channel_id=thread_id)
+
+        async def _after_turn(self, ctx, thread_id, dashboard=True):
+            return None
+
+        async def _replay_to_thread(self, channel_id, prompt, **_k):
+            self.replayed.append((channel_id, prompt))
+            return True
+
+        async def _refresh_dashboard(self):
+            return None
+
+    return SlowBot()
+
+
+NOTE = {"channel_id": "77", "platform": "discord", "message": "applied a fix",
+        "resume_prompt": "check the three chains"}
+
+
+async def _cancel_rest() -> None:
+    rest = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+    for t in rest:
+        t.cancel()
+    await asyncio.gather(*rest, return_exceptions=True)
+
+
+def test_slow_start_still_resumes() -> None:
+    import logging
+    from unittest import mock
+
+    from bot import autonomy
+    from bot.claude.types import Instance, InstanceStatus, InstanceType
+    from bot.engine import chain_runner
+    from bot.store.state import StateStore
+
+    resumed: list[str] = []
+    ticks: list[float] = []
+    logged: list[tuple[int, str]] = []
+    state: dict = {}
+
+    class Capture(logging.Handler):
+        def emit(self, record):
+            logged.append((record.levelno, record.getMessage()))
+
+    async def fake_chain(ctx, source_id, msg, steps, session_id, **kw):
+        resumed.append(session_id)
+
+    async def scenario(tmp: Path) -> None:
+        clock = _Clock()
+
+        class LoopStore:
+            def reload_if_changed(self):
+                ticks.append(clock.now)
+                raise asyncio.CancelledError
+
+        store = StateStore(tmp / "state.json", tmp / "results")
+        for sid in ("sess-run", "sess-paused"):
+            store.set_autopilot_chain(sid, ["review", "verify"])
+            store.update_instance(Instance(
+                id=f"q-{sid}", name=None, instance_type=InstanceType.QUERY,
+                prompt="x", repo_name="r", repo_path=str(tmp),
+                status=InstanceStatus.COMPLETED, session_id=sid,
+            ))
+        store.set_autopilot_chain_status("sess-paused", "paused")
+        config.REBOOT_MSG_FILE.write_text(json.dumps(NOTE), encoding="utf-8")
+        bot = _slow_bot()
+        with mock.patch.object(asyncio, "sleep", clock.sleep):
+            await boot_recovery.announce_reboot(_Notifier(), bot)
+            asyncio.create_task(boot_recovery.resume_interrupted_chains(store, bot, set()))
+            asyncio.create_task(autonomy.autonomy_loop(LoopStore(), None, bot))
+            await clock.run_to(95)
+            state["early"] = (list(resumed), list(bot.replayed), list(ticks))
+            bot.become_ready()
+            await clock.run_to(200)
+            state["replayed"] = list(bot.replayed)
+            state["paused"] = (store.get_autopilot_chain_meta("sess-paused") or {}).get("status")
+            await _cancel_rest()
+
+    saved = config.REBOOT_MSG_FILE
+    capture = Capture()
+    logger = logging.getLogger("bot.discord.thread_ctx")
+    old_level = logger.level
+    logger.addHandler(capture)
+    logger.setLevel(logging.INFO)
+    with tempfile.TemporaryDirectory() as tmp, \
+            mock.patch.object(chain_runner, "_run_autopilot_chain", fake_chain):
+        config.REBOOT_MSG_FILE = Path(tmp) / "reboot_message.json"
+        try:
+            asyncio.run(asyncio.wait_for(scenario(Path(tmp)), 20))
+        finally:
+            config.REBOOT_MSG_FILE = saved
+            logger.removeHandler(capture)
+            logger.setLevel(old_level)
+    check("nothing starts while Discord is not ready", state["early"] == ([], [], []), str(state["early"]))
+    check("ready after 95 seconds: the running chain resumes, the paused one does not",
+          resumed == ["sess-run"], str(resumed))
+    check("the paused chain is still there, still paused", state["paused"] == "paused", str(state["paused"]))
+    check("the post-reboot prompt still arrives, once",
+          state["replayed"] == [("77", "check the three chains")], str(state["replayed"]))
+    check("the merge and sweep loop still starts", len(ticks) == 1, str(ticks))
+    for label in ("dispatch_resume", "resume_interrupted_chains", "autonomy_loop"):
+        mine = [level for level, text in logged if text.startswith(f"{label}: ")]
+        check(f"{label}: one warning at a minute, one line when it goes on",
+              mine == [logging.WARNING, logging.INFO], str(logged))
+
+
+def test_reboot_note_kept_until_used() -> None:
+    from unittest import mock
+
+    seen: dict = {}
+
+    async def first_start(note: Path) -> None:
+        """Discord never comes up in this process."""
+        clock = _Clock()
+        bot, notifier = _slow_bot(), _Notifier()
+        with mock.patch.object(asyncio, "sleep", clock.sleep):
+            await boot_recovery.announce_reboot(notifier, bot)
+            await clock.run_to(300)
+        seen["kept"] = note.exists()
+        seen["first"] = list(bot.replayed)
+        # What asyncio.run does to a waiter at shutdown.
+        await asyncio.wait_for(_cancel_rest(), 2)
+        seen["kept_after_exit"] = note.exists()
+
+    async def good_start(key: str) -> None:
+        clock = _Clock()
+        bot, notifier = _slow_bot(), _Notifier()
+        bot.become_ready()
+        with mock.patch.object(asyncio, "sleep", clock.sleep):
+            await boot_recovery.announce_reboot(notifier, bot)
+            await clock.run_to(5)
+            await _cancel_rest()
+        seen[key] = (list(bot.replayed), len(notifier.sent))
+
+    async def newer_note(note: Path) -> None:
+        """A reboot is ordered while the resume of the last one still waits."""
+        clock = _Clock()
+        bot = _slow_bot()
+        with mock.patch.object(asyncio, "sleep", clock.sleep):
+            await boot_recovery.announce_reboot(_Notifier(), bot)
+            await clock.run_to(3)
+            note.write_text(json.dumps({**NOTE, "resume_prompt": "newer"}), encoding="utf-8")
+            bot.become_ready()
+            await clock.run_to(10)
+            await _cancel_rest()
+        seen["newer"] = (list(bot.replayed), note.exists())
+
+    saved = config.REBOOT_MSG_FILE
+    with tempfile.TemporaryDirectory() as tmp:
+        note = config.REBOOT_MSG_FILE = Path(tmp) / "reboot_message.json"
+        try:
+            note.write_text(json.dumps(NOTE), encoding="utf-8")
+            asyncio.run(first_start(note))
+            check("Discord never up: the reboot note stays on disk",
+                  seen["kept"] and seen["kept_after_exit"] and seen["first"] == [], str(seen))
+            asyncio.run(good_start("second"))
+            check("the next start delivers the prompt once and removes the note",
+                  seen["second"] == ([("77", "check the three chains")], 1) and not note.exists(), str(seen))
+            asyncio.run(good_start("third"))
+            check("a start after that says and sends nothing", seen["third"] == ([], 0), str(seen))
+
+            note.write_text(json.dumps({**NOTE, "resume_prompt": ""}), encoding="utf-8")
+            asyncio.run(good_start("empty"))
+            check("a note without a prompt is announced and removed, nothing is sent",
+                  seen["empty"] == ([], 1) and not note.exists(), str(seen))
+
+            note.write_text(json.dumps(NOTE), encoding="utf-8")
+            asyncio.run(newer_note(note))
+            check("a newer note written meanwhile is left for the next start",
+                  seen["newer"] == ([("77", "check the three chains")], True), str(seen))
+
+            for data, with_bot in (({**NOTE, "channel_id": ""}, True),
+                                   ({**NOTE, "platform": "other"}, True), (NOTE, False)):
+                note.write_text(json.dumps(data), encoding="utf-8")
+
+                async def go(with_bot=with_bot):
+                    await boot_recovery.announce_reboot(_Notifier(), _slow_bot() if with_bot else None)
+                asyncio.run(go())
+                check("no thread to resume: the note is removed right away", not note.exists(),
+                      f"{data}, bot={with_bot}")
+        finally:
+            config.REBOOT_MSG_FILE = saved
+
+
 def main() -> int:
     test_deploy_registration()
     test_auto_update_dedup()
     test_announce_without_note()
     test_chains_resume_in_parallel()
+    test_slow_start_still_resumes()
+    test_reboot_note_kept_until_used()
     print()
     print(f"{len(FAILS)} failure(s)" if FAILS else "All checks passed")
     return 1 if FAILS else 0

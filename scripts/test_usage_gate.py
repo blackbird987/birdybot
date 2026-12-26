@@ -311,7 +311,8 @@ class _Bot:
 
     async def _wait_for_ready(self, label):
         self.events.append("wait_for_ready")
-        return self.ready
+        while not self.ready:
+            await asyncio.sleep(0.01)
 
     async def _sweep_pending_images(self):
         self.events.append("sweep")
@@ -1020,9 +1021,16 @@ async def case_startup_and_loop() -> None:
     bot = _Bot().use_recorders()
     bot.ready = False
     _write_q([_entry("s1", prompt="boot", run_at="2020-01-01T00:00:00+00:00")])
-    await bot._usage_queue_startup_drain()
-    _check("bot never ready: nothing fired or swept",
-           bot.replayed == [] and bot.swept == 0 and len(_qfile_entries()) == 1)
+    drain = asyncio.create_task(bot._usage_queue_startup_drain())
+    for _ in range(20):
+        await asyncio.sleep(0)
+    _check("bot not ready: nothing fired or swept",
+           not drain.done() and bot.replayed == [] and bot.swept == 0 and len(_qfile_entries()) == 1)
+    bot.ready = True
+    await drain
+    await _finish_replays(bot)
+    _check("ready late: the entry is released after all",
+           [r[2] for r in bot.replayed] == ["boot"] and bot.swept == 1 and _qfile_entries() == [])
 
     bot = _Bot().use_recorders()
     # The drain reads the real clock, so "overdue" has to be unambiguous.

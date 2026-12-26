@@ -72,6 +72,31 @@ would then cost a whole chain. Their cards say to tap again.
 The threads with a queued button are read right after the import, before the releaser
 can take one. A set read later would miss it and resume the chain a second time.
 
+**What needs Discord waits for it without a limit** (`_wait_for_ready`): interrupted
+chains, the resume prompt of a reboot, the "Queued" cards, the verify prompts of a deploy,
+the first release of this queue, and the merge, account and resource checks. Each is
+started once per process, so giving up is losing it. It gave up after a minute until
+2026-12-26, with two different causes behind it:
+
+- 2026-12-26: a slow start. Discord limited the adding of people to pinned threads for
+  over a minute, and the bot only counts as ready after the forum reconcile, which ended
+  with that. Three chains and a resume prompt were dropped. `on_ready` now starts
+  `_auto_follow_pinned` after the reconcile, in the background and once per process.
+  Nothing that can take minutes belongs in `reconcile_forums`.
+- 2026-12-06 and 2026-12-19: the Discord connection crashed at login. Nothing in that
+  process connects again, so there the wait never ends and the next process does the
+  work. That is accepted.
+
+A wait of a minute gives one warning, and one line when it goes on. Shutdown cancels it.
+
+**The reboot note stays on disk until its resume is dispatched** (`data/reboot_message.json`,
+`dispatch_resume`). `announce_reboot` used to delete it right after starting the wait, so
+the prompt was gone when that process never got ready. It goes just before the prompt is
+sent, so a prompt is never sent twice, and only when it is still the same note: a reboot
+ordered during the wait has already written its own. A note with no thread to resume is
+removed when it is announced. A start that never gets ready says "back online" again the
+next time.
+
 ## Shutdown
 
 `clear_reboots()` ends the drain, which is right when a reboot failed: the messages run in
@@ -90,7 +115,12 @@ seconds started a session that was killed with the process.
 - An entry already released when the process dies is treated like any interrupted run.
 - A released message that a second drain refuses is queued again, behind later ones of
   its thread.
+- There is one reboot note. A reboot ordered while the resume prompt of the last one is
+  still undelivered overwrites it. If Discord gets ready before that process ends, the
+  older prompt is still sent, otherwise only the newer one is.
 - A message that could not be saved is not retried. The sender is told to send it again.
 
 Harness: `python scripts/test_drain_queue.py`. The usage lane is covered by
-`python scripts/test_usage_gate.py`, the brake lane by `python scripts/test_usage_brake.py`.
+`python scripts/test_usage_gate.py`, the brake lane by `python scripts/test_usage_brake.py`,
+the wait and the reboot note by `python scripts/test_boot_modules.py`, following threads
+after ready by `python scripts/test_reconcile_forums.py`.
