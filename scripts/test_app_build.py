@@ -5,10 +5,12 @@ Three parts, and only the first always runs:
 
 1. What git would push from app/ and shells/: no home folders, e-mail
    addresses, real Discord ids, real addresses in a Tailscale network or em
-   dashes, and no installed packages or build output.
+   dashes, and no installed packages or build output. Everything is text but
+   the icons in ICONS, and those hold a picture and nothing else. The web app
+   manifest names exactly these icons.
 2. ``scripts/app_build.py`` against a tiny fake app without dependencies. Every
    way a build can fail must leave the previous one live. Needs npm, no network.
-3. The app's type check and unit tests. Needs ``app/node_modules``.
+3. The app's type check, unit tests and a real build. Needs ``app/node_modules``.
 
 This never installs anything. Without npm, parts 2 and 3 are skipped. Without
 installed packages part 3 is skipped, unless this branch changes app/: then it
@@ -28,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -68,6 +71,42 @@ PRIVATE = {
 }
 
 
+# The only files that are not text, for installing the app from a browser. A new
+# one goes in here by name: a folder or an ending would let anything through.
+ICONS = (
+    "app/public/icon-192.png",
+    "app/public/icon-512.png",
+    "app/public/icon-maskable-192.png",
+    "app/public/icon-maskable-512.png",
+)
+PNG_START = b"\x89PNG\r\n\x1a\n"
+# Size, colours, transparency, picture, end. The others hold words, times, a
+# place or a camera's name.
+PNG_PARTS = {b"IHDR", b"PLTE", b"tRNS", b"IDAT", b"IEND"}
+
+
+def png_part(kind: bytes, data: bytes = b"") -> bytes:
+    return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+
+
+def icon_problem(data: bytes) -> str | None:
+    """Why this is not a PNG with a picture in it and nothing else."""
+    if not data.startswith(PNG_START):
+        return "not a PNG"
+    at = len(PNG_START)
+    while at < len(data):
+        size, kind = int.from_bytes(data[at:at + 4], "big"), data[at + 4:at + 8]
+        end = at + 12 + size
+        if kind not in PNG_PARTS:
+            return f"a PNG with {kind!r} in it"
+        if data[at:end] != png_part(kind, data[at + 8:end - 4]):
+            return "a broken PNG"
+        if kind == b"IEND":
+            return "a PNG with more after its end" if size or end != len(data) else None
+        at = end
+    return "a PNG without an end"
+
+
 def private_things(text: str) -> list[str]:
     return [
         f"line {n}: {what}"
@@ -75,6 +114,47 @@ def private_things(text: str) -> list[str]:
         for what, pattern in PRIVATE.items()
         if pattern.search(line)
     ]
+
+
+def problems_in(name: str, data: bytes) -> list[str]:
+    """What is wrong with one file that git would push."""
+    # Other people's package names and addresses, written by npm.
+    if name == "app/package-lock.json":
+        return []
+    if name in ICONS:
+        problem = icon_problem(data)
+        return [f"{name}: {problem}"] if problem else []
+    try:
+        return [f"{name} {thing}" for thing in private_things(data.decode("utf-8"))]
+    except UnicodeDecodeError:
+        return [f"{name}: not a text file"]
+
+
+def test_icon_rule() -> None:
+    print("the one kind of file that is not text")
+    head = PNG_START + png_part(b"IHDR", bytes(13))
+    body, end = png_part(b"IDAT", b"\xff\x00picture"), png_part(b"IEND")
+    clean = head + png_part(b"PLTE", bytes(3)) + png_part(b"tRNS", b"\x00") + body + end
+    icon = ICONS[0]
+    check("a picture and nothing else passes", not problems_in(icon, clean), str(problems_in(icon, clean)))
+    for what, data in {
+        "words in it": head + png_part(b"tEXt", b"Author\0Somebody") + body + end,
+        "a time in it": head + png_part(b"tIME", bytes(7)) + body + end,
+        "photo details in it": head + png_part(b"eXIf", b"MM") + body + end,
+        "a colour profile in it": head + png_part(b"iCCP", b"screen\0\0") + body + end,
+        "bytes after its end": clean + b"more",
+        "bytes in its end": head + body + png_part(b"IEND", b"more"),
+        "a second picture after it": clean + clean,
+        "no end": head + body,
+        "a part that is cut off": clean[:-6],
+        "a part that is longer than it says": clean.replace(b"picture", b"picture and more"),
+        "another kind of file under its name": b"\xff\xd8\xff\xe0 a photo",
+        "text under its name": b"hello",
+        "nothing in it": b"",
+    }.items():
+        check(f"one with {what} is refused", problems_in(icon, data))
+    for other in ("app/public/other.png", "app/src/icon-192.png", "shells/icon-192.png", f"{icon}.bak"):
+        check(f"the same picture is refused as {other}", problems_in(other, clean) == [f"{other}: not a text file"])
 
 
 def test_nothing_private() -> None:
@@ -93,20 +173,39 @@ def test_nothing_private() -> None:
     fresh = git("ls-files", "-z", "--others", "--exclude-standard", "app", "shells").stdout.split("\0")
     files = sorted({f for f in [*tracked, *fresh] if f and (ROOT / f).is_file()})
     check("both have files", {Path(f).parts[0] for f in files} == {"app", "shells"})
-    found = []
-    for name in files:
-        # Other people's package names and addresses, written by npm.
-        if name == "app/package-lock.json":
-            continue
-        try:
-            text = (ROOT / name).read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            found.append(f"{name}: not a text file")
-            continue
-        found += [f"{name} {thing}" for thing in private_things(text)]
+    found = [problem for name in files for problem in problems_in(name, (ROOT / name).read_bytes())]
     check("nothing private and no em dash", not found, "; ".join(found[:10]))
     output = [f for f in files if {"node_modules", "dist"} & set(Path(f).parts)]
     check("no installed packages and no build output", not output, str(output[:5]))
+    check("every icon in the list is there", set(ICONS) <= set(files), str(set(ICONS) - set(files)))
+
+
+MANIFEST_LINK = '<link rel="manifest" href="./app.webmanifest" />'
+
+
+def test_manifest() -> None:
+    print("what a browser installs the page with")
+    public = APP / "public"
+    manifest = json.loads((public / "app.webmanifest").read_text(encoding="utf-8"))
+    page = (APP / "index.html").read_text(encoding="utf-8")
+    check("the page points to it", MANIFEST_LINK in page)
+    # Chrome asks for these, see docs/design/own-app.md.
+    check("it is an app with a name and a window of its own",
+          manifest["name"] == manifest["short_name"] == "Own app" and manifest["display"] == "standalone"
+          and not manifest.get("prefer_related_applications"), str(manifest))
+    check("on any path, and without an address in it",
+          manifest["id"] == manifest["start_url"] == manifest["scope"] == "./" and "://" not in json.dumps(manifest))
+    [colour] = re.findall(r'<meta name="theme-color" content="([^"]+)"', page)
+    check("in the colours of the page", manifest["theme_color"] == manifest["background_color"] == colour, colour)
+    icons = {f"app/public/{icon['src']}": icon for icon in manifest["icons"]}
+    check("it names exactly the icons in the list", sorted(icons) == sorted(ICONS) and len(manifest["icons"]) == len(ICONS), str(sorted(icons)))
+    for name, icon in icons.items():
+        data = (ROOT / name).read_bytes()
+        width, height = (int.from_bytes(data[at:at + 4], "big") for at in (16, 20))
+        check(f"{Path(name).name} is the size it says", icon["sizes"] == f"{width}x{height}" and icon["type"] == "image/png", f"{width}x{height}")
+    kinds = {(icon["sizes"], icon["purpose"]) for icon in manifest["icons"]}
+    check("both sizes, as it is and to cut a shape out of",
+          kinds == {(size, purpose) for size in ("192x192", "512x512") for purpose in ("any", "maskable")}, str(kinds))
 
 
 # --- 2. the build script ------------------------------------------------------
@@ -297,8 +396,8 @@ def app_changed() -> bool:
     return bool(base) and git("diff", "--quiet", base, "HEAD", "--", "app").returncode == 1
 
 
-def test_app(npm: str) -> None:
-    print("the app's type check and unit tests")
+def test_app(npm: str, out: Path) -> None:
+    print("the app's type check, unit tests and a real build")
     if not (APP / "node_modules").is_dir():
         how = "cd app && npm ci --ignore-scripts"
         if app_changed():
@@ -309,9 +408,9 @@ def test_app(npm: str) -> None:
     # Side by side. Output to files, so a full pipe cannot stop either one.
     with tempfile.TemporaryDirectory() as logs:
         running = []
-        for script in ("typecheck", "test"):
+        for script, *more in (["typecheck"], ["test"], ["build", "--", "--outDir", str(out), "--emptyOutDir"]):
             log = open(Path(logs) / script, "w+", encoding="utf-8", errors="replace")
-            proc = subprocess.Popen([npm, "run", script], cwd=APP, env=app_build.npm_env(),
+            proc = subprocess.Popen([npm, "run", script, *more], cwd=APP, env=app_build.npm_env(),
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                     start_new_session=os.name != "nt")
             running.append((script, proc, log))
@@ -332,10 +431,19 @@ def test_app(npm: str) -> None:
                 if proc.poll() is None:
                     app_build.stop_tree(proc)
                 log.close()
+    if not (out / "index.html").is_file():
+        return  # the build failed, and that was said above
+    check("the built page still points to the manifest by its own name",
+          MANIFEST_LINK in (out / "index.html").read_text(encoding="utf-8"))
+    for name in ("app.webmanifest", *(Path(icon).name for icon in ICONS)):
+        built = out / name
+        check(f"{name} came along as it is", built.is_file() and built.read_bytes() == (APP / "public" / name).read_bytes())
 
 
 def main() -> int:
+    test_icon_rule()
     test_nothing_private()
+    test_manifest()
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder).resolve()
         test_default_out(tmp)
@@ -346,7 +454,7 @@ def main() -> int:
             test_prune(tmp)
             test_build_script(tmp)
             test_from_head(tmp)
-            test_app(npm)
+            test_app(npm, tmp / "built")
     print(f"\n{_passed} passed, {_failed} failed")
     return 1 if _failed else 0
 

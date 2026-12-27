@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## v0.102.63, Install the own app from Chrome on an Android phone (2026-12-27)
+
+### Added
+- **The own app can be installed from Chrome on an Android phone.** "Devices and apps" has an Install button. Chrome then puts the page on the phone with its own icon and no browser bar, and there is no file to download. The app's name, icons and probably the bot's address go to a server that makes the app for Chrome, your login and sessions do not. This is for a phone whose policy refuses apps from outside the Play Store, which the first real phone turned out to do. When Chrome does not offer it, the page says which steps to take in Chrome's menu, or that the address has to be https. **Not tested on a real Android phone yet**: desktop Chrome with a phone-sized screen installed it and opened it in a window of its own, still connected, and whether a phone's policy lets it through is only known once it is tried. No notifications and nothing offline yet.
+
+### Changed
+- **The Android download moved below that**, as "Or download it", with a line saying that a phone with rules from work or school can refuse it. The Android app itself and the Linux app are the same.
+
+Design: `docs/design/own-app.md`, section 4, and `docs/design/app-server.md`, "Devices". Harnesses: `scripts/test_app_build.py`, `scripts/test_app_server.py`. Finding: `study/findings/2026-12-27-a-phone-s-policy-can-refuse-an-apk-from-outside.md`.
+
 ## v0.102.62, A slow or failed Discord start no longer drops interrupted work (2026-12-26)
 
 ### Fixed

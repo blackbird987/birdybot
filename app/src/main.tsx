@@ -4,10 +4,12 @@ import { App } from "./app";
 import "./index.css";
 import { createClient } from "./lib/client";
 import { DataContext } from "./lib/data";
+import { listenForInstall } from "./lib/install";
 import { createDevice, LoginContext } from "./lib/login";
 
 // The pages put you back where you were, they know when their content is in.
 history.scrollRestoration = "manual";
+listenForInstall();
 
 /** The bot's own data, or made-up sessions at `/?sample`: those need no bot and no login. */
 async function source(app: ReactNode): Promise<ReactNode> {

@@ -1568,6 +1568,21 @@ async def test_headers() -> None:
                 (server.folder / "app" / "current" / "link.txt").symlink_to(server.folder / "private.txt")
                 check((await phone.ask("GET", "/link.txt"))[0] == 404, "a link out of the build is not followed")
 
+            print("\nWhat a browser installs the page with")
+            away, public = Phone(server), ROOT / "app" / "public"
+            for name, kind in (("app.webmanifest", "application/manifest+json"), ("icon-maskable-512.png", "image/png")):
+                shutil.copyfile(public / name, server.folder / "app" / "current" / name)
+                status, headers, body = await away.ask("GET", f"/{name}")
+                check(status == 200 and body == (public / name).read_bytes(), f"without a login: {name}", status)
+                check(headers["Content-Type"] == kind and headers["Cache-Control"] == "no-cache"
+                      and headers["X-Content-Type-Options"] == "nosniff", "as what it is, and asked for again each time", dict(headers))
+                for label, sent in {"another name": {"Host": "evil.example"}, "the public internet": {web.FUNNEL_HEADER: "1"}}.items():
+                    check((await away.ask("GET", f"/{name}", **sent))[0] == 403, f"but not through {label}")
+                with patched(web, may_connect=lambda peer: False):
+                    check((await away.ask("GET", f"/{name}"))[0] == 403, "nor from outside the tailnet")
+            rules = dict(rule.split(" ", 1) for rule in headers["Content-Security-Policy"].split("; "))
+            check(rules["manifest-src"] == "'self'" and rules["default-src"] == "'none'", "the page may use its own manifest, and nothing more", rules)
+
             print("\nSame answer, no answer")
             status, headers, body = await phone.ask("GET", "/api/v1/home", Accept_Encoding="gzip")
             check(headers["Cache-Control"] == "no-store" and headers["Content-Encoding"] == "gzip" and json.loads(gzip.decompress(body)), "answers are packed, and never stored")

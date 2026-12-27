@@ -74,8 +74,8 @@ DEFAULT_LIMIT = 100
 HEADERS = {
     "Content-Security-Policy": (
         "default-src 'none'; script-src 'self'; connect-src 'self'; font-src 'self'; "
-        "style-src 'self'; img-src 'self' data:; media-src blob:; base-uri 'none'; form-action 'none'; "
-        "frame-ancestors 'none'"
+        "style-src 'self'; img-src 'self' data:; media-src blob:; manifest-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -84,6 +84,7 @@ _TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
     ".woff2": "font/woff2", ".png": "image/png", ".ico": "image/x-icon",
+    ".webmanifest": "application/manifest+json",
 }
 _PACKED = frozenset({".woff2", ".png", ".ico"})
 _HASHED = re.compile(r"assets/[\w.-]+-[\w-]{8,}\.\w+")

@@ -9,6 +9,7 @@ import { Sheet, useSheet } from "../components/sheet";
 import { Button, buttonVariants } from "../components/ui/button";
 import { askAgain, useData, useDevices } from "../lib/data";
 import { bytes, MINUTE, since } from "../lib/format";
+import { hasOwnWindow, install, useInstall } from "../lib/install";
 import { LoginContext } from "../lib/login";
 import { NoteContext } from "../lib/note";
 import { Refused } from "../lib/refused";
@@ -121,17 +122,18 @@ function WhileItWorks({ offer, again, children }: { offer: CodeResponse; again: 
 }
 
 /** One part of the page that makes a code: the button, and then what `children` does with it. */
-function WithCode({ place, codes, label, children }: {
+function WithCode({ place, codes, label, variant = "primary", children }: {
   place: string;
   codes: Codes;
   label: string;
+  variant?: "primary" | "soft";
   children: (offer: CodeResponse) => ReactNode;
 }) {
   const login = use(LoginContext);
   const mine = codes.place === place;
   if (!login) return null;
   const button = (
-    <Button variant="primary" className="self-start" disabled={codes.busy} onClick={() => codes.make(place)}>
+    <Button variant={variant} className="self-start" disabled={codes.busy} onClick={() => codes.make(place)}>
       {mine && codes.busy ? "Making a code" : label}
     </Button>
   );
@@ -213,8 +215,8 @@ const Part = ({ title, line, children }: { title: string; line: ReactNode; child
   </li>
 );
 
-const DownloadLink = ({ children }: { children: string }) => (
-  <a href={APK} className={cn(buttonVariants({ variant: "primary" }), "self-start")}>
+const DownloadLink = ({ variant, children }: { variant: "primary" | "soft"; children: string }) => (
+  <a href={APK} className={cn(buttonVariants({ variant }), "self-start")}>
     <Download aria-hidden />
     {children}
   </a>
@@ -226,33 +228,91 @@ const OwnVersion = ({ shell, android }: { shell: Shell; android: AndroidApp | nu
   if (!newer) return <Part title="This app" line={`Version ${shell.version}.`} />;
   return (
     <Part title="This app" line={`Version ${shell.version}. The bot has ${newer.version}, and this device stays connected.`}>
-      <DownloadLink>Update the app</DownloadLink>
+      <DownloadLink variant="primary">Update the app</DownloadLink>
     </Part>
   );
 };
 
-/** In a browser on an Android phone: get the app, and then let it in. */
+/** Neither way to install works without it: not Chrome's, and the Android app takes no other address. */
+const secure = () => window.location.protocol === "https:";
+
+/** Among the apps, or only on the home screen when Google could not make an app of it. */
+const WHERE = "Look for Own app among your apps or on your home screen";
+
+/**
+ * In a browser on an Android phone: Chrome installs this page as an app. That
+ * goes through Google Play, so a phone that refuses the download may allow it.
+ */
+function InstallPage() {
+  const state = useInstall();
+  const box = useRef<HTMLDivElement>(null);
+  // An offer from Chrome says that it works.
+  if (state === "none" && !secure()) {
+    return (
+      <Part
+        title="Install the app"
+        line="That only works at an address with https, and this page was opened without. Open it there and come back here."
+      />
+    );
+  }
+  const ask = async () => {
+    await install();
+    // The button is gone.
+    box.current?.focus({ preventScroll: true });
+  };
+  return (
+    <Part
+      title="Install the app"
+      line="It gets a window of its own and a place among your apps. What is connected in Chrome stays connected in the app, no code needed."
+    >
+      <div ref={box} tabIndex={-1} role="group" aria-label="Install the app" className="flex flex-col gap-3 outline-none">
+        {state === "offered" || state === "asking" ? (
+          <Button variant="primary" className="self-start" disabled={state === "asking"} onClick={() => void ask()}>
+            <Smartphone aria-hidden />
+            Install the app
+          </Button>
+        ) : state === "none" ? (
+          <>
+            <ol className="flex list-decimal flex-col gap-1.5 ps-5 text-[0.9375rem] marker:text-muted-foreground">
+              <li>Open this page in Chrome itself, if it was opened from another app.</li>
+              <li>Tap the menu with the three dots.</li>
+              <li>Tap "Install and create shortcut". An older Chrome calls it "Add to Home screen".</li>
+              <li>Tap "Install".</li>
+            </ol>
+            <p className="text-sm text-muted-foreground">Is it on this phone already? {WHERE}.</p>
+          </>
+        ) : (
+          <p role="status" className="text-[0.9375rem] font-medium">
+            {state === "installed"
+              ? `It is installed. ${WHERE}.`
+              : `Your phone is installing it. ${WHERE} in a moment. If it isn't there, reload this page and try again.`}
+          </p>
+        )}
+      </div>
+    </Part>
+  );
+}
+
+/** The other way on an Android phone: get the app as a file, and then let it in. */
 function GetAndroid({ android, codes }: { android: AndroidApp; codes: Codes }) {
-  // The app takes no other address, so without it there is nothing to connect to.
-  const secure = window.location.protocol === "https:";
   return (
     <>
       <Part
-        title="1. Download the app"
-        line={`Version ${android.version}, ${bytes(android.bytes)}. Your phone asks once if this browser may install apps.`}
+        title="Or download it"
+        line={`Version ${android.version}, ${bytes(android.bytes)}. Your phone asks once if this browser may install apps. A phone with rules from work or school can refuse apps from outside the Play Store.`}
       >
-        <DownloadLink>Download the app</DownloadLink>
+        <DownloadLink variant="soft">Download the app</DownloadLink>
       </Part>
       <Part
-        title="2. Connect the app"
+        title="Connect the downloaded app"
         line={
-          secure
+          secure()
             ? "Once it is installed. It gets this address and a code of its own."
             : "The app only takes an address with https, and this page was opened without. Open it there and come back here."
         }
       >
-        {secure && (
-          <WithCode place="app" codes={codes} label="Connect the app">
+        {secure() && (
+          <WithCode place="app" codes={codes} label="Connect the app" variant="soft">
             {({ code }) => (
               <a
                 href={openInApp(window.location.origin, code, window.location.href)}
@@ -273,17 +333,27 @@ function Apps({ android, codes }: { android: AndroidApp | null; codes: Codes }) 
   const agent = navigator.userAgent;
   const shell = shellOf(agent);
   const onAndroid = /Android/.test(agent);
+  const installed = !shell && hasOwnWindow();
   return (
     <Section title="Apps" side={null}>
       <Panel className="bg-card">
         <ul className="divided">
           {shell && <OwnVersion shell={shell} android={android} />}
-          {!shell && onAndroid && android && <GetAndroid android={android} codes={codes} />}
-          {!onAndroid && android && (
-            <Part title="Android" line="Open this page in the browser of your phone, and install the app from there." />
+          {installed && (
+            <Part title="This app" line="Installed from the browser. New screens come from the bot, so there is nothing to download." />
           )}
-          {!android && (
-            <Part title="Android" line="The app was not built yet. Do that in the bot's folder on its computer:">
+          {onAndroid && !shell && !installed && (
+            <>
+              <InstallPage />
+              {android && <GetAndroid android={android} codes={codes} />}
+            </>
+          )}
+          {!onAndroid && <Part title="Android" line="Open this page in Chrome on your phone, and install the app from there." />}
+          {!android && (shell || !onAndroid) && (
+            <Part
+              title="Android, as a download"
+              line="For a phone where Chrome can't install it. It was not built yet, do that in the bot's folder on its computer:"
+            >
               <Command>{MAKE_APK}</Command>
             </Part>
           )}
