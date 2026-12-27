@@ -9,7 +9,7 @@ import { Sheet, useSheet } from "../components/sheet";
 import { Button, buttonVariants } from "../components/ui/button";
 import { askAgain, useData, useDevices } from "../lib/data";
 import { bytes, MINUTE, since } from "../lib/format";
-import { fromBrowser, install, useInstall } from "../lib/install";
+import { hasOwnWindow, install, useInstall } from "../lib/install";
 import { LoginContext } from "../lib/login";
 import { NoteContext } from "../lib/note";
 import { Refused } from "../lib/refused";
@@ -236,9 +236,12 @@ const OwnVersion = ({ shell, android }: { shell: Shell; android: AndroidApp | nu
 /** Neither way to install works without it: not Chrome's, and the Android app takes no other address. */
 const secure = () => window.location.protocol === "https:";
 
+/** Among the apps, or only on the home screen when Google could not make an app of it. */
+const WHERE = "Look for Own app among your apps or on your home screen";
+
 /**
  * In a browser on an Android phone: Chrome installs this page as an app. That
- * goes through Google Play, so a phone that refuses the download can allow it.
+ * goes through Google Play, so a phone that refuses the download may allow it.
  */
 function InstallPage() {
   const state = useInstall();
@@ -269,16 +272,20 @@ function InstallPage() {
             Install the app
           </Button>
         ) : state === "none" ? (
-          <ol className="flex list-decimal flex-col gap-1.5 ps-5 text-[0.9375rem] marker:text-muted-foreground">
-            <li>Open this page in Chrome itself, if it was opened from another app.</li>
-            <li>Tap the menu with the three dots.</li>
-            <li>Tap Add to Home screen, and then Install.</li>
-          </ol>
+          <>
+            <ol className="flex list-decimal flex-col gap-1.5 ps-5 text-[0.9375rem] marker:text-muted-foreground">
+              <li>Open this page in Chrome itself, if it was opened from another app.</li>
+              <li>Tap the menu with the three dots.</li>
+              <li>Tap "Install and create shortcut". An older Chrome calls it "Add to Home screen".</li>
+              <li>Tap "Install".</li>
+            </ol>
+            <p className="text-sm text-muted-foreground">Is it on this phone already? {WHERE}.</p>
+          </>
         ) : (
           <p role="status" className="text-[0.9375rem] font-medium">
             {state === "installed"
-              ? "It is installed. Look for Own app among your apps."
-              : "Your phone is installing it. Look for Own app among your apps in a moment."}
+              ? `It is installed. ${WHERE}.`
+              : `Your phone is installing it. ${WHERE} in a moment. If it isn't there, reload this page and try again.`}
           </p>
         )}
       </div>
@@ -326,7 +333,7 @@ function Apps({ android, codes }: { android: AndroidApp | null; codes: Codes }) 
   const agent = navigator.userAgent;
   const shell = shellOf(agent);
   const onAndroid = /Android/.test(agent);
-  const installed = !shell && fromBrowser();
+  const installed = !shell && hasOwnWindow();
   return (
     <Section title="Apps" side={null}>
       <Panel className="bg-card">

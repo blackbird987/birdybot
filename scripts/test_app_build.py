@@ -396,8 +396,8 @@ def app_changed() -> bool:
     return bool(base) and git("diff", "--quiet", base, "HEAD", "--", "app").returncode == 1
 
 
-def test_app(npm: str) -> None:
-    print("the app's type check and unit tests")
+def test_app(npm: str, out: Path) -> None:
+    print("the app's type check, unit tests and a real build")
     if not (APP / "node_modules").is_dir():
         how = "cd app && npm ci --ignore-scripts"
         if app_changed():
@@ -408,9 +408,9 @@ def test_app(npm: str) -> None:
     # Side by side. Output to files, so a full pipe cannot stop either one.
     with tempfile.TemporaryDirectory() as logs:
         running = []
-        for script in ("typecheck", "test"):
+        for script, *more in (["typecheck"], ["test"], ["build", "--", "--outDir", str(out), "--emptyOutDir"]):
             log = open(Path(logs) / script, "w+", encoding="utf-8", errors="replace")
-            proc = subprocess.Popen([npm, "run", script], cwd=APP, env=app_build.npm_env(),
+            proc = subprocess.Popen([npm, "run", script, *more], cwd=APP, env=app_build.npm_env(),
                                     stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                     start_new_session=os.name != "nt")
             running.append((script, proc, log))
@@ -431,20 +431,10 @@ def test_app(npm: str) -> None:
                 if proc.poll() is None:
                     app_build.stop_tree(proc)
                 log.close()
-
-
-def test_real_build(npm: str, out: Path) -> None:
-    print("the built app can be installed from a browser")
-    if not (APP / "node_modules").is_dir():
-        print("  [SKIP] app/node_modules is missing")
-        return
-    done = subprocess.run([npm, "run", "build", "--", "--outDir", str(out), "--emptyOutDir"], cwd=APP, env=app_build.npm_env(),
-                          stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=240)
-    check("npm run build", done.returncode == 0, (done.stdout + done.stderr)[-3000:])
-    if done.returncode:
-        return
-    page = (out / "index.html").read_text(encoding="utf-8")
-    check("the page still points to the manifest by its own name", MANIFEST_LINK in page, page)
+    if not (out / "index.html").is_file():
+        return  # the build failed, and that was said above
+    check("the built page still points to the manifest by its own name",
+          MANIFEST_LINK in (out / "index.html").read_text(encoding="utf-8"))
     for name in ("app.webmanifest", *(Path(icon).name for icon in ICONS)):
         built = out / name
         check(f"{name} came along as it is", built.is_file() and built.read_bytes() == (APP / "public" / name).read_bytes())
@@ -464,8 +454,7 @@ def main() -> int:
             test_prune(tmp)
             test_build_script(tmp)
             test_from_head(tmp)
-            test_app(npm)
-            test_real_build(npm, tmp / "built")
+            test_app(npm, tmp / "built")
     print(f"\n{_passed} passed, {_failed} failed")
     return 1 if _failed else 0
 

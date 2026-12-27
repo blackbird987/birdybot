@@ -356,7 +356,7 @@ describe("installing it from Chrome", () => {
   }
   const installed = () => act(async () => void window.dispatchEvent(new Event("appinstalled")));
   const button = () => apps().queryByRole("button", { name: "Install the app" });
-  const steps = () => apps().queryByText(/Add to Home screen/);
+  const steps = () => apps().queryByText(/Install and create shortcut/);
   /** The page as an installed app has it. jsdom knows no `matchMedia` at all. */
   const standalone = () =>
     vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(display-mode: standalone)" }));
@@ -379,7 +379,9 @@ describe("installing it from Chrome", () => {
     expect(apps().getByRole("status").textContent).toContain("is installing it");
     expect(document.activeElement).toBe(apps().getByRole("group", { name: "Install the app" }));
     await installed();
-    expect(apps().getByRole("status").textContent).toBe("It is installed. Look for Own app among your apps.");
+    expect(apps().getByRole("status").textContent).toBe(
+      "It is installed. Look for Own app among your apps or on your home screen.",
+    );
   });
 
   it("goes before the download, which stays there", async () => {
@@ -402,8 +404,11 @@ describe("installing it from Chrome", () => {
     expect(apps().getAllByRole("listitem").filter((row) => row.closest("ol")).map((row) => row.textContent)).toEqual([
       "Open this page in Chrome itself, if it was opened from another app.",
       "Tap the menu with the three dots.",
-      "Tap Add to Home screen, and then Install.",
+      'Tap "Install and create shortcut". An older Chrome calls it "Add to Home screen".',
+      'Tap "Install".',
     ]);
+    // Chrome makes no offer either when it is there, and does not say which of the two it is.
+    expect(apps().getByText(/^Is it on this phone already\?/)).toBeTruthy();
     await offer();
     expect(button()).not.toBeNull();
     expect(steps()).toBeNull();

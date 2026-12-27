@@ -277,7 +277,8 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
    four icons, from `app/public/`. The browser fetches a manifest without the page's
    token. They are plain files of the build, so the checks on host, tailnet and Funnel
    hold for them, and they go out as `no-cache`, so a new icon or name does not wait for
-   an old copy to expire. Nothing private belongs in them. The CSP allows them with
+   an old copy to expire. Chrome looks for one once a day at most, when the app is opened
+   (https://web.dev/articles/manifest-updates). Nothing private belongs in them. The CSP allows them with
    `manifest-src 'self'`: without that line it falls back to `default-src 'none'`, the
    browser drops the manifest and nothing on the page says so.
 

@@ -14,6 +14,7 @@ export type Install = "none" | "offered" | "asking" | "accepted" | "installed";
 let state: Install = "none";
 let offer: InstallOffer | null = null;
 const readers = new Set<() => void>();
+/** Read through this: TypeScript does not see that `set`, or an event during an `await`, changed it. */
 const now = () => state;
 
 function set(next: Install): void {
@@ -53,10 +54,12 @@ export async function install(): Promise<void> {
   const asked = offer;
   offer = null;
   set("asking");
-  const accepted = await asked.prompt().then(
-    ({ outcome }) => outcome === "accepted",
-    () => false,
-  );
+  let accepted = false;
+  try {
+    accepted = (await asked.prompt()).outcome === "accepted";
+  } catch {
+    // Chrome did not ask after all, the same as a no.
+  }
   // It can be on the phone before Chrome says what was answered.
   if (now() === "asking") set(accepted ? "accepted" : offer ? "offered" : "none");
 }
@@ -68,7 +71,7 @@ const subscribe = (read: () => void) => {
 
 export const useInstall = (): Install => useSyncExternalStore(subscribe, now);
 
-/** Whether this page runs as an app that was installed from the browser. */
-export function fromBrowser(): boolean {
+/** Whether this page was installed from a browser and runs in that window. For the apps in `shells/` ask `shellOf`. */
+export function hasOwnWindow(): boolean {
   return window.matchMedia?.("(display-mode: standalone)").matches ?? false;
 }

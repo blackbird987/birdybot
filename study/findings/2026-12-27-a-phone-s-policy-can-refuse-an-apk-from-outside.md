@@ -13,9 +13,11 @@ It was not the warning about an unknown source, which the owner could have allow
 APK was never opened, so this says nothing about a fault in the app.
 
 What was done instead: the page can be installed from Chrome (`docs/design/own-app.md`,
-section 4). Chrome has Google's own services put such a page on the phone, so a policy
-against apps from elsewhere may not count for it. The other way that was considered is a
-private test in the Play Store, which costs 25 dollars and passes Google's review.
+section 4). Google Play puts such a page on the phone, so a policy against apps from
+elsewhere may not count for it. If no app can be made, Chrome leaves a shortcut on the
+home screen with its own mark on the icon, so an icon alone does not prove that the
+install went through. The other way that was considered is a private test in the Play
+Store, which costs 25 dollars and passes Google's review.
 
 Checked on 2026-12-27 with desktop Chrome that pretended to be a phone, against the test
 server: the manifest had no faults, Chrome named nothing that stood in the way of an

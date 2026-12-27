@@ -122,9 +122,15 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   Discord as a fallback (section 1) is a stage and not the end.
   **Added 2026-12-27: the page can be installed from Chrome as well.** The first real
   phone refused the APK through a device policy against apps from outside the Play Store
-  (`shells.md`), and we do not work around such a policy. Chrome asks Google's own
-  services to install a page, so that may be allowed where an APK is not. It is not tried
-  on a real phone yet. The APK and the desktop app stay as they are.
+  (`shells.md`), and we do not work around such a policy. For Chrome a server makes a
+  small app out of the manifest and Google Play installs it
+  (https://chromium.googlesource.com/chromium/src/+/HEAD/chrome/browser/android/webapk/README.md),
+  so that may be allowed where an APK from elsewhere is not. It is not tried on a real
+  phone yet. The APK and the desktop app stay as they are.
+  Two things follow from it. The manifest goes to that server, so take it that the address
+  of the bot does too, but no login and nothing of a session. And when no app can be made,
+  Chrome leaves a shortcut (https://web.dev/learn/pwa/installation): on the home screen
+  only, not among the apps, with Chrome's mark on the icon.
   What Chrome asks for (https://web.dev/articles/install-criteria, read 2026-12-27):
   https, a manifest with a name, icons of 192 and 512 pixels, a `start_url`, a `display`
   that is not a browser tab, and no `prefer_related_applications`. Then one tap and about
