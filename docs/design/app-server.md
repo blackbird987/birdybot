@@ -37,7 +37,8 @@ note of its own (`shells.md`).
 The first device comes in with `/app pair`: it gives a link with a code. Open it on
 a device that is on the tailnet and tap Connect. Every next one can also come from a
 device that is in already: **Devices and apps**, at the bottom of home, gives the same
-link and code, lists what is paired, forgets one, and hands out the Android app.
+link and code, lists what is paired, forgets one, installs the page from Chrome and
+hands out the Android app.
 In Discord `/app devices` and `/app forget` do the last two, also when no device is left.
 All three commands are owner-only and only the owner sees the answer.
 `APP_PORT` in `.env` moves the port (8082), `0` turns the app off.
@@ -272,6 +273,13 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
    without the page's token, and there is nothing private in it: no address, no name, no
    key. Only a machine on the tailnet reaches it. What is there comes from
    `scripts/shell_build.py android`, and without it the app shows no download.
+8. **What Chrome installs the page with has no login either**: `app.webmanifest` and the
+   four icons, from `app/public/`. The browser fetches a manifest without the page's
+   token. They are plain files of the build, so the checks on host, tailnet and Funnel
+   hold for them, and they go out as `no-cache`, so a new icon or name does not wait for
+   an old copy to expire. Nothing private belongs in them. The CSP allows them with
+   `manifest-src 'self'`: without that line it falls back to `default-src 'none'`, the
+   browser drops the manifest and nothing on the page says so.
 
 ## Voice: rules that must hold
 

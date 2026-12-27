@@ -30,8 +30,10 @@ python scripts/shell_build.py desktop --install    # on the PC it should run on
 ```
 
 The first puts a signed APK in the data folder, and from then on the bot hands it out:
-**Devices and apps** in the browser on the phone has the download, and a second button
-that opens the app with the address and a code filled in. The second puts "Own app" in
+**Devices and apps** in the browser on the phone has the download, under "Or download
+it", and a second button that opens the app with the address and a code filled in. The
+first thing it offers there is to install the page from Chrome, which is no shell and
+needs nothing from this folder (`own-app.md`, section 4). The second puts "Own app" in
 the menu, for this user. It fills in the address when the bot runs on the same machine.
 The code for the login comes from a device that is in, or from `/app pair`.
 
@@ -178,6 +180,13 @@ As of 2026-12-25 (https://developer.android.com/developer-verification and its F
 - There is a free, limited account for people who only make apps for a few devices of their
   own. When the date comes, that or the advanced flow is the choice. The key stays the same.
 
+A phone can also refuse on its own. With a work or school profile, or a device policy, its
+administrator can close it to every app from outside the Play Store. Android then says that
+the action is not allowed. This happened on the first real phone (2026-12-27,
+`study/findings/2026-12-27-a-phone-s-policy-can-refuse-an-apk-from-outside.md`). It is the
+administrator's to change and we do not work around it: such a phone gets the page from
+Chrome, if its policy lets that through.
+
 ## Checking it by hand
 
 ```bash
@@ -208,9 +217,10 @@ Tried on 2026-12-25, on the owner's kind of desktop:
 
 Not tried:
 
-- **The APK has never run on anything.** This machine has no hardware support for a virtual
+- **The APK has never run on anything.** The first real phone refused the install through a
+  device policy (2026-12-27), so Android never got as far as opening it. This machine has no hardware support for a virtual
   phone (it is off in the BIOS), and one without it got nowhere: 3 minutes of processor time
-  in 13, and Android had not started. So the first phone it is installed on is the test of
+  in 13, and Android had not started. So the first phone that takes it is the test of
   the install itself, the microphone, the keyboard, Back, files, the pairing link and what
   happens after the app was in the background for long.
 - **Wayland.** Xvfb is X11. The icon in the task bar, sharp text on a scaled screen and the

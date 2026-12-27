@@ -115,15 +115,25 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   day** (`shells.md`): a small Android app with one web view and a desktop window with a
   browser engine of its own. The screens stay on the server, so a change there reaches
   every device with a restart of the bot and no update of an app, and the rules for
-  snooze, voice, settings and secrets have no second copy. Not chosen: an installable
-  web page (PWA, the first plan), because that is still the browser; every screen built
+  snooze, voice, settings and secrets have no second copy. Not chosen: every screen built
   again natively; Tauri on the desktop, whose web view on Linux has no microphone that
-  can be relied on. Leaving Discord entirely is the end goal, so Discord as a fallback
-  (section 1) is a stage and not the end.
+  can be relied on. An installable web page (PWA) was the first plan and was dropped that
+  day, because that is still the browser. Leaving Discord entirely is the end goal, so
+  Discord as a fallback (section 1) is a stage and not the end.
+  **Added 2026-12-27: the page can be installed from Chrome as well.** The first real
+  phone refused the APK through a device policy against apps from outside the Play Store
+  (`shells.md`), and we do not work around such a policy. Chrome asks Google's own
+  services to install a page, so that may be allowed where an APK is not. It is not tried
+  on a real phone yet. The APK and the desktop app stay as they are.
+  What Chrome asks for (https://web.dev/articles/install-criteria, read 2026-12-27):
+  https, a manifest with a name, icons of 192 and 512 pixels, a `start_url`, a `display`
+  that is not a browser tab, and no `prefer_related_applications`. Then one tap and about
+  30 seconds on the page. There is no service worker, because nothing here needs one yet
+  and it is not on that list.
   Still planned and not there: a local copy of threads on the phone that shows first and
   syncs after, and carrying on from a log cursor after a dropped connection.
-- **Push:** native, in the installed app, see "What comes next" in section 5. Web Push
-  was the first plan and went with the PWA.
+- **Push:** open, see "What comes next" in section 5. Web Push was the first plan, went
+  with the PWA, and is a candidate again now that the page can be installed.
 - **Voice:** Chrome records webm/opus and stops on screen lock. Built 2026-12-25, with
   the real type and name of a clip. The language stays automatic, because the owner
   speaks Dutch and English.
@@ -175,7 +185,8 @@ Discord keeps working at every step.
    or spoken, and choosing mode, effort and model, built 2026-12-25** (`app-server.md`,
    "Mode, effort and model"). **An app to install on Android and on the Linux desktop,
    and devices managed in the app itself, built 2026-12-25** (`shells.md`, and
-   `app-server.md`, "Devices"). Starting sessions and changing settings were the most used
+   `app-server.md`, "Devices"). **Installing the page from Chrome, built 2026-12-27**
+   (section 4, "Client"). Starting sessions and changing settings were the most used
    taps left in Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode,
    12 for the effort, and nothing else reached 10. Not there yet: pictures, steer, retry,
    search, approvals, a paused chain, push.
@@ -193,6 +204,10 @@ Discord keeps working at every step.
   is what carries the ping: Firebase (reliable while the phone sleeps, and it passes
   Google) or a connection of our own (nobody in between, and the phone's battery saver
   works against it). Either way it takes one new APK.
+  That is all for the APK, and a phone that refuses the APK gets nothing from it. The page
+  installed from Chrome has a third way, Web Push: it needs a service worker, passes
+  Google too, and takes no APK. Which of the three it becomes depends on what the owner's
+  phone lets through, so that comes first.
 - **A way in without Discord.** Pairing codes live in the bot's memory, so a command on
   this machine has to ask the running bot for one. Until that exists `/app pair` is the
   only way in when no device is left, and Discord cannot go.

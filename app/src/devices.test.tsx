@@ -9,6 +9,7 @@ import { busyHome } from "../fixtures/home";
 import { App } from "./app";
 import { createClient } from "./lib/client";
 import { DataContext } from "./lib/data";
+import { listenForInstall } from "./lib/install";
 import { createDevice, LoginContext } from "./lib/login";
 import { devicesHref, homeHref, parseRoute } from "./lib/router";
 import { isNewer, openInApp, shellOf } from "./lib/shell";
@@ -261,9 +262,9 @@ describe("adding a device", () => {
   });
 });
 
-describe("the apps", () => {
-  const apps = () => within(screen.getByRole("region", { name: "Apps" }));
+const apps = () => within(screen.getByRole("region", { name: "Apps" }));
 
+describe("the apps", () => {
   it("are downloaded and connected on an Android phone, with a link that is tapped", async () => {
     agent = PHONE;
     const container = await start();
@@ -282,20 +283,23 @@ describe("the apps", () => {
     expect(container.innerHTML).not.toContain("intent:");
   });
 
-  it("say how to make one when there is none", async () => {
-    agent = PHONE;
+  it("say how to make one when there is none, on a computer", async () => {
     bot = { ...bot, android: null };
     await start();
     expect(apps().getByText("python scripts/shell_build.py android")).toBeTruthy();
+    // The other way needs nothing from the bot.
+    expect(apps().getByText(/in Chrome on your phone/)).toBeTruthy();
     expect(apps().queryByRole("link")).toBeNull();
     expect(apps().queryByRole("button", { name: "Connect the app" })).toBeNull();
   });
 
   it("are for other devices on a computer", async () => {
     await start();
-    expect(apps().getByText(/in the browser of your phone/)).toBeTruthy();
+    expect(apps().getByText(/in Chrome on your phone/)).toBeTruthy();
     expect(apps().getByText("python scripts/shell_build.py desktop --install")).toBeTruthy();
+    expect(apps().queryByText("python scripts/shell_build.py android")).toBeNull();
     expect(apps().queryByRole("link")).toBeNull();
+    expect(apps().queryByRole("button", { name: "Install the app" })).toBeNull();
   });
 
   it.each([
@@ -325,6 +329,172 @@ describe("the apps", () => {
     expect(link.match(/#/g)).toHaveLength(1);
     expect(link.match(/;/g)).toHaveLength(4);
   });
+});
+
+describe("installing it from Chrome", () => {
+  type Outcome = "accepted" | "dismissed";
+  let stop: () => void;
+  beforeEach(() => {
+    agent = PHONE;
+    // Like main.tsx does, before anything is on the page.
+    stop = listenForInstall();
+  });
+  afterEach(() => act(() => stop()));
+
+  /** Chrome says that it can install this page, and `answer` is what the owner then does. */
+  async function offer() {
+    let answer!: (outcome: Outcome) => void;
+    let fail!: () => void;
+    const answered = new Promise<{ outcome: Outcome }>((resolve, reject) => {
+      answer = (outcome) => resolve({ outcome });
+      fail = () => reject(new DOMException("No", "NotAllowedError"));
+    });
+    const prompt = vi.fn(() => answered);
+    const event = Object.assign(new Event("beforeinstallprompt", { cancelable: true }), { prompt });
+    await act(async () => void window.dispatchEvent(event));
+    return { event, prompt, answer: (outcome: Outcome) => act(async () => answer(outcome)), fail: () => act(async () => fail()) };
+  }
+  const installed = () => act(async () => void window.dispatchEvent(new Event("appinstalled")));
+  const button = () => apps().queryByRole("button", { name: "Install the app" });
+  const steps = () => apps().queryByText(/Add to Home screen/);
+  /** The page as an installed app has it. jsdom knows no `matchMedia` at all. */
+  const standalone = () =>
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(display-mode: standalone)" }));
+
+  it("is one tap once Chrome offers it, also when that was before the page was there", async () => {
+    const { event, prompt, answer } = await offer();
+    // No bar from Chrome over it.
+    expect(event.defaultPrevented).toBe(true);
+    await start();
+    expect(steps()).toBeNull();
+    expect(prompt).not.toHaveBeenCalled();
+    fireEvent.click(button()!);
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(button()!.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(button()!);
+    expect(prompt).toHaveBeenCalledTimes(1);
+    await answer("accepted");
+    expect(button()).toBeNull();
+    expect(steps()).toBeNull();
+    expect(apps().getByRole("status").textContent).toContain("is installing it");
+    expect(document.activeElement).toBe(apps().getByRole("group", { name: "Install the app" }));
+    await installed();
+    expect(apps().getByRole("status").textContent).toBe("It is installed. Look for Own app among your apps.");
+  });
+
+  it("goes before the download, which stays there", async () => {
+    await offer();
+    await start();
+    expect(apps().getAllByRole("heading", { level: 3 }).map((one) => one.textContent)).toEqual([
+      "Install the app", "Or download it", "Connect the downloaded app",
+    ]);
+    expect(apps().getByText(/rules from work or school can refuse/)).toBeTruthy();
+    // One of them stands out.
+    const primary = button()!.className;
+    expect(apps().getByRole("link", { name: "Download the app" }).className).not.toBe(primary);
+    expect(apps().getByRole("button", { name: "Connect the app" }).className).not.toBe(primary);
+    expect(primary).toContain("bg-foreground");
+  });
+
+  it("is told in steps without an offer, and there is a button as soon as one comes", async () => {
+    await start();
+    expect(button()).toBeNull();
+    expect(apps().getAllByRole("listitem").filter((row) => row.closest("ol")).map((row) => row.textContent)).toEqual([
+      "Open this page in Chrome itself, if it was opened from another app.",
+      "Tap the menu with the three dots.",
+      "Tap Add to Home screen, and then Install.",
+    ]);
+    await offer();
+    expect(button()).not.toBeNull();
+    expect(steps()).toBeNull();
+  });
+
+  it.each(["dismissed", "refused by Chrome"])("falls back to the steps when it was %s", async (how) => {
+    const { prompt, answer, fail } = await offer();
+    await start();
+    fireEvent.click(button()!);
+    await (how === "dismissed" ? answer("dismissed") : fail());
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(button()).toBeNull();
+    expect(steps()).not.toBeNull();
+    // A used offer is not used again, a new one is.
+    const next = await offer();
+    fireEvent.click(button()!);
+    expect(next.prompt).toHaveBeenCalledTimes(1);
+    expect(prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an offer that comes while Chrome still asks", async () => {
+    const first = await offer();
+    await start();
+    fireEvent.click(button()!);
+    const second = await offer();
+    expect(button()!.hasAttribute("disabled")).toBe(true);
+    await first.answer("dismissed");
+    fireEvent.click(button()!);
+    expect(second.prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that it is there, however it was installed and whatever came first", async () => {
+    const { answer } = await offer();
+    await start();
+    fireEvent.click(button()!);
+    await installed();
+    await answer("accepted");
+    expect(apps().getByRole("status").textContent).toContain("It is installed.");
+  });
+
+  it("needs nothing from the bot", async () => {
+    bot = { ...bot, android: null };
+    await start();
+    expect(steps()).not.toBeNull();
+    expect(apps().queryByText(/shell_build/)).toBeNull();
+    expect(apps().queryByRole("link")).toBeNull();
+    expect(apps().queryByRole("button", { name: "Connect the app" })).toBeNull();
+  });
+
+  it("asks for the address with https on a page without, and has no button that can't work", async () => {
+    const { jsdom } = globalThis as unknown as { jsdom: { reconfigure(to: { url: string }): void } };
+    const before = window.location.href;
+    jsdom.reconfigure({ url: "http://bot.example.ts.net:8080/" });
+    try {
+      localStorage.setItem(KEY, TOKEN);
+      await start();
+      expect(apps().getByText(/^That only works at an address with https/)).toBeTruthy();
+      expect(button()).toBeNull();
+      expect(steps()).toBeNull();
+      expect(apps().queryByRole("button", { name: "Connect the app" })).toBeNull();
+    } finally {
+      localStorage.clear();
+      jsdom.reconfigure({ url: before });
+    }
+  });
+
+  it.each([PHONE, COMPUTER])("has nothing left to do in the app itself: %s", async (browser) => {
+    agent = browser;
+    standalone();
+    await offer();
+    await start();
+    expect(apps().getByText(/^Installed from the browser\./)).toBeTruthy();
+    expect(button()).toBeNull();
+    expect(steps()).toBeNull();
+    expect(apps().queryByRole("link")).toBeNull();
+    expect(apps().queryByRole("button", { name: "Connect the app" })).toBeNull();
+  });
+
+  it.each([`${PHONE} OwnApp/1.0.0`, "Mozilla/5.0 (X11; Linux x86_64) Chrome/150.0 Safari/537.36 OwnApp/1.0.0"])(
+    "is not for the downloaded apps: %s",
+    async (inside) => {
+      agent = inside;
+      standalone();
+      await offer();
+      await start();
+      expect(button()).toBeNull();
+      expect(steps()).toBeNull();
+      expect(apps().queryByText(/Installed from the browser/)).toBeNull();
+      expect(apps().getByText("Version 1.0.0.")).toBeTruthy();
+    },
+  );
 });
 
 describe("a newer version of this app", () => {

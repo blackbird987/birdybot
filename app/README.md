@@ -1,8 +1,9 @@
 # Own app
 
 The screens of our own app for the bot's threads, next to Discord. Why and in which
-order: `docs/design/own-app.md`. They run in a browser and in the apps to install for
-Android and the Linux desktop, which are in `shells/` (`docs/design/shells.md`).
+order: `docs/design/own-app.md`. They run in a browser, installed from Chrome, and in the
+apps to install for Android and the Linux desktop, which are in `shells/`
+(`docs/design/shells.md`).
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
@@ -69,7 +70,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
   `later.ts` when "tonight" is, `shell.ts` knows whether the page runs in an installed
-  app and makes the link that opens it, `version.ts` sees that the bot has a newer app,
+  app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
+  page until somebody taps the button, `version.ts` sees that the bot has a newer app,
   `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
   going back instant, `router.ts` the addresses. `live.ts` says how old a result is and
   `chart.ts` works out where the bars and lines of a chart go.
@@ -92,6 +94,9 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   pairing (`pair.tsx`) and devices and apps (`devices.tsx`).
 - `src/icon.svg`: the icon, also of the desktop app. Android has its own copy as a drawable,
   and `scripts/test_shells.py` compares the two.
+- `public/`: what Chrome installs the page with, copied into a build as it is.
+  `app.webmanifest` has the name, the colours and the four icons. The icons are made from
+  `src/icon.svg`, see "The icons" below.
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 
 Addresses:
@@ -151,6 +156,29 @@ Addresses:
 
 See "Adding a kind of block" in `docs/design/live-page.md`. A test fails while the
 checker, the contract, the app and the guide do not have the same kinds.
+
+## The icons
+
+After a change to `src/icon.svg`, make the four in `public/` again. Needs ImageMagick 7,
+run it in `app/`:
+
+```bash
+for size in 192 512; do
+  for name in icon icon-maskable; do
+    # The maskable one has square corners, the phone cuts its own shape out of it.
+    sed "$([ $name = icon ] || echo 's/ rx="24"//')" src/icon.svg |
+      magick -background none -size ${size}x$size svg:- -strip -depth 8 -colors 64 \
+        -define png:include-chunk=none,tRNS -define png:compression-level=9 public/$name-$size.png
+  done
+done
+```
+
+Look at the result. Phones cut a circle out of the maskable one, so its mark has to stay
+within 40% of the width from the centre.
+
+These are the only files here that are not text. `scripts/test_app_build.py` knows them by
+name (`ICONS`) and refuses one that holds anything besides the picture, such as a time or a
+program's name. A new one goes in that list and in `public/app.webmanifest`.
 
 ## Sample data
 
