@@ -2,7 +2,8 @@ import { use, useRef, useState } from "react";
 import type { HoldChoice, HoldQuestion } from "../../contract";
 import { HOLD } from "../lib/doing";
 import { LoginContext } from "../lib/login";
-import { newId, type Unsent } from "../lib/outbox";
+import { useSentNote } from "../lib/note";
+import { type About, newId, type Unsent } from "../lib/outbox";
 import { UNKNOWN, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
@@ -13,8 +14,17 @@ import { Button } from "./ui/button";
  * what it found.
  */
 
-function Choices({ to, id, question, className }: { to: string; id: string; question: HoldQuestion; className?: string | undefined }) {
+interface Asked {
+  to: string;
+  id: string;
+  about: About;
+  question: HoldQuestion;
+  className?: string | undefined;
+}
+
+function Choices({ to, id, about, question, className }: Asked) {
   const outbox = use(LoginContext)?.outbox;
+  const note = useSentNote();
   const [going, setGoing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** One the bot may have taken: another try has to be the same tap. */
@@ -25,8 +35,10 @@ function Choices({ to, id, question, className }: { to: string; id: string; ques
     setProblem(null);
     try {
       // Then the message is sent, or there is another question, and this one is gone.
-      await outbox?.answer(to, id, tap, choice);
+      const done = await outbox?.answer(to, id, tap, choice);
       unsure.current = null;
+      // The note may still say that it was not sent.
+      if (done?.state === "sent") note(to, about, Promise.resolve(done));
     } catch (error) {
       const why = whyNotSent(error);
       unsure.current = why === UNKNOWN ? { choice, tap } : null;
@@ -56,5 +68,5 @@ function Choices({ to, id, question, className }: { to: string; id: string; ques
 export const heldText = ({ question }: Unsent): string => question?.text ?? "This may hold a secret, so it was not sent yet.";
 
 /** What it can be, to tap. */
-export const HeldChoices = ({ to, message: { id, question }, className }: { to: string; message: Unsent; className?: string }) =>
-  question && <Choices key={question.hold} to={to} id={id} question={question} className={className} />;
+export const HeldChoices = ({ to, message: { id, title, repo, question }, className }: { to: string; message: Unsent; className?: string }) =>
+  question && <Choices key={question.hold} to={to} id={id} about={{ title, repo }} question={question} className={className} />;

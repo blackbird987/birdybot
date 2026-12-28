@@ -80,8 +80,12 @@ export interface Outbox {
   stuck(): readonly Addressed[];
   /** Asks what became of those that can have arrived all the same. */
   check(): Promise<void>;
-  /** Answers what the bot asks about one that is held. Rejects when that did not count. `tap`: the same one again for another try. */
-  answer(to: string, id: string, tap: string, choice: HoldChoice): Promise<void>;
+  /**
+   * Answers what the bot asks about one that is held. Rejects when that did not
+   * count, and gives null when nothing is asked any more. `tap`: the same one
+   * again for another try.
+   */
+  answer(to: string, id: string, tap: string, choice: HoldChoice): Promise<Delivered | null>;
   /** The threads something was just sent to, or is being sent to. The same list like with `of`. */
   onItsWay(): readonly OnItsWay[];
   /** For what goes to a thread without being a message, like the answer to a question. */
@@ -457,9 +461,10 @@ export function createOutbox(
     },
     async answer(to, id, tap, choice) {
       const message = load(to).find((m) => m.id === id);
-      if (!message?.question) return;
+      if (!message?.question) return null;
       const answer = await reply(id, tap, message.question.hold, choice);
-      if (load(to).some((m) => m.id === id)) arrived(to, message, answer);
+      if (!load(to).some((m) => m.id === id)) return null;
+      return { to: arrived(to, message, answer), state: answer.state };
     },
     onItsWay: () =>
       (onItsWay ??= [

@@ -726,6 +726,19 @@ describe("writing to a session", () => {
     expect(JSON.stringify(localStorage)).not.toContain("abc123");
   });
 
+  it("no longer says that it was not sent once the answer let it through", async () => {
+    const { reply } = session(() => held);
+    await enter();
+    say("Use abc123");
+    await home();
+    const card = within(await notSent());
+    await waitFor(() => expect(noteText()).toContain(`Not sent to ${TALK.title}`));
+    reply(() => sent);
+    fireEvent.click(card.getByRole("button", { name: "Not a secret" }));
+    await waitFor(() => expect(noteText()).toContain(`Sent to ${TALK.title}`));
+    expect(noteText()).not.toContain(`Not sent to ${TALK.title}`);
+  });
+
   it("goes on to the next question, and says it when an answer did not count", async () => {
     const { told, reply } = session(() => held);
     await enter();
