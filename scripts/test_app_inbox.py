@@ -378,6 +378,7 @@ async def refused(work) -> str:  # noqa: ANN001
         return exc.code
 
 
+TAKEN = f"no: {(SENT, T)}"   # by ``refused``, for a tap on T
 _ids = iter(range(1, 10_000))
 
 
@@ -1365,7 +1366,7 @@ async def test_action() -> None:
                 with patched(interactions, _record_tap=MagicMock()):
                     await interactions.handle(there, tap)
                 inbox, one = AppInbox(here), new_id()
-                check(await inbox.act(T, one, action, inst.id) == SENT, f"{action} is taken")
+                check(await inbox.act(T, one, action, inst.id) == (SENT, T), f"{action} is taken")
                 await settle()
                 (ctx1, *what1), (ctx2, *what2) = calls
                 check(as_facts(ctx1) == as_facts(ctx2) and len(as_facts(ctx1)) > 15, "the same context", (as_facts(ctx1), as_facts(ctx2)))
@@ -1374,11 +1375,11 @@ async def test_action() -> None:
                 check(ctx2.is_owner and ctx2.user_id == str(OWNER_ID) and ctx2.user_name == "Skipper", "the owner's")
                 check(here._forums.attached == there._forums.attached == [T] and here._forums.persisted == there._forums.persisted == 1, "the same is done around it")
                 check(not here.threads[T].archived, "an archived thread is woken")
-                check(await inbox.act(T, one, action, inst.id) == SENT and len(calls) == 2, "the same id again is the same tap")
+                check(await inbox.act(T, one, action, inst.id) == (SENT, T) and len(calls) == 2, "the same id again is the same tap")
                 check(await refused(inbox.act(OTHER, one, action, inst.id)) == "bad_request", "and belongs to one session")
                 check(quiet._state(here._store).get("owner_seen", 0) > time.time() - 60, "the owner is here")
                 store = StateStore(here._store._file, here._store._results_dir)
-                check(await AppInbox(new_bot(store)).act(T, one, action, inst.id) == SENT and len(calls) == 2, "after a restart it is still known")
+                check(await AppInbox(new_bot(store)).act(T, one, action, inst.id) == (SENT, T) and len(calls) == 2, "after a restart it is still known")
             check(not log.turns and not here.threads[T].messages, "no turn, and nobody is said to have typed anything", here.threads[T].said())
         [event] = [e for e in log.events if e["kind"] == "tap"]
         check(event["data"] == {"callback": f"{button}:{inst.id}"} and event["actor"] == "owner" and event["message_id"] == what2[2], "the tap is in the event log as theirs", event)
@@ -1432,9 +1433,9 @@ async def test_action() -> None:
             live_state._entries.clear()
             tracks(bot, elsewhere, thread=None)
             check(await refused(inbox.act(T, new_id(), "stop", elsewhere.id)) == "stale"
-                  and await inbox.act(OTHER, new_id(), "stop", elsewhere.id) == SENT, "without a live entry its session says whose it is")
+                  and await inbox.act(OTHER, new_id(), "stop", elsewhere.id) == (SENT, OTHER), "without a live entry its session says whose it is")
             check(await refused(inbox.act(T, new_id(), "stop", "nobody")) == "stale", "a run nobody knows")
-            for action in ("kill", "retry", "Merge", "", "merge:t-1"):
+            for action in ("kill", "kill_steer", "Merge", "", "merge:t-1"):
                 check(await refused(inbox.act(T, new_id(), action, inst.id)) == "bad_request", f"not an action: {action!r}")
             await settle()
         check([c[1:3] for c in calls] == [("kill", elsewhere.id)], "nothing else reached the engine", calls)
@@ -1452,7 +1453,7 @@ async def test_action() -> None:
         with handled() as calls:
             got = [await refused(inbox.act(T, new_id(), a, inst.id)) for a in ("merge", "discard")]
             check(got == ["stale"] * 2, "it edits the branch, so that stays as it is", got)
-            check(await inbox.act(T, new_id(), "stop", resolver.id) == SENT, "and it can be stopped")
+            check(await inbox.act(T, new_id(), "stop", resolver.id) == (SENT, T), "and it can be stopped")
             await settle()
         check([c[1:3] for c in calls] == [("kill", resolver.id)], "that reaches it", calls)
         live_state._entries.clear()
@@ -1466,11 +1467,11 @@ async def test_action() -> None:
         inbox = AppInbox(bot)
         with handled(go.wait) as calls:
             got = [await refused(inbox.act(T, new_id(), a, inst.id)) for a in ("merge", "discard", "merge")]
-            check(got == ["no: sent", "stale", "stale"], "one of them wins, before the first has even begun", got)
+            check(got == [TAKEN, "stale", "stale"], "one of them wins, before the first has even begun", got)
             go.set()
             await settle()
             check(len(calls) == 1 and not branch_actions.branches_in_flight(), "and nothing stays claimed", calls)
-            check(await refused(inbox.act(T, new_id(), "merge", inst.id)) == "no: sent", "after that it can be tried again")
+            check(await refused(inbox.act(T, new_id(), "merge", inst.id)) == TAKEN, "after that it can be tried again")
             await settle()
 
     print("\nIt breaks")
@@ -1483,7 +1484,7 @@ async def test_action() -> None:
         built(bot)
         inst = ran(bot)
         with handled(broke):
-            check(await AppInbox(bot).act(T, new_id(), "merge", inst.id) == SENT, "after the app has its answer")
+            check(await AppInbox(bot).act(T, new_id(), "merge", inst.id) == (SENT, T), "after the app has its answer")
             await settle()
         check(len(bot.posts.sent) == 1 and "went wrong with that merge" in bot.posts.sent[0][1] and WORDS not in bot.posts.sent[0][1],
               "a line in the thread says so", bot.posts.sent)
@@ -1503,7 +1504,7 @@ async def test_action() -> None:
             await settle()
             check(failed and not calls and not branch_actions.branches_in_flight(),
                   "a tap that can't be stored does nothing, and does not hold the branch", (failed, calls, branch_actions.branches_in_flight()))
-            check(await refused(inbox.act(T, one, "merge", inst.id)) == "no: sent", "so the same tap works after that")
+            check(await refused(inbox.act(T, one, "merge", inst.id)) == TAKEN, "so the same tap works after that")
             await settle()
             check(len(calls) == 1, "once", calls)
 
@@ -1633,7 +1634,7 @@ async def test_action_for_real() -> None:
         return bot, repo, held(bot)
 
     async def go(bot: ClaudeBot, action: str, inst) -> None:  # noqa: ANN001
-        check(await AppInbox(bot).act(T, new_id(), action, inst.id) == SENT, f"{action}: taken")
+        check(await AppInbox(bot).act(T, new_id(), action, inst.id) == (SENT, T), f"{action}: taken")
         await settle()
 
     with patched(history, HISTORY_FILE=TMP / "history.jsonl"):

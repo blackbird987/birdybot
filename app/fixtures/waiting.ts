@@ -1,4 +1,4 @@
-import type { RestingItem, SnoozedItem, WaitingItem } from "../contract";
+import type { ItemFact, Outcome, RestingItem, SnoozedItem, WaitingItem } from "../contract";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
 import { MOSS_PAGES } from "./families";
 
@@ -49,7 +49,31 @@ const rows: Row[] = [
   ["start_pick", "moss-atlas", "Redraw all the maps", "Redraw the maps with the new colours", minutesAgo(14)],
   ["late_wait", "copper-fox", "Snow report at noon", "Read the snow report of noon", hoursAgo(2)],
   ["owner_wait", "kettle", "Parts for the new lid", "Tell me when the parts are in", hoursAgo(3)],
+  ["deploy", "paper-lantern", "Shop pages", "1 commit since the last one", minutesAgo(25)],
+  ["deploy", "tide-tables", "Tide pages", "2 commits since the last one", minutesAgo(5)],
 ];
+
+type Doing = Pick<WaitingItem, "actions" | "about" | "stamp" | "busy">;
+const fact = (what: ItemFact["what"], ...lines: string[]): ItemFact => ({ what, lines });
+const does = (actions: WaitingItem["actions"], about: ItemFact[], stamp: string | null = null, busy = false): Doing =>
+  ({ actions, about, stamp, busy });
+const NOTHING_HERE = does([], []);
+
+/** What can be done about them from here, by their place in `rows`. */
+const doing: { [n: number]: Doing } = {
+  0: does(["allow", "deny"], [fact("key", "SMS_GATEWAY_KEY"), fact("project", "kettle"), fact("reason", "To send a text when the water boils")]),
+  1: does(["apply", "later"], [fact("commits", "Queue: the oldest message goes first", "Quieter notices at night")]),
+  2: does(["run", "decline"], [fact("project", "moss-atlas"), fact("question", "Which map tiles are cached, and since when?")]),
+  // Never run before, so its command has to be approved first.
+  3: does(["approve"], [
+    fact("command", "./deploy.sh --site berths --wait 60"), fact("changes", "Berth calendar", "Shorter berth names", "Fix the winter prices"),
+  ], "5f1d0c2b7a9e4c36"),
+  43: does(["deploy"], [
+    fact("command", "make release", "systemctl --user restart lantern-shop"), fact("changes", "Gift card page"),
+    fact("last_try", "Error: the shop did not answer within 30 seconds"),
+  ], "b8e2a45d90c17f63"),
+  44: does([], [fact("command", "./publish-tides.sh"), fact("changes", "Moon phase on the chart", "Larger numbers")], "03c9d7e6f2a81b54", true),
+};
 
 const NO_THREAD = new Set(["update_ready", "account", "deploy", "peer_run_once"]);
 
@@ -64,6 +88,7 @@ export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, sinc
   since,
   back_at: null,
   hidden: repo === "orchard-cam",
+  ...(doing[n] ?? NOTHING_HERE),
   // The update has a card in the bot's own channel, the account has nothing.
   discord_url: kind === "account" ? null : threadUrl(fakeId(kind === "update_ready" ? 99 : 300 + n)),
 }));
@@ -71,7 +96,7 @@ export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, sinc
 const rest = (
   n: number, repo: string, title: string, why: RestingItem["why"], what: string, since: number, until: number | null,
   can: RestingItem["can"] = ["start_now", "stop_waiting"], count = 0,
-): RestingItem => ({ thread_id: fakeId(n), repo, title, why, what, since, until, count, can });
+): RestingItem => ({ id: `w-${n}`, thread_id: fakeId(n), repo, title, why, what, since, until, count, can });
 
 /** They go on by themselves, each for another reason. */
 export const resting: RestingItem[] = [
@@ -89,11 +114,23 @@ export const snoozed: SnoozedItem[] = [
   {
     kind: "question", key: "question:snoozed", repo: "harbor", thread_id: fakeId(390),
     title: "Harbour sign in two languages", detail: "Which language goes on top?",
-    since: hoursAgo(5), back_at: null, hidden: false, discord_url: threadUrl(fakeId(390)), until: NOW + 3 * 3600,
+    since: hoursAgo(5), back_at: null, hidden: false, ...NOTHING_HERE, discord_url: threadUrl(fakeId(390)), until: NOW + 3 * 3600,
   },
   {
     kind: "your_turn", key: "your_turn:snoozed", repo: "kettle", thread_id: fakeId(391),
     title: "Reminder for a new filter", detail: "Answered with two designs",
-    since: daysAgo(1), back_at: null, hidden: false, discord_url: threadUrl(fakeId(391)), until: NOW + 16 * 3600,
+    since: daysAgo(1), back_at: null, hidden: false, ...NOTHING_HERE, discord_url: threadUrl(fakeId(391)), until: NOW + 16 * 3600,
+  },
+];
+
+/** What was started here and is over by now. */
+export const outcomes: Outcome[] = [
+  {
+    key: "deploy:moss-atlas:41c9", repo: "moss-atlas", title: "moss-atlas", ok: true, at: minutesAgo(3),
+    text: "Deployed. The health check passed.",
+  },
+  {
+    key: "deploy:43", repo: "paper-lantern", title: "paper-lantern", ok: false, at: minutesAgo(6),
+    text: "Error: the shop did not answer within 30 seconds",
   },
 ];

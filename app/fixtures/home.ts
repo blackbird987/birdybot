@@ -8,7 +8,7 @@ import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
 import { ODD_THREAD, oddThread } from "./odd-thread";
 import { settings } from "./settings";
-import { resting, snoozed, waiting } from "./waiting";
+import { outcomes, resting, snoozed, waiting } from "./waiting";
 
 /** Older than the recording: its page has no events at all. */
 export const OLD_THREAD = fakeId(399);
@@ -161,7 +161,7 @@ const repos: RepoSummary[] = [
   repo("orchard-cam", "Counts apples on two cameras.", true),
 ];
 
-const everything: ActiveSessions = { generated_at: NOW, waiting, running, resting, snoozed, families };
+const everything: ActiveSessions = { generated_at: NOW, waiting, running, resting, snoozed, families, outcomes };
 
 export const busyHome: HomeResponse = {
   ...everything,
@@ -193,6 +193,7 @@ export const emptyHome: HomeResponse = {
   resting: [],
   snoozed: [],
   families: [],
+  outcomes: [],
   usage: [],
   repos: [],
   settings: settings(),
@@ -237,7 +238,7 @@ export function repoPage(name: string): RepoPage | null {
 
   const active: ActiveSessions = {
     generated_at: NOW, waiting: waiting.filter(here), running: running.filter(here), resting: resting.filter(here),
-    snoozed: snoozed.filter(here), families: ownFamilies,
+    snoozed: snoozed.filter(here), families: ownFamilies, outcomes: outcomes.filter((o) => o.repo === name),
   };
   active.families = ownFamilies.filter((f) => isFamilyActive(f, active));
 

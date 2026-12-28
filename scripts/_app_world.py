@@ -22,25 +22,30 @@ import subprocess
 import time
 import zlib
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from bot import config
-from bot.app_server import capture
+from bot import auto_update, config, vault
+from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Picture, Settings, Start, State
+from bot.app_server.inbox import (
+    ACTIONS, HELD, SENT, Action, Clip, HoldChoice, NotSent, Picture, Question, Settings, Start, State,
+)
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
+from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, snooze
+from bot.engine import live_state, peer_questions, snooze
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
 from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log
 from bot.store.picture_store import PictureStore
+from bot.store.records import DeployState
 from bot.store.state import StateStore
 
 MIN, HOUR, DAY = 60.0, 3600.0, 86400.0
@@ -63,6 +68,7 @@ class Stage:
         self.log_file = folder / "events.db"
         self.pictures = PictureStore(folder / "pictures")
         self.usage: list[AccountUsage] = []
+        self.desk = capture.Desk()   # what the Discord layer would say of itself
         self._ids = 0
         self._runs = 0
         # How long ago something is that happens now. A served stage has a real clock.
@@ -70,7 +76,10 @@ class Stage:
         self._announced: list[Callable[[], None]] = []
         self._old_queue = config.USAGE_QUEUE_FILE
         config.USAGE_QUEUE_FILE = folder / "queue.json"
+        self._old_vault = config.VAULT_DIR
+        config.VAULT_DIR = folder / "vault"
         # Else the list has what this machine runs. Two of these are one model.
+        self._old_root = config._PROJECT_ROOT
         self._old_models = config.MODEL_CHOICES
         config.MODEL_CHOICES = ["opus", "sonnet", "claude-haiku-4-5", "claude-haiku-4-5-20251001"]
         self.store.mode, self.store.effort = "plan", "high"
@@ -84,8 +93,8 @@ class Stage:
         event_log.stop()
         self.pictures.stop()
         live_state._entries.clear()
-        config.USAGE_QUEUE_FILE = self._old_queue
-        config.MODEL_CHOICES = self._old_models
+        config.USAGE_QUEUE_FILE, config.VAULT_DIR = self._old_queue, self._old_vault
+        config.MODEL_CHOICES, config._PROJECT_ROOT = self._old_models, self._old_root
 
     # --- Building blocks ---
 
@@ -241,7 +250,7 @@ class Stage:
 
     def look(self) -> capture.Capture:
         return capture.take(store=self.store, runner=self.runner, forum_projects=self.projects,
-                            now=self.now, guild_id=GUILD, lobby_id=LOBBY)
+                            now=self.now, guild_id=GUILD, lobby_id=LOBBY, desk=self.desk)
 
     async def read_usage(self) -> list[AccountUsage]:
         return self.usage
@@ -262,12 +271,24 @@ def png(width: int, height: int, colour: tuple[int, int, int] = (90, 120, 200)) 
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+@dataclass
+class _OnHold:
+    """A message that waits for the owner, one question for each likely key."""
+    tid: str
+    text: str
+    heard: list[str]
+    pictures: Sequence[Picture]
+    asked: list[str] = field(default_factory=list)   # what the owner said so far
+
+
 class Postbox:
     """Takes in what the app sends, where the bot has bot/discord/app_inbox.py.
-    It writes the same events, and no turn starts."""
+    It writes the same events. A session that is started shows as running, and no
+    turn starts."""
 
     # A message with this in it waits for the owner, like one with a likely key.
     LIKELY_KEY = "a likely key"
+    PRIVATE_KEY = "a likely key of a wallet"
     # What is heard in the clips of a message, in turn. The audio goes nowhere.
     HEARD = (
         "Make the week view start on Monday, and keep the colours as they are.",
@@ -287,7 +308,7 @@ class Postbox:
         self.at: dict[str, float] = {}         # client id -> when
         self.got: list[tuple[str, str]] = []   # (thread, words or button), each once
         self.starts: list[Start] = []
-        self._held: dict[str, str] = {}        # client id -> thread
+        self._held: dict[str, _OnHold] = {}    # client id -> what is on hold
         self._starting: dict[str, asyncio.Task] = {}
         self._one_act = asyncio.Lock()
         self.stopped = False
@@ -347,8 +368,39 @@ class Postbox:
     def _screen(self, tid: str, client_id: str, text: str, heard: list[str],
                 pictures: Sequence[Picture]) -> State:
         if self.LIKELY_KEY in text:
-            self._held[client_id] = tid
+            self._held[client_id] = _OnHold(tid, text, heard, pictures)
             return HELD
+        return self._sent(tid, client_id, text, heard, pictures)
+
+    def question(self, client_id: str) -> Question | None:
+        if (hold := self._held.get(client_id)) is None:
+            return None
+        left = hold.text.split(self.LIKELY_KEY, len(hold.asked) + 1)[-1]
+        private = (self.LIKELY_KEY + left).startswith(self.PRIVATE_KEY)
+        return Question(f"{client_id[:6]}-{len(hold.asked)}",
+                        "This holds a value that may be a secret. Nothing has gone to the session yet.",
+                        ("secret", "not_secret", "private_key") if private else ("secret", "not_secret"))
+
+    async def answer(self, client_id: str, answer_id: str, hold: str, choice: HoldChoice) -> State:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if answer_id not in self.taken:
+            if (asked := self.question(client_id)) is None or asked.hold != hold:
+                raise NotSent("stale", "That was answered already.")
+            if choice not in asked.choices:
+                raise NotSent("bad_request")
+            held = self._held[client_id]
+            held.asked.append(choice)
+            self.taken[answer_id] = held.tid
+            if len(held.asked) == held.text.count(self.LIKELY_KEY):
+                del self._held[client_id]
+                start, *rest = held.text.split(self.LIKELY_KEY)
+                text = start + "".join((self.LIKELY_KEY if said == "not_secret" else "[removed]") + part
+                                       for said, part in zip(held.asked, rest))
+                self._sent(held.tid, client_id, text, held.heard, held.pictures)
+        return HELD if client_id in self._held else SENT
+
+    def _sent(self, tid: str, client_id: str, text: str, heard: list[str], pictures: Sequence[Picture]) -> State:
         said = "\n\n".join(filter(None, (text, *heard)))
         mid = self._take(tid, client_id, said)
         more: dict = {"voice": True} if heard else {}
@@ -407,23 +459,38 @@ class Postbox:
                 setattr(info, name, value)
         return SENT
 
-    async def act(self, tid: str, client_id: str, action: Action, instance_id: str) -> State:
-        self._check(tid, client_id)
-        if action not in ACTIONS:
-            raise NotSent("bad_request")
+    async def act(self, tid: str, client_id: str, action: Action, target: str,
+                  message_id: str | None = None) -> tuple[State, str]:
         # The bot has nothing to wait for between the look and the claim. This has.
         async with self._one_act:
+            if action == "branch" and client_id in self.taken:
+                return SENT, self.taken[client_id]
+            self._check(tid, client_id)
+            if action not in ACTIONS:
+                raise NotSent("bad_request")
             if client_id not in self.taken:
-                await self._act(tid, client_id, action, instance_id)
-        return SENT
+                await self._act(tid, client_id, action, target, message_id)
+        return SENT, self.taken[client_id]
 
-    async def _act(self, tid: str, client_id: str, action: Action, instance_id: str) -> None:
+    async def _act(self, tid: str, client_id: str, action: Action, instance_id: str, message_id: str | None) -> None:
         s = self._stage
         source = s.source()
         try:
             now = (await source.ask(lambda w: w.thread(tid, Page([], 0, False, False, 0))))["actions"]
         finally:
             source.stop()
+        if action not in self.ACTS:
+            offered = now["answers"].get(message_id) if message_id else now["can"].get(action)
+            if offered != instance_id:
+                raise NotSent("stale", "That changed in the meantime. Nothing was done.")
+            self._take(tid, client_id, f"{action}:{instance_id}")
+            s.say(tid, "tap", "", s.ago(), actor="owner", callback=f"{action}:{instance_id}")
+            if action == "branch":
+                project, info = s.info(tid)
+                self.taken[client_id] = s.thread(project, f"{info.topic} (branch)", s.ago(), human=s.ago(), branched_from=tid)
+            else:
+                self._more(tid, action, instance_id)
+            return
         branch = now["branch"] or {"instance_id": None, "busy": False}
         if branch["busy"] or instance_id != (now["stop"] if action == "stop" else branch["instance_id"]):
             raise NotSent("stale", "That is over.")
@@ -462,6 +529,70 @@ class Postbox:
         name = inst.branch if action != "stop" else inst.id
         s.say(tid, "message", self.ACTS[action][1].format(name), s.ago())
 
+    def _more(self, tid: str, action: Action, target: str) -> None:
+        """What the bot has taken away or added right after such a tap."""
+        s = self._stage
+        file = config.USAGE_QUEUE_FILE
+        queue = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
+        if action == "close":
+            s.store.put_recap(tid, (s.store.get_recap(tid) or {"open_items": [], "posted_at": s.now}) | {"closed_at": iso(s.now)})
+            return
+        if action == "queue":
+            queue = [e | {"status": "queued", "run_at": iso(s.now + 2 * HOUR)} if e["qid"] == target else e for e in queue]
+        else:
+            queue = [e for e in queue if e["qid"] != target]
+        file.write_text(json.dumps(queue), encoding="utf-8")
+        s.store.cancel_wakes(tid)
+        s.store.delete_watch(target)
+        orchestrator.pop_resume_payload(SimpleNamespace(_store=s.store), target)
+        if inst := s.store.get_instance(target):
+            inst.cooldown_retry_at = None
+            s.store.update_instance(inst)
+            if action == "continue":
+                s.store.clear_autopilot_chain(inst.session_id)
+        if action not in ("queue", "stop_waiting"):
+            s.live(s.run(tid, "running", ago=s.ago(), prompt="Go on"), tid, s.ago(), "Starting")
+
+    async def item(self, client_id: str, key: str, action: offers.ItemAction, stamp: str | None = None) -> State:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id in self.taken:
+            return SENT
+        s = self._stage
+        offer = offers.for_item(s.look(), key)
+        if offer is None or action not in offer.actions or (offer.stamp and offer.stamp != stamp):
+            raise NotSent("stale", "That changed in the meantime. Nothing was done.")
+        self._take("", client_id, f"{action} {key}")
+        kind, _, about = key.partition(":")
+        repo = about.rpartition(":")[0]
+        if kind == "secret":
+            vault.pop_request(about)
+        elif action == "approve":
+            s.store.set_deploy_config(repo, s.store.get_deploy_config(repo) | {"approved": True})
+        elif action == "deploy":
+            state = s.store.get_deploy_state(repo)
+            state.boot_ref = state.current_ref
+            s.store.set_deploy_state(repo, state)
+            self._ended(key, repo, "Deployed", "")
+        elif action == "later":
+            auto_update.leave_for_later(s.store, about, s.now + DAY)
+        elif action == "apply":
+            s.desk = replace(s.desk, busy=s.desk.busy | {key})
+        else:
+            record = s.store.peer_received(about)
+            s.store.peer_drop_received(about)
+            if action == "run":
+                self._ended(key, record["repo"], "Question from another machine", "A session answers it now.")
+        return SENT
+
+    def _ended(self, key: str, repo: str, title: str, text: str) -> None:
+        s = self._stage
+        done = capture.Outcome(key, repo, title, text, True, s.now - s.ago())
+        s.desk = replace(s.desk, outcomes=(done, *s.desk.outcomes))
+
+    def desk(self) -> capture.Desk:
+        return self._stage.desk
+
     async def started(self, repo: str, client_id: str) -> tuple[State, str] | None:
         if self.stopped:
             raise NotSent("unavailable")
@@ -492,7 +623,7 @@ class Postbox:
         return self.at.get(client_id)
 
     def thread_of(self, client_id: str) -> str | None:
-        return self.taken.get(client_id) or self._held.get(client_id)
+        return self.taken[client_id] if client_id in self.taken else getattr(self._held.get(client_id), "tid", None)
 
     async def stop(self) -> None:
         self.stopped = True
@@ -619,10 +750,11 @@ def with_actions(s: Stage, t: dict[str, str]) -> None:
               buttons: list[list[dict[str, str]]] | None = None) -> Instance:
         t[key] = s.thread("ropewalk", topic, ago + HOUR, turn=ago, human=ago + 30 * MIN)
         s.say(t[key], "inbound", f"{topic}, please.", ago + 30 * MIN, actor="owner", source="user_message", message_id=s.id_at(ago + 30 * MIN))
-        s.say(t[key], "result", said, ago, message_id=s.id_at(ago), instance_id=name, status="completed", origin="build",
+        answer = s.id_at(ago)
+        s.say(t[key], "result", said, ago, message_id=answer, instance_id=name, status="completed", origin="build",
               shape="inline", meta={"Branch": f"claude-bot/{name}"},
               buttons=buttons or [[{"label": "Merge", "data": f"merge:{name}"}, {"label": "Discard", "data": f"discard:{name}"}]])
-        return s.run(t[key], ago=ago, id=name, origin=InstanceOrigin.BUILD, summary=said,
+        return s.run(t[key], ago=ago, id=name, origin=InstanceOrigin.BUILD, summary=said, jsonl_uuid_by_msg_id={answer: "u1"},
                      **(s.branch("ropewalk", name, ago) if tree is None else tree))
 
     def work(inst: Instance) -> dict[str, str | None]:
@@ -715,6 +847,47 @@ def with_waits(s: Stage, t: dict[str, str]) -> None:
     answered("wait_old_failure", "Measure the tide", 2.5 * DAY, "The tide table is gone.", status="failed", error="The tide table is gone.")
     s.store.put_choice_offer(answered("wait_old_pick", "A colour for the tower", 4 * DAY, "Red or white?"), {
         "instance_id": "q-1", "msg_id": "42", "labels": ["Red", "White"], "repo": "lighthouse", "offered_at": s.now - 4 * DAY})
+
+
+def with_items(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with everything that waits for the owner next to the
+    sessions, and a parent whose helpers are done."""
+    s.project("foundry", "Bells, from the wax to the first ring.")
+    s.project("bellows", "The air for the furnace.")
+    s.project("mould-shop", "The forms the bells are cast in.")
+
+    def deploy(repo: str, command: str, approved: bool, error: str | None, *changes: str) -> None:
+        s.store.set_deploy_config(repo, {"command": command, "approved": approved})
+        s.store.set_deploy_state(repo, DeployState(
+            boot_ref="a1", current_ref="b2", pending_sessions=["s1"] * len(changes),
+            pending_changes=list(changes), last_deploy_error=error))
+
+    deploy("foundry", "make install && systemctl --user restart foundry", False, None,
+           "The furnace says how warm it is", "A bell can have two names")
+    deploy("bellows", "./deploy.sh --quick", True, "exit 1: the air valve is stuck", "Less noise at night")
+    deploy("mould-shop", "self", True, None, "The forms have numbers")
+    asks = t["items_key"] = s.thread("foundry", "Order more tin", 2 * HOUR, turn=20 * MIN, human=HOUR)
+    s.run(asks, ago=20 * MIN, summary="I need the key of the shop to look at the prices.")
+    token = vault.add_request("TIN_SHOP_TOKEN", "foundry", asks, s.info(asks)[1].session_id,
+                              reason="to read the prices of the tin shop")
+    with vault._lock:   # it stamps this with the real clock
+        kept = vault._read_unlocked()
+        kept["requests"][token] |= {"msg_id": "90", "created_at": s.now - 20 * MIN}
+        vault._write_unlocked(kept)
+    s.store.peer_put_received({"id": "pq1", "status": peer_questions.CARDED, "created_at": s.now - 5 * MIN, "repo": "bellows",
+                               "text": "How much air does the furnace need?\nAnd is that per hour?", "card_message_id": "91"})
+    # A bot of its own, with a commit on master that it does not have yet.
+    (s.folder / "own").mkdir()
+    s.git("own", "init", "-q", "-b", "master")
+    s.git("own", "commit", "-q", "--allow-empty", "-m", "Start", ago=DAY)
+    newer = s.git("own", "commit-tree", "-p", "HEAD", "-m", "A louder bell", "HEAD^{tree}", ago=HOUR).strip()
+    config._PROJECT_ROOT = s.folder / "own"
+    auto_update._record_carded(s.store, newer, ["c1a2b3c A louder bell", "d4e5f6a The clapper stays on"])
+    s.store.set_platform_state(auto_update._STATE_KEY, s.store.get_platform_state(auto_update._STATE_KEY) | {"carded_at": s.now - HOUR})
+    parent = t["items_resume"] = s.thread("foundry", "A bell for the town hall", 3 * HOUR, turn=90 * MIN, human=2 * HOUR)
+    s.run(parent, ago=90 * MIN, summary="Two helpers look at the size and at the tone.")
+    s.store.set_platform_state("discord", (s.store.get_platform_state("discord") or {}) | {
+        orchestrator._PAYLOAD_KEY: {"r1": {"thread_id": parent, "prompt": "Both are done.", "at": iso(s.now - 30 * MIN), "msg_id": "92"}}})
 
 
 def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:

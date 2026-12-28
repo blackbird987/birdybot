@@ -1,8 +1,8 @@
-import type { PictureInfo, ThreadActions, ThreadResponse, ThreadSummary } from "../contract";
+import type { MoreAction, PictureInfo, RestingItem, SnoozedItem, ThreadActions, ThreadResponse, ThreadSummary, WaitingItem } from "../contract";
 import type { AppData } from "../src/lib/data";
 import { roundIn } from "../src/lib/sessions";
 import { answerEvents } from "./answer-thread";
-import { choices, LOG_STARTED, NOW, recorder } from "./build";
+import { choices, fakeId, LOG_STARTED, NO_ACTIONS, NOW, recorder } from "./build";
 import { devices } from "./devices";
 import { ANSWER_THREAD } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
@@ -10,16 +10,35 @@ import { livePage, livePageCount, liveRow } from "./live";
 import { sketch } from "./pictures";
 import { settings } from "./settings";
 
+/** The one button that goes on with what waits. */
+const NEXT_STEP: { [kind: string]: MoreAction } = {
+  failed_run: "retry", chain_paused: "continue", resume_parent: "resume", merge_failed: "resolve",
+};
+
+function canDo(item: WaitingItem | null, resting: RestingItem | null, runs: boolean): ThreadActions["can"] {
+  if (runs) return { branch: "q-990" };
+  if (item?.kind === "start_pick") return { branch: "q-990", start_now: "u-7", queue: "u-7", stop_waiting: "u-7" };
+  if (resting) return { branch: "q-990", ...Object.fromEntries(resting.can.map((action) => [action, resting.id])) };
+  const step = item && NEXT_STEP[item.kind];
+  return { branch: "q-990", close: "q-990", ...(step && { [step]: "q-990" }) };
+}
+
+const itemOf = ({ until: _until, ...item }: SnoozedItem): WaitingItem => item;
+
 /** A short made-up exchange, so every row on every screen leads somewhere. */
 function shortThread(summary: ThreadSummary): ThreadResponse {
   const live = busyHome.running.find((s) => s.thread_id === summary.id) ?? null;
   const old = summary.id === OLD_THREAD;
   const put = busyHome.snoozed.find((s) => s.thread_id === summary.id);
-  const asks = !live && busyHome.waiting.some((w) => w.thread_id === summary.id);
+  const item = (!live && busyHome.waiting.find((w) => w.thread_id === summary.id)) || (put ? itemOf(put) : null);
+  const resting = busyHome.resting.find((r) => r.thread_id === summary.id) ?? null;
   const actions: ThreadActions = {
+    ...NO_ACTIONS,
     stop: live && live.state !== "queued" ? live.instance_id : null,
-    branch: null,
-    later: put ? { until: put.until } : asks ? { until: null } : null,
+    later: put ? { until: put.until } : item ? { until: null } : null,
+    can: canDo(item, resting, live !== null),
+    open: item?.kind === "open_items" ? ["Which price per metre?", "The last day of the season"] : [],
+    answers: live ? {} : { [fakeId(3)]: "q-990" },
   };
   const minutes = (NOW - summary.last_activity_at) / 60;
   const r = recorder(summary.id, 46_000);
@@ -34,7 +53,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
     if (!live) {
       const failed = summary.state === "failed";
       r.add(minutes, "progress", "", { state: failed ? "failed" : "finished" }, { msg: 2, run: "q-990" });
-      const kind = busyHome.waiting.find((w) => w.thread_id === summary.id)?.kind;
+      const kind = item?.kind;
       r.add(minutes, "result", summary.last_line, {
         buttons: kind === "choice_pick" ? [choices("q-990", "The first", "The second")] : [],
         status: failed ? "failed" : "completed", origin: "direct", mode: "explore",
@@ -54,7 +73,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   return {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
-    resting: busyHome.resting.find((r) => r.thread_id === summary.id) ?? null,
+    resting, item,
     family: null, live_page: false, voice: true, settings: settings(),
   };
 }

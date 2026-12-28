@@ -460,8 +460,9 @@ def strip_literals(text: str) -> str:
 # --- Door state: requests, hold markers, flagged names -------------------
 
 
-def add_request(name: str, repo: str, channel_id: str, session_id: str | None) -> str | None:
-    """Record a /secret request. None when the same one is already pending."""
+def add_request(name: str, repo: str, channel_id: str, session_id: str | None, reason: str = "") -> str | None:
+    """Record a /secret request. None when the same one is already pending.
+    ``reason`` is the session's own words, and the caller took every value out."""
     with _lock:
         data = _read_unlocked()
         for req in data["requests"].values():
@@ -470,12 +471,21 @@ def add_request(name: str, repo: str, channel_id: str, session_id: str | None) -
         token = secrets.token_urlsafe(9).replace("-", "x").replace("_", "y")
         data["requests"][token] = {
             "name": name, "repo": repo, "channel_id": channel_id, "session_id": session_id,
-            "created_at": time.time(),
+            "reason": reason, "created_at": time.time(),
         }
         while len(data["requests"]) > _REQUESTS_MAX:
             data["requests"].pop(next(iter(data["requests"])))
         _write_unlocked(data)
     return token
+
+
+def place_request(token: str, msg_id: str) -> None:
+    """Note which message asks, so an answer from the own app can settle it."""
+    with _lock:
+        data = _read_unlocked()
+        if req := data["requests"].get(token):
+            req["msg_id"] = msg_id
+            _write_unlocked(data)
 
 
 def pending_requests() -> dict[str, dict]:

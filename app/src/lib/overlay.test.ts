@@ -10,9 +10,9 @@ const thread = (id: string, state: ThreadState, parent: ThreadSummary["parent"] 
   id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, discord_url: "https://discord.com/x", pinned: false, parent,
 });
 const asks = (threadId: string, since: number | null = SENT - 60, kind = "your_turn"): WaitingItem => ({
-  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, hidden: false, discord_url: null,
+  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, hidden: false, actions: [], about: [], stamp: null, busy: false, discord_url: null,
 });
-const page = (some: Partial<ActiveSessions> = {}): ActiveSessions => ({ generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [], ...some });
+const page = (some: Partial<ActiveSessions> = {}): ActiveSessions => ({ generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [], outcomes: [], ...some });
 const send = (threadId: string, at: number | null = SENT): OnItsWay => ({ threadId, title: `Thread ${threadId}`, repo: "harbor", at });
 const where = (active: ActiveSessions) => {
   const { inbox, working, resting } = groupSessions(active);
@@ -60,7 +60,7 @@ describe("a session you just sent something to", () => {
   });
   it("does not rest any more, until the bot says that it does again", () => {
     const rests = (since: number) =>
-      ({ thread_id: "7", repo: "harbor", title: "Thread 7", why: "wake", what: "", since, until: NOW + 3600, count: 0, can: [] }) as const;
+      ({ id: "w-7", thread_id: "7", repo: "harbor", title: "Thread 7", why: "wake", what: "", since, until: NOW + 3600, count: 0, can: [] }) as const;
     const page7 = (since: number) => page({ resting: [{ ...rests(since), can: [] }] });
     expect(where(page7(SENT - 60))).toEqual({ ...INBOX, inbox: 0, resting: 1 });
     expect(where(layOver(page7(SENT - 60), [send("7")]))).toEqual(WORKING);

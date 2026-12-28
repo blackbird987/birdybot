@@ -20,12 +20,13 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from bot.app_server import offers
 from bot.app_server.branches import Git
 from bot.app_server.capture import Capture, Run
 from bot.app_server.events import LogIndex, Page
 from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
-from bot.app_server.text import plain_line
+from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
 from bot.engine import recap, waiting
 from bot.engine.chain_git import branch_offer
@@ -36,6 +37,7 @@ from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
 TITLE_CHARS = 140
 LINE_CHARS = 200
 HEADLINE_CHARS = 100
+ABOUT_CHARS = 2000    # a line of what is shown before a tap, which is best not cut
 ARCHIVE_PAGE = 20
 FAMILY_PAGE = 30
 # Helpers that were started within this time of each other are one round.
@@ -291,7 +293,7 @@ class World:
     def _count_helper(self, parent: str, tid: str) -> None:
         known = self._others.get(parent)
         self._others[parent] = Rest(
-            parent, "others", min(created_at(tid), known.since if known else self.now),
+            parent, parent, "others", min(created_at(tid), known.since if known else self.now),
             count=1 + (known.count if known else 0))
 
     def _rest_of(self, tid: str) -> Rest | None:
@@ -427,12 +429,21 @@ class World:
             "detail": plain_line(item.detail, LINE_CHARS),
             "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
             "discord_url": self._link(channel) if channel else None,
+        } | self._item_offer(item.key)
+
+    def _item_offer(self, key: str) -> dict:
+        """What can be done about it here, with what the owner has to see first."""
+        offer = offers.for_item(self._cap, key) or offers.ItemOffer()
+        return {
+            "actions": list(offer.actions), "stamp": offer.stamp, "busy": offer.busy,
+            "about": [{"what": what, "lines": exact_lines("\n".join(lines), ABOUT_CHARS)}
+                      for what, lines in offer.about],
         }
 
     def _public_rest(self, rest: Rest) -> dict:
         tid = rest.thread_id
         return {
-            "thread_id": tid, "repo": self._repo_of(tid), "title": self.title(tid), "why": rest.why,
+            "id": rest.id, "thread_id": tid, "repo": self._repo_of(tid), "title": self.title(tid), "why": rest.why,
             "what": plain_line(rest.what, LINE_CHARS), "since": rest.since, "until": rest.until,
             "count": rest.count, "can": list(rest.can),
         }
@@ -452,6 +463,9 @@ class World:
             "snoozed": [self._public_item(i, tid) | {"back_at": None, "until": i.back_at}
                         for tid, i in sorted(self._snoozed.items(), key=lambda s: s[1].back_at)
                         if wanted(self._item_repo(i, tid), tid)],
+            "outcomes": [{"key": o.key, "repo": o.repo, "title": plain_line(o.title, TITLE_CHARS),
+                          "text": plain_line(o.text, LINE_CHARS), "ok": o.ok, "at": o.at}
+                         for o in self._cap.desk.outcomes if wanted(o.repo, None)],
         }
 
     def _repo_summary(self, name: str) -> dict:
@@ -514,12 +528,13 @@ class World:
 
     def thread(self, tid: str, page: Page) -> dict:
         begun = self._log.started_at
-        rest = self._rest_of(tid)
+        rest, item = self._rest_of(tid), self._item_of.get(tid)
         return {
             "thread": self._summary(tid), "events": page.events, "next_after": page.next_after,
             "has_more": page.has_more, "has_earlier": page.has_earlier, "latest_id": page.latest_id,
             "log_started_at": begun if begun is not None and created_at(tid) < begun else None,
             "live": self._live.get(tid), "resting": self._public_rest(rest) if rest else None,
+            "item": self._public_item(item, tid) if item and tid not in self._live else None,
             "family": self._family(tid), "actions": self._actions(tid),
             "settings": self._settings(self._threads[tid]),
         }
@@ -564,6 +579,14 @@ class World:
                 "into": offer.inst.original_branch, "busy": offer.busy,
             },
             "later": self._later(tid),
+        } | self._more(tid)
+
+    def _more(self, tid: str) -> dict:
+        found = offers.for_thread(self._cap, self._rests, tid, self._item_of.get(tid))
+        return {
+            "can": {what: about for what, about in found.can.items()
+                    if what != "close" or self._states[tid] != "closed"},
+            "open": [plain_line(line, LINE_CHARS) for line in found.open], "answers": found.answers,
         }
 
     def _later(self, tid: str) -> dict | None:

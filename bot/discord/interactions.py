@@ -231,7 +231,8 @@ async def _handle_update_card(
         await interaction.edit_original_response(content=f"{card}\n{line}"[:2000], view=view)
 
     if action == auto_update.LATER_ACTION:
-        await note("Left for later. Apply stays on this card.", _buttons_to_view(
+        later = taps.leave_update(bot, sha)
+        await note(later.text, None if not later.done else _buttons_to_view(
             [[ButtonSpec("Apply update", f"{auto_update.APPLY_ACTION}:{sha}")]],
         ))
         return

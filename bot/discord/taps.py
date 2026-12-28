@@ -15,11 +15,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import partial
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from bot import auto_update, replay_queue, vault
 from bot.engine import waiting
@@ -39,8 +40,9 @@ class Tap:
 
     state: Literal["done", "stale", "refused"]
     text: str
-    after: Callable[[], Awaitable[None]] | None = None
-    # The entry of the queue file it was about, for its card in Discord.
+    after: Callable[[], Awaitable[Any]] | None = None
+    # What it was about (an entry of the queue file, a request), for its card in
+    # Discord. Never empty when a key or a parent was settled.
     entry: dict | None = None
 
     @property
@@ -173,13 +175,14 @@ def parked_run(bot: ClaudeBot, instance_id: str, *, start: bool) -> Tap:
 def resume_parent(bot: ClaudeBot, token: str, channel_id: str) -> Tap:
     """Hand a parent what its helpers came back with. It is no word of the owner's,
     so the count of what one message may start goes on."""
-    from bot.discord.orchestrator import pop_resume_payload
+    from bot.discord.orchestrator import pop_resume_payload, resume_card
+    card = resume_card(bot, token)
     prompt = pop_resume_payload(bot, token)
     waiting.notify_changed()
     if prompt is None:
         return Tap("stale", "Resume payload expired or already consumed.")
     return Tap("done", "Going on.", partial(
-        bot._replay_to_thread, channel_id, prompt, source="callback_resume"))
+        bot._replay_to_thread, channel_id, prompt, source="callback_resume"), {"msg_id": card})
 
 
 # --- A key a session asked for -------------------------------------------------
@@ -199,18 +202,18 @@ def key_request(
         return Tap("stale", "That request is gone.")
     name, repo = req["name"], req["repo"]
     if not allow:
-        return Tap("done", f"Denied: {repo} does not get `{name}`.")
+        return Tap("done", f"Denied: {repo} does not get `{name}`.", None, req)
     if not granted:
         return Tap("stale", f"`{name}` no longer exists.")
     chain = bot._store.get_autopilot_chain_meta(req.get("session_id"))
     if chain and chain.get("status") in ("running", "paused"):
-        return Tap("done", f"Allowed: {repo} can use `{name}`, from its next session on.")
+        return Tap("done", f"Allowed: {repo} can use `{name}`, from its next session on.", None, req)
     return Tap("done", f"Allowed: {repo} can use `{name}`.", partial(
         bot._replay_to_thread, req["channel_id"],
         f"The owner allowed your request: ${name} is now in your environment. Carry on.",
         repo_name=repo, source="secret_allow", is_owner=True,
         user_id=str(user_id), user_name=user_name,
-    ))
+    ), req)
 
 
 # --- An update of the bot ------------------------------------------------------
@@ -233,6 +236,14 @@ async def apply_update(bot: ClaudeBot, sha: str) -> auto_update.ApplyOutcome:
 async def finish_update(bot: ClaudeBot, outcome: auto_update.ApplyOutcome) -> None:
     await auto_update.finish_update(
         bot._runner, bot._notifier, outcome.n_commits, outcome.latest_msg)
+
+
+def leave_update(bot: ClaudeBot, sha: str) -> Tap:
+    """Off the lists for a day. The card in Discord keeps its Apply button."""
+    if not auto_update.leave_for_later(bot._store, sha, time.time() + waiting.DAY):
+        return Tap("stale", "This update was replaced by a newer one.")
+    waiting.notify_changed()
+    return Tap("done", "Left for later. Apply stays on this card.")
 
 
 # --- A second session from the same conversation -------------------------------

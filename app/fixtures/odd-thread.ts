@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, LOG_STARTED, minutesAgo, recorder, threadUrl } from "./build";
+import { choices, fakeId, LOG_STARTED, minutesAgo, NO_ACTIONS, recorder, threadUrl } from "./build";
 import { settings } from "./settings";
 import hostile from "./texts/hostile.md?raw";
 
@@ -95,7 +95,8 @@ export const oddThread: ThreadResponse = {
   log_started_at: LOG_STARTED,
   resting: null,
   live: null,
-  actions: { stop: null, branch: null, later: null },
+  actions: { ...NO_ACTIONS, can: { close: "q-990" } },
+  item: null,
   family: null,
   live_page: false,
   voice: true,

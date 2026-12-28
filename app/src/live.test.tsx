@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { ActionRequest, BranchAction, PickRequest, SayRequest, SnoozeRequest, ThreadResponse } from "../contract";
-import { fakeId, NOW, recorder } from "../fixtures/build";
+import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, repoPage, summaries } from "../fixtures/home";
 import { RESULTS_REPO } from "../fixtures/live";
@@ -305,7 +305,7 @@ function talk() {
   const page = (more: Partial<ThreadResponse> = {}): ThreadResponse => ({
     thread: TALK, events: [...r.events], next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
     latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, resting: null,
-    actions: { stop: null, branch: null, later: null }, family: null, live_page: false, voice: true, settings: settings(), ...more,
+    actions: NO_ACTIONS, item: null, family: null, live_page: false, voice: true, settings: settings(), ...more,
   });
   return { r, page };
 }
@@ -1365,8 +1365,8 @@ describe("merge, discard and stop", () => {
   const STALE = "This branch can't be merged or discarded right now. Nothing was done.";
   const OVER = "That run is already over. Nothing was stopped.";
   const branch: BranchAction = { instance_id: "t-90", name: "work/t-90", into: "main", busy: false };
-  const offer = (change: Partial<BranchAction> = {}) => ({ actions: { stop: null, branch: { ...branch, ...change }, later: null } });
-  const nothing = { actions: { stop: null, branch: null, later: null } };
+  const offer = (change: Partial<BranchAction> = {}) => ({ actions: { ...NO_ACTIONS, branch: { ...branch, ...change } } });
+  const nothing = { actions: NO_ACTIONS };
   const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
   const noButton = (name: string) => expect(screen.queryByRole("button", { name })).toBeNull();
   const tap = (name: string) => fireEvent.click(button(name));
@@ -1392,7 +1392,7 @@ describe("merge, discard and stop", () => {
     expect(within(card()).queryByRole("link")).toBeNull();
     const place = card();
     tap("Merge");
-    expect(it.told).toEqual([{ path, id: ID, action: "merge", instance_id: "t-90" }]);
+    expect(it.told).toEqual([{ path, id: ID, action: "merge", target: "t-90", message_id: null }]);
     await says("Asking to merge work/t-90");
     // It is still the same card, and what was tapped is gone from it.
     expect(document.activeElement).toBe(place);
@@ -1429,7 +1429,7 @@ describe("merge, discard and stop", () => {
     tap("Discard the work");
     expect(document.activeElement).toBe(card());
     await says("Discarding work/t-90");
-    expect(it.told).toEqual([{ path, id: ID, action: "discard", instance_id: "t-90" }]);
+    expect(it.told).toEqual([{ path, id: ID, action: "discard", target: "t-90", message_id: null }]);
     it.says(nothing);
     await news();
     await noCard();
@@ -1554,7 +1554,7 @@ describe("merge, discard and stop", () => {
   });
 
   const run = { instance_id: "q-92", thread_id: TALK.id, title: TALK.title, repo: TALK.repo, headline: "Building", activity: "Edits a file", state: "running", started_at: NOW - 60 };
-  const running = { live: run as NonNullable<ThreadResponse["live"]>, actions: { stop: "q-92", branch: null, later: null } };
+  const running = { live: run as NonNullable<ThreadResponse["live"]>, actions: { ...NO_ACTIONS, stop: "q-92" } };
 
   it("stops a run after a second tap", async () => {
     const wait = later();
@@ -1568,7 +1568,7 @@ describe("merge, discard and stop", () => {
     expect(document.activeElement).toBe(button("Stop"));
     tap("Stop");
     tap("Stop the run");
-    expect(it.told).toEqual([{ path, id: ID, action: "stop", instance_id: "q-92" }]);
+    expect(it.told).toEqual([{ path, id: ID, action: "stop", target: "q-92", message_id: null }]);
     await screen.findByText("Asking to stop");
     noButton("Stop");
     await wait.answer(sent);
@@ -1608,7 +1608,7 @@ describe("merge, discard and stop", () => {
 
   it("offers no stop for what can't be stopped", async () => {
     const it = session();
-    it.says({ ...running, actions: { stop: null, branch: null, later: null } });
+    it.says({ ...running, actions: NO_ACTIONS });
     const container = await enter();
     expect(container.textContent).toContain("Edits a file");
     noButton("Stop");
@@ -1628,8 +1628,8 @@ describe("putting a session off", () => {
   const path = `threads/${TALK.id}/snooze`;
   const [hour] = laterOptions(NOW);
   const morning = laterOptions(NOW).at(-1)!;
-  const inbox = { actions: { stop: null, branch: null, later: { until: null } } };
-  const off = (until: number) => ({ actions: { stop: null, branch: null, later: { until } } });
+  const inbox = { actions: { ...NO_ACTIONS, later: { until: null } } };
+  const off = (until: number) => ({ actions: { ...NO_ACTIONS, later: { until } } });
   const sheet = () => screen.getByRole("dialog");
   const pick = (name: string) => fireEvent.click(within(sheet()).getByRole("button", { name: new RegExp(`^${name}`) }));
   const later = (title = TALK.title) => fireEvent.click(screen.getByRole("button", { name: `Later: ${title}` }));

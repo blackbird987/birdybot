@@ -11,6 +11,7 @@ import asyncio
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -252,7 +253,7 @@ async def scenario_tap_gates(repos: Repos) -> None:
     def tap(action: str, is_owner: bool):
         bot = MagicMock()
         bot._check_access.return_value = SimpleNamespace(allowed=True, is_owner=is_owner)
-        bot._runner, bot._notifier = runner, notifier
+        bot._runner, bot._notifier, bot._store = runner, notifier, store
         interaction = MagicMock()
         interaction.data = {"custom_id": f"{action}:{sha}"}
         interaction.response.is_done.return_value = True
@@ -276,6 +277,17 @@ async def scenario_tap_gates(repos: Repos) -> None:
     check("Later leaves Apply on the card",
           [c.custom_id for c in kept.children] == [f"auto_update_apply:{sha}"])
     check("and moves nothing", repos.head() == before)
+    left = auto_update.later_until(store) - time.time()
+    check("and the update is off the lists for a day", 86_000 < left <= 86_400, left)
+
+    store.set_platform_state("auto_update", {"carded_sha": "b" * 40})
+    bot, interaction = tap(auto_update.LATER_ACTION, is_owner=True)
+    await interactions.handle(bot, interaction)
+    check("Later on a card that a newer one replaced says so and drops its buttons",
+          interaction.edit_original_response.await_args.kwargs["view"] is None
+          and "replaced by a newer one" in interaction.edit_original_response.await_args.kwargs["content"])
+    check("and leaves the newer one on the lists", not auto_update.later_until(store))
+    store.set_platform_state("auto_update", {"carded_sha": sha})
 
     pip_calls.clear()
     bot, interaction = tap(auto_update.APPLY_ACTION, is_owner=True)

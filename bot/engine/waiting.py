@@ -422,6 +422,8 @@ def _update_ready(c: _Ctx) -> Iterable[WaitingItem]:
     at = _num(auto_update.carded_at(c.store))
     if not sha or at is None or not c.fresh(at, UPDATE_MAX_AGE):
         return
+    if c.now < auto_update.later_until(c.store):
+        return  # the owner said Later
     if c.git.is_ancestor(str(config._PROJECT_ROOT), sha, "HEAD") is not False:
         return  # applied already, or git could not say
     yield c.item("update_ready", f"update:{sha}", title="Bot update",

@@ -30,6 +30,7 @@ BOTH: tuple[Can, ...] = ("start_now", "stop_waiting")
 
 @dataclass(frozen=True, slots=True)
 class Rest:
+    id: str                       # of what waits, so a tap ends this one and no later one
     thread_id: str
     why: Why
     since: float
@@ -52,7 +53,7 @@ class Rests:
 
 def _start(h: Held) -> Rest:
     # A restart is over in a minute, and nobody can go before it.
-    return Rest(h.thread_id, h.why, h.asked_at, h.prompt, h.until, can=() if h.why == "restart" else BOTH)
+    return Rest(h.id, h.thread_id, h.why, h.asked_at, h.prompt, h.until, can=() if h.why == "restart" else BOTH)
 
 
 def _wait(cap: Capture, w: Wait, since: float) -> Rest:
@@ -61,7 +62,7 @@ def _wait(cap: Capture, w: Wait, since: float) -> Rest:
         why, until = "brake", cap.brake.lifts_at
     elif w.why == "watch" and not _is_late(cap, w):
         until = None              # when it gives up says nothing about the job
-    return Rest(w.thread_id, why, since, w.what, until,
+    return Rest(w.id, w.thread_id, why, since, w.what, until,
                 can=("stop_waiting",) if w.owner_started else BOTH)
 
 

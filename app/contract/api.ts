@@ -25,6 +25,40 @@ export interface WaitingItem {
   hidden: boolean;
   /** Where to answer it: its thread, or the card of something without one. */
   discord_url: string | null;
+  /**
+   * What can be done about it from here. Only for what is not a session: what can
+   * be done to one is in its `ThreadActions`.
+   */
+  actions: ItemAction[];
+  /** What the owner has to see before they choose one. */
+  about: ItemFact[];
+  /** Of the command in `about`. Goes back with the action, so nothing else is approved. */
+  stamp: string | null;
+  /** It is being done, wherever that was started. */
+  busy: boolean;
+}
+
+/** Something that waits for the owner without being a session. */
+export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline";
+
+export interface ItemFact {
+  what: "key" | "project" | "reason" | "command" | "changes" | "last_try" | "commits" | "question";
+  /**
+   * At least one, in the words of whoever wrote it. A `command` of only `self`
+   * means that the bot restarts itself.
+   */
+  lines: string[];
+}
+
+/** How something from this app ended, when nothing else shows it any more. */
+export interface Outcome {
+  /** The `key` of the `WaitingItem` it was. */
+  key: string;
+  repo: string | null;
+  title: string;
+  text: string;
+  ok: boolean;
+  at: number;
 }
 
 /** Put off by the owner. It comes back by itself, sooner when something new happens. */
@@ -38,6 +72,8 @@ export interface SnoozedItem extends WaitingItem {
  * not `waiting`, which is the opposite: that one needs the owner.
  */
 export interface RestingItem {
+  /** What an action on it is about, see `ThreadActions.can`. */
+  id: string;
   thread_id: string;
   repo: string;
   title: string;
@@ -231,6 +267,8 @@ export interface ActiveSessions {
   snoozed: SnoozedItem[];
   /** Families with a member, or a parent, that is in one of the four above. */
   families: FamilySummary[];
+  /** The last ones of a quarter of an hour, newest first. */
+  outcomes: Outcome[];
 }
 
 export interface HomeResponse extends ActiveSessions {
@@ -367,7 +405,22 @@ export interface ThreadActions {
   branch: BranchAction | null;
   /** Null when nothing here waits for the owner, so there is nothing to put off. */
   later: LaterAction | null;
+  /** The rest, each with what it is about. Send that back with it. */
+  can: { [action in MoreAction]?: string };
+  /** What closing it would leave undone. */
+  open: string[];
+  /** The answers a new session can go on from: `message_id` of the event to the target. */
+  answers: { [message_id: string]: string };
 }
+
+/**
+ * `start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held.
+ * `queue`: such a start, after the limit. `continue`: a chain that paused.
+ * `resume`: a parent whose helpers are done. `resolve`: a merge that failed.
+ * `branch`: a new session that knows all of this one, and leaves it alone.
+ */
+export type MoreAction =
+  | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch";
 
 /** To put a session off, or to have it back. */
 export interface LaterAction {
@@ -396,6 +449,8 @@ export interface ThreadResponse {
    * owner can end it, so that it can still be started or stopped here.
    */
   resting: RestingItem | null;
+  /** What it waits for the owner with. Also when that is put off or old, and never while it runs. */
+  item: WaitingItem | null;
   actions: ThreadActions;
   /** The family it is in, as the parent or as a member. */
   family: FamilySummary | null;
@@ -613,9 +668,9 @@ export interface PickRequest {
 }
 
 /** Everything that can be done to a session from here, besides talking to it. */
-export type SessionAction = "merge" | "discard" | "stop";
+export type SessionAction = "merge" | "discard" | "stop" | MoreAction;
 
-/** The same as Merge, Discard or Kill in Discord. */
+/** What `ThreadActions` offers. Answered with a `StartResponse`: `branch` gives the new session. */
 export interface ActionRequest {
   /**
    * Like the one of `SayRequest`.
@@ -623,8 +678,44 @@ export interface ActionRequest {
    */
   id: string;
   action: SessionAction;
-  /** The one that `ThreadActions` named. */
-  instance_id: string;
+  /** What `ThreadActions` offered it for: a run, a wake, or what else it named. */
+  target: string;
+  /** For `branch` from an answer that is not the last: its `message_id`. */
+  message_id?: string | null;
+}
+
+/** What a `WaitingItem` offers. */
+export interface ItemActionRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  /** `WaitingItem.key`. */
+  key: string;
+  action: ItemAction;
+  /** `WaitingItem.stamp`. */
+  stamp?: string | null;
+}
+
+export type HoldChoice = "secret" | "not_secret" | "private_key";
+
+/** What the bot asks about a message it holds. Never with any part of what it found. */
+export interface HoldQuestion {
+  hold: string;
+  text: string;
+  choices: HoldChoice[];
+}
+
+/** Answers it, at `sends/{id}/answer` with the id of the message. */
+export interface HoldAnswerRequest {
+  /**
+   * Of this answer. Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  hold: string;
+  choice: HoldChoice;
 }
 
 /** Puts a session off until later. It is not a message, and nothing is posted. */
@@ -649,8 +740,8 @@ export interface SettingsRequest extends ChosenSettings {
 
 export interface SentResponse {
   /**
-   * `held`: it may hold a secret. The bot asks about it in Discord, and it goes
-   * on from there when the owner says so.
+   * `held`: it may hold a secret. The bot asks about it, and it goes on when the
+   * owner has answered.
    */
   state: "sent" | "held";
   /**
@@ -658,6 +749,8 @@ export interface SentResponse {
    * repeat. Null while it is held.
    */
   at: number | null;
+  /** While it is held. Null when that was answered this very moment. */
+  question: HoldQuestion | null;
 }
 
 /**

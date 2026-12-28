@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, minutesAgo, recorder, threadUrl } from "./build";
+import { choices, fakeId, minutesAgo, NO_ACTIONS, recorder, threadUrl } from "./build";
 import { BOOKLET, branched } from "./families";
 import { sketches } from "./pictures";
 import { settings } from "./settings";
@@ -143,7 +143,8 @@ export const mainThread: ThreadResponse = {
     context_pct: 41,
     state: "running",
   },
-  actions: { stop: "t-906", branch: null, later: null },
+  actions: { ...NO_ACTIONS, stop: "t-906" },
+  item: null,
   family: null,
   live_page: true,
   voice: true,

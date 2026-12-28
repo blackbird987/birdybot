@@ -19,7 +19,7 @@ const child = (id: string, round: number | null, state?: ThreadState, repo = "ha
 };
 const waits = (threadId: string | null, kind: string, ago = 60): WaitingItem => ({
   kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "",
-  since: NOW - ago, back_at: null, hidden: false, discord_url: null,
+  since: NOW - ago, back_at: null, hidden: false, actions: [], about: [], stamp: null, busy: false, discord_url: null,
 });
 const runs = (threadId: string, ago = 60, headline = ""): LiveSession => ({
   instance_id: `q-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, headline, activity: "",
@@ -35,7 +35,7 @@ const family = (active: ThreadSummary[], done: FamilySummary["done"] = []): Fami
     },
   };
 };
-const NOTHING: ActiveSessions = { generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [] };
+const NOTHING: ActiveSessions = { generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [], outcomes: [] };
 const group = (some: Partial<ActiveSessions>, threads?: ThreadSummary[]) => {
   const { inbox, working, resting, pinned, notices } = groupSessions({ ...NOTHING, ...some }, threads);
   const keys = (entries: Entry[]) => entries.map((e) => e.key);
@@ -44,7 +44,7 @@ const group = (some: Partial<ActiveSessions>, threads?: ThreadSummary[]) => {
 const NONE = { inbox: [], working: [], resting: [], pinned: [], notices: [] };
 /** Wakes by itself. */
 const rests = (threadId: string, until: number | null = NOW + 3600, more: Partial<RestingItem> = {}): RestingItem => ({
-  thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, why: "wake", what: "", since: NOW - 60, until, count: 0, can: [], ...more,
+  id: `w-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, why: "wake", what: "", since: NOW - 60, until, count: 0, can: [], ...more,
 });
 /** Put off for an hour. */
 const off = (threadId: string, kind = "your_turn", ago = 60): SnoozedItem => ({ ...waits(threadId, kind, ago), until: NOW + 3600 });

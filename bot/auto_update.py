@@ -76,10 +76,29 @@ def carded_at(store) -> float | None:
     return store.get_platform_state(_STATE_KEY).get("carded_at")
 
 
-def _record_carded(store, sha: str | None) -> None:
-    store.set_platform_state(
-        _STATE_KEY, {"carded_sha": sha, "carded_at": time.time()} if sha else {},
-    )
+def carded_subjects(store) -> list[str]:
+    """What that card said is in the update: cleaned subjects, newest first."""
+    return list(store.get_platform_state(_STATE_KEY).get("carded_subjects") or [])
+
+
+def leave_for_later(store, sha: str, until: float) -> bool:
+    """Keep the carded update off the "Needs you" lists until then. The card keeps
+    its Apply button. False when another update was carded since."""
+    state = dict(store.get_platform_state(_STATE_KEY) or {})
+    if not sha or state.get("carded_sha") != sha:
+        return False
+    store.set_platform_state(_STATE_KEY, state | {"later_until": until})
+    return True
+
+
+def later_until(store) -> float:
+    return float(store.get_platform_state(_STATE_KEY).get("later_until") or 0)
+
+
+def _record_carded(store, sha: str | None, commits: list[str]) -> None:
+    store.set_platform_state(_STATE_KEY, {
+        "carded_sha": sha, "carded_at": time.time(), "carded_subjects": _subjects(commits),
+    } if sha else {})
 
 
 def current_card_custom_id(store) -> str | None:
@@ -103,11 +122,17 @@ def _subject_of(oneline: str) -> str:
     return oneline.split(" ", 1)[1] if " " in oneline else oneline
 
 
-def _card_text(sha: str, branch: str, commits: list[str], n_files: int | None) -> str:
-    """The card's text, from ``git log --oneline`` lines, newest first."""
+def _subjects(commits: list[str]) -> list[str]:
+    """What to show of ``git log --oneline`` lines."""
     subjects = [_clean_subject(_subject_of(line)) for line in commits[:_MAX_SUBJECTS]]
     if len(commits) > _MAX_SUBJECTS:
         subjects.append(f"...and {len(commits) - _MAX_SUBJECTS} more")
+    return subjects
+
+
+def _card_text(sha: str, branch: str, commits: list[str], n_files: int | None) -> str:
+    """The card's text, from ``git log --oneline`` lines, newest first."""
+    subjects = _subjects(commits)
     files = f"{n_files} file(s) changed" if n_files is not None else "changed files unknown"
     body = "\n".join(subjects)
     return (
@@ -134,7 +159,7 @@ async def _offer_update(
     # that is out but not yet on record, and put back if nothing was delivered:
     # the first poll runs before Discord is up, and a card marked sent that never
     # went out would hold the update back until the next commit.
-    _record_carded(store, remote_sha)
+    _record_carded(store, remote_sha, commits)
     delivered = await notifier.broadcast(
         _card_text(remote_sha, branch, commits, n_files),
         buttons=[[

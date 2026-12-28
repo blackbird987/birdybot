@@ -11,7 +11,7 @@ import { type Entry, type Groups, groupSessions, isFamilyActive, waitingGroup } 
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
-  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type RepoResponse, type SentResponse,
+  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type Outcome, type RepoResponse, type SentResponse,
   type StartResponse, type ThreadResponse,
 } from ".";
 
@@ -44,6 +44,8 @@ interface Answers {
   devices: DevicesResponse;
   /** Sessions that wait for a time, a job, a limit or each other, and some that asked long ago. */
   with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
+  with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
+  outcomes: Outcome[];
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -69,7 +71,8 @@ describe("the server's answers", () => {
       for (const page of pages) expect(errorsOf("ArchivePage", page), name).toEqual([]);
     }
     for (const [id, page] of Object.entries(answers.families)) expect(errorsOf("FamilyPage", page), id).toEqual([]);
-    for (const page of [...answers.threads, answers.after_sending, answers.snoozed.thread, ...Object.values(answers.with_actions)]) {
+    const invented = [answers.with_actions, answers.with_waits.threads, answers.with_items.threads].flatMap((pages) => Object.values(pages));
+    for (const page of [...answers.threads, answers.after_sending, answers.snoozed.thread, ...invented]) {
       expect(errorsOf("ThreadResponse", page), page.thread.title).toEqual([]);
       for (const event of page.events.filter(isKnownEvent)) {
         expect(errorsOf("KnownEvent", event), `${page.thread.title}: ${event.kind} ${event.id}`).toEqual([]);
@@ -77,8 +80,9 @@ describe("the server's answers", () => {
       expect(() => foldThread(page.events), page.thread.title).not.toThrow();
     }
     for (const error of answers.errors) expect(errorsOf("ErrorResponse", error)).toEqual([]);
-    for (const sent of answers.sent) expect(errorsOf("SentResponse", sent)).toEqual([]);
-    expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held", "sent"]);
+    for (const sent of answers.sent) expect(errorsOf("thread_id" in sent ? "StartResponse" : "SentResponse", sent)).toEqual([]);
+    expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held", "sent", "sent"]);
+    expect(answers.sent[1]!.question?.choices).toEqual(["secret", "not_secret"]);
     for (const [name, page] of Object.entries(answers.live)) expect(errorsOf("LivePageResponse", page), name).toEqual([]);
     for (const row of answers.live_rows) expect(errorsOf("LiveRowResponse", row), row.row.title).toEqual([]);
     for (const started of answers.started) expect(errorsOf("StartResponse", started)).toEqual([]);
@@ -104,15 +108,43 @@ describe("the server's answers", () => {
     const actions = Object.fromEntries(Object.entries(answers.with_actions).map(([name, page]) => [name, page.actions]));
     const later = { until: null };
     const branch = (id: string, busy = false) => ({ instance_id: id, name: `claude-bot/${id}`, into: "master", busy });
-    expect(actions).toEqual({
-      act_held: { stop: null, branch: branch("t-90"), later },
-      act_failed: { stop: null, branch: branch("t-91"), later },
-      act_resolving: { stop: "q-92", branch: null, later: null },
-      act_paused: { stop: null, branch: null, later },
-      act_busy: { stop: null, branch: { ...branch("q-94", true), name: "claude-bot/t-94" }, later },
-      act_gone: { stop: null, branch: null, later },
-      act_parked: { stop: null, branch: null, later: null },
-    });
+    const none = { stop: null, branch: null, later, open: [] };
+    expect(actions).toEqual(
+      Object.fromEntries(
+        Object.entries({
+          act_held: { ...none, branch: branch("t-90"), can: { branch: "t-90", close: "q-90" } },
+          act_failed: { ...none, branch: branch("t-91"), can: { branch: "t-91", resolve: "t-91", close: "t-91" } },
+          act_resolving: { ...none, stop: "q-92", later: null, can: { branch: "t-92" } },
+          act_paused: { ...none, can: { branch: "t-93", continue: "t-93", close: "t-93" } },
+          act_busy: { ...none, branch: { ...branch("q-94", true), name: "claude-bot/t-94" }, can: { branch: "t-94" } },
+          act_gone: { ...none, can: { branch: "t-95", close: "t-95" } },
+          act_parked: { ...none, later: null, can: { start_now: "q-96", stop_waiting: "q-96" } },
+        }).map(([name, can]) => [name, { ...can, answers: actions[name]!.answers }]),
+      ),
+    );
+    // A new session can go on from an answer, and only from one that is there.
+    for (const [name, { events }] of Object.entries(answers.with_actions)) {
+      const messages = new Set(events.map((event) => event.message_id));
+      for (const message of Object.keys(actions[name]!.answers)) expect(messages, name).toContain(message);
+    }
+  });
+
+  it("say what can be done about what is no session, and show it first", () => {
+    const { home } = answers.with_items;
+    expect(errorsOf("HomeResponse", home)).toEqual([]);
+    const items = new Map(home.waiting.map((item) => [item.kind, item]));
+    expect(items.get("secret_request")).toMatchObject({ actions: ["allow", "deny"], stamp: null });
+    expect(items.get("update_ready")).toMatchObject({ actions: ["apply", "later"], stamp: null });
+    expect(items.get("peer_run_once")).toMatchObject({ actions: ["run", "decline"], stamp: null });
+    // What is approved or run is the command that was shown.
+    const deploys = home.waiting.filter((item) => item.kind === "deploy");
+    expect(deploys.length).toBeGreaterThan(0);
+    for (const { key, actions, about, stamp } of deploys) {
+      expect(actions, key).toHaveLength(1);
+      expect(stamp, key).toBeTruthy();
+      expect(about.map(({ what }) => what), key).toContain("command");
+    }
+    expect(answers.outcomes.map(({ ok }) => ok)).toContain(true);
   });
 
   it("know a session that was put off by its state, and list it only there", () => {

@@ -299,7 +299,7 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
     def look() -> capture.Capture:
         return capture.take(
             store=store, runner=runner, forum_projects=bot._forums.forum_projects, now=time.time(),
-            guild_id=bot._guild_id, lobby_id=bot._lobby_channel_id)
+            guild_id=bot._guild_id, lobby_id=bot._lobby_channel_id, desk=inbox.desk())
 
     return AppServer(
         access=Access(config.APP_DEVICES_FILE),

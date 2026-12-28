@@ -4,9 +4,9 @@ Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
-merge, a discard, a stop, a setting, a new session, a device to add or forget,
-the pairing) must also come from a page of this server and be JSON, or a form for
-a message with voice or pictures in it.
+merge, a stop or another action, the answer to what is on hold, a setting, a new
+session, a device to add or forget, the pairing) must also come from a page of this
+server and be JSON, or a form for a message with voice or pictures in it.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -39,9 +39,10 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
 )
 from bot.app_server.model import BadCursor, World
+from bot.app_server.offers import ITEM_ACTIONS
 from bot.app_server.pictures import Gone, NotNow, Pictures
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
@@ -502,6 +503,8 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_with)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
+        app.router.add_post("/api/v1/items/action", self.item)
+        app.router.add_post("/api/v1/sends/{id}/answer", self.answer)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
         app.router.add_post("/api/v1/threads/{id}/settings", self.change_settings)
         app.router.add_post("/api/v1/devices", self.add_device)
@@ -710,16 +713,43 @@ class Api:
         return await self._send(request, asked, send)
 
     async def act(self, request: web.Request) -> web.Response:
-        """Merge, discard or stop. The list is fixed here: no other button of the
+        """What can be done to a session. The list is fixed: no other button of the
         bot can be pressed through this."""
         asked = await _sent_json(request, PAIR_BYTES)
-        action, instance_id = asked.get("action"), asked.get("instance_id")
-        if action not in ACTIONS or not isinstance(instance_id, str):
+        action, target, message_id = asked.get("action"), asked.get("target"), asked.get("message_id")
+        # Only a new session starts from one certain answer.
+        if (action not in ACTIONS or not isinstance(target, str)
+                or not (message_id is None or action == "branch" and isinstance(message_id, str))):
             raise Refused(400, "bad_request", "Send an action.")
         tid = request.match_info["id"]
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.act(tid, client_id, action, instance_id))
+            return self._started(client_id, await self._inbox.act(tid, client_id, action, target, message_id))
+
+        return await self._send(request, asked, send)
+
+    async def item(self, request: web.Request) -> web.Response:
+        """The same for what waits for the owner next to the sessions."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        key, action, stamp = asked.get("key"), asked.get("action"), asked.get("stamp")
+        if action not in ITEM_ACTIONS or not isinstance(key, str) or not isinstance(stamp, str | None):
+            raise Refused(400, "bad_request", "Send an action.")
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.item(client_id, key, action, stamp))
+
+        return await self._send(request, asked, send)
+
+    async def answer(self, request: web.Request) -> web.Response:
+        """What the owner says about a message that may hold a secret."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        hold, choice = asked.get("hold"), asked.get("choice")
+        if choice not in HOLD_CHOICES or not isinstance(hold, str):
+            raise Refused(400, "bad_request", "Send an answer.")
+        sent = request.match_info["id"]
+
+        async def send(answer_id: str) -> dict:
+            return self._sent(sent, await self._inbox.answer(sent, answer_id, hold, choice))
 
         return await self._send(request, asked, send)
 
@@ -805,11 +835,14 @@ class Api:
 
     def _sent(self, client_id: str, state: State) -> dict:
         """``SentResponse``."""
-        return {"state": state, "at": self._inbox.sent_at(client_id)}
+        open_one = self._inbox.question(client_id) if state == HELD else None
+        return {"state": state, "at": self._inbox.sent_at(client_id),
+                "question": open_one and {"hold": open_one.hold, "text": open_one.text,
+                                          "choices": list(open_one.choices)}}
 
     async def send_state(self, request: web.Request) -> web.Response:
         """What became of something an app sent and lost track of. ``held`` for as
-        long as it did not go to its session. The answer has no words in it."""
+        long as it did not go to its session. The answer has none of its words."""
         client_id = request.match_info["id"]
         thread_id = self._inbox.thread_of(client_id)
         if thread_id is None:

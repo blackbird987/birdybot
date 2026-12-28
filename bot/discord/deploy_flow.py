@@ -466,7 +466,8 @@ def start_deploy(
     bot: ClaudeBot, repo_name: str, channel: discord.abc.Messageable, channel_id: str,
 ) -> Tap:
     """Reboot or deploy a repo, as its config says. ``channel`` is where the status
-    goes, the repo's Control Room. Claims the repo: ``after`` must be run."""
+    goes, the repo's Control Room. Claims the repo: ``after`` must be run. It gives
+    whether the deploy worked and what went wrong, or None for a restart."""
     config = bot._store.get_deploy_config(repo_name)
     if not config or not config.get("approved"):
         return Tap("refused", "Deploy not configured or not approved.")
@@ -485,9 +486,9 @@ def start_deploy(
         text, work = "", _deploy_with_command(bot, repo_name, config, channel)
     _deploying.add(repo_name)  # No await between the check and this line.
 
-    async def go() -> None:
+    async def go() -> tuple[bool, str] | None:
         try:
-            await work
+            return await work
         finally:
             _deploying.discard(repo_name)
             asyncio.create_task(bot._forums.refresh_control_room(repo_name))
@@ -527,7 +528,7 @@ async def _reboot_self(bot: ClaudeBot, repo_name: str, channel_id: str) -> None:
 
 async def _deploy_with_command(
     bot: ClaudeBot, repo_name: str, config: dict, channel: discord.abc.Messageable,
-) -> None:
+) -> tuple[bool, str]:
     # One status message for the whole deploy, deleted at the end.
     status = await _start_deploy_status(channel, repo_name, "Pushing to origin…", store=bot._store)
 
@@ -550,3 +551,4 @@ async def _deploy_with_command(
             asyncio.create_task(_spawn_deploy_fix(bot, repo_name, config, output, err_summary))
     if status:
         await status.delete()
+    return success, err_summary

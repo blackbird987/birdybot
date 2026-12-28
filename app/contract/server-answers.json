@@ -13,7 +13,11 @@
     "since": 1799994000.0,
     "back_at": null,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000085"
+    "discord_url": "https://discord.com/channels/1/9000000000000000085",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
    },
    {
     "kind": "failed_run",
@@ -25,7 +29,11 @@
     "since": 1799902800.0,
     "back_at": null,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000076"
+    "discord_url": "https://discord.com/channels/1/9000000000000000076",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
    },
    {
     "kind": "ready_to_merge",
@@ -37,7 +45,11 @@
     "since": 1799931600.0,
     "back_at": null,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000078"
+    "discord_url": "https://discord.com/channels/1/9000000000000000078",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
    },
    {
     "kind": "your_turn",
@@ -49,13 +61,17 @@
     "since": 1799906400.0,
     "back_at": null,
     "hidden": false,
-    "discord_url": "https://discord.com/channels/1/9000000000000000075"
+    "discord_url": "https://discord.com/channels/1/9000000000000000075",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
    }
   ],
   "running": [
    {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000120",
+    "thread_id": "9000000000000000122",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -89,6 +105,7 @@
   ],
   "resting": [
    {
+    "id": "9000000000000000079",
     "thread_id": "9000000000000000079",
     "repo": "harbor",
     "title": "A calendar that works on a phone",
@@ -100,6 +117,7 @@
     "can": []
    },
    {
+    "id": "ab12",
     "thread_id": "9000000000000000077",
     "repo": "harbor",
     "title": "Print the week on one page",
@@ -112,6 +130,7 @@
    }
   ],
   "snoozed": [],
+  "outcomes": [],
   "families": [
    {
     "parent": {
@@ -136,13 +155,13 @@
     },
     "active": [
      {
-      "id": "9000000000000000120",
+      "id": "9000000000000000122",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000120",
+      "discord_url": "https://discord.com/channels/1/9000000000000000122",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000079",
@@ -153,13 +172,13 @@
       }
      },
      {
-      "id": "9000000000000000121",
+      "id": "9000000000000000123",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000121",
+      "discord_url": "https://discord.com/channels/1/9000000000000000123",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000079",
@@ -335,7 +354,11 @@
      "since": 1799994000.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000085"
+     "discord_url": "https://discord.com/channels/1/9000000000000000085",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
@@ -347,7 +370,11 @@
      "since": 1799931600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000078"
+     "discord_url": "https://discord.com/channels/1/9000000000000000078",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
@@ -359,13 +386,17 @@
      "since": 1799906400.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000075"
+     "discord_url": "https://discord.com/channels/1/9000000000000000075",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     }
    ],
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000120",
+     "thread_id": "9000000000000000122",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -388,6 +419,7 @@
    ],
    "resting": [
     {
+     "id": "9000000000000000079",
      "thread_id": "9000000000000000079",
      "repo": "harbor",
      "title": "A calendar that works on a phone",
@@ -399,6 +431,7 @@
      "can": []
     },
     {
+     "id": "ab12",
      "thread_id": "9000000000000000077",
      "repo": "harbor",
      "title": "Print the week on one page",
@@ -411,6 +444,7 @@
     }
    ],
    "snoozed": [],
+   "outcomes": [],
    "families": [
     {
      "parent": {
@@ -435,13 +469,13 @@
      },
      "active": [
       {
-       "id": "9000000000000000120",
+       "id": "9000000000000000122",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000120",
+       "discord_url": "https://discord.com/channels/1/9000000000000000122",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000079",
@@ -452,13 +486,13 @@
        }
       },
       {
-       "id": "9000000000000000121",
+       "id": "9000000000000000123",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
        "last_line": "",
        "last_activity_at": 1799997000.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000121",
+       "discord_url": "https://discord.com/channels/1/9000000000000000123",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000079",
@@ -951,13 +985,17 @@
      "since": 1799902800.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000076"
+     "discord_url": "https://discord.com/channels/1/9000000000000000076",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     }
    ],
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000120",
+     "thread_id": "9000000000000000122",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -980,6 +1018,7 @@
    ],
    "resting": [],
    "snoozed": [],
+   "outcomes": [],
    "families": [],
    "repo": {
     "name": "orchard",
@@ -991,13 +1030,13 @@
    },
    "threads": [
     {
-     "id": "9000000000000000120",
+     "id": "9000000000000000122",
      "title": "One date picker for both projects",
      "repo": "orchard",
      "state": "running",
      "last_line": "First half done: the picker is one component now.",
      "last_activity_at": 1799999760.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000120",
+     "discord_url": "https://discord.com/channels/1/9000000000000000122",
      "pinned": false,
      "parent": {
       "thread_id": "9000000000000000079",
@@ -1187,6 +1226,7 @@
    "running": [],
    "resting": [],
    "snoozed": [],
+   "outcomes": [],
    "families": [],
    "repo": {
     "name": "lantern",
@@ -1291,6 +1331,7 @@
    "running": [],
    "resting": [],
    "snoozed": [],
+   "outcomes": [],
    "families": [],
    "repo": {
     "name": "magpie",
@@ -1398,6 +1439,7 @@
    "running": [],
    "resting": [],
    "snoozed": [],
+   "outcomes": [],
    "families": [],
    "repo": {
     "name": "driftwood",
@@ -1611,13 +1653,13 @@
   "9000000000000000079": {
    "members": [
     {
-     "id": "9000000000000000117",
+     "id": "9000000000000000118",
      "title": "Swipe between weeks",
      "repo": "harbor",
      "state": "completed",
      "last_line": "Should a swipe skip empty weeks?",
      "last_activity_at": 1799998200.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000117",
+     "discord_url": "https://discord.com/channels/1/9000000000000000118",
      "pinned": false,
      "parent": {
       "thread_id": "9000000000000000079",
@@ -1628,13 +1670,13 @@
      }
     },
     {
-     "id": "9000000000000000124",
+     "id": "9000000000000000126",
      "title": "What if weeks start on Sunday",
      "repo": "harbor",
      "state": "completed",
      "last_line": "Four places assume Monday.",
      "last_activity_at": 1799995800.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000124",
+     "discord_url": "https://discord.com/channels/1/9000000000000000126",
      "pinned": false,
      "parent": {
       "thread_id": "9000000000000000079",
@@ -2331,6 +2373,7 @@
    "log_started_at": null,
    "live": null,
    "resting": {
+    "id": "9000000000000000079",
     "thread_id": "9000000000000000079",
     "repo": "harbor",
     "title": "A calendar that works on a phone",
@@ -2340,6 +2383,22 @@
     "until": null,
     "count": 1,
     "can": []
+   },
+   "item": {
+    "kind": "your_turn",
+    "key": "turn:9000000000000000079",
+    "repo": "harbor",
+    "thread_id": "9000000000000000079",
+    "title": "A calendar that works on a phone",
+    "detail": "",
+    "since": 1799998800.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000079",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
    },
    "family": {
     "parent": {
@@ -2364,13 +2423,13 @@
     },
     "active": [
      {
-      "id": "9000000000000000120",
+      "id": "9000000000000000122",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000120",
+      "discord_url": "https://discord.com/channels/1/9000000000000000122",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000079",
@@ -2381,13 +2440,13 @@
       }
      },
      {
-      "id": "9000000000000000121",
+      "id": "9000000000000000123",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000121",
+      "discord_url": "https://discord.com/channels/1/9000000000000000123",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000079",
@@ -2424,7 +2483,12 @@
    "actions": {
     "stop": null,
     "branch": null,
-    "later": null
+    "later": null,
+    "can": {
+     "close": "q-1"
+    },
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -2495,13 +2559,13 @@
   },
   {
    "thread": {
-    "id": "9000000000000000120",
+    "id": "9000000000000000122",
     "title": "One date picker for both projects",
     "repo": "orchard",
     "state": "running",
     "last_line": "First half done: the picker is one component now.",
     "last_activity_at": 1799999760.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000120",
+    "discord_url": "https://discord.com/channels/1/9000000000000000122",
     "pinned": false,
     "parent": {
      "thread_id": "9000000000000000079",
@@ -2515,7 +2579,7 @@
     {
      "id": 9,
      "ts": 1799999640.0,
-     "thread_id": "9000000000000000120",
+     "thread_id": "9000000000000000122",
      "kind": "inbound",
      "actor": "bot",
      "source": "spawn_dispatch",
@@ -2529,7 +2593,7 @@
     {
      "id": 10,
      "ts": 1799999760.0,
-     "thread_id": "9000000000000000120",
+     "thread_id": "9000000000000000122",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -2546,7 +2610,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000120",
+    "thread_id": "9000000000000000122",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -2556,6 +2620,7 @@
     "state": "running"
    },
    "resting": null,
+   "item": null,
    "family": {
     "parent": {
      "id": "9000000000000000079",
@@ -2579,13 +2644,13 @@
     },
     "active": [
      {
-      "id": "9000000000000000120",
+      "id": "9000000000000000122",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000120",
+      "discord_url": "https://discord.com/channels/1/9000000000000000122",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000079",
@@ -2596,13 +2661,13 @@
       }
      },
      {
-      "id": "9000000000000000121",
+      "id": "9000000000000000123",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
       "last_line": "",
       "last_activity_at": 1799997000.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000121",
+      "discord_url": "https://discord.com/channels/1/9000000000000000123",
       "pinned": false,
       "parent": {
        "thread_id": "9000000000000000079",
@@ -2639,7 +2704,10 @@
    "actions": {
     "stop": "q-7",
     "branch": null,
-    "later": null
+    "later": null,
+    "can": {},
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -2728,11 +2796,15 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
+   "item": null,
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
-    "later": null
+    "later": null,
+    "can": {},
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -2821,11 +2893,17 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
+   "item": null,
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
-    "later": null
+    "later": null,
+    "can": {
+     "close": "9000000000000000005"
+    },
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -2939,13 +3017,34 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "your_turn",
+    "key": "turn:9000000000000000075",
+    "repo": "harbor",
+    "thread_id": "9000000000000000075",
+    "title": "Ships that arrive at night",
+    "detail": "",
+    "since": 1799906400.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000075",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
     "later": {
      "until": null
-    }
+    },
+    "can": {
+     "close": "q-12"
+    },
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -3077,13 +3176,34 @@
    "log_started_at": null,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "question",
+    "key": "question:q-50",
+    "repo": "harbor",
+    "thread_id": "9000000000000000085",
+    "title": "Which harbors come first",
+    "detail": "",
+    "since": 1799994000.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000085",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
     "later": {
      "until": null
-    }
+    },
+    "can": {
+     "close": "q-50"
+    },
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -3176,11 +3296,17 @@
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
+   "item": null,
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
-    "later": null
+    "later": null,
+    "can": {
+     "close": "9000000000000000060"
+    },
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -4017,15 +4143,31 @@
  "sent": [
   {
    "state": "sent",
-   "at": 1800000000.0
+   "at": 1800000000.0,
+   "question": null
   },
   {
    "state": "held",
-   "at": null
+   "at": null,
+   "question": {
+    "hold": "messag-0",
+    "text": "This holds a value that may be a secret. Nothing has gone to the session yet.",
+    "choices": [
+     "secret",
+     "not_secret"
+    ]
+   }
   },
   {
    "state": "sent",
-   "at": 1800000000.0
+   "at": 1800000000.0,
+   "question": null,
+   "thread_id": "9000000000000000124"
+  },
+  {
+   "state": "sent",
+   "at": 1800000000.0,
+   "question": null
   }
  ],
  "after_sending": {
@@ -4108,13 +4250,34 @@
   "log_started_at": null,
   "live": null,
   "resting": null,
+  "item": {
+   "kind": "question",
+   "key": "question:q-50",
+   "repo": "harbor",
+   "thread_id": "9000000000000000085",
+   "title": "Which harbors come first",
+   "detail": "",
+   "since": 1799994000.0,
+   "back_at": null,
+   "hidden": false,
+   "discord_url": "https://discord.com/channels/1/9000000000000000085",
+   "actions": [],
+   "stamp": null,
+   "busy": false,
+   "about": []
+  },
   "family": null,
   "actions": {
    "stop": null,
    "branch": null,
    "later": {
     "until": null
-   }
+   },
+   "can": {
+    "close": "q-50"
+   },
+   "open": [],
+   "answers": {}
   },
   "settings": {
    "mode": {
@@ -4190,13 +4353,13 @@
  "with_actions": {
   "act_held": {
    "thread": {
-    "id": "9000000000000000122",
+    "id": "9000000000000000124",
     "title": "Rope in two colours",
     "repo": "ropewalk",
     "state": "waiting",
     "last_line": "Two strands can have a colour of their own.",
     "last_activity_at": 1799997000.0,
-    "discord_url": "https://discord.com/channels/1/9000000000000000122",
+    "discord_url": "https://discord.com/channels/1/9000000000000000124",
     "pinned": false,
     "parent": null
    },
@@ -4204,11 +4367,11 @@
     {
      "id": 17,
      "ts": 1799995200.0,
-     "thread_id": "9000000000000000122",
+     "thread_id": "9000000000000000124",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000127",
+     "message_id": "9000000000000000129",
      "instance_id": null,
      "body": "Rope in two colours, please.",
      "data": {}
@@ -4216,11 +4379,11 @@
     {
      "id": 18,
      "ts": 1799997000.0,
-     "thread_id": "9000000000000000122",
+     "thread_id": "9000000000000000124",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000131",
+     "message_id": "9000000000000000133",
      "instance_id": "t-90",
      "body": "Two strands can have a colour of their own.",
      "data": {
@@ -4252,6 +4415,22 @@
    "log_started_at": null,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "ready_to_merge",
+    "key": "ready:q-90",
+    "repo": "ropewalk",
+    "thread_id": "9000000000000000124",
+    "title": "Rope in two colours",
+    "detail": "claude-bot/t-90 is built, not merged",
+    "since": 1799997300.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000124",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
@@ -4263,6 +4442,14 @@
     },
     "later": {
      "until": null
+    },
+    "can": {
+     "branch": "t-90",
+     "close": "q-90"
+    },
+    "open": [],
+    "answers": {
+     "9000000000000000133": "t-90"
     }
    },
    "settings": {
@@ -4395,7 +4582,7 @@
      "kind": "message",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000114",
+     "message_id": "9000000000000000115",
      "instance_id": null,
      "body": "The merge did not go through: a check in the project said no.",
      "data": {
@@ -4425,6 +4612,22 @@
    "log_started_at": null,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "ready_to_merge",
+    "key": "ready:t-91",
+    "repo": "ropewalk",
+    "thread_id": "9000000000000000104",
+    "title": "Prices per meter",
+    "detail": "claude-bot/t-91 is built, not merged",
+    "since": 1799989200.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000104",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
@@ -4436,6 +4639,15 @@
     },
     "later": {
      "until": null
+    },
+    "can": {
+     "branch": "t-91",
+     "resolve": "t-91",
+     "close": "t-91"
+    },
+    "open": [],
+    "answers": {
+     "9000000000000000111": "t-91"
     }
    },
    "settings": {
@@ -4579,11 +4791,19 @@
     "state": "running"
    },
    "resting": null,
+   "item": null,
    "family": null,
    "actions": {
     "stop": "q-92",
     "branch": null,
-    "later": null
+    "later": null,
+    "can": {
+     "branch": "t-92"
+    },
+    "open": [],
+    "answers": {
+     "9000000000000000105": "t-92"
+    }
    },
    "settings": {
     "mode": {
@@ -4712,12 +4932,37 @@
    "log_started_at": null,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "chain_paused",
+    "key": "chain:s-9000000000000000091",
+    "repo": "ropewalk",
+    "thread_id": "9000000000000000091",
+    "title": "Knots with pictures",
+    "detail": "paused: a step failed",
+    "since": 1799982000.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000091",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
     "later": {
      "until": null
+    },
+    "can": {
+     "branch": "t-93",
+     "continue": "t-93",
+     "close": "t-93"
+    },
+    "open": [],
+    "answers": {
+     "9000000000000000099": "t-93"
     }
    },
    "settings": {
@@ -4851,6 +5096,22 @@
    "log_started_at": null,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "ready_to_merge",
+    "key": "ready:q-94",
+    "repo": "ropewalk",
+    "thread_id": "9000000000000000086",
+    "title": "Longer ropes",
+    "detail": "claude-bot/t-94 is built, not merged",
+    "since": 1799980200.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000086",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
@@ -4862,6 +5123,13 @@
     },
     "later": {
      "until": null
+    },
+    "can": {
+     "branch": "t-94"
+    },
+    "open": [],
+    "answers": {
+     "9000000000000000092": "t-94"
     }
    },
    "settings": {
@@ -4995,12 +5263,36 @@
    "log_started_at": null,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "your_turn",
+    "key": "turn:9000000000000000081",
+    "repo": "ropewalk",
+    "thread_id": "9000000000000000081",
+    "title": "Ropes for a swing",
+    "detail": "",
+    "since": 1799974800.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000081",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
     "later": {
      "until": null
+    },
+    "can": {
+     "branch": "t-95",
+     "close": "t-95"
+    },
+    "open": [],
+    "answers": {
+     "9000000000000000087": "t-95"
     }
    },
    "settings": {
@@ -5090,6 +5382,7 @@
    "log_started_at": null,
    "live": null,
    "resting": {
+    "id": "q-96",
     "thread_id": "9000000000000000082",
     "repo": "ropewalk",
     "title": "Weigh a rope by its length",
@@ -5103,11 +5396,33 @@
      "stop_waiting"
     ]
    },
+   "item": {
+    "kind": "failed_run",
+    "key": "failed:q-96",
+    "repo": "ropewalk",
+    "thread_id": "9000000000000000082",
+    "title": "Weigh a rope by its length",
+    "detail": "Out of usage.",
+    "since": 1799999400.0,
+    "back_at": null,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000082",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
-    "later": null
+    "later": null,
+    "can": {
+     "start_now": "q-96",
+     "stop_waiting": "q-96"
+    },
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -5191,7 +5506,11 @@
      "since": 1799999100.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000088"
+     "discord_url": "https://discord.com/channels/1/9000000000000000088",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "late_wait",
@@ -5203,19 +5522,27 @@
      "since": 1799997600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000113"
+     "discord_url": "https://discord.com/channels/1/9000000000000000113",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000116:1799994600",
+     "key": "wait:9000000000000000117:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000116",
+     "thread_id": "9000000000000000117",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000116"
+     "discord_url": "https://discord.com/channels/1/9000000000000000117",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
@@ -5227,13 +5554,18 @@
      "since": 1799985600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000101"
+     "discord_url": "https://discord.com/channels/1/9000000000000000101",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     }
    ],
    "running": [],
    "resting": [
     {
-     "thread_id": "9000000000000000136",
+     "id": "sch-002",
+     "thread_id": "9000000000000000138",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -5247,7 +5579,8 @@
      ]
     },
     {
-     "thread_id": "9000000000000000128",
+     "id": "w-001",
+     "thread_id": "9000000000000000130",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -5261,7 +5594,8 @@
      ]
     },
     {
-     "thread_id": "9000000000000000125",
+     "id": "9000000000000000127",
+     "thread_id": "9000000000000000127",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -5272,7 +5606,8 @@
      "can": []
     },
     {
-     "thread_id": "9000000000000000123",
+     "id": "sch-001",
+     "thread_id": "9000000000000000125",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -5286,6 +5621,7 @@
      ]
     },
     {
+     "id": "u1",
      "thread_id": "9000000000000000106",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
@@ -5300,6 +5636,7 @@
      ]
     },
     {
+     "id": "b1",
      "thread_id": "9000000000000000093",
      "repo": "lighthouse",
      "title": "Compare three lamps",
@@ -5315,16 +5652,17 @@
     }
    ],
    "snoozed": [],
+   "outcomes": [],
    "families": [
     {
      "parent": {
-      "id": "9000000000000000125",
+      "id": "9000000000000000127",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000125",
+      "discord_url": "https://discord.com/channels/1/9000000000000000127",
       "pinned": false,
       "parent": null
      },
@@ -5339,16 +5677,16 @@
      },
      "active": [
       {
-       "id": "9000000000000000136",
+       "id": "9000000000000000138",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000136",
+       "discord_url": "https://discord.com/channels/1/9000000000000000138",
        "pinned": false,
        "parent": {
-        "thread_id": "9000000000000000125",
+        "thread_id": "9000000000000000127",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -5375,46 +5713,46 @@
    },
    "threads": [
     {
-     "id": "9000000000000000128",
+     "id": "9000000000000000130",
      "title": "Test the horn all night",
      "repo": "lighthouse",
      "state": "resting",
      "last_line": "The long test runs.",
      "last_activity_at": 1799999280.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000128",
+     "discord_url": "https://discord.com/channels/1/9000000000000000130",
      "pinned": false,
      "parent": null
     },
     {
-     "id": "9000000000000000125",
+     "id": "9000000000000000127",
      "title": "A new roof",
      "repo": "lighthouse",
      "state": "resting",
      "last_line": "Two helpers look at it.",
      "last_activity_at": 1799998200.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000125",
+     "discord_url": "https://discord.com/channels/1/9000000000000000127",
      "pinned": false,
      "parent": null
     },
     {
-     "id": "9000000000000000123",
+     "id": "9000000000000000125",
      "title": "Paint the door",
      "repo": "lighthouse",
      "state": "resting",
      "last_line": "The first coat is on.",
      "last_activity_at": 1799997600.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000123",
+     "discord_url": "https://discord.com/channels/1/9000000000000000125",
      "pinned": false,
      "parent": null
     },
     {
-     "id": "9000000000000000116",
+     "id": "9000000000000000117",
      "title": "Order new glass",
      "repo": "lighthouse",
      "state": "your_turn",
      "last_line": "It needs your login first.",
      "last_activity_at": 1799994600.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000116",
+     "discord_url": "https://discord.com/channels/1/9000000000000000117",
      "pinned": false,
      "parent": null
     },
@@ -5603,7 +5941,11 @@
      "since": 1799999100.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000088"
+     "discord_url": "https://discord.com/channels/1/9000000000000000088",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "question",
@@ -5615,7 +5957,11 @@
      "since": 1799994000.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000085"
+     "discord_url": "https://discord.com/channels/1/9000000000000000085",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "chain_paused",
@@ -5627,7 +5973,11 @@
      "since": 1799982000.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000091"
+     "discord_url": "https://discord.com/channels/1/9000000000000000091",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "failed_run",
@@ -5639,19 +5989,27 @@
      "since": 1799902800.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000076"
+     "discord_url": "https://discord.com/channels/1/9000000000000000076",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
      "key": "ready:t-90",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000122",
+     "thread_id": "9000000000000000124",
      "title": "Rope in two colours",
      "detail": "claude-bot/t-90 is built, not merged",
      "since": 1799997000.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000122"
+     "discord_url": "https://discord.com/channels/1/9000000000000000124",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
@@ -5663,7 +6021,11 @@
      "since": 1799989200.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000104"
+     "discord_url": "https://discord.com/channels/1/9000000000000000104",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
@@ -5675,7 +6037,11 @@
      "since": 1799978400.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000086"
+     "discord_url": "https://discord.com/channels/1/9000000000000000086",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
@@ -5687,7 +6053,11 @@
      "since": 1799931600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000078"
+     "discord_url": "https://discord.com/channels/1/9000000000000000078",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "late_wait",
@@ -5699,19 +6069,27 @@
      "since": 1799997600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000113"
+     "discord_url": "https://discord.com/channels/1/9000000000000000113",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000116:1799994600",
+     "key": "wait:9000000000000000117:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000116",
+     "thread_id": "9000000000000000117",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000116"
+     "discord_url": "https://discord.com/channels/1/9000000000000000117",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
@@ -5723,7 +6101,11 @@
      "since": 1799985600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000101"
+     "discord_url": "https://discord.com/channels/1/9000000000000000101",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
@@ -5735,7 +6117,11 @@
      "since": 1799974800.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000081"
+     "discord_url": "https://discord.com/channels/1/9000000000000000081",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
@@ -5747,7 +6133,11 @@
      "since": 1799906400.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000075"
+     "discord_url": "https://discord.com/channels/1/9000000000000000075",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     }
    ],
    "running": [
@@ -5764,7 +6154,7 @@
     },
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000120",
+     "thread_id": "9000000000000000122",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -5798,7 +6188,8 @@
    ],
    "resting": [
     {
-     "thread_id": "9000000000000000136",
+     "id": "sch-002",
+     "thread_id": "9000000000000000138",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -5812,7 +6203,8 @@
      ]
     },
     {
-     "thread_id": "9000000000000000128",
+     "id": "w-001",
+     "thread_id": "9000000000000000130",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -5826,7 +6218,8 @@
      ]
     },
     {
-     "thread_id": "9000000000000000125",
+     "id": "9000000000000000127",
+     "thread_id": "9000000000000000127",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -5837,7 +6230,8 @@
      "can": []
     },
     {
-     "thread_id": "9000000000000000123",
+     "id": "sch-001",
+     "thread_id": "9000000000000000125",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -5851,6 +6245,7 @@
      ]
     },
     {
+     "id": "u1",
      "thread_id": "9000000000000000106",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
@@ -5865,6 +6260,7 @@
      ]
     },
     {
+     "id": "b1",
      "thread_id": "9000000000000000093",
      "repo": "lighthouse",
      "title": "Compare three lamps",
@@ -5879,6 +6275,7 @@
      ]
     },
     {
+     "id": "9000000000000000079",
      "thread_id": "9000000000000000079",
      "repo": "harbor",
      "title": "A calendar that works on a phone",
@@ -5890,6 +6287,7 @@
      "can": []
     },
     {
+     "id": "ab12",
      "thread_id": "9000000000000000077",
      "repo": "harbor",
      "title": "Print the week on one page",
@@ -5902,6 +6300,7 @@
     }
    ],
    "snoozed": [],
+   "outcomes": [],
    "families": [
     {
      "parent": {
@@ -5926,13 +6325,13 @@
      },
      "active": [
       {
-       "id": "9000000000000000120",
+       "id": "9000000000000000122",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000120",
+       "discord_url": "https://discord.com/channels/1/9000000000000000122",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000079",
@@ -5943,13 +6342,13 @@
        }
       },
       {
-       "id": "9000000000000000121",
+       "id": "9000000000000000123",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
        "last_line": "",
        "last_activity_at": 1799997000.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000121",
+       "discord_url": "https://discord.com/channels/1/9000000000000000123",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000079",
@@ -5985,13 +6384,13 @@
     },
     {
      "parent": {
-      "id": "9000000000000000125",
+      "id": "9000000000000000127",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000125",
+      "discord_url": "https://discord.com/channels/1/9000000000000000127",
       "pinned": false,
       "parent": null
      },
@@ -6006,16 +6405,16 @@
      },
      "active": [
       {
-       "id": "9000000000000000136",
+       "id": "9000000000000000138",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000136",
+       "discord_url": "https://discord.com/channels/1/9000000000000000138",
        "pinned": false,
        "parent": {
-        "thread_id": "9000000000000000125",
+        "thread_id": "9000000000000000127",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -6178,13 +6577,13 @@
   "threads": {
    "wait_wake": {
     "thread": {
-     "id": "9000000000000000123",
+     "id": "9000000000000000125",
      "title": "Paint the door",
      "repo": "lighthouse",
      "state": "resting",
      "last_line": "The first coat is on.",
      "last_activity_at": 1799997600.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000123",
+     "discord_url": "https://discord.com/channels/1/9000000000000000125",
      "pinned": false,
      "parent": null
     },
@@ -6192,11 +6591,11 @@
      {
       "id": 30,
       "ts": 1799995800.0,
-      "thread_id": "9000000000000000123",
+      "thread_id": "9000000000000000125",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000129",
+      "message_id": "9000000000000000131",
       "instance_id": null,
       "body": "Paint the door, please.",
       "data": {}
@@ -6204,11 +6603,11 @@
      {
       "id": 31,
       "ts": 1799997600.0,
-      "thread_id": "9000000000000000123",
+      "thread_id": "9000000000000000125",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000133",
+      "message_id": "9000000000000000135",
       "instance_id": "q-90",
       "body": "The first coat is on.",
       "data": {
@@ -6226,7 +6625,8 @@
     "log_started_at": null,
     "live": null,
     "resting": {
-     "thread_id": "9000000000000000123",
+     "id": "sch-001",
+     "thread_id": "9000000000000000125",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -6239,11 +6639,33 @@
       "stop_waiting"
      ]
     },
+    "item": {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000125",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000125",
+     "title": "Paint the door",
+     "detail": "",
+     "since": 1799997600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000125",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
-     "later": null
+     "later": null,
+     "can": {
+      "start_now": "sch-001",
+      "stop_waiting": "sch-001"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -6314,13 +6736,13 @@
    },
    "wait_watch": {
     "thread": {
-     "id": "9000000000000000128",
+     "id": "9000000000000000130",
      "title": "Test the horn all night",
      "repo": "lighthouse",
      "state": "resting",
      "last_line": "The long test runs.",
      "last_activity_at": 1799999280.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000128",
+     "discord_url": "https://discord.com/channels/1/9000000000000000130",
      "pinned": false,
      "parent": null
     },
@@ -6328,11 +6750,11 @@
      {
       "id": 32,
       "ts": 1799997480.0,
-      "thread_id": "9000000000000000128",
+      "thread_id": "9000000000000000130",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000132",
+      "message_id": "9000000000000000134",
       "instance_id": null,
       "body": "Test the horn all night, please.",
       "data": {}
@@ -6340,11 +6762,11 @@
      {
       "id": 33,
       "ts": 1799999280.0,
-      "thread_id": "9000000000000000128",
+      "thread_id": "9000000000000000130",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000140",
+      "message_id": "9000000000000000142",
       "instance_id": "q-91",
       "body": "The long test runs.",
       "data": {
@@ -6362,7 +6784,8 @@
     "log_started_at": null,
     "live": null,
     "resting": {
-     "thread_id": "9000000000000000128",
+     "id": "w-001",
+     "thread_id": "9000000000000000130",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -6375,11 +6798,33 @@
       "stop_waiting"
      ]
     },
+    "item": {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000130",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000130",
+     "title": "Test the horn all night",
+     "detail": "",
+     "since": 1799999280.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000130",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
-     "later": null
+     "later": null,
+     "can": {
+      "start_now": "w-001",
+      "stop_waiting": "w-001"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -6498,6 +6943,7 @@
     "log_started_at": null,
     "live": null,
     "resting": {
+     "id": "u1",
      "thread_id": "9000000000000000106",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
@@ -6511,11 +6957,30 @@
       "stop_waiting"
      ]
     },
+    "item": {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000106",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000106",
+     "title": "Count the ships of a year",
+     "detail": "",
+     "since": 1799989200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000106",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
-     "later": null
+     "later": null,
+     "can": {},
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -6634,6 +7099,7 @@
     "log_started_at": null,
     "live": null,
     "resting": {
+     "id": "b1",
      "thread_id": "9000000000000000093",
      "repo": "lighthouse",
      "title": "Compare three lamps",
@@ -6647,11 +7113,33 @@
       "stop_waiting"
      ]
     },
+    "item": {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000093",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000093",
+     "title": "Compare three lamps",
+     "detail": "",
+     "since": 1799982000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000093",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
-     "later": null
+     "later": null,
+     "can": {
+      "start_now": "b1",
+      "stop_waiting": "b1"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -6722,13 +7210,13 @@
    },
    "wait_others": {
     "thread": {
-     "id": "9000000000000000125",
+     "id": "9000000000000000127",
      "title": "A new roof",
      "repo": "lighthouse",
      "state": "resting",
      "last_line": "Two helpers look at it.",
      "last_activity_at": 1799998200.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000125",
+     "discord_url": "https://discord.com/channels/1/9000000000000000127",
      "pinned": false,
      "parent": null
     },
@@ -6736,11 +7224,11 @@
      {
       "id": 38,
       "ts": 1799996400.0,
-      "thread_id": "9000000000000000125",
+      "thread_id": "9000000000000000127",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000130",
+      "message_id": "9000000000000000132",
       "instance_id": null,
       "body": "A new roof, please.",
       "data": {}
@@ -6748,11 +7236,11 @@
      {
       "id": 39,
       "ts": 1799998200.0,
-      "thread_id": "9000000000000000125",
+      "thread_id": "9000000000000000127",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000134",
+      "message_id": "9000000000000000136",
       "instance_id": "q-94",
       "body": "Two helpers look at it.",
       "data": {
@@ -6770,7 +7258,8 @@
     "log_started_at": null,
     "live": null,
     "resting": {
-     "thread_id": "9000000000000000125",
+     "id": "9000000000000000127",
+     "thread_id": "9000000000000000127",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -6780,15 +7269,31 @@
      "count": 1,
      "can": []
     },
+    "item": {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000127",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000127",
+     "title": "A new roof",
+     "detail": "",
+     "since": 1799998200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000127",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": {
      "parent": {
-      "id": "9000000000000000125",
+      "id": "9000000000000000127",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000125",
+      "discord_url": "https://discord.com/channels/1/9000000000000000127",
       "pinned": false,
       "parent": null
      },
@@ -6803,16 +7308,16 @@
      },
      "active": [
       {
-       "id": "9000000000000000136",
+       "id": "9000000000000000138",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000136",
+       "discord_url": "https://discord.com/channels/1/9000000000000000138",
        "pinned": false,
        "parent": {
-        "thread_id": "9000000000000000125",
+        "thread_id": "9000000000000000127",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -6831,7 +7336,12 @@
     "actions": {
      "stop": null,
      "branch": null,
-     "later": null
+     "later": null,
+     "can": {
+      "close": "q-94"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -6920,7 +7430,7 @@
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000115",
+      "message_id": "9000000000000000116",
       "instance_id": null,
       "body": "Is the fog gone, please.",
       "data": {}
@@ -6932,7 +7442,7 @@
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000118",
+      "message_id": "9000000000000000119",
       "instance_id": "q-97",
       "body": "I look again in an hour.",
       "data": {
@@ -6950,6 +7460,7 @@
     "log_started_at": null,
     "live": null,
     "resting": {
+     "id": "sch-003",
      "thread_id": "9000000000000000113",
      "repo": "lighthouse",
      "title": "Is the fog gone",
@@ -6963,13 +7474,35 @@
       "stop_waiting"
      ]
     },
+    "item": {
+     "kind": "late_wait",
+     "key": "late:9000000000000000113:1799997600",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000113",
+     "title": "Is the fog gone",
+     "detail": "Fog",
+     "since": 1799997600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000113",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
      "later": {
       "until": null
-     }
+     },
+     "can": {
+      "start_now": "sch-003",
+      "stop_waiting": "sch-003"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -7040,13 +7573,13 @@
    },
    "wait_owner": {
     "thread": {
-     "id": "9000000000000000116",
+     "id": "9000000000000000117",
      "title": "Order new glass",
      "repo": "lighthouse",
      "state": "your_turn",
      "last_line": "It needs your login first.",
      "last_activity_at": 1799994600.0,
-     "discord_url": "https://discord.com/channels/1/9000000000000000116",
+     "discord_url": "https://discord.com/channels/1/9000000000000000117",
      "pinned": false,
      "parent": null
     },
@@ -7054,11 +7587,11 @@
      {
       "id": 42,
       "ts": 1799992800.0,
-      "thread_id": "9000000000000000116",
+      "thread_id": "9000000000000000117",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000119",
+      "message_id": "9000000000000000120",
       "instance_id": null,
       "body": "Order new glass, please.",
       "data": {}
@@ -7066,11 +7599,11 @@
      {
       "id": 43,
       "ts": 1799994600.0,
-      "thread_id": "9000000000000000116",
+      "thread_id": "9000000000000000117",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000126",
+      "message_id": "9000000000000000128",
       "instance_id": "q-98",
       "body": "It needs your login first.",
       "data": {
@@ -7088,7 +7621,8 @@
     "log_started_at": null,
     "live": null,
     "resting": {
-     "thread_id": "9000000000000000116",
+     "id": "sch-004",
+     "thread_id": "9000000000000000117",
      "repo": "lighthouse",
      "title": "Order new glass",
      "why": "wake",
@@ -7101,13 +7635,35 @@
       "stop_waiting"
      ]
     },
+    "item": {
+     "kind": "owner_wait",
+     "key": "wait:9000000000000000117:1799994600",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000117",
+     "title": "Order new glass",
+     "detail": "Your login at the glass shop",
+     "since": 1799994600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000117",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
      "later": {
       "until": null
-     }
+     },
+     "can": {
+      "start_now": "sch-004",
+      "stop_waiting": "sch-004"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -7226,13 +7782,34 @@
     "log_started_at": null,
     "live": null,
     "resting": null,
+    "item": {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000101",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000101",
+     "title": "The daily look at the lamp",
+     "detail": "",
+     "since": 1799985600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000101",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
      "later": {
       "until": null
-     }
+     },
+     "can": {
+      "close": "q-99"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -7351,13 +7928,36 @@
     "log_started_at": null,
     "live": null,
     "resting": null,
+    "item": {
+     "kind": "start_pick",
+     "key": "start:p1",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000088",
+     "title": "Polish the brass",
+     "detail": "Yes, all of it",
+     "since": 1799999100.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000088",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
      "later": {
       "until": null
-     }
+     },
+     "can": {
+      "start_now": "p1",
+      "queue": "p1",
+      "stop_waiting": "p1"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -7476,13 +8076,34 @@
     "log_started_at": 1799965800.0,
     "live": null,
     "resting": null,
+    "item": {
+     "kind": "question",
+     "key": "question:q-101",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000065",
+     "title": "The name of the boat",
+     "detail": "",
+     "since": 1799740800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000065",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
      "later": {
       "until": null
-     }
+     },
+     "can": {
+      "close": "q-101"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -7601,13 +8222,35 @@
     "log_started_at": 1799965800.0,
     "live": null,
     "resting": null,
+    "item": {
+     "kind": "failed_run",
+     "key": "failed:q-102",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000071",
+     "title": "Measure the tide",
+     "detail": "The tide table is gone.",
+     "since": 1799784000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000071",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
      "later": {
       "until": null
-     }
+     },
+     "can": {
+      "retry": "q-102",
+      "close": "q-102"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -7726,13 +8369,34 @@
     "log_started_at": 1799965800.0,
     "live": null,
     "resting": null,
+    "item": {
+     "kind": "choice_pick",
+     "key": "choice:9000000000000000062:42",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000062",
+     "title": "A colour for the tower",
+     "detail": "Red / White",
+     "since": 1799654400.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000062",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
     "family": null,
     "actions": {
      "stop": null,
      "branch": null,
      "later": {
       "until": null
-     }
+     },
+     "can": {
+      "close": "q-103"
+     },
+     "open": [],
+     "answers": {}
     },
     "settings": {
      "mode": {
@@ -7803,10 +8467,208 @@
    }
   }
  },
- "snoozed": {
+ "with_items": {
   "home": {
    "generated_at": 1800000000.0,
    "waiting": [
+    {
+     "kind": "secret_request",
+     "key": "secret:1",
+     "repo": "foundry",
+     "thread_id": "9000000000000000121",
+     "title": "Order more tin",
+     "detail": "wants key TIN_SHOP_TOKEN",
+     "since": 1799998800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000121",
+     "actions": [
+      "allow",
+      "deny"
+     ],
+     "stamp": null,
+     "busy": false,
+     "about": [
+      {
+       "what": "key",
+       "lines": [
+        "TIN_SHOP_TOKEN"
+       ]
+      },
+      {
+       "what": "project",
+       "lines": [
+        "foundry"
+       ]
+      },
+      {
+       "what": "reason",
+       "lines": [
+        "to read the prices of the tin shop"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "update_ready",
+     "key": "update:ebd4ebcf309b6664f3e804de94dc601b12137740",
+     "repo": null,
+     "thread_id": null,
+     "title": "Bot update",
+     "detail": "ebd4ebc is carded, tap Apply update",
+     "since": 1799996400.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "apply",
+      "later"
+     ],
+     "stamp": null,
+     "busy": false,
+     "about": [
+      {
+       "what": "commits",
+       "lines": [
+        "A louder bell",
+        "The clapper stays on"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "peer_run_once",
+     "key": "peer:pq1",
+     "repo": "bellows",
+     "thread_id": null,
+     "title": "Run once?",
+     "detail": "the other machine asks about bellows",
+     "since": 1799999700.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "run",
+      "decline"
+     ],
+     "stamp": null,
+     "busy": false,
+     "about": [
+      {
+       "what": "project",
+       "lines": [
+        "bellows"
+       ]
+      },
+      {
+       "what": "question",
+       "lines": [
+        "How much air does the furnace need?",
+        "And is that per hour?"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "deploy",
+     "key": "deploy:bellows:b2",
+     "repo": "bellows",
+     "thread_id": null,
+     "title": "Deploy",
+     "detail": "deploy pending (1 merge), last deploy failed",
+     "since": null,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "deploy"
+     ],
+     "stamp": "93e9445dfcff931e",
+     "busy": false,
+     "about": [
+      {
+       "what": "command",
+       "lines": [
+        "./deploy.sh --quick"
+       ]
+      },
+      {
+       "what": "changes",
+       "lines": [
+        "Less noise at night"
+       ]
+      },
+      {
+       "what": "last_try",
+       "lines": [
+        "exit 1: the air valve is stuck"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "deploy",
+     "key": "deploy:foundry:b2",
+     "repo": "foundry",
+     "thread_id": null,
+     "title": "Deploy",
+     "detail": "approve deploy (2 merges)",
+     "since": null,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "approve"
+     ],
+     "stamp": "ac566ae91f5ad656",
+     "busy": false,
+     "about": [
+      {
+       "what": "command",
+       "lines": [
+        "make install && systemctl --user restart foundry"
+       ]
+      },
+      {
+       "what": "changes",
+       "lines": [
+        "The furnace says how warm it is",
+        "A bell can have two names"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "deploy",
+     "key": "deploy:mould-shop:b2",
+     "repo": "mould-shop",
+     "thread_id": null,
+     "title": "Deploy",
+     "detail": "deploy pending (1 merge)",
+     "since": null,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "deploy"
+     ],
+     "stamp": "06c604b332b386b6",
+     "busy": false,
+     "about": [
+      {
+       "what": "command",
+       "lines": [
+        "self"
+       ]
+      },
+      {
+       "what": "changes",
+       "lines": [
+        "The forms have numbers"
+       ]
+      }
+     ]
+    },
     {
      "kind": "start_pick",
      "key": "start:p1",
@@ -7817,7 +8679,27 @@
      "since": 1799999100.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000088"
+     "discord_url": "https://discord.com/channels/1/9000000000000000088",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "question",
+     "key": "question:q-50",
+     "repo": "harbor",
+     "thread_id": "9000000000000000085",
+     "title": "Which harbors come first",
+     "detail": "",
+     "since": 1799994000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000085",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "chain_paused",
@@ -7829,7 +8711,27 @@
      "since": 1799982000.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000091"
+     "discord_url": "https://discord.com/channels/1/9000000000000000091",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "resume_parent",
+     "key": "resume:r1",
+     "repo": "foundry",
+     "thread_id": "9000000000000000114",
+     "title": "A bell for the town hall",
+     "detail": "a child is waiting, tap Resume parent",
+     "since": 1799998200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000114",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "failed_run",
@@ -7841,7 +8743,11 @@
      "since": 1799902800.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000076"
+     "discord_url": "https://discord.com/channels/1/9000000000000000076",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
@@ -7853,7 +8759,11 @@
      "since": 1799989200.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000104"
+     "discord_url": "https://discord.com/channels/1/9000000000000000104",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
@@ -7865,7 +8775,11 @@
      "since": 1799978400.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000086"
+     "discord_url": "https://discord.com/channels/1/9000000000000000086",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "ready_to_merge",
@@ -7877,7 +8791,11 @@
      "since": 1799931600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000078"
+     "discord_url": "https://discord.com/channels/1/9000000000000000078",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "late_wait",
@@ -7889,31 +8807,43 @@
      "since": 1799997600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000113"
+     "discord_url": "https://discord.com/channels/1/9000000000000000113",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000116:1799994600",
+     "key": "wait:9000000000000000117:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000116",
+     "thread_id": "9000000000000000117",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000116"
+     "discord_url": "https://discord.com/channels/1/9000000000000000117",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000122",
+     "key": "turn:9000000000000000124",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000122",
+     "thread_id": "9000000000000000124",
      "title": "Rope in two colours",
      "detail": "",
      "since": 1799997000.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000122"
+     "discord_url": "https://discord.com/channels/1/9000000000000000124",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
@@ -7925,7 +8855,11 @@
      "since": 1799985600.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000101"
+     "discord_url": "https://discord.com/channels/1/9000000000000000101",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     },
     {
      "kind": "your_turn",
@@ -7937,7 +8871,27 @@
      "since": 1799974800.0,
      "back_at": null,
      "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000081"
+     "discord_url": "https://discord.com/channels/1/9000000000000000081",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000075",
+     "repo": "harbor",
+     "thread_id": "9000000000000000075",
+     "title": "Ships that arrive at night",
+     "detail": "",
+     "since": 1799906400.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000075",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
     }
    ],
    "running": [
@@ -7954,7 +8908,7 @@
     },
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000120",
+     "thread_id": "9000000000000000122",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -7988,7 +8942,8 @@
    ],
    "resting": [
     {
-     "thread_id": "9000000000000000136",
+     "id": "sch-002",
+     "thread_id": "9000000000000000138",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -8002,7 +8957,8 @@
      ]
     },
     {
-     "thread_id": "9000000000000000128",
+     "id": "w-001",
+     "thread_id": "9000000000000000130",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -8016,7 +8972,8 @@
      ]
     },
     {
-     "thread_id": "9000000000000000125",
+     "id": "9000000000000000127",
+     "thread_id": "9000000000000000127",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -8027,7 +8984,8 @@
      "can": []
     },
     {
-     "thread_id": "9000000000000000123",
+     "id": "sch-001",
+     "thread_id": "9000000000000000125",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -8041,6 +8999,7 @@
      ]
     },
     {
+     "id": "u1",
      "thread_id": "9000000000000000106",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
@@ -8055,6 +9014,7 @@
      ]
     },
     {
+     "id": "b1",
      "thread_id": "9000000000000000093",
      "repo": "lighthouse",
      "title": "Compare three lamps",
@@ -8069,6 +9029,7 @@
      ]
     },
     {
+     "id": "9000000000000000079",
      "thread_id": "9000000000000000079",
      "repo": "harbor",
      "title": "A calendar that works on a phone",
@@ -8080,6 +9041,7 @@
      "can": []
     },
     {
+     "id": "ab12",
      "thread_id": "9000000000000000077",
      "repo": "harbor",
      "title": "Print the week on one page",
@@ -8091,34 +9053,8 @@
      "can": []
     }
    ],
-   "snoozed": [
-    {
-     "kind": "question",
-     "key": "question:q-50",
-     "repo": "harbor",
-     "thread_id": "9000000000000000085",
-     "title": "Which harbors come first",
-     "detail": "",
-     "since": 1799994000.0,
-     "back_at": null,
-     "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000085",
-     "until": 1800010800.0
-    },
-    {
-     "kind": "your_turn",
-     "key": "turn:9000000000000000075",
-     "repo": "harbor",
-     "thread_id": "9000000000000000075",
-     "title": "Ships that arrive at night",
-     "detail": "",
-     "since": 1799906400.0,
-     "back_at": null,
-     "hidden": false,
-     "discord_url": "https://discord.com/channels/1/9000000000000000075",
-     "until": 1800043200.0
-    }
-   ],
+   "snoozed": [],
+   "outcomes": [],
    "families": [
     {
      "parent": {
@@ -8143,13 +9079,13 @@
      },
      "active": [
       {
-       "id": "9000000000000000120",
+       "id": "9000000000000000122",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000120",
+       "discord_url": "https://discord.com/channels/1/9000000000000000122",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000079",
@@ -8160,13 +9096,13 @@
        }
       },
       {
-       "id": "9000000000000000121",
+       "id": "9000000000000000123",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
        "last_line": "",
        "last_activity_at": 1799997000.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000121",
+       "discord_url": "https://discord.com/channels/1/9000000000000000123",
        "pinned": false,
        "parent": {
         "thread_id": "9000000000000000079",
@@ -8202,13 +9138,13 @@
     },
     {
      "parent": {
-      "id": "9000000000000000125",
+      "id": "9000000000000000127",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
-      "discord_url": "https://discord.com/channels/1/9000000000000000125",
+      "discord_url": "https://discord.com/channels/1/9000000000000000127",
       "pinned": false,
       "parent": null
      },
@@ -8223,16 +9159,1144 @@
      },
      "active": [
       {
-       "id": "9000000000000000136",
+       "id": "9000000000000000138",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
-       "discord_url": "https://discord.com/channels/1/9000000000000000136",
+       "discord_url": "https://discord.com/channels/1/9000000000000000138",
        "pinned": false,
        "parent": {
-        "thread_id": "9000000000000000125",
+        "thread_id": "9000000000000000127",
+        "title": "A new roof",
+        "repo": "lighthouse",
+        "link": "spawn",
+        "round": 1
+       }
+      }
+     ],
+     "done": [
+      {
+       "round": 1,
+       "repo": "lighthouse",
+       "count": 1
+      }
+     ]
+    }
+   ],
+   "usage": [
+    {
+     "label": "Main",
+     "state": "ok",
+     "session_pct": 34.0,
+     "session_resets_at": 1800007200.0,
+     "week_pct": 61.0,
+     "week_resets_at": 1800259200.0,
+     "scoped": [
+      {
+       "name": "Largest model",
+       "pct": 80.0,
+       "resets_at": null
+      }
+     ],
+     "fetched_at": 1799999960.0,
+     "stale": false
+    }
+   ],
+   "repos": [
+    {
+     "name": "harbor",
+     "description": "Berth planning for a small harbor: who lies where, and until when.",
+     "hidden": false,
+     "running": 1,
+     "waiting": 2,
+     "last_activity_at": 1800000000.0
+    },
+    {
+     "name": "orchard",
+     "description": "Counts apples from photos of the trees.",
+     "hidden": false,
+     "running": 2,
+     "waiting": 1,
+     "last_activity_at": 1799999760.0
+    },
+    {
+     "name": "lantern",
+     "description": "A lamp that follows the sun.",
+     "hidden": true,
+     "running": 0,
+     "waiting": 0,
+     "last_activity_at": 1797494400.0
+    },
+    {
+     "name": "magpie",
+     "description": "Trades made-up coins on paper, to see whether its rules are any good.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 0,
+     "last_activity_at": 1799395200.0
+    },
+    {
+     "name": "driftwood",
+     "description": "A world for six friends to build in. It sleeps when nobody is there.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 0,
+     "last_activity_at": null
+    },
+    {
+     "name": "ropewalk",
+     "description": "Rope by the meter, made to order.",
+     "hidden": false,
+     "running": 1,
+     "waiting": 3,
+     "last_activity_at": 1800000000.0
+    },
+    {
+     "name": "lighthouse",
+     "description": "The lamp, the horn and who polishes them.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 1,
+     "last_activity_at": 1799999280.0
+    },
+    {
+     "name": "foundry",
+     "description": "Bells, from the wax to the first ring.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 3,
+     "last_activity_at": 1799998800.0
+    },
+    {
+     "name": "bellows",
+     "description": "The air for the furnace.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 2,
+     "last_activity_at": null
+    },
+    {
+     "name": "mould-shop",
+     "description": "The forms the bells are cast in.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 1,
+     "last_activity_at": null
+    }
+   ],
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "voice": true
+  },
+  "threads": [
+   {
+    "thread": {
+     "id": "9000000000000000121",
+     "title": "Order more tin",
+     "repo": "foundry",
+     "state": "waiting",
+     "last_line": "I need the key of the shop to look at the prices.",
+     "last_activity_at": 1799998800.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000121",
+     "pinned": false,
+     "parent": null
+    },
+    "events": [],
+    "next_after": 55,
+    "has_more": false,
+    "has_earlier": false,
+    "latest_id": 55,
+    "log_started_at": null,
+    "live": null,
+    "resting": null,
+    "item": {
+     "kind": "secret_request",
+     "key": "secret:1",
+     "repo": "foundry",
+     "thread_id": "9000000000000000121",
+     "title": "Order more tin",
+     "detail": "wants key TIN_SHOP_TOKEN",
+     "since": 1799998800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000121",
+     "actions": [
+      "allow",
+      "deny"
+     ],
+     "stamp": null,
+     "busy": false,
+     "about": [
+      {
+       "what": "key",
+       "lines": [
+        "TIN_SHOP_TOKEN"
+       ]
+      },
+      {
+       "what": "project",
+       "lines": [
+        "foundry"
+       ]
+      },
+      {
+       "what": "reason",
+       "lines": [
+        "to read the prices of the tin shop"
+       ]
+      }
+     ]
+    },
+    "family": null,
+    "actions": {
+     "stop": null,
+     "branch": null,
+     "later": {
+      "until": null
+     },
+     "can": {
+      "close": "q-104"
+     },
+     "open": [],
+     "answers": {}
+    },
+    "settings": {
+     "mode": {
+      "own": null,
+      "default": "plan",
+      "choices": [
+       {
+        "value": "explore",
+        "name": "Explore"
+       },
+       {
+        "value": "plan",
+        "name": "Plan"
+       },
+       {
+        "value": "build",
+        "name": "Build"
+       }
+      ]
+     },
+     "effort": {
+      "own": null,
+      "default": "high",
+      "choices": [
+       {
+        "value": "low",
+        "name": "Low"
+       },
+       {
+        "value": "medium",
+        "name": "Medium"
+       },
+       {
+        "value": "high",
+        "name": "High"
+       },
+       {
+        "value": "xhigh",
+        "name": "Extra High"
+       },
+       {
+        "value": "max",
+        "name": "Max"
+       }
+      ]
+     },
+     "model": {
+      "own": null,
+      "default": null,
+      "choices": [
+       {
+        "value": "opus",
+        "name": "Opus"
+       },
+       {
+        "value": "sonnet",
+        "name": "Sonnet"
+       },
+       {
+        "value": "claude-haiku-4-5",
+        "name": "Haiku 4.5"
+       }
+      ]
+     }
+    },
+    "live_page": false,
+    "voice": true
+   },
+   {
+    "thread": {
+     "id": "9000000000000000114",
+     "title": "A bell for the town hall",
+     "repo": "foundry",
+     "state": "waiting",
+     "last_line": "Two helpers look at the size and at the tone.",
+     "last_activity_at": 1799994600.0,
+     "discord_url": "https://discord.com/channels/1/9000000000000000114",
+     "pinned": false,
+     "parent": null
+    },
+    "events": [],
+    "next_after": 55,
+    "has_more": false,
+    "has_earlier": false,
+    "latest_id": 55,
+    "log_started_at": null,
+    "live": null,
+    "resting": null,
+    "item": {
+     "kind": "resume_parent",
+     "key": "resume:r1",
+     "repo": "foundry",
+     "thread_id": "9000000000000000114",
+     "title": "A bell for the town hall",
+     "detail": "a child is waiting, tap Resume parent",
+     "since": 1799998200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000114",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    "family": null,
+    "actions": {
+     "stop": null,
+     "branch": null,
+     "later": {
+      "until": null
+     },
+     "can": {
+      "resume": "r1",
+      "close": "q-105"
+     },
+     "open": [],
+     "answers": {}
+    },
+    "settings": {
+     "mode": {
+      "own": null,
+      "default": "plan",
+      "choices": [
+       {
+        "value": "explore",
+        "name": "Explore"
+       },
+       {
+        "value": "plan",
+        "name": "Plan"
+       },
+       {
+        "value": "build",
+        "name": "Build"
+       }
+      ]
+     },
+     "effort": {
+      "own": null,
+      "default": "high",
+      "choices": [
+       {
+        "value": "low",
+        "name": "Low"
+       },
+       {
+        "value": "medium",
+        "name": "Medium"
+       },
+       {
+        "value": "high",
+        "name": "High"
+       },
+       {
+        "value": "xhigh",
+        "name": "Extra High"
+       },
+       {
+        "value": "max",
+        "name": "Max"
+       }
+      ]
+     },
+     "model": {
+      "own": null,
+      "default": null,
+      "choices": [
+       {
+        "value": "opus",
+        "name": "Opus"
+       },
+       {
+        "value": "sonnet",
+        "name": "Sonnet"
+       },
+       {
+        "value": "claude-haiku-4-5",
+        "name": "Haiku 4.5"
+       }
+      ]
+     }
+    },
+    "live_page": false,
+    "voice": true
+   }
+  ]
+ },
+ "outcomes": [
+  {
+   "key": "deploy:bellows:b2",
+   "repo": "bellows",
+   "title": "Deployed",
+   "text": "",
+   "ok": true,
+   "at": 1800000000.0
+  }
+ ],
+ "snoozed": {
+  "home": {
+   "generated_at": 1800000000.0,
+   "waiting": [
+    {
+     "kind": "secret_request",
+     "key": "secret:1",
+     "repo": "foundry",
+     "thread_id": "9000000000000000121",
+     "title": "Order more tin",
+     "detail": "wants key TIN_SHOP_TOKEN",
+     "since": 1799998800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000121",
+     "actions": [
+      "allow",
+      "deny"
+     ],
+     "stamp": null,
+     "busy": false,
+     "about": [
+      {
+       "what": "key",
+       "lines": [
+        "TIN_SHOP_TOKEN"
+       ]
+      },
+      {
+       "what": "project",
+       "lines": [
+        "foundry"
+       ]
+      },
+      {
+       "what": "reason",
+       "lines": [
+        "to read the prices of the tin shop"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "update_ready",
+     "key": "update:ebd4ebcf309b6664f3e804de94dc601b12137740",
+     "repo": null,
+     "thread_id": null,
+     "title": "Bot update",
+     "detail": "ebd4ebc is carded, tap Apply update",
+     "since": 1799996400.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "apply",
+      "later"
+     ],
+     "stamp": null,
+     "busy": false,
+     "about": [
+      {
+       "what": "commits",
+       "lines": [
+        "A louder bell",
+        "The clapper stays on"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "peer_run_once",
+     "key": "peer:pq1",
+     "repo": "bellows",
+     "thread_id": null,
+     "title": "Run once?",
+     "detail": "the other machine asks about bellows",
+     "since": 1799999700.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "run",
+      "decline"
+     ],
+     "stamp": null,
+     "busy": false,
+     "about": [
+      {
+       "what": "project",
+       "lines": [
+        "bellows"
+       ]
+      },
+      {
+       "what": "question",
+       "lines": [
+        "How much air does the furnace need?",
+        "And is that per hour?"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "deploy",
+     "key": "deploy:foundry:b2",
+     "repo": "foundry",
+     "thread_id": null,
+     "title": "Deploy",
+     "detail": "approve deploy (2 merges)",
+     "since": null,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "approve"
+     ],
+     "stamp": "ac566ae91f5ad656",
+     "busy": false,
+     "about": [
+      {
+       "what": "command",
+       "lines": [
+        "make install && systemctl --user restart foundry"
+       ]
+      },
+      {
+       "what": "changes",
+       "lines": [
+        "The furnace says how warm it is",
+        "A bell can have two names"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "deploy",
+     "key": "deploy:mould-shop:b2",
+     "repo": "mould-shop",
+     "thread_id": null,
+     "title": "Deploy",
+     "detail": "deploy pending (1 merge)",
+     "since": null,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/2",
+     "actions": [
+      "deploy"
+     ],
+     "stamp": "06c604b332b386b6",
+     "busy": false,
+     "about": [
+      {
+       "what": "command",
+       "lines": [
+        "self"
+       ]
+      },
+      {
+       "what": "changes",
+       "lines": [
+        "The forms have numbers"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "start_pick",
+     "key": "start:p1",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000088",
+     "title": "Polish the brass",
+     "detail": "Yes, all of it",
+     "since": 1799999100.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000088",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "chain_paused",
+     "key": "chain:s-9000000000000000091",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000091",
+     "title": "Knots with pictures",
+     "detail": "paused: a step failed",
+     "since": 1799982000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000091",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "resume_parent",
+     "key": "resume:r1",
+     "repo": "foundry",
+     "thread_id": "9000000000000000114",
+     "title": "A bell for the town hall",
+     "detail": "a child is waiting, tap Resume parent",
+     "since": 1799998200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000114",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "failed_run",
+     "key": "failed:q-14",
+     "repo": "orchard",
+     "thread_id": "9000000000000000076",
+     "title": "Photos from the drone",
+     "detail": "The drone folder is empty.",
+     "since": 1799902800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000076",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:t-91",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000104",
+     "title": "Prices per meter",
+     "detail": "claude-bot/t-91 is built, not merged",
+     "since": 1799989200.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000104",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:t-94",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000086",
+     "title": "Longer ropes",
+     "detail": "claude-bot/t-94 is built, not merged",
+     "since": 1799978400.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000086",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:t-80",
+     "repo": "harbor",
+     "thread_id": "9000000000000000078",
+     "title": "Ships by length",
+     "detail": "claude-bot/t-80 is built, not merged",
+     "since": 1799931600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000078",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "late_wait",
+     "key": "late:9000000000000000113:1799997600",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000113",
+     "title": "Is the fog gone",
+     "detail": "Fog",
+     "since": 1799997600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000113",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "owner_wait",
+     "key": "wait:9000000000000000117:1799994600",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000117",
+     "title": "Order new glass",
+     "detail": "Your login at the glass shop",
+     "since": 1799994600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000117",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000124",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000124",
+     "title": "Rope in two colours",
+     "detail": "",
+     "since": 1799997000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000124",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000101",
+     "repo": "lighthouse",
+     "thread_id": "9000000000000000101",
+     "title": "The daily look at the lamp",
+     "detail": "",
+     "since": 1799985600.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000101",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000081",
+     "repo": "ropewalk",
+     "thread_id": "9000000000000000081",
+     "title": "Ropes for a swing",
+     "detail": "",
+     "since": 1799974800.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000081",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": []
+    }
+   ],
+   "running": [
+    {
+     "instance_id": "q-92",
+     "thread_id": "9000000000000000098",
+     "repo": "ropewalk",
+     "title": "Order by phone",
+     "headline": "Resolving a merge conflict",
+     "activity": "Reading both sides",
+     "started_at": 1799999820.0,
+     "context_pct": 12,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-7",
+     "thread_id": "9000000000000000122",
+     "repo": "orchard",
+     "title": "One date picker for both projects",
+     "headline": "Move the date picker into its own part",
+     "activity": "Editing the date picker",
+     "started_at": 1799999640.0,
+     "context_pct": 41,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-8",
+     "thread_id": "9000000000000000110",
+     "repo": "orchard",
+     "title": "Count apples behind leaves",
+     "headline": "Count apples behind leaves",
+     "activity": "Running the photo set",
+     "started_at": 1799997600.0,
+     "context_pct": 72,
+     "state": "stalled"
+    },
+    {
+     "instance_id": "t-70",
+     "thread_id": "9000000000000000097",
+     "repo": "harbor",
+     "title": "Tides in the berth list",
+     "headline": "Between two steps",
+     "activity": "",
+     "started_at": 1799999880.0,
+     "context_pct": null,
+     "state": "running"
+    }
+   ],
+   "resting": [
+    {
+     "id": "sch-002",
+     "thread_id": "9000000000000000138",
+     "repo": "lighthouse",
+     "title": "Which slates",
+     "why": "wake",
+     "what": "The shop is closed",
+     "since": 1800000000.0,
+     "until": 1800018000.0,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "w-001",
+     "thread_id": "9000000000000000130",
+     "repo": "lighthouse",
+     "title": "Test the horn all night",
+     "why": "watch",
+     "what": "Horn test, 45%",
+     "since": 1799999280.0,
+     "until": null,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "9000000000000000127",
+     "thread_id": "9000000000000000127",
+     "repo": "lighthouse",
+     "title": "A new roof",
+     "why": "others",
+     "what": "",
+     "since": 1799998260.0,
+     "until": null,
+     "count": 1,
+     "can": []
+    },
+    {
+     "id": "sch-001",
+     "thread_id": "9000000000000000125",
+     "repo": "lighthouse",
+     "title": "Paint the door",
+     "why": "wake",
+     "what": "The paint has to dry",
+     "since": 1799997600.0,
+     "until": 1800010800.0,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "u1",
+     "thread_id": "9000000000000000106",
+     "repo": "lighthouse",
+     "title": "Count the ships of a year",
+     "why": "usage",
+     "what": "Count them",
+     "since": 1799999400.0,
+     "until": 1800007200.0,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "b1",
+     "thread_id": "9000000000000000093",
+     "repo": "lighthouse",
+     "title": "Compare three lamps",
+     "why": "brake",
+     "what": "Compare the third one too",
+     "since": 1799998800.0,
+     "until": null,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "9000000000000000079",
+     "thread_id": "9000000000000000079",
+     "repo": "harbor",
+     "title": "A calendar that works on a phone",
+     "why": "others",
+     "what": "",
+     "since": 1799992805.0,
+     "until": null,
+     "count": 1,
+     "can": []
+    },
+    {
+     "id": "ab12",
+     "thread_id": "9000000000000000077",
+     "repo": "harbor",
+     "title": "Print the week on one page",
+     "why": "restart",
+     "what": "Make it fit on A4",
+     "since": 1799999700.0,
+     "until": null,
+     "count": 0,
+     "can": []
+    }
+   ],
+   "snoozed": [
+    {
+     "kind": "question",
+     "key": "question:q-50",
+     "repo": "harbor",
+     "thread_id": "9000000000000000085",
+     "title": "Which harbors come first",
+     "detail": "",
+     "since": 1799994000.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000085",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": [],
+     "until": 1800010800.0
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000075",
+     "repo": "harbor",
+     "thread_id": "9000000000000000075",
+     "title": "Ships that arrive at night",
+     "detail": "",
+     "since": 1799906400.0,
+     "back_at": null,
+     "hidden": false,
+     "discord_url": "https://discord.com/channels/1/9000000000000000075",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "about": [],
+     "until": 1800043200.0
+    }
+   ],
+   "outcomes": [
+    {
+     "key": "deploy:bellows:b2",
+     "repo": "bellows",
+     "title": "Deployed",
+     "text": "",
+     "ok": true,
+     "at": 1800000000.0
+    }
+   ],
+   "families": [
+    {
+     "parent": {
+      "id": "9000000000000000079",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "state": "resting",
+      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+      "last_activity_at": 1799998800.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000079",
+      "pinned": false,
+      "parent": null
+     },
+     "counts": {
+      "running": 1,
+      "resting": 0,
+      "needs_you": 0,
+      "your_turn": 0,
+      "failed": 1,
+      "snoozed": 0,
+      "done": 4
+     },
+     "active": [
+      {
+       "id": "9000000000000000122",
+       "title": "One date picker for both projects",
+       "repo": "orchard",
+       "state": "running",
+       "last_line": "First half done: the picker is one component now.",
+       "last_activity_at": 1799999760.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000122",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000079",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      },
+      {
+       "id": "9000000000000000123",
+       "title": "Berths that overlap",
+       "repo": "harbor",
+       "state": "failed",
+       "last_line": "",
+       "last_activity_at": 1799997000.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000123",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000079",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      }
+     ],
+     "done": [
+      {
+       "round": 2,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": null,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "orchard",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "parent": {
+      "id": "9000000000000000127",
+      "title": "A new roof",
+      "repo": "lighthouse",
+      "state": "resting",
+      "last_line": "Two helpers look at it.",
+      "last_activity_at": 1799998200.0,
+      "discord_url": "https://discord.com/channels/1/9000000000000000127",
+      "pinned": false,
+      "parent": null
+     },
+     "counts": {
+      "running": 0,
+      "resting": 1,
+      "needs_you": 0,
+      "your_turn": 0,
+      "failed": 0,
+      "snoozed": 0,
+      "done": 1
+     },
+     "active": [
+      {
+       "id": "9000000000000000138",
+       "title": "Which slates",
+       "repo": "lighthouse",
+       "state": "resting",
+       "last_line": "The shop opens at nine.",
+       "last_activity_at": 1799998500.0,
+       "discord_url": "https://discord.com/channels/1/9000000000000000138",
+       "pinned": false,
+       "parent": {
+        "thread_id": "9000000000000000127",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -8324,6 +10388,30 @@
      "running": 0,
      "waiting": 1,
      "last_activity_at": 1799999280.0
+    },
+    {
+     "name": "foundry",
+     "description": "Bells, from the wax to the first ring.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 3,
+     "last_activity_at": 1799998800.0
+    },
+    {
+     "name": "bellows",
+     "description": "The air for the furnace.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 1,
+     "last_activity_at": null
+    },
+    {
+     "name": "mould-shop",
+     "description": "The forms the bells are cast in.",
+     "hidden": false,
+     "running": 0,
+     "waiting": 1,
+     "last_activity_at": null
     }
    ],
    "settings": {
@@ -8472,13 +10560,34 @@
    "log_started_at": null,
    "live": null,
    "resting": null,
+   "item": {
+    "kind": "question",
+    "key": "question:q-50",
+    "repo": "harbor",
+    "thread_id": "9000000000000000085",
+    "title": "Which harbors come first",
+    "detail": "",
+    "since": 1799994000.0,
+    "back_at": 1800010800.0,
+    "hidden": false,
+    "discord_url": "https://discord.com/channels/1/9000000000000000085",
+    "actions": [],
+    "stamp": null,
+    "busy": false,
+    "about": []
+   },
    "family": null,
    "actions": {
     "stop": null,
     "branch": null,
     "later": {
      "until": 1800010800.0
-    }
+    },
+    "can": {
+     "close": "q-50"
+    },
+    "open": [],
+    "answers": {}
    },
    "settings": {
     "mode": {
@@ -8556,12 +10665,21 @@
   {
    "state": "sent",
    "at": 1800000000.0,
-   "thread_id": "9000000000000000141"
+   "question": null,
+   "thread_id": "9000000000000000143"
   },
   {
    "state": "held",
    "at": null,
-   "thread_id": "9000000000000000142"
+   "question": {
+    "hold": "start--0",
+    "text": "This holds a value that may be a secret. Nothing has gone to the session yet.",
+    "choices": [
+     "secret",
+     "not_secret"
+    ]
+   },
+   "thread_id": "9000000000000000144"
   }
  ],
  "with_pictures": {
@@ -8627,12 +10745,12 @@
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
-    "message_id": "9000000000000000135",
+    "message_id": "9000000000000000137",
     "instance_id": null,
     "body": "Here are the new ones. Is this the blue it should be?",
     "data": {
      "message_ids": [
-      "9000000000000000135"
+      "9000000000000000137"
      ],
      "attachments": [
       "picture-1.png",
@@ -8659,7 +10777,7 @@
     "kind": "progress",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000137",
+    "message_id": "9000000000000000139",
     "instance_id": null,
     "body": "Comparing the two with the recipe",
     "data": {
@@ -8673,12 +10791,12 @@
     "kind": "file",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000138",
+    "message_id": "9000000000000000140",
     "instance_id": null,
     "body": "The same glaze at four temperatures",
     "data": {
      "message_ids": [
-      "9000000000000000138"
+      "9000000000000000140"
      ],
      "files": [
       {
@@ -8733,7 +10851,7 @@
     "kind": "result",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000139",
+    "message_id": "9000000000000000141",
     "instance_id": null,
     "body": "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
     "data": {
@@ -8748,13 +10866,34 @@
   "log_started_at": 1799965800.0,
   "live": null,
   "resting": null,
+  "item": {
+   "kind": "your_turn",
+   "key": "turn:9000000000000000068",
+   "repo": "kiln",
+   "thread_id": "9000000000000000068",
+   "title": "The blue glaze comes out grey",
+   "detail": "",
+   "since": 1799998800.0,
+   "back_at": null,
+   "hidden": false,
+   "discord_url": "https://discord.com/channels/1/9000000000000000068",
+   "actions": [],
+   "stamp": null,
+   "busy": false,
+   "about": []
+  },
   "family": null,
   "actions": {
    "stop": null,
    "branch": null,
    "later": {
     "until": null
-   }
+   },
+   "can": {
+    "close": "9000000000000000068"
+   },
+   "open": [],
+   "answers": {}
   },
   "settings": {
    "mode": {

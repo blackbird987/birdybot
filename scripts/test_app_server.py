@@ -65,6 +65,7 @@ from _app_world import (  # noqa: E402
     iso,
     png,
     with_actions,
+    with_items,
     with_pictures,
     with_waits,
 )
@@ -806,7 +807,13 @@ async def test_behind_https() -> None:
 
 def sent_now(s: Stage) -> dict:
     """``SentResponse`` for what went out on the frozen clock of a stage."""
-    return {"state": "sent", "at": s.now}
+    return {"state": "sent", "at": s.now, "question": None}
+
+
+def held_with(inbox: Postbox, client_id: str) -> dict:
+    """And for what waits until the owner has said what a likely key is."""
+    asked = inbox.question(client_id)
+    return {"state": "held", "at": None, "question": {"hold": asked.hold, "text": asked.text, "choices": list(asked.choices)}}
 
 
 async def test_sending() -> None:
@@ -869,13 +876,13 @@ async def test_sending() -> None:
             status, got = await phone.send(f"{t['resting']}/messages", body())
             check(status == 400 and len(inbox.got) == 2, "an id of one session is not for another", got)
             likely = body("message-0000000003", f"{WORDS} with {Postbox.LIKELY_KEY}")
-            check(await phone.send(to, likely) == (200, {"state": "held", "at": None}) and len(inbox.got) == 2, "a message that may hold a key waits")
+            check(await phone.send(to, likely) == (200, held_with(inbox, "message-0000000003")) and len(inbox.got) == 2, "a message that may hold a key waits")
 
             print("\nWhat became of one")
             got = await phone.get(f"sends/{one}")
             check(got == (200, sent_now(s) | {"thread_id": t["parent"]}), "one that was sent, with its session", got)
             got = await phone.get("sends/message-0000000003")
-            check(got == (200, {"state": "held", "at": None, "thread_id": t["parent"]}), "one that is held", got)
+            check(got == (200, held_with(inbox, "message-0000000003") | {"thread_id": t["parent"]}), "one that is held, with what is asked about it", got)
             for missing in ("message-0000000009", "x"):
                 status, got = await phone.get(f"sends/{missing}")
                 check(status == 404 and got["error"]["code"] == "not_found", f"nothing like {missing}", got)
@@ -1575,8 +1582,9 @@ async def test_settings() -> None:
             check((after["mode"]["own"], after["effort"]["own"]) == (None, "low"), "null is back to the default, and the rest stays", after)
 
 
-def without_later(actions: dict) -> dict:
-    return {name: value for name, value in actions.items() if name != "later"}
+def its_branch(actions: dict) -> dict:
+    """The part of ``ThreadActions`` about its branch and its run."""
+    return {name: actions[name] for name in ("stop", "branch")}
 
 
 async def test_snoozing() -> None:
@@ -1659,7 +1667,7 @@ async def test_actions() -> None:
         with_actions(s, t)
 
         async def offered(name: str) -> dict:
-            return without_later((await world(s)).thread(t[name], page())["actions"])
+            return its_branch((await world(s)).thread(t[name], page())["actions"])
 
         def branch(id_: str, name: str, busy: bool = False) -> dict:
             return {"stop": None, "branch": {"instance_id": id_, "name": f"claude-bot/{name}", "into": "master", "busy": busy}}
@@ -1681,7 +1689,7 @@ async def test_actions() -> None:
         source = s.source()
         s.sources.append(source)
         with patched(source._git, ahead=lambda *_: None):
-            check(without_later((await source.ask(lambda w: w.thread(t["ready"], page())))["actions"]) == nothing, "a git that can't answer offers nothing")
+            check(its_branch((await source.ask(lambda w: w.thread(t["ready"], page())))["actions"]) == nothing, "a git that can't answer offers nothing")
         s.live(s.run(t["ready"], "running", ago=MIN, id="q-97"), t["ready"], MIN)
         check(await offered("ready") == {"stop": "q-97", "branch": None}, "while the session itself runs its branch waits", await offered("ready"))
 
@@ -1695,10 +1703,10 @@ async def test_actions() -> None:
             phone = await paired(server)
 
             def body(id_: str, action: object, run: object) -> dict:
-                return {"id": id_, "action": action, "instance_id": run}
+                return {"id": id_, "action": action, "target": run}
 
             async def now(name: str) -> dict:
-                return without_later((await phone.get(f"threads/{t[name]}"))[1]["actions"])
+                return its_branch((await phone.get(f"threads/{t[name]}"))[1]["actions"])
 
             to, merge = f"{t['act_held']}/action", body("act-000000000001", "merge", "t-90")
             for label, asker in {"no token": Phone(server), "a wrong token": Phone(server, "wrong")}.items():
@@ -1706,13 +1714,13 @@ async def test_actions() -> None:
             for label, headers in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
                 check((await phone.send(to, merge, **headers))[0] == 403, f"no merge from {label}")
             check((await phone.send(to, merge, Content_Type="text/plain"))[0] == 415, "it is JSON")
-            for bad in ({}, [], merge | {"id": "short"}, merge | {"action": "retry"}, merge | {"action": "merge:t-90"}, merge | {"action": ["merge"]},
-                        merge | {"action": None}, merge | {"instance_id": 5}, merge | {"instance_id": None}):
+            for bad in ({}, [], merge | {"id": "short"}, merge | {"action": "kill"}, merge | {"message_id": "90"}, merge | {"action": "branch", "message_id": 5}, merge | {"action": "merge:t-90"}, merge | {"action": ["merge"]},
+                        merge | {"action": None}, merge | {"target": 5}, merge | {"target": None}):
                 status, got = await phone.send(to, bad)
                 check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:80]}", got)
             clock.now += SENDS_SECS
             check((await phone.send("5/action", merge))[0] == 404, "one in a session that is not there")
-            for label, bad in {"the turn that wrote the card": merge | {"instance_id": "q-90"}, "a run of another thread": merge | {"instance_id": "t-91"},
+            for label, bad in {"the turn that wrote the card": merge | {"target": "q-90"}, "a run of another thread": merge | {"target": "t-91"},
                                "a stop of what is over": merge | {"action": "stop"}}.items():
                 status, got = await phone.send(to, bad)
                 check(status == 409 and got["error"]["code"] == "stale", f"out of date: {label}", got)
@@ -1720,7 +1728,7 @@ async def test_actions() -> None:
 
             got = await asyncio.gather(*(phone.send(to, merge) for _ in range(4)))
             check([g[0] for g in got] == [200] * 4 and inbox.got == [(t["act_held"], "merge:t-90")], "a merge is taken, and once", got)
-            check(await phone.send(to, merge) == (200, sent_now(s)) and len(inbox.got) == 1, "sent again it is the same one")
+            check(await phone.send(to, merge) == (200, sent_now(s) | {"thread_id": t["act_held"]}) and len(inbox.got) == 1, "sent again it is the same one")
             check(await now("act_held") == nothing, "and the thread says at once that there is nothing left")
             events = (await phone.get(f"threads/{t['act_held']}"))[1]["events"]
             check([e["kind"] for e in events[-2:]] == ["tap", "message"], "with the tap and what came of it in the conversation", events[-2:])
@@ -1744,6 +1752,132 @@ async def test_actions() -> None:
             clock.now += SENDS_SECS
             got = [(await phone.send(to, body(f"act-many-{n:08}", "merge", "t-90")))[0] for n in range(SENDS + 1)]
             check(got == [409] * SENDS + [429], "one that is refused counts too", got)
+
+
+async def test_more_actions() -> None:
+    print("\nThe other actions of a session")
+    with stage() as (s, t):
+        with_actions(s, t)
+        with_waits(s, t)
+        with_items(s, t)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=(clock := Clock()))
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone = await paired(server)
+
+            async def can(name: str) -> dict:
+                return (await phone.get(f"threads/{t[name]}"))[1]["actions"]["can"]
+
+            async def tap(name: str, id_: int, action: str, target: object, **more: object) -> tuple[int, dict]:
+                clock.now += SENDS_SECS
+                return await phone.send(f"{t[name]}/action", {"id": f"more-{id_:012}", "action": action, "target": target} | more)
+
+            what = {name: sorted(await can(name)) for name in ("wait_wake", "wait_watch", "wait_nudge", "act_held", "act_failed", "act_paused", "busy_child", "items_resume")
+                    if name in t}
+            check(what.get("wait_wake") == ["start_now", "stop_waiting"], "a wake", what)
+            check("resolve" in what["act_failed"] and "continue" in what["act_paused"] and "resume" in what["items_resume"], "a failed merge, a paused chain and a parent", what)
+            check(what["busy_child"] == [], "nothing of this while it works", what)
+            check("close" in what["items_resume"], "a session can be closed")
+
+            target = (await can("wait_wake"))["start_now"]
+            check((await tap("act_held", 1, "start_now", target))[0] == 409, "the wake of another session: out of date")
+            check([(await tap("wait_wake", 2, "stop_waiting", target))[0] for _ in range(2)] == [200, 200]
+                  and [g for g in inbox.got if g[0] == t["wait_wake"]] == [(t["wait_wake"], f"stop_waiting:{target}")], "it is stopped, and once", inbox.got)
+            check("stop_waiting" not in await can("wait_wake") and (await tap("wait_wake", 3, "start_now", target))[0] == 409, "and then it does not wait any more")
+            resume = (await can("items_resume"))["resume"]
+            check((await tap("items_resume", 4, "resume", resume))[0] == 200 and "resume" not in await can("items_resume"), "a parent goes on")
+
+            first = (await phone.get(f"threads/{t['act_held']}"))[1]["actions"]
+            check((await tap("act_held", 5, "branch", first["can"]["branch"], message_id="5"))[0] == 409, "no second session from an answer that is not there")
+            status, got = await tap("act_held", 6, "branch", first["can"]["branch"])
+            check(status == 200 and got["thread_id"] not in (None, t["act_held"]) and (await phone.get(f"threads/{got['thread_id']}"))[0] == 200,
+                  "a second session, and where it is", got)
+            check((await tap("act_held", 6, "branch", first["can"]["branch"]))[1]["thread_id"] == got["thread_id"], "the same when it is asked again")
+
+
+async def test_items_here() -> None:
+    print("\nWhat waits for the owner next to the sessions")
+    with stage() as (s, t):
+        with_items(s, t)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=(clock := Clock()))
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone, other = await paired(server), await paired(server, "Tablet")
+
+            async def items() -> dict[str, dict]:
+                return {i["key"].split(":")[0] + (":" + i["repo"] if i["kind"] == "deploy" else ""): i for i in (await phone.get("home"))[1]["waiting"] if i["actions"]}
+
+            async def tap(id_: int, key: str, action: object, stamp: object = None) -> tuple[int, dict]:
+                clock.now += SENDS_SECS
+                return await phone.post("items/action", {"id": f"item-{id_:012}", "key": key, "action": action, "stamp": stamp})
+
+            now = await items()
+            check({k: v["actions"] for k, v in now.items()} == {
+                "secret": ["allow", "deny"], "deploy:foundry": ["approve"], "deploy:bellows": ["deploy"], "deploy:mould-shop": ["deploy"],
+                "update": ["apply", "later"], "peer": ["run", "decline"]}, "each says what can be done", {k: v["actions"] for k, v in now.items()})
+            about = {k: {f["what"]: f["lines"] for f in v["about"]} for k, v in now.items()}
+            check(about["deploy:foundry"]["command"] == ["make install && systemctl --user restart foundry"], "the exact command", about["deploy:foundry"])
+            check(about["secret"]["key"] == ["TIN_SHOP_TOKEN"] and about["peer"]["question"] == ["How much air does the furnace need?", "And is that per hour?"], "which key, and the whole question", about)
+
+            key, stamp = now["deploy:foundry"]["key"], now["deploy:foundry"]["stamp"]
+            for bad in ({}, [], {"id": "item-000000000001"}, {"id": "item-000000000001", "key": 5, "action": "approve", "stamp": None},
+                        {"id": "item-000000000001", "key": key, "action": "merge", "stamp": None}, {"id": "item-000000000001", "key": key, "action": ["approve"], "stamp": None},
+                        {"id": "item-000000000001", "key": key, "action": "approve", "stamp": 5}, {"id": "short", "key": key, "action": "approve", "stamp": stamp}):
+                clock.now += SENDS_SECS
+                check((await phone.post("items/action", bad))[0] == 400, f"refused: {str(bad)[:80]}")
+            check((await Phone(server, "wrong").post("items/action", {"id": "item-000000000001", "key": key, "action": "approve", "stamp": stamp}))[0] == 401, "not without a device")
+            check((await tap(1, key, "deploy", stamp))[0] == 409 and (await tap(1, key, "approve"))[0] == 409 and (await tap(1, key, "approve", "0" * 16))[0] == 409,
+                  "nothing starts before it is approved, and nothing is approved unread")
+            check((await tap(1, "deploy:foundry:zz", "approve", stamp))[0] == 409 and (await tap(1, "secret:no", "allow"))[0] == 409 and inbox.got == [], "what is gone is out of date")
+
+            got = await asyncio.gather(*(phone.post("items/action", {"id": "item-000000000002", "key": key, "action": "approve", "stamp": stamp}) for _ in range(3)))
+            check([g[0] for g in got] == [200] * 3 and inbox.got == [("", f"approve {key}")], "approved, once", (got, inbox.got))
+            check((await items())["deploy:foundry"]["actions"] == ["deploy"], "and then it can start")
+            check((await tap(3, key, "deploy", stamp))[0] == 200 and "deploy:foundry" not in await items(), "which it does")
+            [end] = (await phone.get("home"))[1]["outcomes"]
+            check(end["key"] == key and end["ok"] and end["repo"] == "foundry", "how it ended is said on every device", end)
+            check((await other.get("home"))[1]["outcomes"] == [end], "on the other one too")
+            check((await tap(4, now["update"]["key"], "apply"))[0] == 200 and (await items()).get("update") is None
+                  and next(i for i in (await phone.get("home"))[1]["waiting"] if i["kind"] == "update_ready")["busy"], "an update says that it is being applied")
+            check((await tap(5, now["secret"]["key"], "allow"))[0] == 200 and "secret" not in await items(), "a key is given, and the question goes")
+            check((await tap(6, now["peer"]["key"], "decline"))[0] == 200 and "peer" not in await items(), "another machine gets no answer")
+
+            access.forget("Tablet")
+            late = {"id": "item-000000000009", "key": now["deploy:bellows"]["key"], "action": "deploy", "stamp": now["deploy:bellows"]["stamp"]}
+            left = await items()
+            check((await other.post("items/action", late))[0] == 401 and "deploy:bellows" in left, "a device that was forgotten can do nothing", list(left))
+
+
+async def test_held_question() -> None:
+    print("\nThe question about a likely key, answered in the app")
+    with stage() as (s, t):
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=(clock := Clock()))
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox) as server:
+            phone = await paired(server)
+            text = f"First {Postbox.LIKELY_KEY}, then {Postbox.PRIVATE_KEY}. Go on."
+            status, got = await phone.send(f"{t['question']}/messages", {"id": "message-000000000001", "text": text})
+            asked = got["question"]
+            check(status == 200 and got["state"] == "held" and asked["choices"] == ["secret", "not_secret"], "a message that waits says what it asks", got)
+            again = await phone.get("sends/message-000000000001")
+            check(again[0] == 200 and again[1]["question"] == asked, "and says it again", again)
+
+            async def answer(id_: int, hold: object, choice: object, of: str = "message-000000000001") -> tuple[int, dict]:
+                clock.now += SENDS_SECS
+                return await phone.post(f"sends/{of}/answer", {"id": f"answer-{id_:010}", "hold": hold, "choice": choice})
+
+            check([(await answer(1, asked["hold"], c))[0] for c in ("", None, "yes", 5)] == [400] * 4 and (await answer(1, None, "secret"))[0] == 400, "refused: no such answer")
+            check((await answer(1, asked["hold"], "private_key"))[0] == 400, "or one that this question does not have")
+            check((await answer(1, "other", "secret"))[0] == 409 and (await answer(1, asked["hold"], "secret", "message-000000000009"))[0] == 409, "out of date: another question")
+            check((await Phone(server, "wrong").post("sends/message-000000000001/answer", {"id": "answer-0000000001", "hold": asked["hold"], "choice": "secret"}))[0] == 401, "not without a device")
+            status, got = await answer(1, asked["hold"], "secret")
+            after = got["question"]
+            check(status == 200 and got["state"] == "held" and after["hold"] != asked["hold"] and "private_key" in after["choices"], "then the next question", got)
+            check((await answer(1, asked["hold"], "secret"))[1]["question"] == after, "the same answer again is not one to the next question")
+            status, got = await answer(2, after["hold"], "not_secret")
+            check(status == 200 and got["state"] == "sent" and got["question"] is None, "after the last one it is sent", got)
+            check(inbox.got[-1][1] == f"First [removed], then {Postbox.PRIVATE_KEY}. Go on.", "without what was a secret", inbox.got)
+            check((await answer(3, after["hold"], "secret"))[0] == 409, "and that is final")
 
 
 async def test_headers() -> None:
@@ -1870,7 +2004,7 @@ async def test_states() -> None:
         rests = {x["thread_id"]: x for x in home["resting"]}
         check(set(rests) == {t["held"], t["parent"]}, "and all that rests", rests)
         check(rests[t["held"]] == {
-            "thread_id": t["held"], "repo": "harbor", "title": "Print the week on one page", "why": "restart", "what": "Make it fit on A4",
+            "id": "ab12", "thread_id": t["held"], "repo": "harbor", "title": "Print the week on one page", "why": "restart", "what": "Make it fit on A4",
             "since": NOW - 5 * MIN, "until": None, "count": 0, "can": []}, "a start that waits for a restart, which nobody can hurry", rests[t["held"]])
         check(rests[t["parent"]]["why"] == "others" and rests[t["parent"]]["count"] == 1 and rests[t["parent"]]["can"] == [],
               "an answer that only says that helpers were started waits for them", rests[t["parent"]])
@@ -2608,8 +2742,15 @@ async def answers() -> str:
             server._source.drop()
             value["with_waits"] = {"repo": await get("repos/lighthouse"), "home": await get("home"),
                                    "threads": {name: await get(f"threads/{t[name]}") for name in t if name.startswith("wait_")}}
-            value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "instance_id": "t-95"}))[1])
-            value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "instance_id": "t-90"}))[1])
+            value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "target": "t-95"}))[1])
+            value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "target": "t-90"}))[1])
+            with_items(s, t)
+            server._source.drop()
+            value["with_items"] = {"home": await get("home"), "threads": [await get(f"threads/{t[name]}") for name in ("items_key", "items_resume")]}
+            key, stamp = next((i["key"], i["stamp"]) for i in value["with_items"]["home"]["waiting"] if i["actions"] == ["deploy"])
+            value["sent"].append((await phone.post("items/action", {"id": "item-000000000001", "key": key, "action": "deploy", "stamp": stamp}))[1])
+            server._source.drop()
+            value["outcomes"] = (await get("home"))["outcomes"]
             for name, hours in (("question", 3), ("turn", 12)):
                 snooze.put_off(s.store, t[name], NOW + hours * HOUR, now=NOW)
             server._source.drop()
@@ -2632,6 +2773,7 @@ async def answers() -> str:
                 known = device["id"]
                 value["devices"] = json.loads(json.dumps(value["devices"]).replace(known, f"{n:016d}"))
     text = json.dumps(value, indent=1, ensure_ascii=False) + "\n"
+    text = re.sub(r"secret:[\w-]+", "secret:1", text)   # another one every time
     numbers = {id_: f"90000000{n:011d}" for n, id_ in enumerate(sorted(set(re.findall(r"(?<!\d)\d{17,20}(?!\d)", text)), key=int), 1)}
     return re.sub(r"(?<!\d)\d{17,20}(?!\d)", lambda m: numbers[m[0]], text)
 
@@ -2656,7 +2798,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -2671,6 +2813,7 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         s.ago = lambda: s.now - time.time()
         with_actions(s, t)
         with_waits(s, t)
+        with_items(s, t)
         inbox = Postbox(s)
         inbox.act_secs = 4.0
         with_pictures(s, t, inbox)

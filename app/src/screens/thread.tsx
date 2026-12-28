@@ -545,7 +545,7 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
       }),
     [login, id, refresh, answered],
   );
-  const act: Act | null = login && ((tap, action, run) => login.act(id, tap, action, run).finally(refresh));
+  const act: Act | null = login && ((tap, action, run) => login.act(id, tap, { action, target: run }).finally(refresh));
   useTitle(heading?.title ?? "Thread");
   const newest = useNewest(root, loaded);
   if (loaded.state === "ready" && !view) {
