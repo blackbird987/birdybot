@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.67, A session can no longer close the whole PC by accident (2026-12-28)
+
 ### Added
 - **A Claude session can no longer close the whole PC by accident.** On 2026-12-28 a session cleaned up leftover test processes by killing their parent. What had started them was gone, so the parent was `systemd --user`, and the desktop, every app, the bot and all sessions stopped. The guard on shell commands now refuses to kill a looked-up parent process or `$PPID`, `kill -1`, `pkill` and `killall` that would hit systemd or everything of this user, `systemctl --user exit`, and `loginctl terminate-user` and `kill-user`. The refusal says why, and what to do instead. Ordinary cleanup passes: of 3150 past commands that mention a kill or a parent process it stops 2, and both really killed a looked-up parent.
 - **Sessions in a main checkout get this check too**, on Linux and only this one. Until now only build worktrees had a guard. This half works from the bot's next restart on.
