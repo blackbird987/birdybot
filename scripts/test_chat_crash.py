@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bot.claude.types import Instance, InstanceStatus, InstanceType, RunResult  # noqa: E402
 from bot.engine import cmd_state, commands, lifecycle, query  # noqa: E402
+from bot.engine.cut_off import GOES_ON_TEXT  # noqa: E402
 from bot.platform.base import MessageHandle, RequestContext  # noqa: E402
 
 _failures: list[str] = []
@@ -217,8 +218,10 @@ async def main_async() -> None:
            cancel.inst.status == InstanceStatus.FAILED
            and cancel.inst.error == "Bot restarted, instance interrupted",
            f"{cancel.inst.status} {cancel.inst.error!r}")
-    _check("cancelled: the card says it was interrupted",
-           "Interrupted by bot restart" in cancel.edits, str(cancel.edits))
+    _check("cancelled: the card says that a restart cut it off and that it goes on",
+           any(GOES_ON_TEXT in e for e in cancel.edits), str(cancel.edits))
+    _check("cancelled: the next start carries it on", cancel.inst.cut_off == "waiting",
+           repr(cancel.inst.cut_off))
     _check("cancelled: the task slot is released", cancel.ended == [cancel.inst.id])
 
 
