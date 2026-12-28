@@ -373,6 +373,10 @@ async def gate_after_verify(
     current = verified
     for round_no in range(MAX_REPAIR_ROUNDS + 1):
         verdict, run, commits = await _judge_branch(ctx, current)
+        if run is not None and run.cut_off:
+            # Not a verdict. None during a stop leaves the chain at this step,
+            # and the next start verifies and judges again.
+            return None
         _record_verdict(
             ctx, verdict, run=run, session_id=current.session_id,
             repo=current.repo_name, commits=commits, path="chain", round=round_no,

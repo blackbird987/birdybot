@@ -260,8 +260,8 @@ async def _check(
         return
     row["reviewer"] = review.id
     row["reviewer_cost"] = review.cost_usd
-    if review.status == InstanceStatus.KILLED:
-        _halt(out, row, review, "killed")
+    if review.status == InstanceStatus.KILLED or review.cut_off:
+        _halt(out, row, review, "cut off by a restart" if review.cut_off else "killed")
         return
     out.instances.append(review)
 
@@ -322,8 +322,8 @@ async def _apply(
         await _note(ctx, "Plan check raised revisions, but they could not be weighed. Building the plan as written.")
         return
     row["author_cost"] = author.cost_usd
-    if author.status == InstanceStatus.KILLED:
-        _halt(out, row, author, "killed")
+    if author.status == InstanceStatus.KILLED or author.cut_off:
+        _halt(out, row, author, "cut off by a restart" if author.cut_off else "killed")
         return
     out.instances.append(author)
 

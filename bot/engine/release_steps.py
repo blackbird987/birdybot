@@ -250,13 +250,17 @@ async def cut_off_release(ctx: RequestContext) -> CutOffRelease | None:
     return found
 
 
-def cut_off_release_text(found: CutOffRelease, *, in_chain: bool) -> str:
+def cut_off_release_text(
+    found: CutOffRelease, *, in_chain: bool, merge_follows: bool = True,
+) -> str:
     """Why a cut-off release does not run again, and what a person does next."""
     commit = f"{found.version} (`{found.commit[:7]}`)"
     if found.state == "tagged":
         return f"The release of {commit} was finished before the restart. It has its tag."
     if found.state == "untagged":
-        after = ("Continue goes on with the merge, which sets the tag." if in_chain else
+        after = ("Continue goes on with the merge, which sets the tag."
+                 if in_chain and merge_follows else
+                 "The merge sets the tag." if in_chain else
                  f"If it is right, set the tag: `git tag {found.version} {found.commit[:7]}`.")
         return (f"The restart came after the release commit of {commit} and before its tag, "
                 f"so the release is not run again. Look at that commit first. {after}")

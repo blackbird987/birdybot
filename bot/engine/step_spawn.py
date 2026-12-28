@@ -290,6 +290,8 @@ async def spawn_from(
         new_inst.branch = f"{config.BRANCH_PREFIX}/{new_inst.id}"
 
     cut_off.carry(ctx, new_inst)
+    if cfg.goes_on and cfg.chain_from:
+        cut_off.taken_over(ctx.store, ctx.store.get_instance(cfg.chain_from))
     ctx.store.update_instance(new_inst)
 
     # Strip workflow buttons from the source message, but keep Expand/log if

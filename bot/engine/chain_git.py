@@ -314,19 +314,28 @@ def _find_prior_build_for_chain(
 
 def _find_cut_off_build(
     store, session_id: str | None, repo_path: str | None, runner=None,
-) -> Instance | None:
-    """The build of this session that a restart cut off, to go on in its worktree.
+    *, run_id: str | None = None,
+) -> tuple[Instance | None, bool]:
+    """The build of this session that a restart cut off, and if it can go on.
+
+    ``(run, True)``: its branch and worktree are still there, to go on in.
+    ``(run, False)``: it had a worktree, and that is gone. ``(None, False)``: there
+    is none, or it never got as far as a worktree, so nothing was left behind.
 
     Only the newest build of the session counts: an older one that was cut off
-    has been followed up since. None when its branch or worktree is gone, or when
-    it is still running (two builds never write one worktree at the same time).
+    has been followed up since. *run_id* names the run a resumed chain is about,
+    whose session can have changed while it ran. A build that is still running
+    does not count (two builds never write one worktree at the same time).
     """
-    newest = _newest_build(store, session_id, repo_path)
-    if newest is None or newest.cut_off not in ("waiting", "stopped"):
-        return None
-    if runner is not None and newest.id in set(runner.active_ids):
-        return None
-    return _find_session_branch_instance(store, session_id, instances=[newest])
+    run = store.get_instance(run_id) if run_id else None
+    if run is None or run.origin != InstanceOrigin.BUILD or run.repo_path != repo_path:
+        run = _newest_build(store, session_id, repo_path)
+    if run is None or run.cut_off not in ("waiting", "stopped") or not run.worktree_path:
+        return None, False
+    if runner is not None and run.id in set(runner.active_ids):
+        return None, False
+    live = _find_session_branch_instance(store, run.session_id, instances=[run])
+    return run, live is not None
 
 
 def _newest_build(store, session_id: str | None, repo_path: str | None) -> Instance | None:
