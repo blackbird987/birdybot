@@ -87,14 +87,18 @@ def _role_cli(work: Path) -> None:
             time.sleep(0.01)
             continue
         asked = json.loads(job.read_text())
-        proc = subprocess.run(
-            ["bash", "-c", asked["command"], "tool", *asked["args"]],
-            env={**asked["env"], "CLAUDE_PID": str(os.getpid())},
-            capture_output=True, text=True, timeout=20, start_new_session=True,
-            stdin=subprocess.DEVNULL,
-        )
+        try:
+            proc = subprocess.run(
+                ["bash", "-c", asked["command"], "tool", *asked["args"]],
+                env={**asked["env"], "CLAUDE_PID": str(os.getpid())},
+                capture_output=True, text=True, timeout=20, start_new_session=True,
+                stdin=subprocess.DEVNULL,
+            )
+            said = [proc.returncode, proc.stdout, proc.stderr]
+        except subprocess.TimeoutExpired:
+            said = [None, "", "not finished after 20 seconds"]
         done = work / f"{n}.tmp"
-        done.write_text(json.dumps([proc.returncode, proc.stdout, proc.stderr]))
+        done.write_text(json.dumps(said))
         done.rename(work / f"{n}.done")
         n += 1
 
@@ -142,7 +146,9 @@ class Tree:
             env = {k: v.replace(str(GUARD), str(guard)) for k, v in env.items()}
         return env
 
-    def run(self, command: str, *args: str, env: dict | None = None) -> tuple[int, str, str]:
+    def run(self, command: str, *args: str,
+            env: dict | None = None) -> tuple[int | None, str, str]:
+        """Exit code, output, errors. No code at all: it did not run to its end."""
         job = self.work / f"{self.n}.job"
         tmp = job.with_suffix(".new")
         tmp.write_text(json.dumps(
@@ -154,9 +160,9 @@ class Tree:
             if done.exists():
                 return tuple(json.loads(done.read_text()))
             if not self.alive()["cli"]:
-                return (-1, "", "the stand-in CLI is gone")
+                return (None, "", "the stand-in CLI is gone")
             time.sleep(0.01)
-        return (-1, "", "timed out")
+        return (None, "", "no answer from the stand-in CLI")
 
     def close(self) -> None:
         for name in ("manager", "bot", "cli"):
@@ -280,7 +286,16 @@ def python_side() -> None:
 # The loop of 28 December, with the marker of these stand-ins.
 LOOP = ('for p in $(pgrep -f "{mark}"); do pp=$(ps -o ppid= -p $p); '
         'kill $pp 2>>"$HOME/said"; kill $p; done')
-START = '(setsid bash -c "exec -a {mark} sleep 60" >/dev/null 2>&1 &); sleep 0.3; '
+
+
+def _up(*pgrep: str) -> str:
+    """Wait for a process that was just started to be what it will be: until its
+    exec it is one more bash, and a kill by name or pattern finds nothing."""
+    return f"until pgrep {' '.join(pgrep)} >/dev/null; do sleep 0.01; done; "
+
+
+START = ('(setsid bash -c "exec -a {mark} sleep 60" >/dev/null 2>&1 &); '
+         + _up("-xf", '"{mark} 60"'))
 
 
 def _gone(mark: str) -> bool:
@@ -327,11 +342,11 @@ def inside() -> None:
          'function pkill { command pkill ${1+"$@"}; }; pkill -f test_kill_guard'),
         ("inside set -eu", "set -euo pipefail; kill $PPID || true; kill -TERM $PPID"),
     ):
-        tree.run("(setsid bash -c 'exec -a zz-way sleep 60' >/dev/null 2>&1 &); sleep 0.2")
+        tree.run(START.format(mark="zz-way"))
         rc, out, err = tree.run(command)
         time.sleep(0.05)
         check(f"{what}: refused, and all three live",
-              rc != 0 and "refused" in err and all(tree.alive().values()),
+              rc and "refused" in err and all(tree.alive().values()),
               (rc, out, err, tree.alive()))
         subprocess.run(["pkill", "-KILL", "-x", "-f", "zz-way 60"], capture_output=True)
         if not all(tree.alive().values()):
@@ -339,6 +354,8 @@ def inside() -> None:
             tree = Tree()
 
     print("ordinary use is as before")
+    one, child = _up("-xf", "'zz-one 60'"), _up("-P $$ -x sleep")
+    copy = ('cp "$(type -P sleep)" "$HOME/zzname"; "$HOME/zzname" 60 & ' + _up("-x zzname"))
     same = (
         "sleep 60 & kill $!; wait $!; echo $?",
         "sleep 60 & kill -9 $!; wait $!; echo $?",
@@ -347,7 +364,7 @@ def inside() -> None:
         "sleep 60 & kill -0 $! && echo there; kill $!; wait $!; kill -0 $! 2>/dev/null || echo gone",
         "set -m; sleep 60 & kill %1; wait %1; echo $?",
         "set -m; sleep 60 & kill -TERM -$!; wait $!; echo $?",
-        "setsid sleep 60 & p=$!; sleep 0.2; kill -- -$p; wait $p; echo $?",
+        "setsid sleep 60 & p=$!; " + _up("-g $p") + "kill -- -$p; wait $p; echo $?",
         "kill -l", "kill -l 15", "kill -l TERM", "kill -L 9",
         "kill", "kill 4000000", "kill nonsense", "kill -NOSUCH $$", "kill %7",
         "trap 'echo caught' USR1; kill -USR1 $$; echo after",
@@ -357,12 +374,12 @@ def inside() -> None:
         "set -u; IFS=x; sleep 60 & kill $!; wait $!; echo $?",
         "f() { local p=$1; kill $p; }; sleep 60 & f $!; wait $!; echo $?",
         "sleep 60 & sleep 60 & kill $(jobs -p); wait; echo done",
-        "exec -a zz-one sleep 60 & sleep 0.2; pkill -f '^zz-one 60'; wait $!; echo $?",
-        "exec -a zz-one sleep 60 & sleep 0.2; pkill -9 -f '^zz-one 60'; wait $!; echo $?",
-        "sleep 60 & pkill -P $$ sleep; wait $!; echo $?",
+        "exec -a zz-one sleep 60 & " + one + "pkill -f '^zz-one 60'; wait $!; echo $?",
+        "exec -a zz-one sleep 60 & " + one + "pkill -9 -f '^zz-one 60'; wait $!; echo $?",
+        "sleep 60 & " + child + "pkill -P $$ sleep; wait $!; echo $?",
         "pkill", "pkill -f zz-nothing-has-this; echo $?", "pkill --nonsense x",
-        "cp \"$(type -P sleep)\" \"$HOME/zzname\"; \"$HOME/zzname\" 60 & sleep 0.2; killall zzname; wait $!; echo $?",
-        "cp \"$(type -P sleep)\" \"$HOME/zzname\"; \"$HOME/zzname\" 60 & sleep 0.2; killall -KILL zzname; wait $!; echo $?",
+        copy + "killall zzname; wait $!; echo $?",
+        copy + "killall -KILL zzname; wait $!; echo $?",
         "killall zz-nothing", "killall",
         "sleep 60 & echo $! | xargs kill; wait $!; echo $?",
         "timeout 5 kill -l 9", "echo \"$1 $2 $#\"", "declare -F; compgen -v | grep -i guard_n",
@@ -379,7 +396,9 @@ def inside() -> None:
                   guarded[1].split() == ["declare", "-f", "kill", "BOT_KILL_GUARD_NEXT"]
                   or guarded[1].split() == ["declare", "-f", "kill"], guarded)
             continue
-        check(command[:70], [plain[0], clean(plain[1]), clean(plain[2])]
+        # Two that did not run are the same as well, and say nothing.
+        check(command[:70], None not in (plain[0], guarded[0])
+              and [plain[0], clean(plain[1]), clean(plain[2])]
               == [guarded[0], clean(guarded[1]), clean(guarded[2])], (plain, guarded))
     check("and the three still live", all(tree.alive().values()), tree.alive())
 
@@ -390,8 +409,8 @@ def inside() -> None:
     check("an earlier BASH_ENV is still read, and the guard holds",
           out[1].strip() == "yes here one" and "refused" in out[2], out)
     broken = tree.work / "elsewhere" / "kill_guard"
-    work = ("sleep 60 & kill $!; wait $!; echo $?; exec -a zz-two sleep 60 & sleep 0.2; "
-            "pkill -f '^zz-two 60'; wait $!; echo $?")
+    work = ("sleep 60 & kill $!; wait $!; echo $?; exec -a zz-two sleep 60 & "
+            + _up("-xf", "'zz-two 60'") + "pkill -f '^zz-two 60'; wait $!; echo $?")
     for what, name, text in (
         ("does not parse", "guard.bash", "if then ((\n"),
         ("fails", "guard.bash", "_bot_kill_guard() { return 1; }\n"),
@@ -416,7 +435,8 @@ def inside() -> None:
     shutil.copytree(GUARD, broken)
     env = tree.env()
     env["PATH"] = f"{broken}/bin:{env['PATH']}"
-    out = tree.run("sleep 60 & pkill -P $$ sleep; wait $!; echo $?; pkill -f test_kill_guard", env=env)
+    out = tree.run("sleep 60 & " + child + "pkill -P $$ sleep; wait $!; echo $?; "
+                   "pkill -f test_kill_guard", env=env)
     check("they do not call each other for ever", out[1].split() == ["143"] and "refused" in out[2], out)
     check("the three live to the end", all(tree.alive().values()), tree.alive())
     tree.close()
