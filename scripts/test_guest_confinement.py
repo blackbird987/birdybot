@@ -14,6 +14,7 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401
 
 import asyncio
+import json
 import os
 import re
 import shutil
@@ -595,7 +596,11 @@ echo '{{"type":"result","subtype":"success","is_error":false,"result":"ok","sess
         result = asyncio.run(runner.run(inst, None, None))
     argv = dump.with_suffix(".argv").read_bytes().split(b"\0") if dump.with_suffix(".argv").exists() else []
     check("the fake CLI ran", bool(argv), getattr(result, "error_message", result))
-    check("no settings file on the owner's command line", b"--settings" not in argv, argv[:6])
+    # Only the inline hook against killing systemd, never a sandbox settings file.
+    inline = [argv[i + 1] for i, arg in enumerate(argv) if arg == b"--settings"]
+    check("no settings file on the owner's command line",
+          len(inline) == (sys.platform == "linux")
+          and all(list(json.loads(s)) == ["hooks"] and b"--kills-only" in s for s in inline), inline)
     sysprompt = dump.with_suffix(".sysprompt")
     check("the system prompt was captured", sysprompt.exists())
     check("no sandbox note in the system prompt",

@@ -85,6 +85,37 @@ class ProviderConfig:
 class _ClaudeProvider(ProviderConfig):
     """Claude Code CLI provider."""
 
+    @staticmethod
+    def _kill_guard_settings(instance: object) -> str | None:
+        """Inline settings with the hook that stops a session from killing the
+        user's systemd manager (worktree_guard.py --kills-only), or None when
+        this run has it already or has no use for it."""
+        import json
+        import sys
+        from pathlib import Path
+
+        from bot import config
+
+        script = Path(__file__).resolve().parent / "hooks" / "worktree_guard.py"
+        if (
+            instance.worktree_path  # type: ignore[attr-defined]
+            or instance.bash_policy == "none"  # type: ignore[attr-defined]
+            or not config.WORKTREE_HOOK_ENABLED
+            # No systemd elsewhere, and inline JSON does not survive every
+            # Windows .cmd shim.
+            or sys.platform != "linux"
+            # `python <missing file>` exits 2, which the CLI reads as "block":
+            # every Bash call of the session would be refused.
+            or not script.is_file()
+        ):
+            return None
+        hook = {
+            "type": "command",
+            "command": f'"{sys.executable}" "{script}" --kills-only',
+            "timeout": 10,
+        }
+        return json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}})
+
     def build_command(
         self,
         instance: object,
@@ -127,6 +158,13 @@ class _ClaudeProvider(ProviderConfig):
             cmd.extend(["--settings", sandbox_settings_file])
         elif not api_fallback:
             cmd.extend(["--setting-sources", "user,project,local"])
+            # A build worktree has the guard in its settings.local.json, with
+            # the kill check in it. A session in a main repo has no such file,
+            # so it gets that one check here, next to whatever hooks load from
+            # the settings above.
+            kill_guard = self._kill_guard_settings(instance)
+            if kill_guard:
+                cmd.extend(["--settings", kill_guard])
 
         if self.supports_effort:
             cmd.extend(["--effort", instance.effort])  # type: ignore[attr-defined]
