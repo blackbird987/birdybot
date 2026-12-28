@@ -265,7 +265,8 @@ export function useThread(id: string): Loaded<ThreadView | null> {
     busy.current = false;
   }, [data, id, inLog, oldest, change, old, setOld]);
   const more = page !== null && (inLog || (page.log_started_at !== null && (!old || old.cursor !== null)));
-  const bare = more && oldest === undefined && old === null && state === "idle";
+  // A page can come back empty with more before it: a long row of status cards.
+  const bare = more && oldest === undefined && !old?.messages.length && state === "idle";
   useEffect(() => {
     if (bare) void loadBefore();
   }, [bare, loadBefore]);

@@ -99,7 +99,7 @@ def _run_held(bot: ClaudeBot, qid: str) -> Tap:
     ):
         # A restart is waiting for the sessions to end and would refuse this
         # start. The entry is safe in the file.
-        return Tap("refused", "The bot is about to restart. Tap Run now again after it.")
+        return Tap("refused", "The bot is about to restart. Try it again after that.")
     entry = replay_queue.take(qid)
     if entry is None:
         return Tap("stale", RESOLVED)

@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LiveSession, ThreadEvent } from "../contract";
+import type { LiveSession, OlderResponse, ThreadEvent } from "../contract";
 import { choices, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD } from "../fixtures/families";
@@ -374,14 +374,14 @@ it("does not glide when less motion is asked for", async () => {
 
 describe("a session from before the log", () => {
   /** What the bot can read now, and how it is held back. */
-  function before() {
+  function before(read?: (from: string | null) => Promise<OlderResponse | null>) {
     const state = { wait: Promise.resolve() as Promise<unknown>, down: false };
     const data: AppData = {
       ...fixtureData,
       async older(id, from) {
         await state.wait;
         if (state.down) throw new Error("down");
-        return fixtureData.older(id, from);
+        return read ? read(from) : fixtureData.older(id, from);
       },
     };
     render(
@@ -409,6 +409,19 @@ describe("a session from before the log", () => {
     await settle();
     expect(inSight()).toContain("The curve is smooth now");
     expect(smooth).toBe(false);
+  });
+
+  it("reads on by itself where the last page had nothing to show", async () => {
+    const asked: (string | null)[] = [];
+    const nothing: OlderResponse = { messages: [], cursor: "77" };
+    before(async (from) => {
+      asked.push(from);
+      return from === null ? nothing : from === "77" ? { ...nothing, cursor: "76" } : fixtureData.older(OLD_THREAD, null);
+    });
+    await visit();
+    await screen.findByText(/^The curve is smooth now/);
+    expect(asked).toEqual([null, "77", "76"]);
+    expect(screen.getByRole("button", { name: "Load older messages" })).toBeTruthy();
   });
 
   it("opens there too when it only worked the second time", async () => {

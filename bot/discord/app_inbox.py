@@ -71,6 +71,7 @@ _UPLOAD_SECS = 12.0
 _JUST_STARTED_SECS = 15.0
 # Answers to a held message, remembered for an app that lost the reply.
 _ANSWERS_KEPT = 50
+_ANSWERED = "That question is answered already, or it waited too long."
 
 # How many clips of one message are written out at the same time.
 _HEAR_AT_ONCE = 3
@@ -86,6 +87,7 @@ _OLDER_ROUNDS = 4
 
 # Where Discord keeps files. An address out of a message goes nowhere else.
 _FILE_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
+
 
 @dataclass(frozen=True)
 class _Words:
@@ -248,15 +250,16 @@ class AppInbox(AppActions):
             self._check_ready()
             question = self.question(client_id)
             if question is None or question.hold != hold or choice not in question.choices:
-                raise NotSent("stale", "That question is answered already, or it waited too long.")
+                raise NotSent("stale", _ANSWERED)
             quiet.note_owner_seen(self._bot._store)
-            # Taken before the first await in there, so a tap in Discord is too late.
+            # A task, so an app that gives up on the reply does not break it off.
             earlier = self._answers[answer_id] = asyncio.create_task(
                 secret_door.answer_from_app(self._bot, hold, choice), name=hold)
             earlier.add_done_callback(_seen)
             while len(self._answers) > _ANSWERS_KEPT:
                 self._answers.pop(next(iter(self._answers)))
-        await asyncio.shield(earlier)
+        if not await asyncio.shield(earlier):
+            raise NotSent("stale", _ANSWERED)
         if self.sent_at(client_id) is not None:
             return SENT
         if self.question(client_id) is not None:

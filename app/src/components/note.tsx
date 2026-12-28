@@ -5,9 +5,10 @@ import { Button, buttonVariants } from "./ui/button";
 const STAYS = 6_000;
 
 /**
- * Shows notes under the page: `children` gets the bar, to put it there. It takes room of its own: at the end of the
- * page nothing is behind it, and a bar that is at the bottom already moves up
- * (`--note`), so it is never over something you want to tap.
+ * Shows notes under the page: `children` gets the bar, to put it there. It
+ * takes room of its own: at the end of the page nothing is behind it, and a bar
+ * that is at the bottom already moves up (`--note`), so it is never over
+ * something you want to tap.
  */
 export function NoteScope({ children }: { children: (bar: ReactNode) => ReactNode }) {
   const [note, setNote] = useState<Note | null>(null);

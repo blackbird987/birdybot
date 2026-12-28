@@ -85,9 +85,10 @@ before anything is posted or logged.
 - **A certain hit in a clip** replaces that whole clip with the marker and tells the owner
   to replace the key. The typed text and the other clips still go.
 - **An uncertain one** puts the message on hold and is asked about, in the app and in the
-  thread in Discord, with the wording for voice. When the typed text has a question too, that one
-  comes first and the clip's after it. Nothing is posted until all of it is settled. A
-  value the owner said is not a secret is not asked about again further on in the message.
+  thread in Discord, with the wording for voice. When the typed text has a question too,
+  that one comes first and the clip's after it. Nothing is posted until all of it is
+  settled. A value the owner said is not a secret is not asked about again further on in
+  the message.
 - There is no Discord message to delete, and the bot does not keep the audio. OpenAI has
   had it by then, like with a voice note.
 

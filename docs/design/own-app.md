@@ -404,7 +404,8 @@ strip was recorded.
   until it answers. That holds for text, a tapped choice and a session started from a Live
   page. On a computer you go to home, with the list where it was. A choice leaves only once
   the bot took it, and so does a tap that gets the session to work or closes it. Merge,
-  discard and stop stay where they are. "New session" is the exception: that opens the session it made.
+  discard and stop stay where they are. "New session" is the exception: that opens the
+  session it made.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
   (09:00), each with the time it means, in the time of the phone. In a family it is for
   the member that asks. Undo is in the note that follows.

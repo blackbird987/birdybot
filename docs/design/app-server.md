@@ -515,10 +515,11 @@ In this order, the first that fits (`World._find_state`):
 do.** What it waits for comes from the schedules, the queue and the runs, never from what
 a session wrote (finding `2026-07-02-scanning-reply-prose-to-arm-a-wake-misfired`). It
 sits below 4 and 5 on purpose: a question or a failure is not hidden by a wake in the same
-thread. Two waits are the owner's all the same and stand in the list as `your_turn`: one that is more than
-10 minutes past its time (`late_wait`: it did not start and is not going to), and one the
-session itself said only the owner can end (`owner_wait`, `watches.md`). A parent whose
-helpers still run is `resting` by itself, while their family as a whole is working.
+thread. Two waits are the owner's all the same and stand in the list as `your_turn`: one
+that is more than 10 minutes past its time (`late_wait`: it did not start and is not going
+to), and one the session itself said only the owner can end (`owner_wait`, `watches.md`).
+A parent whose helpers still run is `resting` by itself, while their family as a whole is
+working.
 
 `waiting` is only given when there is an item for it, and an item is dropped when
 it disagrees with the state of its session. So the lists and the rows cannot say
@@ -621,10 +622,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - Drafts and unsent messages are kept on the phone, in the browser's storage. A
   held message stays there too until it is settled or removed, and `/app forget`
   does not reach it. It cuts the phone off, it does not wipe it.
-- A hold that nobody answers ends after 10 minutes, and a restart ends it too. The app asks what became of it (`GET /api/v1/sends/{id}`)
-  every few seconds on the page that shows the message, on home and on the project, and
-  at once when it is opened again. It then says "not sent" with the reason and keeps the
-  words, the clips and Try again. While no such page is open, nothing tells the owner.
+- A hold that nobody answers ends after 10 minutes, and a restart ends it too. The app
+  asks what became of it (`GET /api/v1/sends/{id}`) every few seconds on the page that
+  shows the message, on home and on the project, and at once when it is opened again or an
+  answer to it was refused. It then says "not sent" with the reason and keeps the words,
+  the clips and Try again. While no such page is open, nothing tells the owner.
 - A picture from before the bot kept copies has no width and height, so the page can move
   once when it comes in. One that is gone from Discord too shows as "No picture".
 - The bot does not look into a picture, so a key on a screenshot is not held (the same as in

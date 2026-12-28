@@ -752,6 +752,20 @@ describe("writing to a session", () => {
     expect(told[3]!.id).not.toBe(told[2]!.id);
   });
 
+  it("takes the question away when it turns out to be answered in Discord", async () => {
+    const { reply, became } = session(() => held);
+    await enter();
+    say("Use abc123");
+    await home();
+    await open();
+    await screen.findByText(asked.text);
+    became({ body: { state: "sent", at: NOW, thread_id: TALK.id } });
+    reply(() => refuse(409, "stale", "That question is answered already, or it waited too long."));
+    fireEvent.click(screen.getByRole("button", { name: "Not a secret" }));
+    await waitFor(() => expect(screen.queryByText(asked.text)).toBeNull());
+    expect(onTheWay()!.textContent).toContain("Sent");
+  });
+
   it("finds out what happened to it somewhere else", async () => {
     const { became } = session(() => held);
     await enter();

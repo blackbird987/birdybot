@@ -214,9 +214,9 @@ const listIn = (raw: string | null): unknown[] => {
 };
 const messagesIn = (raw: string | null): Unsent[] => listIn(raw).filter(isUnsent).map(whole);
 
-/** Nobody answered for 10 minutes, or the bot was started again meanwhile. */
+/** Nobody answered for 10 minutes, the bot was started again meanwhile, or it could not ask on. */
 export const LET_GO =
-  "The bot asked whether this holds a secret and got no answer in time, so it does not have it any more. You can send it again.";
+  "This was not sent: it waited for an answer about a secret, and the bot does not have it any more. You can send it again.";
 
 /** A clip this device lost, or can't read just now. */
 export const lostClip = (nr: number, of: number): string =>
@@ -450,8 +450,7 @@ export function createOutbox(
         // Another question may have come after the first, or it was answered in Discord.
         if (answer?.state === "sent" || (answer && (state !== "held" || !same(message.question, answer.question)))) {
           arrived(to, message, answer);
-        }
-        else if (answer === null && state === "held") {
+        } else if (answer === null && state === "held") {
           change(to, (list) => list.map((m) => (m.id === id ? { ...m, state: "failed", problem: LET_GO } : m)));
         }
       }

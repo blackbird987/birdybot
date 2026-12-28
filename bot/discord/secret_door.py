@@ -1187,11 +1187,13 @@ def app_question(app_id: str) -> Question | None:
     return Question(hold.hold_id, f"{text} Nothing has gone to the session yet.", hold.choices)
 
 
-async def answer_from_app(bot: ClaudeBot, hold_id: str, choice: HoldChoice) -> None:
+async def answer_from_app(bot: ClaudeBot, hold_id: str, choice: HoldChoice) -> bool:
     """Settle a hold as its button in Discord does, and wait until the message is
-    with its session or the next question is there. Whoever calls this has just
-    seen the hold: it is taken before the first await."""
-    hold = _holds[hold_id]
+    with its session or the next question is there. False when somebody answered
+    it in Discord first."""
+    hold = _holds.get(hold_id)
+    if hold is None:
+        return False
     text, rows = await resolve_hold(bot, hold_id, _CHOICES[choice][1])
     try:
         await bot.messenger.edit_text(hold.channel_id, hold.hold_msg_id, text, buttons=rows)
@@ -1199,6 +1201,7 @@ async def answer_from_app(bot: ClaudeBot, hold_id: str, choice: HoldChoice) -> N
         log.warning("Could not settle the message of a hold", exc_info=True)
     if hold.goes_on:
         await asyncio.wait({hold.goes_on})
+    return True
 
 
 def clip_name(place: int, of: int) -> str:

@@ -39,13 +39,14 @@ from bot import auto_update, config, replay_queue, vault
 from bot.app_server import offers
 from bot.app_server.inbox import HELD, SENT
 from bot.claude.types import InstanceStatus, Watch
-from bot.discord import app_inbox, deploy_flow, orchestrator, peer_turns, taps
+from bot.discord import deploy_flow, orchestrator, peer_turns, secret_door, taps
 from bot.discord.app_inbox import AppInbox
 from bot.engine import cmd_state, live_state, peer_questions, recap
 from bot.store.records import DeployState
 
 config.USAGE_QUEUE_FILE = TMP / "queue.json"
 FAILS = base.FAILS
+UNSURE_TOO = UNSURE.swapcase()  # one that no test has called "not a secret" yet
 
 
 def at(hours: float) -> str:
@@ -401,7 +402,7 @@ async def test_deploy() -> None:
             check(inbox.desk().outcomes == (), "without what the last one said")
             await settle()
             check([(o.ok, o.key) for o in inbox.desk().outcomes] == [(True, key)], "one outcome for each", inbox.desk().outcomes)
-            with patched(app_inbox.time if hasattr(app_inbox, "time") else time, time=lambda real=time.time: real() + 3600):
+            with patched(time, time=lambda real=time.time: real() + 3600):
                 check(inbox.desk().outcomes == (), "that is gone after a while")
             check(await refused(inbox.item(new_id(), "deploy:harbor:zz", "deploy", first.stamp)) == "stale", "another state of the project")
 
@@ -491,6 +492,17 @@ async def test_hold() -> None:
 
         bot = bot_with()
         inbox, one = AppInbox(bot), new_id()
+        await inbox.say(T, one, f"{WORDS}: try {UNSURE_TOO} now")
+        asked = inbox.question(one)
+        got = await asyncio.gather(
+            refused(inbox.answer(one, new_id(), asked.hold, "secret")), secret_door.resolve_hold(bot, asked.hold, "no"))
+        await settle()
+        check(got[0] == "stale" and len(log.turns) == 1 and UNSURE_TOO in log.turns[0][1],
+              "answered in Discord in the same moment, that answer counts and the app hears so", (got[0], log.turns))
+        log.turns.clear()
+
+        bot = bot_with()
+        inbox, one = AppInbox(bot), new_id()
         await inbox.say(T, one, f"{WORDS}: {wallet}")
         asked = inbox.question(one)
         check(asked is not None and "private_key" in asked.choices, "what could be a wallet has a third answer", asked)
@@ -504,7 +516,7 @@ async def test_nothing_written_down() -> None:
     print("\nThe bot's own log")
     mine = [s for s in SEEN if s]
     check(len(mine) > 5, "says something", len(mine))
-    check(not [s for s in mine if WORDS in s or UNSURE in s or VALUE in s or "make install" in s], "but no words, no key and no command",
+    check(not [s for s in mine if any(x in s for x in (WORDS, UNSURE, UNSURE_TOO, VALUE, "make install"))], "but no words, no key and no command",
           [s for s in mine if WORDS in s or "make install" in s][:3])
 
 

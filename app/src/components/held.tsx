@@ -31,6 +31,8 @@ function Choices({ to, id, question, className }: { to: string; id: string; ques
       const why = whyNotSent(error);
       unsure.current = why === UNKNOWN ? { choice, tap } : null;
       setProblem(why);
+      // Answered in Discord meanwhile, or let go: then there is nothing left to ask here.
+      void outbox?.check();
     }
     setGoing(false);
   };
