@@ -41,6 +41,16 @@ ProgressCallback = Callable  # async callback(message: str, detail: str)
 # fallback at the call site, so platform layers that haven't been updated
 # don't break. New form: async callback(instance_id, snapshot).
 StallCallback = Callable     # async callback(instance_id: str, snapshot: StallSnapshot | None = None)
+# What a run says that ended because the bot was stopping. Shown as it is on the
+# card of a run that does not go on by itself.
+INTERRUPTED_MESSAGE = "Cut off by a restart of the bot"
+# How long a run that died of a signal nobody here sent waits to see whether the
+# bot is being stopped as well. systemd can end both in one job, and on
+# 28 December 2026 the sessions were gone half a second before the bot knew.
+STOP_SIGNAL_GRACE_SECS = 5
+# How long a forced stop gives the runs it ended to write down what they were.
+STOP_SETTLE_SECS = 10
+
 # Recovery callback: fires once per Layer 3 recovery event so the platform
 # layer can post a visible thread warning (the silent session-clear was half
 # of the t-3541 confusion — user couldn't see why context vanished).

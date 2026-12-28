@@ -253,6 +253,19 @@ class Instance:
     cooldown_retry_at: str | None = None   # ISO datetime — auto-retry after usage limit
     cooldown_retries: int = 0              # Count of cooldown retries attempted (capped at 3)
     cooldown_channel_id: str | None = None # Channel to retry in (for cooldown loop)
+    # A run that ended because the bot itself was stopping, or that a dead bot
+    # left behind. "" = not cut off, "waiting" = goes on at the next start (or
+    # its queue entry waits), "went_on" = another run carries it on,
+    # "stopped" = cut off and stays a failure. The status stays FAILED, so a
+    # reader that shows failures must ask goes_on_by_itself first. See
+    # bot/engine/cut_off.py and docs/design/drain-queue.md
+    cut_off: str = ""
+    continues: str | None = None           # The cut-off run this one carries on. A run that has this set and is cut off too does not go on again
+    channel_id: str | None = None          # The thread this run was started in. A first turn has no session on its thread yet, so nothing else leads back to it
+    # The message behind a typed turn as a restart queue entry, kept while the
+    # run is going on and dropped when it ends normally. ``prompt`` holds the
+    # built prompt and cannot be replayed without its preamble coming twice.
+    replay_entry: dict | None = None
     api_fallback: bool = False            # Force API billing fallback on next run
     session_account: str | None = None   # Account dir whose ~/.claude/projects/ owns session_id (for prefer-on-resume)
     chained_from: str | None = None       # Instance ID of the prior build whose branch+worktree this build was stacked on
@@ -359,6 +372,15 @@ class Instance:
     # Not persisted; it describes one attempt.
     _context_overflow_note: str | None = None
 
+    @property
+    def goes_on_by_itself(self) -> bool:
+        """Cut off by a restart, and carried on without anybody's help.
+
+        Such a run is FAILED in the registry, because it did not finish, but
+        it is no failure to show or to report: its work goes on.
+        """
+        return self.cut_off in ("waiting", "went_on")
+
     def display_id(self) -> str:
         if self.name:
             return f"[{self.id}:{self.name}]"
@@ -446,6 +468,10 @@ class Instance:
             "cooldown_retry_at": self.cooldown_retry_at,
             "cooldown_retries": self.cooldown_retries,
             "cooldown_channel_id": self.cooldown_channel_id,
+            "cut_off": self.cut_off,
+            "continues": self.continues,
+            "channel_id": self.channel_id,
+            "replay_entry": self.replay_entry,
             "api_fallback": self.api_fallback,
             "session_account": self.session_account,
             "chained_from": self.chained_from,
@@ -537,6 +563,10 @@ class Instance:
             cooldown_retry_at=d.get("cooldown_retry_at"),
             cooldown_retries=d.get("cooldown_retries", 0),
             cooldown_channel_id=d.get("cooldown_channel_id"),
+            cut_off=d.get("cut_off", ""),
+            continues=d.get("continues"),
+            channel_id=d.get("channel_id"),
+            replay_entry=d.get("replay_entry"),
             api_fallback=d.get("api_fallback", False),
             session_account=d.get("session_account"),
             chained_from=d.get("chained_from"),
@@ -652,6 +682,11 @@ class RunResult:
     # memory.max). The pre-formatted note the resumed attempt is told, the
     # same shape as memory_kill_note, which is the bot's own reap.
     oom_kill_note: str | None = None
+    # True when the bot was stopping and that is what ended this run, or kept
+    # it from starting. Nobody asked for it and nothing is wrong with the run:
+    # it goes on at the next start (bot/engine/cut_off.py). Never set together
+    # with killed_intentionally, and never for a reap or an out-of-memory kill.
+    interrupted: bool = False
 
 
 class KillOutcome(str, Enum):

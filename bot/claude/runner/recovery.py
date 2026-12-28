@@ -16,7 +16,6 @@ almost any failure that produced nothing.
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable
@@ -952,7 +951,7 @@ class RecoveryMixin:
             and instance.retry_count == 0):
             log.info("Transient error for %s, retrying in 30s", instance.id)
             instance.retry_count = 1
-            await asyncio.sleep(30)
+            await self.sleep_unless_stopping(30)
             return await run.reenter(api_fallback=False)
         return None
 
