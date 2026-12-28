@@ -39,8 +39,12 @@ export function useData(): AppData {
 export type Loaded<T> =
   | { state: "loading" }
   | { state: "failed" }
-  /** `outdated`: this is what we had, asking again did not work. */
-  | { state: "ready"; value: T; outdated: boolean };
+  /**
+   * `outdated`: this is what we had, asking again did not work.
+   * `fresh`: an answer came in since the page was opened. Until then it is
+   * what the page left behind the last time.
+   */
+  | { state: "ready"; value: T; outdated: boolean; fresh: boolean };
 
 /** How to ask again, of every page that is there. */
 const asking = new Set<() => void>();
@@ -71,7 +75,7 @@ function usePage<T>(
   const { answers } = usePageMemory();
   const askNow = useRef(() => {});
   const [loaded, setLoaded] = useState<Loaded<T>>(() =>
-    answers.has(name) ? { state: "ready", value: answers.get(name) as T, outdated: false } : { state: "loading" },
+    answers.has(name) ? { state: "ready", value: answers.get(name) as T, outdated: false, fresh: false } : { state: "loading" },
   );
   useEffect(() => {
     if (loaded.state === "ready") answers.set(name, loaded.value);
@@ -90,9 +94,9 @@ function usePage<T>(
       const quiet = same && at - last!.drawn < TICK;
       if (!quiet) last = { fresh, drawn: at };
       setLoaded((now) => {
-        if (now.state !== "ready") return { state: "ready", value: fresh, outdated: false };
+        if (now.state !== "ready") return { state: "ready", value: fresh, outdated: false, fresh: true };
         if (quiet && !now.outdated) return now;
-        return { state: "ready", value: same ? now.value : merge(now.value, fresh), outdated: false };
+        return { state: "ready", value: same ? now.value : merge(now.value, fresh), outdated: false, fresh: true };
       });
     };
     const noAnswer = () =>

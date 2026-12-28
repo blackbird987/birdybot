@@ -67,12 +67,14 @@ function useAboveKeyboard(bar: RefObject<HTMLElement | null>) {
 }
 
 /** The bar at the bottom of a page where you write. `to`: see `Outbox`, and `useSent` for where sending leads. */
-export function TextBar({ to, about, placeholder, start = "", above, before, hears, outdated }: {
+export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, outdated }: {
   to: string;
   about: About;
   placeholder: string;
   /** What is in it when you wrote nothing yet. */
   start?: string;
+  /** Over the page, right above everything here. */
+  floating?: ReactNode;
   /** On top of the bar. */
   above?: ReactNode;
   /** On the left of what you write. */
@@ -123,6 +125,7 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
       ref={bar}
       className="pointer-events-none sticky bottom-[var(--note,0px)] z-10 space-y-2 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
     >
+      {floating}
       {outdated && <Outdated />}
       {above && <div className="pointer-events-auto">{above}</div>}
       <div className="pointer-events-auto rounded-3xl bg-muted shadow-[inset_0_1px_0_#ffffff0f] outline-foreground/45 has-[textarea:focus-visible]:outline-1">
@@ -205,13 +208,14 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
 }
 
 /** Where you write to a session. */
-export const Composer = ({ view, outdated }: { view: ThreadView; outdated: boolean }) => (
+export const Composer = ({ view, outdated, floating }: { view: ThreadView; outdated: boolean; floating: ReactNode }) => (
   <TextBar
     to={view.thread.id}
     about={view.thread}
     placeholder="Message this session"
     hears={view.voice}
     outdated={outdated}
+    floating={floating}
     before={<SessionSettings view={view} />}
   />
 );

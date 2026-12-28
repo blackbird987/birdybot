@@ -8,7 +8,8 @@ import { LaterButton } from "../components/later";
 import { DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
-import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
+import { ToNewest, useNewest } from "../components/newest";
+import { Content, HomeLink, Message, useTitle } from "../components/page";
 import { ProjectName } from "../components/project";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
@@ -20,6 +21,7 @@ import {
 } from "../lib/fold";
 import { date, minutes, when } from "../lib/format";
 import { LoginContext } from "../lib/login";
+import { LIVE } from "../lib/newest";
 import { NoteContext, useLeave } from "../lib/note";
 import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
@@ -80,8 +82,11 @@ function Step({ item }: { item: ViewItem }) {
   );
 }
 
-const StepRow = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => (
-  <li className="relative flex gap-3 py-[0.34375rem] text-[0.9375rem] text-medium before:absolute before:inset-y-0 before:start-2.5 before:w-0.5 before:bg-rail first:before:top-3 last:before:bottom-auto last:before:h-3">
+const StepRow = ({ icon, spot, children }: { icon: ReactNode; spot?: string; children: ReactNode }) => (
+  <li
+    data-spot={spot}
+    className="relative flex gap-3 py-[0.34375rem] text-[0.9375rem] text-medium before:absolute before:inset-y-0 before:start-2.5 before:w-0.5 before:bg-rail first:before:top-3 last:before:bottom-auto last:before:h-3"
+  >
     <span className="relative">{icon}</span>
     <div className="min-w-0 flex-1">{children}</div>
   </li>
@@ -106,7 +111,7 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
   const time = going ? now - going.started_at : took;
   const waits = going?.state === "queued";
   return (
-    <section aria-label="Steps" className="overflow-hidden rounded-[1.125rem]">
+    <section aria-label="Steps" data-spot={going && !open ? LIVE : undefined} className="overflow-hidden rounded-[1.125rem]">
       <button
         type="button"
         aria-expanded={open}
@@ -129,6 +134,7 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
             ))}
             {going && (
               <StepRow
+                spot={LIVE}
                 icon={<StatusIcon status={statusOf(going.state)} hidden className="size-[1.375rem] bg-card p-0.5" />}
               >
                 <p className="font-semibold text-foreground wrap-anywhere">{going.headline}</p>
@@ -202,7 +208,7 @@ function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
   }
 }
 
-/** `open`: with its steps, instead of one line for them. */
+/** `open`: with its steps, instead of one line for them. A `data-spot` is where `useNewest` can lead. */
 function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boolean }) {
   const blocks = turnBlocks(turn.items);
   return (
@@ -212,7 +218,9 @@ function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boo
         block.type === "steps" ? (
           <Steps key={block.key} block={block} open={open} live={live} />
         ) : (
-          <Item key={block.key} item={block.item} thread={thread} />
+          <div key={block.key} data-spot={block.key}>
+            <Item item={block.item} thread={thread} />
+          </div>
         ),
       )}
     </div>
@@ -387,8 +395,6 @@ const Header = ({ heading, state, live, later, children }: {
   </TopBar>
 );
 
-const START = "[data-last-turn]";
-
 /**
  * The first turn that is drawn whole. The last one is, and it stays that way
  * when others come after it: it must not fold up while somebody reads it.
@@ -425,14 +431,14 @@ function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
         n < whole && !loneNote(turn) ? (
           <OlderTurn key={turn.key} turn={turn} thread={thread} />
         ) : (
-          <section key={turn.key} data-last-turn={turn === last && n > 0 ? "" : undefined} className="pt-3">
+          <section key={turn.key} data-spot={turn.key} className="pt-3">
             <h2 className="sr-only">{turnTitle(turn)}</h2>
             <TurnBody turn={turn} open thread={thread} live={turn === last ? live : null} />
           </section>
         ),
       )}
       {live && !shown && (
-        <section aria-label="Running" className="mt-5 overflow-hidden rounded-[1.125rem]">
+        <section aria-label="Running" data-spot={LIVE} className="mt-5 overflow-hidden rounded-[1.125rem]">
           <p className="flex gap-3 bg-card p-4 text-[0.9375rem]">
             <StatusIcon status={statusOf(live.state)} />
             <span className="min-w-0 wrap-anywhere">
@@ -494,7 +500,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   );
   const act: Act | null = login && ((tap, action, run) => login.act(id, tap, action, run).finally(refresh));
   useTitle(heading?.title ?? "Thread");
-  useScroll(loaded.state === "ready", { start: () => root.current?.querySelector(START) ?? null });
+  const newest = useNewest(root, loaded);
   if (loaded.state === "ready" && !view) {
     return (
       <Message title="This thread does not exist">
@@ -529,7 +535,14 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
           </Content>
         </PickContext>
       </div>
-      {view && <Composer key={id} view={view} outdated={loaded.state === "ready" && loaded.outdated} />}
+      {view && (
+        <Composer
+          key={id}
+          view={view}
+          outdated={loaded.state === "ready" && loaded.outdated}
+          floating={<ToNewest {...newest} />}
+        />
+      )}
       {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
     </div>
   );

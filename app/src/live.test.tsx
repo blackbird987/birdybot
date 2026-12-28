@@ -19,7 +19,8 @@ import { askHref, devicesHref, homeHref, liveHref, newHref, pairHref, repoHref, 
 
 const scrollTo = vi.fn();
 window.scrollTo = scrollTo as typeof window.scrollTo;
-Element.prototype.scrollIntoView = vi.fn();
+const scrollIntoView = vi.fn();
+Element.prototype.scrollIntoView = scrollIntoView;
 
 const KEY = "own-app:device";
 const TOKEN = "a-token-of-an-invented-phone";
@@ -345,7 +346,8 @@ describe("a page that is open", () => {
     const same = page();
     const live = changing(async () => same);
     const container = await watch(live);
-    const scrolls = scrollTo.mock.calls.length;
+    const scrolls = () => scrollTo.mock.calls.length + scrollIntoView.mock.calls.length;
+    const before = scrolls();
     const answer = screen.getByText("First answer.");
     await another(live, 3);
     r.add(5, "inbound", "Second question", {}, { ...you, msg: 4 });
@@ -355,8 +357,8 @@ describe("a page that is open", () => {
     await screen.findByText("Second answer.");
     // The one you were reading is the same element still, and open.
     expect(screen.getByText("First answer.")).toBe(answer);
-    expect(container.querySelectorAll("[data-last-turn]")).toHaveLength(1);
-    expect(scrollTo.mock.calls).toHaveLength(scrolls);
+    expect(container.querySelectorAll("section[data-spot]")).toHaveLength(2);
+    expect(scrolls()).toBe(before);
     cleanup();
     // Coming in now, it is an earlier one.
     render(
