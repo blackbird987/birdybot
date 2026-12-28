@@ -60,11 +60,24 @@ the pid was computed. For `pkill` it asks `pgrep` with the same filters, for
   have process numbers of their own, so none of these processes can be reached,
   and the same number there is some other process.
 
+## Next to the check on the text
+
+`bot/claude/hooks/worktree_guard.py` (`_kills_manager`, v0.102.67) was made on the same
+day for the same accident. It reads a command before it runs and follows a looked-up
+parent pid to a kill. The two look at different things, so both stay:
+
+- The check on the text also refuses `systemctl --user exit` and `loginctl`, which send
+  no signal this guard could see, and it refuses before anything of the command has run.
+- This guard sees the pid itself. That covers a kill inside a bash script or in text fed
+  to bash, a pid kept in a file or an array, a wide `pkill -f`, the bot and the
+  session's own CLI as targets, and a run on the API key, which loads no hooks.
+
 ## What it is not
 
 A speed bump for accidents, not a boundary. `os.kill` in Python, `/usr/bin/kill`
 by its full path, `command kill`, `fuser -k`, `systemctl --user` and `loginctl`
-all go around it. So does a shell that replaces PATH, for `pkill` and `killall`.
+all go around it. So does the `kill` built into `sh`: a bash that is started by that
+name does not read `BASH_ENV`. So does a shell that replaces PATH, for `pkill` and `killall`.
 The prompt of every session therefore also says it in words
 (`config.BOT_CONTEXT_TAIL`): stop only the pid you started, never a parent.
 
@@ -87,3 +100,7 @@ with stand-ins: a `kill` of the manager and of the CLI, `ps -o ppid= | xargs kil
 on an orphan, and a `pkill -f` that matched the manager were all refused, and a
 `kill $!` of an own process worked. Do this again when the CLI changes how it
 starts its shell.
+
+Not explained: a one-line probe on a busy machine once got a bash without the function
+from a `BASH_ENV` file. The same probe then went well 4000 times, and `env.bash` itself
+3000 times. When that happens the kill simply goes through, as with any broken guard.

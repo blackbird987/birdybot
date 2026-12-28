@@ -24,11 +24,11 @@ Measured in the real CLI (2.1.354), in a process namespace of its own with stand
 guard on `kill` refuses that same loop, `xargs kill` on an orphan's parent and a wide
 `pkill -f`, and lets `kill $!` through.
 
-What was built: `docs/design/kill-guard.md`, the stop order in
-`docs/design/oomd-session-scopes.md`, and going on after a restart in
-`docs/design/drain-queue.md`.
+What was built: `docs/design/kill-guard.md` (the check on a command's text has its own
+record, `2026-12-28-a-guard-on-killing-systemd-hardly-stops-ordinary`), the stop order in
+`docs/design/oomd-session-scopes.md`, and `docs/design/drain-queue.md`.
 
 What this does not establish: that the loop was the sender, because no log line names it.
 exit.target also started on six other moments in December that nobody looked into. No real
-logout or shutdown was tried, only single units. The guard does not see Python's `os.kill` or
-a program called by its full path, so another accident of this kind is still possible.
+logout or shutdown was tried, only single units. The guard does not see Python's `os.kill`, the
+`kill` inside `sh` or a program called by its full path, so another accident of this kind is still possible.

@@ -6,7 +6,7 @@
 - **What a restart or a crash cuts off goes on by itself.** On 2026-12-28 everything on the computer was stopped at once, and not one session went on afterwards: the bot had noted them all as failed. Now a session that is cut off carries on after the start, in its own conversation and with its half-finished files, and is told to look first at what was already done. That holds for a message, a build, a review, a phase of a larger build, a button step and every step of a chain, and for the first message of a new thread. A session that had not begun yet gets its message again.
 - **At most once in a row.** Work that is cut off again while it carries on stays stopped and says so, because it may be what stops the bot.
 - **A release that was cut off is looked at before it runs again.** When its commit and tag are there, the chain goes on. When it stopped halfway, the chain waits and says what to look at. A merge that had landed is finished and not done twice.
-- **A session cannot stop the desktop by accident.** In its shell, `kill`, `pkill` and `killall` refuse when the target is the program that runs the whole desktop session, the bot, or the session itself, and say what to do instead. It is a guard against accidents, not a lock.
+- **A second guard on `kill`, for what the one of v0.102.67 cannot see.** That one reads a command before it runs. This one looks at the process that is about to be stopped, so it also holds in a bash script, through `xargs`, and for a pid that was looked up earlier or kept in a file. In a session's shell `kill`, `pkill` and `killall` refuse the program that runs the whole desktop session, the bot, and the session itself, and say what to do instead. Python code, a script for `sh` and a program called by its full path still go around it. It works from the bot's next restart on.
 
 ### Changed
 - **At a logout or shutdown the bot stops before its sessions do**, so they still get their 30 seconds to finish. With sessions at work that can make a logout about 40 seconds longer.
@@ -16,6 +16,7 @@
 - A chain that went on after a restart no longer ends in silence: whoever started it is mentioned again when it stops or finishes.
 - The check for a release that stopped between its commit and its tag never found one at a start. It does now.
 - The clean-up at a start could merge the branch of a chain that was about to go on. It now leaves that branch to the chain.
+
 ## v0.102.67, A session can no longer close the whole PC by accident (2026-12-28)
 
 ### Added
