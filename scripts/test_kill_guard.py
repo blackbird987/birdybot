@@ -342,7 +342,7 @@ def inside() -> None:
     same = (
         "sleep 60 & kill $!; wait $!; echo $?",
         "sleep 60 & kill -9 $!; wait $!; echo $?",
-        "sleep 60 & kill -s INT $!; kill -n 9 $!; wait $!; echo $?",
+        "sleep 60 & kill -s CONT $!; kill -n 9 $!; wait $!; echo $?",
         "sleep 60 & kill -KILL -- $!; wait $!; echo $?",
         "sleep 60 & kill -0 $! && echo there; kill $!; wait $!; kill -0 $! 2>/dev/null || echo gone",
         "set -m; sleep 60 & kill %1; wait %1; echo $?",

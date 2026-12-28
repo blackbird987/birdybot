@@ -70,6 +70,8 @@ OPT_OUT: dict[str, str] = {
 # Harness file stem -> why it runs in the second lane. See the module docstring.
 BESIDE: dict[str, str] = {
     "test_app_build": "the app's type check and tests, minutes in Node.js",
+    "test_cut_off": "mostly waits: 22 s for 6 seconds of work, all in its own folders",
+    "test_cut_off_chains": "a minute, half of it waiting, all in its own folders",
     "test_lifetime_cap": "almost only waits: 50 s for half a second of work",
     "test_runner_watchdog": "almost only waits: 40 s for half a second of work",
 }

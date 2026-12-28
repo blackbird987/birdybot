@@ -196,6 +196,9 @@
     "shells": "python scripts/test_shells.py",
     "run_harnesses": "python scripts/test_run_harnesses.py",
     "drain_queue": "python scripts/test_drain_queue.py",
+    "cut_off": "python scripts/test_cut_off.py",
+    "cut_off_chains": "python scripts/test_cut_off_chains.py",
+    "kill_guard": "python scripts/test_kill_guard.py",
     "usage_brake": "python scripts/test_usage_brake.py",
     "app_server": "python scripts/test_app_server.py"
   },
