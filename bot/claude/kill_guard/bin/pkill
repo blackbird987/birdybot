@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# The guard in front of the real pkill. See ../__init__.py.
+. "${BASH_SOURCE[0]%/*}/../wrap.bash"
+exec /usr/bin/pkill "$@"

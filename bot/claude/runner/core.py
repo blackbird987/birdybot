@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 from bot import config, replay_queue, vault
 from bot.textutil import parse_iso_utc
 from bot.claude.auth_health import account_label
-from bot.claude import cgroups, memory, sandbox, usage_pacing
+from bot.claude import cgroups, kill_guard, memory, sandbox, usage_pacing
 from bot.claude.parser import (
     ProgressEvent,
     RunResult,
@@ -962,6 +962,11 @@ class ClaudeRunner(
             env.update(vault.env_for_repo(instance.repo_name))
         if sandbox_run:
             sandbox.apply_env(env, sandbox_run)
+        else:
+            # So that no `kill` in this session's shells can end the desktop,
+            # the bot or this session itself. A sandbox has process numbers of
+            # its own, in which none of those exists.
+            kill_guard.apply_env(env)
         if account_dir:
             env[provider.config_dir_env] = account_dir
 
