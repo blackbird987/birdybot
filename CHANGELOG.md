@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.66, One list, a sidebar and a Waiting group in the own app, and no more ways out to Discord (2026-12-28)
+
 ### Added
 - **A group "Waiting" in the own app**, for a session that goes on by itself and needs nothing from you: it wakes at a time, watches a job, or its start is held by the usage limit, the weekly brake or a restart. The line says what it waits for and until when ("Wakes at 14:20", "Test run, 12 min", "Usage limit, back at 16:00"). A session that waits for others it started stays under "working" while those run. The other way around, something that should have started more than ten minutes ago comes back to your list and says so.
 - **On a computer the list of sessions is next to every page.** It keeps its place while you go from one session to another, and marks the one that is open. Home then shows projects, usage and what waits outside a session. After sending you go to home. With the keyboard, a link skips the list, and picking a session puts you at its title. A phone is as it was.
