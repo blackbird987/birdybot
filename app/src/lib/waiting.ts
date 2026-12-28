@@ -49,12 +49,29 @@ export const sortWaiting = (items: readonly WaitingItem[]): WaitingItem[] =>
   );
 
 /** Where what it says is enough: the icon beside it already tells a question from an answer. */
-const SPEAKS_FOR_ITSELF: ReadonlySet<string> = new Set(["question", "choice_pick", "your_turn"]);
+const SPEAKS_FOR_ITSELF: ReadonlySet<string> = new Set(["question", "choice_pick", "chain_paused", "your_turn"]);
+
+/** Where what the bot says is about the button on its card in Discord. */
+const SAID_HERE: { readonly [kind in string]?: string } = {
+  update_ready: "Ready to install",
+  resume_parent: "The sessions it started are done",
+};
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** What something that waits says in one line. */
 export function waitingText({ kind, detail, since }: WaitingItem, now: number): string {
+  const here = SAID_HERE[kind];
+  if (here !== undefined) return here;
   const label = kind === "late_wait" && since !== null ? `Should have gone on ${lateSince(since, now)}` : waitingLabel(kind);
-  return detail && SPEAKS_FOR_ITSELF.has(kind) ? detail : [label, detail].filter(Boolean).join(": ");
+  if (!detail) return label;
+  if (SPEAKS_FOR_ITSELF.has(kind)) return capital(detail);
+  return `${label}${label.endsWith("?") ? "" : ":"} ${detail}`;
+}
+
+/** What a notice says under its title, which mostly is its kind already. */
+export function noticeText(item: WaitingItem, now: number): string {
+  return item.detail && item.title === waitingLabel(item.kind) && !(item.kind in SAID_HERE) ? capital(item.detail) : waitingText(item, now);
 }
 
 /** `at 14:20` today, `on 2 Jan, 14:20` before that. */

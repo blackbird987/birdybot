@@ -142,11 +142,16 @@ class Stage:
     def run(self, tid: str, status: str = "completed", ago: float = HOUR, *, id: str | None = None,  # noqa: A002
             origin: InstanceOrigin = InstanceOrigin.DIRECT, prompt: str = "", **fields: object) -> Instance:
         """An instance that is still on record. ``ago`` is its end."""
-        self._runs += 1
         project, info = self.info(tid)
         over = status not in ("running", "queued")
+        if id is not None and self.store.get_instance(id):
+            raise ValueError(f"There is a run {id} already")
+        while id is None:
+            self._runs += 1
+            if not self.store.get_instance(f"q-{self._runs}"):
+                id = f"q-{self._runs}"  # noqa: A001
         inst = Instance(
-            id=id or f"q-{self._runs}", name=None, instance_type=InstanceType.QUERY,
+            id=id, name=None, instance_type=InstanceType.QUERY,
             prompt=prompt or info.topic, repo_name=project, repo_path=str(self.folder / project),
             status=InstanceStatus(status))
         inst.session_id, inst.origin = info.session_id, origin

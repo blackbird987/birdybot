@@ -111,8 +111,8 @@ function Card({ ref, label, title, status, need, children, options }: {
 
 const Name = ({ children }: { children: string }) => <span className="font-mono text-[0.9em] wrap-anywhere">{children}</span>;
 
-/** A branch that is ready: merge it or throw it away. */
-function Branch({ branch: { instance_id: target, name, into, busy } }: { branch: BranchAction }) {
+/** A branch that is ready: merge it or throw it away. `again`: that was tried, and another way on goes first. */
+function Branch({ branch: { instance_id: target, name, into, busy }, again }: { branch: BranchAction; again: boolean }) {
   const acting = use(ActingContext);
   const place = useRef<HTMLElement>(null);
   const options: Option<SessionAction>[] = [
@@ -153,10 +153,10 @@ function Branch({ branch: { instance_id: target, name, into, busy } }: { branch:
     <Card
       ref={place}
       label="Branch"
-      title="Merge this work?"
-      status={{ tone: "need", label: "Needs you", Icon: GitMerge }}
-      need
-      options={<Options acting={acting} options={options} need place={place} />}
+      title={again ? "Or try the merge once more" : "Merge this work?"}
+      status={again ? { tone: "quiet", label: "Branch", Icon: GitMerge } : { tone: "need", label: "Needs you", Icon: GitMerge }}
+      need={!again}
+      options={<Options acting={acting} options={options} need={!again} place={place} />}
     >
       <p className="text-[0.9375rem] wrap-anywhere">
         It is on <Name>{name}</Name>
@@ -230,7 +230,7 @@ function GoOn({ view: { item, actions } }: { view: ThreadView }) {
       need={need}
       options={<Options acting={acting} options={options} need={need} />}
     >
-      {need && item.detail && <p className="text-[0.9375rem] wrap-anywhere">{item.detail}</p>}
+      {need && item.detail && kind !== "resume_parent" && <p className="text-[0.9375rem] wrap-anywhere">{item.detail}</p>}
     </Card>
   );
 }
@@ -307,10 +307,11 @@ export function ThreadEnd({ view }: { view: ThreadView }) {
   const gone = attempt !== null && offer.target(attempt.option.action, attempt.option.from) !== attempt.option.target;
   return (
     <div className="mt-5 space-y-3 empty:hidden">
-      {actions.branch && <Branch branch={actions.branch} />}
+      {actions.can.resolve !== undefined && <GoOn view={view} />}
+      {actions.branch && <Branch branch={actions.branch} again={actions.can.resolve !== undefined} />}
       {item && item.actions.length > 0 && <Asked key={item.key} item={item} refresh={refresh} />}
       <Wait view={view} />
-      <GoOn view={view} />
+      {actions.can.resolve === undefined && <GoOn view={view} />}
       {gone && attempt.problem && (
         <p role="status" className="rounded-[1.125rem] bg-card p-4 text-[0.9375rem] text-medium wrap-anywhere">
           {attempt.problem}

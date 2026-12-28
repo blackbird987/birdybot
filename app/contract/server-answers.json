@@ -20,7 +20,7 @@
    },
    {
     "kind": "failed_run",
-    "key": "failed:q-14",
+    "key": "failed:q-12",
     "repo": "orchard",
     "thread_id": "9000000000000000139",
     "title": "Photos from the drone",
@@ -938,7 +938,7 @@
    "waiting": [
     {
      "kind": "failed_run",
-     "key": "failed:q-14",
+     "key": "failed:q-12",
      "repo": "orchard",
      "thread_id": "9000000000000000139",
      "title": "Photos from the drone",
@@ -2937,7 +2937,7 @@
      "until": null
     },
     "can": {
-     "close": "q-12"
+     "close": "q-10"
     },
     "open": [],
     "answers": {}
@@ -5838,7 +5838,7 @@
     },
     {
      "kind": "failed_run",
-     "key": "failed:q-14",
+     "key": "failed:q-12",
      "repo": "orchard",
      "thread_id": "9000000000000000139",
      "title": "Photos from the drone",
@@ -5853,12 +5853,12 @@
     },
     {
      "kind": "ready_to_merge",
-     "key": "ready:t-90",
+     "key": "ready:q-90",
      "repo": "ropewalk",
      "thread_id": "9000000000000000189",
      "title": "Rope in two colours",
      "detail": "claude-bot/t-90 is built, not merged",
-     "since": 1799997000.0,
+     "since": 1799997300.0,
      "back_at": null,
      "hidden": false,
      "actions": [],
@@ -5883,12 +5883,12 @@
     },
     {
      "kind": "ready_to_merge",
-     "key": "ready:t-94",
+     "key": "ready:q-94",
      "repo": "ropewalk",
      "thread_id": "9000000000000000149",
      "title": "Longer ropes",
      "detail": "claude-bot/t-94 is built, not merged",
-     "since": 1799978400.0,
+     "since": 1799980200.0,
      "back_at": null,
      "hidden": false,
      "actions": [],
@@ -6115,6 +6115,21 @@
      "what": "Compare the third one too",
      "since": 1799998800.0,
      "until": null,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "q-96",
+     "thread_id": "9000000000000000145",
+     "repo": "ropewalk",
+     "title": "Weigh a rope by its length",
+     "why": "usage",
+     "what": "",
+     "since": 1799999400.0,
+     "until": 1800003600.0,
      "count": 0,
      "can": [
       "start_now",
@@ -6449,7 +6464,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000200",
-      "instance_id": "q-90",
+      "instance_id": "q-77",
       "body": "The first coat is on.",
       "data": {
        "status": "completed",
@@ -6606,7 +6621,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000207",
-      "instance_id": "q-91",
+      "instance_id": "q-78",
       "body": "The long test runs.",
       "data": {
        "status": "completed",
@@ -6763,7 +6778,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000176",
-      "instance_id": "q-92",
+      "instance_id": "q-79",
       "body": "Say the word and I count them.",
       "data": {
        "status": "completed",
@@ -6814,7 +6829,10 @@
      "stop": null,
      "branch": null,
      "later": null,
-     "can": {},
+     "can": {
+      "start_now": "u1",
+      "stop_waiting": "u1"
+     },
      "open": [],
      "answers": {}
     },
@@ -6917,7 +6935,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000163",
-      "instance_id": "q-93",
+      "instance_id": "q-80",
       "body": "Two of them are on paper.",
       "data": {
        "status": "completed",
@@ -7074,7 +7092,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000201",
-      "instance_id": "q-94",
+      "instance_id": "q-81",
       "body": "Two helpers look at it.",
       "data": {
        "status": "completed",
@@ -7168,7 +7186,7 @@
      "branch": null,
      "later": null,
      "can": {
-      "close": "q-94"
+      "close": "q-81"
      },
      "open": [],
      "answers": {}
@@ -7272,7 +7290,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000184",
-      "instance_id": "q-97",
+      "instance_id": "q-84",
       "body": "I look again in an hour.",
       "data": {
        "status": "completed",
@@ -7431,7 +7449,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000193",
-      "instance_id": "q-98",
+      "instance_id": "q-85",
       "body": "It needs your login first.",
       "data": {
        "status": "completed",
@@ -7590,7 +7608,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000170",
-      "instance_id": "q-99",
+      "instance_id": "q-86",
       "body": "The lamp is fine.",
       "data": {
        "status": "completed",
@@ -7630,7 +7648,7 @@
       "until": null
      },
      "can": {
-      "close": "q-99"
+      "close": "q-86"
      },
      "open": [],
      "answers": {}
@@ -7734,7 +7752,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000157",
-      "instance_id": "q-100",
+      "instance_id": "q-87",
       "body": "Shall I?",
       "data": {
        "status": "completed",
@@ -7880,7 +7898,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000130",
-      "instance_id": "q-101",
+      "instance_id": "q-88",
       "body": "Which name shall it have?",
       "data": {
        "status": "completed",
@@ -7899,7 +7917,7 @@
     "resting": null,
     "item": {
      "kind": "question",
-     "key": "question:q-101",
+     "key": "question:q-88",
      "repo": "lighthouse",
      "thread_id": "9000000000000000128",
      "title": "The name of the boat",
@@ -7920,7 +7938,7 @@
       "until": null
      },
      "can": {
-      "close": "q-101"
+      "close": "q-88"
      },
      "open": [],
      "answers": {}
@@ -8024,7 +8042,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000136",
-      "instance_id": "q-102",
+      "instance_id": "q-89",
       "body": "The tide table is gone.",
       "data": {
        "status": "failed",
@@ -8043,7 +8061,7 @@
     "resting": null,
     "item": {
      "kind": "failed_run",
-     "key": "failed:q-102",
+     "key": "failed:q-89",
      "repo": "lighthouse",
      "thread_id": "9000000000000000134",
      "title": "Measure the tide",
@@ -8064,8 +8082,8 @@
       "until": null
      },
      "can": {
-      "retry": "q-102",
-      "close": "q-102"
+      "retry": "q-89",
+      "close": "q-89"
      },
      "open": [],
      "answers": {}
@@ -8169,7 +8187,7 @@
       "actor": "bot",
       "source": "",
       "message_id": "9000000000000000127",
-      "instance_id": "q-103",
+      "instance_id": "q-91",
       "body": "Red or white?",
       "data": {
        "status": "completed",
@@ -8209,7 +8227,7 @@
       "until": null
      },
      "can": {
-      "close": "q-103"
+      "close": "q-91"
      },
      "open": [],
      "answers": {}
@@ -8541,7 +8559,7 @@
     },
     {
      "kind": "failed_run",
-     "key": "failed:q-14",
+     "key": "failed:q-12",
      "repo": "orchard",
      "thread_id": "9000000000000000139",
      "title": "Photos from the drone",
@@ -8571,12 +8589,12 @@
     },
     {
      "kind": "ready_to_merge",
-     "key": "ready:t-94",
+     "key": "ready:q-94",
      "repo": "ropewalk",
      "thread_id": "9000000000000000149",
      "title": "Longer ropes",
      "detail": "claude-bot/t-94 is built, not merged",
-     "since": 1799978400.0,
+     "since": 1799980200.0,
      "back_at": null,
      "hidden": false,
      "actions": [],
@@ -8818,6 +8836,21 @@
      "what": "Compare the third one too",
      "since": 1799998800.0,
      "until": null,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "q-96",
+     "thread_id": "9000000000000000145",
+     "repo": "ropewalk",
+     "title": "Weigh a rope by its length",
+     "why": "usage",
+     "what": "",
+     "since": 1799999400.0,
+     "until": 1800003600.0,
      "count": 0,
      "can": [
       "start_now",
@@ -9208,7 +9241,7 @@
       "until": null
      },
      "can": {
-      "close": "q-104"
+      "close": "q-93"
      },
      "open": [],
      "answers": {}
@@ -9323,7 +9356,7 @@
      },
      "can": {
       "resume": "r1",
-      "close": "q-105"
+      "close": "q-95"
      },
      "open": [],
      "answers": {}
@@ -9614,7 +9647,7 @@
     },
     {
      "kind": "failed_run",
-     "key": "failed:q-14",
+     "key": "failed:q-12",
      "repo": "orchard",
      "thread_id": "9000000000000000139",
      "title": "Photos from the drone",
@@ -9644,12 +9677,12 @@
     },
     {
      "kind": "ready_to_merge",
-     "key": "ready:t-94",
+     "key": "ready:q-94",
      "repo": "ropewalk",
      "thread_id": "9000000000000000149",
      "title": "Longer ropes",
      "detail": "claude-bot/t-94 is built, not merged",
-     "since": 1799978400.0,
+     "since": 1799980200.0,
      "back_at": null,
      "hidden": false,
      "actions": [],
@@ -9876,6 +9909,21 @@
      "what": "Compare the third one too",
      "since": 1799998800.0,
      "until": null,
+     "count": 0,
+     "can": [
+      "start_now",
+      "stop_waiting"
+     ]
+    },
+    {
+     "id": "q-96",
+     "thread_id": "9000000000000000145",
+     "repo": "ropewalk",
+     "title": "Weigh a rope by its length",
+     "why": "usage",
+     "what": "",
+     "since": 1799999400.0,
+     "until": 1800003600.0,
      "count": 0,
      "can": [
       "start_now",

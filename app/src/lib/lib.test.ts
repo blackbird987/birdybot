@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WaitingItem } from "../../contract";
 import { choices, NOW, recorder } from "../../fixtures/build";
 import { fixtureData } from "../../fixtures/client";
 import { busyHome, MAIN_THREAD } from "../../fixtures/home";
@@ -11,7 +12,7 @@ import { safeUrl } from "./links";
 import { PROJECT_COLORS, projectColor } from "./project";
 import { askHref, familyHref, homeHref, liveHref, newHref, pageAddress, parseRoute, repoHref, rowHref, threadHref } from "./router";
 import { asksOwner } from "./turns";
-import { sortWaiting, WAITING_KINDS, waitingLabel } from "./waiting";
+import { noticeText, sortWaiting, WAITING_KINDS, waitingLabel, waitingText } from "./waiting";
 
 describe("copyText", () => {
   // jsdom has neither of the two ways.
@@ -184,5 +185,29 @@ describe("the sample client pages like the server will", () => {
   });
   it("knows no thread it never heard of", async () => {
     expect(await fixtureData.thread("5", {})).toBeNull();
+  });
+});
+
+describe("a line under a notice", () => {
+  const notice = (kind: string, title: string, detail: string): WaitingItem => ({
+    key: kind, kind, repo: "harbor", thread_id: null, title, detail, since: null, back_at: null, hidden: false,
+    actions: [], stamp: null, busy: false, about: [],
+  });
+
+  it("does not say its title again", () => {
+    expect(noticeText(notice("deploy", "Deploy", "approve deploy (2 merges)"), 0)).toBe("Approve deploy (2 merges)");
+    expect(noticeText(notice("deploy", "Berth calendar", "3 commits"), 0)).toBe("Deploy: 3 commits");
+    expect(noticeText(notice("account", "Account", ""), 0)).toBe("Account");
+  });
+
+  it("names no button that is only on a card in Discord", () => {
+    expect(noticeText(notice("update_ready", "Bot update", "`364be11` is carded, tap Apply update"), 0)).toBe("Ready to install");
+    expect(waitingText(notice("resume_parent", "A bell", "a child is waiting, tap Resume parent"), 0)).toBe("The sessions it started are done");
+  });
+
+  it("reads as a sentence", () => {
+    expect(waitingText(notice("start_pick", "Brass", "Yes, all of it"), 0)).toBe("Start now or later? Yes, all of it");
+    expect(waitingText(notice("chain_paused", "Knots", "paused: a step failed"), 0)).toBe("Paused: a step failed");
+    expect(waitingText(notice("failed_run", "Knots", "it ran out of memory"), 0)).toBe("Failed: it ran out of memory");
   });
 });

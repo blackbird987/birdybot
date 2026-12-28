@@ -225,7 +225,7 @@ export function Options<A extends string>({ acting, options, need = false, rows 
           ))}
         </SheetRows>
       ) : (
-        <div className="flex flex-wrap gap-[0.5625rem] *:flex-1">
+        <div className="flex flex-wrap gap-[0.5625rem] *:min-w-fit *:flex-1">
           {options.map((option) => (
             <Button
               key={nameOf(option)}

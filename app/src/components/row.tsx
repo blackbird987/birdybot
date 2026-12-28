@@ -35,9 +35,11 @@ export interface RowFold {
   toggle(): void;
 }
 
-const FoldTitle = ({ title, fold: { open, toggle } }: { title: string; fold: RowFold }) => (
+/** Two of them can have the same title, so the button says of which project it is too. */
+const FoldTitle = ({ title, repo, fold: { open, toggle } }: { title: string; repo: string | null; fold: RowFold }) => (
   <button type="button" aria-expanded={open} onClick={toggle} className={cn(WHOLE_ROW, "block w-full text-start")}>
     <span className={cn("wrap-anywhere", !open && "line-clamp-2")}>{title}</span>
+    {repo !== null && <span className="sr-only">, {repo}</span>}
   </button>
 );
 
@@ -78,7 +80,7 @@ export function RowHead({ status, to, place, here, line, time, from, side, fold 
       <StatusIcon status={status} />
       <div className="min-w-0 flex-1">
         <h3 className="leading-[1.35] font-semibold tracking-[-0.018em]">
-          {fold ? <FoldTitle title={to.title} fold={fold} /> : <RowTitle to={to} place={place} />}
+          {fold ? <FoldTitle title={to.title} repo={to.repo === here ? null : to.repo} fold={fold} /> : <RowTitle to={to} place={place} />}
         </h3>
         <SubLine repo={to.repo} here={here}>
           {line}

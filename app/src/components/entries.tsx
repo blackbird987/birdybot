@@ -4,7 +4,7 @@ import { useData } from "../lib/data";
 import { backAt } from "../lib/later";
 import { restText } from "../lib/resting";
 import { askedAt, type Entry, type Groups, noticesText, restingText, workingText } from "../lib/sessions";
-import { waitingText } from "../lib/waiting";
+import { noticeText, waitingText } from "../lib/waiting";
 import { isGoing, Options } from "./acting";
 import { itemGoing, useItemActing, WaitMenu } from "./actions";
 import { FamilyFold } from "./family";
@@ -142,7 +142,7 @@ function Notice({ item, here, alone }: { item: WaitingItem; here: string | undef
         to={{ id: null, title, repo }}
         place={PLACE}
         here={here}
-        line={going ?? waitingText(item, now)}
+        line={going ?? noticeText(item, now)}
         time={since}
         fold={{ open, toggle }}
       />

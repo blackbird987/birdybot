@@ -220,11 +220,24 @@ describe("a session that stands still", () => {
   it.each(ways)("goes on with %s", async (action, kind, label, done) => {
     page = { item: item(kind, { thread_id: TALK.id, detail: "What it stopped at" }), actions: can({ [action]: "q-7" }) };
     await enter();
-    expect(card("Going on").textContent).toContain("What it stopped at");
+    // What the bot says about the helpers names a button on a card in Discord.
+    const said = card("Going on").textContent!.includes("What it stopped at");
+    expect(said).toBe(action !== "resume");
     tap(label);
     await isAt(homeHref());
     expect(told).toEqual([{ path, id: ID, action, target: "q-7", message_id: null }]);
     await says(`${TALK.title} ${done}`);
+  });
+
+  it("asks one thing when a merge failed: the way out of it first, the same merge again below it", async () => {
+    const branch = { instance_id: "t-9", name: "work/t-9", into: "master", busy: false };
+    page = { item: item("merge_failed", { thread_id: TALK.id, detail: "work/t-9 did not merge" }), actions: { ...can({ resolve: "t-9" }), branch } };
+    await enter();
+    const [first, second] = [card("Going on"), card("Branch")];
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(first.className).toContain("need");
+    expect(second.className).not.toContain("need");
+    expect(second.textContent).toContain("Or try the merge once more");
   });
 
   it("offers it too when nothing asks for it any more, and does not stand out", async () => {
