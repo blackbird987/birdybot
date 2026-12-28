@@ -44,6 +44,7 @@ from bot.discord.startup import StartupMixin  # noqa: E402
 from bot.discord.thread_ctx import ThreadContextMixin  # noqa: E402
 from bot.discord.usage_gate import UsageGateMixin  # noqa: E402
 from bot.engine import cmd_state, commands, cut_off, pending  # noqa: E402
+from bot.engine import eval as eval_mod  # noqa: E402
 from bot.engine.callbacks import handle_callback  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
@@ -146,7 +147,8 @@ class Messenger:
         return mid
 
     def _change(self, mid, text, buttons=None) -> bool:
-        self.shown[str(mid)] = str(text)
+        if text is not None:  # None changes the buttons only
+            self.shown[str(mid)] = str(text)
         self.buttons[str(mid)] = list(buttons or [])
         return True
 
@@ -277,6 +279,7 @@ _PATCHED = (
     (config, "CLAUDE_BINARY"), (config, "USAGE_QUEUE_FILE"), (config, "DRAIN_QUEUE_FILE"),
     (config, "PENDING_PROMPTS_FILE"), (config, "DATA_DIR"), (config, "MEM_ADMISSION_ENABLED"),
     (cgroups, "ensure_scope_support"), (runner_core, "STOP_SIGNAL_GRACE_SECS"),
+    (eval_mod, "EVALS_DIR"),  # from DATA_DIR, but only once, at its import
 )
 
 
@@ -310,6 +313,7 @@ class World:
         config.DRAIN_QUEUE_FILE = self.dir / "drain_queue.json"
         config.PENDING_PROMPTS_FILE = self.dir / "pending_prompts.json"
         config.DATA_DIR = self.dir
+        eval_mod.EVALS_DIR = self.dir / "evals"
         config.MEM_ADMISSION_ENABLED = False
         runner_core.STOP_SIGNAL_GRACE_SECS = grace
 
