@@ -45,9 +45,10 @@ is equal-to-or-under the worktree; block when it's equal-to-or-under
 the repo but not the worktree.
 
 Not covered by the check on killing the manager: a kill inside a script
-file, in a heredoc fed to a shell, or in Python and other code; killing the
-children of a looked-up parent (``pkill -P``); commands given to the Monitor
-tool; and any session this hook is not installed in.
+file, in a heredoc fed to a shell, or in Python and other code; a parent pid
+kept in a file, an array or a function's argument; killing the children of a
+looked-up parent (``pkill -P``); commands given to the Monitor tool; and any
+session this hook is not installed in, such as a run on the API key fallback.
 """
 
 from __future__ import annotations
@@ -244,16 +245,34 @@ MANAGER_REASON = (
 _MANAGER_COMM = "systemd"
 _MANAGER_CMDLINE = "/usr/lib/systemd/systemd --user"
 
-_HEREDOC = re.compile(r"(?<!<)<<(?![<(])-?[ \t]*([\"']?)([A-Za-z_]\w*)\1")
+# The word that ends a heredoc: quoted, or bare with or without a backslash.
+_HEREDOC = re.compile(
+    r"(?<!<)<<(?![<(])-?[ \t]*(?:([\"'])([^\"'\n]+)\1|\\?([A-Za-z_][\w.-]*))")
 _ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)\+?=")
 _SIGNAL_OPTION = re.compile(r"-(\d+|[A-Z]{2,}[0-9+-]*)")
 _KEYWORDS = frozenset({"do", "then", "else", "elif", "if", "while", "until", "!", "{", "time"})
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
-_KILLERS = frozenset({"kill", "pkill", "killall", "systemctl", "loginctl"})
-# Commands that run the command in their arguments.
-_WRAPPERS = frozenset({
-    "sudo", "command", "builtin", "exec", "nohup", "env", "timeout", "setsid", "nice",
-    "systemd-run", "xargs",
+# Commands that run the command in their arguments, each with its options that
+# take the next word as a value. Without those a value reads as the command.
+_WRAPPERS = {
+    "sudo": ("ugCDhprtTR", {"user", "group", "chdir", "host", "prompt", "role", "type"}),
+    "command": ("", ()),
+    "builtin": ("", ()),
+    "exec": ("a", ()),
+    "nohup": ("", ()),
+    "env": ("uCS", {"unset", "chdir", "split-string"}),
+    "timeout": ("ks", {"kill-after", "signal"}),
+    "setsid": ("", ()),
+    "nice": ("n", {"adjustment"}),
+    "systemd-run": ("HMpuE", {"host", "machine", "property", "unit", "setenv", "slice", "uid",
+                              "gid", "description", "working-directory", "nice"}),
+    "xargs": ("adEILnPs", {"arg-file", "delimiter", "max-args", "max-chars", "max-procs"}),
+}
+_PROC_STAT = (False, False, False, True)  # the fields of /proc/<pid>/stat
+# Commands whose output has the columns of their input. sed, cut and awk can
+# change those, so they are looked at apart, and anything else is not followed.
+_FILTERS = frozenset({
+    "grep", "egrep", "fgrep", "rg", "head", "tail", "sort", "uniq", "tr", "cat", "tee", "paste",
 })
 # Per command that picks processes: short options with a value, and those of
 # them that narrow the pick to something the manager is not part of.
@@ -265,7 +284,7 @@ _PICKERS = {
 }
 _LONG_OPTIONS = {
     "signal": "signal", "user": "u", "euid": "u", "uid": "u",
-    "full": "f", "exact": "x", "ignore-case": "i", "regexp": "r",
+    "full": "f", "exact": "x", "ignore-case": "i", "regexp": "r", "inverse": "v",
     **dict.fromkeys(("parent", "pgroup", "group", "session", "terminal", "pidfile", "older",
                      "older-than", "younger-than"), "narrow"),
 }
@@ -276,8 +295,12 @@ class _Word:
 
     def __init__(self):
         self.text = ""
-        self.names = []     # variables expanded in it
-        self.commands = []  # the $(...), `...` and <(...) in it
+        self.parts = []     # (variable, what follows it in ${...}) or the text of a $(...)
+        self.input = False  # comes from <, <<< or <(...), so it is not an argument
+
+    @property
+    def commands(self):
+        return [p for p in self.parts if isinstance(p, str)]
 
 
 def _drop_heredocs(text):
@@ -291,7 +314,7 @@ def _drop_heredocs(text):
         start = text.find("\n", pos)
         if start < 0:
             continue
-        end = re.compile(r"^[ \t]*" + m.group(2) + r"[ \t]*$", re.M).search(text, start + 1)
+        end = re.compile(r"^[ \t]*" + re.escape(m.group(2) or m.group(3)) + r"[ \t]*$", re.M).search(text, start + 1)
         if end:
             text = text[:start] + text[end.end():]
 
@@ -325,20 +348,20 @@ def _expansion(text, i, word):
     end = i
     if text[i] == "`":
         end = _closing(text, i + 1, "`")
-        word.commands.append(text[i + 1:end])
+        word.parts.append(text[i + 1:end])
     elif text.startswith("$(", i):
         end = _closing(text, i + 2, ")")
         if not text.startswith("$((", i):  # arithmetic runs nothing
-            word.commands.append(text[i + 2:end])
+            word.parts.append(text[i + 2:end])
     elif text.startswith("${", i):
         end = _closing(text, i + 2, "}")
-        m = re.match(r"!?(\w+)", text[i + 2:end])
+        m = re.match(r"!?(\w+|[@*])(.*)", text[i + 2:end], re.S)
         if m:
-            word.names.append(m.group(1))
+            word.parts.append(m.groups())
     else:
-        m = re.compile(r"\w+").match(text, i + 1)
+        m = re.compile(r"\w+|[@*]").match(text, i + 1)
         if m:
-            word.names.append(m.group())
+            word.parts.append((m.group(), ""))
             end = m.end() - 1
     word.text += text[i:end + 1]
     return end + 1
@@ -348,22 +371,23 @@ def _pipelines(text):
     """``text`` as pipelines, each a list of commands, each a list of words.
 
     Only as much shell as this check needs. The target of an output redirection
-    is left out, that of an input one stays as a word.
+    is left out, that of an input one stays as a word marked ``input``.
     """
     out, pipeline, words, word = [], [], [], None
-    quote, skip, i = "", False, 0
+    quote, redirect, i = "", "", 0
 
     def end_word():
-        nonlocal word, skip
+        nonlocal word, redirect
         if word is not None:
-            if not skip:
+            if redirect != ">":
+                word.input = word.input or redirect == "<"
                 words.append(word)
-            word, skip = None, False
+            word, redirect = None, ""
 
     def end_command(piped):
-        nonlocal pipeline, words, skip
+        nonlocal pipeline, words, redirect
         end_word()
-        skip = False
+        redirect = ""
         if words:
             pipeline.append(words)
         words = []
@@ -402,13 +426,14 @@ def _pipelines(text):
         elif ch in "<>" and after == "(":
             word = word or _Word()
             end = _closing(text, i + 2, ")")
-            word.commands.append(text[i + 2:end])
+            word.parts.append(text[i + 2:end])
+            word.input = ch == "<"
             i = end
         elif ch in "<>" or ch == "&" and after == ">":
             if word is not None and word.text.isdigit():
                 word = None  # the 2 of 2>file
             end_word()
-            skip = ch != "<"
+            redirect = "<" if ch == "<" else ">"
             while text[i + 1:i + 2] and text[i + 1] in "<>&|":
                 i += 1
         elif ch == "|" and after != "|":
@@ -439,42 +464,80 @@ def _bare(words):
     return words[i:]
 
 
-def _wrapped(words, names):
-    """The command from ``names`` that a wrapper runs, or None.
+def _unwrapped(words):
+    """The command that the wrapper ``words`` starts with runs, maybe no words."""
+    short, long = _WRAPPERS[_base(words[0])]
+    durations = _base(words[0]) == "timeout"
+    i = 1
+    while i < len(words):
+        text = words[i].text
+        i += 1
+        if text == "--":
+            break
+        if text.startswith("--"):
+            i += text[2:] in long
+        elif text.startswith("-") and len(text) > 1:
+            value = next((j for j, c in enumerate(text) if j and c in short), None)
+            i += value == len(text) - 1  # -n 1, where -n1 has it joined
+        elif durations:
+            durations = False
+        elif not _ASSIGNMENT.match(text):
+            i -= 1
+            break
+    inner = [w for w in words[i:] if not w.input]
+    return inner and inner + [w for w in words if w.input]
 
-    An option may take the next word as its value, so one word after an option
-    is passed over. Any other word is the command that runs.
-    """
-    after_option = False
-    for i, w in enumerate(words[1:], 1):
-        if _base(w) in names or _base(w) in _WRAPPERS:
-            inner = words[i:]
-            return _wrapped(inner, names) if _base(w) in _WRAPPERS else inner
-        if w.text.startswith("-"):
-            after_option = True
-        elif after_option:
-            after_option = False
-        elif not (_ASSIGNMENT.match(w.text) or re.fullmatch(r"[\d.]+[smhd]?", w.text)):
-            return None
-    return None
+
+def _feed_loops(pipelines):
+    """Give ``while read x; do ...; done < <(...)`` its input where it is read."""
+    loops = []
+    for words in (words for pipeline in pipelines for words in pipeline):
+        for i, w in enumerate(words):
+            if w.text in ("while", "until", "for", "select"):
+                loops.append(words)
+            elif w.text == "done" and loops:
+                loops.pop().extend(w for w in words[i:] if w.input)
+            elif w.text in _KEYWORDS:
+                continue
+            break
+    return pipelines
 
 
 def _ps_columns(words):
-    """The columns that ``ps -o`` prints, by name."""
-    columns = []
+    """The columns that ``ps -o`` or ``ps -f`` prints, by name."""
+    columns, full = [], False
     for i, w in enumerate(words[1:], 1):
-        m = re.match(r"(?:-?[A-Za-z]*o|--format)(?:=|$)|-[A-Za-z]*?o(?=[a-z])", w.text)
+        # Only letters without a value may come before the o: -C mongo has none.
+        m = re.match(r"--format(?:=|$)|-[aAdefFHjlLmNTwy]*o|[aefglruwxST]*o$", w.text)
         if m:
             value = w.text[m.end():] or (words[i + 1].text if i + 1 < len(words) else "")
-            columns += [c.split("=")[0] for c in re.split(r"[,\s]+", value) if c]
-    return columns
+            columns += [re.split("[=:]", c)[0] for c in re.split(r"[,\s]+", value) if c]
+        full = full or bool(re.fullmatch(r"-[aAdeHLNTwpu]*[fF][aAdeHLNTwpu]*\d*", w.text))
+    return columns or (["uid", "pid", "ppid"] if full else [])
+
+
+def _awk_columns(words, columns):
+    """Which columns are left of ``columns`` after ``awk``."""
+    if len(columns) < 2:
+        return columns
+    if any(w.text.startswith("-F") for w in words):
+        return ()
+    program = " ".join(w.text for w in words[1:])
+    printed = " ".join(re.findall(r"\bprintf?\b([^;}|]*)", program))
+    if not printed.strip():
+        return columns  # only picks lines
+    left = ()
+    for field in re.findall(r"\$(\d+|NF)", printed):
+        n = len(columns) if field == "NF" else int(field)
+        left += columns[n - 1:n] or (False,) if n else columns
+    return left
 
 
 def _is_me(users):
     """Whether a ``-u`` value such as ``me``, ``1000`` or ``$USER`` is this user."""
     me = {getpass.getuser(), str(os.getuid()) if hasattr(os, "getuid") else ""}
     return bool(me & set(users.split(","))) or bool(
-        re.search(r"\$\{?(USER|LOGNAME|E?UID)\b|\bid\b|whoami", users))
+        re.search(r"\$\{?(USER|LOGNAME|E?UID)\b|\bid\s+-\w+\s*[)`]|whoami", users))
 
 
 def _picks_manager(name, args):
@@ -527,16 +590,17 @@ def _picks_manager(name, args):
         return False
     if not patterns:
         return bool(users)
-    known = [p.text for p in patterns if not (p.names or p.commands)]
+    known = [p.text for p in patterns if not p.parts]
     if name == "pidof" or name == "killall" and "r" not in flags:
         return any(p.rsplit("/", 1)[-1] == _MANAGER_COMM for p in known)
+    inverse = "v" in flags and name != "killall"  # there it is --verbose
     target = _MANAGER_CMDLINE if "f" in flags and name != "killall" else _MANAGER_COMM
     for pattern in known:
         try:
             rx = re.compile(pattern, re.I if "i" in flags else 0)
         except re.error:
             continue
-        if rx.fullmatch(target) if "x" in flags else rx.search(target):
+        if bool(rx.fullmatch(target) if "x" in flags else rx.search(target)) != inverse:
             return True
     return False
 
@@ -552,69 +616,119 @@ def _is_manager_pid(pid):
 
 
 class _KillCheck:
-    """Follows a looked-up parent pid through one command, in reading order."""
+    """Follows a looked-up parent pid through one command, in reading order.
 
-    def __init__(self, parents=("PPID",)):
-        self.parents = set(parents)  # variables that hold a parent pid
+    A value is a tuple with one bool per column: whether that column holds a
+    parent pid. Following columns keeps ordinary cleanup allowed, such as
+    `ps -eo pid,ppid | awk '$2==1{print $1}' | xargs kill`, which finds orphans
+    and kills them by their own pid. An empty tuple is a value nothing is known of.
+    """
+
+    def __init__(self, values):
+        self.values = dict(values)  # variable -> value
 
     def blocks(self, text):
         """Whether running ``text`` could end the user's service manager."""
-        return any(self._pipeline_blocks(p) for p in _pipelines(text))
+        return any(self._pipeline_blocks(p) for p in _feed_loops(_pipelines(text)))
 
-    def _nested_blocks(self, text):
-        return _KillCheck(self.parents).blocks(text)
+    def _nested_blocks(self, text, extra=()):
+        return _KillCheck({**self.values, **dict(extra)}).blocks(text)
+
+    # -- where a parent pid is --
+
+    def _value(self, word):
+        """What the shell fills in in ``word``."""
+        value = ()
+        for part in word.parts:
+            if isinstance(part, str):
+                got = next(filter(any, map(self._printed, _pipelines(part))), ())
+            else:
+                name, operator = part
+                got = self.values.get(name, ())
+                if len(got) > 1 and operator.startswith("%%"):
+                    got = got[:1]  # ${line%% *}
+                elif len(got) > 1 and operator.startswith("##"):
+                    got = got[-1:]
+                elif len(got) > 1 and re.match(r"[%#]|:\d", operator):
+                    got = ()
+            value += got or (False,)
+        return value
 
     def _holds_parent(self, word):
-        return any(n in self.parents for n in word.names) or any(
-            self._printed_parents(p) for c in word.commands for p in _pipelines(c))
+        return any(self._value(word))
 
-    def _printed_parents(self, pipeline):
-        """Which columns of a pipeline's output hold a parent pid, from 0.
+    def _redirected(self, words):
+        """The value of a file or text that a command reads, None without one."""
+        for w in words:
+            if re.fullmatch(r"/proc/[^/]+/stat", w.text):
+                return _PROC_STAT
+            if w.input:
+                return self._value(w)
+        return None
 
-        Following the column keeps `ps -eo pid,ppid | awk '$2==1{print $1}'`
-        allowed: that finds orphans and kills them by their own pid.
-        """
-        columns, width, picked = set(), 0, False
+    def _input(self, words, before):
+        """What a command reads, with the commands piped into it in ``before``."""
+        value = self._redirected(words)
+        return self._printed(before) if value is None else value
+
+    def _printed(self, pipeline):
+        """The value of what a pipeline prints."""
+        value, picked = (), False
         proc_status = any(re.search(r"/proc/.*status", w.text) for c in pipeline for w in c)
         for words in map(_bare, pipeline):
-            if words and _base(words[0]) in _WRAPPERS:
-                words = _wrapped(words, {"ps"}) or words
+            redirected = self._redirected(words)
+            if redirected is not None:
+                value = redirected
+            xargs = False
+            while words and _base(words[0]) in _WRAPPERS:
+                xargs = xargs or _base(words[0]) == "xargs"
+                words = _unwrapped(words)
             name = _base(words[0]) if words else ""
+            if xargs and name in ("", "echo", "printf"):
+                continue  # prints what it reads
             if name == "ps":
-                names = _ps_columns(words)
-                columns = {i for i, c in enumerate(names) if c == "ppid"}
-                width, picked = len(names), False
+                value, picked = tuple(c == "ppid" for c in _ps_columns(words)), False
             elif name in ("pgrep", "pidof"):
                 picked = _picks_manager(name, words[1:])
-                columns, width = {0} if picked else set(), 0
+                value = (picked,)
             elif proc_status and any("PPid" in w.text for w in words):
-                columns, width = {0}, 0
-            elif name in ("echo", "printf", "cat", "tr"):
-                if any(self._holds_parent(w) for w in words[1:]):
-                    columns, width = {0}, 0
+                value = (True,)
+            elif name in ("echo", "printf"):
+                shown = [w for w in words[1:] if not re.match(r"-[neE]+$", w.text)]
+                value = sum((self._value(w) or (False,) for w in shown[name == "printf":]), ())
             elif picked and name in ("grep", "awk"):
-                columns = set()  # a wide pgrep, narrowed here
-            elif name == "awk" and width > 1:
-                program = " ".join(w.text for w in words[1:])
-                shown = re.findall(r"\$(\d+|NF)", " ".join(re.findall(r"print[^;}|]*", program)))
-                if shown:
-                    fields = [width if f == "NF" else int(f) for f in shown]
-                    columns = {i for i, f in enumerate(fields)
-                               if columns and f == 0 or f - 1 in columns}
-                    width = len(fields)
-        return columns
-
-    def _assign(self, name, holds_parent):
-        if holds_parent:
-            self.parents.add(name)
-        elif name != "PPID":
-            self.parents.discard(name)
+                value = ()  # a wide pgrep, narrowed here
+            elif name == "awk":
+                value = _awk_columns(words, value)
+            elif name == "sed" and not any(re.search(r"\.\*|\[\^|\\\d", w.text) for w in words):
+                pass  # only strips spaces or picks lines
+            elif name == "cut" and value == _PROC_STAT:  # ps pads its columns, this does not
+                value = (any(re.fullmatch(r"(-f|--fields=)?4", w.text) for w in words),)
+            elif not (name in _FILTERS or name in ("sed", "cut") and len(value) == 1):
+                value = ()
+        return value
 
     def _assign_words(self, words):
         for w in words:
             m = _ASSIGNMENT.match(w.text)
-            if m:
-                self._assign(m.group(1), self._holds_parent(w))
+            if m and m.group(1) != "PPID":  # the shell keeps that one read-only
+                old = self.values.get(m.group(1), ()) if "+=" in m.group() else ()
+                self.values[m.group(1)] = old + self._value(w)
+
+    def _read(self, args, value):
+        """``read a b``: a column for each name, and the last takes the rest."""
+        names, takes_value = [], False
+        for w in args:
+            if takes_value or w.input:
+                takes_value = False
+            elif w.text.startswith("-"):
+                takes_value = bool(re.fullmatch(r"-[ers]*[dinNptu]", w.text))
+            else:
+                names.append(w.text)
+        for i, name in enumerate(names):
+            self.values[name] = value[i:] if i == len(names) - 1 else value[i:i + 1]
+
+    # -- what is done with it --
 
     def _pipeline_blocks(self, pipeline):
         for i, words in enumerate(pipeline):
@@ -630,22 +744,19 @@ class _KillCheck:
         """One command, with the commands piped into it in ``before``."""
         name, args = _base(words[0]), words[1:]
         if name in _WRAPPERS:
-            inner = _wrapped(words, _KILLERS | _SHELLS)
-            if inner is None:
+            inner = _unwrapped(words)
+            if not inner:
                 return False
-            if name == "xargs" and (self._printed_parents(before)
-                                    or any(map(self._holds_parent, args))):
-                if _base(inner[0]) == "kill":
-                    return not (len(inner) > 1 and inner[1].text == "-0")
-                return _base(inner[0]) in _SHELLS and any(
-                    re.search(r"\bkill\s+(?!-0\b)", w.text) for w in inner)
+            if name == "xargs" and self._xargs_blocks(words, inner, before):
+                return True
             return self._command_blocks(inner, before)
         if name in ("local", "export", "declare", "readonly", "typeset"):
             self._assign_words(args)
         elif name == "for" and len(args) > 2 and args[1].text == "in":
-            self._assign(args[0].text, any(self._holds_parent(w) for w in args[2:]))
+            values = (self._value(w) for w in args[2:] if not w.input)
+            self.values[args[0].text] = next(filter(any, values), ())
         elif name == "read":
-            self._read(args, before)
+            self._read(args, self._input(args, before))
         elif name in _SHELLS:
             for option, script in zip(args, args[1:]):
                 if re.fullmatch(r"-[a-z]*c", option.text):
@@ -666,19 +777,21 @@ class _KillCheck:
             return any(w.text in ("terminate-user", "kill-user") for w in args)
         return False
 
-    def _read(self, args, before):
-        """``read a b``, from a pipe or from ``< <(...)`` and ``<<<``."""
-        columns = set(self._printed_parents(before))
-        for w in args:
-            for c in w.commands:
-                for p in _pipelines(c):
-                    columns |= self._printed_parents(p)
-            if any(n in self.parents for n in w.names):
-                columns.add(0)
-        names = [w.text for w in args if re.fullmatch(r"[A-Za-z_]\w*", w.text)]
-        for j, name in enumerate(names):
-            rest = j == len(names) - 1 and any(c > j for c in columns)
-            self._assign(name, j in columns or rest)  # the last one takes the rest
+    def _xargs_blocks(self, words, inner, before):
+        """``xargs kill`` or ``xargs sh -c '... kill'`` that is fed a parent pid."""
+        value = self._input(words, before)
+        while _base(inner[0]) in _WRAPPERS and _unwrapped(inner):
+            inner = _unwrapped(inner)
+        if not any(value):
+            return False
+        if _base(inner[0]) == "kill":
+            return not (len(inner) > 1 and inner[1].text == "-0")
+        # The script gets the pid where {} is, or whatever -I names, or as an argument.
+        named = re.search(r" -I ?(\S+)", " ".join(w.text for w in words))
+        marker = named.group(1) if named else "{}"
+        fed = {"xargs": value, "@": value, "0": value[:1], "1": value[-1:]}
+        return _base(inner[0]) in _SHELLS and any(
+            self._nested_blocks(w.text.replace(marker, "${xargs}"), fed) for w in inner[1:])
 
     def _kill_blocks(self, args):
         """A parent pid, everything (-1), or the manager's own pid or group."""
@@ -690,6 +803,8 @@ class _KillCheck:
         if signal in ("0", "l", "L"):
             return False
         for w in targets:
+            if w.input:
+                continue
             if w.text == "-1" or self._holds_parent(w):
                 return True
             m = re.fullmatch(r"-?(\d+)", w.text)
@@ -702,7 +817,7 @@ def _kills_manager(command):
     if not re.search(r"kill|systemctl|loginctl", command):
         return False
     try:
-        return _KillCheck().blocks(_drop_heredocs(command))
+        return _KillCheck({"PPID": (True,)}).blocks(_drop_heredocs(command))
     except Exception:
         return False  # a bug here must not stop ordinary work or the other checks
 

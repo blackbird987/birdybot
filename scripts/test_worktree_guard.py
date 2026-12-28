@@ -180,6 +180,29 @@ KILLS_ALLOWED = [
     'kill $(lsof -t -p $(ps -o ppid= -p 5))',
     'systemctl --user status exit.target',
     "echo 'unclosed; kill $PPID",
+    # The other columns of a line that also has a parent pid.
+    "ps -eo pid,ppid,cmd | grep foo | while read -r line; do pid=$(echo $line | awk '{print $1}'); kill $pid; done",
+    "info=$(ps -o pid,ppid,cmd -p 5); pid=$(echo $info | awk '{print $1}'); kill $pid",
+    'ps -eo pid,ppid,cmd | while read -r line; do kill ${line%% *}; done',
+    "ps -eo pid,ppid,cmd | grep foo | sed 's/^ *//' | cut -d' ' -f1 | xargs -r kill",
+    'ps -eo ppid,pid,cmd | python3 pick.py | xargs kill',
+    'while read a b; do [ $b = 1 ] && kill $a; done < <(ps -eo pid=,ppid=)',
+    "ps -C mongo -o pid,ppid | awk '{print $1}' | xargs kill",
+    "ps -ef | grep foo | grep -v grep | awk '{print $2}' | xargs kill -9",
+    "ps -ef | awk '$3==1 && /foo/{print $2}' | xargs kill",
+    "awk '{print $1}' /proc/5/stat | xargs kill",
+    'ps -o ppid= -p 5 | xargs -I{} pgrep -P {} | xargs kill',
+    'kill $(cat /tmp/job.$PPID.pid)',
+    # A wrapper's option without a value, before a command that is not a kill.
+    'sudo -n docker exec web kill 1',
+    'env -i docker kill 1',
+    'ls | xargs -r grep -n pkill systemd',
+    'timeout -k 5 10 pkill -f myjob',
+    'pkill -u $(id -u postgres)',
+    'killall -v godot',
+    "read -p 'Stop it?' x; kill $x",
+    'cat > n.md <<\\EOF\nkill $PPID\nEOF',
+    "cat > n.md <<'END-NOTE'\nkill $PPID\nEND-NOTE",
 ]
 
 KILLS_REFUSED = [
@@ -243,6 +266,24 @@ KILLS_REFUSED = [
     'loginctl terminate-user $USER',
     "xargs -I {} sh -c 'kill {}' < <(ps -o ppid= -p 5)",
     "ps -o ppid= -p 5 | xargs -I{} sh -c 'kill {}'",
+    "ps -o ppid= -p 5 | xargs -I% sh -c 'kill %'",
+    "ps -o ppid= -p 5 | xargs -n1 sh -c 'kill $1' _",
+    'ps -o ppid= -p 5 | sudo xargs -r kill',
+    'sudo xargs kill < <(ps -o ppid= -p 5)',
+    'xargs kill <<< $PPID',
+    "echo a | xargs sh -c 'pkill systemd'",
+    'echo systemd | xargs pkill systemd',
+    'timeout -s KILL 5 pkill systemd',
+    'sudo --user bob -- kill $PPID',
+    'while read a b; do kill $b; done < <(ps -eo pid=,ppid=)',
+    'ps -o ppid:10= -p 5 | xargs kill',
+    'ps -C mongo -o ppid= | xargs kill',
+    'pp=$(ps -o ppid= -p $p | xargs); kill $pp',
+    'pids=$(ps -o ppid= -p 5); pids+=" 77"; kill $pids',
+    "ps -ef | grep foo | awk '{print $3}' | xargs kill",
+    "kill $(awk '{print $4}' /proc/$p/stat)",
+    "kill $(cut -d' ' -f4 /proc/$p/stat)",
+    'pkill --inverse foo',
 ]
 try:
     if Path("/proc/1/comm").read_text().strip() == "systemd":
@@ -297,6 +338,8 @@ def main() -> int:
             s in err for s in ("own pid", "pkill -f", "setsid", "systemd-run --user --scope"))),
         ("--kills-only allows a commit in the main repo",
          run(f"git -C {REPO} commit -m x", only) == (0, "")),
+        ("--kills-only allows removing a worktree",
+         run(f"git worktree remove {WT}; rm -rf {REPO}/x", only) == (0, "")),
         ("--kills-only allows an edit in the main repo",
          run(f"{REPO}/a.py", only, "Edit") == (0, "")),
     ]
