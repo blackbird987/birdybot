@@ -17,8 +17,10 @@ import asyncio
 import json
 import os
 import sqlite3
+import struct
 import subprocess
 import time
+import zlib
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
@@ -27,7 +29,7 @@ from types import SimpleNamespace
 from bot import config
 from bot.app_server import capture
 from bot.app_server.events import Page
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Settings, Start, State
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Picture, Settings, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
@@ -222,6 +224,16 @@ class Stage:
                       events_file=self.log_file, usage=self.read_usage, world_secs=world_secs)
 
 
+def png(width: int, height: int, colour: tuple[int, int, int] = (90, 120, 200)) -> bytes:
+    """A real picture of one colour that gets lighter towards the bottom."""
+    def chunk(name: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+
+    rows = b"".join(b"\0" + bytes(c + (255 - c) * y // (2 * height) for c in colour) * width for y in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 class Postbox:
     """Takes in what the app sends, where the bot has bot/discord/app_inbox.py.
     It writes the same events, and no turn starts."""
@@ -256,6 +268,7 @@ class Postbox:
         self.hear_secs = 0.0                   # how long writing out the clips takes
         self.unheard = ""                      # why that fails, when it does
         self.clips: list[list[Clip]] = []      # of each message with voice
+        self.pictures: list[list[Picture]] = []  # and of each one with pictures
         self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
 
@@ -279,15 +292,17 @@ class Postbox:
             return await asyncio.shield(self._hearing[client_id])
         return SENT if client_id in self.taken else HELD if client_id in self._held else None
 
-    async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
+    async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = (),
+                  pictures: Sequence[Picture] = ()) -> State:
         if (earlier := await self.earlier(tid, client_id)) is not None:
             return earlier
-        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips))
+        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures))
         task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
         return await asyncio.shield(task)
 
-    async def _say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip]) -> State:
-        return self._screen(tid, client_id, text, await self._hear(clips))
+    async def _say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip],
+                   pictures: Sequence[Picture]) -> State:
+        return self._screen(tid, client_id, text, await self._hear(clips), pictures)
 
     async def _hear(self, clips: Sequence[Clip]) -> list[str]:
         if clips:
@@ -297,14 +312,19 @@ class Postbox:
             self.clips.append(list(clips))
         return [self.HEARD[k % len(self.HEARD)] for k in range(len(clips))]
 
-    def _screen(self, tid: str, client_id: str, text: str, heard: list[str]) -> State:
+    def _screen(self, tid: str, client_id: str, text: str, heard: list[str],
+                pictures: Sequence[Picture]) -> State:
         if self.LIKELY_KEY in text:
             self._held[client_id] = tid
             return HELD
         said = "\n\n".join(filter(None, (text, *heard)))
         mid = self._take(tid, client_id, said)
+        more: dict = {"voice": True} if heard else {}
+        if pictures:
+            self.pictures.append(list(pictures))
+            more["attachments"] = [f"picture-{n}.{p.kind}" for n, p in enumerate(pictures, 1)]
         self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
-                        message_id=mid, client_id=client_id, message_ids=[mid], **({"voice": True} if heard else {}))
+                        message_id=mid, client_id=client_id, message_ids=[mid], **more)
         return SENT
 
     async def pick(self, tid: str, client_id: str, button: str) -> State:
@@ -426,7 +446,7 @@ class Postbox:
         tid = s.thread(repo, "new-session", s.ago(), human=s.ago(), **start.settings)
         if start.about:
             s.say(tid, "message", f"-# About: {start.about}", s.ago(), silent=True)
-        return self._screen(tid, client_id, start.text, heard), tid
+        return self._screen(tid, client_id, start.text, heard, start.pictures), tid
 
     def sent_at(self, client_id: str) -> float | None:
         return self.at.get(client_id)

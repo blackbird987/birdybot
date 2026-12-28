@@ -6,7 +6,7 @@ by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
 merge, a discard, a stop, a setting, a new session, a device to add or forget,
 the pairing) must also come from a page of this server and be JSON, or a form for
-a message with voice in it.
+a message with voice or pictures in it.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -39,12 +39,14 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Settings, Start, State,
+    ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
+from bot.engine.images import MAX_IMAGE_BYTES
 from bot.fsutil import open_contained
+from bot.pictures import kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 
 log = logging.getLogger(__name__)
@@ -61,10 +63,13 @@ PAIR_BYTES = 4096
 SAY_CHARS = 16_000
 SAY_BYTES = 80_000
 READ_SECS = 10.0
-# A message with voice. The app keeps to the same limits (app/src/lib/clips.ts), and
-# waits longer than UPLOAD_SECS and inbox.HEAR_SECS together.
-VOICE_BYTES = 20_000_000
+# A message with voice or pictures, all of it together. The app keeps to the same
+# limits (app/src/lib/clips.ts and pictures.ts), and waits longer than UPLOAD_SECS
+# and inbox.HEAR_SECS together.
+FORM_BYTES = 20_000_000
 VOICE_CLIPS = 10
+PICTURES = 10
+PICTURE_BYTES = MAX_IMAGE_BYTES  # what the copy in Discord can hold
 APK_TYPE = "application/vnd.android.package-archive"
 VOICE_KINDS = frozenset({"audio/webm", "audio/ogg", "audio/mp4"})
 UPLOAD_SECS = 180.0
@@ -236,9 +241,10 @@ _BEING_BUILT = "A newer version of the app is being built, so reload it in a few
 _NO_LIST = "The list of paired devices can't be read, so nothing changed."
 _TOO_LONG = f"That message is too long. {SAY_CHARS:,} characters is the most."
 _NOTHING_IN_IT = "There is nothing in that message."
-_TOO_MUCH_VOICE = "That is too much voice for one message. Send it in parts."
-_TOO_SLOW = "The voice clips did not arrive in time."
-_NO_FORM = "Send a form with a text and clips."
+_TOO_MUCH = "That is too much for one message. Send it in parts."
+_TOO_LARGE = f"One picture can be {PICTURE_BYTES // 1_000_000} MB at most."
+_TOO_SLOW = "The message did not arrive in time."
+_NO_FORM = "Send a form with a text, voice clips and pictures."
 _NO_JSON = "Send a JSON object."
 
 
@@ -269,18 +275,20 @@ class Opening:
 
 
 @dataclass(frozen=True)
-class Spoken:
-    """A form with voice in it."""
+class Form:
+    """A message with voice or pictures in it."""
     text: str
     clips: list[Clip]
+    pictures: list[Picture]
     opening: Opening | None   # only of a new session
 
 
-async def _sent_voice(request: web.Request, *, opens: bool) -> Spoken:
-    """The form of a message with voice: what was typed, if anything, and every
-    clip in the order they were recorded in. One that ``opens`` a session starts
-    with what it is about, so a wrong one is refused before the clips are read."""
-    left, opening = VOICE_BYTES, None
+async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
+    """The form of a message with voice or pictures: what was typed, if anything,
+    then every clip and every picture in the order they were added. One that
+    ``opens`` a session starts with what it is about, so a wrong one is refused
+    before the rest is read, and so is a clip when the bot can't listen to it."""
+    left, opening = FORM_BYTES, None
 
     async def whole(part: BodyPartReader, limit: int, too_long: str) -> bytes:
         nonlocal left
@@ -289,10 +297,10 @@ async def _sent_voice(request: web.Request, *, opens: bool) -> Spoken:
             left -= len(chunk)
             body += chunk
             if left < 0 or len(body) > limit:
-                raise Refused(413, "bad_request", too_long)
+                raise Refused(413, "bad_request", too_long if len(body) > limit else _TOO_MUCH)
         return bytes(body)
 
-    text, clips = "", []
+    text, clips, pictures = "", [], []
     try:
         async for part in await request.multipart():
             if not isinstance(part, BodyPartReader):
@@ -302,23 +310,33 @@ async def _sent_voice(request: web.Request, *, opens: bool) -> Spoken:
                 if part.name != "start":
                     raise Refused(400, "bad_request", _NO_FORM)
                 opening = _opening(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
-            elif part.name == "text" and not text and not clips:
+            elif part.name == "text" and not (text or clips or pictures):
                 text = _typed((await whole(part, SAY_BYTES, _TOO_LONG)).decode("utf-8", "replace"))
+            elif part.name == "picture":
+                if len(pictures) == PICTURES:
+                    raise Refused(413, "bad_request", f"{PICTURES} pictures is the most for one message.")
+                data = await whole(part, PICTURE_BYTES, _TOO_LARGE)
+                # Not the type or the name that came with it: both can say anything.
+                if (sort := kind_of(data)) is None:
+                    raise Refused(415, "bad_request", "The bot can't take this kind of picture.")
+                pictures.append(Picture(data, sort))
             elif part.name != "clip":
                 raise Refused(400, "bad_request", _NO_FORM)
+            elif not hears:
+                raise NotSent("unavailable", NO_VOICE)
             elif kind not in VOICE_KINDS:
                 raise Refused(415, "bad_request", "The bot can't listen to this kind of recording.")
             elif len(clips) == VOICE_CLIPS:
                 raise Refused(413, "bad_request", f"{VOICE_CLIPS} voice clips is the most for one message.")
             else:
-                clips.append(Clip(await whole(part, VOICE_BYTES, _TOO_MUCH_VOICE), kind))
+                clips.append(Clip(await whole(part, FORM_BYTES, _TOO_MUCH), kind))
     except ConnectionError:  # nobody reads this answer any more
         raise Refused(400, "bad_request", _TOO_SLOW) from None
     except (ValueError, AssertionError, BadHttpMessage, web.RequestPayloadError):
         raise Refused(400, "bad_request", _NO_FORM) from None
-    if not clips or not all(clip.audio for clip in clips):
+    if not (clips or pictures) or not all(clip.audio for clip in clips):
         raise Refused(400, "bad_request", _NOTHING_IN_IT)
-    return Spoken(text, clips, opening)
+    return Form(text, clips, pictures, opening)
 
 
 def _opening(asked: dict) -> Opening:
@@ -448,7 +466,7 @@ class Api:
         self._hosts = hosts
         self._offer = offer     # a code for one more device, asked for by this one
         self._paired = paired   # told of each device that came in
-        # The voice message each device is uploading: its id, and the reading.
+        # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
 
     def make_app(self) -> web.Application:
@@ -468,9 +486,9 @@ class Api:
             app.router.add_get(path, handler, allow_head=False)
         app.router.add_post("/api/v1/pair", self.pair)
         app.router.add_post("/api/v1/repos/{name}/sessions", self.start)
-        app.router.add_post("/api/v1/repos/{name}/sessions/{send}/voice", self.start_aloud)
+        app.router.add_post("/api/v1/repos/{name}/sessions/{send}/voice", self.start_with)
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
-        app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_aloud)
+        app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_with)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
@@ -606,9 +624,10 @@ class Api:
 
         return await self._send(request, asked, send)
 
-    async def say_aloud(self, request: web.Request) -> web.Response:
-        """A message with voice in it. Its id is in the address, so that everything
-        that can be refused or answered without the clips is, before they are read."""
+    async def say_with(self, request: web.Request) -> web.Response:
+        """A message with voice or pictures in it. Its id is in the address, so
+        that everything that can be refused or answered without those is, before
+        they are read."""
         _check_sender(request, "multipart/form-data", "Send a form.")
         tid = request.match_info["id"]
 
@@ -616,25 +635,25 @@ class Api:
             state = await self._inbox.earlier(tid, client_id)
             if state is None:
                 sent = await self._upload(request, client_id)
-                state = await self._inbox.say(tid, client_id, sent.text, sent.clips)
+                state = await self._inbox.say(tid, client_id, sent.text, sent.clips, sent.pictures)
             return self._sent(client_id, state)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)
 
-    async def _upload(self, request: web.Request, client_id: str, *, opens: bool = False) -> Spoken:
-        """The clips, one message at a time for each device. When the same message
-        comes again the phone has lost the first try, so that one makes way."""
-        if not self._inbox.hears:
-            raise NotSent("unavailable", NO_VOICE)
-        if (request.content_length or 0) > VOICE_BYTES + SAY_BYTES:
-            raise Refused(413, "bad_request", _TOO_MUCH_VOICE)
+    async def _upload(self, request: web.Request, client_id: str, *, opens: bool = False) -> Form:
+        """What is in the form, one message at a time for each device. When the
+        same message comes again the phone has lost the first try, so that one
+        makes way."""
+        if (request.content_length or 0) > FORM_BYTES + SAY_BYTES:
+            raise Refused(413, "bad_request", _TOO_MUCH)
         device = request["device"]
         going = self._uploads.get(device)
         if going is not None:
             if going[0] != client_id:
-                raise Refused(429, "rate_limited", "Another voice message is still on its way.", 5)
+                raise Refused(429, "rate_limited", "Another message is still on its way.", 5)
             going[1].cancel()
-        mine = (client_id, asyncio.create_task(_sent_voice(request, opens=opens)))
+        mine = (client_id, asyncio.create_task(
+            _sent_form(request, opens=opens, hears=self._inbox.hears)))
         self._uploads[device] = mine
         try:
             done, _ = await asyncio.wait({mine[1]}, timeout=UPLOAD_SECS)
@@ -710,8 +729,9 @@ class Api:
 
         return await self._send(request, asked, send)
 
-    async def start_aloud(self, request: web.Request) -> web.Response:
-        """A new session that starts with voice, asked in the order of ``say_aloud``."""
+    async def start_with(self, request: web.Request) -> web.Response:
+        """A new session that starts with voice or pictures, asked in the order of
+        ``say_with``."""
         _check_sender(request, "multipart/form-data", "Send a form.")
         repo = request.match_info["name"]
 
@@ -719,14 +739,15 @@ class Api:
             known = await self._inbox.started(repo, client_id)
             if known is None:
                 sent = await self._upload(request, client_id, opens=True)
-                find = self._finder(repo, sent.opening, sent.text, sent.clips)
+                find = self._finder(repo, sent.opening, sent.text, sent.clips, sent.pictures)
                 known = await self._inbox.start(repo, client_id, find)
             return self._started(client_id, known)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)
 
     def _finder(self, repo: str, opening: Opening, text: str,
-                clips: Sequence[Clip] = ()) -> Callable[[], Awaitable[Start]]:
+                clips: Sequence[Clip] = (),
+                pictures: Sequence[Picture] = ()) -> Callable[[], Awaitable[Start]]:
         """What the session gets to read. What a Live page says comes from its
         file, never from what the client says is in it."""
 
@@ -744,7 +765,7 @@ class Api:
 
         async def find() -> Start:
             note, about = ("", "") if opening.about == "new" else await self._source.ask(read)
-            return Start(text, note, about, clips, opening.settings)
+            return Start(text, note, about, clips, pictures, opening.settings)
 
         return find
 

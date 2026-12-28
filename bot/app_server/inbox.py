@@ -11,6 +11,8 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
+from bot.pictures import Kind
+
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
 HELD = "held"  # it may hold a secret: the owner settles that in Discord
 State = Literal["sent", "held"]
@@ -40,6 +42,18 @@ class Clip:
 
 
 @dataclass(frozen=True)
+class Picture:
+    """A picture the owner adds to a message."""
+
+    data: bytes = field(repr=False)
+    kind: Kind  # by its bytes, never by what the phone says it is
+
+    @property
+    def size(self) -> int:
+        return len(self.data)
+
+
+@dataclass(frozen=True)
 class Start:
     """The first message of a new session, and what that session is set to."""
 
@@ -47,6 +61,7 @@ class Start:
     note: str = ""   # what the session is told besides, never as the owner's words
     about: str = ""  # what it is about, in a few words for whoever reads the thread
     clips: Sequence[Clip] = ()
+    pictures: Sequence[Picture] = ()
     settings: Settings = field(default_factory=dict)
 
 
@@ -66,13 +81,14 @@ class Inbox(Protocol):
     def hears(self) -> bool:
         """Whether the bot can write out what somebody says."""
 
-    async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = ()) -> State:
+    async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
+                  pictures: Sequence[Picture] = ()) -> State:
         """Send ``text`` and then what is said in ``clips`` to a session as the
-        owner's words, all of it or nothing. Raises ``NotSent``."""
+        owner's words, with ``pictures``, all of it or nothing. Raises ``NotSent``."""
 
     async def earlier(self, thread_id: str, client_id: str) -> State | None:
         """What came of a message with this id that is here already. Waits for one
-        that is still being written out. None: send it. Raises ``NotSent``."""
+        that is still being written out or posted. None: send it. Raises ``NotSent``."""
 
     async def pick(self, thread_id: str, client_id: str, button: str) -> State:
         """Tap a choice; ``button`` is its callback. Raises ``NotSent``."""

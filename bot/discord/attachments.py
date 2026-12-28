@@ -35,8 +35,9 @@ def unlink_image_paths(paths: list[str], *, site: str) -> int:
     Only counts files that actually existed and got removed — already-missing
     paths return cleanly without inflating the count.
 
-    One caller left: a cancelled queue entry.  That prompt never ran, so no
-    session transcript can be holding the path and deleting now is safe.
+    Two callers left: a cancelled queue entry, and a message from the own app
+    that could not be posted.  That prompt never ran, so no session transcript
+    can be holding the path and deleting now is safe.
     Every other site that used to call this deleted files a live run still
     needed — see ``reap_pending_images``.
     """
@@ -369,6 +370,19 @@ def _extract_docx_text(data: bytes) -> str:
     return "\n".join(lines)
 
 
+def park_image(text: str, name: str, data: bytes, ext: str) -> tuple[str, str]:
+    """Keep a picture for the session that is about to get ``text``. Gives the
+    text with where the picture is, and that path. ``ext`` has its dot.
+
+    One way for an upload in Discord and one from the own app: the path in the
+    prompt is what a confined session's copy is made from (sandbox.py)."""
+    path = str(config.PENDING_IMAGES_DIR / f"{uuid.uuid4().hex}{ext}")
+    Path(path).write_bytes(data)
+    if text:
+        return f"{text}\n\n[Image: {name} saved at `{path}`]", path
+    return f"Analyze this screenshot at `{path}`. Describe what you see.", path
+
+
 async def ingest_attachments(
     message: discord.Message, text: str, *, voice_enabled: bool, quiet: bool,
     prefetched: dict[int, bytes] | None = None,
@@ -545,15 +559,8 @@ async def ingest_attachments(
 
         elif ext in ATTACH_IMAGE_EXTS and att.size <= ATTACH_IMAGE_MAX:
             try:
-                img_path = config.PENDING_IMAGES_DIR / f"{uuid.uuid4().hex}{ext}"
-                file_bytes = await _read(att)
-                img_path.write_bytes(file_bytes)
-                _image_paths.append(str(img_path))
-                img_prompt = f"[Image: {att.filename} saved at `{img_path}`]"
-                if text:
-                    text = f"{text}\n\n{img_prompt}"
-                else:
-                    text = f"Analyze this screenshot at `{img_path}`. Describe what you see."
+                text, img_path = park_image(text, att.filename, await _read(att), ext)
+                _image_paths.append(img_path)
                 log.info("Saved image attachment %s (%d bytes) to %s", att.filename, att.size, img_path)
             except Exception:
                 log.warning("Failed to save image %s", att.filename, exc_info=True)

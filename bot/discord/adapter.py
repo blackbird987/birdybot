@@ -66,6 +66,12 @@ def _safe(text: str, limit: int = 4096) -> str:
     return apply_discord_safety(redact_secrets(text or ""), limit=limit)
 
 
+def _with_names(text: str, message: discord.Message) -> str:
+    """What someone wrote, and what they put next to it."""
+    names = ", ".join(a.filename for a in message.attachments)
+    return f"{text}\n[attached: {names}]".strip() if names else text
+
+
 def _looks_text(sample: bytes) -> bool:
     if b"\x00" in sample:
         return False
@@ -697,7 +703,7 @@ class DiscordMessenger:
             at: dict[str, int] = {}  # where each app message started in ``out``
             async for m in ch.history(limit=None, oldest_first=True):
                 if sent := from_app.get(str(m.id)):
-                    text = redact_secrets(mirror.words(m.content or ""))
+                    text = redact_secrets(_with_names(mirror.words(m.content or ""), m))
                     if sent in at:
                         out[at[sent]] += f"\n{text}"
                     elif text:
@@ -706,11 +712,7 @@ class DiscordMessenger:
                     continue
                 if m.author.bot or not self._bot._is_owner(m.author.id):
                     continue
-                text = (m.content or "").strip()
-                names = ", ".join(a.filename for a in m.attachments)
-                if names:
-                    text = f"{text}\n[attached: {names}]".strip()
-                if text:
+                if text := _with_names((m.content or "").strip(), m):
                     out.append(redact_secrets(text))
             return out
         except discord.HTTPException:
