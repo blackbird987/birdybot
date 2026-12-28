@@ -65,12 +65,12 @@ const SLOWEST = 30_000;
  * somebody can see it. A page that was here before starts with what it had,
  * and `name` tells the answers of one page apart.
  * `load` and `merge` have to stay the same functions for the same page, a new
- * one asks again. Also gives a way to change the answer that is there, and one
- * to ask right now.
+ * one asks again, and with null nothing is asked. Also gives a way to change the
+ * answer that is there, and one to ask right now.
  */
 function usePage<T>(
   name: string,
-  load: () => Promise<T>,
+  load: (() => Promise<T>) | null,
   every: number | null,
   merge: (old: T, fresh: T) => T = takeFresh,
 ): [Loaded<T>, (change: (value: T) => T) => void, () => void] {
@@ -84,6 +84,7 @@ function usePage<T>(
   }, [answers, name, loaded]);
 
   useEffect(() => {
+    if (!load) return;
     /** Counts the questions: only the answer to the last one is news. */
     let asked = 0;
     let failures = 0;
@@ -156,10 +157,17 @@ function usePage<T>(
   return [loaded, change, refresh];
 }
 
-export function useHome(sample: Sample): Loaded<HomeResponse> {
+/** For the one place that asks, see `HomeContext`. `on`: whether anything shows it now. */
+export function useAskHome(sample: Sample, on: boolean): Loaded<HomeResponse> {
   const data = useData();
-  return usePage("home", useCallback(() => data.home(sample), [data, sample]), data.every?.page ?? null)[0];
+  const load = useMemo(() => (on ? () => data.home(sample) : null), [data, sample, on]);
+  return usePage("home", load, data.every?.page ?? null)[0];
 }
+
+/** One answer for the home page and for the list next to every page. */
+export const HomeContext = createContext<Loaded<HomeResponse>>({ state: "loading" });
+
+export const useHome = (): Loaded<HomeResponse> => use(HomeContext);
 
 export function useRepo(name: string): Loaded<RepoResponse | null> {
   const data = useData();

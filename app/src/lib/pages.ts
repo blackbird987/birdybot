@@ -21,7 +21,7 @@ export type Pages = Map<string, PageMemory>;
 
 const KEEP = 20;
 
-const emptyPage = (): PageMemory => ({ answers: new Map(), scroll: new Map(), kept: new Map(), heading: null });
+export const emptyPage = (): PageMemory => ({ answers: new Map(), scroll: new Map(), kept: new Map(), heading: null });
 
 /** The memory of one page. Makes it the last one to be forgotten. */
 export function visit(pages: Pages, address: string): PageMemory {

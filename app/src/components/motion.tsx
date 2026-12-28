@@ -4,6 +4,7 @@ import {
 } from "react";
 import { useKept, usePageMemory } from "../lib/pages";
 import { cn } from "../lib/utils";
+import { useSidebar } from "../lib/wide";
 
 /*
  * Everything that moves, drawn by the browser from React's <ViewTransition>.
@@ -11,13 +12,17 @@ import { cn } from "../lib/utils";
  * and so does one that is asked for less motion.
  */
 
-/** A page slides in and out. `lib/router.ts` says in which direction. */
+/**
+ * A page slides in and out. `lib/router.ts` says in which direction. Next to
+ * the list there is no direction: another page takes its place at once.
+ */
 export function PageMotion({ children }: { children: ReactNode }) {
+  const sidebar = useSidebar();
   return (
     <ViewTransition
       default="none"
-      enter={{ forward: "page-in", back: "page-in-back", default: "none" }}
-      exit={{ forward: "page-out", back: "page-out-back", default: "none" }}
+      enter={sidebar ? "none" : { forward: "page-in", back: "page-in-back", default: "none" }}
+      exit={sidebar ? "none" : { forward: "page-out", back: "page-out-back", default: "none" }}
     >
       {children}
     </ViewTransition>
@@ -26,15 +31,26 @@ export function PageMotion({ children }: { children: ReactNode }) {
 
 const FOLD = "fold";
 
+/**
+ * Where a fold opens at once. What moves is drawn over the whole window, so in
+ * a list that scrolls by itself it would show outside of that list.
+ */
+export const StillContext = createContext(false);
+
 /** Something that opens in place, and is still open when you come back. */
 export function useFold(name: string, initial = false): [open: boolean, toggle: () => void] {
   const [open, setOpen] = useKept(`fold:${name}`, initial);
+  const still = use(StillContext);
   const toggle = useCallback(() => {
+    if (still) {
+      setOpen(!open);
+      return;
+    }
     startTransition(() => {
       addTransitionType(FOLD);
       setOpen(!open);
     });
-  }, [open, setOpen]);
+  }, [open, setOpen, still]);
   return [open, toggle];
 }
 
@@ -91,9 +107,15 @@ export function useGlide(row: string): { on: boolean; start: () => void } {
   return { on: gliding === row, start: () => glide(row) };
 }
 
-/** A thread's title. `on` in the row that was tapped and in the thread's own header. */
-export const GlidingTitle = ({ id, on, children }: { id: string; on: boolean; children: ReactNode }) => (
-  <ViewTransition name={on ? `title-${id}` : undefined} default="none" share={on ? "glide" : "none"}>
-    {children}
-  </ViewTransition>
-);
+/**
+ * A thread's title. `on` in the row that was tapped and in the thread's own
+ * header. It moves with the page, so where that stands still it does too.
+ */
+export function GlidingTitle({ id, on, children }: { id: string; on: boolean; children: ReactNode }) {
+  const glides = !useSidebar() && on;
+  return (
+    <ViewTransition name={glides ? `title-${id}` : undefined} default="none" share={glides ? "glide" : "none"}>
+      {children}
+    </ViewTransition>
+  );
+}

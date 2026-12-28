@@ -123,7 +123,7 @@ function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string
 }
 
 /** What waits and is not a session, so it leads nowhere. */
-function NoticeRows({ items, here }: { items: readonly WaitingItem[]; here?: string | undefined }) {
+export function NoticeRows({ items, here }: { items: readonly WaitingItem[]; here?: string | undefined }) {
   const now = useData().now();
   return (
     <Slide>

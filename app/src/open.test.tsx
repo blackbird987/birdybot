@@ -7,6 +7,7 @@ import { ANSWER_THREAD } from "../fixtures/families";
 import { App } from "./app";
 import { type AppData, DataContext } from "./lib/data";
 import { homeHref, threadHref } from "./lib/router";
+import { media } from "./test-media";
 
 /*
  * Where a session opens. A test has no layout of its own, so this gives it one:
@@ -364,9 +365,8 @@ it("does not glide when less motion is asked for", async () => {
   start(r);
   await enter();
   scrollTo(5000);
-  window.matchMedia = ((query: string) => ({ matches: query.includes("reduce") })) as typeof window.matchMedia;
+  media((query) => query.includes("reduce"));
   fireEvent.click(button()!);
-  Reflect.deleteProperty(window, "matchMedia");
   expect(inSight()).toContain("Yes");
   expect(smooth).toBe(false);
 });

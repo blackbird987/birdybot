@@ -13,6 +13,7 @@ import { listenForInstall } from "./lib/install";
 import { createDevice, LoginContext } from "./lib/login";
 import { devicesHref, homeHref, parseRoute } from "./lib/router";
 import { isNewer, openInApp, shellOf } from "./lib/shell";
+import { media } from "./test-media";
 
 /** Who is let in, on a page with https, like the installed apps have it. */
 
@@ -357,9 +358,8 @@ describe("installing it from Chrome", () => {
   const installed = () => act(async () => void window.dispatchEvent(new Event("appinstalled")));
   const button = () => apps().queryByRole("button", { name: "Install the app" });
   const steps = () => apps().queryByText(/Install and create shortcut/);
-  /** The page as an installed app has it. jsdom knows no `matchMedia` at all. */
-  const standalone = () =>
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(display-mode: standalone)" }));
+  /** The page as an installed app has it. */
+  const standalone = () => media((query) => query === "(display-mode: standalone)");
 
   it("is one tap once Chrome offers it, also when that was before the page was there", async () => {
     const { event, prompt, answer } = await offer();

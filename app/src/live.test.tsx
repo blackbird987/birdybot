@@ -14,6 +14,7 @@ import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
 import { askHref, devicesHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
+import { computer } from "./test-media";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
 
@@ -791,6 +792,18 @@ describe("writing to a session", () => {
     say("Go on");
     await home();
     expect(window.location.hash).toBe(homeHref());
+  });
+
+  it("goes home on a computer, and not to the session that was open before", async () => {
+    computer();
+    session();
+    start(threadHref(MAIN_THREAD), paired());
+    await screen.findAllByRole("heading", { level: 1 });
+    await open();
+    say("Go on");
+    await screen.findByRole("heading", { level: 1, name: "Home" });
+    expect(window.location.hash).toBe(homeHref());
+    expect(noteText()).toContain(`Sent to ${TALK.title}`);
   });
 
   it("has a note with the way back, that goes by itself", async () => {

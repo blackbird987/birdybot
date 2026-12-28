@@ -59,14 +59,20 @@ function Projects({ repos, close }: { repos: readonly RepoSummary[]; close: () =
   );
 }
 
-/** From where every project is: first which one. */
-export function NewSession({ repos }: { repos: readonly RepoSummary[] }) {
+/** From where every project is: first which one. `short`: where there is little room. */
+export function NewSession({ repos, short = false }: { repos: readonly RepoSummary[]; short?: boolean }) {
   const sheet = useSheet();
   return (
     <>
-      <Button variant="primary" aria-haspopup="dialog" onClick={sheet.open} className="shrink-0">
+      <Button
+        variant="primary"
+        aria-haspopup="dialog"
+        aria-label={short ? "New session" : undefined}
+        onClick={sheet.open}
+        className="shrink-0"
+      >
         <Plus aria-hidden />
-        New session
+        {short ? "New" : "New session"}
       </Button>
       <Sheet dialog={sheet.dialog} title="New session" line="In which project?" close={sheet.close}>
         {sheet.opened > 0 && <Projects key={sheet.opened} repos={repos} close={sheet.close} />}

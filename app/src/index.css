@@ -340,10 +340,12 @@
   }
 }
 
-/* The page under it stays where it is. */
+/* The page under it stays where it is, and so does one that is too short to scroll. */
+html {
+  scrollbar-gutter: stable;
+}
 html:has(:is(.sheet, .viewer)[open]) {
   overflow: hidden;
-  scrollbar-gutter: stable;
 }
 
 @media (prefers-reduced-motion: reduce) {

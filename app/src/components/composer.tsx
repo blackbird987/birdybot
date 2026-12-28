@@ -3,11 +3,11 @@ import { type ReactNode, type RefObject, use, useEffect, useLayoutEffect, useRef
 import { bytesOf, MAX_BYTES } from "../lib/clips";
 import type { ThreadView } from "../lib/data";
 import { LoginContext, useOutbox } from "../lib/login";
-import { useHere, useSentNote } from "../lib/note";
+import { useHere, useLeave, useSentNote } from "../lib/note";
 import { type About, type Delivered, MAX_CHARS, type Unsent } from "../lib/outbox";
 import { projectColor } from "../lib/project";
 import { UNKNOWN } from "../lib/refused";
-import { goBack, homeHref, parseRoute, placeHref, replaceAddress } from "../lib/router";
+import { parseRoute, placeHref, replaceAddress } from "../lib/router";
 import { cn } from "../lib/utils";
 import { DiscordLink } from "./links";
 import { Markdown } from "./markdown";
@@ -30,10 +30,11 @@ const KEYBOARD = 80;
 function useSent(to: string, { title, repo }: About): (sent: Promise<Delivered>) => void {
   const note = useSentNote();
   const here = useHere();
+  const leave = useLeave();
   return (sent) => {
     if (parseRoute(to).page !== "new") {
       note(to, { title, repo }, sent);
-      if (here()) goBack(homeHref());
+      leave();
       return;
     }
     void sent.then(({ to: thread }) => {

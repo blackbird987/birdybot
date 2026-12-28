@@ -3,7 +3,7 @@ import { type ReactNode, useCallback } from "react";
 import type { ArchiveEntry, BranchEntry, RepoResponse } from "../../contract";
 import { ActiveGroups } from "../components/entries";
 import { FamilyFold } from "../components/family";
-import { BackLink, isPlainTap } from "../components/links";
+import { BackLink, isPlainTap, useHasBack } from "../components/links";
 import { More, PagedRows } from "../components/more";
 import { FoldArrow, Slide, Unfold, useFold } from "../components/motion";
 import { NewSessionIn } from "../components/new-session";
@@ -250,6 +250,7 @@ function useRepoNow(name: string): Loaded<RepoResponse | null> {
 
 export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
   const loaded = useRepoNow(name);
+  const back = useHasBack();
   useTitle(tab === "live" ? `Live, ${name}` : name);
   if (loaded.state === "ready" && !loaded.value) {
     return (
@@ -262,17 +263,17 @@ export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
   const repo = page?.repo;
   return (
     <main className="mx-auto max-w-3xl pb-10">
-      <header className="px-5 pt-[1.125rem] ps-2">
+      <header className={cn("pt-[1.125rem] pe-5", back ? "ps-2" : "ps-5")}>
         <div className="flex items-center gap-3">
           <BackLink />
-          <ProjectMark name={name} className="-ms-2 size-10" />
+          <ProjectMark name={name} className={cn("size-10", back && "-ms-2")} />
           <h1 className="min-w-0 flex-1 text-[1.5625rem] leading-[1.1] font-bold tracking-[-0.035em]">
             <span className="line-clamp-3 wrap-anywhere">{name}</span>
           </h1>
           {page?.settings && <NewSessionIn name={name} />}
         </div>
         {repo && (repo.description || repo.hidden) && (
-          <p className="ps-3 pt-3 text-[0.9375rem] text-muted-foreground">
+          <p className={cn("pt-3 text-[0.9375rem] text-muted-foreground", back && "ps-3")}>
             {repo.hidden && "Hidden. "}
             {repo.description}
           </p>
