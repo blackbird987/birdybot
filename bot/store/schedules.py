@@ -39,8 +39,20 @@ class SchedulesMixin:
         self.save()
         return sched
 
+    def one_shot_wakes(self, channel_id: str | None = None) -> list[Schedule]:
+        """The pending one-shot self-wakes, of one thread or of all of them.
+
+        The one place that says what a wake is. A nudge has ``resume_thread``
+        too, but it is recurring: declared config, and not something a thread
+        waits for.
+        """
+        return [s for s in self._schedules.values()
+                if s.resume_thread and s.enabled and not s.is_recurring
+                and (channel_id is None or s.channel_id == channel_id)]
+
     def add_wake(self, prompt: str, channel_id: str, next_run_at: str,
-                 repo_name: str = "", repo_path: str = "") -> Schedule:
+                 repo_name: str = "", repo_path: str = "", *, reason: str = "",
+                 asks_owner: bool = False, owner_started: bool = False) -> Schedule:
         """Register a one-shot, thread-bound self-wake.
 
         Unlike ``add_schedule`` (which spawns a fresh instance and broadcasts to
@@ -58,11 +70,8 @@ class SchedulesMixin:
         no post-supersede value, so lingering disabled rows would bloat state.json
         for a heavily-polling bot.
         """
-        stale = [sid for sid, s in self._schedules.items()
-                 if s.resume_thread and s.channel_id == channel_id and s.enabled
-                 and not s.is_recurring]
-        for sid in stale:
-            del self._schedules[sid]
+        for old in self.one_shot_wakes(channel_id):
+            del self._schedules[old.id]
         self._schedule_counter += 1
         sid = f"sch-{self._schedule_counter:03d}"
         sched = Schedule(
@@ -74,6 +83,9 @@ class SchedulesMixin:
             next_run_at=next_run_at,
             resume_thread=True,
             channel_id=channel_id,
+            reason=reason,
+            asks_owner=asks_owner,
+            owner_started=owner_started,
         )
         self._schedules[sid] = sched
         self.save()
@@ -194,17 +206,20 @@ class SchedulesMixin:
         return watch
 
     def cancel_wakes(self, channel_id: str) -> int:
-        """Drop any pending self-wake for ``channel_id``. Returns how many.
+        """Drop the pending one-shot self-wake of ``channel_id``. Returns how many.
+
+        A nudge of the same thread stays, as it does in ``add_wake``: it is
+        declared in config/nudges.json, and once deleted it only came back at
+        the next boot.
 
         A thread waits on ONE thing. ``add_wake`` already supersedes wakes with
         wakes; this is the cross-mechanism half — arming a watch must retire a
         clock-based wake left over from an earlier turn, or the timer fires
         while the job it replaced is still running.
         """
-        stale = [sid for sid, s in self._schedules.items()
-                 if s.resume_thread and s.channel_id == channel_id]
-        for sid in stale:
-            del self._schedules[sid]
+        stale = self.one_shot_wakes(channel_id)
+        for s in stale:
+            del self._schedules[s.id]
         if stale:
             self.save()
         return len(stale)

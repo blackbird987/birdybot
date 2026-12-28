@@ -61,7 +61,7 @@ class Scheduler:
         # built after the scheduler. Only the watch heartbeat needs it; a None
         # return means "no chat surface", and watches still fire without one.
         self._messenger_getter = messenger_getter
-        # async callback(channel_id, prompt) -> str for thread-bound self-wakes;
+        # async callback(channel_id, prompt, owner_started=) -> str for self-wakes;
         # returns "busy" (re-arm), "drop"/"done" (consume). See _execute_schedule.
         self._on_wake = on_wake
         self._task: asyncio.Task | None = None
@@ -113,7 +113,8 @@ class Scheduler:
             if now >= next_run:
                 # Near the weekly limit it stays due, and the first tick after
                 # the brake lifts runs it (docs/design/weekly-brake.md).
-                if not await usage_brake.may_start_unattended(
+                # The owner's "Start now" is a tap, and a tap is never held.
+                if not sched.owner_started and not await usage_brake.may_start_unattended(
                         self._store, f"schedule {sched.id}"):
                     continue
                 await self._execute_schedule(sched)
@@ -247,7 +248,8 @@ class Scheduler:
         rearm_secs: int | None = None
         try:
             if self._on_wake is not None:
-                outcome = await self._on_wake(sched.channel_id, sched.prompt)
+                outcome = await self._on_wake(
+                    sched.channel_id, sched.prompt, owner_started=sched.owner_started)
                 if outcome == "busy":
                     rearm_secs = 60
                 elif sched.is_recurring and sched.interval_secs:

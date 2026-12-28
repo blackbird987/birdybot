@@ -47,6 +47,7 @@ sys.path.insert(0, _ROOT)
 
 from bot import config
 from bot.engine import watches
+from bot.scheduler import Scheduler
 from bot.store.state import StateStore
 
 _failures: list[str] = []
@@ -594,6 +595,88 @@ with tempfile.TemporaryDirectory() as td:
     finally:
         live.kill()
         live.wait()
+
+
+# ------------------------------------------- what the session waits for ---
+print()
+print("needs=you, the reason, and the owner ending a wait")
+
+for written, want in (("needs=you", True), ('needs="You"', True), ("needs=owner", False),
+                      ("needs=", False), ("", False)):
+    got = watches.parse_watch_directive(f"[BOT_CMD: /watch pid=1 {written}]\n~~~watch\nGo.\n~~~")
+    check(f"/watch {written or 'without it'}", got["asks_owner"], want)
+    got = lifecycle._parse_wake_directive(f"[BOT_CMD: /wake delay=5m {written}]\n~~~wake\nGo.\n~~~")
+    check(f"/wake {written or 'without it'}", got["asks_owner"], want)
+ok("prose never says it", not lifecycle._parse_wake_directive(
+    "This needs you.\n[BOT_CMD: /wake delay=5m reason=\"needs=you to log in\"]\n~~~wake\nGo.\n~~~")["asks_owner"])
+
+with tempfile.TemporaryDirectory() as td:
+    tmp = Path(td)
+    store = new_store(tmp)
+    run_turn(store, '[BOT_CMD: /wake delay=5m needs=you reason="the *label*  is not there, '
+             + "x" * 300 + '"]\n~~~wake\nLook again.\n~~~\n')
+    wake = store.one_shot_wakes("chan-1")[0]
+    ok("a wake keeps why it waits", wake.reason.startswith("the *label* is not there"))
+    ok("  on one line and cut", len(wake.reason) <= config.WAKE_REASON_CHARS)
+    ok("  and that it needs the owner", wake.asks_owner)
+    key = "ghp_" + "a1B2" * 9
+    run_turn(store, f'[BOT_CMD: /wake delay=5m reason="{key} is not live"]\n~~~wake\nLook.\n~~~\n')
+    wake = store.one_shot_wakes("chan-1")[0]
+    ok("  without a key in it", "a1B2" not in wake.reason and "is not live" in wake.reason)
+    ok("a wake without needs=you does not", not wake.asks_owner)
+
+    # The re-arm of a busy thread keeps the whole row.
+    wake = store.add_wake("Look.", "chan-1", datetime.now(timezone.utc).isoformat(),
+                          reason="the tests", asks_owner=True, owner_started=True)
+
+    async def busy(_channel, _prompt, *, owner_started=False):
+        return "busy"
+
+    asyncio.run(Scheduler(store, None, on_wake=busy)._fire_wake(wake))
+    again = StateStore(tmp / "state.json", tmp / "results").one_shot_wakes("chan-1")[0]
+    check("a busy thread keeps what the wake knows",
+          (again.reason, again.asks_owner, again.owner_started), ("the tests", True, True))
+    ok("  and only its time moves", again.next_run_at != "" and again.prompt == "Look.")
+    check("a wake that was started now is not started twice",
+          watches.start_now(store, "chan-1"), None)
+
+    planned = "2099-01-01T14:20:00+00:00"
+    store.add_wake("Look.", "chan-1", planned, reason="the tests")
+    now = datetime.now(timezone.utc)
+    ok("Start now on a wake", watches.start_now(store, "chan-1", now) is not None)
+    wake = store.one_shot_wakes("chan-1")[0]
+    check("  makes it due", (wake.next_run_at, wake.owner_started), (now.isoformat(), True))
+    ok("  and says who, and when it was planned",
+       wake.prompt.startswith("The owner woke you") and "2099-01-01 14:20 UTC" in wake.prompt
+       and wake.prompt.endswith("\n\nLook."))
+    ok("Stop waiting drops it", watches.stop_waiting(store, "chan-1") is not None
+       and not store.one_shot_wakes("chan-1"))
+    check("  once", watches.stop_waiting(store, "chan-1"), None)
+
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        msg = FakeMessenger()
+        arm(store, tmp, pid=proc.pid, label="test run")
+        asyncio.run(watches.poll_watches(store, msg))
+        ended = watches.start_now(store, "chan-1")
+        asyncio.run(watches.tell_ended(msg, "chan-1", ended))
+        wake = store.one_shot_wakes("chan-1")[0]
+        ok("Start now on a watch wakes the session", wake.owner_started and wake.reason == "test run")
+        ok("  says the job was still running", "still running" in wake.prompt and "not touched" in wake.prompt)
+        ok("  and settles the watch's own message", "still running" in msg.edits[-1][2] and not msg.last_buttons)
+        check("  without a second post", len(msg.posts), 1)
+        ok("  the job goes on", proc.poll() is None)
+        arm(store, tmp, pid=proc.pid, label="test run")
+        store.add_wake("left over", "chan-1", planned)
+        ended = watches.stop_waiting(store, "chan-1")
+        ok("Stop waiting drops the watch and any timer", ended is not None and not store.list_watches()
+           and not store.one_shot_wakes("chan-1"))
+        asyncio.run(watches.tell_ended(msg, "chan-1", ended))
+        check("  and says so where there was no message yet", len(msg.posts), 2)
+        ok("  the job goes on", proc.poll() is None)
+    finally:
+        proc.kill()
+        proc.wait()
 
 
 # ------------------------------------------------------------- summary ---

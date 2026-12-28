@@ -25,16 +25,18 @@ import errno
 import logging
 import os
 import re
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from bot import config
 from bot.claude.types import Watch
+from bot.engine import waiting
 from bot.fsutil import is_env_file, is_within, open_contained
 from bot.platform.base import ButtonSpec
 from bot.platform.formatting import format_delay_secs
-from bot.textutil import directive_duration, directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration, parse_iso_utc, read_duration, text_bar, unreadable_duration_note
+from bot.textutil import directive_duration, directive_kv, directive_needs_owner, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_duration, parse_iso_utc, read_duration, text_bar, unreadable_duration_note
 
 if TYPE_CHECKING:
     from bot.platform.base import Messenger
@@ -125,6 +127,7 @@ def parse_watch_directive(text: str) -> dict | None:
             "label": (kv.get("label") or "").strip(),
             "timeout": directive_duration(m.group(1) or "", "timeout"),
             "every": directive_duration(m.group(1) or "", "every"),
+            "asks_owner": directive_needs_owner(kv),
         }
     return None
 
@@ -316,6 +319,11 @@ def parse_progress(tail: str, pattern: str) -> tuple[float, str] | None:
 _BAR_WIDTH = 16
 
 
+def label_of(watch: Watch, unnamed: str = "the job") -> str:
+    """What the session calls the job, or its pid."""
+    return watch.label or (f"pid {watch.pid}" if watch.pid else unnamed)
+
+
 def _elapsed_secs(watch: Watch, now: datetime) -> int:
     armed = parse_iso_utc(watch.armed_at)
     if armed is None:
@@ -328,9 +336,8 @@ def _elapsed_secs(watch: Watch, now: datetime) -> int:
 
 def render_heartbeat(watch: Watch, now: datetime) -> str:
     """The live "still running" message body."""
-    label = watch.label or (f"pid {watch.pid}" if watch.pid else "job")
     elapsed = format_delay_secs(_elapsed_secs(watch, now))
-    lines = [f"⏳ **{label}** — running {elapsed}"]
+    lines = [f"⏳ **{label_of(watch, 'job')}** — running {elapsed}"]
 
     tail = read_log_tail(watch)
     prog = parse_progress(tail, watch.progress_re)
@@ -398,6 +405,7 @@ def build_watch(
         every_secs=_every_secs(data),
         repo_name=repo_name,
         repo_path=repo_path,
+        asks_owner=bool(data.get("asks_owner")),
     )
 
 
@@ -433,9 +441,16 @@ def _fire_reason(watch: Watch, now: datetime) -> str | None:
 
 
 def _resume_prompt(watch: Watch, reason: str, now: datetime) -> str:
-    label = watch.label or (f"pid {watch.pid}" if watch.pid else "the job")
+    label = label_of(watch)
     elapsed = format_delay_secs(_elapsed_secs(watch, now))
-    if reason == "timeout":
+    if reason == "asked":
+        head = (
+            f"The owner woke you before **{label}** was done. After {elapsed} it "
+            "was still running, and it was not touched. Do NOT assume a result: "
+            "look at how far it is. If you still need it, arm a fresh "
+            "[BOT_CMD: /watch]."
+        )
+    elif reason == "timeout":
         head = (
             f"The watch on **{label}** timed out after {elapsed} — the job did "
             "NOT report finishing. Check whether it is still making progress: "
@@ -470,11 +485,38 @@ def _resume_prompt(watch: Watch, reason: str, now: datetime) -> str:
 
 
 def _final_line(watch: Watch, reason: str, now: datetime) -> str:
-    label = watch.label or (f"pid {watch.pid}" if watch.pid else "job")
+    label = label_of(watch, "job")
     elapsed = format_delay_secs(_elapsed_secs(watch, now))
+    if reason == "asked":
+        return f"▶️ **{label}** was still running after {elapsed}. You woke the session early."
     if reason == "timeout":
         return f"⚠️ **{label}** — still running after {elapsed}, waking anyway"
     return f"✅ **{label}** — finished after {elapsed}"
+
+
+def _fire(store: StateStore, watch: Watch, reason: str, now: datetime,
+          *, owner_started: bool = False) -> None:
+    """Hand a watch off to the ordinary wake path and stand down."""
+    store.add_wake(
+        prompt=_resume_prompt(watch, reason, now),
+        channel_id=watch.channel_id,
+        next_run_at=now.isoformat(),
+        repo_name=watch.repo_name,
+        repo_path=watch.repo_path,
+        reason=waiting.one_line(label_of(watch), config.WAKE_REASON_CHARS),
+        owner_started=owner_started,
+    )
+    store.delete_watch(watch.id)
+
+
+async def _close_heartbeat(messenger: Messenger | None, watch: Watch, text: str) -> None:
+    if messenger is None or not watch.heartbeat_msg_id:
+        return
+    try:
+        await messenger.edit_text(
+            watch.channel_id, watch.heartbeat_msg_id, text, buttons=None)
+    except Exception:
+        log.debug("watch final edit failed", exc_info=True)
 
 
 async def poll_watches(
@@ -506,16 +548,8 @@ async def poll_watches(
                 # every watch after this one unpolled for the whole tick.
                 log.debug("watch %s heartbeat pass failed", watch.id, exc_info=True)
             continue
-        # Fire: hand off to the ordinary wake path and stand down.
         try:
-            store.add_wake(
-                prompt=_resume_prompt(watch, reason, now),
-                channel_id=watch.channel_id,
-                next_run_at=now.isoformat(),
-                repo_name=watch.repo_name,
-                repo_path=watch.repo_path,
-            )
-            store.delete_watch(watch.id)
+            _fire(store, watch, reason, now)
         except Exception:
             log.exception("Watch %s failed to convert into a wake", watch.id)
             continue
@@ -524,14 +558,7 @@ async def poll_watches(
             "Watch %s fired (%s) for thread %s after %ds",
             watch.id, reason, watch.channel_id, _elapsed_secs(watch, now),
         )
-        if messenger is not None and watch.heartbeat_msg_id:
-            try:
-                await messenger.edit_text(
-                    watch.channel_id, watch.heartbeat_msg_id,
-                    _final_line(watch, reason, now), buttons=None,
-                )
-            except Exception:
-                log.debug("watch final edit failed", exc_info=True)
+        await _close_heartbeat(messenger, watch, _final_line(watch, reason, now))
     return fired
 
 
@@ -568,3 +595,69 @@ async def _beat(
         store.update_watch(watch)
     except Exception:
         log.debug("watch heartbeat persist failed", exc_info=True)
+
+
+# --- What the owner can do about a wait --------------------------------------
+# Used by the button in Discord and by the own app. The deciding part has no
+# await, so of two taps only one can win. A nudge is not a wait: a thread with
+# nothing but one has nothing to start or to stop.
+
+@dataclass(frozen=True)
+class Ended:
+    """A wait the owner ended, and what to say about it in the thread."""
+
+    line: str
+    watch: Watch | None = None
+
+
+def start_now(store: StateStore, channel_id: str,
+              now: datetime | None = None) -> Ended | None:
+    """Let the wait of this thread end now. ``None`` when there is none.
+
+    The scheduler starts it on its next tick, so there is no second way in.
+    """
+    now = now or datetime.now(timezone.utc)
+    if (watch := store.watch_for_channel(channel_id)) is not None:
+        _fire(store, watch, "asked", now, owner_started=True)
+        return Ended(_final_line(watch, "asked", now), watch)
+    wake = next(iter(store.one_shot_wakes(channel_id)), None)
+    if wake is None or wake.owner_started:
+        return None
+    planned = parse_iso_utc(wake.next_run_at)
+    when = f"It was planned for {planned:%Y-%m-%d %H:%M} UTC. " if planned else ""
+    wake.prompt = (
+        f"The owner woke you before the time you asked for. {when}What you were "
+        f"waiting for may not be there yet, so check that first.\n\n{wake.prompt}"
+    )
+    wake.next_run_at = now.isoformat()
+    wake.owner_started = True
+    store.update_schedule(wake)
+    return Ended("▶️ You woke this session early.")
+
+
+def stop_waiting(store: StateStore, channel_id: str) -> Ended | None:
+    """Drop the wait of this thread. ``None`` when there is none. The job a
+    watch looked at goes on."""
+    if (watch := store.watch_for_channel(channel_id)) is not None:
+        store.cancel_wakes(channel_id)
+        return stop_watch(store, watch)
+    if not store.cancel_wakes(channel_id):
+        return None
+    return Ended("⏹ Stopped waiting. This session will not wake by itself.")
+
+
+def stop_watch(store: StateStore, watch: Watch) -> Ended:
+    store.delete_watch(watch.id)
+    log.info("Watch %s stopped by user in thread %s", watch.id, watch.channel_id)
+    return Ended(f"⏹ Stopped watching **{label_of(watch)}**. The job itself is untouched.", watch)
+
+
+async def tell_ended(messenger: Messenger, channel_id: str, ended: Ended) -> None:
+    """Say it on the watch's own message, or as a small line of its own."""
+    if ended.watch is not None and ended.watch.heartbeat_msg_id:
+        await _close_heartbeat(messenger, ended.watch, ended.line)
+        return
+    try:
+        await messenger.send_text(channel_id, ended.line, silent=True)
+    except Exception:
+        log.debug("could not say that a wait ended", exc_info=True)

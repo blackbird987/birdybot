@@ -89,7 +89,7 @@ class _Store:
         self.cancelled = 0
         self.updated: list[object] = []
 
-    def add_wake(self, prompt, channel_id, next_run_at, repo_name, repo_path) -> None:
+    def add_wake(self, prompt, channel_id, next_run_at, repo_name, repo_path, **_said) -> None:
         self.wakes.append(prompt)
 
     def watch_for_channel(self, channel_id):

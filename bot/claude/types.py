@@ -766,6 +766,9 @@ class Watch:
     last_beat_at: str = ""
     repo_name: str = ""
     repo_path: str = ""
+    # The session said (needs=you) that this only ends by something the owner
+    # does. Never read from prose.
+    asks_owner: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -786,6 +789,7 @@ class Watch:
             "last_beat_at": self.last_beat_at,
             "repo_name": self.repo_name,
             "repo_path": self.repo_path,
+            "asks_owner": self.asks_owner,
         }
 
     @classmethod
@@ -808,6 +812,7 @@ class Watch:
             last_beat_at=d.get("last_beat_at", ""),
             repo_name=d.get("repo_name", ""),
             repo_path=d.get("repo_path", ""),
+            asks_owner=d.get("asks_owner", False),
         )
 
 
@@ -837,6 +842,13 @@ class Schedule:
     # this rather than on the generated id, so a nudge survives edits to its
     # prompt and cannot be duplicated across restarts.
     label: str = ""
+    # Only for a one-shot wake: why the thread waits, in the session's own words
+    # (redacted, one line), whether that only ends by something the owner does
+    # (needs=you), and whether the owner started it early. An owner's start is
+    # never held by the weekly brake.
+    reason: str = ""
+    asks_owner: bool = False
+    owner_started: bool = False
 
     def to_dict(self) -> dict:
         return {
@@ -855,6 +867,9 @@ class Schedule:
             "resume_thread": self.resume_thread,
             "channel_id": self.channel_id,
             "label": self.label,
+            "reason": self.reason,
+            "asks_owner": self.asks_owner,
+            "owner_started": self.owner_started,
         }
 
     @classmethod
@@ -875,4 +890,7 @@ class Schedule:
             resume_thread=d.get("resume_thread", False),
             channel_id=d.get("channel_id"),
             label=d.get("label", ""),
+            reason=d.get("reason", ""),
+            asks_owner=d.get("asks_owner", False),
+            owner_started=d.get("owner_started", False),
         )

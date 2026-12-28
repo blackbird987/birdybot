@@ -342,6 +342,14 @@ def directive_kv(args: str) -> dict[str, str]:
     return {k: (d or s or b or "") for k, d, s, b in DIRECTIVE_KV_RE.findall(args or "")}
 
 
+def directive_needs_owner(kv: dict[str, str]) -> bool:
+    """Did the session write needs=you: only the owner can end this wait?
+
+    Any other value counts as not written.
+    """
+    return (kv.get("needs") or "").strip().lower() == "you"
+
+
 # What may follow an unquoted duration and still belong to it: "2h 30m",
 # "2 hours". A word with "=" in it is the next key.
 _BARE_WORD_RE = re.compile(r"\s+([^\s=]+)(?=\s|$)")

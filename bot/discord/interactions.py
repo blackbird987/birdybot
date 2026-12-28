@@ -18,7 +18,7 @@ from bot import vault
 from bot.discord import secret_door
 from bot.discord.adapter import _UNCHANGED, _buttons_to_view, view_without_rows
 from bot.discord.modals import QuickTaskModal, SecretRenameModal, _message_without_row
-from bot.engine import commands, peer_questions, waiting
+from bot.engine import commands, peer_questions, waiting, watches
 from bot.engine import sessions as sessions_mod
 from bot.engine.directives import choices as choices_mod
 from bot.platform.base import ButtonSpec
@@ -589,14 +589,9 @@ async def _handle_watch_stop(
             log.debug("watch stop stale-button strip failed", exc_info=True)
         await settle(interaction, "That watch has already finished or been stopped.")
         return
-    bot._store.delete_watch(watch.id)
-    label = watch.label or (f"pid {watch.pid}" if watch.pid else "the job")
-    log.info("Watch %s stopped by user in thread %s", watch.id, watch.channel_id)
+    ended = watches.stop_watch(bot._store, watch)
     try:
-        await interaction.message.edit(
-            content=f"\u23f9 Stopped watching **{label}** \u2014 the job itself is untouched.",
-            view=None,
-        )
+        await interaction.message.edit(content=ended.line, view=None)
     except Exception:
         log.debug("watch stop edit failed", exc_info=True)
     # The thread is no longer busy, so let the ordinary tag/idle rules

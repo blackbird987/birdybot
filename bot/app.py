@@ -457,7 +457,7 @@ async def run() -> int | None:
     # Self-wake callback — resumes a thread's session for a thread-bound wake.
     # `discord_bot` is assigned later in this function; the closure binds it
     # late (only ever called at runtime on the 30s tick, well after startup).
-    async def on_self_wake(channel_id: str, prompt: str) -> str:
+    async def on_self_wake(channel_id: str, prompt: str, *, owner_started: bool = False) -> str:
         if discord_bot is None:
             return "drop"          # Discord disabled — nothing will ever resume it
         # Not ready yet (bot still connecting / forum map not loaded). A persisted
@@ -489,7 +489,8 @@ async def run() -> int | None:
         # otherwise check_wake_request auto-nudges it. (The nudge prompt already
         # says this; the extra copy is harmless reinforcement.)
         wake_prompt = prompt + config.UNATTENDED_TURN_PROTOCOL
-        ok = await discord_bot._replay_to_thread(channel_id, wake_prompt, source="wake")
+        ok = await discord_bot._replay_to_thread(
+            channel_id, wake_prompt, source="wake", owner_started=owner_started)
         return "done" if ok else "drop"
 
     def _watch_messenger():
