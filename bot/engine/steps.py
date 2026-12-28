@@ -30,6 +30,7 @@ from bot.engine.step_parse import (
     _extract_latest_plan_text,
     _verify_not_done,
     _verify_outcome,
+    _verify_picture,
     _with_plan,
     _verify_why,
 )
@@ -595,6 +596,12 @@ async def on_verify(ctx: RequestContext, source_id: str, source_msg_id: str | No
             if not_done:
                 result.verify_not_done = not_done
                 ctx.store.update_instance(result)
+        if outcome in ("pass", "manual"):
+            # For the end card. A check that failed or was skipped has nothing
+            # to show.
+            (result.verify_picture, result.verify_look_at,
+             result.verify_no_picture) = _verify_picture(result)
+            ctx.store.update_instance(result)
         if outcome in ("pass", "skip"):
             break
 

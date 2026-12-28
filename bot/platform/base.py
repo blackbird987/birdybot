@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from bot.platform.modes import cap_mode
@@ -49,13 +49,21 @@ class CardSpec:
     color: str = "green"  # green | gold | blurple | red
     footer: str = ""
     image_path: str | None = None
+    image_field: str | None = None  # name of the field about the picture
+
+    def without_image(self) -> CardSpec:
+        """The same card where its picture cannot be shown. The field about the
+        picture goes with it: there would be nothing to look at."""
+        return replace(self, image_path=None, fields=[
+            f for f in self.fields if f[0] != self.image_field])
 
     def as_text(self) -> str:
-        """The card as plain markdown, for a messenger with no cards."""
+        """The card as plain markdown, for a messenger with no cards. Text
+        carries no picture."""
         parts = [f"**{self.title}**"] if self.title else []
         if self.description:
             parts.append(self.description)
-        for name, value in self.fields:
+        for name, value in self.without_image().fields:
             if value:
                 parts.append(f"**{name}**\n{value}")
         if self.footer:
@@ -152,9 +160,10 @@ class Messenger(Protocol):
     ) -> str:
         """Send a summary card, with its picture attached when it has one.
 
-        A picture the platform refuses costs the picture, never the card.
-        Callers fall back to ``send_result(card.as_text())`` when a
-        messenger has no cards. Returns message_id as string.
+        A picture that cannot be shown never costs the card: what goes out
+        then is ``card.without_image()``. Callers fall back to
+        ``send_result(card.as_text())`` when a messenger has no cards.
+        Returns message_id as string.
         """
         ...
 

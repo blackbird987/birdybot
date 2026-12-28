@@ -22,6 +22,12 @@
 - **Arming a watch no longer deletes a thread's daily nudge.** Taking back a thread's wake removed every planned start of that thread, so a nudge from `config/nudges.json` was gone until the next restart.
 
 Design: `docs/design/app-server.md`, "The two doors for a button", "Older messages" and "What a session's state is", `docs/design/own-app.md`, section 11, `docs/design/watches.md`. Harnesses: `scripts/test_app_server.py`, `scripts/test_app_inbox.py`, `scripts/test_app_actions.py`, `scripts/test_taps.py`, `scripts/test_older_messages.py`, `scripts/test_app_build.py`, and the app's own tests. Finding: `study/findings/2026-12-28-older-conversations-are-read-from-discord-and.md`.
+## v0.102.65, Every finished build shows itself, with a picture on its last card (2026-12-28)
+
+### Added
+- **Every finished build shows itself.** When the final check passed and there is something to see, it now makes one picture of the change working in the real app, or a short GIF when movement is the point. The last card in the thread shows it, with one line on what to look at. When there is no picture at all, the card's notes give the check's reason. Until now the card only took a picture that happened to exist: 32 of 61 finished builds from 23 to 28 December had one. A missing picture never fails a check and never keeps a thread open. **Tried in three practice chains, not in a real one yet**: it works from the bot's next restart on.
+
+Design: `docs/design/session-recap.md`, "Where the picture comes from". Harnesses: `scripts/test_session_recap.py`, `scripts/test_autopilot_chain.py`, `scripts/test_state_roundtrip.py`. Finding: `study/findings/2026-12-28-do-more-finished-builds-show-a-picture-once-the.md`.
 
 ## v0.102.64, Pictures in the own app, and a session opens at its latest answer (2026-12-28)
 

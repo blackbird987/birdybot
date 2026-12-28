@@ -367,9 +367,33 @@ _VERIFY_SUMMARY_RE = re.compile(
 _VERIFY_WHY_RE = re.compile(
     r'^\s*WHY:\s*(.+)$', re.IGNORECASE | re.MULTILINE
 )
+# Spaces and tabs only: after an empty PICTURE line, \s would read on into the
+# next one and take LOOK_AT for the path.
+_VERIFY_PICTURE_RE = re.compile(
+    r'^[ \t]*PICTURE:[ \t]*(.*)$', re.IGNORECASE | re.MULTILINE
+)
+_VERIFY_LOOK_AT_RE = re.compile(
+    r'^[ \t]*LOOK_AT:[ \t]*(.*)$', re.IGNORECASE | re.MULTILINE
+)
 
 
 VerifyOutcome = Literal["pass", "fail", "manual", "skip", "crashed"]
+
+
+def _last_verify_block(inst: Instance) -> str | None:
+    """The LAST ```verify``` block of a run's result, or None when it has none.
+
+    The last one, because a model can narrate or quote the template before the
+    real report. None also covers a result file that is missing or unreadable.
+    """
+    if not inst.result_file:
+        return None
+    try:
+        text = Path(inst.result_file).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    blocks = _VERIFY_BLOCK_RE.findall(text)
+    return blocks[-1] if blocks else None
 
 
 def _verify_outcome(inst: Instance) -> VerifyOutcome:
@@ -387,16 +411,9 @@ def _verify_outcome(inst: Instance) -> VerifyOutcome:
     """
     if inst.status != InstanceStatus.COMPLETED:
         return "crashed"
-    if not inst.result_file:
+    block = _last_verify_block(inst)
+    if block is None:
         return "fail"
-    try:
-        text = Path(inst.result_file).read_text(encoding="utf-8")
-    except OSError:
-        return "fail"
-    blocks = _VERIFY_BLOCK_RE.findall(text)
-    if not blocks:
-        return "fail"
-    block = blocks[-1]
     result_m = _VERIFY_RESULT_RE.search(block)
     if not result_m:
         return "fail"
@@ -427,16 +444,10 @@ def _verify_outcome(inst: Instance) -> VerifyOutcome:
 
 def _verify_why(inst: Instance) -> str | None:
     """Extract WHY: line from the LAST verify block, or None if absent."""
-    if not inst.result_file:
+    block = _last_verify_block(inst)
+    if block is None:
         return None
-    try:
-        text = Path(inst.result_file).read_text(encoding="utf-8")
-    except OSError:
-        return None
-    blocks = _VERIFY_BLOCK_RE.findall(text)
-    if not blocks:
-        return None
-    m = _VERIFY_WHY_RE.search(blocks[-1])
+    m = _VERIFY_WHY_RE.search(block)
     if not m:
         return None
     why = m.group(1).strip()
@@ -459,16 +470,10 @@ def _verify_not_done(inst: Instance) -> str | None:
     owner's goal into the SUMMARY line as "not done: ...", without changing
     RESULT. Read from the LAST verify block, like ``_verify_why``.
     """
-    if not inst.result_file:
+    block = _last_verify_block(inst)
+    if block is None:
         return None
-    try:
-        text = Path(inst.result_file).read_text(encoding="utf-8")
-    except OSError:
-        return None
-    blocks = _VERIFY_BLOCK_RE.findall(text)
-    if not blocks:
-        return None
-    summary = _VERIFY_SUMMARY_RE.search(blocks[-1])
+    summary = _VERIFY_SUMMARY_RE.search(block)
     if not summary:
         return None
     m = _NOT_DONE_RE.search(summary.group(1).strip())
@@ -478,6 +483,59 @@ def _verify_not_done(inst: Instance) -> str | None:
     if not rest or _NOT_DONE_EMPTY_RE.match(rest):
         return None
     return rest
+
+
+# "none", alone or with why behind it. "none.png" is a file.
+_NO_PICTURE_RE = re.compile(
+    r'(?:none|nothing|n/?a|no picture)(?=$|[\s:;,(\u2013\u2014]|[.-]+(?:\s|$))',
+    re.IGNORECASE
+)
+# What stands between "none" and the reason. The last two are long dashes.
+_NONE_SEPARATORS = ":;,.-\u2013\u2014"
+# A value that says nothing: the prompt's own <...> slot, "..." or a dash.
+_NOTHING_SAID_RE = re.compile(r'^(?:<.*>|\.{3}|\u2026|-+)?$')
+
+
+def _report_line(block: str, pattern: re.Pattern[str]) -> str:
+    """One line of a report, "" when it says nothing."""
+    m = pattern.search(block)
+    value = m.group(1).strip() if m else ""
+    # Quotes around the whole of it, not ones that belong to a word in it:
+    # 'The button now says "Merge"' keeps its own.
+    quote = value[:1]
+    if quote in ('"', "'", "`") and value.endswith(quote) and quote not in value[1:-1]:
+        value = value[1:-1].strip()
+    return "" if _NOTHING_SAID_RE.match(value) else value
+
+
+def _verify_picture(inst: Instance) -> tuple[str | None, str | None, str | None]:
+    """What the final check has to show: (path, what to look at, why no picture).
+
+    VERIFY_PROMPT's "Show it" step makes the picture and names it in the
+    report. The path is as the check wrote it: whether that file may be used
+    is ``recap.keep_image``'s call. Read from the LAST verify block, like
+    ``_verify_why``.
+    """
+    block = _last_verify_block(inst)
+    if block is None:
+        return None, None, None
+    path = _report_line(block, _VERIFY_PICTURE_RE)
+    look_at = _report_line(block, _VERIFY_LOOK_AT_RE)
+    if _NOT_DONE_EMPTY_RE.match(look_at):
+        look_at = ""
+    said_none = _NO_PICTURE_RE.match(path)
+    if not said_none:
+        return path or None, look_at or None, None
+    why = path[said_none.end():].strip()
+    if why and why[0] not in _NONE_SEPARATORS + "(":
+        why = path  # "none of this can be seen" is a reason as it stands
+    why = why.lstrip(" " + _NONE_SEPARATORS)
+    if why.startswith("(") and why.endswith(")"):
+        why = why[1:-1].strip()
+    if _NOTHING_SAID_RE.match(why):
+        why = ""
+    return None, look_at or None, why or None
+
 
 # Pull a fenced ```json``` block out of verifier output.
 _JSON_BLOCK_RE = re.compile(

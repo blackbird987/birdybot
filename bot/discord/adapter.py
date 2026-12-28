@@ -197,6 +197,20 @@ _CARD_COLORS = {
 _CARD_IMAGE_MAX_BYTES = 8 * 1024 * 1024
 
 
+def _card_image(card: CardSpec) -> discord.File | None:
+    """The card's picture, ready to attach. None when there is none to show."""
+    if not card.image_path:
+        return None
+    try:
+        path = Path(card.image_path)
+        if path.is_file() and path.stat().st_size <= _CARD_IMAGE_MAX_BYTES:
+            return discord.File(str(path), filename="recap" + path.suffix.lower())
+        log.warning("End card picture is gone or too big: %s", path)
+    except Exception:
+        log.warning("End card picture unusable: %s", card.image_path, exc_info=True)
+    return None
+
+
 class DiscordMessenger:
     """Implements Messenger protocol for Discord."""
 
@@ -395,12 +409,15 @@ class DiscordMessenger:
     ) -> str:
         """Send the end card as one embed, its picture attached inside it.
 
-        A picture Discord refuses (too big, unreadable) is dropped and the
-        card is sent again without it: no picture never means no card.
+        A picture that is gone, too big or refused by Discord is left out, and
+        the field about it too: no picture never means no card.
         """
         channel = await self._resolve_channel(channel_id)
         if not channel:
             return ""
+        file = _card_image(card)
+        if file is None:
+            card = card.without_image()
         color = _CARD_COLORS.get(card.color, discord.Color.green)()
         embed = discord.Embed(
             title=_redacted(card.title or "")[:256] or None,
@@ -414,17 +431,6 @@ class DiscordMessenger:
                 )
         if card.footer:
             embed.set_footer(text=_redacted(card.footer)[:2048])
-        file = None
-        if card.image_path:
-            try:
-                path = Path(card.image_path)
-                if path.is_file() and path.stat().st_size <= _CARD_IMAGE_MAX_BYTES:
-                    name = "recap" + path.suffix.lower()
-                    file = discord.File(str(path), filename=name)
-                    embed.set_image(url=f"attachment://{name}")
-            except Exception:
-                log.debug("End card picture unusable: %s", card.image_path, exc_info=True)
-                file = None
         view = _buttons_to_view(self._shown(channel_id, buttons))
         mention_content = self.format_mention(mention_user_id) if mention_user_id else None
         kwargs = {
@@ -432,6 +438,7 @@ class DiscordMessenger:
             "silent": False if mention_content else silent,
         }
         if file is not None:
+            embed.set_image(url=f"attachment://{file.filename}")
             kwargs["file"] = file
         try:
             msg = await channel.send(**kwargs)
@@ -440,9 +447,9 @@ class DiscordMessenger:
                 raise
             log.warning("End card picture refused, sending the card without it",
                         exc_info=True)
-            kwargs.pop("file", None)
-            embed.set_image(url=None)
-            msg = await channel.send(**kwargs)
+            return await self.send_card(
+                channel_id, card.without_image(), buttons=buttons, silent=silent,
+                mention_user_id=mention_user_id)
         return str(msg.id)
 
     @staticmethod
