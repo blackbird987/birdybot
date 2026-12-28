@@ -794,7 +794,12 @@ INSTANCE_MAX_RETAINED: int = int(os.getenv("INSTANCE_MAX_RETAINED", "250"))
 # Verified against Claude Code 2.1.123: canonical hook schema works, exit-2
 # stderr blocks tool calls, settings.local.json loads when the CLI is
 # invoked with --setting-sources user,project,local (the Claude provider
-# adds that flag automatically). Set WORKTREE_HOOK_ENABLED=0 to disable.
+# adds that flag automatically).
+#
+# The same script refuses commands that can kill the user's systemd manager,
+# and with it the desktop, the bot and every session (2026-12-28). On Linux a
+# session in a main repo gets only that check, inline from the Claude
+# provider. Set WORKTREE_HOOK_ENABLED=0 to disable both.
 WORKTREE_HOOK_ENABLED: bool = os.getenv("WORKTREE_HOOK_ENABLED", "1") == "1"
 
 # Serialize full test-suite runs across parallel sessions on the same repo
