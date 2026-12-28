@@ -1362,6 +1362,13 @@
               },
               "description": "File names."
             },
+            "pictures": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/PictureInfo"
+              },
+              "description": "Which of those are pictures."
+            },
             "voice": {
               "type": "boolean"
             },
@@ -1428,6 +1435,28 @@
         "peer"
       ],
       "description": "Who an event is by. `peer` is the other machine."
+    },
+    "PictureInfo": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "integer",
+          "description": "Its place among the files of the event, from 0.",
+          "minimum": 0
+        },
+        "width": {
+          "type": "number",
+          "description": "In pixels, upright. Both are missing for one from before the bot kept its own."
+        },
+        "height": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "at"
+      ],
+      "additionalProperties": false,
+      "description": "One of the files of an event that is a picture. The picture itself is at `threads/{id}/events/{event}/pictures/{at}`, for a device that is let in."
     },
     "TapEvent": {
       "type": "object",
@@ -1871,6 +1900,13 @@
               "type": "string",
               "description": "File name of the picture on it."
             },
+            "pictures": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/PictureInfo"
+              },
+              "description": "That picture."
+            },
             "message_ids": {
               "type": "array",
               "items": {
@@ -1992,6 +2028,13 @@
               "items": {
                 "$ref": "#/definitions/FileInfo"
               }
+            },
+            "pictures": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/PictureInfo"
+              },
+              "description": "Which of those are pictures."
             },
             "message_ids": {
               "type": "array",
@@ -4157,7 +4200,7 @@
         "about"
       ],
       "additionalProperties": false,
-      "description": "The first part of the form that starts a session with voice, as JSON."
+      "description": "The first part of the form that starts a session with voice or pictures, as JSON."
     },
     "StartRequest": {
       "type": "object",

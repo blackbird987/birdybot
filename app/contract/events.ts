@@ -66,12 +66,30 @@ interface EventBase<K extends string, D> {
   data: D & Purged;
 }
 
+/**
+ * One of the files of an event that is a picture. The picture itself is at
+ * `threads/{id}/events/{event}/pictures/{at}`, for a device that is let in.
+ */
+export interface PictureInfo {
+  /**
+   * Its place among the files of the event, from 0.
+   * @asType integer
+   * @minimum 0
+   */
+  at: number;
+  /** In pixels, upright. Both are missing for one from before the bot kept its own. */
+  width?: number;
+  height?: number;
+}
+
 /** What started a turn. A person's event holds only that person's own words. */
 export type InboundEvent = EventBase<
   "inbound",
   {
     /** File names. */
     attachments?: string[];
+    /** Which of those are pictures. */
+    pictures?: PictureInfo[];
     voice?: boolean;
     /** The message brought a `/ref` block along. */
     ref?: boolean;
@@ -141,6 +159,8 @@ export type CardEvent = EventBase<
     footer: string;
     /** File name of the picture on it. */
     image?: string;
+    /** That picture. */
+    pictures?: PictureInfo[];
   }
 >;
 
@@ -151,7 +171,14 @@ export interface FileInfo {
 }
 
 /** Files the bot shared. The body is the caption. */
-export type FileEvent = EventBase<"file", SendData & { files: FileInfo[] }>;
+export type FileEvent = EventBase<
+  "file",
+  SendData & {
+    files: FileInfo[];
+    /** Which of those are pictures. */
+    pictures?: PictureInfo[];
+  }
+>;
 
 /**
  * The run's progress card. `started` has no `instance_id`: join it to the later

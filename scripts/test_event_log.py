@@ -54,9 +54,11 @@ TMP = Path(tempfile.mkdtemp(prefix="event_log_"))
 config.VAULT_DIR = TMP / "vault"
 config.PENDING_IMAGES_DIR = TMP / "pending_images"
 config.PENDING_IMAGES_DIR.mkdir()
+config.PICTURES_DIR = TMP / "pictures"
 
 import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only script
 import event_log_purge as purge  # noqa: E402
+from _app_world import png  # noqa: E402
 
 from bot import app  # noqa: E402
 from bot.claude.types import (  # noqa: E402
@@ -82,7 +84,7 @@ from bot.platform.base import ButtonSpec, CardSpec, MessageHandle, RequestContex
 from bot.platform.recording import RecordingMessenger  # noqa: E402
 from bot.secret_detect import REMOVED  # noqa: E402
 from bot.services import audio  # noqa: E402
-from bot.store import event_log  # noqa: E402
+from bot.store import event_log, picture_store  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 FAILS: list[str] = []
@@ -428,8 +430,9 @@ def test_trouble() -> None:
     check(not event_log.active() and not off.exists(), "switched off: no file")
     with patched(config, EVENT_LOG_FILE=(on := new_path()), EVENT_LOG_ENABLED=True):
         app._start_event_log()
-    check(event_log.active() and on.exists(), "switched on: running")
+    check(event_log.active() and on.exists() and picture_store.current(), "switched on: running, and pictures are kept")
     event_log.stop()
+    picture_store.stop()
 
     print("a locked file")
     path = new_path()
@@ -1673,6 +1676,110 @@ async def test_script() -> None:
           "opened read-only, and Discord only ever gets GET")
 
 
+# --- Copies of pictures ----------------------------------------------------
+
+
+@contextlib.contextmanager
+def keeping():
+    """The bot's own copies, in a folder of their own."""
+    folder = Path(tempfile.mkdtemp(prefix="pictures_", dir=TMP)) / "pictures"
+    picture_store.start(folder)
+    try:
+        yield folder
+    finally:
+        picture_store.stop()
+
+
+def names_in(folder: Path) -> set[str]:
+    return {f.name for f in folder.iterdir()} if folder.is_dir() else set()
+
+
+async def test_pictures() -> None:
+    print("copies of what the bot sends")
+    one, two = png(40, 30), png(30, 40, (200, 60, 60))
+    files = {"one.png": one, "two.png": two, "notes.txt": b"only words", "drawing.png": b"<svg xmlns='x'/>",
+             "photo.txt": one}
+    where = {name: TMP / f"sent-{name}" for name in files}
+    for name, data in files.items():
+        where[name].write_bytes(data)
+    messenger = RecordingMessenger(FakeMessenger())
+    with keeping() as folder:
+        with running() as log:
+            await messenger.send_file(T, str(where["one.png"]), "one.png", caption="look")
+            await messenger.send_files(T, [str(where[n]) for n in files])
+            await messenger.send_card(T, CardSpec(title="Done", description="x", image_path=str(where["two.png"])))
+            await messenger.send_file(T, str(where["notes.txt"]), "notes.txt")
+            await messenger.send_file(T, str(TMP / "is-not-there.png"), "is-not-there.png")
+            await messenger.send_text(T, "hello")
+        kept = names_in(folder)
+        single, several, card, *others = log.events
+        shown = [e["data"].get("pictures") for e in log.events]
+        check([{k: v for k, v in p.items() if k != "id"} for p in shown[0]] == [{"at": 0, "width": 40, "height": 30}],
+              "a picture that is sent: its place and its size", single)
+        check([(p["at"], p.get("width")) for p in shown[1]] == [(0, 40), (1, 30), (4, 40)],
+              "of several files only the pictures, by their bytes and not by their names", several)
+        check([p["at"] for p in shown[2]] == [0] and card["data"]["image"], "and the one on a card", card)
+        check(not any(shown[3:]) and [e["kind"] for e in others] == ["file", "file", "message"], "nothing for the rest", others)
+        ids = [p["id"] for pictures in shown[:3] for p in pictures]
+        check(kept == {f"{id_}.png" for id_ in ids} and len(set(ids)) == 5, "one file for each, named after its id", kept)
+        check((folder / f"{ids[2]}.png").read_bytes() == two, "and it is the picture")
+        check(str(TMP) not in json.dumps(log.events) and len(log.events) == 6, "never a path, and one event for each send")
+        if os.name == "posix":
+            check(stat.S_IMODE(folder.stat().st_mode) == 0o700 and all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in folder.iterdir()),
+                  "for this user only")
+
+    print("a copy never gets in the way")
+    with running() as log:
+        await messenger.send_file(T, str(where["one.png"]), "one.png")
+    check(log.events[0]["data"] == {"files": [{"name": "one.png", "size": len(one)}]}, "not started: the event as it was", log.events)
+    slow = threading.Event()
+    with keeping() as folder, running() as log:
+        real = picture_store.PictureStore.keep
+
+        def waits(self, data, **kw):
+            slow.wait(5)
+            return real(self, data, **kw)
+
+        with patched(picture_store.PictureStore, keep=waits), patched(picture_store, COPY_SECS=0.05):
+            began = time.monotonic()
+            sent = await messenger.send_file(T, str(where["one.png"]), "one.png")
+            took = time.monotonic() - began
+            slow.set()
+            for _ in range(100):
+                await asyncio.sleep(0.02)
+                if not names_in(folder):
+                    break
+        check(names_in(folder) == set(), "the copy nobody will find is not kept", names_in(folder))
+    check(sent and took < 2 and "pictures" not in log.events[0]["data"], "and a slow disk holds up no message", (sent, took))
+    for label, broken in (("a full disk", OSError(28, "full")), ("anything else", ValueError("?"))):
+        def fails(*_a, broken=broken, **_kw):
+            raise broken
+
+        with keeping(), running() as log, patched(picture_store.PictureStore, _write=fails):
+            sent = await messenger.send_file(T, str(where["one.png"]), "one.png")
+        check(sent and "pictures" not in log.events[0]["data"], f"{label}: sent all the same", log.events)
+    with keeping() as folder, running() as log:
+        if hasattr(os, "mkfifo"):
+            pipe = TMP / "a-pipe.png"
+            os.mkfifo(pipe)
+            await asyncio.wait_for(messenger.send_file(T, str(pipe), "a-pipe.png"), 3)
+            check(names_in(folder) == set(), "a pipe is no picture, and nothing waits for it")
+        with contextlib.suppress(RuntimeError):
+            await RecordingMessenger(FakeMessenger("send_file")).send_file(T, str(where["one.png"]), "one.png")
+    last = log.events[-1]
+    check(last["data"].get("error") and len(last["data"]["pictures"]) == 1, "a send that failed still has what it was about", last)
+
+    print("copies of what somebody sends")
+    with keeping() as folder:
+        bot = new_bot()
+        events, prompts = await route(bot, new_message("What is this?", FakeAtt(1, "notes.txt", b"words"),
+                                                       FakeAtt(2, "a.png", one), FakeAtt(3, "b.png", two)))
+        kept = events[0]["data"].get("pictures", [])
+        check([(p["at"], p["width"]) for p in kept] == [(1, 40), (2, 30)] and events[0]["data"]["attachments"] == ["notes.txt", "a.png", "b.png"],
+              "by their place among all that came with it", events)
+        check(names_in(folder) == {f"{p['id']}.png" for p in kept} and len(prompts) == 1, "and the session still gets its own", prompts)
+
+
 # --- 10. The purge ---------------------------------------------------------
 # Never through purge.main() without patching install_root and install_data_dir:
 # they find the installed bot, also from a worktree.
@@ -1803,6 +1910,34 @@ def test_purge() -> None:
     check(code == purge.DONE and json.loads(rows_of(many)[-1][9]) == {"count": 120, "secret": "PLAIN"}
           and "and 70 more" in out, "many events: a count instead of a list", out)
 
+    print("the purge: its pictures")
+    shot, other = png(20, 10), png(10, 20)
+    with keeping() as folder:
+        store = picture_store.current()
+        first, second = store.keep(shot), store.keep(other)
+        late = store.keep(shot, id_=picture_store.fetched_id(2, 0))
+        stays = store.keep(other, id_=picture_store.fetched_id(21, 0))
+        with_pictures = leaky_log((f"look, {PLAIN}", {"files": [{"name": "a.png"}], "message_ids": ["1"], "pictures": [first.data(0)]}),
+                                  ("a screenshot of a key", {"pictures": [second.data(0)]}))
+        folder.rename(with_pictures.parent / "pictures")
+        here = with_pictures.parent / "pictures"
+        everything = names_in(here)
+
+        def stuck(*_a, **_kw):
+            raise PermissionError("no")
+
+        with patched(picture_store, remove_of_event=stuck):
+            code, _, err = run_purge(with_pictures, secret="PLAIN")
+        check(code == purge.REFUSED and "could not be removed" in err and PLAIN in rows_of(with_pictures)[1][8],
+              "a picture that stays stops all of it", (code, err))
+        code, out, _ = run_purge(with_pictures, secret="PLAIN")
+        check(code == purge.DONE and "2 picture(s) removed" in out and names_in(here) == everything - {f"{first.id}.png", f"{late.id}.png"},
+              "both copies of its picture are gone, and no other", (out, names_in(here)))
+        check(f"{stays.id}.png" in names_in(here), "also not that of event 21 when it is about event 2")
+        check(json.loads(rows_of(with_pictures)[1][9]) == {"message_ids": ["1"], "purged": True}, "nor does the event know them", rows_of(with_pictures)[1])
+        code, out, _ = run_purge(with_pictures, event=3)
+        check(code == purge.DONE and names_in(here) == {f"{stays.id}.png"}, "a key in a screenshot goes by the event", (out, names_in(here)))
+
     print("the purge: refused, and nothing changed")
     path = leaky_log((f"use {PLAIN} and {SHORT}", {}))
     original = path.read_bytes()
@@ -1923,7 +2058,7 @@ def test_purge() -> None:
 def main() -> int:
     tests = [test_inert, test_store, test_trouble, test_wrapper, test_results, test_progress,
              test_edit_results, test_secrets, test_inbound, test_door, test_held_voice, test_sources, test_direct_lines,
-             test_warnings, test_script,
+             test_warnings, test_script, test_pictures,
              test_purge]
     try:
         for test in tests:
@@ -1934,6 +2069,7 @@ def main() -> int:
                 check(False, f"{test.__name__} crashed")
             finally:
                 event_log.stop()
+                picture_store.stop()
         check(threading.active_count() < 10, "no writer thread is left behind", threading.enumerate())
     finally:
         shutil.rmtree(TMP, ignore_errors=True)

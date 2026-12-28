@@ -390,6 +390,7 @@ async def ingest_attachments(
     consumed: set[int] | None = None,
     settled: dict[int, str] | None = None,
     transcript_screen: Callable[[str, int], Awaitable[str | None]] | None = None,
+    shown: list[tuple[int, Path]] | None = None,
 ) -> tuple[str, list[str], bool]:
     """Turn a message's attachments into prompt text and parked files.
 
@@ -407,6 +408,9 @@ async def ingest_attachments(
     returns None when they go nowhere for now, and then this ends without a word:
     the door has told the person, and an answered hold runs the whole message
     again. ``settled`` is the words of a voice note answered that way.
+
+    ``shown`` is filled with each picture that was parked: its place among the
+    attachments, and where it is.
     """
     # Not ``or {}``: the transcript screen can still add to the door's own dict.
     prefetched = {} if prefetched is None else prefetched
@@ -561,6 +565,9 @@ async def ingest_attachments(
             try:
                 text, img_path = park_image(text, att.filename, await _read(att), ext)
                 _image_paths.append(img_path)
+                if shown is not None and att.filename:
+                    place = sum(1 for a in message.attachments[:idx] if a.filename)
+                    shown.append((place, Path(img_path)))
                 log.info("Saved image attachment %s (%d bytes) to %s", att.filename, att.size, img_path)
             except Exception:
                 log.warning("Failed to save image %s", att.filename, exc_info=True)

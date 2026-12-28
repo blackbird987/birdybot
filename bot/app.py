@@ -35,7 +35,7 @@ from bot.procutil import (
     stop_was_requested,
 )
 from bot.scheduler import Scheduler
-from bot.store import event_log
+from bot.store import event_log, picture_store
 from bot.store.state import StateStore
 
 log = logging.getLogger(__name__)
@@ -136,6 +136,7 @@ def _start_event_log() -> None:
         return
     try:
         event_log.start(config.EVENT_LOG_FILE)
+        picture_store.start(config.PICTURES_DIR)
     except Exception:
         log.exception("Event log could not start, running without it")
 
@@ -834,6 +835,7 @@ async def run() -> int | None:
 
     # After Discord, so the last messages are in it. Off the loop: a stuck disk
     # costs the timeout, not the shutdown.
+    picture_store.stop()
     await asyncio.to_thread(event_log.stop, 5.0)
     _release_pid_lock()
     log.info("Shutdown complete")

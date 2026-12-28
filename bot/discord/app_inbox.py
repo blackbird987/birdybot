@@ -38,10 +38,12 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 import discord
 
 from bot import config
+from bot.app_server.events import PictureRef
 from bot.app_server.inbox import (
     ACTIONS, HEAR_SECS, HELD, NO_VOICE, SENT, Action, Clip, NotSent, Picture, Settings, Start, State,
 )
@@ -54,7 +56,7 @@ from bot.engine.directives import choices
 from bot.engine.images import pack_messages
 from bot.platform.recording import person, send_line
 from bot.services import audio
-from bot.store import event_log
+from bot.store import event_log, picture_store
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -70,6 +72,9 @@ _JUST_STARTED_SECS = 15.0
 _HEAR_AT_ONCE = 3
 # The speech service goes by the ending of the name. Made here and not by the phone.
 _ENDINGS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a"}
+
+# Where Discord keeps files. An address out of a message goes nowhere else.
+_FILE_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
 
 OWNER = AccessResult(allowed=True, is_owner=True)
 
@@ -357,6 +362,33 @@ class AppInbox:
         except Exception as exc:
             log.warning("App: could not say what a session is about (%s)", type(exc).__name__)
 
+    # --- a picture from before the bot kept its own ---
+
+    async def picture(self, thread_id: str, ref: PictureRef) -> bytes | None:
+        """See ``Inbox``. Only a message the log knows in that thread gets here."""
+        channel: Any = self._bot.get_partial_messageable(int(thread_id))
+        # The place counts through all messages the event went out as.
+        place = ref.at
+        for message_id in ref.message_ids:
+            try:
+                message = await channel.fetch_message(int(message_id))
+                if ref.on_a_card:
+                    return await self._from_card(message)
+                files = [a for a in message.attachments if a.filename]
+                if place < len(files):
+                    file = files[place]
+                    return await file.read() if file.size <= picture_store.MAX_BYTES else None
+                place -= len(files)
+            except (discord.NotFound, discord.Forbidden):
+                return None
+        return None
+
+    async def _from_card(self, message: Any) -> bytes | None:
+        url = next((e.image.url for e in message.embeds if e.image and e.image.url), None)
+        if not url or urlsplit(url).hostname not in _FILE_HOSTS or urlsplit(url).scheme != "https":
+            return None
+        return await self._bot.http.get_from_cdn(url)
+
     # --- voice ---
 
     async def _hear(self, clips: Sequence[Clip]) -> list[str]:
@@ -473,10 +505,12 @@ class AppInbox:
         names = [f"picture-{n}.{p.kind}" for n, p in enumerate(send.pictures, 1)]
         # Parked first: a full disk must stop the message and not only its pictures.
         prompt, paths = await asyncio.to_thread(_park, words.text, names, send.pictures)
+        kept = await picture_store.copies([(at, p.data) for at, p in enumerate(send.pictures)])
         try:
             message_ids = await self._post(channel, words.text, names, send.pictures)
         except BaseException:
             attachments.unlink_image_paths(paths, site="app")
+            await picture_store.forget(kept)
             raise
         # No await from the last post to the started turn.
         self._bot._store.put_app_send(client_id, thread_id, message_ids)
@@ -486,7 +520,8 @@ class AppInbox:
             actor=person(OWNER.is_owner), source="user_message", message_id=message_ids[0],
             data={"client_id": client_id, "message_ids": message_ids}
             | ({"voice": True} if words.spoken else {})
-            | ({"attachments": names} if names else {}),
+            | ({"attachments": names} if names else {})
+            | ({"pictures": kept} if kept else {}),
         )
         self._start_turn(self._run(thread_id, channel, words, send.note, message_ids[0], prompt, paths))
         return SENT

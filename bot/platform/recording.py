@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from bot.platform.base import HUMAN_SOURCES, MessageHandle, Messenger
-from bot.store import event_log
+from bot.store import event_log, picture_store
 
 if TYPE_CHECKING:
     from bot.platform.base import RequestContext
@@ -182,6 +182,9 @@ class _Event:
     body: str = ""
     data: dict = field(default_factory=dict)
     message_id: str | None = None
+    # What may be a picture: its place in the event, and where it is right now.
+    # The path goes no further than the copy, and never into the log.
+    pictures: list[tuple[int, Path]] = field(default_factory=list)
     # A send returns the id of what it posted. Everything else acts on a
     # message that exists and returns whether that worked.
     sends: bool = False
@@ -217,9 +220,11 @@ def _send_card(a: dict) -> _Event:
         "title": card.title, "fields": [list(f) for f in card.fields],
         "color": card.color, "footer": card.footer,
     }
+    shown = []
     if card.image_path:
         data["image"] = Path(card.image_path).name
-    return _Event("card", a["channel_id"], card.description, data, sends=True)
+        shown = [(0, Path(card.image_path))]
+    return _Event("card", a["channel_id"], card.description, data, pictures=shown, sends=True)
 
 
 def _send_thinking(a: dict) -> _Event:
@@ -255,12 +260,14 @@ def _delete_message(a: dict) -> _Event:
 
 def _send_file(a: dict) -> _Event:
     return _Event("file", a["channel_id"], a["caption"] or "",
-                  {"files": [_file_data(a["file_path"], a["filename"])]}, sends=True)
+                  {"files": [_file_data(a["file_path"], a["filename"])]},
+                  pictures=[(0, Path(a["file_path"]))], sends=True)
 
 
 def _send_files(a: dict) -> _Event:
     return _Event("file", a["channel_id"], a["caption"] or "",
-                  {"files": [_file_data(p) for p in a["file_paths"]]}, sends=True)
+                  {"files": [_file_data(p) for p in a["file_paths"]]},
+                  pictures=[(at, Path(p)) for at, p in enumerate(a["file_paths"])], sends=True)
 
 
 def _close_conversation(a: dict) -> _Event:
@@ -351,6 +358,10 @@ def _recorded(name: str, send: Callable[..., Awaitable]) -> Callable[..., Awaita
         if not event_log.active() or event_log.is_covered():
             return await send(*args, **kwargs)
         event = _describe(name, args, kwargs)
+        # Before the send, because a session may clean up its file right after it,
+        # and an event cannot be added to once it is written.
+        if event is not None and event.pictures and (kept := await picture_store.copies(event.pictures)):
+            event.data["pictures"] = kept
         try:
             result = await send(*args, **kwargs)
         except BaseException as exc:

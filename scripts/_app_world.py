@@ -28,7 +28,7 @@ from types import SimpleNamespace
 
 from bot import config
 from bot.app_server import capture
-from bot.app_server.events import Page
+from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Picture, Settings, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
@@ -40,6 +40,7 @@ from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
 from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log
+from bot.store.picture_store import PictureStore
 from bot.store.state import StateStore
 
 MIN, HOUR, DAY = 60.0, 3600.0, 86400.0
@@ -60,6 +61,7 @@ class Stage:
         self.runner = SimpleNamespace(tracked_ids=frozenset())
         self.history_file = folder / "history.jsonl"
         self.log_file = folder / "events.db"
+        self.pictures = PictureStore(folder / "pictures")
         self.usage: list[AccountUsage] = []
         self._ids = 0
         self._runs = 0
@@ -80,6 +82,7 @@ class Stage:
         for over in self._announced:
             over()
         event_log.stop()
+        self.pictures.stop()
         live_state._entries.clear()
         config.USAGE_QUEUE_FILE = self._old_queue
         config.MODEL_CHOICES = self._old_models
@@ -170,6 +173,10 @@ class Stage:
         finally:
             conn.close()
 
+    def keep(self, *pictures: tuple[int, bytes]) -> list[dict]:
+        """``data.pictures`` of an event: a copy of each, with its place in the event."""
+        return [kept.data(at) for at, data in pictures if (kept := self.pictures.keep(data))]
+
     def track(self, *ids: str) -> None:
         self.runner.tracked_ids |= frozenset(ids)
 
@@ -221,7 +228,8 @@ class Stage:
 
     def source(self, world_secs: float = 0.0) -> Source:
         return Source(capture=self.look, store=self.store, history_file=self.history_file,
-                      events_file=self.log_file, usage=self.read_usage, world_secs=world_secs)
+                      events_file=self.log_file, usage=self.read_usage, pictures=self.pictures,
+                      world_secs=world_secs)
 
 
 def png(width: int, height: int, colour: tuple[int, int, int] = (90, 120, 200)) -> bytes:
@@ -271,6 +279,10 @@ class Postbox:
         self.pictures: list[list[Picture]] = []  # and of each one with pictures
         self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
+        # What Discord still has of the pictures from before there were copies.
+        self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
+        self.asked: list[tuple[str, PictureRef]] = []        # each time it was asked
+        self.discord_down = False
 
     def _check(self, tid: str, client_id: str) -> None:
         if self.stopped:
@@ -323,9 +335,17 @@ class Postbox:
         if pictures:
             self.pictures.append(list(pictures))
             more["attachments"] = [f"picture-{n}.{p.kind}" for n, p in enumerate(pictures, 1)]
+            more["pictures"] = self._stage.keep(*((at, p.data) for at, p in enumerate(pictures)))
         self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
                         message_id=mid, client_id=client_id, message_ids=[mid], **more)
         return SENT
+
+    async def picture(self, tid: str, ref: PictureRef) -> bytes | None:
+        self.asked.append((tid, ref))
+        await asyncio.sleep(0)
+        if self.discord_down:
+            raise ConnectionError(ref.message_ids[0])
+        return next((self.in_discord[id_, ref.at] for id_ in ref.message_ids if (id_, ref.at) in self.in_discord), None)
 
     async def pick(self, tid: str, client_id: str, button: str) -> State:
         self._check(tid, client_id)
@@ -631,6 +651,34 @@ def with_actions(s: Stage, t: dict[str, str]) -> None:
     t["act_parked"] = s.thread("ropewalk", "Weigh a rope by its length", 8 * HOUR, human=10 * MIN)
     s.run(t["act_parked"], "failed", ago=10 * MIN, id="q-96", error="Out of usage.",
           cooldown_retry_at=iso(s.now + HOUR), cooldown_channel_id=t["act_parked"])
+
+
+def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
+    """One more project, with pictures from both sides and some from before the
+    bot kept copies. Apart from ``invented`` for the same reason."""
+    s.project("kiln", "Pots and glazes, one photo at a time.")
+    blue, clay, sand, moss = (40, 90, 170), (170, 80, 50), (200, 170, 110), (70, 120, 70)
+    tid = t["pictures"] = s.thread("kiln", "The blue glaze comes out grey", 3 * DAY, turn=20 * MIN, human=30 * MIN)
+    before = s.id_at(3 * DAY)
+    inbox.in_discord[before, 0] = png(900, 600, clay)
+    s.say(tid, "inbound", "This is how it came out last week.", 3 * DAY, actor="owner", source="user_message",
+          message_id=before, message_ids=[before], attachments=["last-week.jpg", "last-month.jpg", "firing.csv"])
+    s.say(tid, "result", "The kiln was too cold for this glaze. Send me a photo of the next one.", 3 * DAY - 5 * MIN,
+          message_id=s.id_at(3 * DAY - 5 * MIN), status="completed")
+    now = s.id_at(30 * MIN)
+    s.say(tid, "inbound", "Here are the new ones. Is this the blue it should be?", 30 * MIN, actor="owner", source="user_message",
+          message_id=now, message_ids=[now], attachments=["picture-1.png", "picture-2.png"],
+          pictures=s.keep((0, png(1200, 1600, blue)), (1, png(1600, 1200, moss))))
+    s.say(tid, "progress", "Comparing the two with the recipe", 29 * MIN, message_id=s.id_at(29 * MIN), state="started")
+    posted = s.id_at(21 * MIN)
+    s.say(tid, "file", "The same glaze at four temperatures", 21 * MIN, message_id=posted, message_ids=[posted], files=[
+              {"name": "at-1180.png", "size": 48_211}, {"name": "at-1200.png", "size": 51_902},
+              {"name": "temperatures.csv", "size": 812}, {"name": "at-1220.png", "size": 50_377},
+              {"name": "at-1240.png", "size": 49_640}],
+          pictures=s.keep((0, png(1000, 700, sand)), (1, png(1000, 700, moss)), (3, png(700, 1000, blue)),
+                          (4, png(1000, 700, clay))))
+    s.say(tid, "result", "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
+          20 * MIN, message_id=s.id_at(20 * MIN), status="completed")
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:

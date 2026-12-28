@@ -54,7 +54,18 @@ config.VAULT_DIR = TMP / "vault"
 import aiohttp  # noqa: E402
 import aiohttp.web  # noqa: E402
 
-from _app_world import DAY, HOUR, MIN, Postbox, Stage, invented, iso, png, with_actions  # noqa: E402
+from _app_world import (  # noqa: E402
+    DAY,
+    HOUR,
+    MIN,
+    Postbox,
+    Stage,
+    invented,
+    iso,
+    png,
+    with_actions,
+    with_pictures,
+)
 
 from bot.app_server import builds as builds_mod  # noqa: E402
 from bot.app_server import service, tailnet, web  # noqa: E402
@@ -1179,6 +1190,87 @@ async def test_pictures_in() -> None:
             about = ("start", "application/json", json.dumps({"about": {"kind": "new"}}).encode())
             status, got = await phone.say_with("repos/orchard", "photo-0000000005", about, picture(two[0]))
             check(status == 200 and inbox.starts[-1].pictures == [Picture(two[0], "png")] and got["thread_id"], "and a new session can start with one", got)
+
+
+async def test_pictures_out() -> None:
+    print("\nThe pictures in a conversation")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        with_pictures(s, t, inbox)
+        async with serving(s, inbox=inbox) as server:
+            phone = await paired(server)
+            tid = t["pictures"]
+            _, thread = await phone.get(f"threads/{tid}")
+            old, new, files = (next(e for e in thread["events"] if e["body"].startswith(words)) for words in ("This is how", "Here are", "The same"))
+            secret_ids = [p["id"] for (data,) in rows(s, "SELECT data FROM events") for p in json.loads(data).get("pictures", [])]
+
+            async def ask(event: dict, at: object, tid: str = tid, phone: Phone = phone, **headers: str):
+                status, headers, body = await phone.ask("GET", f"/api/v1/threads/{tid}/events/{event['id']}/pictures/{at}", **headers)
+                return status, headers, body
+
+            print("\n  What the app is told")
+            check(new["data"]["pictures"] == [{"at": 0, "width": 1200, "height": 1600}, {"at": 1, "width": 1600, "height": 1200}],
+                  "where each is, and how large", new["data"])
+            check([p["at"] for p in files["data"]["pictures"]] == [0, 1, 3, 4] and len(files["data"]["files"]) == 5, "a table is no picture", files["data"])
+            check(old["data"]["pictures"] == [{"at": 0}, {"at": 1}], "one from before the copies goes by its name", old["data"])
+            check(len(secret_ids) == 6 and not any(id_ in json.dumps(thread) for id_ in secret_ids), "and the name of a copy stays here", secret_ids)
+
+            print("\n  One of them")
+            for event, at, data in ((new, 0, png(1200, 1600, (40, 90, 170))), (files, 3, png(700, 1000, (40, 90, 170)))):
+                status, headers, body = await ask(event, at)
+                check(status == 200 and body == data, "by its place in the conversation", (status, len(body)))
+                check(headers["Content-Type"] == "image/png" and headers["X-Content-Type-Options"] == "nosniff"
+                      and headers["Cache-Control"].startswith("private") and headers["Vary"] == "Authorization"
+                      and headers["Content-Disposition"] == "inline" and "Server" not in headers, "as what it is, and kept by nobody else", dict(headers))
+            check(not inbox.asked, "without Discord")
+
+            print("\n  Not for everybody, and nothing else")
+            check((await ask(new, 0, phone=Phone(server)))[0] == 401, "not without a login")
+            check((await ask(new, 0, Host="evil.example"))[0] == 403, "not under another name")
+            for label, event, at, where in (
+                ("another thread", new, 0, t["parent"]), ("a thread the app does not know", new, 0, "5"),
+                ("a table", files, 2, tid), ("a place that is not there", new, 2, tid),
+                ("an event without one", next(e for e in thread["events"] if e["kind"] == "result"), 0, tid),
+                ("an event that is not there", {"id": 10**9}, 0, tid),
+            ):
+                status, _, body = await ask(event, at, where)
+                check(status == 404 and b"There is no picture here" in body, f"{label}: nothing", (status, body))
+            for at in ("-1", "x", "0.0", "..%2f0", "1e3", secret_ids[0]):
+                check((await ask(new, at))[0] in (400, 404), f"a place is a number: {at[:6]}")
+            check(not inbox.asked, "and Discord hears nothing of it")
+            hidden = s.say("77", "inbound", "", MIN, actor="owner", message_id="78", attachments=["a.png"], pictures=s.keep((0, png(2, 2))))
+            check((await ask({"id": hidden}, 0, "77"))[0] == 404, "none of a thread the app cannot open")
+
+            print("\n  From before the bot kept copies")
+            got = await asyncio.gather(*(ask(old, 0) for _ in range(4)))
+            check([g[0] for g in got] == [200] * 4 and got[0][2] == png(900, 600, (170, 80, 50)), "Discord still has it", [g[0] for g in got])
+            check(len(inbox.asked) == 1 and inbox.asked[0][0] == tid and len(inbox.asked[0][1].message_ids) == 1, "asked once, by its message", inbox.asked)
+            check((await ask(old, 0))[0] == 200 and len(inbox.asked) == 1, "and kept from then on")
+            copy = next(s.folder.glob("pictures/e*"))
+            check(copy.name == f"e{old['id']}-0.png" and abs(copy.stat().st_mtime - (NOW - 3 * DAY)) < 2, "as old as its message", copy.name)
+            for _ in range(2):
+                status, _, body = await ask(old, 1)
+                check(status == 410 and b"does not have it any more" in body, "one that is gone: it says so", (status, body))
+            check(len(inbox.asked) == 2, "and is not asked for again and again", len(inbox.asked))
+            before = s.id_at(HOUR)
+            late = {"id": s.say(tid, "file", "", HOUR, message_id=before, message_ids=[before], files=[{"name": "A.JPEG", "size": 5}])}
+            with patched(inbox, discord_down=True):
+                status, _, body = await ask(late, 0)
+            check(status == 503 and b"right now" in body and before.encode() not in body, "Discord is down: later, perhaps", (status, body))
+            inbox.in_discord[before, 0] = b"<html>not a picture</html>"
+            check((await ask(late, 0))[0] == 410, "what is no picture is not passed on")
+            unsent = {"id": s.say(tid, "file", "", HOUR, files=[{"name": "a.png", "size": 5}], error="refused")}
+            check((await ask(unsent, 0))[0] == 404 and len(inbox.asked) == 4, "one that never got there is not looked for", len(inbox.asked))
+
+            print("\n  When a copy is gone")
+            for copy in s.folder.glob("pictures/*"):
+                copy.unlink()
+            check((await ask(new, 0))[0] == 410 and len(inbox.asked) == 5, "Discord is asked, and then it is gone")
+
+
+def rows(s: Stage, question: str) -> list[tuple]:
+    with contextlib.closing(sqlite3.connect(s.log_file)) as conn:
+        return conn.execute(question).fetchall()
 
 
 def server_uploads(server: AppServer) -> dict:
@@ -2392,6 +2484,9 @@ async def answers() -> str:
                 for n, (text, about) in enumerate((
                     ("Why was this one left alone?", {"kind": "row", "card": "scans", "row": "scan-1"}),
                     (f"Here is {Postbox.LIKELY_KEY}.", {"kind": "page"})))]
+            with_pictures(s, t, Postbox(s))
+            server._source.drop()
+            value["with_pictures"] = await get(f"threads/{t['pictures']}")
             offer = (await phone.post("devices", {}))[1]
             SECRETS.append(offer["code"])
             await Phone(server).pair(offer["code"], "Tablet")
@@ -2426,7 +2521,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -2442,12 +2537,14 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         with_actions(s, t)
         inbox = Postbox(s)
         inbox.act_secs = 4.0
+        with_pictures(s, t, inbox)
         server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), inbox=inbox, builds=Build(app_dir),
                            files=web.Files(app_dir), port=port, host=HOST)
         task = asyncio.create_task(server.run())
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
+        print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)
         for name, tid in t.items():
             if name.startswith("act_"):

@@ -53,6 +53,7 @@ import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only
 from _app_world import png  # noqa: E402
 
 from bot.app_server import live_page  # noqa: E402
+from bot.app_server.events import PictureRef  # noqa: E402
 from bot.app_server.inbox import HEAR_SECS, HELD, SENT, Clip, NotSent, Picture, Start  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType, KillOutcome  # noqa: E402
@@ -69,7 +70,7 @@ from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
 from bot.services import audio  # noqa: E402
-from bot.store import event_log, history  # noqa: E402
+from bot.store import event_log, history, picture_store  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 FAILS: list[str] = []
@@ -160,6 +161,12 @@ class Thread(discord.Thread):
         self.messages.append(Message(self, content, by=OWNER_ID))
         self.messages[-1].attachments = list(attached)
         return self.messages[-1]
+
+    async def fetch_message(self, id_: int) -> Message:
+        self.fetched = [*getattr(self, "fetched", []), id_]
+        if found := next((m for m in self.messages if m.id == id_), None):
+            return found
+        raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Message")
 
     async def edit(self, **kw: object) -> None:
         self.archived = kw.get("archived", self.archived)
@@ -995,6 +1002,77 @@ async def test_pictures() -> None:
         await settle()
         check(state == SENT and [a.filename for a in bot.threads[tid].messages[-1].attachments] == NAMES, "starts with them")
         check(len(log.turns) == 1 and len(log.turns[0][0].pending_image_paths) == 2, "in its first turn")
+
+
+async def test_kept_pictures() -> None:
+    print("\nThe bot's own copies of them")
+    folder = Path(tempfile.mkdtemp(dir=TMP)) / "pictures"
+    names = lambda: {f.name for f in folder.iterdir()} if folder.is_dir() else set()  # noqa: E731
+    picture_store.start(folder)
+    try:
+        real = [png(8, 6), png(6, 8)]
+        two = [Picture(data, "png") for data in real]
+        async with running() as log:
+            there, here = new_bot(), new_bot()
+            message = there.threads[T].typed(WORDS, *(Attachment(n, p.data) for n, p in zip(NAMES, two, strict=True)))
+            await there._route_screened(message, OWNER, secret_door.DoorResult(text=None))
+            check(await AppInbox(here).say(T, new_id(), WORDS, (), two) == SENT, "sent")
+            await settle()
+        theirs, ours = (e["data"]["pictures"] for e in log.events if e["kind"] == "inbound")
+        without = [[{k: v for k, v in p.items() if k != "id"} for p in one] for one in (theirs, ours)]
+        check(without[0] == without[1] == [{"at": 0, "width": 8, "height": 6}, {"at": 1, "width": 6, "height": 8}], "the log names them the same way for both", without)
+        check(names() == {f"{p['id']}.png" for p in theirs + ours} and len(names()) == 4, "one for each", names())
+        check([picture_store.current().read(p["id"])[0] for p in ours] == real, "and they are the pictures")
+
+        before = names()
+        async with running() as log:
+            bot = new_bot()
+            bot.threads[T].refuse_from = 0
+            check(await refused(AppInbox(bot).say(T, new_id(), WORDS, (), two)) == "unavailable" and names() == before, "a message that is not sent leaves none", names())
+            check(await AppInbox(bot := new_bot()).say(T, new_id(), f"{WORDS}: try {UNSURE} now", (), two) == HELD and names() == before, "nor does one that still waits")
+            await secret_door.expire_hold(bot, hold_id())
+            check(names() == before, "or is dropped")
+            check(await AppInbox(bot := new_bot()).say(T, new_id(), f"{WORDS}: try {UNSURE} now", (), two) == HELD, "one that waits")
+            await secret_door.resolve_hold(bot, hold_id(), "no")
+            await settle()
+            check(len(names() - before) == 2, "and goes on has its own by then", names())
+            with patched(picture_store.PictureStore, keep=MagicMock(side_effect=OSError(28, "full"))):
+                check(await AppInbox(bot := new_bot()).say(T, new_id(), WORDS, (), two) == SENT and len(bot.threads[T].messages[0].attachments) == 2, "without room for one it is sent all the same")
+            await settle()
+        check("pictures" not in [e for e in log.events if e["kind"] == "inbound"][-1]["data"], "and the log names none")
+    finally:
+        picture_store.stop()
+
+    print("\nOne from before, out of Discord")
+    bot = new_bot()
+    inbox, thread = AppInbox(bot), bot.threads[T]
+    first = thread.typed("", Attachment("a.png", b"a"), Attachment("b.txt", b"b"))
+    second = thread.typed("", Attachment("c.png", b"c"))
+    card = thread.typed("")
+
+    def ref(at: int, *messages: Message, on_a_card: bool = False) -> PictureRef:
+        return PictureRef(1, at, 0.0, (), tuple(str(m.id) for m in messages), on_a_card)
+
+    for at, data in ((0, b"a"), (1, b"b"), (2, b"c"), (3, None)):
+        check(await inbox.picture(T, ref(at, first, second)) == data, f"place {at} over all its messages")
+    check(await inbox.picture(OTHER, ref(0, first)) is None, "not from another thread")
+    first.attachments[0].size = picture_store.MAX_BYTES + 1
+    check(await inbox.picture(T, ref(0, first)) is None and first.attachments[0].read.await_count == 1, "one that is far too large is not even fetched")
+    second.attachments[0].read = AsyncMock(side_effect=RuntimeError(WORDS))
+    try:
+        await inbox.picture(T, ref(0, second))
+        check(False, "Discord that does not answer is not the same as gone")
+    except RuntimeError:
+        check(True, "Discord that does not answer is not the same as gone")
+    bot.http = SimpleNamespace(get_from_cdn=AsyncMock(return_value=b"d"))
+    for url, data in (("https://cdn.discordapp.com/attachments/1/2/d.png?ex=1", b"d"), ("https://media.discordapp.net/d.png", b"d"),
+                      ("http://cdn.discordapp.com/d.png", None), ("https://cdn.discordapp.com.evil.example/d.png", None),
+                      ("https://evil.example/cdn.discordapp.com", None), ("attachment://d.png", None), (None, None)):
+        card.embeds = [SimpleNamespace(image=SimpleNamespace(url=url))]
+        check(await inbox.picture(T, ref(0, card, on_a_card=True)) == data, f"on a card, only from where Discord keeps files: {str(url)[:44]}")
+    check(bot.http.get_from_cdn.await_count == 2, "and no other place is ever asked")
+    card.embeds = []
+    check(await inbox.picture(T, ref(0, card, on_a_card=True)) is None, "a card without one")
 
 
 async def test_failures() -> None:
@@ -1883,7 +1961,7 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_kept_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_who_said_it,
          test_start, test_start_anywhere, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

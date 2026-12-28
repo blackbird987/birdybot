@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
+from bot.app_server.events import PictureRef
 from bot.pictures import Kind
 
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
@@ -26,7 +27,7 @@ ACTIONS: tuple[Action, ...] = get_args(Action)
 Settings = Mapping[str, str | None]
 
 # How long writing out all clips of one message may take. The app waits longer
-# than this and the upload together (VOICE_TIMEOUT in app/src/lib/client.ts), so
+# than this and the upload together (UPLOAD_TIMEOUT in app/src/lib/client.ts), so
 # that it always hears from the bot what went wrong.
 HEAR_SECS = 180.0
 # What the owner reads when ``Inbox.hears`` is false.
@@ -122,6 +123,10 @@ class Inbox(Protocol):
     def thread_of(self, client_id: str) -> str | None:
         """The session that what has this id went to, or will go to. Empty while
         that is being opened, None when nothing with this id is known."""
+
+    async def picture(self, thread_id: str, ref: PictureRef) -> bytes | None:
+        """A picture out of a message in Discord, or None when it is not there
+        any more. Raises when Discord could not be asked."""
 
     async def stop(self) -> None:
         """Take nothing new, and finish what is half way."""

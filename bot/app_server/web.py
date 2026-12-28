@@ -42,11 +42,12 @@ from bot.app_server.inbox import (
     ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
 )
 from bot.app_server.model import BadCursor, World
+from bot.app_server.pictures import Gone, NotNow, Pictures
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
 from bot.fsutil import open_contained
-from bot.pictures import kind_of
+from bot.pictures import TYPES, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 
 log = logging.getLogger(__name__)
@@ -84,6 +85,11 @@ HEADERS = {
     ),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
+}
+# It never changes, so the phone may hold on to it for a day. Only for the device
+# that asked: the next one has another token.
+PICTURE_HEADERS = {
+    "Cache-Control": "private, max-age=86400", "Vary": "Authorization", "Content-Disposition": "inline",
 }
 _TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
@@ -468,6 +474,10 @@ class Api:
         self._paired = paired   # told of each device that came in
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
+        self._pictures = Pictures(source, inbox.picture)
+
+    def stop(self) -> None:
+        self._pictures.stop()
 
     def make_app(self) -> web.Application:
         app = web.Application(middlewares=[self._guard], client_max_size=SAY_BYTES, logger=SILENT_LOG)
@@ -480,6 +490,7 @@ class Api:
             "/api/v1/repos/{name}/live/{card}/{row}": self.live_row,
             "/api/v1/threads/{id}": self.thread,
             "/api/v1/threads/{id}/family": self.family,
+            "/api/v1/threads/{id}/events/{event}/pictures/{at}": self.picture,
             "/api/v1/sends/{id}": self.send_state,
             "/api/v1/devices": self.devices,
         }.items():
@@ -594,6 +605,25 @@ class Api:
                             "voice": self._inbox.hears}
 
         return await self._ask(request, question)
+
+    async def picture(self, request: web.Request) -> web.Response:
+        """One picture, by its place in the conversation and never by a name."""
+        tid, place = request.match_info["id"], request.match_info
+        event = _whole(place, "event", low=1, high=2**63 - 1)
+        at = _whole(place, "at", low=0, high=999)
+        none = Refused(404, "not_found", "There is no picture here.")
+        if not await self._source.ask(lambda world: world.has_thread(tid)):
+            raise none
+        try:
+            found = await self._pictures.get(tid, event, at)
+        except Gone:
+            raise Refused(410, "not_found", "The bot has no copy of this picture, and Discord does not have it any more.") from None
+        except NotNow:
+            raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
+        if found is None:
+            raise none
+        data, kind = found
+        return web.Response(body=data, headers={"Content-Type": TYPES[kind], **PICTURE_HEADERS})
 
     async def live_page(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
