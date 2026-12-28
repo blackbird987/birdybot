@@ -6,6 +6,7 @@ import { bytes } from "../lib/format";
 import { newId } from "../lib/outbox";
 import { Refused, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
+import { Gallery } from "./gallery";
 import { DiscordLink } from "./links";
 import { Markdown } from "./markdown";
 import { statusOf, StatusIcon } from "./status";
@@ -60,6 +61,10 @@ function FileRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   );
 }
 
+/** Those of `files` that are no picture you can see, with their place among all of them. */
+const others = <T,>(files: readonly T[], { pictures }: { pictures: readonly { at: number }[] }): [at: number, file: T][] =>
+  [...files.entries()].filter(([n]) => !pictures.some(({ at }) => at === n));
+
 /** What was offered, and what was picked. */
 function Choices({ item }: { item: ContentItem }) {
   const choices = item.buttons.filter((b) => b.choice);
@@ -85,8 +90,12 @@ function Choices({ item }: { item: ContentItem }) {
 /** The inside of a message. What it asks of the owner is up to `Ask`. */
 export function MessageBody({ item, text = item.body }: { item: ContentItem; text?: string }) {
   const titled = item.type === "card" && item.title !== "";
+  const files = item.type === "files" ? others(item.files, item) : [];
+  const attached = item.type === "said" ? others(item.attachments, item) : [];
   return (
     <div className="min-w-0 space-y-3">
+      {/* What is written with a picture is about it, and what is in a card is not. */}
+      {item.type !== "card" && <Gallery item={item} />}
       {titled && (
         <h3 className="flex gap-2 text-[1.0625rem] leading-snug font-bold tracking-[-0.02em]">
           {/* The only colour of a card that means something here. */}
@@ -116,9 +125,10 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
           ))}
         </dl>
       )}
-      {item.type === "files" && (
+      {item.type === "card" && <Gallery item={item} />}
+      {files.length > 0 && (
         <ul className="space-y-1">
-          {item.files.map(({ name, size }, n) => (
+          {files.map(([n, { name, size }]) => (
             <FileRow key={n} icon={<FileText aria-hidden />}>
               {name}
               {size !== undefined && `, ${bytes(size)}`}
@@ -126,9 +136,9 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
           ))}
         </ul>
       )}
-      {item.type === "said" && (item.attachments.length > 0 || item.envSummary) && (
+      {item.type === "said" && (attached.length > 0 || item.envSummary) && (
         <ul className="space-y-1">
-          {item.attachments.map((name, n) => (
+          {attached.map(([n, name]) => (
             <FileRow key={n} icon={<Paperclip aria-hidden />}>
               {name}
             </FileRow>

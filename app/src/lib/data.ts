@@ -5,7 +5,7 @@ import type {
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { useKept, usePageMemory } from "./pages";
-import type { RowPlace, Sample } from "./router";
+import type { PicturePlace, RowPlace, Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
 export interface AppData {
@@ -25,6 +25,8 @@ export interface AppData {
   family(parentId: string, request: FamilyRequest): Promise<FamilyPage | null>;
   /** Null when there is no such thread. */
   thread(id: string, request: ThreadRequest): Promise<ThreadResponse | null>;
+  /** Rejects with what is wrong when it can't be had, see lib/gallery.ts. */
+  picture(threadId: string, place: PicturePlace): Promise<Blob>;
   devices(): Promise<DevicesResponse>;
 }
 

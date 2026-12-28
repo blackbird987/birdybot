@@ -15,6 +15,10 @@ configure({
 });
 afterEach(cleanup);
 
+// Vitest has these for the browser of a test, and they can't read the blobs of jsdom.
+URL.createObjectURL = () => "blob:test";
+URL.revokeObjectURL = () => {};
+
 // jsdom knows the element, but not how to open or close it. The contract test runs without a page.
 if (typeof HTMLDialogElement !== "undefined") {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {

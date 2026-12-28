@@ -54,6 +54,30 @@ describe("turns", () => {
     expect(blocks.map((b) => (b.type === "steps" ? "steps" : b.item.type))).toEqual(["steps", "answer"]);
     expect(blocks[0]).toMatchObject({ took: 9 * 60, steps: [{ type: "note" }] });
   });
+  it("keeps pictures out of it: with the answer they were made for, or after a run without one", () => {
+    const [answered, killed, running] = turnsOf((r) => {
+      const picture = (ago: number, msg: number) =>
+        r.add(ago, "file", "", { files: [{ name: "a.png", size: 9 }], pictures: [{ at: 0, width: 8, height: 6 }] }, { msg });
+      r.add(20, "inbound", "Draw it", {}, { ...you, msg: 1 });
+      r.add(19, "progress", "Drawing", { state: "started" }, { msg: 2 });
+      r.add(18, "file", "", { files: [{ name: "a.csv", size: 9 }] }, { msg: 3 });
+      picture(17, 4);
+      r.add(16, "progress", "", { state: "finished" }, { msg: 2, run: "q-1" });
+      picture(16, 5);
+      r.add(16, "result", "Drawn.", { status: "completed" }, { msg: 6, run: "q-1" });
+      r.add(9, "inbound", "Again", {}, { ...you, msg: 7 });
+      r.add(8, "progress", "Drawing", { state: "started" }, { msg: 8 });
+      picture(7, 9);
+      r.add(6, "progress", "", { state: "killed" }, { msg: 8, run: "q-2" });
+      r.add(5, "inbound", "Look", {}, { ...you, msg: 10 });
+      picture(4, 11);
+    });
+    const shape = (turn: typeof answered) =>
+      turnBlocks(turn!.items).map((b) => (b.type === "steps" ? `steps ${b.steps.length}` : `${b.item.type} ${b.pictures.length}`));
+    expect(shape(answered)).toEqual(["steps 1", "answer 2"]);
+    expect(shape(killed)).toEqual(["steps 0", "files 0"]);
+    expect(shape(running)).toEqual(["files 0"]);
+  });
   it("is called after what was asked", () => {
     expect(turnTitle(turn!)).toBe("Move them");
     expect(turnState(turn!)).toBe("finished");
@@ -106,10 +130,10 @@ describe("turns", () => {
       expect(settleRuns(foldThread(r.events), { instance_id: "q-1" })).toMatchObject([{ state }]);
     }
   });
-  it("draws every item of a thread once, in order", () => {
+  it("draws every item of a thread once", () => {
     for (const { events } of threads) {
       for (const { items } of groupTurns(foldThread(events))) {
-        const drawn = turnBlocks(items).flatMap((b) => (b.type === "steps" ? [...b.steps, b.run] : [b.item]));
+        const drawn = turnBlocks(items).flatMap((b) => (b.type === "steps" ? [...b.steps, b.run] : [...b.pictures, b.item]));
         expect(new Set(drawn)).toEqual(new Set(items));
         expect(drawn).toHaveLength(items.length);
       }

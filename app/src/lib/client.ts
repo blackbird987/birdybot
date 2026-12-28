@@ -19,6 +19,8 @@ const SEND_TIMEOUT = 30_000;
  * and HEAR_SECS in inbox.py), so this has to be longer than both together.
  */
 export const UPLOAD_TIMEOUT = 400_000;
+/** A large one over a slow line, and one that the bot first has to get from Discord. */
+const PICTURE_TIMEOUT = 90_000;
 /** Answers to keep, so the server can say that nothing changed. */
 const KEEP = 24;
 /** The Date header counts in whole seconds, so less than this is no difference. */
@@ -45,11 +47,13 @@ export function createClient(device: Device): { data: AppData; login: Login } {
 
   async function ask(path: string, init: RequestInit, timeout = TIMEOUT): Promise<Response> {
     const response = await fetch(new URL(`api/v1/${path}`, document.baseURI), {
-      ...init,
       cache: "no-store",
+      ...init,
       credentials: "omit",
       signal: AbortSignal.timeout(timeout),
     });
+    // The browser can have had this one for hours, and then so is its date.
+    if (init.cache !== undefined) return response;
     const date = Date.parse(response.headers.get("Date") ?? "") / 1000;
     const off = date - Date.now() / 1000;
     if (Math.abs(off - ahead) > CLOCK_SLACK) ahead = off;
@@ -178,6 +182,13 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const { after, before, limit } = { after: undefined, before: undefined, ...request };
         const newest = after === undefined && before === undefined;
         return get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
+      },
+      async picture(threadId, { event, at }) {
+        // It never changes, so the browser may keep it for as long as the bot says.
+        const path = `threads/${threadId}/events/${event}/pictures/${at}`;
+        const response = await askAsDevice(path, { cache: "default" }, PICTURE_TIMEOUT);
+        if (!response.ok) throw await refusal(response);
+        return response.blob();
       },
       async devices() {
         const devices = await get<DevicesResponse>("devices");

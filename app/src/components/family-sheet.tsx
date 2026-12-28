@@ -1,12 +1,12 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { FamilySummary, ThreadSummary } from "../../contract";
-import { closeTo, threadHref } from "../lib/router";
+import { threadHref } from "../lib/router";
 import { familyRounds, familyText, roundIn } from "../lib/sessions";
 import { Members } from "./family";
 import { IN_SHEET } from "./links";
 import { Panel } from "./panel";
 import { Row } from "./row";
-import { Sheet } from "./sheet";
+import { Sheet, useOnTop } from "./sheet";
 import { statusOf } from "./status";
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -53,44 +53,14 @@ function FamilyList({ family, thread }: { family: FamilySummary; thread: ThreadS
   );
 }
 
-/**
- * Everything the family of a thread holds, on top of that thread. Whether it is
- * open is in the address, so the browser's Back closes it.
- */
+/** Everything the family of a thread holds, on top of that thread. */
 export function FamilySheet({ family, thread, open }: { family: FamilySummary; thread: ThreadSummary; open: boolean }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  /** Closing is under way, and must not be asked for twice. */
-  const closing = useRef(false);
+  const onTop = useOnTop(open, threadHref(thread.id));
   // It stays while it slides away, and is not there before it was asked for.
   const [filled, setFilled] = useState(open);
   if (open && !filled) setFilled(true);
-
-  useEffect(() => {
-    closing.current = false;
-    const sheet = dialog.current;
-    if (!sheet || sheet.open === open) return;
-    if (open) sheet.showModal();
-    else sheet.close();
-  }, [open]);
-
-  const close = () => {
-    if (!open || closing.current) return;
-    closing.current = true;
-    closeTo(threadHref(thread.id));
-  };
   return (
-    <Sheet
-      dialog={dialog}
-      title={family.parent.title}
-      line={familyText(family)}
-      close={close}
-      // The address decides, so Escape asks for that instead of closing it here.
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClose={close}
-    >
+    <Sheet {...onTop} title={family.parent.title} line={familyText(family)}>
       {filled && <FamilyList family={family} thread={thread} />}
     </Sheet>
   );

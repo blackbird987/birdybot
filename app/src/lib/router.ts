@@ -12,6 +12,12 @@ export interface RowPlace {
   row: string;
 }
 
+/** A picture in a thread: the event that brought it, and its place in that event. */
+export interface PicturePlace {
+  event: number;
+  at: number;
+}
+
 export type Route =
   | { page: "home"; sample: Sample }
   | { page: "repo"; name: string; tab: Tab }
@@ -20,8 +26,8 @@ export type Route =
   | { page: "ask"; name: string; about: RowPlace | null }
   /** Starts a session in a project, about whatever you say. */
   | { page: "new"; name: string }
-  /** `family`: the sheet with its family is open on top of it. */
-  | { page: "thread"; id: string; family: boolean }
+  /** What is open on top of it: the sheet with its `family`, or one of its pictures. */
+  | { page: "thread"; id: string; family: boolean; picture: PicturePlace | null }
   /** Who is let in, and how to add one more. */
   | { page: "devices" }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
@@ -53,6 +59,11 @@ function repoRoute(name: string, rest: readonly string[], params: URLSearchParam
   return row === undefined ? null : { page: "row", name, card, row };
 }
 
+function pictureIn(params: URLSearchParams): PicturePlace | null {
+  const [, event, at] = /^(\d{1,15})\.(\d{1,3})$/.exec(params.get("picture") ?? "") ?? [];
+  return event !== undefined && at !== undefined ? { event: Number(event), at: Number(at) } : null;
+}
+
 /** Hash routes, so any static file server on any path will do. */
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#/, "").split("?");
@@ -67,7 +78,7 @@ export function parseRoute(hash: string): Route {
   if (page === "pair") return { page: "pair" };
   if (page === "devices" && arg === undefined) return { page: "devices" };
   if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
-    return { page: "thread", id: arg, family: params.has("family") };
+    return { page: "thread", id: arg, family: params.has("family"), picture: pictureIn(params) };
   }
   if (arg !== undefined && page === "repo") {
     const [name, ...inside] = [arg, ...rest].map(decode);
@@ -89,6 +100,7 @@ export const threadHref = (id: string): string => `#/thread/${id}`;
 /** The page of what a message goes to, see `Outbox`: the id of a thread, or the address of a screen that starts one. */
 export const placeHref = (to: string): string => (to.startsWith("#") ? to : threadHref(to));
 export const familyHref = (id: string): string => `${threadHref(id)}?family`;
+export const pictureHref = (id: string, { event, at }: PicturePlace): string => `${threadHref(id)}?picture=${event}.${at}`;
 export const devicesHref = (): string => "#/devices";
 export const pairHref = (): string => "#/pair";
 

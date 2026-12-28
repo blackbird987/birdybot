@@ -4,6 +4,7 @@ import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { type Act, ActingContext, BranchCard, StopRun, useActing } from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
+import { GalleryContext } from "../components/gallery";
 import { LaterButton } from "../components/later";
 import { DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
@@ -14,10 +15,12 @@ import { ProjectName } from "../components/project";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
+import { Viewer } from "../components/viewer";
 import { type ThreadView, useData, useThread } from "../lib/data";
 import { branchButtons, costOf, dollars, openPoints, threadFacts } from "../lib/facts";
 import {
-  type AnswerItem, type ContentItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn, type ViewItem,
+  type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn,
+  type ViewItem,
 } from "../lib/fold";
 import { date, headline, minutes, when } from "../lib/format";
 import { LoginContext } from "../lib/login";
@@ -25,7 +28,7 @@ import { LIVE } from "../lib/newest";
 import { NoteContext, useLeave } from "../lib/note";
 import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
-import { familyHref, threadHref } from "../lib/router";
+import { familyHref, type PicturePlace, threadHref } from "../lib/router";
 import { familySize } from "../lib/sessions";
 import { asksOwner, loneNote, promptKind, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
 import { cn } from "../lib/utils";
@@ -188,13 +191,17 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
   );
 }
 
-function Answer({ item, thread }: { item: AnswerItem; thread: ThreadSummary }) {
+/** `pictures`: what was posted with it. */
+function Answer({ item, pictures, thread }: { item: AnswerItem; pictures: readonly FilesItem[]; thread: ThreadSummary }) {
   const asks = asksOwner(item);
   const { before, question } = asks && isOpenQuestion(item) ? splitQuestion(item.body) : { before: item.body, question: null };
   const cost = costOf(item);
   return (
     <article className="space-y-3">
       <MessageBody item={item} text={before} />
+      {pictures.map((posted) => (
+        <Posted key={posted.key} item={posted} thread={thread} />
+      ))}
       <Flags item={item} />
       <Time ts={item.ts}>
         {item.meta.Duration && `, took ${item.meta.Duration}`}
@@ -226,12 +233,12 @@ function Posted({ item, thread }: { item: ContentItem; thread: ThreadSummary }) 
   );
 }
 
-function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
+function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: readonly FilesItem[]; thread: ThreadSummary }) {
   switch (item.type) {
     case "said":
       return item.automated ? <Prompt item={item} /> : <Bubble item={item} thread={thread} />;
     case "answer":
-      return <Answer item={item} thread={thread} />;
+      return <Answer item={item} pictures={pictures} thread={thread} />;
     case "note":
     case "card":
     case "files":
@@ -258,7 +265,7 @@ function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boo
           <Steps key={block.key} block={block} open={open} live={live} />
         ) : (
           <div key={block.key} data-spot={block.key}>
-            <Item item={block.item} thread={thread} />
+            <Item item={block.item} pictures={block.pictures} thread={thread} />
           </div>
         ),
       )}
@@ -517,7 +524,8 @@ function useAnswered(about: Heading | null): (at: number | null) => void {
   );
 }
 
-export function ThreadScreen({ id, family: familyOpen }: { id: string; family: boolean }) {
+/** `family` and `picture`: what is open on top of it. */
+export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; family: boolean; picture: PicturePlace | null }) {
   const page = usePageMemory();
   const root = useRef<HTMLDivElement>(null);
   const loaded = useThread(id);
@@ -569,9 +577,11 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
       )}
       <div className="flex-1">
         <PickContext value={pick}>
-          <Content loaded={loaded} footer>
-            {(value) => value && <Thread view={value} act={act} />}
-          </Content>
+          <GalleryContext value={id}>
+            <Content loaded={loaded} footer>
+              {(value) => value && <Thread view={value} act={act} />}
+            </Content>
+          </GalleryContext>
         </PickContext>
       </div>
       {view && (
@@ -583,6 +593,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
         />
       )}
       {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
+      <Viewer threadId={id} items={view?.items ?? []} place={picture} />
     </div>
   );
 }
