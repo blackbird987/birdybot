@@ -268,6 +268,11 @@ def python_side() -> None:
           all(vault.is_denied(n) for n in ("BASH_ENV", "PATH", kg.DIR_VAR, kg.PIDS_VAR, kg.NEXT_VAR)))
     check("the programs in front of PATH may be run",
           all(os.access(kg.BIN_DIR / n, os.X_OK) for n in ("kill", "pkill", "killall")))
+    # This repo ignores mode changes (core.fileMode), so a file can be runnable
+    # here and not in the next checkout.
+    modes = subprocess.run(["git", "ls-files", "-s", str(kg.BIN_DIR)], cwd=ROOT,
+                           capture_output=True, text=True).stdout.splitlines()
+    check("... in the next checkout as well", all(m.startswith("100755") for m in modes), modes)
 
 
 # --- real kills, in a process namespace of its own --------------------------
