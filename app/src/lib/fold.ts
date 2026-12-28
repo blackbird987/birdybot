@@ -48,6 +48,7 @@ export interface SaidItem extends MessageItem {
 }
 export interface AnswerItem extends MessageItem {
   type: "answer";
+  messageId: string | null;
   status: string | null;
   origin: string | null;
   mode: string | null;
@@ -221,6 +222,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
           {
             ...message(d),
             type: "answer",
+            messageId: event.message_id,
             status: d.status ?? null,
             origin: d.origin ?? null,
             mode: d.mode ?? null,

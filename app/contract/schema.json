@@ -47,13 +47,6 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
-        "discord_url": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Where to answer it: its thread, or the card of something without one."
-        },
         "actions": {
           "type": "array",
           "items": {
@@ -90,7 +83,6 @@
         "since",
         "back_at",
         "hidden",
-        "discord_url",
         "actions",
         "about",
         "stamp",
@@ -226,13 +218,6 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
-        "discord_url": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Where to answer it: its thread, or the card of something without one."
-        },
         "actions": {
           "type": "array",
           "items": {
@@ -268,7 +253,6 @@
         "back_at",
         "busy",
         "detail",
-        "discord_url",
         "hidden",
         "key",
         "kind",
@@ -629,9 +613,6 @@
         "last_activity_at": {
           "type": "number"
         },
-        "discord_url": {
-          "type": "string"
-        },
         "pinned": {
           "type": "boolean",
           "description": "The owner keeps it at hand: it never moves to the archive."
@@ -654,7 +635,6 @@
         "state",
         "last_line",
         "last_activity_at",
-        "discord_url",
         "pinned",
         "parent"
       ],

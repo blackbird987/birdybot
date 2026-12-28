@@ -100,7 +100,6 @@ from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Picture, Start  # noq
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
-from bot.claude.types import InstanceOrigin  # noqa: E402
 from bot.engine import lifecycle, live_state, snooze, usage_brake, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
@@ -585,7 +584,7 @@ async def test_devices() -> None:
             [_, left] = (await phone.get("devices"))[1]["devices"]
             check(left["added_by"] == "Tablet", "the other still says who let it in", left)
             status, got = await phone.post(f"devices/{by['Phone']['id']}/forget", {"with_added": True})
-            check(status == 409 and "/app forget" in got["error"]["message"], "never everybody at once", got)
+            check(status == 409 and "Connect another device first" in got["error"]["message"], "never everybody at once", got)
             check((await desk.post(f"devices/{by['Phone']['id']}/forget", {"with_added": False}))[0] == 200, "another device can forget this one")
             status, got = await desk.post(f"devices/{by['Desk']['id']}/forget", {"with_added": False})
             check(status == 409 and (await desk.get("home"))[0] == 200 and is_open(server), "the last one stays, and the port with it", got)
@@ -2300,8 +2299,9 @@ async def test_items_elsewhere() -> None:
                  waiting.WaitingItem("account", "account:1", None, None, "Main", "signed out")]
         with patched(waiting, collect=lambda *a, **k: items):
             got = (await world(s)).home()["waiting"]
-        check(got[0]["thread_id"] is None and got[0]["discord_url"] == "https://discord.com/channels/1/77", "a deploy opens its Control Room", got[0])
-        check(got[1]["thread_id"] is None and got[1]["repo"] is None and got[1]["discord_url"] == "https://discord.com/channels/1/2", "an account opens The Ark", got[1])
+        check(got[0]["thread_id"] is None and got[0]["repo"] == "harbor", "a deploy belongs to its project", got[0])
+        check(got[1]["thread_id"] is None and got[1]["repo"] is None, "an account to none", got[1])
+        check("discord" not in json.dumps(got), "and neither leads out of the app", got)
         check((await world(s))._states[tid] == "unknown", "and no thread changes")
 
 

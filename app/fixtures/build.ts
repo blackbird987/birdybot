@@ -13,9 +13,6 @@ export const LOG_STARTED = daysAgo(3);
 /** Looks like a Discord id and cannot be one: they all start with 90000000. */
 export const fakeId = (n: number): string => `90000000${String(n).padStart(11, "0")}`;
 
-export const threadUrl = (id: string): string =>
-  `https://discord.com/channels/${fakeId(1)}/${id}`;
-
 type DataOf<K extends KnownKind> = Extract<KnownEvent, { kind: K }>["data"];
 
 interface Rest {

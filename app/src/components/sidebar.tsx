@@ -65,7 +65,7 @@ function List({ home }: { home: HomeResponse }) {
           <Empty>{empty}</Empty>
         </div>
       )}
-      <ActiveGroups groups={{ ...groups, notices: [] }} />
+      <ActiveGroups groups={{ ...groups, notices: [], outcomes: [] }} />
     </>
   );
 }

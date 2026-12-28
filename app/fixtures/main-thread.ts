@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, minutesAgo, NO_ACTIONS, recorder, threadUrl } from "./build";
+import { choices, fakeId, minutesAgo, NO_ACTIONS, recorder } from "./build";
 import { BOOKLET, branched } from "./families";
 import { sketches } from "./pictures";
 import { settings } from "./settings";
@@ -121,7 +121,6 @@ export const mainThread: ThreadResponse = {
     state: "running",
     last_line: "Go ahead with the wind term for the three northern stations.",
     last_activity_at: minutesAgo(1),
-    discord_url: threadUrl(MAIN_THREAD),
     pinned: false,
     parent: branched(BOOKLET),
   },

@@ -1,6 +1,6 @@
 import type {
   ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
-  HoldAnswerRequest, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, Opening, PairRequest, PairResponse, PickRequest, RepoResponse,
+  HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, Opening, PairRequest, PairResponse, PickRequest, RepoResponse,
   SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
@@ -119,6 +119,9 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return (await response.json()) as T;
   }
 
+  const answerHeld = (sent: string, id: string, hold: string, choice: HoldChoice) =>
+    tell<SentResponse>(`sends/${sent}/answer`, { id, hold, choice });
+
   /** The words and then the rest. The id is in the address, so the bot can answer before it has read them. */
   async function upload<T extends SentResponse>(
     path: string, text: string, { clips, pictures }: Parts, start: Opening | null = null,
@@ -225,11 +228,10 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         }
         return gone;
       },
-      outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`)),
+      outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`), answerHeld),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),
       actOn: (key, id, action, stamp) => tell("items/action", { id, key, action, stamp }),
-      answerHeld: (sent, id, hold, choice) => tell(`sends/${sent}/answer`, { id, hold, choice }),
       snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
       set: (threadId, id, settings) => tell(`threads/${threadId}/settings`, { id, ...settings }),
     },

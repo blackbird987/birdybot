@@ -50,7 +50,7 @@ export const sketches = (...names: (Sketch | null)[]) =>
 export function sketch(size: { width?: number; height?: number } | undefined): Blob {
   const found = Object.values(drawings).find(({ width, height }) => width === size?.width && height === size.height);
   if (!found) {
-    throw new Refused(410, "not_found", "The bot has no copy of this picture, and Discord does not have it any more.", null);
+    throw new Refused(410, "not_found", "The bot has no copy of this picture, and the message does not have it any more.", null);
   }
   return new Blob([drawing(found)], { type: "image/svg+xml" });
 }

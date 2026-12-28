@@ -1,4 +1,4 @@
-const ALLOWED = new Set(["http:", "https:", "discord:"]);
+const ALLOWED = new Set(["http:", "https:"]);
 
 /** The address when it is one we open, else null. Relative ones are not: in a
  * thread they point nowhere. */

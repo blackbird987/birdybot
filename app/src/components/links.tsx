@@ -1,31 +1,11 @@
-import { ChevronLeft, ExternalLink } from "lucide-react";
-import { createContext, type MouseEvent, type ReactNode, use } from "react";
+import { ChevronLeft } from "lucide-react";
+import { createContext, type MouseEvent, use } from "react";
 import { usePages, visit } from "../lib/pages";
 import { goBack, homeHref, replaceAddress, threadHref } from "../lib/router";
 import { cn } from "../lib/utils";
 import { useSidebar } from "../lib/wide";
 import { GlidingTitle, useGlide } from "./motion";
 import { buttonVariants } from "./ui/button";
-
-/** What you cannot do here yet happens in Discord, and the link says so. */
-export function DiscordLink({
-  href,
-  children = "Open in Discord",
-  variant = "soft",
-  className,
-}: {
-  href: string;
-  children?: ReactNode;
-  variant?: "need" | "soft" | "ghost";
-  className?: string;
-}) {
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant }), className)}>
-      <span>{children}</span>
-      <ExternalLink aria-hidden />
-    </a>
-  );
-}
 
 /** A tap that stays on this page, not one that opens another tab. */
 export const isPlainTap = (event: MouseEvent): boolean =>

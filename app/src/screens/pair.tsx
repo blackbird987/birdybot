@@ -14,7 +14,7 @@ function reason(error: unknown): string {
 }
 
 /**
- * Lets this device in, with a code from another device or from Discord. The link
+ * Lets this device in, with a code from another device or from the bot. The link
  * that comes with it fills it in, and it is only used after a tap: a preview that
  * opens the link must not use it up.
  */
@@ -68,8 +68,8 @@ export function PairScreen({ code: given }: { code: string }) {
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        A connected device shows your sessions, and what you write on it goes to them as if you typed it in Discord. The
-        rest still happens there.
+        A connected device shows all your sessions, and can do what you can: write to them, merge, deploy, and give out a
+        key you stored. If you lose one, take it off the list under Devices and apps.
       </p>
       {paired && <HomeLink />}
     </Message>

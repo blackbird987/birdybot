@@ -1,5 +1,6 @@
 import type {
-  ActiveSessions, FamilyDone, FamilySummary, LiveSession, RestingItem, Round, SnoozedItem, ThreadState, ThreadSummary, WaitingItem,
+  ActiveSessions, FamilyDone, FamilySummary, LiveSession, Outcome, RestingItem, Round, SnoozedItem, ThreadState, ThreadSummary,
+  WaitingItem,
 } from "../../contract";
 import { backAt } from "./later";
 import { sortWaiting } from "./waiting";
@@ -57,6 +58,8 @@ export interface Groups {
   snoozed: SnoozedItem[];
   /** What waits for the owner and is not a session. */
   notices: WaitingItem[];
+  /** What came of what the owner had done about those. */
+  outcomes: Outcome[];
 }
 
 const OTHERS_WAIT_FOR: ReadonlySet<ThreadState> = new Set(["running", "queued", "resting"]);
@@ -91,7 +94,7 @@ const goesOnAt = (resting: readonly RestingItem[]): number | null => {
  * done.
  */
 export function groupSessions(
-  { generated_at: now, waiting, running, resting, snoozed, families }: ActiveSessions,
+  { generated_at: now, waiting, running, resting, snoozed, families, outcomes }: ActiveSessions,
   threads: readonly ThreadSummary[] = [],
 ): Groups {
   const familyOf = new Map(families.flatMap((f) => [f.parent, ...f.active].map((t) => [t.id, f] as const)));
@@ -115,7 +118,7 @@ export function groupSessions(
   };
 
   const working = new Set(running.map((s) => s.thread_id));
-  const groups: Groups = { inbox: [], working: [], resting: [], pinned: [], snoozed, notices: [] };
+  const groups: Groups = { inbox: [], working: [], resting: [], pinned: [], snoozed, notices: [], outcomes };
   for (const item of sortWaiting(waiting)) {
     const { thread_id: id } = item;
     const group = waitingGroup(item, now);

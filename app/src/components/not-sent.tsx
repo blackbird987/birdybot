@@ -6,6 +6,7 @@ import type { Addressed } from "../lib/outbox";
 import type { OnItsWay } from "../lib/overlay";
 import { UNKNOWN } from "../lib/refused";
 import { placeHref } from "../lib/router";
+import { HeldChoices, heldText } from "./held";
 import { More } from "./more";
 import { Slide } from "./motion";
 import { Panel, Section } from "./panel";
@@ -23,7 +24,7 @@ export function useStuck(repo?: string): readonly Addressed[] {
   return repo === undefined ? all : all.filter((message) => message.repo === repo);
 }
 
-/** While somebody looks at them, find out whether they did arrive or were let go in Discord. */
+/** While somebody looks at them, find out whether they did arrive or were let go. */
 export function useCheck() {
   const outbox = use(LoginContext)?.outbox;
   const every = useData().every?.page ?? null;
@@ -44,8 +45,6 @@ export function useCheck() {
 /** What was just sent from here, for `layOver`. */
 export const useOnItsWay = (): readonly OnItsWay[] => useOutbox<readonly OnItsWay[]>((outbox) => outbox.onItsWay(), NONE);
 
-const WHY_HELD = "It may hold a secret, so the bot asks about it in Discord first.";
-
 function Stuck({ message }: { message: Addressed }) {
   const outbox = use(LoginContext)?.outbox;
   const note = useSentNote();
@@ -65,8 +64,9 @@ function Stuck({ message }: { message: Addressed }) {
           {pictures.length > 0 && <PicturesLine pictures={pictures} />}
           <p className="mt-1.5 flex items-start gap-1.5 text-sm text-medium">
             <StatusIcon status={status} hidden className="mt-[0.1875rem] size-3.5" />
-            <span className="min-w-0 wrap-anywhere">{held ? WHY_HELD : (problem ?? UNKNOWN)}</span>
+            <span className="min-w-0 wrap-anywhere">{held ? heldText(message) : (problem ?? UNKNOWN)}</span>
           </p>
+          {held && <HeldChoices to={to} message={message} className="mt-3" />}
         </div>
       </div>
       <div className="mt-2 flex flex-wrap justify-end gap-1">

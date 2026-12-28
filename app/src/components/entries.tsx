@@ -1,13 +1,15 @@
 import { type ReactNode, useId } from "react";
-import type { LiveSession, RestingItem, SnoozedItem, WaitingItem } from "../../contract";
+import type { LiveSession, Outcome, RestingItem, SnoozedItem, WaitingItem } from "../../contract";
 import { useData } from "../lib/data";
 import { backAt } from "../lib/later";
 import { restText } from "../lib/resting";
 import { askedAt, type Entry, type Groups, noticesText, restingText, workingText } from "../lib/sessions";
 import { waitingText } from "../lib/waiting";
+import { isGoing, Options } from "./acting";
+import { itemGoing, useItemActing, WaitMenu } from "./actions";
 import { FamilyFold } from "./family";
+import { ItemFacts } from "./item-facts";
 import { BackToInbox, LaterButton, type PutOff } from "./later";
-import { DiscordLink } from "./links";
 import { More } from "./more";
 import { FoldArrow, Slide, Unfold, useFold } from "./motion";
 import { NotSent, useStuck } from "./not-sent";
@@ -66,7 +68,10 @@ function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
   const waits = rest ?? resting[0];
   if (waits) {
     const to = about(entry, waits);
-    return { status: statusOf("resting"), to, line: saying(to, waits, restText(waits, now)), from };
+    return {
+      status: statusOf("resting"), to, line: saying(to, waits, restText(waits, now)), from,
+      side: <WaitMenu key={waits.id} item={waits} />,
+    };
   }
   const shown = family?.parent ?? thread;
   return {
@@ -122,28 +127,65 @@ function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string
   });
 }
 
+/** One of them. What it is about and what can be done opens in place. */
+function Notice({ item, here, alone }: { item: WaitingItem; here: string | undefined; alone: boolean }) {
+  const { key, kind, title, repo, detail, since, busy, about } = item;
+  const now = useData().now();
+  const [open, toggle] = useFold(`notice:${key}`, alone);
+  // Not in what opens: a tap goes on when that is closed again.
+  const { acting, options } = useItemActing(item);
+  const going = busy ? itemGoing(item) : isGoing(acting.attempt) ? acting.attempt.option.words.going : null;
+  return (
+    <li className="bg-card">
+      <Row
+        status={going === null ? waitingStatus(kind) : { ...statusOf("running"), label: going }}
+        to={{ id: null, title, repo }}
+        place={PLACE}
+        here={here}
+        line={going ?? waitingText(item, now)}
+        time={since}
+        fold={{ open, toggle }}
+      />
+      {open && (
+        <Unfold>
+          <div className="space-y-3.5 ps-[3.4375rem] pe-4 pb-4 text-[0.9375rem] leading-[1.45] text-medium">
+            {about.length === 0 && detail && <p className="wrap-anywhere">{detail}</p>}
+            {kind === "account" && <p>This is the one thing that has to be done in Discord: type /auth there and log in.</p>}
+            <ItemFacts item={item} />
+            {options.length > 0 && <Options acting={acting} options={options} />}
+          </div>
+        </Unfold>
+      )}
+    </li>
+  );
+}
+
 /** What waits and is not a session, so it leads nowhere. */
 export function NoticeRows({ items, here }: { items: readonly WaitingItem[]; here?: string | undefined }) {
-  const now = useData().now();
   return (
     <Slide>
       <Panel>
         <ul className="divided">
           {items.map((item) => (
-            <li key={item.key} className="bg-card">
-              <Row
-                status={waitingStatus(item.kind)}
-                to={{ id: null, title: item.title, repo: item.repo }}
-                place={PLACE}
-                here={here}
-                line={waitingText(item, now)}
-                time={item.since}
-              />
-              {item.discord_url && (
-                <div className="px-4 pb-3">
-                  <DiscordLink href={item.discord_url}>Open in Discord</DiscordLink>
-                </div>
-              )}
+            <Notice key={item.key} item={item} here={here} alone={items.length === 1} />
+          ))}
+        </ul>
+      </Panel>
+    </Slide>
+  );
+}
+
+/** What came of something that took a while. The bot says it for a quarter of an hour. */
+export function OutcomeRows({ items, here }: { items: readonly Outcome[]; here?: string | undefined }) {
+  return (
+    <Slide>
+      <Panel>
+        <ul className="divided">
+          {items.map(({ key, repo, title, text, ok, at }) => (
+            <li key={key} className="bg-card">
+              <Row status={statusOf(ok ? "completed" : "failed")} to={{ id: null, title, repo }} place={PLACE} here={here} time={at} />
+              {/* All of it: an error that is cut off says nothing. */}
+              {text && <p className="-mt-1.5 ps-[3.4375rem] pe-4 pb-3 text-sm text-medium wrap-anywhere whitespace-pre-line">{text}</p>}
             </li>
           ))}
         </ul>
@@ -219,7 +261,7 @@ const Lines = ({ children }: { children: ReactNode }) => <div className="space-y
  * `here`: the project whose page this is.
  */
 export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }) {
-  const { inbox, working, resting, pinned, snoozed, notices } = groups;
+  const { inbox, working, resting, pinned, snoozed, notices, outcomes } = groups;
   const now = useData().now();
   const stuck = useStuck(here);
   const heading = useId();
@@ -242,6 +284,7 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
             <NoticeRows items={notices} here={here} />
           </Folded>
         )}
+        {outcomes.length > 0 && <OutcomeRows items={outcomes} here={here} />}
       </Lines>
       {inbox.length > 0 && (
         <Slide>

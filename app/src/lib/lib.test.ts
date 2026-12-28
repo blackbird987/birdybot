@@ -4,12 +4,13 @@ import { fixtureData } from "../../fixtures/client";
 import { busyHome, MAIN_THREAD } from "../../fixtures/home";
 import { mainThread } from "../../fixtures/main-thread";
 import { copyText } from "./copy";
-import { branchButtons, openPoints, threadFacts } from "./facts";
+import { threadFacts } from "./facts";
 import { foldThread } from "./fold";
 import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
 import { PROJECT_COLORS, projectColor } from "./project";
 import { askHref, familyHref, homeHref, liveHref, newHref, pageAddress, parseRoute, repoHref, rowHref, threadHref } from "./router";
+import { asksOwner } from "./turns";
 import { sortWaiting, WAITING_KINDS, waitingLabel } from "./waiting";
 
 describe("copyText", () => {
@@ -53,9 +54,9 @@ describe("copyText", () => {
   });
 });
 
-it("only opens http, https and discord addresses", () => {
+it("only opens http and https addresses", () => {
   expect(safeUrl("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
-  expect(safeUrl("discord://discord.com/channels/1")).not.toBeNull();
+  expect(safeUrl("discord://channels/1")).toBeNull();
   for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "file:///x", "/x", "x", "", undefined, 3]) {
     expect(safeUrl(bad), String(bad)).toBeNull();
   }
@@ -146,28 +147,12 @@ describe("facts of a thread", () => {
     expect(facts.cost).toBeCloseTo(10.1435);
     expect(facts.branch).toBe("work/t-902");
   });
-  it("lists what is open, without what only changes the view", () => {
+  it("asks only what can be answered in the conversation itself", () => {
     const r = recorder("1", 1);
-    r.add(3, "result", "Which one?", { buttons: [choices("q-1", "A", "B"), [{ label: "Mode", data: "mode:q-1" }]] }, { msg: 1 });
-    r.add(2, "message", "**Paused.** Look first.", { buttons: [[{ label: "Go on", data: "continue_autopilot:1" }, { label: "Done", data: "done:1" }]] }, { msg: 2 });
-    expect(openPoints(foldThread(r.events))).toEqual(["Pick one: A, B", "Go on or Done: Paused. Look first."]);
-  });
-  it("leaves a branch to the bot, which knows whether it is still there", () => {
-    const merge = { label: "Merge", data: "merge:1" };
-    const discard = { label: "Discard", data: "discard:1" };
-    const r = recorder("1", 1);
-    r.add(9, "message", "Held.", { buttons: [[merge, discard]] }, { msg: 1 });
-    expect(openPoints(foldThread(r.events))).toEqual([]);
-    expect(branchButtons(foldThread(r.events))).toEqual(["Merge", "Discard"]);
-    // The last one that offers something counts, and one that was used offers nothing.
-    r.add(8, "message", "It failed.", { buttons: [[{ label: "Resolve", data: "resolve:1" }, { ...merge, label: "Try again" }]] }, { msg: 2 });
-    expect(openPoints(foldThread(r.events))).toEqual(["Resolve: It failed."]);
-    expect(branchButtons(foldThread(r.events))).toEqual(["Try again"]);
-    r.add(7, "tap", "Try again", { callback: "merge:1", label: "Try again" }, { msg: 2 });
-    expect(openPoints(foldThread(r.events))).toEqual([]);
-    expect(branchButtons(foldThread(r.events))).toEqual(["Merge", "Discard"]);
-    r.add(6, "tap", "Merge", { callback: "merge:1", label: "Merge" }, { msg: 1 });
-    expect(branchButtons(foldThread(r.events))).toEqual([]);
+    r.add(9, "result", "Which one?", { buttons: [choices("q-1", "A", "B"), [{ label: "Mode", data: "mode:q-1" }]] }, { msg: 1 });
+    // What else can be done now is up to the bot: an old message only knows what could be done then.
+    r.add(8, "message", "Held.", { buttons: [[{ label: "Merge", data: "merge:1" }, { label: "Done", data: "done:1" }]] }, { msg: 2 });
+    expect(foldThread(r.events).map(asksOwner)).toEqual([true, false]);
   });
   it("knows no cost when nobody named one", () => {
     expect(threadFacts([])).toEqual({ cost: null, branch: null });

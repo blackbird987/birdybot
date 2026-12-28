@@ -23,8 +23,6 @@ export interface WaitingItem {
   back_at: number | null;
   /** Its repo is hidden. */
   hidden: boolean;
-  /** Where to answer it: its thread, or the card of something without one. */
-  discord_url: string | null;
   /**
    * What can be done about it from here. Only for what is not a session: what can
    * be done to one is in its `ThreadActions`.
@@ -193,7 +191,6 @@ export interface ThreadSummary {
   /** The last thing said, one line of plain text. */
   last_line: string;
   last_activity_at: number;
-  discord_url: string;
   /** The owner keeps it at hand: it never moves to the archive. */
   pinned: boolean;
   parent: ParentLink | null;

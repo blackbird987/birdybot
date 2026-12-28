@@ -3,8 +3,8 @@ import type { ThreadEvent } from "../../contract";
 import { choices, fakeId, recorder } from "../../fixtures/build";
 import { mainThread } from "../../fixtures/main-thread";
 import { oddThread } from "../../fixtures/odd-thread";
-import { openPoints } from "./facts";
 import { foldThread, groupTurns, isOpenQuestion, PURGED_TEXT, type ViewItem } from "./fold";
+import { asksOwner } from "./turns";
 
 type Add = ReturnType<typeof recorder>["add"];
 
@@ -294,7 +294,7 @@ describe("questions", () => {
       add(1, "message", "Held", { delivered: false, buttons: [[{ label: "Retry", data: "retry:1" }]] });
     });
     expect(items).toHaveLength(2);
-    expect(openPoints(items)).toEqual([]);
+    expect(items.some(asksOwner)).toBe(false);
   });
 
   it("offers a merge again when it failed, but a question is asked once", () => {

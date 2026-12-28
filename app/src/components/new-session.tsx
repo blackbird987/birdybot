@@ -12,7 +12,7 @@ import { Button, buttonVariants } from "./ui/button";
 function Projects({ repos, close }: { repos: readonly RepoSummary[]; close: () => void }) {
   const [text, setText] = useState("");
   const found = byRecent(named(repos, text));
-  if (repos.length === 0) return <Empty>No projects yet. Add one in Discord with /repo add.</Empty>;
+  if (repos.length === 0) return <Empty>No projects yet. A project is added by asking any session for it.</Empty>;
   return (
     <form
       role="search"
@@ -55,6 +55,7 @@ function Projects({ repos, close }: { repos: readonly RepoSummary[]; close: () =
           ))}
         </ul>
       </Panel>
+      <p className="px-2 pt-3 text-sm text-muted-foreground">Not here yet? Ask any session to add the project.</p>
     </form>
   );
 }

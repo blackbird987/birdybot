@@ -620,7 +620,7 @@ class Api:
         try:
             found = await self._pictures.get(tid, event, at)
         except Gone:
-            raise Refused(410, "not_found", "The bot has no copy of this picture, and Discord does not have it any more.") from None
+            raise Refused(410, "not_found", "The bot has no copy of this picture, and the message does not have it any more.") from None
         except NotNow:
             raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
         if found is None:
@@ -945,8 +945,8 @@ class Api:
             gone = await self._source.run(
                 lambda: self._access.forget_id(request.match_info["id"], with_those_it_added=those_too))
         except LastDevice:
-            raise Refused(409, "stale", "Nobody could open the app after that. Add another device first, "
-                                        "or use /app forget in Discord.") from None
+            raise Refused(409, "stale", "Nobody could open the app after that. Connect another device "
+                                        "first.") from None
         except DevicesUnreadable:
             raise Refused(503, "unavailable", _NO_LIST) from None
         except OSError:

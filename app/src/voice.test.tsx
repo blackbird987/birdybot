@@ -333,7 +333,7 @@ describe("voice clips", () => {
 
 describe("the microphone button", () => {
   it.each([
-    ["on a plain http page", () => vi.stubGlobal("isSecureContext", false), /needs the https address.*\/app pair/],
+    ["on a plain http page", () => vi.stubGlobal("isSecureContext", false), /needs the https address.*under Devices and apps/],
     ["in a browser without a recorder", () => vi.stubGlobal("MediaRecorder", undefined), /This browser can't record/],
     ["when the bot has no key", () => void (hears = false), /needs an OpenAI key/],
   ])("explains itself %s", async (_, set, why) => {

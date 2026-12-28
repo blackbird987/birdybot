@@ -49,7 +49,6 @@ from bot.store.records import DeployState
 from bot.store.state import StateStore
 
 MIN, HOUR, DAY = 60.0, 3600.0, 86400.0
-GUILD, LOBBY = "1", "2"
 
 
 def iso(at: float) -> str:
@@ -250,7 +249,7 @@ class Stage:
 
     def look(self) -> capture.Capture:
         return capture.take(store=self.store, runner=self.runner, forum_projects=self.projects,
-                            now=self.now, guild_id=GUILD, lobby_id=LOBBY, desk=self.desk)
+                            now=self.now, desk=self.desk)
 
     async def read_usage(self) -> list[AccountUsage]:
         return self.usage

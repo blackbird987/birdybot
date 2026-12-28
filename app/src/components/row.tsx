@@ -4,7 +4,8 @@ import type { ThreadSummary } from "../../contract";
 import { useData } from "../lib/data";
 import { shortAgo } from "../lib/format";
 import { cn } from "../lib/utils";
-import { type Heading, ThreadLink } from "./links";
+import { type Heading, ThreadLink, WHOLE_ROW } from "./links";
+import { FoldArrow } from "./motion";
 import { ProjectName } from "./project";
 import { type Status, StatusIcon } from "./status";
 
@@ -27,6 +28,18 @@ export function RowTitle({ to, place }: { to: RowTo; place: string }) {
   const heading = leadsTo(to);
   return heading ? <ThreadLink to={heading} place={place} /> : <span className="line-clamp-2 wrap-anywhere">{to.title}</span>;
 }
+
+/** For a row that opens in place instead of leading somewhere. */
+export interface RowFold {
+  open: boolean;
+  toggle(): void;
+}
+
+const FoldTitle = ({ title, fold: { open, toggle } }: { title: string; fold: RowFold }) => (
+  <button type="button" aria-expanded={open} onClick={toggle} className={cn(WHOLE_ROW, "block w-full text-start")}>
+    <span className={cn("wrap-anywhere", !open && "line-clamp-2")}>{title}</span>
+  </button>
+);
 
 /** The project in its colour, then how it stands. */
 export function SubLine({ repo, here, children }: { repo: string | null; here?: string | undefined; children?: ReactNode }) {
@@ -54,16 +67,18 @@ export interface RowProps {
   from?: Heading | null | undefined;
   /** At the end of the row, something to tap besides the row itself. */
   side?: ReactNode;
+  /** A tap opens what is under it. */
+  fold?: RowFold | undefined;
 }
 
-export function RowHead({ status, to, place, here, line, time, from, side }: RowProps) {
+export function RowHead({ status, to, place, here, line, time, from, side, fold }: RowProps) {
   const now = useData().now();
   return (
     <div className="flex items-center gap-[0.8125rem]">
       <StatusIcon status={status} />
       <div className="min-w-0 flex-1">
         <h3 className="leading-[1.35] font-semibold tracking-[-0.018em]">
-          <RowTitle to={to} place={place} />
+          {fold ? <FoldTitle title={to.title} fold={fold} /> : <RowTitle to={to} place={place} />}
         </h3>
         <SubLine repo={to.repo} here={here}>
           {line}
@@ -88,6 +103,7 @@ export function RowHead({ status, to, place, here, line, time, from, side }: Row
         </time>
       )}
       {side}
+      {fold && <FoldArrow open={fold.open} />}
     </div>
   );
 }

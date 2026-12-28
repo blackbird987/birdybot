@@ -1,12 +1,13 @@
 import { Bot, ChevronRight, Network } from "lucide-react";
 import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
-import { type Act, ActingContext, BranchCard, StopRun, useActing } from "../components/actions";
+import type { FamilySummary, LiveSession, SessionAction, ThreadSummary } from "../../contract";
+import { type Act, useActing } from "../components/acting";
+import { ActingContext, BranchFrom, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct } from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
 import { GalleryContext } from "../components/gallery";
 import { LaterButton } from "../components/later";
-import { DiscordLink, type Heading } from "../components/links";
+import type { Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../components/motion";
 import { ToNewest, useNewest } from "../components/newest";
@@ -17,13 +18,13 @@ import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
 import { Viewer } from "../components/viewer";
 import { type ThreadView, useData, useThread } from "../lib/data";
-import { branchButtons, costOf, dollars, openPoints, threadFacts } from "../lib/facts";
+import { costOf, dollars, threadFacts } from "../lib/facts";
 import {
   type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn,
   type ViewItem,
 } from "../lib/fold";
 import { date, headline, minutes, when } from "../lib/format";
-import { LoginContext } from "../lib/login";
+import { LoginContext, onlySample } from "../lib/login";
 import { LIVE } from "../lib/newest";
 import { NoteContext, useLeave } from "../lib/note";
 import { usePageMemory } from "../lib/pages";
@@ -192,34 +193,37 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
 }
 
 /** `pictures`: what was posted with it. */
-function Answer({ item, pictures, thread }: { item: AnswerItem; pictures: readonly FilesItem[]; thread: ThreadSummary }) {
-  const asks = asksOwner(item);
-  const { before, question } = asks && isOpenQuestion(item) ? splitQuestion(item.body) : { before: item.body, question: null };
+function Answer({ item, pictures }: { item: AnswerItem; pictures: readonly FilesItem[] }) {
+  const asks = isOpenQuestion(item);
+  const { before, question } = asks ? splitQuestion(item.body) : { before: item.body, question: null };
   const cost = costOf(item);
   return (
     <article className="space-y-3">
       <MessageBody item={item} text={before} />
       {pictures.map((posted) => (
-        <Posted key={posted.key} item={posted} thread={thread} />
+        <Posted key={posted.key} item={posted} />
       ))}
       <Flags item={item} />
-      <Time ts={item.ts}>
-        {item.meta.Duration && `, took ${item.meta.Duration}`}
-        {cost !== null && `, ${dollars(cost)}`}
-      </Time>
+      <div className="flex min-h-5 flex-wrap items-center gap-x-1">
+        <Time ts={item.ts}>
+          {item.meta.Duration && `, took ${item.meta.Duration}`}
+          {cost !== null && `, ${dollars(cost)}`}
+        </Time>
+        {item.messageId !== null && <BranchFrom message={item.messageId} />}
+      </div>
       {asks && (
-        <Ask item={item} discordUrl={thread.discord_url}>
-          <p className="wrap-anywhere">{question ?? (isOpenQuestion(item) ? "Pick one" : "This waits for you")}</p>
+        <Ask item={item}>
+          <p className="wrap-anywhere">{question ?? "Pick one"}</p>
         </Ask>
       )}
     </article>
   );
 }
 
-function Posted({ item, thread }: { item: ContentItem; thread: ThreadSummary }) {
-  if (asksOwner(item)) {
+function Posted({ item }: { item: ContentItem }) {
+  if (isOpenQuestion(item)) {
     return (
-      <Ask item={item} discordUrl={thread.discord_url}>
+      <Ask item={item}>
         <MessageBody item={item} />
         <Flags item={item} />
       </Ask>
@@ -238,11 +242,11 @@ function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: read
     case "said":
       return item.automated ? <Prompt item={item} /> : <Bubble item={item} thread={thread} />;
     case "answer":
-      return <Answer item={item} pictures={pictures} thread={thread} />;
+      return <Answer item={item} pictures={pictures} />;
     case "note":
     case "card":
     case "files":
-      return <Posted item={item} thread={thread} />;
+      return <Posted item={item} />;
     case "tap":
       return (
         <p className="ms-auto w-fit max-w-[85%] rounded-[1.25rem_1.25rem_0.375rem_1.25rem] border px-[0.9375rem] py-2 text-[0.9375rem] text-medium wrap-anywhere">
@@ -275,7 +279,7 @@ function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boo
 
 /** An earlier turn: one line until you want to read it. */
 function OlderTurn({ turn, thread }: { turn: Turn; thread: ThreadSummary }) {
-  const [open, toggle] = useFold(`turn:${turn.key}`, openPoints(turn.items).length > 0);
+  const [open, toggle] = useFold(`turn:${turn.key}`, turn.items.some(asksOwner));
   return (
     <section>
       <h2>
@@ -311,10 +315,9 @@ function NothingRecorded({ view: { thread, log_started_at: started } }: { view: 
       {thread.last_line && <p className="text-medium wrap-anywhere">{thread.last_line}</p>}
       <p className="text-sm text-muted-foreground">
         {started === null
-          ? "What was said is only in Discord."
-          : `Recording started on ${date(started)}. This session is older, so what was said is only in Discord.`}
+          ? "What was said is not here."
+          : `Recording started on ${date(started)}, and this session is older.`}
       </p>
-      <DiscordLink href={thread.discord_url}>Read it in Discord</DiscordLink>
     </section>
   );
 }
@@ -347,11 +350,8 @@ function ThreadStart({ view }: { view: ThreadView }) {
   return (
     <div className="pb-3">
       <p className="text-sm text-muted-foreground">
-        Recording started on {date(view.log_started_at)}. What was said before that is only in Discord.
+        Recording started on {date(view.log_started_at)}. What was said before that is not here.
       </p>
-      <DiscordLink href={view.thread.discord_url} variant="ghost" className="-ms-3">
-        Read the start in Discord
-      </DiscordLink>
     </div>
   );
 }
@@ -406,13 +406,13 @@ function FamilyStrip({ family, id }: { family: FamilySummary; id: string }) {
 }
 
 /** Also there while the messages are not, from what the row said that led here. */
-const Header = ({ heading, state, live, later, children }: {
+const Header = ({ heading, state, live, menu, children }: {
   heading: Heading;
   state: string | null;
   /** Its project has a Live page. */
   live: boolean;
-  /** The way to put it off, where that can be done. */
-  later?: ReactNode;
+  /** What can be done to all of it. */
+  menu?: ReactNode;
   children?: ReactNode;
 }) => (
   <TopBar
@@ -433,7 +433,7 @@ const Header = ({ heading, state, live, later, children }: {
     side={
       <>
         {live && <LiveLink repo={heading.repo} />}
-        {later}
+        {menu}
       </>
     }
   >
@@ -456,9 +456,9 @@ function useFirstWhole(turns: readonly Turn[]): number {
   return first;
 }
 
-function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
+function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
   const { thread, live, items, actions } = view;
-  const acting = useActing(act, actions);
+  const acting = useActing(act, sessionOffer(actions));
   const turns = groupTurns(items);
   const arrived = useMemo(
     () => new Set(items.flatMap((item) => (item.type === "said" && item.clientId !== null ? [item.clientId] : []))),
@@ -468,8 +468,6 @@ function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
   const last = turns.at(-1);
   // It can have started on an earlier page, and then there is no run to put it with.
   const shown = last?.items.some((item) => item.type === "run" && !isRunOver(item.state));
-  // Only the last turn still counts, and only when nothing else here says where to go.
-  const elsewhere = thread.state === "waiting" && openPoints(items).length === 0 ? branchButtons(last?.items ?? []) : [];
   const page = (
     <main className="px-4 pt-3">
       {last ? <ThreadStart view={view} /> : <NothingRecorded view={view} />}
@@ -495,13 +493,8 @@ function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
           <StopRun />
         </section>
       )}
-      <OnTheWay
-        to={thread.id}
-        about={thread}
-        discord={thread.discord_url}
-        arrived={arrived}
-      />
-      <BranchCard branch={actions.branch} elsewhere={elsewhere} discordUrl={thread.discord_url} />
+      <OnTheWay to={thread.id} about={thread} arrived={arrived} />
+      <ThreadEnd view={view} />
       <Facts view={view} />
     </main>
   );
@@ -536,16 +529,15 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
   const answered = useAnswered(heading);
   const leave = useLeave();
   const later = view?.actions.later;
-  const pick = useMemo<Pick | null>(
-    () =>
-      login &&
-      (async (tap, button) => {
-        const { at } = await login.pick(id, tap, button).finally(refresh);
-        answered(at);
-      }),
+  const pick = useMemo<Pick>(
+    () => async (tap, button) => {
+      if (!login) return onlySample();
+      const { at } = await login.pick(id, tap, button).finally(refresh);
+      answered(at);
+    },
     [login, id, refresh, answered],
   );
-  const act: Act | null = login && ((tap, action, run) => login.act(id, tap, { action, target: run }).finally(refresh));
+  const act = useSessionAct(heading, { refresh });
   useTitle(heading?.title ?? "Thread");
   const newest = useNewest(root, loaded);
   if (loaded.state === "ready" && !view) {
@@ -562,13 +554,18 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
           heading={heading}
           state={view && (view.live?.state ?? view.thread.state)}
           live={view?.live_page ?? false}
-          later={
-            later && (
-              <LaterButton
-                session={{ id, title: heading.title, until: later.until }}
-                className="-me-2"
-                onDone={(until) => until !== null && leave()}
-              />
+          menu={
+            view && (
+              <>
+                {later && (
+                  <LaterButton
+                    session={{ id, title: heading.title, until: later.until }}
+                    className="last:-me-2"
+                    onDone={(until) => until !== null && leave()}
+                  />
+                )}
+                <SessionMenu session={heading} actions={view.actions} refresh={refresh} />
+              </>
             )
           }
         >

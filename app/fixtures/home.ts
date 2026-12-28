@@ -2,7 +2,7 @@ import type {
   ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoResponse, RepoSummary, ThreadState, ThreadSummary, WaitingItem,
 } from "../contract";
 import { groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
-import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
+import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW } from "./build";
 import { BOOKLET, branched, liveMembers, members, parents, thread } from "./families";
 import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
@@ -85,14 +85,13 @@ export const summaries: ThreadSummary[] = [
       state: stateOf(w),
       last_line: w.detail,
       last_activity_at: w.since ?? NOW,
-      discord_url: threadUrl(w.thread_id!),
       pinned: w.title === "Ferry times in spring",
       parent: w.title === "Moon phase on the chart" ? branched(BOOKLET) : null,
     })),
   ...resting.filter(({ why }) => why !== "others").map(({ thread_id, repo, title, what, since }) =>
-    ({ ...thread(0, repo, title, "resting", what, since), id: thread_id, discord_url: threadUrl(thread_id) })),
+    ({ ...thread(0, repo, title, "resting", what, since), id: thread_id })),
   ...snoozed.map(({ thread_id, repo, title, detail, since }) =>
-    ({ ...thread(0, repo!, title, "snoozed", detail, since!), id: thread_id!, discord_url: threadUrl(thread_id!) })),
+    ({ ...thread(0, repo!, title, "snoozed", detail, since!), id: thread_id! })),
   ...parents,
   ...members,
   ...older,

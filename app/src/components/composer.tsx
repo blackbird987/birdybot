@@ -9,7 +9,7 @@ import { projectColor } from "../lib/project";
 import { UNKNOWN } from "../lib/refused";
 import { parseRoute, placeHref, replaceAddress } from "../lib/router";
 import { cn } from "../lib/utils";
-import { DiscordLink } from "./links";
+import { HeldChoices, heldText } from "./held";
 import { Markdown } from "./markdown";
 import { useCheck } from "./not-sent";
 import { Outdated } from "./page";
@@ -247,11 +247,9 @@ const NOTHING: readonly Unsent[] = [];
 const NONE: ReadonlySet<string> = new Set();
 
 /** What you sent from here, until the thread itself has it. `arrived` is what it has. */
-export function OnTheWay({ to, about, discord = null, arrived = NONE }: {
+export function OnTheWay({ to, about, arrived = NONE }: {
   to: string;
   about: About;
-  /** Where the thread is in Discord, null when there is none yet. */
-  discord?: string | null;
   arrived?: ReadonlySet<string>;
 }) {
   const outbox = use(LoginContext)?.outbox;
@@ -269,9 +267,9 @@ export function OnTheWay({ to, about, discord = null, arrived = NONE }: {
       {waiting.map((message) => (
         <Waiting
           key={message.id}
+          to={to}
           message={message}
           repo={about.repo}
-          discord={discord}
           retry={() => sent(outbox.retry(to, message.id))}
           remove={() => outbox.remove(to, [message.id])}
           leaveOut={(partId) => outbox.leaveOut(to, message.id, partId)}
@@ -287,10 +285,10 @@ function Checking() {
   return null;
 }
 
-function Waiting({ message, repo, discord, retry, remove, leaveOut }: {
+function Waiting({ to, message, repo, retry, remove, leaveOut }: {
+  to: string;
   message: Unsent;
   repo: string;
-  discord: string | null;
   retry: () => void;
   remove: () => void;
   leaveOut: (partId: string) => void;
@@ -340,17 +338,13 @@ function Waiting({ message, repo, discord, retry, remove, leaveOut }: {
         {state === "held" && (
           <p className="flex items-start gap-1.5 text-medium">
             <StatusIcon status={statusOf("waiting")} hidden className="mt-px size-4" />
-            <span className="min-w-0">This may hold a secret, so it was not sent yet.</span>
+            <span className="min-w-0 wrap-anywhere">{heldText(message)}</span>
           </p>
         )}
       </div>
+      {state === "held" && <HeldChoices to={to} message={message} className="items-end" />}
       {(state === "failed" || state === "held") && (
         <div className="flex flex-wrap justify-end gap-2">
-          {state === "held" && discord && (
-            <DiscordLink href={discord} variant="need">
-              Answer in Discord
-            </DiscordLink>
-          )}
           <Button onClick={retry}>Try again</Button>
           <Button variant="ghost" onClick={remove}>
             Remove

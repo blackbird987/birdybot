@@ -1,4 +1,3 @@
-import { openActions, openPoints } from "./facts";
 import {
   type FilesItem, isContent, isOpenQuestion, isRunOver, type NoteItem, type RunItem, type SaidItem, type Turn, type ViewItem,
 } from "./fold";
@@ -6,7 +5,7 @@ import { headline } from "./format";
 
 /** How a turn stands: its last run, unless something in it waits on the owner. */
 export function turnState(turn: Turn): string {
-  if (openPoints(turn.items).length > 0) return "waiting";
+  if (turn.items.some(asksOwner)) return "waiting";
   if (turn.answer?.status === "failed") return "failed";
   const run = turn.items.findLast((item) => item.type === "run");
   return run?.state ?? (turn.opener && !turn.answer ? "unanswered" : "completed");
@@ -63,8 +62,7 @@ export interface StepsBlock {
 export type Block = StepsBlock | { type: "item"; key: string; item: ViewItem; pictures: FilesItem[] };
 
 /** Whether this has to stand out, instead of being one step among others. */
-export const asksOwner = (item: ViewItem): boolean =>
-  isContent(item) && (isOpenQuestion(item) || openActions(item).length > 0);
+export const asksOwner = (item: ViewItem): boolean => isContent(item) && isOpenQuestion(item);
 
 const isStep = (item: ViewItem): boolean => {
   if (item.type === "note" || item.type === "files") return !asksOwner(item) && item.delivered;

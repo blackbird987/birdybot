@@ -183,6 +183,42 @@ def test_nothing_private() -> None:
 MANIFEST_LINK = '<link rel="manifest" href="./app.webmanifest" />'
 
 
+# Where the app may still name Discord, and why there is no way around it.
+NAMES_DISCORD = {
+    "app/src/screens/pair.tsx": "a first code comes from /app pair when no device is connected",
+    "app/src/components/entries.tsx": "a Claude account is logged in there",
+}
+_COMMENT = re.compile(r"/\*.*?\*/|(?<![:\"'`])//[^\n]*", re.S)
+
+
+def leads_to_discord(name: str, text: str) -> str | None:
+    """Everything is done in the app itself, so it neither links there nor sends somebody there."""
+    if "discord.com" in text or "discord://" in text.lower():
+        return "holds an address of Discord"
+    if "discord" in _COMMENT.sub("", text).lower() and name not in NAMES_DISCORD:
+        return "names Discord to whoever uses the app"
+    return None
+
+
+def test_no_way_out() -> None:
+    print("The app sends nobody to Discord")
+    check("a link is found", leads_to_discord("a.tsx", 'href="https://discord.com/x"'))
+    check("and a sentence", leads_to_discord("a.tsx", "<p>Answer it in Discord</p>"))
+    check("a comment is not shown to anybody", leads_to_discord("a.tsx", "/* Like Discord. */ // Discord too\nconst a = 1;") is None)
+    shown = [
+        p.relative_to(ROOT).as_posix()
+        for p in sorted((APP / "src").rglob("*"))
+        if p.suffix in (".ts", ".tsx", ".css") and not re.search(r"\.test\.|/test-", p.as_posix())
+    ]
+    check("there are files to look at", len(shown) > 50, str(len(shown)))
+    for name in shown:
+        problem = leads_to_discord(name, (ROOT / name).read_text(encoding="utf-8"))
+        if problem:
+            check(f"{name} stays in the app", False, problem)
+    for name in NAMES_DISCORD:
+        check(f"{name} still has to", name in shown and "Discord" in _COMMENT.sub("", (ROOT / name).read_text(encoding="utf-8")))
+
+
 def test_manifest() -> None:
     print("what a browser installs the page with")
     public = APP / "public"
@@ -443,6 +479,7 @@ def test_app(npm: str, out: Path) -> None:
 def main() -> int:
     test_icon_rule()
     test_nothing_private()
+    test_no_way_out()
     test_manifest()
     with tempfile.TemporaryDirectory() as folder:
         tmp = Path(folder).resolve()

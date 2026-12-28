@@ -24,6 +24,9 @@ Element.prototype.scrollIntoView = vi.fn();
 // Every test comes in as if the address was typed.
 beforeEach(() => history.replaceState(null, "", "#/"));
 
+/** What a tap says as long as there is no bot behind it. */
+const SAMPLE = "This is sample data, so nothing happens.";
+
 const loaded = () => waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
 
 async function open(hash: string, data: AppData = fixtureData) {
@@ -58,7 +61,7 @@ const openWorking = () => fireEvent.click(screen.getByRole("button", { name: /^\
 function expectHarmless(container: HTMLElement) {
   expect(container.querySelector("script, iframe, img, object, embed, [onerror], [onclick]")).toBeNull();
   for (const a of container.querySelectorAll("a")) {
-    expect(a.getAttribute("href")).toMatch(/^(#\/|https?:|discord:)/);
+    expect(a.getAttribute("href")).toMatch(/^(#\/|https?:)/);
     if (!a.getAttribute("href")!.startsWith("#")) expect(a.rel).toBe("noopener noreferrer");
   }
   // The one place to write is the app's own, and here it does nothing.
@@ -541,8 +544,6 @@ describe("a thread", () => {
     const container = await open(threadHref(id));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
     expectHarmless(container);
-    fireEvent.click(screen.getByRole("button", { name: "Settings of this session" }));
-    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
   });
 
   it("draws the rare things", async () => {
@@ -575,14 +576,13 @@ describe("a thread", () => {
     expect(old.textContent).toContain("Nothing was recorded here");
     expect(old.textContent).toContain("A thread from before the recording.");
     expect(old.textContent).toContain("Recording started on");
-    expect(within(old).getByRole("link", { name: /Read it in Discord/ })).toBeTruthy();
     cleanup();
     const half: AppData = {
       ...fixtureData,
       thread: async (id, r) => ({ ...(await fixtureData.thread(id, r))!, log_started_at: NOW - 3600 }),
     };
     await open(threadHref(MAIN_THREAD), half);
-    expect(screen.getByRole("link", { name: /Read the start in Discord/ })).toBeTruthy();
+    expect(screen.getByText(/What was said before that is not here/)).toBeTruthy();
   });
 
   it("says when it does not exist", async () => {
@@ -596,34 +596,28 @@ describe("a thread", () => {
     expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
     expect(container.querySelectorAll("[aria-label='Sent from here']")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Settings of this session" }));
-    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
     // What it is set to is there to see, not to change.
     expect(screen.getByRole("button", { name: "Build", pressed: true })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Plan, default", pressed: false })).toHaveProperty("disabled", true);
   });
 
-  it("with sample data asks on an amber card, and answers go to Discord", async () => {
+  it("asks on an amber card, and with sample data an answer goes nowhere", async () => {
     const asks = busyHome.waiting.find((w) => w.kind === "choice_pick" && w.thread_id)!;
     await open(threadHref(asks.thread_id!));
-    const link = screen.getAllByRole("link", { name: /Answer in Discord/ })[0]!;
-    expect(link.getAttribute("href")).toMatch(/^(https:\/\/discord\.com|discord:)/);
-    expect(screen.queryByRole("button", { name: "The first" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "The first" }));
+    await screen.findByText(SAMPLE);
   });
 });
 
 describe("with sample data nothing is merged or stopped", () => {
-  it("shows the branch, and leaves it to Discord", async () => {
+  it("shows the branch, and does nothing with it", async () => {
     const held = busyHome.waiting.find((w) => w.kind === "merge_held" && w.thread_id)!;
     await open(threadHref(held.thread_id!));
     const card = screen.getByRole("region", { name: "Branch" });
     expect(card.textContent).toContain("Merge this work?");
-    expect(within(card).getByRole("link", { name: /Merge or Discard in Discord/ })).toBeTruthy();
-    expect(within(card).queryAllByRole("button")).toEqual([]);
-  });
-
-  it("offers no stop", async () => {
-    await open(threadHref(MAIN_THREAD));
-    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Merge" }));
+    await within(card).findByText(SAMPLE);
+    expect(within(card).getByRole("button", { name: "Merge" })).toBeTruthy();
   });
 });
 

@@ -142,7 +142,7 @@ export function NewScreen({ name }: { name: string }) {
   if (page?.settings === null) {
     return (
       <Message title="No session can start here">
-        <p className="text-medium">The bot does not know this project any more. Add it again in Discord with /repo add.</p>
+        <p className="text-medium">The bot does not know this project any more. Ask any other session to add it again.</p>
         <HomeLink />
       </Message>
     );

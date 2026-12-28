@@ -1,13 +1,14 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  ChosenSettings, CodeResponse, HoldChoice, ItemAction, KnownDevice, SentResponse, SessionAction, StartResponse,
+  ChosenSettings, CodeResponse, ItemAction, KnownDevice, SentResponse, SessionAction, StartResponse,
 } from "../../contract";
 import type { Outbox } from "./outbox";
+import { Unsendable } from "./refused";
 import { shellOf } from "./shell";
 
 /*
  * What lets this device in: a token the server gives once, in return for a
- * code from another device or from Discord. It is in localStorage and not in a
+ * code from another device or from the bot. It is in localStorage and not in a
  * cookie, because a cookie goes to every port of a machine and other things are
  * served there.
  */
@@ -63,6 +64,9 @@ export function createDevice(): Device {
   };
 }
 
+/** With sample data everything is there to be seen, and nothing happens. */
+export const onlySample = (): Promise<never> => Promise.reject(new Unsendable("This is sample data, so nothing happens."));
+
 /** One thing to do to a session. */
 export interface Doing {
   action: SessionAction;
@@ -91,8 +95,6 @@ export interface Login {
   act(threadId: string, id: string, doing: Doing): Promise<StartResponse>;
   /** The same for what waits and is not a session. `stamp`: what it said about the command it showed. */
   actOn(key: string, id: string, action: ItemAction, stamp: string | null): Promise<SentResponse>;
-  /** Says what a message that is held (`sent`, its id) has in it. `id` and rejecting like with `pick`. */
-  answerHeld(sent: string, id: string, hold: string, choice: HoldChoice): Promise<SentResponse>;
   /** Puts a session off until then (unix seconds), or takes that back with null. `id` and rejecting like with `pick`. */
   snooze(threadId: string, id: string, until: number | null): Promise<SentResponse>;
   /** For what comes next in a session, null for the default. `id` and rejecting like with `pick`. */

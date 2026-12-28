@@ -1,6 +1,6 @@
 import { ChevronRight, MonitorSmartphone } from "lucide-react";
 import type { HomeResponse, RepoSummary } from "../../contract";
-import { ActiveGroups, NoticeRows } from "../components/entries";
+import { ActiveGroups, NoticeRows, OutcomeRows } from "../components/entries";
 import { WHOLE_ROW } from "../components/links";
 import { useFold } from "../components/motion";
 import { NewSession } from "../components/new-session";
@@ -142,14 +142,21 @@ const More = () => (
 function Active({ home }: { home: HomeResponse }) {
   const groups = groupSessions(home);
   const empty = emptyInbox(groups, useStuck().length);
-  const { notices } = groups;
+  const { notices, outcomes } = groups;
   if (useSidebar()) {
     return (
-      notices.length > 0 && (
-        <Section title={noticesText(notices)} side={null}>
-          <NoticeRows items={notices} />
-        </Section>
-      )
+      <>
+        {notices.length > 0 && (
+          <Section title={noticesText(notices)} side={null}>
+            <NoticeRows items={notices} />
+          </Section>
+        )}
+        {outcomes.length > 0 && (
+          <Section title="Just now" side={null}>
+            <OutcomeRows items={outcomes} />
+          </Section>
+        )}
+      </>
     );
   }
   return (

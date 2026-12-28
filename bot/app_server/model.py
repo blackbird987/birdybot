@@ -401,7 +401,7 @@ class World:
         return {
             "id": tid, "title": self.title(tid), "repo": self._repo_of(tid),
             "state": self._states[tid], "last_line": self._lines[tid],
-            "last_activity_at": self._activity[tid], "discord_url": self._link(tid), "pinned": False,
+            "last_activity_at": self._activity[tid], "pinned": False,
             "parent": None if up is None else {
                 "thread_id": up, "title": self.title(up), "repo": self._repo_of(up),
                 "link": "spawn" if self._threads[tid].parent_thread_id else "branch",
@@ -413,22 +413,17 @@ class World:
         self._load_lines(ids)
         return [self._summary(t) for t in ids]
 
-    def _link(self, channel_id: str) -> str:
-        return f"https://discord.com/channels/{self._cap.guild_id}/{channel_id}"
-
     # --- What is going on ---
 
     def _public_item(self, item: WaitingItem, tid: str | None) -> dict:
         ref = self._threads.get(tid or "")
         # The list cuts a title for Discord. There is more room here.
         full = ref is not None and item.title == waiting._title(ref)
-        channel = item.thread_id or self._cap.lobby_id
         return {
             "kind": item.kind, "key": item.key, "repo": self._item_repo(item, tid), "thread_id": tid,
             "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
             "detail": plain_line(item.detail, LINE_CHARS),
             "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
-            "discord_url": self._link(channel) if channel else None,
         } | self._item_offer(item.key)
 
     def _item_offer(self, key: str) -> dict:

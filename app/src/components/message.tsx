@@ -1,13 +1,12 @@
 import { Check, Circle, FileText, KeyRound, Paperclip } from "lucide-react";
 import { createContext, type ReactNode, use, useRef, useState } from "react";
-import { openActions } from "../lib/facts";
 import { type ContentItem, isOpenQuestion } from "../lib/fold";
 import { bytes } from "../lib/format";
+import { onlySample } from "../lib/login";
 import { newId } from "../lib/outbox";
 import { Refused, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
 import { Gallery } from "./gallery";
-import { DiscordLink } from "./links";
 import { Markdown } from "./markdown";
 import { statusOf, StatusIcon } from "./status";
 
@@ -65,12 +64,12 @@ function FileRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
 const others = <T,>(files: readonly T[], { pictures }: { pictures: readonly { at: number }[] }): [at: number, file: T][] =>
   [...files.entries()].filter(([n]) => !pictures.some(({ at }) => at === n));
 
-/** What was offered, and what was picked. */
+/** What was offered, and what was picked, once that is over. */
 function Choices({ item }: { item: ContentItem }) {
   const choices = item.buttons.filter((b) => b.choice);
   if (choices.length === 0) return null;
   return (
-    <ul className="space-y-1.5 text-[0.9375rem]" aria-label={isOpenQuestion(item) ? "Choices" : "Choices, closed"}>
+    <ul className="space-y-1.5 text-[0.9375rem]" aria-label="Choices, closed">
       {choices.map(({ data, label, picked }) => {
         const Icon = picked ? Check : Circle;
         return (
@@ -154,11 +153,11 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
 
 /** Answers an open question of this thread: a tap's own id, and the button. Rejects when it did not count. */
 export type Pick = (id: string, button: string) => Promise<unknown>;
-/** Null where nothing can be sent. */
-export const PickContext = createContext<Pick | null>(null);
+export const PickContext = createContext<Pick>(onlySample);
 
 /** The answers of an open question, to tap. */
-function Answers({ item, pick }: { item: ContentItem; pick: Pick }) {
+function Answers({ item }: { item: ContentItem }) {
+  const pick = use(PickContext);
   /** One id per answer, so a second try is still the same tap. */
   const ids = useRef(new Map<string, string>());
   const [tapped, setTapped] = useState<string | null>(null);
@@ -213,26 +212,13 @@ function Answers({ item, pick }: { item: ContentItem; pick: Pick }) {
   );
 }
 
-/** Something that waits on the owner. A question you answer here, the rest in Discord, and the link says so. */
-export function Ask({ item, discordUrl, children }: { item: ContentItem; discordUrl: string; children: ReactNode }) {
-  const pick = use(PickContext);
-  const question = isOpenQuestion(item);
-  const actions = openActions(item);
-  return (
-    <div className="space-y-3.5 rounded-[1.125rem] bg-linear-to-b from-need-from to-need-to p-4 pt-[0.9375rem] text-need-text">
-      <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
-        <StatusIcon status={statusOf("waiting")} />
-        <div className="min-w-0 flex-1 space-y-3">
-          {children}
-          {question && !pick && <Choices item={item} />}
-        </div>
-      </div>
-      {question && pick && <Answers item={item} pick={pick} />}
-      {(!question || !pick || actions.length > 0) && (
-        <DiscordLink href={discordUrl} variant="need" className="w-full">
-          {question && !pick ? "Answer in Discord" : `${actions.join(" or ")} in Discord`}
-        </DiscordLink>
-      )}
+/** A question for the owner, with its answers to tap. */
+export const Ask = ({ item, children }: { item: ContentItem; children: ReactNode }) => (
+  <div className="space-y-3.5 rounded-[1.125rem] bg-linear-to-b from-need-from to-need-to p-4 pt-[0.9375rem] text-need-text">
+    <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
+      <StatusIcon status={statusOf("waiting")} />
+      <div className="min-w-0 flex-1 space-y-3">{children}</div>
     </div>
-  );
-}
+    <Answers item={item} />
+  </div>
+);

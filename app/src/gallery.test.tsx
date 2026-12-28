@@ -141,7 +141,7 @@ describe("in the conversation", () => {
   it("says so when the bot has no copy, and points nowhere else", async () => {
     await open(threadHref(ODD_THREAD));
     const link = tile(/^Picture: lantern\.jpg\. The bot has no copy of this picture/);
-    expect(link.textContent).toContain("Discord does not have it any more");
+    expect(link.textContent).toContain("the message does not have it any more");
     expect(link.getAttribute("href")).toBe(pictureHref(ODD_THREAD, { event: LOST, at: 0 }));
     expect(within(messageOf(link)).queryByRole("link", { name: /Discord$/ })).toBeNull();
     asked = [];

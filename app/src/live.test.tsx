@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import type { ActionRequest, BranchAction, PickRequest, SayRequest, SnoozeRequest, ThreadResponse } from "../contract";
+import type {
+  ActionRequest, BranchAction, HoldAnswerRequest, HoldQuestion, PickRequest, SayRequest, SnoozeRequest, ThreadResponse,
+} from "../contract";
 import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, repoPage, summaries } from "../fixtures/home";
@@ -494,7 +496,7 @@ describe("a list in pages", () => {
   });
 });
 
-type Told = SayRequest & PickRequest & ActionRequest & SnoozeRequest;
+type Told = SayRequest & PickRequest & ActionRequest & SnoozeRequest & HoldAnswerRequest;
 /** A session on a bot that takes messages, unless `answer` says otherwise. */
 function session(answer: (path: string, body: Told) => Answer | Promise<Answer> = () => sent) {
   const thread = talk();
@@ -504,7 +506,7 @@ function session(answer: (path: string, body: Told) => Answer | Promise<Answer> 
   /** What became of a message, for when the app asks. */
   let fate: Answer | null = null;
   handler = async (path, init) => {
-    if (path.startsWith("sends/")) return fate ?? refuse(404, "not_found", "The bot has nothing with this id.");
+    if (path.startsWith("sends/") && init.method !== "POST") return fate ?? refuse(404, "not_found", "The bot has nothing with this id.");
     if (init.method !== "POST") return path.startsWith(`threads/${TALK.id}?`) ? { body: thread.page(more) } : usual(path, init);
     expect(init.headers["Content-Type"]).toBe("application/json");
     const body = JSON.parse(String(init.body)) as Told;
@@ -527,7 +529,8 @@ function session(answer: (path: string, body: Told) => Answer | Promise<Answer> 
   };
 }
 const sent: Answer = { body: { state: "sent", at: NOW } };
-const held: Answer = { body: { state: "held", at: null } };
+const asked: HoldQuestion = { hold: "h-1", text: "One word in it looks like a key. What is it?", choices: ["secret", "not_secret"] };
+const held: Answer = { body: { state: "held", at: null, question: asked } };
 
 const field = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
 const sendButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Send" });
@@ -699,29 +702,62 @@ describe("writing to a session", () => {
     expect(onTheWay()).toBeNull();
   });
 
-  it("asks you to look in Discord when it may hold a secret", async () => {
-    const { told, arrived } = session(() => held);
+  it("asks right here when it may hold a secret", async () => {
+    const { told, arrived, reply } = session(() => held);
     await enter();
     say("Use abc123");
     await home();
-    within(await notSent()).getByText(/the bot asks about it in Discord first/);
+    const card = within(await notSent());
+    card.getByText(asked.text);
+    expect(card.getByRole("group", { name: "What is it?" })).toBeTruthy();
     expect(noteText()).toContain(`Not sent to ${TALK.title}`);
     await open();
-    await screen.findByText(/This may hold a secret, so it was not sent yet/);
-    expect(screen.getByRole("link", { name: "Answer in Discord" }).getAttribute("href")).toBe(TALK.discord_url);
-    // Answered there, and then the log has it without the secret.
-    arrived(told[0]!.id, "Use [hidden]");
+    await screen.findByText(asked.text);
+    reply(() => sent);
+    fireEvent.click(screen.getByRole("button", { name: "It is a secret" }));
+    const { id } = told[0]!;
+    expect(told[1]).toEqual({ path: `sends/${id}/answer`, id: expect.stringMatching(/^[0-9a-f]{32}$/), hold: "h-1", choice: "secret" });
+    await waitFor(() => expect(screen.queryByText(asked.text)).toBeNull());
+    expect(onTheWay()!.textContent).toContain("Sent");
+    // And then the log has it without the secret.
+    arrived(id, "Use [hidden]");
     act(() => void window.dispatchEvent(new Event("online")));
     await waitFor(() => expect(onTheWay()).toBeNull());
     expect(JSON.stringify(localStorage)).not.toContain("abc123");
   });
 
-  it("finds out what happened to it in Discord", async () => {
+  it("goes on to the next question, and says it when an answer did not count", async () => {
+    const { told, reply } = session(() => held);
+    await enter();
+    say("Use abc123 and def456");
+    await home();
+    await open();
+    const answer = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+    await screen.findByText(asked.text);
+    // Nobody knows whether this one came through, so another try is the same tap.
+    reply(down);
+    answer("Not a secret");
+    await screen.findByText(UNKNOWN);
+    const next: HoldQuestion = { hold: "h-2", text: "And this other one?", choices: ["secret", "not_secret", "private_key"] };
+    reply(() => ({ body: { state: "held", at: null, question: next } }));
+    answer("Not a secret");
+    await screen.findByText(next.text);
+    expect(told[2]).toEqual(told[1]);
+    expect(screen.queryByText(asked.text)).toBeNull();
+    expect(screen.queryByText(UNKNOWN)).toBeNull();
+    reply(() => refuse(409, "stale", "That question is answered already, or it waited too long."));
+    answer("It is a private key");
+    await screen.findByText(/^That question is answered already/);
+    expect(told[3]).toMatchObject({ hold: "h-2", choice: "private_key" });
+    expect(told[3]!.id).not.toBe(told[2]!.id);
+  });
+
+  it("finds out what happened to it somewhere else", async () => {
     const { became } = session(() => held);
     await enter();
     say("Use abc123");
     await home();
-    within(await notSent()).getByText(/the bot asks about it in Discord first/);
+    within(await notSent()).getByText(asked.text);
     const look = () => {
       goTo(repoHref(BUSY_REPO));
       return screen.findByRole("heading", { level: 1, name: BUSY_REPO }).then(() => goTo(homeHref())).then(home);
@@ -731,7 +767,7 @@ describe("writing to a session", () => {
     await screen.findByText(LET_GO);
     // Sent again it is held again, and this time it was let through.
     again();
-    await screen.findByText(/the bot asks about it in Discord first/);
+    await screen.findByText(asked.text);
     became({ body: { state: "sent", at: NOW, thread_id: TALK.id } });
     await look();
     await waitFor(() => expect(screen.queryByRole("region", { name: "Not sent" })).toBeNull());
@@ -1003,15 +1039,15 @@ describe("starting a session from a Live page", () => {
     await waitFor(() => expect(noteText()).toContain(`Started a session in ${RESULTS_REPO}`));
   });
 
-  it("says that Discord has a question when it may hold a secret", async () => {
-    project(() => ({ body: { state: "held", at: null, thread_id: TALK.id } }));
+  it("asks about it in the new session when it may hold a secret", async () => {
+    project(() => ({ body: { state: "held", at: null, thread_id: TALK.id, question: asked } }));
     await ask(askHref(RESULTS_REPO), "Ask for something else");
     say("Use abc123");
     await waitFor(() => expect(noteText()).toContain(`Not sent, for a session in ${RESULTS_REPO}`));
     expect(screen.getByRole("link", { name: "Open" }).getAttribute("href")).toBe(threadHref(TALK.id));
     await open();
-    await screen.findByText(/This may hold a secret, so it was not sent yet/);
-    expect(screen.getByRole("link", { name: "Answer in Discord" }).getAttribute("href")).toBe(TALK.discord_url);
+    await screen.findByText(asked.text);
+    expect(screen.getByRole("button", { name: "Not a secret" })).toBeTruthy();
   });
 
   it("does not take you along when you went somewhere else meanwhile", async () => {
@@ -1239,7 +1275,7 @@ describe("what a session is set to", () => {
     says({ settings: settings({ effort: "max" }) });
     await act(async () => answer(sent));
     expect(on("Effort")).toBe("Max");
-    // Set in Discord after that, so the page is right again.
+    // Set somewhere else after that, so the page is right again.
     says({ settings: settings({ effort: "medium" }) });
     act(() => void window.dispatchEvent(new Event("online")));
     await waitFor(() => expect(on("Effort")).toBe("Medium"));
@@ -1300,7 +1336,6 @@ describe("a question with answers to tap", () => {
     let answer: (a: Answer) => void = () => {};
     const { told, r } = asks(() => new Promise((done) => (answer = done)));
     await enter();
-    expect(screen.queryByRole("link", { name: "Answer in Discord" })).toBeNull();
     fireEvent.click(choice("Green"));
     fireEvent.click(choice("Green"));
     fireEvent.click(choice("Blue"));
@@ -1393,7 +1428,7 @@ describe("merge, discard and stop", () => {
     const place = card();
     tap("Merge");
     expect(it.told).toEqual([{ path, id: ID, action: "merge", target: "t-90", message_id: null }]);
-    await says("Asking to merge work/t-90");
+    await says("Asking to merge: work/t-90");
     // It is still the same card, and what was tapped is gone from it.
     expect(document.activeElement).toBe(place);
     expect(card()).toBe(place);
@@ -1401,9 +1436,9 @@ describe("merge, discard and stop", () => {
     noButton("Discard");
     it.says(offer({ busy: true }));
     await wait.answer(sent);
-    await says("Merging work/t-90 into main");
+    await says("Merging: work/t-90");
     await news();
-    await says("Merging work/t-90 into main");
+    await says("Merging: work/t-90");
     it.r.add(0, "message", "It is on main now.", {}, { msg: 20 });
     it.says(nothing);
     await news();
@@ -1428,7 +1463,7 @@ describe("merge, discard and stop", () => {
     it.says(offer({ busy: true }));
     tap("Discard the work");
     expect(document.activeElement).toBe(card());
-    await says("Discarding work/t-90");
+    await says("Discarding: work/t-90");
     expect(it.told).toEqual([{ path, id: ID, action: "discard", target: "t-90", message_id: null }]);
     it.says(nothing);
     await news();
@@ -1452,16 +1487,13 @@ describe("merge, discard and stop", () => {
     const it = session();
     it.says(offer());
     await enter();
-    it.r.add(0, "message", "The merge did not go through.", {
-      buttons: [[{ label: "Resolve with Claude", data: "resolve:t-90" }, { label: "Try Merge Again", data: "merge:t-90" }]],
-    }, { msg: 20 });
+    it.r.add(0, "message", "The merge did not go through.", {}, { msg: 20 });
     tap("Merge");
     await screen.findByText("The merge did not go through.");
     await waitFor(() => button("Merge"));
-    expect(screen.getByRole("link", { name: "Resolve with Claude in Discord" })).toBeTruthy();
     it.says(offer({ busy: true }));
     tap("Merge");
-    await says("Merging work/t-90 into main");
+    await says("Merging: work/t-90");
     expect(it.told).toHaveLength(2);
     expect(it.told[1]!.id).not.toBe(it.told[0]!.id);
   });
@@ -1497,15 +1529,15 @@ describe("merge, discard and stop", () => {
     // It had arrived after all.
     it.says(offer({ busy: true }));
     await news();
-    await says("work/t-90 is being merged or discarded");
+    await says("It is being merged or discarded: work/t-90");
     expect(card().textContent).not.toContain(UNKNOWN);
   });
 
-  it("shows what was started in Discord, and offers nothing meanwhile", async () => {
+  it("shows what was started somewhere else, and offers nothing meanwhile", async () => {
     const it = session();
     it.says(offer({ busy: true }));
     await enter();
-    await says("work/t-90 is being merged or discarded");
+    await says("It is being merged or discarded: work/t-90");
     expect(within(card()).queryAllByRole("button")).toEqual([]);
     it.says(offer());
     await news();
@@ -1524,7 +1556,7 @@ describe("merge, discard and stop", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       tap("Merge");
-      await says("Merging work/t-90 into main");
+      await says("Merging: work/t-90");
       await act(() => vi.advanceTimersByTimeAsync(15_000));
       noButton("Merge");
       await act(() => vi.advanceTimersByTimeAsync(6_000));
@@ -1536,21 +1568,14 @@ describe("merge, discard and stop", () => {
     }
   });
 
-  it("points to Discord for a branch it can't do anything with", async () => {
+  it("goes by what the bot says, and never by an old card", async () => {
     const it = session();
-    it.r.add(1, "message", "**Paused.**", { buttons: [[{ label: "Merge", data: "merge:t-90" }, { label: "Discard", data: "discard:t-90" }]] }, { msg: 20 });
-    await enter();
-    // Nothing waits here, so that is only an old card.
-    expect(screen.queryByRole("region", { name: "Branch" })).toBeNull();
     it.says({ thread: { ...TALK, state: "waiting" } });
-    await news();
-    await waitFor(() => screen.getByRole("link", { name: "Merge or Discard in Discord" }));
-    noButton("Merge");
-    // Something else on the page already says where to go.
-    it.r.add(0, "message", "Go on?", { buttons: [[{ label: "Continue", data: "continue_autopilot:t-90" }]] }, { msg: 21 });
-    await news();
-    await screen.findByRole("link", { name: "Continue in Discord" });
+    it.r.add(1, "message", "**Paused.**", { buttons: [[{ label: "Merge", data: "merge:t-90" }, { label: "Continue", data: "continue_autopilot:t-90" }]] }, { msg: 20 });
+    await enter();
     expect(screen.queryByRole("region", { name: "Branch" })).toBeNull();
+    noButton("Merge");
+    noButton("Continue");
   });
 
   const run = { instance_id: "q-92", thread_id: TALK.id, title: TALK.title, repo: TALK.repo, headline: "Building", activity: "Edits a file", state: "running", started_at: NOW - 60 };

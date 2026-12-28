@@ -153,8 +153,6 @@ class Capture:
     repos: dict[str, str] = field(default_factory=dict)
     descriptions: dict[str, str] = field(default_factory=dict)
     hidden: frozenset[str] = frozenset()
-    guild_id: str = ""
-    lobby_id: str | None = None   # The Ark
     log_on: bool = False
     mode: str = ""                # what a thread without its own follows
     effort: str = ""
@@ -252,7 +250,7 @@ def _questions(store: Any) -> dict[str, Question]:
 
 
 def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
-         guild_id: Any = "", lobby_id: Any = None, desk: Desk = Desk()) -> Capture:
+         desk: Desk = Desk()) -> Capture:
     """Call it on the event loop."""
     repos = dict(store.list_repos())
     instances = store.list_instances(all_=True)
@@ -280,7 +278,6 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         descriptions={name: str((store.get_repo_description_entry(name) or {}).get("text") or "")
                       for name in repos},
         hidden=frozenset(name for name in repos if store.is_repo_dormant(name)),
-        guild_id=str(guild_id or ""), lobby_id=str(lobby_id) if lobby_id else None,
         log_on=event_log.active(),
         mode=store.mode, effort=store.effort, models=tuple(model_suggestions(store)),
     )
