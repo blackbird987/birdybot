@@ -80,6 +80,21 @@ failure: their parent's wave answers for them. Manual recovery still shows.
   15-line budget, and mostly finished research. Lists stay for every other
   kind.
 
+## In the own app
+
+The app reads the same items through its server and shows them in one list, for 2 days
+each. Three things differ, all in `bot/app_server/` and none of them here:
+
+- It adds items this list does not have: a held start that asks when to go
+  (`start_pick`), a wait that is past its time (`late_wait`) and one only the owner can
+  end (`owner_wait`), from `resting.py`.
+- What goes on by itself is its group "Waiting" (`app-server.md`, "What a session's state
+  is").
+- What can be done about an item comes from `offers.py`. An item is found again by its
+  `key`, so **a key names one thing and changes when that thing is replaced**: a deploy's
+  has the commit, an update's the sha, a pick's the message. A new kind needs a key like
+  that, or a late tap lands on something nobody was shown.
+
 ## Snooze: rules that must not drift
 
 The owner can put a session off until later, from the own app. One record per

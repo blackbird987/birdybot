@@ -196,29 +196,21 @@ Discord keeps working at every step.
    `app-server.md`, "Devices"). **Installing the page from Chrome, built 2026-12-27**
    (section 4, "Client"). **Sending and seeing pictures, a session that opens at its latest
    answer, and folded prompts and steps, built 2026-12-28** (section 11, and
-   `app-server.md`, "Voice and pictures"). Starting sessions and changing settings were the most used
+   `app-server.md`, "Voice and pictures"). **One list instead of "Needs you", a sidebar on
+   a computer, a group "Waiting", and no more ways out to Discord, built 2026-12-28**
+   (section 11, and `app-server.md`, "The two doors for a button" and "Older messages"):
+   start a held session now, retry, continue a paused chain, close, branch, approve a
+   deploy, answer a key request or a held message, and read what was said before the log.
+   Starting sessions and changing settings were the most used
    taps left in Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode,
-   12 for the effort, and nothing else reached 10. Not there yet: steer, retry, search,
-   approvals, a paused chain, push.
+   12 for the effort, and nothing else reached 10. Not there yet: steer, search, slash
+   commands, push.
 5. **Discord becomes one of two front ends**, and after that the owner leaves it
    (decided 2026-12-25). Guests stay on Discord. The app is owner-only, with no guest
    path.
 
 **What comes next, and why in this order:**
 
-- **No more ways out to Discord, a sidebar, and no "Needs you" section. Asked for on
-  2026-12-28, proposed, and waiting for a go.** The owner does not want to be sent to Discord
-  and thinks the section can go once there is a sidebar. What was proposed: one list, newest
-  first, where an icon says whether a session asks something, failed or is done, and where it
-  moves to the archive after 2 days without a reply and keeps its icon there; on a computer
-  that list is a sidebar with the session next to it, on a phone it is home. Every Discord
-  link makes way for the thing itself: send now, retry, continue a paused chain, close,
-  branch, approve a deploy, answer a key request, and older conversations loaded into the
-  app. It is a piece of its own for two reasons. Today some of those links are the only way
-  to settle something, so they cannot just be taken out. And it means that any connected
-  device can approve a deploy and give a session a stored key, which `app-server.md` treats
-  as a decision of its own. Two things would stay in Discord for now: logging in a Claude
-  account, and getting back in after every connected device is lost.
 - **Notifications.** Without them the owner still has to look at Discord to know that
   something needs them. The login is in the page's own storage, where the native code of
   the app cannot reach it, and it should stay there: it can do everything. So the page
@@ -231,9 +223,13 @@ Discord keeps working at every step.
   installed from Chrome has a third way, Web Push: it needs a service worker, passes
   Google too, and takes no APK. Which of the three it becomes depends on what the owner's
   phone lets through, so that comes first.
+- **A copy of the older conversations.** What was said before 2026-12-22 is read from
+  Discord each time (`app-server.md`, "Older messages"). It has to be copied before Discord
+  goes, and not into the event log.
 - **A way in without Discord.** Pairing codes live in the bot's memory, so a command on
   this machine has to ask the running bot for one. Until that exists `/app pair` is the
-  only way in when no device is left, and Discord cannot go.
+  only way in when no device is left, and Discord cannot go. The same holds for logging in
+  a Claude account, which is `/auth`.
 
 ## 6. Guards against the Telegram failure
 
@@ -381,27 +377,44 @@ strip was recorded.
 
 **Order** (`app/src/lib/sessions.ts`)
 
-- The list is an inbox (asked for 2026-12-25). From the top: what was not sent, needs
-  you, your turn, one line for what works, pinned, one line for what is put off. Both
-  lines are closed until you tap them, and the first names what is not simply working:
-  "3 working, 1 stalled".
+- There is one list, the inbox: everything that waits for the owner, the newest on top,
+  one row for a session with everything it started. "Needs you" was a section above it
+  until 2026-12-28. The owner did not need two places for the same thing.
+- The mark on a row says why it is there, and **amber is only for what needs an answer or a
+  decision**. A failure is red, and an answer to read is a white ring.
+- Thin lines above the list, closed until you tap them: what waits outside a session (a
+  deploy, an update, an account), what is working ("3 working, 1 stalled"), and what is
+  waiting. What was not sent stands above all of it. Under the list are what is pinned and
+  a line for what is put off. A line that would be empty is not there.
+- **"Waiting" is a session that goes on by itself**: it wakes at a time, watches a job, or
+  its start is held for usage, the brake or a restart. Asked for on 2026-12-28, because it
+  is neither the owner's turn nor work that is going on. The row says what it waits for and
+  until when. A session that waits for others it started stays under Working while those
+  run. What only the owner can end stays in the list, and so does what should have started
+  more than 10 minutes ago (`app-server.md`, "What a session's state is").
+- **On a computer (1024 px and up) that list is a sidebar** next to every page, with the
+  session beside it. It keeps its own scroll place, marks what is open, and is the same
+  list as home on a phone. Home then shows projects, usage and what waits outside a
+  session. The list is drawn once per page, so it is never read out twice.
 - Active sessions stay above finished work. The owner did not want them pushed down.
-- What runs is folded away, so an answer comes before it: a family goes to "your turn"
+- What runs is folded away, so an answer comes before it: a family is in the list
   when one member answered, also while another works. The exception is a session that
   waits for the ones it started itself. A branch does not count as that.
 - After sending you are back where you came from, and the session is gone from the inbox
   until it answers. That holds for text, a tapped choice and a session started from a Live
-  page. A choice leaves only once the bot took it. Merge, discard and stop stay where they
-  are. "New session" is the exception: that opens the session it made.
+  page. On a computer you go to home, with the list where it was. A choice leaves only once
+  the bot took it, and so does a tap that gets the session to work or closes it. Merge,
+  discard and stop stay where they are. "New session" is the exception: that opens the session it made.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
   (09:00), each with the time it means, in the time of the phone. In a family it is for
   the member that asks. Undo is in the note that follows.
-- A failed session counts as "needs you" for 3 days. The waiting kind
-  `your_turn` goes to "your turn", every other kind to "needs you".
+- Everything leaves the list 2 days after it began to wait, also a question or a failure,
+  and keeps its mark in the archive of its project. The lists in Discord keep their own
+  ages.
 - A row moves when its state changes, not on every new line of output.
 - A session without any run on record says "No record". It goes to the archive
   and is never called done.
-- The archive is what is done or closed, plus "your turn" older than 2 days. It
+- The archive is what is done or closed, plus what waited longer than 2 days. It
   is folded, newest first, and says that nothing is deleted. A pinned session
   stays out of it.
 
@@ -465,6 +478,13 @@ field. `scripts/test_branched_from.py`
   the address says which one, so Back closes it.
 - A picture that is gone says so in its place, and does not send anybody to Discord.
 
+**Older messages** (`app/src/lib/older.ts`)
+
+- What was said before the log began is read when the owner asks, 50 at a time, above what
+  is there. What is on screen keeps its place. Not every old message is an answer, so a
+  long automated prompt is folded there too.
+- A session that is all from before opens with them, at its last answer.
+
 **Motion**
 
 - Only position and opacity move, through React's own `<ViewTransition>`
@@ -479,20 +499,25 @@ open or folds a turn while somebody reads it. When asking again fails, the page
 keeps what it had and says "This is from earlier". Text that was removed from the
 log goes from the phone at the next answer.
 
-**What the app cannot do is visible.** Writing to a session, tapping one of its
-answers, starting one, choosing what it is set to, merging, discarding and stopping work
-here.
-Every other action is a link that says it goes to Discord. Sample data sends nothing
-and says so.
+**No ways out to Discord** (asked for 2026-12-28). What waits for the owner is settled
+where it is shown. No screen links to Discord, and a harness keeps it so
+(`test_no_way_out` in `scripts/test_app_build.py`). Two places name it, because nothing
+else can do it yet: the pairing page (`/app pair`) and an account that has to be logged in
+(`/auth`). What the app cannot do is not hinted at with a dead button. It is listed in
+`app-server.md`, "Known limits". Sample data sends nothing and says so.
 
-**Only what works now has a button** (`components/actions.tsx`)
+**Only what works now has a button** (`components/acting.tsx`, `actions.tsx`, `held.tsx`)
 
-- The bot says what can be merged, discarded or stopped, not an old message. So a
-  button that is there does something.
+- The bot says what can be done, not an old message. So a button that is there does
+  something. The words for each one are in one table (`lib/doing.ts`).
+- A decision shows what it is about before the button: the whole command of a deploy, the
+  name of a key with its project and the reason, the commits of an update. Never the value
+  of a key.
 - The branch is one card at the end of the thread, where the reading ends. Stop is at
   the bottom of the panel of the run it stops.
 - What cannot be undone asks once more, in the same place, and says what happens. The
-  keyboard lands on Cancel, so Enter does no harm. Merge is one tap: it keeps the work.
+  keyboard lands on Cancel, so Enter does no harm. Approving a command and giving a key ask
+  too. Merge is one tap: it keeps the work.
 - While something is going on there is a line that says what, and no buttons. It also
   shows a merge that was started in Discord.
 - When it was too late, the reason stays readable, also when the buttons are gone.

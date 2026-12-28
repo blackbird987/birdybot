@@ -1,14 +1,13 @@
 # The own app's server
 
 The bot serves our own app (`app/`, `own-app.md`) to the owner's phone over
-Tailscale, behind a login. A paired device reads everything and can do seven
-things: send a message to a session, pick one of the answers a session offers,
-start a session in any project, set a session's mode, effort and model, merge,
-discard or stop what a session made or is doing, put a session off until
-later, and let another device in or lock one out. So a paired phone instructs
-sessions like the owner's Discord account does. Every other action still happens
-in Discord. The app for Android and for the desktop that shows these pages has a
-note of its own (`shells.md`).
+Tailscale, behind a login. A paired device reads everything, and does what the
+owner does with the buttons in Discord: instruct sessions, start and branch them,
+merge, discard and stop, end or shorten a wait, put things off, answer a held
+message, and settle what waits for them outside a session (a key a session asks for,
+a deploy, an update, another machine's question). It never gets the value of a key.
+What stays in Discord is under "Known limits". The app for Android and for the desktop
+that shows these pages has a note of its own (`shells.md`).
 
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
@@ -17,9 +16,14 @@ note of its own (`shells.md`).
 - `capture.py`: copies the bot's state on the event loop.
 - `source.py`: makes one shared `World` from it in a worker.
 - `model.py`: the `World`: states, families, archive, pages. Pure.
+- `resting.py`: what goes on by itself later (a wake, a watch, a held start), and
+  which of those the owner has to look at. Pure.
+- `offers.py`: what can be done now about a session or an item. Pure. The server asks
+  it to show a button and the inbox asks it again when one is tapped.
 - `history.py`, `events.py`, `branches.py`, `text.py`: the readers and the filter.
 - `pictures.py`: the bytes of a picture in a conversation, from the bot's own copy or once
   from Discord.
+- `older.py` with `bot/discord/older.py`: what was said before the event log was there.
 - `live_page.py`: what a project itself puts out (`live-page.md`). Not the runs that
   are going on, those are `live` in a thread.
 - `builds.py`: keeps the served app as new as the bot.
@@ -28,10 +32,13 @@ note of its own (`shells.md`).
 - `bot/discord/mirror.py`: the copy in the Discord thread, and whose words it is.
 - `bot/discord/inbound.py`: the one path every message, tap and action takes,
   from Discord and from the app.
+- `bot/discord/app_actions.py`: takes a tap from the app. `bot/discord/taps.py`: what a
+  tap does, for the app and for Discord's own buttons.
 - `bot/engine/chain_git.py` (`branch_offer`): whether a session has a branch to merge
   or discard, and which run that is for. The server and the inbox both ask it.
 - `scripts/test_app_server.py` with `scripts/_app_world.py`, the invented bot, and
-  `scripts/test_app_inbox.py` for what happens to a message.
+  `scripts/test_app_inbox.py` for what happens to a message. `scripts/test_app_actions.py`
+  and `scripts/test_taps.py` for the buttons, `scripts/test_older_messages.py`.
 - `scripts/app_https.py` with `scripts/test_app_https.py`: https in front of it all.
 
 ## Use
@@ -92,9 +99,10 @@ All three commands are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Eleven requests change something: the pairing, a message, a pick, an action, a
-    snooze, the settings of a session, a new session, a message and a new session with
-    voice or pictures, a code for one more device, and forgetting one.** They take JSON
+12. **Thirteen requests change something: the pairing, a message, a pick, an action on a
+    session, one on an item, the answer to a held message, a snooze, the settings of a
+    session, a new session, a message and a new session with voice or pictures, a code for
+    one more device, and forgetting one.** They take JSON
     only, and only from a page of this server (`_sent_json`). The two with voice or
     pictures are the exception: those are forms, and keep the same checks (see "Voice and
     pictures"). Everything else is GET. No CORS headers. The policy in `HEADERS` allows
@@ -111,14 +119,14 @@ All three commands are owner-only and only the owner sees the answer.
 
 `POST /api/v1/threads/{id}/messages` with `{id, text}` and `/choice` with
 `{id, button}`. The answer is `sent`, or `held` for a message that may hold a
-key. `/action` takes `{id, action, instance_id}`, see the next section.
+key. For the buttons see "The two doors for a button".
 `POST /api/v1/repos/{name}/sessions` with `{id, text, about}` and any of `mode`,
 `effort` and `model` starts a session and gives its `thread_id` too, see 9. In this order (`bot/discord/app_inbox.py`):
 
 1. **The secret door comes before Discord.** Nothing is posted, stored or logged
    before `secret_door.screen_app` has passed the text, and when it throws,
    nothing is sent. A key it is sure about is taken out. One it is not sure about
-   puts the message on hold, and the owner answers that in Discord.
+   puts the message on hold, see 13.
 2. **Discord gets a copy.** Discord stays complete that way, and the judge, the
    plan check, the end card and a fresh session's briefing read there what the
    owner asked. The copy pings nobody. When one piece fails, the others are
@@ -131,10 +139,11 @@ key. `/action` takes `{id, action, instance_id}`, see the next section.
    A session can write the marker line too. `mirror.sent_from_app` is the only
    thing that says so, for `owner_messages` and for the briefing.
 5. **One inbound path.** A message from the app and one typed in Discord both go
-   through `inbound.run_typed`, a pick and a tap through `inbound.run_choice`, a
-   merge, discard or stop through `inbound.run_action`. A new front end adds a field
-   there and never copies the function: a second shell with its own copy went stale
-   and was removed (35beac3).
+   through `inbound.run_typed`, a pick through `inbound.run_choice`, a button about a
+   session through `inbound.run_action` or, when it starts work, `run_starting_action`.
+   Every other button is a function in `taps.py`, `deploy_flow.py` or `peer_turns.py`
+   that Discord's button calls too. A new front end adds a field there and never copies
+   the function: a second shell with its own copy went stale and was removed (35beac3).
 6. **A pick claims the offer with no await before it** (`choices.claim_for_tap`), so
    of a tap in Discord and one in the app exactly one wins. The other gets `stale`.
 7. **No owner, no sending.** Without `DISCORD_USER_ID` the bot cannot tell whose
@@ -151,7 +160,7 @@ key. `/action` takes `{id, action, instance_id}`, see the next section.
    whoever reads it in Discord (`mirror.ABOUT`): it pings nobody and shows no preview of
    a link, and when it fails the session still starts. When anything after that fails,
    the thread is removed and the id is free. A held message keeps its thread, because
-   the question about it is in there. An id belongs to one project, and trying again
+   Discord asks about it in there too. An id belongs to one project, and trying again
    with it gives the same thread. Its clips are written out before the thread is made,
    so the usual failure leaves nothing to remove. Its settings are on the thread when it
    is made, before the first turn reads them.
@@ -165,6 +174,12 @@ key. `/action` takes `{id, action, instance_id}`, see the next section.
 12. **`GET /api/v1/sends/{id}` says what became of a message** that got no answer: sent,
     held, or nothing known. The app asks it before it shows "Not sent", so a message that
     did arrive does not stay there. It gives the state and the thread, never the words.
+13. **A held message can be answered in the app** (`POST /api/v1/sends/{id}/answer` with
+    `{id, hold, choice}`). The question is the one the card in Discord asks, and whichever
+    is answered first settles both (`secret_door.resolve_hold`). It says less than the card:
+    nothing of the value, not even its end. A private key is only a choice where it can be one.
+    With more than one doubtful value the next question follows, with a new `hold`, so a
+    slow second tap cannot answer a question nobody saw.
 
 ## Mode, effort and model: rules that must hold
 
@@ -199,16 +214,78 @@ back. When a session is put off and when it returns is decided in `waiting.colle
 2. **No await up to the stored id**, like the others. The same id again gets the same
    answer and does not move the time.
 3. **At most 14 days, and in the future.** A thread that runs is refused: nothing waits
-   there.
+   there. So is one that only rests: it is not on the list that Later takes things off.
 4. **`snoozed` is a state of its own** and a list next to `waiting`. Such a session is not
    in the archive and is not counted as needing the owner. A spawned child that failed
    has no item (its parent answers it), so it cannot be put off.
 
+## The two doors for a button: rules that must hold
+
+`POST /api/v1/threads/{id}/action` with `{id, action, target, message_id?}` is for what
+belongs to a session. `POST /api/v1/items/action` with `{id, key, action, stamp?}` is for
+what waits for the owner without being one. A page says what can be done now: `actions`
+on a thread, `can` on a session that rests, `actions` on an item. The app shows buttons
+for these and for nothing else. For both doors:
+
+1. **What was offered is asked again, by the same function** (`offers.py`, and
+   `branch_offer` for a branch). Every offer names what it is about: a run, a wake, an
+   entry of the queue, the key of an item. The tap sends that name back. When it is not
+   what would be offered now, the answer is `stale` and nothing is done.
+2. **The order is: check, store the id, take it, work.** No await until it is taken, so of
+   a tap here and one in Discord one wins and the other hears that it was too late. When
+   nothing was taken the id is free again. The same id never does something twice.
+3. **What a tap does is written once**, in the function Discord's button calls too. The
+   card in Discord is settled as a tap there would do it, and when that fails the work is
+   done all the same.
+4. **What takes long is done after the answer.** The item says `busy` meanwhile and offers
+   nothing. What came of it is an `outcome`, on home and on the project for 15 minutes. A
+   key that was allowed or denied has none: the session says so itself.
+5. **Logged are the action, the ids and the kind of item.** Never a command, what it
+   printed, a question or a name of a key.
+
+What each one may do:
+
+- **Start now, Queue, Stop waiting** (a wake, a watch, a held start). Start now goes
+  ahead of the weekly brake, because a tap of the owner always does. A parked run is not
+  started by the tap: only its time moves, and the loop that starts all of them starts it.
+  Stop waiting ends that one wait. A reminder in the same thread stays (`watches.md`). A
+  start that waits for a restart has no buttons: it is over in a minute.
+- **Retry, Continue the chain, Resume, Resolve** go through
+  `inbound.run_starting_action`, and only where the bot's own state offers them: the last
+  turn failed or was stopped, a chain is paused, a parent has a card to pick its wave up, a
+  merge is pending.
+- **Close** closes a thread through the end card's own gate (`session-recap.md`). What it
+  would leave undone is in `open`, and the app shows it before it asks.
+- **Branch** starts a second session from one answer. `answers` says which ones can. The
+  new thread and the copy of the conversation are made by the function `/branch` uses.
+- **Allow, Deny** (a key a session asks for): the app shows the name of the key, the
+  project and the reason. Allow gives that project the stored key, as in Discord. **The
+  value is never in an answer, a log line or an event.** A new key cannot be typed in here.
+- **Approve, Deploy**: the whole command is in the item with its line ends, and `stamp`
+  is a hash of it. A tap without the stamp of the command as it is now is `stale`, so
+  nobody approves a command they did not see. Approving does not deploy. One deploy per
+  project at a time, whoever started it.
+- **Update, Later** (an update of the bot): lands the commit that was shown
+  (`peer-link.md`). When the bot has to restart, for this or for its own deploy, the item
+  stays `busy`, for at most 5 minutes: whoever comes up answers for itself.
+- **Run once, Decline** (a question from another machine): the same check before the run as
+  the card has, and no unchecked path (`peer-link.md`).
+
+### What a lost phone can do
+
+Whoever holds the owner's phone unlocked can do everything above: read all sessions, tell
+them to do anything, merge, approve a deploy command and start it, give a project a key
+the bot has stored, and update the bot. The app asks to confirm the ones that cannot be
+taken back, and that is there against a slip, not against a person. They cannot see
+the value of a key, or log in a Claude account. **The answer is to forget the device in
+Discord** (`/app forget`): it is out with the next request, also on a page that is open.
+Each new button is a decision about this paragraph, so it changes with it.
+
 ## Merge, discard and stop: rules that must hold
 
-A thread's page carries `actions`: `stop` is the run that can be stopped, `branch` the
-branch that can be merged or discarded, with the instance to name and whether that
-is already going on (`busy`). The app shows buttons for these and for nothing else.
+In `actions`, `stop` is the run that can be stopped, and `branch` the branch that can be
+merged or discarded, with the instance to name and whether that is already going on
+(`busy`).
 
 1. **What is offered comes from the bot's state now, never from an old card.** Discord
    leaves buttons on cards long after they stopped working. On 2026-12-25, 37 results
@@ -245,8 +322,6 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
    buttons. A crash leaves a line in the thread.
 8. **Stop is for a run the bot really tracks.** A chain between two steps and a start
    that waits for a place or for usage have nothing to stop yet.
-9. **Three actions and no others** (`inbox.ACTIONS`). There is no way to ask for any other
-   button of the bot's. Each new one is a decision about what a lost phone may do.
 
 ## Devices: rules that must hold
 
@@ -344,6 +419,28 @@ refuses that part. The rules for sending hold for both, and these on top:
     (`attachments.park_image`) writes the file and the line in the prompt for both, and one
     sweep takes them away. The door cannot look into a picture, the same as in Discord.
 
+## Older messages: rules that must hold
+
+`GET /api/v1/threads/{id}/older?before=` gives up to 50 messages from before the thread's
+first event, oldest first, with a `cursor` for the next 50. A thread has them when it is
+older than the log (`log_started_at` on its page).
+
+1. **Read from Discord when somebody asks, and kept nowhere.** The event log only grows
+   at its end, so an old message would come after everything newer. The finding
+   `2026-12-28-older-conversations-are-read-from-discord-and` has what was looked at. A
+   copy that stays belongs to leaving Discord.
+2. **Only what is older than the first event**, so nothing is shown twice. Ids the log
+   does have are left out as well.
+3. **Two at a time and 20 seconds at most.** When Discord cannot be asked the answer is
+   503 and the app offers to try again. It does not wake a thread that is archived.
+4. **Whose words it is comes from the author's id**, and for a copy from its stored id
+   (rule 4 of "Sending"). The words of a bot or a stranger are never the owner's.
+5. **Redacted first, cut after**, like everything else.
+6. **Status cards, tool lines and buttons are left out.** What an old button did is long
+   over.
+7. **A picture is asked for by message and place** (`older/{message}/{at}`), by the rules
+   below, and is not kept either.
+
 ## Pictures in a conversation: rules that must hold
 
 `GET /api/v1/threads/{id}/events/{event}/pictures/{at}`. The page of a thread says which
@@ -402,14 +499,26 @@ The first time, after the merge:
 
 In this order, the first that fits (`World._find_state`):
 
-1. it runs, or its start waits for a place or for usage: `running`, `queued`
-2. the owner put it off: `snoozed`
-3. something in it needs the owner (`waiting.collect`): `waiting`
-4. its newest run failed or was stopped: `failed`, `killed`
-5. it answered less than 48 hours ago: `your_turn`
-6. it has an end card, or its last word in the log is that it closed: `closed`
-7. it has a run on record: `completed`
-8. nothing is known: `unknown`, shown as "No record"
+1. it runs, or its start waits for a place: `running`, `queued`
+2. its start is held for usage, the brake or a restart, and nobody has to do anything:
+   `resting`
+3. the owner put it off: `snoozed`
+4. something in it needs the owner (`waiting.collect`): `waiting`
+5. its newest run failed or was stopped: `failed`, `killed`
+6. it has a wake or a watch, or waits for sessions it started: `resting`
+7. it answered less than 48 hours ago: `your_turn`
+8. it has an end card, or its last word in the log is that it closed: `closed`
+9. it has a run on record: `completed`
+10. nothing is known: `unknown`, shown as "No record"
+
+**`resting` is "Waiting" in the app: it goes on by itself and the owner has nothing to
+do.** What it waits for comes from the schedules, the queue and the runs, never from what
+a session wrote (finding `2026-07-02-scanning-reply-prose-to-arm-a-wake-misfired`). It
+sits below 4 and 5 on purpose: a question or a failure is not hidden by a wake in the same
+thread. Two waits are the owner's all the same and stand in the list as `your_turn`: one that is more than
+10 minutes past its time (`late_wait`: it did not start and is not going to), and one the
+session itself said only the owner can end (`owner_wait`, `watches.md`). A parent whose
+helpers still run is `resting` by itself, while their family as a whole is working.
 
 `waiting` is only given when there is an item for it, and an item is dropped when
 it disagrees with the state of its session. So the lists and the rows cannot say
@@ -462,7 +571,10 @@ there too: the invented session takes them and never answers. A text with "a lik
 key" in it is held. The projects `magpie` and `driftwood` have a Live page, with a file
 that is broken and one of a kind this version does not know. The threads `act_*`, whose
 links are printed, have something to merge, discard or stop, or show why not. An action
-takes a few seconds there and changes nothing on disk.
+takes a few seconds there and changes nothing on disk. In `lighthouse` are the sessions
+that wait (`wait_*`), one per reason. `foundry`, `bellows` and `mould-shop` have what waits
+without a session: a key, a deploy to approve, one to start, an update, a question of
+another machine. `almanac` has two threads from before the log.
 
 Measured on a copy of the live data (2026-12-23, 4,021 threads, 34 projects, a
 history of 25 MB): home took 0.9 s the first time and 0.2 s after that, 9 KB
@@ -477,8 +589,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   (`own-app.md`, section 5).
 - Whoever has the owner's unlocked phone can add a device. The owner hears of it, in
   Discord only.
-- Conversations start on 2026-12-22, when the event log did. Older sessions show
-  their last line and a link to Discord.
+- What was said before 2026-12-22, when the event log began, is read from Discord each
+  time. So it is there as long as Discord is. A long answer that was posted as a preview
+  shows only the preview, and one that was posted in pieces can show its first pieces
+  apart when 50 messages end in the middle of it.
 - A stopped run shows the result before it once its instance is pruned, because
   history has no line for a stopped run.
 - A run that a crash cut off has no end in the log. The app takes what runs from
@@ -489,10 +603,14 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - When an earlier end card still holds the branch and a newer card took its place, a
   merge from the app goes through but leaves the buttons on that earlier card in
   Discord. Tapping them there only says that it is merged already.
-- A chain that is paused keeps its branch out of the app. The thread then says that only
-  Discord can do it now, because merging past a paused chain is a choice its own buttons
-  explain better.
-- "Resolve with Claude" after a failed merge, Retry and Steer are only in Discord.
+- A chain that is paused keeps its branch out of the app, because merging past it skips
+  what it was still going to check. The app offers to continue the chain or to close.
+- Not in the app: Steer (Stop does it, and the message that waits is next), slash commands,
+  search and notifications.
+- Only in Discord: logging in a Claude account (`/auth`), the first device, and getting
+  back in after the last one is lost (`/app pair`).
+- The card of an update and the one of a parked run stay as they are in Discord after a tap
+  in the app, because the bot does not know their message. A tap there says it is too late.
 - When a held first message is never answered, its empty thread stays, with the settings
   it was given. The app shows the message there as not sent, and sending it again is an
   ordinary message in that thread. What came from a Live page is not added again then.
@@ -503,8 +621,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - Drafts and unsent messages are kept on the phone, in the browser's storage. A
   held message stays there too until it is settled or removed, and `/app forget`
   does not reach it. It cuts the phone off, it does not wipe it.
-- A hold that nobody answers ends after 10 minutes, and a restart ends it too. The
-  thread in Discord says so. The app asks what became of it (`GET /api/v1/sends/{id}`)
+- A hold that nobody answers ends after 10 minutes, and a restart ends it too. The app asks what became of it (`GET /api/v1/sends/{id}`)
   every few seconds on the page that shows the message, on home and on the project, and
   at once when it is opened again. It then says "not sent" with the reason and keeps the
   words, the clips and Try again. While no such page is open, nothing tells the owner.

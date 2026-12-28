@@ -7,13 +7,21 @@
 - **On a computer the list of sessions is next to every page.** It keeps its place while you go from one session to another, and marks the one that is open. Home then shows projects, usage and what waits outside a session. After sending you go to home. With the keyboard, a link skips the list, and picking a session puts you at its title. A phone is as it was.
 - **A session can say that its wait needs you.** `/wake` and `/watch` take `needs=you`, for a wait that only ends when you do something, such as a login. It then stays in your list. Nothing is read from what a session writes in prose.
 - **A start that asks you when to go now shows in the own app too.** Only its card in Discord knew of it before.
+- **Everything the own app sent you to Discord for can be done in it.** No screen links to Discord any more. In a session: start a held one now or cancel it, wake a waiting one early or stop the wait, try a failed one again, continue a paused chain, pick up a parent session, solve a failed merge, close, and start a second session from any answer. Outside a session: allow or deny a key, approve a deploy command and start it, update the bot, and answer another machine's question. What cannot be taken back asks once more, and shows what it is about first: the whole command, the name of the key and the project, the commits. How a deploy or an update ended stays readable for 15 minutes.
+- **A message that is held because it may contain a secret can be answered in the own app**, with the same choices as in Discord. The app never shows any part of the value.
+- **Older conversations in the own app.** What was said before 2026-12-22, when the bot began to keep its own log, is read from Discord with "Load older messages", 50 at a time and with its pictures. What you are reading keeps its place. Nothing of it is stored yet, so it is there as long as Discord is.
 
 ### Changed
 - **One list in the own app instead of "Needs you" and "Your turn".** Everything that waits for you is in it, the newest on top, one row for a session with everything it started. Amber is only for what needs an answer or a decision. What is working, what is waiting and what waits outside a session (a deploy, an update, an account) are thin lines above the list that open with a tap.
 - **Everything leaves that list after two days**, also a question or a failure. It keeps its mark in the archive of its project until somebody replies. The lists in Discord are the same as before.
+- **A connected device can do more, and so can whoever holds your unlocked phone**: approve and start deploys, let a project use a stored key, and update the bot. It never gets the value of a key. `/app pair` and `/app devices` say so, and `/app forget` in Discord locks a lost phone out at once.
+- **"Later" on an update of the bot takes it off the "Needs you" lists for a day**, in Discord too. On a card that a newer one replaced it now says so.
+- **Still only in Discord:** logging in a Claude account (`/auth`), and connecting the first device (`/app pair`). Not in the own app yet: Steer, slash commands, search and notifications.
 
 ### Fixed
 - **Arming a watch no longer deletes a thread's daily nudge.** Taking back a thread's wake removed every planned start of that thread, so a nudge from `config/nudges.json` was gone until the next restart.
+
+Design: `docs/design/app-server.md`, "The two doors for a button", "Older messages" and "What a session's state is", `docs/design/own-app.md`, section 11, `docs/design/watches.md`. Harnesses: `scripts/test_app_server.py`, `scripts/test_app_inbox.py`, `scripts/test_app_actions.py`, `scripts/test_taps.py`, `scripts/test_older_messages.py`, `scripts/test_app_build.py`, and the app's own tests. Finding: `study/findings/2026-12-28-older-conversations-are-read-from-discord-and.md`.
 
 ## v0.102.64, Pictures in the own app, and a session opens at its latest answer (2026-12-28)
 

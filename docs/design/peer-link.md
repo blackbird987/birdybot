@@ -65,6 +65,11 @@ commit count, file count, subjects and the buttons Apply update and Later.
   message whose button matches the recorded sha. Superseded cards go.
 - **Subjects are attacker-writable text.** Printable characters only, capped, in a
   code block with backticks replaced, mentions neutralised.
+- **The own app has the same two taps** on the update, for the sha it showed, through
+  `taps.apply_update` and `taps.leave_update`. Later takes the update off the "Needs you"
+  lists for a day, wherever it was tapped. After a tap in the app the card stays as it is,
+  because the bot does not know its message. A tap there says that a newer one took its
+  place, or that this commit is in already.
 - **The steps after a pull are one function**, `finish_update`: same pip install,
   reboot request and notice for the loop and the tap. Failure paths and the one
   notice per failure are unchanged.
@@ -174,7 +179,9 @@ directory lacks that repo.
 question in a code block with backticks and mentions neutralised. Run once and Decline
 go through the `interactions.py` action table, carry the id, and work once. A real
 branch sits ahead of `_in_scope` in `on_interaction`, matching exactly these actions in
-a thread under `PEER_CHANNEL_ID`, then checks the interaction's real user id. `_in_scope`
+a thread under `PEER_CHANNEL_ID`, then checks the interaction's real user id. The own app
+has the same two buttons and goes through the same function (`peer_turns.tap`), with the
+check before the run and all. `_in_scope`
 is not widened, because `on_message` uses it. A card cannot live in the lobby: the
 lobby is purged at startup.
 

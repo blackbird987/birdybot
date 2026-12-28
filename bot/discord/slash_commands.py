@@ -1127,9 +1127,9 @@ def setup(bot: ClaudeBot) -> None:
                 f"Open this on the device you want to pair, with Tailscale on:\n{offer.link}\n"
                 f"Or type the code there: `{offer.code}`\n"
                 "It works once, for five minutes. That device can then read your sessions, start "
-                "new ones and write to them as you, choose their mode, effort and model, and "
-                "merge, discard or stop them, and add or forget devices, until you lock it out "
-                "with `/app forget`."
+                "new ones and write to them as you, and tap what you can tap here: merge and "
+                "stop, approve and start deploys, let a project use a stored key, update the "
+                "bot, and add or forget devices. Until you lock it out with `/app forget`."
                 + ("\nA newer version of the app is being built. Reload in a few minutes."
                    if offer.outdated else "")
                 + (f"\n{offer.note}" if offer.note else "")
@@ -1144,8 +1144,9 @@ def setup(bot: ClaudeBot) -> None:
                      + (f", added by `{d.added_by_name}`" if d.added_by_name else "")
                      for d in devices] or ["No device is paired. Run `/app pair`."]
             if devices:
-                lines.append("They can read your sessions, write to them as you, merge, discard or "
-                             "stop them, and add or forget devices.")
+                lines.append("They can read your sessions, write to them as you, merge and stop them, "
+                             "approve and start deploys, let a project use a stored key, update the "
+                             "bot, and add or forget devices.")
             return "\n".join([*lines, note] if note else lines)
         await _app_reply(interaction, answer)
 
