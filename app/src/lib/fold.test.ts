@@ -252,6 +252,13 @@ describe("questions", () => {
     expect(tap).toMatchObject({ type: "tap", label: "Two", choice: true });
   });
 
+  it("says what was tapped here, where no button on the page has its name", () => {
+    const said = (callback: string) => only(fold((add) => add(1, "tap", "", { callback }, { actor: "owner" })));
+    expect(said("stop_waiting")).toMatchObject({ type: "tap", label: "Stop waiting" });
+    expect(said("kill:q-1")).toMatchObject({ label: "Stop" });
+    expect(said("constructor:1")).toMatchObject({ label: "a button" });
+  });
+
   it("the line Discord gets about a tap is not shown next to it", () => {
     const items = fold((add) => {
       ask(add);

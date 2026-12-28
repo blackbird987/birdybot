@@ -140,7 +140,13 @@ function useConfirm(offered: readonly string[]) {
 }
 
 /** `question`: the id of what it asks. */
-function Confirm({ question, yes, onYes, onCancel }: { question: string; yes: string; onYes(): void; onCancel(): void }) {
+function Confirm({ question, yes, no = "Cancel", onYes, onCancel }: {
+  question: string;
+  yes: string;
+  no?: string;
+  onYes(): void;
+  onCancel(): void;
+}) {
   const cancel = useRef<HTMLButtonElement>(null);
   // Not on the other one: Enter must not go through on its own.
   useEffect(() => cancel.current?.focus(), []);
@@ -150,7 +156,7 @@ function Confirm({ question, yes, onYes, onCancel }: { question: string; yes: st
         {yes}
       </Button>
       <Button ref={cancel} onClick={onCancel}>
-        Cancel
+        {no}
       </Button>
     </div>
   );
@@ -210,7 +216,7 @@ export function Options<A extends string>({ acting, options, need = false, rows 
             {second.text && <p>{second.text}</p>}
             {asked.confirm?.more}
           </div>
-          <Confirm question={question} yes={second.yes} onYes={() => go(asked)} onCancel={() => confirm.close(true)} />
+          <Confirm question={question} yes={second.yes} no={second.no} onYes={() => go(asked)} onCancel={() => confirm.close(true)} />
         </>
       ) : rows ? (
         <SheetRows>

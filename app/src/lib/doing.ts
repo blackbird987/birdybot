@@ -27,6 +27,8 @@ export interface Question {
   /** What it does. Left out where the card itself has to say it. */
   text?: string;
   yes: string;
+  /** On the way back, where "Cancel" could be read as the thing itself. */
+  no?: string;
 }
 
 export const SESSION: { readonly [action in SessionAction]: Words } = {
@@ -86,9 +88,24 @@ export const HELD_START = {
     asking: "Asking to cancel",
     going: "Cancelling",
     done: "does not start",
-    confirm: { title: "Cancel this?", text: "It will not start. What was asked stays in the session.", yes: "Cancel it" },
+    confirm: { title: "Cancel this?", text: "It will not start. What was asked stays in the session.", yes: "Cancel it", no: "Keep it" },
   },
 } satisfies { [action in "start_now" | "stop_waiting"]: Words };
+
+/** What some of them are called on a button in Discord. */
+const IN_DISCORD: { readonly [name: string]: SessionAction } = {
+  kill: "stop",
+  continue_autopilot: "continue",
+  resolve_merge: "resolve",
+  recap_close: "close",
+};
+
+/** What was tapped, for a tap in the log that has no button on the page: "Stop waiting". */
+export function tappedName(callback: string): string | null {
+  const [name = ""] = callback.split(":");
+  const action = Object.hasOwn(IN_DISCORD, name) ? IN_DISCORD[name] : name;
+  return Object.entries(SESSION).find(([known]) => known === action)?.[1].label ?? null;
+}
 
 /** What closing leaves undone, as a question. */
 export const CLOSE_ANYWAY: Question = { title: "Close it all the same?", yes: "Close it" };

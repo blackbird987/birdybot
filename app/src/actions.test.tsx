@@ -204,7 +204,8 @@ describe("a start that is held", () => {
     await enter();
     expect(button("Run now")).toBeTruthy();
     tap("Cancel it");
-    expect(screen.getByRole("group", { name: /It will not start/ })).toBeTruthy();
+    const asked = within(screen.getByRole("group", { name: /It will not start/ }));
+    expect(asked.getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel it", "Keep it"]);
     tap("Cancel it");
     await waitFor(() => expect(told).toMatchObject([{ action: "stop_waiting", target: "9" }]));
   });

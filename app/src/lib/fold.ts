@@ -1,5 +1,6 @@
 import { isKnownEvent } from "../../contract";
 import type { Actor, Button, CardColor, FileInfo, KnownEvent, PictureInfo, SendData, ThreadEvent } from "../../contract";
+import { tappedName } from "./doing";
 
 /** A button on a message. `choice` ones answer a question the bot asked. */
 export interface ButtonView {
@@ -318,7 +319,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
             ...base,
             type: "tap",
             actor: event.actor,
-            label: label ?? button?.label ?? values?.join(", ") ?? "a button",
+            label: label ?? button?.label ?? values?.join(", ") ?? tappedName(callback) ?? "a button",
             choice: isChoice(callback),
             stale: stale === true,
           },
