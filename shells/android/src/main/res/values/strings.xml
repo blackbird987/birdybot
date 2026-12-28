@@ -27,4 +27,5 @@
     <string name="change">Change address</string>
 
     <string name="no_app_for_link">Nothing on this phone opens this link.</string>
+    <string name="no_app_for_pictures">Nothing on this phone can pick a picture.</string>
 </resources>

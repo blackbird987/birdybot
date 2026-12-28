@@ -5,7 +5,7 @@ import type {
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
-import { createOutbox, type Outgoing } from "./outbox";
+import { createOutbox, type Outgoing, type Parts } from "./outbox";
 import { Refused } from "./refused";
 import { parseRoute, type Route } from "./router";
 
@@ -14,11 +14,11 @@ const TIMEOUT = 15_000;
 /** The bot posts a message in Discord before it answers, and Discord can make it wait. */
 const SEND_TIMEOUT = 30_000;
 /**
- * With voice the clips have to get there first, and then be written out. The bot
+ * Pictures and clips have to get there first, and clips then be written out. The bot
  * gives up on either by itself and says why (UPLOAD_SECS in bot/app_server/web.py
  * and HEAR_SECS in inbox.py), so this has to be longer than both together.
  */
-export const VOICE_TIMEOUT = 400_000;
+export const UPLOAD_TIMEOUT = 400_000;
 /** Answers to keep, so the server can say that nothing changed. */
 const KEEP = 24;
 /** The Date header counts in whole seconds, so less than this is no difference. */
@@ -114,35 +114,38 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return (await response.json()) as T;
   }
 
-  /** The words and then the clips. The id is in the address, so the bot can answer before it has read them. */
-  async function speak<T extends SentResponse>(
-    path: string, text: string, clips: readonly Blob[], start: Opening | null = null,
+  /** The words and then the rest. The id is in the address, so the bot can answer before it has read them. */
+  async function upload<T extends SentResponse>(
+    path: string, text: string, { clips, pictures }: Parts, start: Opening | null = null,
   ): Promise<T> {
     const form = new FormData();
     // The first thing in it, so the bot knows what it is for before it reads the rest.
     if (start) form.append("start", new Blob([JSON.stringify(start)], { type: "application/json" }));
     // Not as a string: a form changes the line ends in those.
     if (text !== "") form.append("text", new Blob([text], { type: "text/plain" }));
+    // The clips first: a bot that can't listen says so before the pictures are on their way.
     for (const clip of clips) form.append("clip", clip);
-    const response = await askAsDevice(path, { method: "POST", body: form }, VOICE_TIMEOUT);
+    for (const picture of pictures) form.append("picture", picture);
+    const response = await askAsDevice(path, { method: "POST", body: form }, UPLOAD_TIMEOUT);
     if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
   }
 
   /** To a thread, or from a screen that starts a session, see `Outbox`. */
   function say(
-    to: string, { id, text, settings }: Outgoing, clips: readonly Blob[],
+    to: string, { id, text, settings }: Outgoing, parts: Parts,
   ): Promise<SentResponse & { thread_id?: string }> {
     const opens = openedAt(parseRoute(to));
+    const more = parts.clips.length + parts.pictures.length > 0;
     if (opens === null) {
-      return clips.length > 0
-        ? speak(`threads/${to}/voice/${id}`, text, clips)
+      return more
+        ? upload(`threads/${to}/voice/${id}`, text, parts)
         : tell(`threads/${to}/messages`, { id, text });
     }
     const sessions = `${repoPath(opens.repo)}/sessions`;
     const start: Opening = { about: opens.about, ...settings };
-    return clips.length > 0
-      ? speak<StartResponse>(`${sessions}/${id}/voice`, text, clips, start)
+    return more
+      ? upload<StartResponse>(`${sessions}/${id}/voice`, text, parts, start)
       : tell<StartResponse>(sessions, { id, text, ...start });
   }
 

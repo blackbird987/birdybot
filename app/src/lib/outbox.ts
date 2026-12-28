@@ -1,14 +1,16 @@
 import type { ChosenSettings, SentResponse } from "../../contract";
-import { type Clip, createClipStore } from "./clips";
+import type { Clip } from "./clips";
+import { createKeep } from "./kept";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
+import type { Picture, Prepared } from "./pictures";
 import { UNKNOWN, Unsendable, whyNotSent } from "./refused";
 import { SETTINGS } from "./settings";
 
 /*
  * What this device still has to say. It lives outside the pages, so a message
  * goes on being sent when you look at something else, and in localStorage, so
- * it is still there after the phone threw the page away. Of a voice clip only
- * the facts are here, its sound is in clips.ts.
+ * it is still there after the phone threw the page away. Of a voice clip or a
+ * picture only the facts are here, the rest of it is in kept.ts.
  */
 
 /*
@@ -27,10 +29,12 @@ export interface About {
 export interface Unsent extends About {
   /** What makes a second try the same message. */
   id: string;
-  /** Empty when it is only voice. */
+  /** Empty when it is only voice or pictures. */
   text: string;
   /** In the order they go in, after the text. Once it is sent their sound is gone. */
   clips: readonly Clip[];
+  /** After those. They stay here until the thread has the message, so they never blink. */
+  pictures: readonly Picture[];
   /** What the session it starts gets. They belong to the message, so another try asks for the same. */
   settings: ChosenSettings;
   /** Milliseconds, on this device's clock. */
@@ -55,13 +59,13 @@ export interface Delivered {
 export interface Outbox {
   /** The same list again as long as nothing changed. */
   of(to: string): readonly Unsent[];
-  /** With the clips and settings of the draft, which has none after that. Never rejects: why it failed is in `of`. */
+  /** With the clips, pictures and settings of the draft, which has none after that. Never rejects: why it failed is in `of`. */
   send(to: string, about: About, text: string): Promise<Delivered>;
   /** The same message once more. */
   retry(to: string, id: string): Promise<Delivered>;
   remove(to: string, ids: readonly string[]): void;
-  /** Takes a clip out of a message that failed, and the message with the last of it. */
-  leaveOut(to: string, id: string, clipId: string): void;
+  /** Takes a clip or a picture out of a message that failed, and the message with the last of it. */
+  leaveOut(to: string, id: string, partId: string): void;
   /** What failed or is held, for every thread there is, oldest first. The same list like with `of`. */
   stuck(): readonly Addressed[];
   /** Asks what became of those that can have arrived all the same. */
@@ -78,12 +82,19 @@ export interface Outbox {
   /** One more of them, just recorded. */
   keepClip(to: string, sound: Blob, seconds: number): void;
   dropClip(to: string, clipId: string): void;
+  /** The pictures that go with it. The same list like with `of`. */
+  draftPictures(to: string): readonly Picture[];
+  /** One more of them. */
+  keepPicture(to: string, picture: Prepared): void;
+  dropPicture(to: string, pictureId: string): void;
   /** What was chosen for the session that is about to start, only where it is not the default. The same object like with `of`. */
   draftSettings(to: string): ChosenSettings;
   /** Null for the default. */
   choose(to: string, setting: keyof ChosenSettings, value: string | null): void;
   /** Null when this device does not have it any more. */
   soundOf(clipId: string): Promise<Blob | null>;
+  /** The same. */
+  pictureOf(pictureId: string): Promise<Blob | null>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -93,6 +104,7 @@ export const MAX_CHARS = 16_000;
 const UNSENT = "own-app:unsent:";
 const DRAFT = "own-app:draft:";
 const DRAFT_CLIPS = "own-app:draft-clips:";
+const DRAFT_PICTURES = "own-app:draft-pictures:";
 const DRAFT_SETTINGS = "own-app:draft-settings:";
 /** By then its event would have come. A bot that keeps no log never sends one. */
 const SENT_FOR = 10 * 60_000;
@@ -150,17 +162,25 @@ const isClip = (value: unknown): value is Clip => {
 };
 const clipsIn = (value: unknown): Clip[] => (Array.isArray(value) ? value.filter(isClip) : []);
 
+const isPicture = (value: unknown): value is Picture => {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, width, height, bytes } = value as Partial<Record<keyof Picture, unknown>>;
+  return typeof id === "string" && [width, height, bytes].every((number) => typeof number === "number");
+};
+const picturesIn = (value: unknown): Picture[] => (Array.isArray(value) ? value.filter(isPicture) : []);
+
 const settingsIn = (value: unknown): ChosenSettings => {
   const all = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof ChosenSettings, unknown>>;
   return Object.fromEntries(SETTINGS.flatMap(({ name }) => (typeof all[name] === "string" ? [[name, all[name]]] : [])));
 };
 
-/** Those from before this app kept a title, clips or settings still go where they were going. */
+/** Those from before this app kept a title, clips, pictures or settings still go where they were going. */
 const whole = (message: Unsent): Unsent => ({
   ...message,
   title: message.title ?? "",
   repo: message.repo ?? "",
   clips: clipsIn(message.clips),
+  pictures: picturesIn(message.pictures),
   settings: settingsIn(message.settings),
 });
 
@@ -185,24 +205,37 @@ export const LET_GO =
 export const lostClip = (nr: number, of: number): string =>
   `${of > 1 ? `Voice clip ${nr}` : "The voice clip"} can't be read on this device any more. Take it out, or try again.`;
 
+/** The same for a picture. */
+export const lostPicture = (nr: number, of: number): string =>
+  `${of > 1 ? `Picture ${nr}` : "The picture"} can't be read on this device any more. Take it out, or try again.`;
+
 /** With the thread when that is not where it was sent to. */
 type Answer = SentResponse & { thread_id?: string };
 
-/** What the bot gets to see of a message, next to its clips. */
+/** What the bot gets to see of a message, next to what goes with it. */
 export type Outgoing = Pick<Unsent, "id" | "text" | "settings">;
+
+/** What goes with a message, in the order it was added in. */
+export interface Parts {
+  clips: readonly Blob[];
+  pictures: readonly Blob[];
+}
 
 /** `find` gives what became of the message with this id, null when the bot has nothing like it. */
 export function createOutbox(
-  say: (to: string, message: Outgoing, clips: readonly Blob[]) => Promise<Answer>,
+  say: (to: string, message: Outgoing, parts: Parts) => Promise<Answer>,
   find: (id: string) => Promise<Answer | null>,
 ): Outbox {
   const storage = createStorage();
-  const sounds = createClipStore();
+  const sounds = createKeep("clips");
+  const photos = createKeep("pictures");
   const listeners = new Set<() => void>();
   /** What `of` gave, until something changes. */
   const shown = new Map<string, readonly Unsent[]>();
   /** The same for `draftClips`. */
   const drafted = new Map<string, readonly Clip[]>();
+  /** For `draftPictures`. */
+  const attached = new Map<string, readonly Picture[]>();
   /** And for `draftSettings`. */
   const chosen = new Map<string, ChosenSettings>();
   /** Messages this page is waiting for an answer about. */
@@ -234,14 +267,24 @@ export function createOutbox(
   /** Out of the storage too: nobody opens those threads again just for that. */
   const sweep = () => {
     for (const to of storage.under(UNSENT)) {
-      if (messagesIn(storage.read(UNSENT + to)).length > load(to).length) change(to, (list) => list);
+      const left = new Set(load(to).map((m) => m.id));
+      const over = messagesIn(storage.read(UNSENT + to)).filter((m) => !left.has(m.id));
+      if (over.length === 0) continue;
+      change(to, (list) => list);
+      drop(over);
     }
+  };
+  /** What went with messages that are gone. */
+  const drop = (messages: readonly Pick<Unsent, "clips" | "pictures">[]) => {
+    void sounds.drop(messages.flatMap((m) => m.clips.map((clip) => clip.id)));
+    void photos.drop(messages.flatMap((m) => m.pictures.map((picture) => picture.id)));
   };
   sweep();
   window.addEventListener("storage", ({ key }) => {
-    if (key !== null && ![UNSENT, DRAFT_CLIPS, DRAFT_SETTINGS].some((prefix) => key.startsWith(prefix))) return;
+    if (key !== null && ![UNSENT, DRAFT_CLIPS, DRAFT_PICTURES, DRAFT_SETTINGS].some((prefix) => key.startsWith(prefix))) return;
     shown.clear();
     drafted.clear();
+    attached.clear();
     chosen.clear();
     tell();
   });
@@ -253,21 +296,31 @@ export function createOutbox(
     drafted.delete(to);
     tell();
   };
+  const loadPictures = (to: string) => picturesIn(parse(storage.read(DRAFT_PICTURES + to)));
+  const changePictures = (to: string, next: (pictures: Picture[]) => Picture[]) => {
+    const pictures = next(loadPictures(to));
+    storage.write(DRAFT_PICTURES + to, pictures.length > 0 ? JSON.stringify(pictures) : null);
+    attached.delete(to);
+    tell();
+  };
   const loadSettings = (to: string) => settingsIn(parse(storage.read(DRAFT_SETTINGS + to)));
   const keepSettings = (to: string, settings: ChosenSettings) => {
     storage.write(DRAFT_SETTINGS + to, Object.keys(settings).length > 0 ? JSON.stringify(settings) : null);
     chosen.delete(to);
     tell();
   };
-  const drop = (clips: readonly Clip[]) => {
-    if (clips.length > 0) void sounds.drop(clips.map((clip) => clip.id));
-  };
-  // Of what was thrown away while its sound could not be.
+  // Of what was thrown away while its sound or its pictures could not be.
   void sounds.sweep((id) =>
     [
       ...storage.under(DRAFT_CLIPS).flatMap(loadClips),
       ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => (m.state === "sent" ? [] : m.clips))),
     ].some((clip) => clip.id === id),
+  );
+  void photos.sweep((id) =>
+    [
+      ...storage.under(DRAFT_PICTURES).flatMap(loadPictures),
+      ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => m.pictures)),
+    ].some((picture) => picture.id === id),
   );
 
   /** The bot has it. Gives where it is now. */
@@ -275,7 +328,7 @@ export function createOutbox(
     const { id, title, repo } = message;
     if (state === "sent") {
       went({ threadId: thread, title, repo, at });
-      drop(message.clips);
+      void sounds.drop(message.clips.map((clip) => clip.id));
     }
     if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? { ...m, state, problem: null } : m)));
     else {
@@ -286,32 +339,38 @@ export function createOutbox(
     return thread;
   }
 
-  /** The bot takes one message with voice at a time from a device. */
-  let voice: Promise<unknown> = Promise.resolve();
-  function speak(to: string, message: Unsent, again: boolean): Promise<Answer> {
-    const { id, clips } = message;
-    const mine = voice.then(async () => {
+  /** The bot takes one message with voice or pictures at a time from a device. */
+  let uploads: Promise<unknown> = Promise.resolve();
+  function upload(to: string, message: Unsent, again: boolean): Promise<Answer> {
+    const { id } = message;
+    const all = async (keep: typeof sounds, parts: readonly { id: string }[], lost: typeof lostClip) => {
+      const found = await Promise.all(parts.map((part) => keep.get(part.id)));
+      const gone = found.indexOf(null);
+      if (gone >= 0) throw new Unsendable(lost(gone + 1, parts.length));
+      return found.filter((part) => part !== null);
+    };
+    const mine = uploads.then(async () => {
       // It may have arrived all the same, and then there is nothing to upload.
       const before = again ? await find(id).catch(() => null) : null;
       if (before) return before;
-      const found = await Promise.all(clips.map((clip) => sounds.get(clip.id)));
-      const lost = found.indexOf(null);
-      if (lost >= 0) throw new Unsendable(lostClip(lost + 1, clips.length));
-      return say(to, message, found.filter((sound) => sound !== null));
+      const clips = await all(sounds, message.clips, lostClip);
+      return say(to, message, { clips, pictures: await all(photos, message.pictures, lostPicture) });
     });
-    voice = mine.catch(() => {});
+    uploads = mine.catch(() => {});
     return mine;
   }
 
   async function deliver(to: string, message: Unsent, again = false): Promise<Delivered> {
-    const { id, clips } = message;
+    const { id, clips, pictures } = message;
     /** Not when it is gone by now: its event came before the answer did. */
     const become = (how: Pick<Unsent, "state" | "problem">) =>
       change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
     inFlight.add(id);
     become({ state: "sending", problem: null });
     try {
-      const answer = await (clips.length > 0 ? speak(to, message, again) : say(to, message, []));
+      const answer = await (clips.length + pictures.length > 0
+        ? upload(to, message, again)
+        : say(to, message, { clips: [], pictures: [] }));
       inFlight.delete(id);
       return { to: arrived(to, message, answer), state: answer.state };
     } catch (error) {
@@ -365,14 +424,16 @@ export function createOutbox(
       ]),
     went,
     async send(to, { title, repo }, text) {
-      const clips = loadClips(to);
+      const [clips, pictures] = [loadClips(to), loadPictures(to)];
       const message: Unsent = {
-        title, repo, id: newId(), text, clips, settings: loadSettings(to), at: Date.now(), state: "sending", problem: null,
+        title, repo, id: newId(), text, clips, pictures, settings: loadSettings(to), at: Date.now(), state: "sending",
+        problem: null,
       };
       sweep();
       inFlight.add(message.id);
       change(to, (list) => [...list, message]);
       if (clips.length > 0) changeClips(to, () => []);
+      if (pictures.length > 0) changePictures(to, () => []);
       if (Object.keys(message.settings).length > 0) keepSettings(to, {});
       return deliver(to, message);
     },
@@ -384,16 +445,18 @@ export function createOutbox(
       const gone = load(to).filter((m) => ids.includes(m.id));
       if (gone.length === 0) return;
       change(to, (list) => list.filter((m) => !ids.includes(m.id)));
-      drop(gone.flatMap((m) => m.clips));
+      drop(gone);
     },
-    leaveOut(to, id, clipId) {
+    leaveOut(to, id, partId) {
       if (inFlight.has(id)) return;
+      const others = (part: { id: string }) => part.id !== partId;
       change(to, (list) =>
         list
-          .map((m) => (m.id === id ? { ...m, clips: m.clips.filter((clip) => clip.id !== clipId) } : m))
-          .filter((m) => m.id !== id || m.text !== "" || m.clips.length > 0),
+          .map((m) => (m.id === id ? { ...m, clips: m.clips.filter(others), pictures: m.pictures.filter(others) } : m))
+          .filter((m) => m.id !== id || m.text !== "" || m.clips.length + m.pictures.length > 0),
       );
-      void sounds.drop([clipId]);
+      void sounds.drop([partId]);
+      void photos.drop([partId]);
     },
     draft: (to) => storage.read(DRAFT + to) ?? "",
     keepDraft: (to, text) => storage.write(DRAFT + to, text === "" ? null : text),
@@ -414,6 +477,22 @@ export function createOutbox(
       changeClips(to, (clips) => clips.filter((clip) => clip.id !== clipId));
       void sounds.drop([clipId]);
     },
+    draftPictures(to) {
+      let pictures = attached.get(to);
+      if (!pictures) attached.set(to, (pictures = loadPictures(to)));
+      return pictures;
+    },
+    keepPicture(to, { data, width, height }) {
+      const picture: Picture = { id: newId(), width, height, bytes: data.size };
+      changePictures(to, (pictures) => [...pictures, picture]);
+      void photos.put(picture.id, data).then((stays) => {
+        if (!stays) changePictures(to, (all) => all.map((p) => (p.id === picture.id ? { ...p, fleeting: true } : p)));
+      });
+    },
+    dropPicture(to, pictureId) {
+      changePictures(to, (pictures) => pictures.filter((picture) => picture.id !== pictureId));
+      void photos.drop([pictureId]);
+    },
     draftSettings(to) {
       let settings = chosen.get(to);
       if (!settings) chosen.set(to, (settings = loadSettings(to)));
@@ -424,6 +503,7 @@ export function createOutbox(
       keepSettings(to, value === null ? others : { ...others, [setting]: value });
     },
     soundOf: (clipId) => sounds.get(clipId),
+    pictureOf: (pictureId) => photos.get(pictureId),
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);

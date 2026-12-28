@@ -6,7 +6,7 @@ import { fixtureData } from "../fixtures/client";
 import { busyHome, summaries } from "../fixtures/home";
 import { RESULTS_REPO } from "../fixtures/live";
 import { App } from "./app";
-import { createClient, VOICE_TIMEOUT } from "./lib/client";
+import { createClient, UPLOAD_TIMEOUT } from "./lib/client";
 import { MAX_CLIPS } from "./lib/clips";
 import { DataContext } from "./lib/data";
 import { createDevice, LoginContext } from "./lib/login";
@@ -219,7 +219,7 @@ describe("voice clips", () => {
     vi.stubGlobal("indexedDB", { open: () => { throw new Error("Not here"); } });
     await enter();
     await clip("one");
-    await screen.findByText(/They are lost when you close this page/);
+    await screen.findByText(/It is lost when you close this page/);
     goTo(homeHref());
     await home();
     await open();
@@ -300,7 +300,7 @@ describe("voice clips", () => {
     await enter();
     for (let nr = 0; nr < MAX_CLIPS; nr++) await clip(`clip ${nr}`, 2);
     press("Record a voice clip");
-    await screen.findByText(/as much voice as one message can hold/);
+    await screen.findByText(/as much as one message can hold/);
     expect(mic.ask).toHaveBeenCalledTimes(MAX_CLIPS);
     press("Send");
     await waitFor(() => expect(uploads[0]?.parts.map((part) => part[2])).toEqual(Array.from({ length: MAX_CLIPS }, (_, nr) => `clip ${nr}`)));
@@ -552,7 +552,7 @@ describe("a voice message that did not get out", () => {
     await wait(31_000);
     expect(uploads).toHaveLength(1);
     expect(failed()).toBeNull();
-    await wait(VOICE_TIMEOUT - 32_000);
+    await wait(UPLOAD_TIMEOUT - 32_000);
     expect(failed()).toBeNull();
     await wait(2_000);
     expect(failed()).not.toBeNull();

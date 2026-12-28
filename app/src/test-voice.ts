@@ -2,35 +2,51 @@ import { vi } from "vitest";
 
 /** What jsdom has not got, for tests about voice: a microphone, a recorder and somewhere to keep the clips. */
 
-/** The part of IndexedDB that lib/clips.ts uses. What is in it stays, like after a reload. */
-export function fakeIndexedDB() {
-  const kept = new Map<IDBValidKey, unknown>();
-  let made = false;
+/**
+ * The part of IndexedDB that lib/kept.ts uses. What is in it stays, like after a
+ * reload. `before`: the clips a browser has from version 1, which had no pictures.
+ */
+export function fakeIndexedDB(before?: ReadonlyMap<IDBValidKey, unknown>) {
+  const kept = new Map<IDBValidKey, unknown>(before);
+  const pictures = new Map<IDBValidKey, unknown>();
+  const stores = new Map([["clips", kept], ["pictures", pictures]]);
+  const made = new Set<string>(before ? ["clips"] : []);
+  let version = before ? 1 : 0;
   type Request = { result?: unknown; onsuccess?: () => void; onupgradeneeded?: () => void };
-  const store = {
-    get: (key: IDBValidKey) => ({ result: kept.get(key) }),
-    getAllKeys: () => ({ result: [...kept.keys()] }),
-    put: (value: unknown, key: IDBValidKey) => ({ result: kept.set(key, value) && key }),
-    delete: (key: IDBValidKey) => ({ result: void kept.delete(key) }),
+  const storeOf = (name: string) => {
+    const store = stores.get(name);
+    if (!store || !made.has(name)) throw new DOMException("no such store", "NotFoundError");
+    return {
+      get: (key: IDBValidKey) => ({ result: store.get(key) }),
+      getAllKeys: () => ({ result: [...store.keys()] }),
+      put: (value: unknown, key: IDBValidKey) => ({ result: store.set(key, value) && key }),
+      delete: (key: IDBValidKey) => ({ result: void store.delete(key) }),
+    };
   };
   const database = {
-    createObjectStore: () => (made = true),
+    objectStoreNames: { contains: (name: string) => made.has(name) },
+    createObjectStore(name: string) {
+      if (made.has(name)) throw new DOMException("it is there", "ConstraintError");
+      made.add(name);
+    },
     close: () => {},
-    transaction() {
-      const transaction: { oncomplete?: () => void; objectStore: () => typeof store } = { objectStore: () => store };
+    transaction(name: string) {
+      const transaction: { oncomplete?: () => void; objectStore: typeof storeOf } = { objectStore: storeOf };
+      storeOf(name);
       queueMicrotask(() => transaction.oncomplete?.());
       return transaction;
     },
   };
-  const open = () => {
+  const open = (_: string, wanted: number) => {
     const request: Request = { result: database };
     queueMicrotask(() => {
-      if (!made) request.onupgradeneeded?.();
+      if (wanted > version) request.onupgradeneeded?.();
+      version = wanted;
       request.onsuccess?.();
     });
     return request;
   };
-  return { kept, indexedDB: { open } };
+  return { kept, pictures, indexedDB: { open } };
 }
 
 export interface FakeTrack {

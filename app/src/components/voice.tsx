@@ -14,7 +14,7 @@ import { Button } from "./ui/button";
 const NONE: readonly Clip[] = [];
 
 const DEAF = "The bot can't write out voice yet: it needs an OpenAI key (OPENAI_API_KEY in its .env).";
-const FULL = "This is as much voice as one message can hold. Send it, and go on in the next one.";
+const FULL = "This is as much as one message can hold. Send it, and go on in the next one.";
 const ENDED: Record<End, string | null> = {
   stopped: null,
   discarded: null,
@@ -58,7 +58,7 @@ export function useVoice(to: string, hears: boolean) {
   }
   async function start() {
     if (!outbox || state !== "idle") return;
-    const room = MAX_BYTES - bytesOf(clips);
+    const room = MAX_BYTES - bytesOf(clips) - bytesOf(outbox.draftPictures(to));
     const why = (hears ? whyNoVoice() : DEAF) ?? (clips.length >= MAX_CLIPS || room < ROOM ? FULL : null);
     // A second tap takes it away again.
     setNotice(why === notice ? null : why);
