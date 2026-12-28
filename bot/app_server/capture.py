@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
-from bot import replay_queue
+from bot import auto_update, replay_queue, vault
 from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import live_state
+from bot.engine import live_state, peer_questions, usage_brake
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
+from bot.engine.watches import label_of
 from bot.platform.base import HUMAN_SOURCES
 from bot.platform.modes import model_suggestions
 from bot.store import event_log
@@ -42,6 +43,7 @@ class Run:
     finished_at: float | None
     summary: str
     children: tuple[str, ...]     # the threads this turn started
+    answers: tuple[str, ...]      # its messages in Discord that a new session can start from
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,9 +51,83 @@ class Held:
     """A start that waits: in the queue file, or a run parked until a limit resets."""
     id: str
     thread_id: str
-    lane: str                     # drain, brake, or empty for the usage limit
+    why: Literal["usage", "brake", "restart"]
     prompt: str                   # empty when they are not a person's own words
     asked_at: float
+    until: float | None = None    # when it goes, where that is known
+    asks: bool = False            # not before the owner said when, on its card
+
+
+@dataclass(frozen=True, slots=True)
+class Wait:
+    """A session that goes on by itself: its one wake, or the job it watches."""
+    id: str
+    thread_id: str
+    why: Literal["wake", "watch"]
+    what: str                     # in the session's own words
+    since: float | None           # None for a wake: since its last answer
+    until: float | None           # a wake's time, or when a watch gives up
+    asks_owner: bool = False      # only the owner can end it, says the session
+    owner_started: bool = False   # they did, so it is on its way
+
+
+@dataclass(frozen=True, slots=True)
+class Brake:
+    """The weekly brake as it was read last. No answer means it holds nothing."""
+    holding: bool = False
+    lifts_at: float | None = None
+
+
+# --- What waits for the owner next to the sessions. All of it is somebody's words,
+# --- so whoever shows it redacts it first.
+
+@dataclass(frozen=True, slots=True)
+class KeyRequest:
+    name: str
+    repo: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class Deploy:
+    ref: str
+    command: str                  # exactly what runs, or "self" for a restart of the bot
+    approved: bool
+    changes: tuple[str, ...]
+    error: str                    # of the last try
+
+
+@dataclass(frozen=True, slots=True)
+class Update:
+    sha: str
+    subjects: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """Another machine of the owner wants a session here to look something up."""
+    repo: str
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Outcome:
+    """How something the owner started in the app ended, when nothing else shows it."""
+    key: str                      # of the ``WaitingItem`` it was
+    repo: str | None
+    title: str
+    text: str
+    ok: bool
+    at: float
+
+
+@dataclass(frozen=True, slots=True)
+class Desk:
+    """What the Discord layer knows and nothing else does. It hands this in,
+    because this package never imports it."""
+    deploying: frozenset[str] = frozenset()   # repos
+    busy: frozenset[str] = frozenset()        # keys of items that are being done
+    outcomes: tuple[Outcome, ...] = ()
 
 
 @dataclass
@@ -61,16 +137,22 @@ class Capture:
     live: list[live_state.LiveEntry] = field(default_factory=list)
     tracked: frozenset[str] = frozenset()
     held: list[Held] = field(default_factory=list)
+    waits: list[Wait] = field(default_factory=list)
+    brake: Brake = Brake()
     runs: list[Run] = field(default_factory=list)     # newest first
     recaps: dict[str, dict] = field(default_factory=dict)
     chained: frozenset[str] = frozenset()         # sessions with a stored chain
     pending_merges: frozenset[str] = frozenset()  # runs whose merge failed
     in_flight: frozenset[tuple[str, str]] = frozenset()  # (repo, branch) being merged or discarded
+    paused: frozenset[str] = frozenset()          # sessions whose chain stopped and can go on
+    key_requests: dict[str, KeyRequest] = field(default_factory=dict)   # by token
+    deploys: dict[str, Deploy] = field(default_factory=dict)            # by repo
+    update: Update | None = None
+    questions: dict[str, Question] = field(default_factory=dict)        # by id
+    desk: Desk = Desk()
     repos: dict[str, str] = field(default_factory=dict)
     descriptions: dict[str, str] = field(default_factory=dict)
     hidden: frozenset[str] = frozenset()
-    guild_id: str = ""
-    lobby_id: str | None = None   # The Ark
     log_on: bool = False
     mode: str = ""                # what a thread without its own follows
     effort: str = ""
@@ -85,55 +167,117 @@ def _run(inst: Any) -> Run:
         original_branch=inst.original_branch, worktree_path=inst.worktree_path,
         created_at=_epoch(inst.created_at), finished_at=_epoch(inst.finished_at),
         summary=inst.summary or "", children=tuple(map(str, inst.spawn_dispatched_thread_ids or ())),
+        answers=tuple(map(str, inst.jsonl_uuid_by_msg_id or ())),
     )
 
 
-def _held(now: float) -> list[Held]:
+def _brake(store: Any) -> Brake:
+    said = usage_brake.holding_now(store)   # never fetches and never waits
+    return Brake(said.holding, said.lifts_at.timestamp() if said.lifts_at else None)
+
+
+def _held(now: float, brake: Brake) -> list[Held]:
     try:
         entries = replay_queue.read_queue()
     except OSError as exc:
         log.warning("App: the queue could not be read (%s)", type(exc).__name__)
         return []
-    # An entry that waits for a pick on its card is not going to start by itself.
-    return [
-        Held(id=str(e.get("qid") or ""), thread_id=str(e.get("channel_id") or ""),
-             lane=str(e.get("lane") or ""),
-             prompt=str(e.get("prompt") or "") if e.get("source") in HUMAN_SOURCES else "",
-             asked_at=_epoch(e.get("created_at")) or now)
-        for e in entries if e.get("status", "queued") == "queued"
-    ]
+
+    def held(e: dict) -> Held:
+        why, until = "usage", _epoch(e.get("run_at"))
+        if replay_queue.is_brake(e) or (brake.holding and replay_queue.waits_for_brake(e)):
+            why, until = "brake", brake.lifts_at
+        elif replay_queue.is_drain(e):
+            why, until = "restart", None
+        return Held(
+            id=str(e.get("qid") or ""), thread_id=str(e.get("channel_id") or ""), why=why,
+            prompt=str(e.get("prompt") or "") if e.get("source") in HUMAN_SOURCES else "",
+            asked_at=_epoch(e.get("created_at")) or now, until=until,
+            asks=e.get("status") == "awaiting_choice")
+
+    return [held(e) for e in entries]
 
 
-def _parked(instances: list[Any], now: float) -> list[Held]:
+def _parked(store: Any, instances: list[Any], now: float, brake: Brake) -> list[Held]:
     """Runs that hit the usage limit and start again by themselves later."""
+    def held(i: Any) -> Held:
+        why, until = "usage", _epoch(i.cooldown_retry_at)
+        # As the retry loop decides it: only a turn nobody waited for, and never
+        # one in the middle of a chain.
+        if brake.holding and (until or 0) <= now and i.unattended and not store.get_autopilot_chain(i.session_id):
+            why, until = "brake", brake.lifts_at
+        return Held(id=i.id, thread_id=str(i.cooldown_channel_id), why=why, prompt="",
+                    asked_at=_epoch(i.finished_at) or _epoch(i.created_at) or now, until=until)
+
+    return [held(i) for i in instances if i.cooldown_retry_at and i.cooldown_channel_id]
+
+
+def _waits(store: Any) -> list[Wait]:
+    """The watch of a thread goes before its wake: when it fires, it is one."""
+    def job(watch: Any) -> str:
+        how_far = "already ended" if watch.pid_dead_at_arm else watch.progress
+        return label_of(watch) + (f", {how_far}" if how_far else "")
+
     return [
-        Held(id=i.id, thread_id=str(i.cooldown_channel_id), lane="", prompt="",
-             asked_at=_epoch(i.finished_at) or _epoch(i.created_at) or now)
-        for i in instances if i.cooldown_retry_at and i.cooldown_channel_id
+        *(Wait(id=w.id, thread_id=w.channel_id, why="watch", what=job(w), since=_epoch(w.armed_at),
+               until=_epoch(w.timeout_at), asks_owner=w.asks_owner) for w in store.list_watches()),
+        *(Wait(id=s.id, thread_id=s.channel_id, why="wake", what=s.reason, since=None,
+               until=_epoch(s.next_run_at), asks_owner=s.asks_owner, owner_started=s.owner_started)
+          for s in store.one_shot_wakes()),
     ]
+
+
+def _deploys(store: Any, repos: Any) -> dict[str, Deploy]:
+    found = {}
+    for repo in repos:
+        config, state = store.get_deploy_config(repo), store.get_deploy_state(repo)
+        if config and state is not None and state.needs_reboot and state.pending_changes:
+            found[repo] = Deploy(
+                ref=str(state.current_ref), command=str(config.get("command") or "self"),
+                approved=bool(config.get("approved")), changes=tuple(map(str, state.pending_changes)),
+                error=str(state.last_deploy_error or ""))
+    return found
+
+
+def _key_requests() -> dict[str, KeyRequest]:
+    return {token: KeyRequest(*(str(r.get(k) or "") for k in ("name", "repo", "reason")))
+            for token, r in vault.pending_requests().items()}
+
+
+def _questions(store: Any) -> dict[str, Question]:
+    return {str(r.get("id")): Question(str(r.get("repo") or ""), str(r.get("text") or ""))
+            for r in store.peer_received_all() if r.get("status") == peer_questions.CARDED}
 
 
 def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
-         guild_id: Any = "", lobby_id: Any = None) -> Capture:
+         desk: Desk = Desk()) -> Capture:
     """Call it on the event loop."""
     repos = dict(store.list_repos())
     instances = store.list_instances(all_=True)
+    brake = _brake(store)
+    carded = auto_update.carded_sha(store)
     return Capture(
         now=now,
         threads=thread_index(forum_projects),
         live=live_state.snapshot(runner),
         tracked=frozenset(runner.tracked_ids),
-        held=_held(now) + _parked(instances, now),
+        held=_held(now, brake) + _parked(store, instances, now, brake),
+        waits=_waits(store),
+        brake=brake,
         runs=[_run(i) for i in instances],
         recaps={str(k): dict(v) for k, v in store.list_recaps().items() if isinstance(v, dict)},
         chained=frozenset(store.get_all_autopilot_chains()),
         pending_merges=frozenset(store.list_pending_merges()),
         in_flight=branches_in_flight(),
+        paused=frozenset(sid for sid, meta in store.list_autopilot_chain_meta().items()
+                         if meta.get("status") == "paused"),
+        key_requests=_key_requests(), deploys=_deploys(store, repos), questions=_questions(store),
+        update=Update(carded, tuple(auto_update.carded_subjects(store))) if carded else None,
+        desk=desk,
         repos=repos,
         descriptions={name: str((store.get_repo_description_entry(name) or {}).get("text") or "")
                       for name in repos},
         hidden=frozenset(name for name in repos if store.is_repo_dormant(name)),
-        guild_id=str(guild_id or ""), lobby_id=str(lobby_id) if lobby_id else None,
         log_on=event_log.active(),
         mode=store.mode, effort=store.effort, models=tuple(model_suggestions(store)),
     )

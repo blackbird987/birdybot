@@ -1,12 +1,14 @@
 import type { WaitingItem } from "../../contract";
+import { clock, date, when } from "./format";
 
-/** In the bot's own order (`KINDS` in bot/engine/waiting.py): most pressing first. */
+/** In the bot's own order (`_RANK` in bot/engine/waiting.py): most pressing first. */
 export const WAITING_KINDS = {
   secret_request: "Asks for a key",
   update_ready: "Bot update",
   peer_run_once: "Other machine asks",
   deploy: "Deploy",
   account: "Account",
+  start_pick: "Start now or later?",
   choice_pick: "Your pick",
   question: "Question",
   chain_paused: "Paused chain",
@@ -16,6 +18,8 @@ export const WAITING_KINDS = {
   failed_run: "Failed",
   manual_recovery: "Needs manual recovery",
   ready_to_merge: "Ready to merge",
+  late_wait: "Did not go on",
+  owner_wait: "Waits for you",
   open_items: "Open items",
   decided_away: "Decided while you were away",
   your_turn: "Your turn",
@@ -44,17 +48,31 @@ export const sortWaiting = (items: readonly WaitingItem[]): WaitingItem[] =>
     (a, b) => rank(a.kind) - rank(b.kind) || (a.since ?? Infinity) - (b.since ?? Infinity),
   );
 
-const ANSWERABLE = new Set(["secret_request", "peer_run_once", "choice_pick", "question", "chain_paused", "resume_parent"]);
+/** Where what it says is enough: the icon beside it already tells a question from an answer. */
+const SPEAKS_FOR_ITSELF: ReadonlySet<string> = new Set(["question", "choice_pick", "chain_paused", "your_turn"]);
 
-/** Whether it takes an answer, and not a look. */
-export const wantsAnswer = (kind: string): boolean => ANSWERABLE.has(kind);
+/** Where what the bot says is about the button on its card in Discord. */
+const SAID_HERE: { readonly [kind in string]?: string } = {
+  update_ready: "Ready to install",
+  resume_parent: "The sessions it started are done",
+};
 
-const HERE = new Map([
-  ["choice_pick", "Answer here"],
-  ["question", "Answer here"],
-  ["merge_held", "Decide here"],
-  ["ready_to_merge", "Decide here"],
-]);
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** What to call the way to its thread, when that is where it is settled. Null for what only Discord can do. */
-export const settledHere = (kind: string): string | null => HERE.get(kind) ?? null;
+/** What something that waits says in one line. */
+export function waitingText({ kind, detail, since }: WaitingItem, now: number): string {
+  const here = SAID_HERE[kind];
+  if (here !== undefined) return here;
+  const label = kind === "late_wait" && since !== null ? `Should have gone on ${lateSince(since, now)}` : waitingLabel(kind);
+  if (!detail) return label;
+  if (SPEAKS_FOR_ITSELF.has(kind)) return capital(detail);
+  return `${label}${label.endsWith("?") ? "" : ":"} ${detail}`;
+}
+
+/** What a notice says under its title, which mostly is its kind already. */
+export function noticeText(item: WaitingItem, now: number): string {
+  return item.detail && item.title === waitingLabel(item.kind) && !(item.kind in SAID_HERE) ? capital(item.detail) : waitingText(item, now);
+}
+
+/** `at 14:20` today, `on 2 Jan, 14:20` before that. */
+const lateSince = (at: number, now: number): string => (date(at) === date(now) ? `at ${clock(at)}` : `on ${when(at, now)}`);

@@ -34,6 +34,10 @@ MAX_LIMIT = 500
 # a closed one stays closed after them.
 HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse"})
 _SPOKEN = frozenset({"inbound", "result", "message", "card"})
+# An event of its own for a message in Discord, and not for a change to one.
+_SENT = _SPOKEN | {"file"}
+# How far after its start a log can still name a message from before it.
+_FIRST_ONES = 50
 # What an event calls a picture when the bot has no copy that says so.
 _PICTURE_ENDINGS = frozenset({".jpeg", *(f".{kind}" for kind in KINDS)})
 _COLUMNS = "id, ts, thread_id, kind, actor, source, message_id, instance_id, body, data"
@@ -75,6 +79,15 @@ class Page:
     has_more: bool
     has_earlier: bool
     latest_id: int
+
+
+@dataclass(frozen=True)
+class Begin:
+    """Where the log starts for one thread."""
+    ts: float | None = None
+    # Its first messages. One can be older than its event: a voice message is
+    # written out first, and one that had to wait is logged when its turn comes.
+    message_ids: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -227,6 +240,18 @@ class EventReader:
                     found.update(conn.execute(
                         f"SELECT id, body FROM events WHERE id IN ({','.join('?' * len(some))})", some))
         return found
+
+    def begin(self, thread_id: str) -> Begin:
+        with self._open() as conn:
+            first = conn.execute("SELECT ts FROM events WHERE thread_id = ? ORDER BY id LIMIT 1", (thread_id,)).fetchone()
+            rows = conn.execute(
+                f"SELECT message_id, data FROM events WHERE thread_id = ? AND kind IN ({','.join('?' * len(_SENT))})"
+                " ORDER BY id LIMIT ?", (thread_id, *sorted(_SENT), _FIRST_ONES)).fetchall()
+        ids: set[str] = set()
+        for message_id, data in rows:
+            more = _json(data).get("message_ids")
+            ids.update(str(id_) for id_ in (message_id, *(more if isinstance(more, list) else [])) if id_)
+        return Begin(first[0] if first else None, frozenset(ids))
 
     def picture(self, thread_id: str, event_id: int, at: int) -> PictureRef | None:
         """The picture in this place of this event, if that is in this thread."""

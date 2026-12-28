@@ -60,7 +60,7 @@ async def _handle_secret_directives(
         try:
             token = await asyncio.to_thread(
                 vault.add_request,
-                name, source_inst.repo_name, ctx.channel_id, source_inst.session_id,
+                name, source_inst.repo_name, ctx.channel_id, source_inst.session_id, reason,
             )
         except vault.VaultUnavailable:
             log.warning("BOT_CMD /secret: the vault file is unreadable")
@@ -69,7 +69,7 @@ async def _handle_secret_directives(
             continue
         why = f" Reason: {reason}" if reason else ""
         try:
-            await ctx.messenger.send_text(
+            msg_id = await ctx.messenger.send_text(
                 ctx.channel_id,
                 f"This session asks for `{name}` in {source_inst.repo_name}.{why}",
                 buttons=[[
@@ -85,3 +85,8 @@ async def _handle_secret_directives(
             # session could never ask again.
             log.warning("Could not post a /secret request", exc_info=True)
             await asyncio.to_thread(vault.pop_request, token)
+            continue
+        try:
+            await asyncio.to_thread(vault.place_request, token, str(msg_id or ""))
+        except vault.VaultUnavailable:
+            log.warning("A /secret request does not know its message")

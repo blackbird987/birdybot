@@ -84,10 +84,11 @@ before anything is posted or logged.
 
 - **A certain hit in a clip** replaces that whole clip with the marker and tells the owner
   to replace the key. The typed text and the other clips still go.
-- **An uncertain one** puts the message on hold and is asked about in the thread in
-  Discord, with the wording for voice. When the typed text has a question too, that one
-  comes first and the clip's after it. Nothing is posted until all of it is settled. A
-  value the owner said is not a secret is not asked about again further on in the message.
+- **An uncertain one** puts the message on hold and is asked about, in the app and in the
+  thread in Discord, with the wording for voice. When the typed text has a question too,
+  that one comes first and the clip's after it. Nothing is posted until all of it is
+  settled. A value the owner said is not a secret is not asked about again further on in
+  the message.
 - There is no Discord message to delete, and the bot does not keep the audio. OpenAI has
   had it by then, like with a voice note.
 
@@ -112,7 +113,9 @@ Rules that must not drift:
 - **A message from the own app is screened before Discord sees it**
   (`screen_app`). Discord never had the value, so the report says that and
   does not talk of a deleted message. An uncertain value is asked about in the
-  thread with the same buttons, and only the owner's answer lets the message go on.
+  thread with the same buttons and in the app, and only the owner's answer lets the message
+  go on. Whichever comes first settles both. The app's question says nothing of the value,
+  not even its end (`app_question`).
   When the question cannot be posted the app is told that nothing was sent, or the
   message would hang on a hold nobody sees. The app keeps its copy of a held
   message on the phone until it is settled, and says "not sent" when nobody answered in
@@ -170,7 +173,9 @@ Rules that must not drift:
 - **`/secret request` is a directive like the rest.** Scan masked text, skip quoted
   examples, skip `_NO_DIRECTIVE_ORIGINS`, three per response, one pending request
   per name and session. Allow grants the repo and replays the thread, unless a chain
-  owns it.
+  owns it. The buttons on the card and the ones in the own app call one function
+  (`taps.key_request`). The app gets the name, the project and the reason, never a value,
+  and a new key cannot be given to it.
 - **A log line never holds a value.** `RedactingFormatter` scrubs the finished line
   so a traceback is covered. It uses `scrub_known`, not `redact_secrets`, which would
   eat ordinary words.

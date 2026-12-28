@@ -22,7 +22,8 @@ from bot.app_server.capture import Capture
 from bot.app_server.events import EventReader, LogIndex, LogUnavailable
 from bot.app_server.history import History, HistoryReader
 from bot.app_server.live_page import LivePages
-from bot.app_server.model import World, public_usage
+from bot.app_server.model import INBOX_FOR, World, public_usage
+from bot.app_server.resting import sort_out
 from bot.engine import waiting
 from bot.store.picture_store import PictureStore
 
@@ -117,9 +118,11 @@ class Source:
             except LogUnavailable as exc:
                 log.warning("App: the event log could not be read (%s)", exc)
         snoozed: list[waiting.WaitingItem] = []
-        items = waiting.collect(self._store, cap.threads, now=cap.now, git=self._git, snoozed=snoozed)
-        return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, git=self._git,
-                     bodies=self._read_bodies, usage=usage)
+        rests = sort_out(cap)
+        items = waiting.collect(self._store, cap.threads, now=cap.now, git=self._git, snoozed=snoozed,
+                                also=rests.asks, inbox_for=INBOX_FOR)
+        return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, rests=rests,
+                     git=self._git, bodies=self._read_bodies, usage=usage)
 
     def _read_bodies(self, ids: list[int]) -> dict[int, str]:
         try:

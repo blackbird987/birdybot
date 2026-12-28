@@ -16,6 +16,9 @@ export interface Shot extends PicturePlace {
 
 const NONE: readonly PictureInfo[] = [];
 
+/** What its pictures are asked for by, see `PicturePlace`. */
+export const sourceOf = ({ id, old }: ContentItem): PicturePlace["event"] => old ?? id;
+
 const nameAt = (item: ContentItem, at: number): string => {
   switch (item.type) {
     case "said":
@@ -41,7 +44,7 @@ export function shotsOf(item: ContentItem): Shot[] {
     const name = nameAt(item, at);
     // Of several, one caption can be about any of them.
     const says = (pictures.length === 1 && captionOf(item)) || name || "Picture";
-    return { event: item.id, at, name, says, size: width && height ? { width, height } : null };
+    return { event: sourceOf(item), at, name, says, size: width && height ? { width, height } : null };
   });
 }
 

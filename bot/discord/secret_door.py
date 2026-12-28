@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Sequence
 import discord
 
 from bot import secret_detect, vault
+from bot.app_server.inbox import HoldChoice, Question
 from bot.discord.access import AccessResult
 from bot.discord.attachments import (
     ATTACH_AUDIO_EXTS,
@@ -140,6 +141,16 @@ class Hold:
     timeout_task: asyncio.Task | None = None
     voice_att: int | None = None
     transcript: str = field(default="", repr=False)
+    app_id: str = ""   # the id the app gave the message
+    clip: str = ""     # which of its voice clips this is about, in words
+    goes_on: asyncio.Task | None = None   # what happens to it once it is answered
+
+    @property
+    def choices(self) -> tuple[HoldChoice, ...]:
+        # Every secret in a voice note is thrown away, so there the kind does not matter.
+        private = self.voice_att is None and any(
+            secret_detect.is_private_key_candidate(a.value) for a in self.asks)
+        return ("secret", "not_secret", "private_key") if private else ("secret", "not_secret")
 
 
 _holds: dict[str, Hold] = {}
@@ -772,15 +783,15 @@ def _ask_summary(asks: list[Finding]) -> str:
     return f"a value ending {tail}" if tail else "a short value"
 
 
-def _hold_rows(hold_id: str, asks: list[Finding], *, voice: bool = False) -> list[list[ButtonSpec]]:
-    row = [
-        ButtonSpec("Secret", f"secret_hold_yes:{hold_id}"),
-        ButtonSpec("Not a secret", f"secret_hold_no:{hold_id}"),
-    ]
-    # Every secret in a voice note is thrown away, so there the kind does not matter.
-    if not voice and any(secret_detect.is_private_key_candidate(a.value) for a in asks):
-        row.append(ButtonSpec("Private key", f"secret_hold_pk:{hold_id}"))
-    return [row]
+# Each choice, its label on a button in Discord and its name there.
+_CHOICES: dict[HoldChoice, tuple[str, str]] = {
+    "secret": ("Secret", "yes"), "not_secret": ("Not a secret", "no"), "private_key": ("Private key", "pk"),
+}
+
+
+def _hold_rows(hold: Hold) -> list[list[ButtonSpec]]:
+    return [[ButtonSpec(label, f"secret_hold_{name}:{hold.hold_id}")
+             for label, name in (_CHOICES[c] for c in hold.choices)]]
 
 
 async def _open_hold(
@@ -790,7 +801,7 @@ async def _open_hold(
     interaction: discord.Interaction | None = None,
     voice_att: int | None = None, transcript: str = "",
     from_app: bool = False, on_drop: Callable[[], None] | None = None,
-    app_clip: str = "",
+    app_clip: str = "", app_id: str = "",
 ) -> bool:
     """Hold a message and ask about it. False when the question could not be
     posted: nothing is on hold or sent then, and whoever sent a message in Discord
@@ -800,6 +811,7 @@ async def _open_hold(
         hold_id=hold_id, message=message, access=access, channel_id=channel_id,
         repo=repo, door=door, asks=asks, route=route, resume=resume,
         voice_att=voice_att, transcript=transcript, from_app=from_app, on_drop=on_drop,
+        app_id=app_id, clip=app_clip,
     )
     voice = voice_att is not None
     held = "holding back what you sent from the app" if from_app else "holding that back"
@@ -807,7 +819,7 @@ async def _open_hold(
         f"I'm {held}: it contains {_ask_summary(asks)} that may be a "
         "secret. Nothing has gone to the session yet."
     )
-    rows = _hold_rows(hold_id, asks, voice=voice)
+    rows = _hold_rows(hold)
     # Registered before the buttons exist, so a fast tap finds it.
     _holds[hold_id] = hold
     if message is not None:
@@ -950,7 +962,7 @@ async def resolve_hold(
             door.deleted = await _delete(hold.message, report)
         text = _report_text(report)
     if hold.route or hold.resume is not None:
-        _spawn(_finish_hold(bot, hold))
+        hold.goes_on = _spawn(_finish_hold(bot, hold))
     return text, _entry_rows(report.stored)
 
 
@@ -1097,7 +1109,7 @@ class HoldNotOpened(Exception):
 
 async def screen_app(
     bot: ClaudeBot, channel: Any, access: AccessResult, text: str, heard: Sequence[str] = (), *,
-    resume: Callable[[DoorResult], Awaitable[None]], on_drop: Callable[[], None],
+    resume: Callable[[DoorResult], Awaitable[None]], on_drop: Callable[[], None], app_id: str = "",
 ) -> DoorResult | None:
     """Screen what someone sent from the own app, before any of it is posted.
 
@@ -1106,9 +1118,9 @@ async def screen_app(
     nothing that was heard is stored.
 
     Returns what to go on with (``text``, and ``transcripts`` by the clip's
-    place), or None when it is now on hold: the owner settles that with the
-    buttons in Discord, one question after the other, and ``resume`` or
-    ``on_drop`` is called once. Anything raised means nothing may be sent.
+    place), or None when it is now on hold: the owner settles that in Discord or
+    in the app (``app_question``, by ``app_id``), one question after the other, and
+    ``resume`` or ``on_drop`` is called once. Anything raised means nothing may be sent.
     """
     # Every scan before anything is done about one: a scan that raises must not
     # leave a key stored or a line posted.
@@ -1149,7 +1161,7 @@ async def screen_app(
                 bot, message=None, access=access, channel_id=channel_id, repo=report.repo,
                 door=door, asks=asks, route=False, resume=ask_next, from_app=True, on_drop=on_drop,
                 voice_att=place, transcript="" if place is None else heard[place],
-                app_clip="" if place is None else clip_name(place, len(heard)),
+                app_clip="" if place is None else clip_name(place, len(heard)), app_id=app_id,
             ):
                 return
             on_drop()
@@ -1158,6 +1170,38 @@ async def screen_app(
 
     await ask_next(door)
     return None
+
+
+def app_question(app_id: str) -> Question | None:
+    """What a message from the app waits for, for the app itself. It says less than
+    the one in Discord: nothing of the value, not even its end."""
+    hold = next((h for h in _holds.values() if h.from_app and h.app_id == app_id), None)
+    if hold is None:
+        return None
+    if hold.clip:
+        text = f"{hold.clip[0].upper()}{hold.clip[1:]} may hold a secret."
+    elif len(hold.asks) > 1:
+        text = f"This holds {len(hold.asks)} values that may be secrets."
+    else:
+        text = "This holds a value that may be a secret."
+    return Question(hold.hold_id, f"{text} Nothing has gone to the session yet.", hold.choices)
+
+
+async def answer_from_app(bot: ClaudeBot, hold_id: str, choice: HoldChoice) -> bool:
+    """Settle a hold as its button in Discord does, and wait until the message is
+    with its session or the next question is there. False when somebody answered
+    it in Discord first."""
+    hold = _holds.get(hold_id)
+    if hold is None:
+        return False
+    text, rows = await resolve_hold(bot, hold_id, _CHOICES[choice][1])
+    try:
+        await bot.messenger.edit_text(hold.channel_id, hold.hold_msg_id, text, buttons=rows)
+    except Exception:
+        log.warning("Could not settle the message of a hold", exc_info=True)
+    if hold.goes_on:
+        await asyncio.wait({hold.goes_on})
+    return True
 
 
 def clip_name(place: int, of: int) -> str:

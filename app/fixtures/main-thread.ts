@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, minutesAgo, recorder, threadUrl } from "./build";
+import { choices, fakeId, minutesAgo, NO_ACTIONS, recorder } from "./build";
 import { BOOKLET, branched } from "./families";
 import { sketches } from "./pictures";
 import { settings } from "./settings";
@@ -121,7 +121,6 @@ export const mainThread: ThreadResponse = {
     state: "running",
     last_line: "Go ahead with the wind term for the three northern stations.",
     last_activity_at: minutesAgo(1),
-    discord_url: threadUrl(MAIN_THREAD),
     pinned: false,
     parent: branched(BOOKLET),
   },
@@ -131,6 +130,7 @@ export const mainThread: ThreadResponse = {
   has_earlier: false,
   latest_id: last.id + 37,
   log_started_at: null,
+  resting: null,
   live: {
     instance_id: "t-906",
     thread_id: MAIN_THREAD,
@@ -142,7 +142,8 @@ export const mainThread: ThreadResponse = {
     context_pct: 41,
     state: "running",
   },
-  actions: { stop: "t-906", branch: null, later: null },
+  actions: { ...NO_ACTIONS, stop: "t-906" },
+  item: null,
   family: null,
   live_page: true,
   voice: true,

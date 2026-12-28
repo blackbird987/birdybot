@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, LOG_STARTED, minutesAgo, recorder, threadUrl } from "./build";
+import { choices, fakeId, LOG_STARTED, minutesAgo, NO_ACTIONS, recorder } from "./build";
 import { settings } from "./settings";
 import hostile from "./texts/hostile.md?raw";
 
@@ -83,7 +83,6 @@ export const oddThread: ThreadResponse = {
     state: "closed",
     last_line: "Pick a colour for the spring lantern.",
     last_activity_at: minutesAgo(530),
-    discord_url: threadUrl(ODD_THREAD),
     pinned: false,
     parent: null,
   },
@@ -93,8 +92,10 @@ export const oddThread: ThreadResponse = {
   has_earlier: false,
   latest_id: last.id + 1100,
   log_started_at: LOG_STARTED,
+  resting: null,
   live: null,
-  actions: { stop: null, branch: null, later: null },
+  actions: { ...NO_ACTIONS, can: { close: "q-990" } },
+  item: null,
   family: null,
   live_page: false,
   voice: true,

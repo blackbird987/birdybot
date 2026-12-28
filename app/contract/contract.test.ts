@@ -86,8 +86,8 @@ describe("sample data", () => {
     expect(events.some((e) => !isKnownEvent(e))).toBe(true);
   });
 
-  it("has 40 waiting items, one of a kind nobody knows", () => {
-    expect(busyHome.waiting).toHaveLength(40);
+  it("has 45 waiting items, one of a kind nobody knows", () => {
+    expect(busyHome.waiting).toHaveLength(45);
     expect(emptyHome.waiting).toHaveLength(0);
   });
 
@@ -144,16 +144,21 @@ it("what is sent has a schema too", () => {
   expect(errorsOf("SayRequest", { id })).not.toEqual([]);
   expect(errorsOf("PickRequest", { id, button: "choice:q-1:0" })).toEqual([]);
   expect(errorsOf("PickRequest", { id: `${id} `, button: "choice:q-1:0" })).not.toEqual([]);
-  expect(errorsOf("ActionRequest", { id, action: "merge", instance_id: "t-1" })).toEqual([]);
+  expect(errorsOf("ActionRequest", { id, action: "merge", target: "t-1" })).toEqual([]);
+  expect(errorsOf("ActionRequest", { id, action: "branch", target: "t-1", message_id: "900000000000000001" })).toEqual([]);
   expect(errorsOf("ActionRequest", { id, action: "merge" })).not.toEqual([]);
-  expect(errorsOf("ActionRequest", { id, action: "release", instance_id: "t-1" })).not.toEqual([]);
-  expect(errorsOf("SentResponse", { state: "held", at: null })).toEqual([]);
+  expect(errorsOf("ActionRequest", { id, action: "release", target: "t-1" })).not.toEqual([]);
+  expect(errorsOf("ItemActionRequest", { id, key: "deploy:mill:v1", action: "deploy", stamp: "ab12" })).toEqual([]);
+  expect(errorsOf("ItemActionRequest", { id, key: "deploy:mill:v1", action: "merge" })).not.toEqual([]);
+  expect(errorsOf("HoldAnswerRequest", { id, hold: "h-1", choice: "not_secret" })).toEqual([]);
+  expect(errorsOf("HoldAnswerRequest", { id, hold: "h-1", choice: "maybe" })).not.toEqual([]);
+  expect(errorsOf("SentResponse", { state: "held", at: null, question: { hold: "h-1", text: "Is it?", choices: ["secret"] } })).toEqual([]);
   expect(errorsOf("SentResponse", { state: "sent" })).not.toEqual([]);
   expect(errorsOf("SentResponse", { state: "lost", at: null })).not.toEqual([]);
   const row = { kind: "row", card: "scans", row: "scan 1/2" };
   expect(errorsOf("StartRequest", { id, text: "Add the week", about: { kind: "page" } })).toEqual([]);
   expect(errorsOf("StartRequest", { id, text: "Why this one?", about: row })).toEqual([]);
   expect(errorsOf("StartRequest", { id, text: "Why this one?", about: { kind: "row", card: "scans" } })).not.toEqual([]);
-  expect(errorsOf("StartResponse", { state: "sent", at: 1, thread_id: "900000000000000001" })).toEqual([]);
-  expect(errorsOf("StartResponse", { state: "sent", at: 1 })).not.toEqual([]);
+  expect(errorsOf("StartResponse", { state: "sent", at: 1, question: null, thread_id: "900000000000000001" })).toEqual([]);
+  expect(errorsOf("StartResponse", { state: "sent", at: 1, question: null })).not.toEqual([]);
 });

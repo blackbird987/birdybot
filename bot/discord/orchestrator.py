@@ -169,6 +169,12 @@ def store_resume_payload(bot: ClaudeBot, prompt: str, thread_id: str | None = No
     return token
 
 
+def resume_card(bot: ClaudeBot, token: str) -> str | None:
+    """The message that carries the button of this payload."""
+    entry = _get_payloads(bot).get(token)
+    return entry.get("msg_id") if isinstance(entry, dict) else None   # an old one is a string
+
+
 def pop_resume_payload(bot: ClaudeBot, token: str) -> str | None:
     """Look up and consume a resume prompt by token."""
     payloads = _get_payloads(bot)
@@ -685,7 +691,10 @@ async def _deliver(
             log.exception("failed to store orch resume payload")
 
     try:
-        await bot.messenger.send_text(parent_id, post_body, buttons=buttons)
+        msg_id = await bot.messenger.send_text(parent_id, post_body, buttons=buttons)
+        if buttons and (entry := _get_payloads(bot).get(token)):
+            entry["msg_id"] = msg_id   # for a tap in the own app, which takes the button off
+            bot._store.save()
     except Exception:
         log.exception("failed to post orchestrator callback to parent %s", parent_id)
 

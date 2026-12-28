@@ -22,14 +22,15 @@ export interface OnItsWay {
 export const COUNTS_FOR = 60;
 
 /** Whether this still says more about its session than the answer itself does. */
-function counts({ threadId, at }: OnItsWay, { generated_at, waiting, running }: ActiveSessions): boolean {
+function counts({ threadId, at }: OnItsWay, { generated_at, waiting, running, resting }: ActiveSessions): boolean {
   if (running.some((s) => s.thread_id === threadId)) return false;
   if (at === null) return true;
   if (generated_at - at > COUNTS_FOR) return false;
-  return !waiting.some((item) => item.thread_id === threadId && item.since !== null && item.since > at);
+  // It asked or answered since, or it is held, or it rests again.
+  return ![...waiting, ...resting].some((item) => item.thread_id === threadId && item.since !== null && item.since > at);
 }
 
-const COUNTED = { waiting: "needs_you", your_turn: "your_turn", failed: "failed", snoozed: "snoozed" } as const;
+const COUNTED = { waiting: "needs_you", your_turn: "your_turn", failed: "failed", resting: "resting", snoozed: "snoozed" } as const;
 
 /** The same family with these members at work. */
 function atWork(family: FamilySummary, ids: ReadonlySet<string>): FamilySummary {
@@ -62,6 +63,7 @@ export function layOver<T extends ActiveSessions>(
     ...page,
     waiting: page.waiting.filter((item) => item.thread_id === null || !ids.has(item.thread_id)),
     snoozed: page.snoozed.filter((item) => item.thread_id === null || !ids.has(item.thread_id)),
+    resting: page.resting.filter((item) => !ids.has(item.thread_id)),
     running: [...page.running, ...extra],
     families: page.families.map((family) => atWork(family, ids)),
   };

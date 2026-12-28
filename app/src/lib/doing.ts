@@ -1,0 +1,176 @@
+import type { HoldChoice, ItemAction, SessionAction } from "../../contract";
+
+/*
+ * The words of everything a button here can have done. The bot only says what
+ * can be done now, by name.
+ */
+
+export interface Words {
+  /** On the button. */
+  label: string;
+  /** The one thing to do about it, when it is one of several. */
+  first?: true;
+  /** While it is being asked. */
+  asking: string;
+  /** Once the bot has taken it, until it says itself what came of it. */
+  going: string;
+  /** For once it is not on the page any more. About a session, its title goes in front. */
+  done?: string;
+  /** The session gets to work with it. */
+  works?: true;
+  /** For what can't be taken back, or reaches outside: the second question. */
+  confirm?: Question;
+}
+
+export interface Question {
+  title: string;
+  /** What it does. Left out where the card itself has to say it. */
+  text?: string;
+  yes: string;
+  /** On the way back, where "Cancel" could be read as the thing itself. */
+  no?: string;
+}
+
+export const SESSION: { readonly [action in SessionAction]: Words } = {
+  merge: { label: "Merge", first: true, asking: "Asking to merge", going: "Merging" },
+  discard: {
+    label: "Discard",
+    asking: "Asking to discard",
+    going: "Discarding",
+    confirm: { title: "Discard this work?", yes: "Discard the work" },
+  },
+  stop: {
+    label: "Stop",
+    asking: "Asking to stop",
+    going: "Stopping",
+    confirm: { title: "Stop this run? It ends where it is now.", yes: "Stop the run" },
+  },
+  start_now: { label: "Start now", first: true, asking: "Asking to start", going: "Starting", done: "goes on now", works: true },
+  stop_waiting: {
+    label: "Stop waiting",
+    asking: "Asking to stop waiting",
+    going: "Stopping",
+    done: "does not wait any more",
+    confirm: {
+      title: "Stop waiting?",
+      text: "This session will not go on by itself any more. A job it waits for is not stopped.",
+      yes: "Stop waiting",
+    },
+  },
+  queue: { label: "After the limit", asking: "Asking to wait", going: "Putting it off", done: "starts after the limit" },
+  retry: { label: "Try again", first: true, asking: "Asking to try again", going: "Trying again", done: "tries again", works: true },
+  continue: { label: "Continue", first: true, asking: "Asking to continue", going: "Going on", done: "goes on", works: true },
+  resume: {
+    label: "Continue with the results",
+    first: true,
+    asking: "Asking to continue",
+    going: "Going on",
+    done: "goes on with the results",
+    works: true,
+  },
+  resolve: {
+    label: "Resolve with Claude",
+    first: true,
+    asking: "Asking to resolve it",
+    going: "Resolving it",
+    done: "resolves its merge",
+    works: true,
+  },
+  close: { label: "Close this session", asking: "Asking to close", going: "Closing", done: "is closed" },
+  branch: { label: "New session from here", asking: "Asking for a new session", going: "Making a new session" },
+};
+
+/** The same two for a start that is held: it has not begun, so there is nothing that would run on. */
+export const HELD_START = {
+  start_now: { ...SESSION.start_now, label: "Run now" },
+  stop_waiting: {
+    label: "Cancel it",
+    asking: "Asking to cancel",
+    going: "Cancelling",
+    done: "does not start",
+    confirm: { title: "Cancel this?", text: "It will not start. What was asked stays in the session.", yes: "Cancel it", no: "Keep it" },
+  },
+} satisfies { [action in "start_now" | "stop_waiting"]: Words };
+
+/** What some of them are called on a button in Discord. */
+const OTHER_NAMES: { readonly [name: string]: SessionAction } = {
+  kill: "stop",
+  continue_autopilot: "continue",
+  resolve_merge: "resolve",
+  recap_close: "close",
+};
+
+/** What was tapped, for a tap in the log that has no button on the page: "Stop waiting". */
+export function tappedName(callback: string): string | null {
+  const [name = ""] = callback.split(":");
+  const action = Object.hasOwn(OTHER_NAMES, name) ? OTHER_NAMES[name] : name;
+  return Object.entries(SESSION).find(([known]) => known === action)?.[1].label ?? null;
+}
+
+/** What closing leaves undone, as a question. */
+export const CLOSE_ANYWAY: Question = { title: "Close it all the same?", yes: "Close it" };
+
+export const ITEM: { readonly [action in ItemAction]: Words } = {
+  allow: {
+    label: "Allow",
+    first: true,
+    asking: "Asking to allow it",
+    going: "Handing it over",
+    done: "The project can use the key now",
+    confirm: {
+      title: "Let this project use the key?",
+      text: "Its sessions can use the key from now on.",
+      yes: "Allow the key",
+    },
+  },
+  deny: { label: "Deny", asking: "Asking to deny it", going: "Denying it", done: "The project does not get the key" },
+  approve: {
+    label: "Approve the command",
+    first: true,
+    asking: "Asking to approve it",
+    going: "Approving it",
+    confirm: {
+      title: "Approve this command?",
+      text: "It runs on the bot's own machine at every deploy of this project, until it changes. Nothing runs yet.",
+      yes: "Approve it",
+    },
+  },
+  deploy: {
+    label: "Deploy",
+    first: true,
+    asking: "Asking to deploy",
+    going: "Deploying",
+    confirm: { title: "Deploy now?", text: "This runs the command above.", yes: "Deploy" },
+  },
+  apply: {
+    label: "Update the bot",
+    first: true,
+    asking: "Asking to update",
+    going: "Updating",
+    confirm: {
+      title: "Update the bot now?",
+      text: "It takes in the changes above and restarts. What works now finishes first.",
+      yes: "Update the bot",
+    },
+  },
+  later: { label: "Later", asking: "Asking to wait", going: "Putting it off", done: "The update comes back tomorrow" },
+  run: {
+    label: "Run once",
+    first: true,
+    asking: "Asking to run it",
+    going: "Checking and running it",
+    confirm: {
+      title: "Answer the other machine?",
+      text: "A session that can only read looks this up in the project, and its answer goes to that machine.",
+      yes: "Run it once",
+    },
+  },
+  decline: { label: "Decline", asking: "Asking to decline it", going: "Declining it", done: "The other machine gets no answer" },
+};
+
+/** What a held message can be. */
+export const HOLD: { readonly [choice in HoldChoice]: string } = {
+  secret: "It is a secret",
+  not_secret: "Not a secret",
+  private_key: "It is a private key",
+};

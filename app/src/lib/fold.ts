@@ -1,5 +1,6 @@
 import { isKnownEvent } from "../../contract";
 import type { Actor, Button, CardColor, FileInfo, KnownEvent, PictureInfo, SendData, ThreadEvent } from "../../contract";
+import { tappedName } from "./doing";
 
 /** A button on a message. `choice` ones answer a question the bot asked. */
 export interface ButtonView {
@@ -19,6 +20,8 @@ interface Item {
 /** What every sent or typed message has. */
 interface MessageItem extends Item {
   body: string;
+  /** Its own id when it is from before the log, see `lib/older.ts`. */
+  old: string | null;
   instanceId: string | null;
   edited: boolean;
   delivered: boolean;
@@ -48,6 +51,7 @@ export interface SaidItem extends MessageItem {
 }
 export interface AnswerItem extends MessageItem {
   type: "answer";
+  messageId: string | null;
   status: string | null;
   origin: string | null;
   mode: string | null;
@@ -181,6 +185,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
     const message = (sent: SendData = {}): Omit<MessageItem, "type"> => ({
       ...base,
       body: event.body,
+      old: null,
       instanceId: event.instance_id,
       edited: false,
       delivered: sent.delivered !== false,
@@ -221,6 +226,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
           {
             ...message(d),
             type: "answer",
+            messageId: event.message_id,
             status: d.status ?? null,
             origin: d.origin ?? null,
             mode: d.mode ?? null,
@@ -313,7 +319,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
             ...base,
             type: "tap",
             actor: event.actor,
-            label: label ?? button?.label ?? values?.join(", ") ?? "a button",
+            label: label ?? button?.label ?? values?.join(", ") ?? tappedName(callback) ?? "a button",
             choice: isChoice(callback),
             stale: stale === true,
           },

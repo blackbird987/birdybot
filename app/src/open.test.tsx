@@ -1,12 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LiveSession, ThreadEvent } from "../contract";
+import type { LiveSession, OlderResponse, ThreadEvent } from "../contract";
 import { choices, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD } from "../fixtures/families";
+import { OLD_THREAD } from "../fixtures/home";
 import { App } from "./app";
 import { type AppData, DataContext } from "./lib/data";
 import { homeHref, threadHref } from "./lib/router";
+import { media } from "./test-media";
 
 /*
  * Where a session opens. A test has no layout of its own, so this gives it one:
@@ -364,9 +366,87 @@ it("does not glide when less motion is asked for", async () => {
   start(r);
   await enter();
   scrollTo(5000);
-  window.matchMedia = ((query: string) => ({ matches: query.includes("reduce") })) as typeof window.matchMedia;
+  media((query) => query.includes("reduce"));
   fireEvent.click(button()!);
-  Reflect.deleteProperty(window, "matchMedia");
   expect(inSight()).toContain("Yes");
   expect(smooth).toBe(false);
+});
+
+describe("a session from before the log", () => {
+  /** What the bot can read now, and how it is held back. */
+  function before(read?: (from: string | null) => Promise<OlderResponse | null>) {
+    const state = { wait: Promise.resolve() as Promise<unknown>, down: false };
+    const data: AppData = {
+      ...fixtureData,
+      async older(id, from) {
+        await state.wait;
+        if (state.down) throw new Error("down");
+        return read ? read(from) : fixtureData.older(id, from);
+      },
+    };
+    render(
+      <DataContext value={data}>
+        <App />
+      </DataContext>,
+    );
+    return state;
+  }
+  async function visit() {
+    window.location.hash = threadHref(OLD_THREAD);
+    await screen.findByRole("textbox", { name: "Message" });
+    await settle();
+  }
+
+  it("opens at its last answer, however long that took to read", async () => {
+    let come = () => {};
+    const state = before();
+    state.wait = new Promise<void>((done) => (come = done));
+    await visit();
+    expect(screen.getByText(/^Loading/)).toBeTruthy();
+    // A tap while there is nothing to read is not reading.
+    fireEvent.pointerDown(document.body);
+    come();
+    await settle();
+    expect(inSight()).toContain("The curve is smooth now");
+    expect(smooth).toBe(false);
+  });
+
+  it("reads on by itself where the last page had nothing to show", async () => {
+    const asked: (string | null)[] = [];
+    const nothing: OlderResponse = { messages: [], cursor: "77" };
+    before(async (from) => {
+      asked.push(from);
+      return from === null ? nothing : from === "77" ? { ...nothing, cursor: "76" } : fixtureData.older(OLD_THREAD, null);
+    });
+    await visit();
+    await screen.findByText(/^The curve is smooth now/);
+    expect(asked).toEqual([null, "77", "76"]);
+    expect(screen.getByRole("button", { name: "Load older messages" })).toBeTruthy();
+  });
+
+  it("opens there too when it only worked the second time", async () => {
+    const state = before();
+    state.down = true;
+    await visit();
+    state.down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(inSight()).toContain("The curve is smooth now");
+  });
+
+  it("keeps what is read in its place when more comes in above it", async () => {
+    // Every part of the page is as high as any other here.
+    const tall = () => document.querySelector("main")!.children.length * 100;
+    vi.spyOn(document.documentElement, "scrollHeight", "get").mockImplementation(tall);
+    const by = vi.spyOn(window, "scrollBy").mockImplementation((...to: unknown[]) => void (at += (to[0] as { top: number }).top));
+    before();
+    await visit();
+    scrollTo(300);
+    const was = tall();
+    fireEvent.click(screen.getByRole("button", { name: "Load older messages" }));
+    expect(by).not.toHaveBeenCalled();
+    await settle();
+    expect(tall()).toBeGreaterThan(was);
+    expect(at).toBe(300 + tall() - was);
+  });
 });

@@ -13,6 +13,7 @@ import { listenForInstall } from "./lib/install";
 import { createDevice, LoginContext } from "./lib/login";
 import { devicesHref, homeHref, parseRoute } from "./lib/router";
 import { isNewer, openInApp, shellOf } from "./lib/shell";
+import { media } from "./test-media";
 
 /** Who is let in, on a page with https, like the installed apps have it. */
 
@@ -121,7 +122,7 @@ describe("who is let in", () => {
     expect(rows[0]!.textContent).toContain("This device");
     expect(rows[1]!.textContent).toContain("Seen 4 min ago");
     expect(rows[1]!.textContent).toContain("Added 90 min ago from Android app");
-    expect(rows[3]!.textContent).toContain("Added 40 days ago from Discord");
+    expect(rows[3]!.textContent).toContain("Added 40 days ago with /app pair");
   });
 
   it("only shows them where nothing can be changed", async () => {
@@ -185,12 +186,12 @@ describe("forgetting a device", () => {
 
   it("says why it did not work, and stays open", async () => {
     await start();
-    instead = () => refuse(409, "stale", "Nobody could open the app after that. Use `/app forget` in Discord.");
+    instead = () => refuse(409, "stale", "Nobody could open the app after that. See `/app devices` first.");
     press("Forget Android Chrome");
     fireEvent.click(sheet().getByRole("button", { name: "Only this one" }));
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toBe("Nobody could open the app after that. Use /app forget in Discord.");
-    expect(alert.querySelector("code")!.textContent).toBe("/app forget");
+    expect(alert.textContent).toBe("Nobody could open the app after that. See /app devices first.");
+    expect(alert.querySelector("code")!.textContent).toBe("/app devices");
     expect(localStorage.getItem(KEY)).toBe(TOKEN);
     instead = () => Promise.reject(new TypeError("Failed to fetch"));
     fireEvent.click(sheet().getByRole("button", { name: "Only this one" }));
@@ -357,9 +358,8 @@ describe("installing it from Chrome", () => {
   const installed = () => act(async () => void window.dispatchEvent(new Event("appinstalled")));
   const button = () => apps().queryByRole("button", { name: "Install the app" });
   const steps = () => apps().queryByText(/Install and create shortcut/);
-  /** The page as an installed app has it. jsdom knows no `matchMedia` at all. */
-  const standalone = () =>
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(display-mode: standalone)" }));
+  /** The page as an installed app has it. */
+  const standalone = () => media((query) => query === "(display-mode: standalone)");
 
   it("is one tap once Chrome offers it, also when that was before the page was there", async () => {
     const { event, prompt, answer } = await offer();

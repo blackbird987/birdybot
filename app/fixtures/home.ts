@@ -1,14 +1,14 @@
 import type {
-  ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoResponse, RepoSummary, ThreadState, ThreadSummary,
+  ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoResponse, RepoSummary, ThreadState, ThreadSummary, WaitingItem,
 } from "../contract";
 import { groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
-import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
+import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW } from "./build";
 import { BOOKLET, branched, liveMembers, members, parents, thread } from "./families";
 import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
 import { ODD_THREAD, oddThread } from "./odd-thread";
 import { settings } from "./settings";
-import { snoozed, waiting } from "./waiting";
+import { outcomes, resting, snoozed, waiting } from "./waiting";
 
 /** Older than the recording: its page has no events at all. */
 export const OLD_THREAD = fakeId(399);
@@ -52,7 +52,13 @@ const older: ThreadSummary[] = Array.from({ length: 63 }, (_, n) =>
   thread(500 + n, BUSY_REPO, `${VERBS[n % VERBS.length]} ${THINGS[n % THINGS.length]}`, ...ended(n), daysAgo(3 + n * 1.3)));
 
 /** The bot's own word for where a waiting thread stands. */
-const stateOf = (kind: string) => (kind === "failed_run" ? "failed" : kind === "your_turn" ? "your_turn" : "waiting");
+function stateOf(item: WaitingItem): ThreadState {
+  const group = waitingGroup(item, NOW);
+  if (group === "your_turn") return "your_turn";
+  // An old answer is only an answer, an old question stays one.
+  if (group === null && item.kind === "your_turn") return "completed";
+  return item.kind === "failed_run" ? "failed" : "waiting";
+}
 
 /** Every thread a link can lead to, newest first. */
 export const summaries: ThreadSummary[] = [
@@ -69,22 +75,23 @@ export const summaries: ThreadSummary[] = [
   thread(414, "harbor", "Try a map without labels", "killed", "Stopped halfway, nothing was kept.", daysAgo(2)),
   thread(415, "harbor", "House rules for berth names", "completed", "Letters for the quay, numbers from the lighthouse on.", daysAgo(20), { pinned: true }),
   thread(416, "copper-fox", "Feed with closed trails", "failed", "The source is gone.", daysAgo(5)),
-  { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "A thread from before the recording.", daysAgo(11)), id: OLD_THREAD },
+  { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "The curve is smooth now, and it fits on a phone.", daysAgo(11)), id: OLD_THREAD },
   ...waiting
     .filter((w) => w.thread_id !== null)
     .map((w): ThreadSummary => ({
       id: w.thread_id!,
       title: w.title,
       repo: w.repo ?? "",
-      state: stateOf(w.kind),
+      state: stateOf(w),
       last_line: w.detail,
       last_activity_at: w.since ?? NOW,
-      discord_url: threadUrl(w.thread_id!),
       pinned: w.title === "Ferry times in spring",
       parent: w.title === "Moon phase on the chart" ? branched(BOOKLET) : null,
     })),
+  ...resting.filter(({ why }) => why !== "others").map(({ thread_id, repo, title, what, since }) =>
+    ({ ...thread(0, repo, title, "resting", what, since), id: thread_id })),
   ...snoozed.map(({ thread_id, repo, title, detail, since }) =>
-    ({ ...thread(0, repo!, title, "snoozed", detail, since!), id: thread_id!, discord_url: threadUrl(thread_id!) })),
+    ({ ...thread(0, repo!, title, "snoozed", detail, since!), id: thread_id! })),
   ...parents,
   ...members,
   ...older,
@@ -111,7 +118,7 @@ const families: FamilySummary[] = [...Map.groupBy(summaries, rootOf)].filter(([,
     parent,
     counts: {
       running: count("running", "queued"), needs_you: count("waiting"), your_turn: count("your_turn"),
-      failed: count("failed"), snoozed: count("snoozed"), done: count(...DONE),
+      failed: count("failed"), resting: count("resting"), snoozed: count("snoozed"), done: count(...DONE),
     },
     active: kids.filter((t) => !DONE.has(t.state)),
     done: [],
@@ -153,7 +160,7 @@ const repos: RepoSummary[] = [
   repo("orchard-cam", "Counts apples on two cameras.", true),
 ];
 
-const everything: ActiveSessions = { generated_at: NOW, waiting, running, snoozed, families };
+const everything: ActiveSessions = { generated_at: NOW, waiting, running, resting, snoozed, families, outcomes };
 
 export const busyHome: HomeResponse = {
   ...everything,
@@ -182,8 +189,10 @@ export const emptyHome: HomeResponse = {
   generated_at: NOW,
   waiting: [],
   running: [],
+  resting: [],
   snoozed: [],
   families: [],
+  outcomes: [],
   usage: [],
   repos: [],
   settings: settings(),
@@ -227,15 +236,16 @@ export function repoPage(name: string): RepoPage | null {
     item.repo === name || (item.thread_id !== null && inFamily.has(item.thread_id));
 
   const active: ActiveSessions = {
-    generated_at: NOW, waiting: waiting.filter(here), running: running.filter(here), snoozed: snoozed.filter(here), families: ownFamilies,
+    generated_at: NOW, waiting: waiting.filter(here), running: running.filter(here), resting: resting.filter(here),
+    snoozed: snoozed.filter(here), families: ownFamilies, outcomes: outcomes.filter((o) => o.repo === name),
   };
   active.families = ownFamilies.filter((f) => isFamilyActive(f, active));
 
-  const busy = new Set([...active.waiting, ...active.running, ...active.snoozed].map((i) => i.thread_id));
+  const busy = new Set([...active.waiting, ...active.running, ...active.resting, ...active.snoozed].map((i) => i.thread_id));
   const inActive = idsIn(active.families);
   const threads = own.filter((t) => !inActive.has(t.id) && (t.pinned || busy.has(t.id)));
-  const { snoozed: later, ...groups } = groupSessions(active, threads);
-  const shown = new Set([...Object.values(groups).flat().map((entry) => entry.key), ...later.map((item) => item.thread_id)]);
+  const { inbox, working, resting: rests, pinned, snoozed: later } = groupSessions(active, threads);
+  const shown = new Set([...[...inbox, ...working, ...rests, ...pinned].map((entry) => entry.key), ...later.map((item) => item.thread_id)]);
   return {
     ...active,
     repo: summary,

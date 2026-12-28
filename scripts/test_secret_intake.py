@@ -2212,7 +2212,7 @@ async def test_review_fixes() -> None:
     saved = interactions.settle
     interactions.settle = fake_settle
     try:
-        i = SimpleNamespace(edit_original_response=edit)
+        i = SimpleNamespace(edit_original_response=edit, user=SimpleNamespace(id=1, display_name="Owner"))
         await interactions._handle_secret_request(FakeBot(), i, "secret_allow", "nosuchtoken")
         check("gone" in edits[-1]["content"] and not settled, "a gone request says so")
         edits.clear()

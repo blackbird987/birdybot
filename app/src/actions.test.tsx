@@ -1,0 +1,494 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  ActionRequest, ActiveSessions, ItemActionRequest, MoreAction, RestingItem, ThreadActions, ThreadResponse, WaitingItem,
+} from "../contract";
+import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
+import { busyHome, summaries } from "../fixtures/home";
+import { settings } from "../fixtures/settings";
+import { App } from "./app";
+import { createClient } from "./lib/client";
+import { DataContext } from "./lib/data";
+import { ITEM, SESSION } from "./lib/doing";
+import { createDevice, LoginContext } from "./lib/login";
+import { Refused, UNKNOWN } from "./lib/refused";
+import { homeHref, threadHref } from "./lib/router";
+
+/** Every button that has the bot do something: when it is there, what it asks first, and what it sends. */
+
+window.scrollTo = vi.fn() as typeof window.scrollTo;
+Element.prototype.scrollIntoView = vi.fn();
+
+const TALK = summaries.find((t) => t.id === fakeId(399))!;
+const NEW = fakeId(398);
+const ANSWER = fakeId(903);
+const ID = expect.stringMatching(/^[0-9a-f]{32}$/) as string;
+
+type Told = { path: string } & Partial<Omit<ActionRequest, "action"> & Omit<ItemActionRequest, "action"> & { action: string }>;
+let told: Told[];
+let home: ActiveSessions;
+let page: Partial<ThreadResponse>;
+let answer: (path: string) => unknown;
+/** Nobody answers, not even with an error. */
+let gone: boolean;
+
+function talk(): ThreadResponse {
+  const r = recorder(TALK.id, 1);
+  r.add(30, "inbound", "First question", {}, { actor: "owner", source: "user_message", msg: 901 });
+  r.add(28, "result", "First answer.", { status: "completed", buttons: [] }, { msg: 903, run: "q-1" });
+  return {
+    thread: TALK, events: r.events, next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
+    latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, resting: null,
+    actions: NO_ACTIONS, item: null, family: null, live_page: false, voice: true, settings: settings(), ...page,
+  };
+}
+
+const sent = () => ({ state: "sent", at: NOW, question: null, thread_id: TALK.id });
+const stale = (message: string) => () => {
+  throw new Refused(409, "stale", message, null);
+};
+
+beforeEach(() => {
+  localStorage.clear();
+  told = [];
+  home = { ...busyHome, families: [], waiting: [], resting: [], running: [], snoozed: [], outcomes: [] };
+  page = {};
+  answer = sent;
+  gone = false;
+  vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+    if (gone) throw new TypeError("Failed to fetch");
+    const path = url.href.split("/api/v1/")[1]!;
+    const reply = (body: unknown, status = 200) =>
+      new Response(JSON.stringify(body), { status, headers: { Date: new Date(NOW * 1000).toUTCString() } });
+    if (init.method === "POST") {
+      told.push({ path, ...(JSON.parse(String(init.body)) as ActionRequest) });
+      try {
+        return reply(answer(path));
+      } catch (e) {
+        if (!(e instanceof Refused)) throw e;
+        return reply({ error: { code: e.code, message: e.said } }, e.status);
+      }
+    }
+    if (path === "home") return reply(home);
+    if (path.startsWith(`threads/${TALK.id}?`)) return reply(talk());
+    if (path.startsWith(`threads/${NEW}?`)) return reply({ ...talk(), thread: { ...TALK, id: NEW, title: "Branched off" } });
+    return reply({ error: { code: "not_found", message: "There is no such thing." } }, 404);
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const noButton = (name: string | RegExp) => expect(screen.queryByRole("button", { name })).toBeNull();
+const tap = (name: string | RegExp) => fireEvent.click(button(name));
+const news = () => act(async () => void window.dispatchEvent(new Event("online")));
+const says = (text: string | RegExp) => screen.findByText(text);
+
+async function start(hash = homeHref()) {
+  history.replaceState(null, "", hash);
+  localStorage.setItem("own-app:device", "a-token-of-an-invented-phone");
+  const { data, login } = createClient(createDevice());
+  const { container } = render(
+    <LoginContext value={login}>
+      <DataContext value={data}>
+        <App />
+      </DataContext>
+    </LoginContext>,
+  );
+  await waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
+  return container;
+}
+/** The session, from home: that is where leaving it leads. */
+async function enter() {
+  const container = await start();
+  act(() => void (window.location.hash = threadHref(TALK.id)));
+  await screen.findByText("First answer.");
+  return container;
+}
+const can = (offered: ThreadActions["can"], more: Partial<ThreadActions> = {}): ThreadActions => ({ ...NO_ACTIONS, can: offered, ...more });
+const isAt = (hash: string) => waitFor(() => expect(window.location.hash).toBe(hash));
+const card = (name: string) => screen.getByRole("region", { name });
+const path = `threads/${TALK.id}/action`;
+
+const wake: RestingItem = {
+  id: "w-1", thread_id: TALK.id, repo: TALK.repo, title: TALK.title, why: "wake", what: "the build should be done",
+  since: NOW - 600, until: NOW + 1200, count: 0, can: ["start_now", "stop_waiting"],
+};
+const item = (kind: string, change: Partial<WaitingItem> = {}): WaitingItem => ({
+  kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, hidden: false,
+  actions: [], about: [], stamp: null, busy: false, ...change,
+});
+
+describe("a session that waits by itself", () => {
+  const waits = { resting: wake, actions: can({ start_now: "w-1", stop_waiting: "w-1" }) };
+
+  it("goes on now with one tap, and is left like after a message", async () => {
+    page = waits;
+    await enter();
+    expect(card("Waiting").textContent).toContain("the build should be done");
+    tap("Start now");
+    await isAt(homeHref());
+    expect(told).toEqual([{ path, id: ID, action: "start_now", target: "w-1", message_id: null }]);
+    await says(`${TALK.title} goes on now`);
+  });
+
+  it("stops waiting after a second tap that says what goes on", async () => {
+    page = waits;
+    await enter();
+    tap("Stop waiting");
+    const question = screen.getByRole("group", { name: /A job it waits for is not stopped/ });
+    expect(document.activeElement).toBe(button("Cancel"));
+    noButton("Start now");
+    tap("Cancel");
+    expect(question.isConnected).toBe(false);
+    expect(document.activeElement).toBe(button("Stop waiting"));
+    expect(told).toEqual([]);
+    tap("Stop waiting");
+    tap("Stop waiting");
+    page = {};
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "stop_waiting", target: "w-1", message_id: null }]));
+    await news();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Waiting" })).toBeNull());
+    // There is nothing to leave for.
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("says so when it had gone on already", async () => {
+    page = waits;
+    answer = stale("That is over already.");
+    await enter();
+    tap("Start now");
+    await says("That is over already.");
+    page = {};
+    await news();
+    await waitFor(() => noButton("Start now"));
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("has the same behind its row, and stays on the list", async () => {
+    home = { ...home, resting: [wake] };
+    await start();
+    fireEvent.click(await screen.findByRole("button", { name: /waiting/i }));
+    tap(`Options: ${TALK.title}`);
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "Start now" }));
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "start_now", target: "w-1", message_id: null }]));
+    await says(`${TALK.title} goes on now`);
+    expect(window.location.hash).toBe(homeHref());
+  });
+
+  it("can only be let go once it was asked to go on", async () => {
+    page = { resting: { ...wake, can: ["stop_waiting"] }, actions: can({ stop_waiting: "w-1" }) };
+    await enter();
+    expect(button("Stop waiting")).toBeTruthy();
+    noButton("Start now");
+  });
+});
+
+describe("a start that is held", () => {
+  const start_pick = item("start_pick", { key: "start:9", thread_id: TALK.id, title: TALK.title, detail: "Redraw it" });
+  const all = can({ start_now: "9", queue: "9", stop_waiting: "9" });
+
+  it("asks what to do at the usage limit", async () => {
+    page = { item: start_pick, actions: all };
+    await enter();
+    const at = within(card("Waiting"));
+    expect(at.getAllByRole("button").map((b) => b.textContent)).toEqual(["Run now", "After the limit", "Cancel it"]);
+    tap("After the limit");
+    await isAt(homeHref());
+    expect(told).toEqual([{ path, id: ID, action: "queue", target: "9", message_id: null }]);
+    await says(`${TALK.title} starts after the limit`);
+  });
+
+  it("does not start at all after a second tap", async () => {
+    page = { resting: { ...wake, why: "brake", what: "Redraw it" }, actions: can({ start_now: "9", stop_waiting: "9" }) };
+    await enter();
+    expect(button("Run now")).toBeTruthy();
+    tap("Cancel it");
+    const asked = within(screen.getByRole("group", { name: /It will not start/ }));
+    expect(asked.getAllByRole("button").map((b) => b.textContent)).toEqual(["Cancel it", "Keep it"]);
+    tap("Cancel it");
+    await waitFor(() => expect(told).toMatchObject([{ action: "stop_waiting", target: "9" }]));
+  });
+});
+
+describe("a session that stands still", () => {
+  const ways: [MoreAction, string, string, string][] = [
+    ["retry", "failed_run", "Try again", "tries again"],
+    ["continue", "chain_paused", "Continue", "goes on"],
+    ["resume", "resume_parent", "Continue with the results", "goes on with the results"],
+    ["resolve", "merge_failed", "Resolve with Claude", "resolves its merge"],
+  ];
+  it.each(ways)("goes on with %s", async (action, kind, label, done) => {
+    page = { item: item(kind, { thread_id: TALK.id, detail: "What it stopped at" }), actions: can({ [action]: "q-7" }) };
+    await enter();
+    // What the bot says about the helpers names a button on a card in Discord.
+    const said = card("Going on").textContent!.includes("What it stopped at");
+    expect(said).toBe(action !== "resume");
+    tap(label);
+    await isAt(homeHref());
+    expect(told).toEqual([{ path, id: ID, action, target: "q-7", message_id: null }]);
+    await says(`${TALK.title} ${done}`);
+  });
+
+  it("asks one thing when a merge failed: the way out of it first, the same merge again below it", async () => {
+    const branch = { instance_id: "t-9", name: "work/t-9", into: "master", busy: false };
+    page = { item: item("merge_failed", { thread_id: TALK.id, detail: "work/t-9 did not merge" }), actions: { ...can({ resolve: "t-9" }), branch } };
+    await enter();
+    const [first, second] = [card("Going on"), card("Branch")];
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(first.className).toContain("need");
+    expect(second.className).not.toContain("need");
+    expect(second.textContent).toContain("Or try the merge once more");
+  });
+
+  it("offers it too when nothing asks for it any more, and does not stand out", async () => {
+    page = { actions: can({ retry: "q-7" }) };
+    await enter();
+    expect(card("Going on").className).not.toContain("need");
+    expect(button("Try again")).toBeTruthy();
+  });
+
+  it("says why it did not count, and stays", async () => {
+    page = { actions: can({ retry: "q-7" }) };
+    answer = stale("That can't be done any more.");
+    await enter();
+    tap("Try again");
+    await says("That can't be done any more.");
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+});
+
+describe("closing a session", () => {
+  const menu = async () => {
+    await enter();
+    tap("More");
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("takes one tap when nothing is open", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    await isAt(homeHref());
+    expect(told).toEqual([{ path, id: ID, action: "close", target: "q-1", message_id: null }]);
+    await says(`${TALK.title} is closed`);
+  });
+
+  it("says what is still open first", async () => {
+    const branch = { instance_id: "t-90", name: "work/t-90", into: "main", busy: false };
+    page = { actions: can({ close: "q-1" }, { branch, open: ["Try it on a phone"] }) };
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    expect(sheet.getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "The branch work/t-90 is not merged", "Try it on a phone",
+    ]);
+    expect(document.activeElement).toBe(sheet.getByRole("button", { name: "Cancel" }));
+    expect(told).toEqual([]);
+    fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
+    await waitFor(() => expect(told).toMatchObject([{ action: "close", target: "q-1" }]));
+  });
+
+  it("is not offered when it can't be done, and then there is no menu", async () => {
+    await enter();
+    noButton("More");
+  });
+});
+
+describe("a new session from an answer", () => {
+  const on = { actions: can({ branch: "q-1" }, { answers: { [ANSWER]: "q-1" } }) };
+
+  it("opens the new one", async () => {
+    page = on;
+    answer = () => ({ ...sent(), thread_id: NEW });
+    await enter();
+    tap("New session from this answer");
+    await isAt(threadHref(NEW));
+    expect(told).toEqual([{ path, id: ID, action: "branch", target: "q-1", message_id: ANSWER }]);
+    await screen.findByRole("heading", { level: 1, name: "Branched off" });
+  });
+
+  it("only says where it is when you went on meanwhile", async () => {
+    page = on;
+    let done: () => void = () => {};
+    const wait = new Promise<void>((go) => (done = go));
+    const plain = fetch;
+    vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
+      if (init.method === "POST") await wait;
+      return plain(url, init);
+    });
+    answer = () => ({ ...sent(), thread_id: NEW });
+    await enter();
+    tap("New session from this answer");
+    act(() => void (window.location.hash = homeHref()));
+    await screen.findByText(/Nothing needs you/);
+    await act(async () => done());
+    const note = (await says(`A new session from ${TALK.title} is ready`)).closest("[role=status]")!.parentElement!;
+    expect(within(note).getByRole("link").getAttribute("href")).toBe(threadHref(NEW));
+    expect(window.location.hash).toBe(homeHref());
+  });
+
+  it("is on the menu for the whole session, and not on an answer that can't be picked up", async () => {
+    page = { actions: can({ branch: "q-1" }) };
+    await enter();
+    noButton("New session from this answer");
+    tap("More");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "New session from here" }));
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "branch", target: "q-1", message_id: null }]));
+  });
+});
+
+describe("a project that asks for a key", () => {
+  const key = item("secret_request", {
+    key: "secret:abc", thread_id: TALK.id, title: TALK.title, detail: "Asks for SMS_KEY", actions: ["allow", "deny"],
+    about: [{ what: "key", lines: ["SMS_KEY"] }, { what: "project", lines: ["kettle"] }, { what: "reason", lines: ["To send a text"] }],
+  });
+
+  it("gets it after a second tap that names both", async () => {
+    page = { item: key };
+    await enter();
+    expect(card("Request").textContent).toContain("To send a text");
+    tap("Allow");
+    expect(screen.getByRole("group", { name: /Let kettle use SMS_KEY\?/ })).toBeTruthy();
+    expect(document.activeElement).toBe(button("Cancel"));
+    tap("Allow the key");
+    await waitFor(() => expect(told).toEqual([{ path: "items/action", id: ID, key: "secret:abc", action: "allow", stamp: null }]));
+    await says("The project can use the key now");
+  });
+
+  it("does not get it with one tap", async () => {
+    page = { item: key };
+    await enter();
+    tap("Deny");
+    await waitFor(() => expect(told).toMatchObject([{ key: "secret:abc", action: "deny" }]));
+  });
+});
+
+describe("what is not a session", () => {
+  const command = { what: "command" as const, lines: ["./deploy.sh --site berths"] };
+  const deploy = item("deploy", {
+    key: "deploy:harbor:41c9", repo: "harbor", title: "Berth calendar", stamp: "5f1d", actions: ["approve"],
+    about: [command, { what: "changes", lines: ["Berth calendar", "Shorter names"] }],
+  });
+  /** One of them opens by itself, more of them do not. */
+  const show = async (...items: WaitingItem[]) => {
+    home = { ...home, waiting: items };
+    await start();
+    fireEvent.click(await screen.findByRole("button", { name: /^1 (deploy|bot update|question from)/ }));
+  };
+
+  it("shows the command before it is approved, and approving runs nothing", async () => {
+    await show(deploy);
+    expect((await says(command.lines[0]!)).tagName).toBe("CODE");
+    noButton("Deploy");
+    tap("Approve the command");
+    expect(screen.getByRole("group", { name: /Nothing runs yet/ })).toBeTruthy();
+    // It is still there to be read.
+    expect(screen.getByText(command.lines[0]!)).toBeTruthy();
+    tap("Approve it");
+    await waitFor(() => expect(told).toEqual([{ path: "items/action", id: ID, key: deploy.key, action: "approve", stamp: "5f1d" }]));
+    home = { ...home, waiting: [{ ...deploy, actions: ["deploy"] }] };
+    await news();
+    await waitFor(() => button("Deploy"));
+    tap("Deploy");
+    expect(told).toHaveLength(1);
+    tap("Deploy");
+    await waitFor(() => expect(told).toHaveLength(2));
+    expect(told[1]).toMatchObject({ action: "deploy", stamp: "5f1d" });
+  });
+
+  it("asks again about another command", async () => {
+    await show({ ...deploy, actions: ["deploy"] });
+    await waitFor(() => button("Deploy"));
+    tap("Deploy");
+    expect(screen.getByRole("group", { name: /Deploy now/ })).toBeTruthy();
+    home = { ...home, waiting: [{ ...deploy, actions: ["approve"], stamp: "77aa", about: [{ what: "command", lines: ["rm -r site"] }] }] };
+    await news();
+    await says("rm -r site");
+    expect(screen.queryByRole("group", { name: /Deploy now/ })).toBeNull();
+    noButton("Deploy");
+    expect(told).toEqual([]);
+  });
+
+  it("says what is going on, whoever asked for it", async () => {
+    await show({ ...deploy, actions: [], busy: true });
+    await waitFor(() => expect(screen.getAllByText(ITEM.deploy.going).length).toBeGreaterThan(0));
+    noButton("Deploy");
+  });
+
+  it("says that the bot restarts, and not that something is wrong", async () => {
+    const update = item("update_ready", {
+      key: "update:9f", repo: null, title: "2 new commits", actions: ["apply", "later"], about: [{ what: "commits", lines: ["Quieter notices"] }],
+    });
+    await show(update);
+    await waitFor(() => button("Update the bot"));
+    tap("Update the bot");
+    expect(screen.getByRole("group", { name: /What works now finishes first/ })).toBeTruthy();
+    tap("Update the bot");
+    await waitFor(() => expect(told).toMatchObject([{ key: "update:9f", action: "apply", stamp: null }]));
+    gone = true;
+    await news();
+    await says("The bot is restarting. This comes back by itself.");
+    gone = false;
+    home = { ...home, waiting: [] };
+    await news();
+    await waitFor(() => expect(screen.queryByText("The bot is restarting. This comes back by itself.")).toBeNull());
+  });
+
+  it("puts an update off with one tap", async () => {
+    await show(item("update_ready", { key: "update:9f", repo: null, title: "2 new commits", actions: ["apply", "later"] }));
+    await waitFor(() => button("Later"));
+    tap("Later");
+    await waitFor(() => expect(told).toMatchObject([{ key: "update:9f", action: "later" }]));
+    await says("The update comes back tomorrow");
+  });
+
+  it("answers another machine after a second tap, below its question", async () => {
+    await show(item("peer_run_once", {
+      key: "peer:12", title: "Question from the other machine", actions: ["run", "decline"],
+      about: [{ what: "question", lines: ["Which tiles are cached?"] }],
+    }));
+    await says("Which tiles are cached?");
+    tap("Run once");
+    expect(screen.getByRole("group", { name: /can only read/ })).toBeTruthy();
+    tap("Run it once");
+    await waitFor(() => expect(told).toMatchObject([{ key: "peer:12", action: "run" }]));
+  });
+
+  it("can be tapped again when nobody answered, as the same tap", async () => {
+    await show({ ...deploy, actions: ["deploy"] });
+    await waitFor(() => button("Deploy"));
+    answer = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const twice = async () => {
+      tap("Deploy");
+      tap("Deploy");
+      await waitFor(() => button("Deploy"));
+    };
+    await twice();
+    await says(UNKNOWN);
+    await twice();
+    await waitFor(() => expect(told).toHaveLength(2));
+    expect(told[1]).toEqual(told[0]);
+  });
+
+  it("says what came of it, all of it", async () => {
+    const text = "Error: the shop did not answer within 30 seconds, and then the old one was put back";
+    home = { ...home, outcomes: [{ key: "deploy:harbor:41c9", repo: "harbor", title: "harbor", text, ok: false, at: NOW - 60 }] };
+    await start();
+    expect((await says(text)).className).not.toContain("truncate");
+  });
+});
+
+describe("the words", () => {
+  const all = [...Object.entries(SESSION), ...Object.entries(ITEM)];
+  it("ask once more before anything that can't be taken back or reaches outside", () => {
+    const asks = all.filter(([, words]) => words.confirm).map(([action]) => action);
+    expect(asks).toEqual(["discard", "stop", "stop_waiting", "allow", "approve", "deploy", "apply", "run"]);
+  });
+  it("name nothing of another app", () => {
+    expect(JSON.stringify(all)).not.toMatch(/discord/i);
+  });
+});
+
+afterEach(cleanup);

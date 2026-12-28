@@ -387,6 +387,7 @@ def fixture_state() -> dict:
         run_at=None, is_recurring=False, last_run_at=None,
         next_run_at="2026-10-14T12:00:00+00:00", last_summary=None,
         enabled=True, resume_thread=True, channel_id="chan-wake", label="",
+        reason="the label is not printed yet", asks_owner=True, owner_started=True,
     )
     watch = Watch(
         id="w-009", channel_id="chan-watch", prompt="the job finished",
@@ -396,7 +397,7 @@ def fixture_state() -> dict:
         armed_at="2026-10-11T08:00:00+00:00",
         timeout_at="2026-10-11T14:00:00+00:00", every_secs=240,
         heartbeat_msg_id="hb-555", last_beat_at="2026-10-11T09:00:00+00:00",
-        repo_name="alpha", repo_path=f"{R}/repos/alpha",
+        repo_name="alpha", repo_path=f"{R}/repos/alpha", asks_owner=True, progress="45%",
     )
     return {
         "instances": [full_instance().to_dict(), sparse_instance().to_dict()],

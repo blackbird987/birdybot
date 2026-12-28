@@ -76,6 +76,31 @@ def write_queue(entries: list[dict]) -> None:
     atomic_write_json(config.USAGE_QUEUE_FILE, entries, ensure_ascii=False)
 
 
+def take(qid: str) -> dict | None:
+    """Take one entry out of the file. None when it already left.
+
+    Read and written with no await in between, like every other change to the file,
+    so of two taps, or a tap and a release, one gets the entry.
+    """
+    entries = read_queue()
+    for i, entry in enumerate(entries):
+        if entry.get("qid") == qid:
+            write_queue(entries[:i] + entries[i + 1:])
+            return entry
+    return None
+
+
+def mark(qid: str, **fields) -> dict | None:
+    """Change one entry in place. None when it already left."""
+    entries = read_queue()
+    for entry in entries:
+        if entry.get("qid") == qid:
+            entry.update(fields)
+            write_queue(entries)
+            return entry
+    return None
+
+
 def _as_drain_entry(entry: dict, now_iso: str) -> dict:
     out = {**entry, "lane": DRAIN_LANE, "status": "queued", "run_at": now_iso, "created_at": now_iso}
     out.setdefault("qid", uuid.uuid4().hex[:8])
@@ -129,12 +154,7 @@ def append_brake_entry(entry: dict) -> dict:
 
 def set_message_id(qid: str, message_id: str) -> None:
     """Remember which card belongs to an entry. Nothing when it already left."""
-    entries = read_queue()
-    for entry in entries:
-        if entry.get("qid") == qid:
-            entry["message_id"] = message_id
-            write_queue(entries)
-            return
+    mark(qid, message_id=message_id)
 
 
 def _is_held_chain(entry: dict) -> bool:

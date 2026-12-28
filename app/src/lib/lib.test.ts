@@ -1,16 +1,18 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { WaitingItem } from "../../contract";
 import { choices, NOW, recorder } from "../../fixtures/build";
 import { fixtureData } from "../../fixtures/client";
 import { busyHome, MAIN_THREAD } from "../../fixtures/home";
 import { mainThread } from "../../fixtures/main-thread";
 import { copyText } from "./copy";
-import { branchButtons, openPoints, threadFacts } from "./facts";
+import { threadFacts } from "./facts";
 import { foldThread } from "./fold";
 import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
 import { PROJECT_COLORS, projectColor } from "./project";
 import { askHref, familyHref, homeHref, liveHref, newHref, pageAddress, parseRoute, repoHref, rowHref, threadHref } from "./router";
-import { sortWaiting, WAITING_KINDS, waitingLabel } from "./waiting";
+import { asksOwner } from "./turns";
+import { noticeText, sortWaiting, WAITING_KINDS, waitingLabel, waitingText } from "./waiting";
 
 describe("copyText", () => {
   // jsdom has neither of the two ways.
@@ -53,9 +55,9 @@ describe("copyText", () => {
   });
 });
 
-it("only opens http, https and discord addresses", () => {
+it("only opens http and https addresses", () => {
   expect(safeUrl("https://example.com/a?b=1")).toBe("https://example.com/a?b=1");
-  expect(safeUrl("discord://discord.com/channels/1")).not.toBeNull();
+  expect(safeUrl("discord://channels/1")).toBeNull();
   for (const bad of ["javascript:alert(1)", " JavaScript:alert(1)", "java\nscript:alert(1)", "data:text/html,x", "file:///x", "/x", "x", "", undefined, 3]) {
     expect(safeUrl(bad), String(bad)).toBeNull();
   }
@@ -124,7 +126,7 @@ it("finds the line that says something", () => {
 describe("waiting items", () => {
   it("sorts by kind, then the longest wait, and unknown kinds last", () => {
     const sorted = sortWaiting(busyHome.waiting);
-    expect(sorted).toHaveLength(40);
+    expect(sorted).toHaveLength(45);
     expect(sorted.at(-1)!.kind in WAITING_KINDS).toBe(false);
     const known = Object.keys(WAITING_KINDS);
     const ranks = sorted.slice(0, -1).map((item) => known.indexOf(item.kind));
@@ -146,28 +148,12 @@ describe("facts of a thread", () => {
     expect(facts.cost).toBeCloseTo(10.1435);
     expect(facts.branch).toBe("work/t-902");
   });
-  it("lists what is open, without what only changes the view", () => {
+  it("asks only what can be answered in the conversation itself", () => {
     const r = recorder("1", 1);
-    r.add(3, "result", "Which one?", { buttons: [choices("q-1", "A", "B"), [{ label: "Mode", data: "mode:q-1" }]] }, { msg: 1 });
-    r.add(2, "message", "**Paused.** Look first.", { buttons: [[{ label: "Go on", data: "continue_autopilot:1" }, { label: "Done", data: "done:1" }]] }, { msg: 2 });
-    expect(openPoints(foldThread(r.events))).toEqual(["Pick one: A, B", "Go on or Done: Paused. Look first."]);
-  });
-  it("leaves a branch to the bot, which knows whether it is still there", () => {
-    const merge = { label: "Merge", data: "merge:1" };
-    const discard = { label: "Discard", data: "discard:1" };
-    const r = recorder("1", 1);
-    r.add(9, "message", "Held.", { buttons: [[merge, discard]] }, { msg: 1 });
-    expect(openPoints(foldThread(r.events))).toEqual([]);
-    expect(branchButtons(foldThread(r.events))).toEqual(["Merge", "Discard"]);
-    // The last one that offers something counts, and one that was used offers nothing.
-    r.add(8, "message", "It failed.", { buttons: [[{ label: "Resolve", data: "resolve:1" }, { ...merge, label: "Try again" }]] }, { msg: 2 });
-    expect(openPoints(foldThread(r.events))).toEqual(["Resolve: It failed."]);
-    expect(branchButtons(foldThread(r.events))).toEqual(["Try again"]);
-    r.add(7, "tap", "Try again", { callback: "merge:1", label: "Try again" }, { msg: 2 });
-    expect(openPoints(foldThread(r.events))).toEqual([]);
-    expect(branchButtons(foldThread(r.events))).toEqual(["Merge", "Discard"]);
-    r.add(6, "tap", "Merge", { callback: "merge:1", label: "Merge" }, { msg: 1 });
-    expect(branchButtons(foldThread(r.events))).toEqual([]);
+    r.add(9, "result", "Which one?", { buttons: [choices("q-1", "A", "B"), [{ label: "Mode", data: "mode:q-1" }]] }, { msg: 1 });
+    // What else can be done now is up to the bot: an old message only knows what could be done then.
+    r.add(8, "message", "Held.", { buttons: [[{ label: "Merge", data: "merge:1" }, { label: "Done", data: "done:1" }]] }, { msg: 2 });
+    expect(foldThread(r.events).map(asksOwner)).toEqual([true, false]);
   });
   it("knows no cost when nobody named one", () => {
     expect(threadFacts([])).toEqual({ cost: null, branch: null });
@@ -199,5 +185,29 @@ describe("the sample client pages like the server will", () => {
   });
   it("knows no thread it never heard of", async () => {
     expect(await fixtureData.thread("5", {})).toBeNull();
+  });
+});
+
+describe("a line under a notice", () => {
+  const notice = (kind: string, title: string, detail: string): WaitingItem => ({
+    key: kind, kind, repo: "harbor", thread_id: null, title, detail, since: null, back_at: null, hidden: false,
+    actions: [], stamp: null, busy: false, about: [],
+  });
+
+  it("does not say its title again", () => {
+    expect(noticeText(notice("deploy", "Deploy", "approve deploy (2 merges)"), 0)).toBe("Approve deploy (2 merges)");
+    expect(noticeText(notice("deploy", "Berth calendar", "3 commits"), 0)).toBe("Deploy: 3 commits");
+    expect(noticeText(notice("account", "Account", ""), 0)).toBe("Account");
+  });
+
+  it("names no button that is only on a card in Discord", () => {
+    expect(noticeText(notice("update_ready", "Bot update", "`364be11` is carded, tap Apply update"), 0)).toBe("Ready to install");
+    expect(waitingText(notice("resume_parent", "A bell", "a child is waiting, tap Resume parent"), 0)).toBe("The sessions it started are done");
+  });
+
+  it("reads as a sentence", () => {
+    expect(waitingText(notice("start_pick", "Brass", "Yes, all of it"), 0)).toBe("Start now or later? Yes, all of it");
+    expect(waitingText(notice("chain_paused", "Knots", "paused: a step failed"), 0)).toBe("Paused: a step failed");
+    expect(waitingText(notice("failed_run", "Knots", "it ran out of memory"), 0)).toBe("Failed: it ran out of memory");
   });
 });

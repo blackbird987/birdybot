@@ -47,12 +47,30 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
-        "discord_url": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemAction"
+          },
+          "description": "What can be done about it from here. Only for what is not a session: what can be done to one is in its `ThreadActions`."
+        },
+        "about": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemFact"
+          },
+          "description": "What the owner has to see before they choose one."
+        },
+        "stamp": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Where to answer it: its thread, or the card of something without one."
+          "description": "Of the command in `about`. Goes back with the action, so nothing else is approved."
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "It is being done, wherever that was started."
         }
       },
       "required": [
@@ -65,10 +83,94 @@
         "since",
         "back_at",
         "hidden",
-        "discord_url"
+        "actions",
+        "about",
+        "stamp",
+        "busy"
       ],
       "additionalProperties": false,
       "description": "Something that waits on the owner. `kind` is one of `WAITING_KINDS` in `src/lib/waiting.ts`. An unknown one is legal and gets a neutral row."
+    },
+    "ItemAction": {
+      "type": "string",
+      "enum": [
+        "allow",
+        "deny",
+        "approve",
+        "deploy",
+        "apply",
+        "later",
+        "run",
+        "decline"
+      ],
+      "description": "Something that waits for the owner without being a session."
+    },
+    "ItemFact": {
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "key",
+            "project",
+            "reason",
+            "command",
+            "changes",
+            "last_try",
+            "commits",
+            "question"
+          ]
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "At least one, in the words of whoever wrote it. A `command` of only `self` means that the bot restarts itself."
+        }
+      },
+      "required": [
+        "what",
+        "lines"
+      ],
+      "additionalProperties": false
+    },
+    "Outcome": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The `key` of the `WaitingItem` it was."
+        },
+        "repo": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "key",
+        "repo",
+        "title",
+        "text",
+        "ok",
+        "at"
+      ],
+      "additionalProperties": false,
+      "description": "How something from this app ended, when nothing else shows it any more."
     },
     "SnoozedItem": {
       "type": "object",
@@ -116,32 +218,126 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
-        "discord_url": {
+        "actions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemAction"
+          },
+          "description": "What can be done about it from here. Only for what is not a session: what can be done to one is in its `ThreadActions`."
+        },
+        "about": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ItemFact"
+          },
+          "description": "What the owner has to see before they choose one."
+        },
+        "stamp": {
           "type": [
             "string",
             "null"
           ],
-          "description": "Where to answer it: its thread, or the card of something without one."
+          "description": "Of the command in `about`. Goes back with the action, so nothing else is approved."
+        },
+        "busy": {
+          "type": "boolean",
+          "description": "It is being done, wherever that was started."
         },
         "until": {
           "type": "number"
         }
       },
       "required": [
+        "about",
+        "actions",
         "back_at",
+        "busy",
         "detail",
-        "discord_url",
         "hidden",
         "key",
         "kind",
         "repo",
         "since",
+        "stamp",
         "thread_id",
         "title",
         "until"
       ],
       "additionalProperties": false,
       "description": "Put off by the owner. It comes back by itself, sooner when something new happens."
+    },
+    "RestingItem": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "What an action on it is about, see `ThreadActions.can`."
+        },
+        "thread_id": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "wake",
+            "watch",
+            "usage",
+            "brake",
+            "restart",
+            "others"
+          ],
+          "description": "What it waits for: a time it set itself (`wake`), a job it watches, the usage limit, the weekly brake, a restart of the bot, or helpers it started."
+        },
+        "what": {
+          "type": "string",
+          "description": "One line: why it waits, the name of the job, or what it is going to do."
+        },
+        "since": {
+          "type": "number"
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it goes on. Null when nobody can say."
+        },
+        "count": {
+          "type": "integer",
+          "description": "For `others`: how many of them are not done."
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "start_now",
+              "stop_waiting"
+            ]
+          },
+          "description": "What the owner can do about it now."
+        }
+      },
+      "required": [
+        "id",
+        "thread_id",
+        "repo",
+        "title",
+        "why",
+        "what",
+        "since",
+        "until",
+        "count",
+        "can"
+      ],
+      "additionalProperties": false,
+      "description": "A session that goes on by itself: nothing works on it now, and nothing asks for the owner. The app calls this \"Waiting\". It is the state `resting`, and not `waiting`, which is the opposite: that one needs the owner."
     },
     "ScopedUsage": {
       "type": "object",
@@ -258,7 +454,7 @@
         },
         "waiting": {
           "type": "integer",
-          "description": "What needs the owner here. `your_turn` is not in this count."
+          "description": "What needs the owner here. A session that only answered is not in this count."
         },
         "last_activity_at": {
           "type": [
@@ -331,7 +527,7 @@
         "state"
       ],
       "additionalProperties": false,
-      "description": "A run that is going right now, or waits for its place."
+      "description": "A run that is going right now, or waits for its place in the runner."
     },
     "ThreadState": {
       "type": "string",
@@ -341,6 +537,7 @@
         "waiting",
         "your_turn",
         "snoozed",
+        "resting",
         "completed",
         "failed",
         "killed",
@@ -416,9 +613,6 @@
         "last_activity_at": {
           "type": "number"
         },
-        "discord_url": {
-          "type": "string"
-        },
         "pinned": {
           "type": "boolean",
           "description": "The owner keeps it at hand: it never moves to the archive."
@@ -441,7 +635,6 @@
         "state",
         "last_line",
         "last_activity_at",
-        "discord_url",
         "pinned",
         "parent"
       ],
@@ -490,6 +683,9 @@
               "type": "integer",
               "description": "Queued ones too."
             },
+            "resting": {
+              "type": "integer"
+            },
             "needs_you": {
               "type": "integer"
             },
@@ -508,6 +704,7 @@
           },
           "required": [
             "running",
+            "resting",
             "needs_you",
             "your_turn",
             "failed",
@@ -522,7 +719,7 @@
           "items": {
             "$ref": "#/definitions/ThreadSummary"
           },
-          "description": "Every member that is not done, failed ones too."
+          "description": "Every member that is not done, failed and resting ones too."
         },
         "done": {
           "type": "array",
@@ -598,13 +795,21 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/WaitingItem"
-          }
+          },
+          "description": "Only what still asks. An older one has its mark in the archive."
         },
         "running": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/LiveSession"
           }
+        },
+        "resting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestingItem"
+          },
+          "description": "One for each thread that rests."
         },
         "snoozed": {
           "type": "array",
@@ -618,15 +823,24 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the three above."
+          "description": "Families with a member, or a parent, that is in one of the four above."
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Outcome"
+          },
+          "description": "The last ones of a quarter of an hour, newest first."
         }
       },
       "required": [
         "generated_at",
         "waiting",
         "running",
+        "resting",
         "snoozed",
-        "families"
+        "families",
+        "outcomes"
       ],
       "additionalProperties": false,
       "description": "What is going on now, on the home screen and on a project's page."
@@ -642,13 +856,21 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/WaitingItem"
-          }
+          },
+          "description": "Only what still asks. An older one has its mark in the archive."
         },
         "running": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/LiveSession"
           }
+        },
+        "resting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestingItem"
+          },
+          "description": "One for each thread that rests."
         },
         "snoozed": {
           "type": "array",
@@ -662,7 +884,14 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the three above."
+          "description": "Families with a member, or a parent, that is in one of the four above."
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Outcome"
+          },
+          "description": "The last ones of a quarter of an hour, newest first."
         },
         "usage": {
           "type": "array",
@@ -688,7 +917,9 @@
       "required": [
         "families",
         "generated_at",
+        "outcomes",
         "repos",
+        "resting",
         "running",
         "settings",
         "snoozed",
@@ -864,13 +1095,21 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/WaitingItem"
-          }
+          },
+          "description": "Only what still asks. An older one has its mark in the archive."
         },
         "running": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/LiveSession"
           }
+        },
+        "resting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestingItem"
+          },
+          "description": "One for each thread that rests."
         },
         "snoozed": {
           "type": "array",
@@ -884,7 +1123,14 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the three above."
+          "description": "Families with a member, or a parent, that is in one of the four above."
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Outcome"
+          },
+          "description": "The last ones of a quarter of an hour, newest first."
         },
         "repo": {
           "$ref": "#/definitions/RepoSummary"
@@ -894,7 +1140,7 @@
           "items": {
             "$ref": "#/definitions/ThreadSummary"
           },
-          "description": "The threads behind the three lists above, and those that are pinned. Members of a family in `families` are inside that family and not in here."
+          "description": "The threads behind the four lists above, and those that are pinned. Members of a family in `families` are inside that family and not in here."
         },
         "archive": {
           "type": "object",
@@ -978,7 +1224,9 @@
         "families",
         "generated_at",
         "live_page",
+        "outcomes",
         "repo",
+        "resting",
         "running",
         "settings",
         "snoozed",
@@ -1122,12 +1370,63 @@
             }
           ],
           "description": "Null when nothing here waits for the owner, so there is nothing to put off."
+        },
+        "can": {
+          "type": "object",
+          "properties": {
+            "start_now": {
+              "type": "string"
+            },
+            "stop_waiting": {
+              "type": "string"
+            },
+            "queue": {
+              "type": "string"
+            },
+            "retry": {
+              "type": "string"
+            },
+            "continue": {
+              "type": "string"
+            },
+            "resume": {
+              "type": "string"
+            },
+            "resolve": {
+              "type": "string"
+            },
+            "close": {
+              "type": "string"
+            },
+            "branch": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "description": "The rest, each with what it is about. Send that back with it."
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What closing it would leave undone."
+        },
+        "answers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "The answers a new session can go on from: `message_id` of the event to the target."
         }
       },
       "required": [
         "stop",
         "branch",
-        "later"
+        "later",
+        "can",
+        "open",
+        "answers"
       ],
       "additionalProperties": false,
       "description": "What can be done in a thread now. The server works it out from the state of the bot. The buttons on older messages say nothing about it."
@@ -1148,6 +1447,21 @@
       ],
       "additionalProperties": false,
       "description": "To put a session off, or to have it back."
+    },
+    "MoreAction": {
+      "type": "string",
+      "enum": [
+        "start_now",
+        "stop_waiting",
+        "queue",
+        "retry",
+        "continue",
+        "resume",
+        "resolve",
+        "close",
+        "branch"
+      ],
+      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone."
     },
     "ThreadResponse": {
       "type": "object",
@@ -1193,6 +1507,28 @@
             }
           ]
         },
+        "resting": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RestingItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What it waits for by itself. Also there when that is late, or when only the owner can end it, so that it can still be started or stopped here."
+        },
+        "item": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WaitingItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What it waits for the owner with. Also when that is put off or old, and never while it runs."
+        },
         "actions": {
           "$ref": "#/definitions/ThreadActions"
         },
@@ -1229,6 +1565,8 @@
         "latest_id",
         "log_started_at",
         "live",
+        "resting",
+        "item",
         "actions",
         "family",
         "settings",
@@ -3222,6 +3560,73 @@
       "additionalProperties": false,
       "description": "A kind this app does not know yet. Legal, and drawn as a plain line. It also accepts a malformed event of a known kind, so check those against `KnownEvent`."
     },
+    "OlderMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "at": {
+          "type": "number",
+          "description": "Unix seconds."
+        },
+        "from": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "guest",
+            "session",
+            "bot"
+          ],
+          "description": "`session`: an answer. `bot`: the rest of what the bot wrote."
+        },
+        "text": {
+          "type": "string",
+          "description": "Unformatted markdown. Can be empty when there are pictures."
+        },
+        "pictures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PictureInfo"
+          },
+          "description": "A picture itself is at `threads/{id}/older/{message}/{at}`."
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "from",
+        "text",
+        "pictures"
+      ],
+      "additionalProperties": false,
+      "description": "One message from before the bot kept a log, read from Discord on demand. The log never holds one of these, so nothing is there twice."
+    },
+    "OlderResponse": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OlderMessage"
+          },
+          "description": "Oldest first."
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Send this as `before` for the page before this one. Null when that was all."
+        }
+      },
+      "required": [
+        "messages",
+        "cursor"
+      ],
+      "additionalProperties": false,
+      "description": "`threads/{id}/older`: what was said before the log, a page at a time from the end."
+    },
     "WholeNumber": {
       "type": "integer"
     },
@@ -4006,11 +4411,22 @@
       "description": "A tap on one of the answers of an open question."
     },
     "SessionAction": {
-      "type": "string",
-      "enum": [
-        "merge",
-        "discard",
-        "stop"
+      "anyOf": [
+        {
+          "type": "string",
+          "const": "merge"
+        },
+        {
+          "type": "string",
+          "const": "discard"
+        },
+        {
+          "type": "string",
+          "const": "stop"
+        },
+        {
+          "$ref": "#/definitions/MoreAction"
+        }
       ],
       "description": "Everything that can be done to a session from here, besides talking to it."
     },
@@ -4025,18 +4441,111 @@
         "action": {
           "$ref": "#/definitions/SessionAction"
         },
-        "instance_id": {
+        "target": {
           "type": "string",
-          "description": "The one that `ThreadActions` named."
+          "description": "What `ThreadActions` offered it for: a run, a wake, or what else it named."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "For `branch` from an answer that is not the last: its `message_id`."
         }
       },
       "required": [
         "id",
         "action",
-        "instance_id"
+        "target"
       ],
       "additionalProperties": false,
-      "description": "The same as Merge, Discard or Kill in Discord."
+      "description": "What `ThreadActions` offers. Answered with a `StartResponse`: `branch` gives the new session."
+    },
+    "ItemActionRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "key": {
+          "type": "string",
+          "description": "`WaitingItem.key`."
+        },
+        "action": {
+          "$ref": "#/definitions/ItemAction"
+        },
+        "stamp": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "`WaitingItem.stamp`."
+        }
+      },
+      "required": [
+        "id",
+        "key",
+        "action"
+      ],
+      "additionalProperties": false,
+      "description": "What a `WaitingItem` offers."
+    },
+    "HoldChoice": {
+      "type": "string",
+      "enum": [
+        "secret",
+        "not_secret",
+        "private_key"
+      ]
+    },
+    "HoldQuestion": {
+      "type": "object",
+      "properties": {
+        "hold": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/HoldChoice"
+          }
+        }
+      },
+      "required": [
+        "hold",
+        "text",
+        "choices"
+      ],
+      "additionalProperties": false,
+      "description": "What the bot asks about a message it holds. Never with any part of what it found."
+    },
+    "HoldAnswerRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Of this answer. Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "hold": {
+          "type": "string"
+        },
+        "choice": {
+          "$ref": "#/definitions/HoldChoice"
+        }
+      },
+      "required": [
+        "id",
+        "hold",
+        "choice"
+      ],
+      "additionalProperties": false,
+      "description": "Answers it, at `sends/{id}/answer` with the id of the message."
     },
     "SnoozeRequest": {
       "type": "object",
@@ -4103,7 +4612,7 @@
             "sent",
             "held"
           ],
-          "description": "`held`: it may hold a secret. The bot asks about it in Discord, and it goes on from there when the owner says so."
+          "description": "`held`: it may hold a secret. The bot asks about it, and it goes on when the owner has answered."
         },
         "at": {
           "type": [
@@ -4111,11 +4620,23 @@
             "null"
           ],
           "description": "When it went to the session, on the server's clock and the same for every repeat. Null while it is held."
+        },
+        "question": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HoldQuestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "While it is held. Null when that was answered this very moment."
         }
       },
       "required": [
         "state",
-        "at"
+        "at",
+        "question"
       ],
       "additionalProperties": false
     },
@@ -4252,7 +4773,7 @@
             "sent",
             "held"
           ],
-          "description": "`held`: it may hold a secret. The bot asks about it in Discord, and it goes on from there when the owner says so."
+          "description": "`held`: it may hold a secret. The bot asks about it, and it goes on when the owner has answered."
         },
         "at": {
           "type": [
@@ -4261,6 +4782,17 @@
           ],
           "description": "When it went to the session, on the server's clock and the same for every repeat. Null while it is held."
         },
+        "question": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/HoldQuestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "While it is held. Null when that was answered this very moment."
+        },
         "thread_id": {
           "type": "string",
           "description": "The session it went to, also when it is held. Empty as long as that is still being opened."
@@ -4268,6 +4800,7 @@
       },
       "required": [
         "at",
+        "question",
         "state",
         "thread_id"
       ],

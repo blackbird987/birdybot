@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
 import type { Loaded } from "../lib/data";
 import { usePageMemory } from "../lib/pages";
+import { useRestarting } from "../lib/restart";
 import { homeHref } from "../lib/router";
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./ui/button";
@@ -31,24 +32,36 @@ export const UnknownRoute = () => {
 };
 
 /** Only shows when it takes long enough to wonder. */
-const Loading = () => (
+export const Loading = () => (
   <p role="status" className="late px-5 py-6 text-muted-foreground">
     Loading
   </p>
 );
 
-const Failed = () => (
-  <div role="alert" className="flex flex-col items-start gap-4 px-5 py-6">
-    <p className="font-semibold">This could not be loaded</p>
-    <Button variant="primary" onClick={() => window.location.reload()}>
-      Try again
-    </Button>
-  </div>
-);
+/** As long as it is as it should be that there is no answer. The page asks again by itself. */
+const RESTARTING = "The bot is restarting. This comes back by itself.";
+
+function Failed() {
+  if (useRestarting()) {
+    return (
+      <p role="status" className="px-5 py-6 font-semibold">
+        {RESTARTING}
+      </p>
+    );
+  }
+  return (
+    <div role="alert" className="flex flex-col items-start gap-4 px-5 py-6">
+      <p className="font-semibold">This could not be loaded</p>
+      <Button variant="primary" onClick={() => window.location.reload()}>
+        Try again
+      </Button>
+    </div>
+  );
+}
 
 export const Outdated = ({ className }: { className?: string }) => (
   <p role="status" className={cn("rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium", className)}>
-    This is from earlier. The newest could not be loaded.
+    {useRestarting() ? RESTARTING : "This is from earlier. The newest could not be loaded."}
   </p>
 );
 

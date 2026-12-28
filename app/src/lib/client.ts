@@ -1,7 +1,8 @@
 import type {
   ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
-  HomeResponse, LivePageResponse, LiveRowResponse, Opening, PairRequest, PairResponse, PickRequest, RepoResponse,
-  SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
+  HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
+  PairRequest, PairResponse, PickRequest, RepoResponse, SayRequest, SentResponse, SettingsRequest, SnoozeRequest,
+  StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
@@ -19,6 +20,8 @@ const SEND_TIMEOUT = 30_000;
  * and HEAR_SECS in inbox.py), so this has to be longer than both together.
  */
 export const UPLOAD_TIMEOUT = 400_000;
+/** The bot reads these in Discord, and gives up before this does. */
+const OLDER_TIMEOUT = 30_000;
 /** A large one over a slow line, and one that the bot first has to get from Discord. */
 const PICTURE_TIMEOUT = 90_000;
 /** Answers to keep, so the server can say that nothing changed. */
@@ -76,9 +79,9 @@ export function createClient(device: Device): { data: AppData; login: Login } {
    * The same object again when nothing changed. Null when it does not exist.
    * `dated`: then it is a new one all the same, that says it still holds now.
    */
-  async function get<T>(path: string, keep = false, dated = false): Promise<T | null> {
+  async function get<T>(path: string, keep = false, dated = false, timeout?: number): Promise<T | null> {
     const before = known.get(path);
-    const response = await askAsDevice(path, before ? { headers: { "If-None-Match": before.etag } } : {});
+    const response = await askAsDevice(path, before ? { headers: { "If-None-Match": before.etag } } : {}, timeout);
     if (response.status === 304 && before) {
       const now = Date.parse(response.headers.get("Date") ?? "") / 1000;
       const { generated_at: was } = before.value as { generated_at: number };
@@ -111,12 +114,16 @@ export function createClient(device: Device): { data: AppData; login: Login } {
   /** Asking again with the same id is safe, but only the owner does that. */
   async function tell<T extends SentResponse>(
     path: string,
-    body: SayRequest | PickRequest | ActionRequest | SnoozeRequest | SettingsRequest | StartRequest,
+    body:
+      | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | SnoozeRequest | SettingsRequest | StartRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
   }
+
+  const answerHeld = (sent: string, id: string, hold: string, choice: HoldChoice) =>
+    tell<SentResponse>(`sends/${sent}/answer`, { id, hold, choice });
 
   /** The words and then the rest. The id is in the address, so the bot can answer before it has read them. */
   async function upload<T extends SentResponse>(
@@ -183,9 +190,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const newest = after === undefined && before === undefined;
         return get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
       },
+      older: (id, before) => get<OlderResponse>(`threads/${id}/older${query({ before })}`, false, false, OLDER_TIMEOUT),
       async picture(threadId, { event, at }) {
         // It never changes, so the browser may keep it for as long as the bot says.
-        const path = `threads/${threadId}/events/${event}/pictures/${at}`;
+        const from = typeof event === "string" ? `older/${event}` : `events/${event}/pictures`;
+        const path = `threads/${threadId}/${from}/${at}`;
         const response = await askAsDevice(path, { cache: "default" }, PICTURE_TIMEOUT);
         if (!response.ok) throw await refusal(response);
         return response.blob();
@@ -224,9 +233,10 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         }
         return gone;
       },
-      outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`)),
+      outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`), answerHeld),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
-      act: (threadId, id, action, instanceId) => tell(`threads/${threadId}/action`, { id, action, instance_id: instanceId }),
+      act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),
+      actOn: (key, id, action, stamp) => tell("items/action", { id, key, action, stamp }),
       snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
       set: (threadId, id, settings) => tell(`threads/${threadId}/settings`, { id, ...settings }),
     },

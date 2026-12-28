@@ -56,6 +56,19 @@ a delay, and the thread stays visibly busy until the job actually ends.
   due wake and inherits the runaway cap, busy re-arm and unattended-turn nudge.
 - One thing per thread: `add_watch` supersedes an existing watch, arming a watch
   calls `cancel_wakes`, and arming a `/wake` deletes an armed watch.
+- **`cancel_wakes` leaves a nudge alone.** A nudge from `config/nudges.json` is a planned
+  start of the same thread, but nobody armed it from there. Until 2026-12-28 arming a watch
+  deleted it until the next restart.
+- **`needs=you` on `/wake` and `/watch`** says that only the owner can end this wait, a
+  login for example. It is saved as `asks_owner`, and the own app then keeps the session in
+  the owner's list and not under "Waiting". Any other value counts as not written, and
+  nothing is read from prose.
+- **The own app can start a wait early or end it** (`watches.start_now`, `stop_waiting`).
+  The app names the wake or the watch it showed, so a tap on one that was replaced does
+  nothing. An early start goes through the scheduler's next tick like any other, says in
+  the prompt that the time was not reached, and counts as the owner's own start
+  (`owner_started`), so the weekly brake lets it through. Ending a watch does not touch the
+  job. A nudge is not a wait, so it offers neither.
 - Busy indication while it waits: the `active` forum tag is retained
   (`bot/discord/tags.py`), the 💤 idle prefix is suppressed (`bot/discord/idle.py`),
   and one heartbeat message **edits itself in place** (never re-posts — thread

@@ -48,11 +48,11 @@ from bot.platform.formatting import (
     strip_verify_blocks,
 )
 from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
-from bot.engine import live_state, secret_scan, watches
+from bot.engine import live_state, secret_scan, waiting, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
 from bot.store import event_log, history as history_mod
-from bot.textutil import directive_duration, directive_kv, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_iso_utc, read_duration, unreadable_duration_note
+from bot.textutil import directive_duration, directive_kv, directive_needs_owner, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_iso_utc, read_duration, unreadable_duration_note
 
 if TYPE_CHECKING:
     from bot.engine.images import ImageFailure
@@ -2187,6 +2187,7 @@ def _parse_wake_directive(text: str) -> dict | None:
             "delay_secs": (config.WAKE_FALLBACK_DELAY_SECS
                            if delay_secs is None else delay_secs),
             "reason": kv.get("reason", ""),
+            "asks_owner": directive_needs_owner(kv),
             "unreadable_delay": unreadable,
         }
     return None
@@ -2646,14 +2647,16 @@ async def check_wake_request(
     if armed_watch is not None:
         ctx.store.delete_watch(armed_watch.id)
 
+    reason = (data.get("reason") or "").strip()
     ctx.store.add_wake(
         prompt=prompt,
         channel_id=ctx.channel_id,
         next_run_at=next_run_at,
         repo_name=instance.repo_name or "",
         repo_path=instance.repo_path or "",
+        reason=waiting.one_line(reason, config.WAKE_REASON_CHARS),
+        asks_owner=data.get("asks_owner", False),
     )
-    reason = (data.get("reason") or "").strip()
     # Same formatter the collapsed `/wake` chip uses, so the directive's
     # one-liner and this confirmation quote an identical delay.
     msg = f"I'll check back in ~{format_delay_secs(secs)}"

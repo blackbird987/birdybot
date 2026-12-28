@@ -3,8 +3,8 @@ import type { ThreadEvent } from "../../contract";
 import { choices, fakeId, recorder } from "../../fixtures/build";
 import { mainThread } from "../../fixtures/main-thread";
 import { oddThread } from "../../fixtures/odd-thread";
-import { openPoints } from "./facts";
 import { foldThread, groupTurns, isOpenQuestion, PURGED_TEXT, type ViewItem } from "./fold";
+import { asksOwner } from "./turns";
 
 type Add = ReturnType<typeof recorder>["add"];
 
@@ -252,6 +252,13 @@ describe("questions", () => {
     expect(tap).toMatchObject({ type: "tap", label: "Two", choice: true });
   });
 
+  it("says what was tapped here, where no button on the page has its name", () => {
+    const said = (callback: string) => only(fold((add) => add(1, "tap", "", { callback }, { actor: "owner" })));
+    expect(said("stop_waiting")).toMatchObject({ type: "tap", label: "Stop waiting" });
+    expect(said("kill:q-1")).toMatchObject({ label: "Stop" });
+    expect(said("constructor:1")).toMatchObject({ label: "a button" });
+  });
+
   it("the line Discord gets about a tap is not shown next to it", () => {
     const items = fold((add) => {
       ask(add);
@@ -294,7 +301,7 @@ describe("questions", () => {
       add(1, "message", "Held", { delivered: false, buttons: [[{ label: "Retry", data: "retry:1" }]] });
     });
     expect(items).toHaveLength(2);
-    expect(openPoints(items)).toEqual([]);
+    expect(items.some(asksOwner)).toBe(false);
   });
 
   it("offers a merge again when it failed, but a question is asked once", () => {

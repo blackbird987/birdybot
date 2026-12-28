@@ -1,4 +1,4 @@
-import type { Actor, Button, KnownEvent, KnownKind, ThreadEvent } from "../contract";
+import type { Actor, Button, KnownEvent, KnownKind, ThreadActions, ThreadEvent } from "../contract";
 
 /** All sample times count back from here, so a screenshot is the same any day. */
 export const NOW = Date.UTC(2026, 11, 22, 14, 30) / 1000;
@@ -12,9 +12,6 @@ export const LOG_STARTED = daysAgo(3);
 
 /** Looks like a Discord id and cannot be one: they all start with 90000000. */
 export const fakeId = (n: number): string => `90000000${String(n).padStart(11, "0")}`;
-
-export const threadUrl = (id: string): string =>
-  `https://discord.com/channels/${fakeId(1)}/${id}`;
 
 type DataOf<K extends KnownKind> = Extract<KnownEvent, { kind: K }>["data"];
 
@@ -59,6 +56,9 @@ export function recorder(threadId: string, firstId: number) {
     },
   };
 }
+
+/** What can be done to a session when that is nothing. */
+export const NO_ACTIONS: ThreadActions = { stop: null, branch: null, later: null, can: {}, open: [], answers: {} };
 
 export const choices = (run: string, ...labels: string[]): Button[] =>
   labels.map((label, n) => ({ label, data: `choice:${run}:${n}` }));

@@ -1,0 +1,134 @@
+"""What can be done right now about a session, or about something that waits for
+the owner without being one.
+
+One rule for the own app, asked twice: by its server to show a button and by its
+inbox when one is tapped. Every offer names what it is about (a run, a wake, an
+entry of the queue), and a tap sends that name back. So what was replaced since
+the app looked is ``stale``, and never done to something nobody was shown.
+
+Pure, over a ``Capture``. Merge, discard and stop are not here: those come from
+``chain_git.branch_offer`` and the live runs.
+"""
+
+from __future__ import annotations
+
+import hashlib
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from typing import Literal, get_args
+
+from bot.app_server.capture import Capture, Run
+from bot.app_server.resting import Rests
+from bot.claude.types import InstanceStatus
+from bot.engine.waiting import _NOT_A_TURN, WaitingItem
+
+More = Literal["start_now", "stop_waiting", "queue", "retry", "continue", "resume", "resolve", "close", "branch"]
+ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline"]
+ITEM_ACTIONS: tuple[ItemAction, ...] = get_args(ItemAction)
+About = Literal["key", "project", "reason", "command", "changes", "last_try", "commits", "question"]
+
+_FAILED = (InstanceStatus.FAILED, InstanceStatus.KILLED)
+
+
+@dataclass(frozen=True, slots=True)
+class ThreadOffers:
+    can: dict[More, str] = field(default_factory=dict)   # what each one is about
+    open: tuple[str, ...] = ()                           # what closing would leave undone
+    # From which answers a new session can start: its message in Discord -> the run.
+    answers: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True, slots=True)
+class ItemOffer:
+    actions: tuple[ItemAction, ...] = ()
+    # In the words of whoever wrote it. Redact before it leaves the bot.
+    about: tuple[tuple[About, tuple[str, ...]], ...] = ()
+    stamp: str | None = None      # of the command that is shown. A tap sends it back.
+    busy: bool = False            # it is being done
+
+
+def is_busy(cap: Capture, tid: str) -> bool:
+    """A turn runs here, or a chain is between two of its steps."""
+    running = {one.removeprefix("chain:") for one in cap.tracked}
+    return (any(str(e.thread_id) == tid for e in cap.live)
+            or any(r.id in running for r in _runs(cap, tid)))
+
+
+def _runs(cap: Capture, tid: str) -> Iterable[Run]:
+    """Those of the thread's session, newest first."""
+    ref = cap.threads.threads.get(tid)
+    return [r for r in cap.runs if r.session_id == ref.session_id] if ref and ref.session_id else []
+
+
+def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -> ThreadOffers:
+    """``item`` is what the thread waits for the owner with, snoozed or not."""
+    runs = _runs(cap, tid)
+    answers = {msg: r.id for r in reversed(runs) for msg in r.answers}
+    can: dict[More, str] = {}
+    if forks := [r.id for r in runs if r.answers]:
+        can["branch"] = forks[0]
+    if is_busy(cap, tid):
+        return ThreadOffers(can, answers=answers)
+
+    # A start that waits is all there is to decide: it changes the rest.
+    if asked := next((h for h in cap.held if h.thread_id == tid and h.asks), None):
+        return ThreadOffers(can | {"start_now": asked.id, "queue": asked.id, "stop_waiting": asked.id}, answers=answers)
+    if start := rests.starts.get(tid):
+        return ThreadOffers(can | dict.fromkeys(start.can, start.id), answers=answers)
+    if wait := rests.offers.get(tid):
+        can |= dict.fromkeys(wait.can, wait.id)
+    in_flight = any((r.repo_name or "", r.branch) in cap.in_flight for r in runs)
+    if item and item.kind == "resume_parent":
+        can["resume"] = item.key.partition(":")[2]
+    if not in_flight:
+        can |= _next_step(cap, runs)
+        if not wait:
+            can["close"] = runs[0].id if runs else tid
+    left = (cap.recaps.get(tid) or {}).get("open_items") or ()
+    return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), answers)
+
+
+def _next_step(cap: Capture, runs: Iterable[Run]) -> dict[More, str]:
+    found: dict[More, str] = {}
+    if merge := next((r.id for r in runs if r.id in cap.pending_merges), None):
+        found["resolve"] = merge
+    last = next((r for r in runs if r.origin not in _NOT_A_TURN), None)
+    if last and last.status in _FAILED:
+        found["retry"] = last.id
+    elif last and last.session_id in cap.paused:
+        found["continue"] = last.id
+    return found
+
+
+# --- What waits for the owner next to the sessions ---
+
+def stamp(command: str) -> str:
+    return hashlib.sha256(command.encode()).hexdigest()[:16]
+
+
+def for_item(cap: Capture, key: str) -> ItemOffer | None:
+    """None when it is gone, or when it is about a session and has its actions there."""
+    kind, _, rest = key.partition(":")
+    offer = None
+    if kind == "secret" and (asked := cap.key_requests.get(rest)):
+        offer = ItemOffer(("allow", "deny"), _about(key=asked.name, project=asked.repo, reason=asked.reason))
+    elif kind == "deploy" and (deploy := cap.deploys.get(rest.rpartition(":")[0])) and rest.endswith(f":{deploy.ref}"):
+        offer = ItemOffer(
+            ("deploy",) if deploy.approved else ("approve",),
+            _about(command=deploy.command, changes="\n".join(deploy.changes), last_try=deploy.error),
+            stamp(deploy.command))
+        if rest.rpartition(":")[0] in cap.desk.deploying:
+            return ItemOffer((), offer.about, offer.stamp, busy=True)
+    elif kind == "update" and cap.update and cap.update.sha == rest:
+        offer = ItemOffer(("apply", "later"), _about(commits="\n".join(cap.update.subjects)))
+    elif kind == "peer" and (question := cap.questions.get(rest)):
+        offer = ItemOffer(("run", "decline"), _about(project=question.repo, question=question.text))
+    if offer and key in cap.desk.busy:
+        return ItemOffer((), offer.about, offer.stamp, busy=True)
+    return offer
+
+
+def _about(**facts: str) -> tuple[tuple[About, tuple[str, ...]], ...]:
+    """Line by line, because a command is only exact with its line ends."""
+    lines = ((name, tuple(s for s in text.splitlines() if s.strip())) for name, text in facts.items())
+    return tuple((name, said) for name, said in lines if said)

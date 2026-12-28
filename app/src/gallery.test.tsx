@@ -4,6 +4,7 @@ import type { ThreadResponse } from "../contract";
 import { recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { MAIN_THREAD, mainThread } from "../fixtures/main-thread";
+import { OLD_THREAD } from "../fixtures/home";
 import { ODD_THREAD, oddThread } from "../fixtures/odd-thread";
 import { sketches } from "../fixtures/pictures";
 import { App } from "./app";
@@ -141,7 +142,7 @@ describe("in the conversation", () => {
   it("says so when the bot has no copy, and points nowhere else", async () => {
     await open(threadHref(ODD_THREAD));
     const link = tile(/^Picture: lantern\.jpg\. The bot has no copy of this picture/);
-    expect(link.textContent).toContain("Discord does not have it any more");
+    expect(link.textContent).toContain("the message does not have it any more");
     expect(link.getAttribute("href")).toBe(pictureHref(ODD_THREAD, { event: LOST, at: 0 }));
     expect(within(messageOf(link)).queryByRole("link", { name: /Discord$/ })).toBeNull();
     asked = [];
@@ -278,6 +279,16 @@ describe("over the whole screen", () => {
     await waitFor(() => expect(big()).not.toBeNull());
   });
 
+  it("shows one from before the log, by its message", async () => {
+    await open(threadHref(OLD_THREAD));
+    fireEvent.click(tile("Picture 2 of 2"));
+    await waitFor(() => expect(big()?.alt).toBe("Picture 2 of 2"));
+    expect(typeof asked.at(-1)!.event).toBe("string");
+    expect(window.location.hash).toBe(pictureHref(OLD_THREAD, asked.at(-1)!));
+    press("Close");
+    await closed(OLD_THREAD);
+  });
+
   it("shows one of an earlier page too, and says when it is nothing the browser can draw", async () => {
     await open(pictureHref(MAIN_THREAD, { event: 7, at: 1 }), { picture: async () => new Blob(["?"]) });
     await waitFor(() => expect(big()?.alt).toBe("Picture"));
@@ -303,6 +314,9 @@ describe("how it is asked for", () => {
     expect(init).toMatchObject({ cache: "default", credentials: "omit", headers: { Authorization: "Bearer a-token-of-an-invented-phone" } });
     // One that was kept for hours says nothing about what time it is there.
     expect(Math.abs(data.now() - clock)).toBeLessThan(60);
+
+    await data.picture("9", { event: "77", at: 0 }).catch(() => null);
+    expect(calls.at(-1)![0]).toBe(new URL("api/v1/threads/9/older/77/0", document.baseURI).href);
 
     answer = new Response(JSON.stringify({ error: { code: "not_found", message: "There is no picture here." } }), { status: 404 });
     await expect(data.picture("9", { event: 41, at: 9 })).rejects.toMatchObject({ status: 404, said: "There is no picture here." });

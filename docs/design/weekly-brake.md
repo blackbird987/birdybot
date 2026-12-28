@@ -56,7 +56,10 @@ unattended even inside a wave the owner approved.
 - **`cooldown` says nothing by itself.** `Instance.unattended` is saved with the run and
   a retry inherits it. A tapped retry clears it. A record without the field is attended.
 - **Run now makes a held turn attended** (`RequestContext.owner_started`), so nothing it
-  starts later is held because of where it came from.
+  starts later is held because of where it came from. The own app has the same tap, also
+  for a wake or a watch that is not due yet: it is saved on the wake
+  (`Schedule.owner_started`), because the scheduler starts it on its next tick. For a held
+  start the card in Discord and the app call one function (`taps.held_start`).
 - Chain steps do not carry the mark. A chain step parked by a usage limit is recognised
   by its open chain (`_brake_holds_retry`), and goes on.
 

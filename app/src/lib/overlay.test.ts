@@ -7,19 +7,19 @@ import { groupSessions } from "./sessions";
 
 const SENT = NOW - 10;
 const thread = (id: string, state: ThreadState, parent: ThreadSummary["parent"] = null): ThreadSummary => ({
-  id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, discord_url: "https://discord.com/x", pinned: false, parent,
+  id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, pinned: false, parent,
 });
 const asks = (threadId: string, since: number | null = SENT - 60, kind = "your_turn"): WaitingItem => ({
-  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, hidden: false, discord_url: null,
+  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, hidden: false, actions: [], about: [], stamp: null, busy: false,
 });
-const page = (some: Partial<ActiveSessions> = {}): ActiveSessions => ({ generated_at: NOW, waiting: [], running: [], snoozed: [], families: [], ...some });
+const page = (some: Partial<ActiveSessions> = {}): ActiveSessions => ({ generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [], outcomes: [], ...some });
 const send = (threadId: string, at: number | null = SENT): OnItsWay => ({ threadId, title: `Thread ${threadId}`, repo: "harbor", at });
 const where = (active: ActiveSessions) => {
-  const { needsYou, yourTurn, running } = groupSessions(active);
-  return { needsYou: needsYou.length, yourTurn: yourTurn.length, running: running.length };
+  const { inbox, working, resting } = groupSessions(active);
+  return { inbox: inbox.length, working: working.length, resting: resting.length };
 };
-const INBOX = { needsYou: 0, yourTurn: 1, running: 0 };
-const WORKING = { needsYou: 0, yourTurn: 0, running: 1 };
+const INBOX = { inbox: 1, working: 0, resting: 0 };
+const WORKING = { inbox: 0, working: 1, resting: 0 };
 
 describe("a session you just sent something to", () => {
   it("works, before the bot says so", () => {
@@ -58,23 +58,31 @@ describe("a session you just sent something to", () => {
     expect(where(after)).toEqual(WORKING);
     expect(after.snoozed.map((item) => item.thread_id)).toEqual(["8"]);
   });
+  it("does not rest any more, until the bot says that it does again", () => {
+    const rests = (since: number) =>
+      ({ id: "w-7", thread_id: "7", repo: "harbor", title: "Thread 7", why: "wake", what: "", since, until: NOW + 3600, count: 0, can: [] }) as const;
+    const page7 = (since: number) => page({ resting: [{ ...rests(since), can: [] }] });
+    expect(where(page7(SENT - 60))).toEqual({ ...INBOX, inbox: 0, resting: 1 });
+    expect(where(layOver(page7(SENT - 60), [send("7")]))).toEqual(WORKING);
+    expect(where(layOver(page7(SENT + 1), [send("7")]))).toEqual({ ...INBOX, inbox: 0, resting: 1 });
+  });
   it("changes nothing on a page it is not on, or for another session", () => {
     const now = page({ waiting: [asks("7")] });
     expect(layOver(now, [])).toBe(now);
     expect(layOver(now, [send("7")], () => false)).toBe(now);
-    expect(where(layOver(now, [send("8")]))).toEqual({ ...INBOX, running: 1 });
+    expect(where(layOver(now, [send("8")]))).toEqual({ ...INBOX, working: 1 });
   });
 });
 
 it("a member of a family works, and the rest of it stays as it was", () => {
   const link = { thread_id: "1", title: "Thread 1", repo: "harbor", link: "branch", round: null } as const;
   const active = [thread("2", "your_turn", link), thread("3", "waiting", link)];
-  const counts = { running: 0, needs_you: 1, your_turn: 1, failed: 0, snoozed: 0, done: 4 };
+  const counts = { running: 0, needs_you: 1, your_turn: 1, failed: 0, resting: 0, snoozed: 0, done: 4 };
   const now = page({ waiting: [asks("2"), asks("3", SENT - 5, "question")], families: [{ parent: thread("1", "completed"), active, done: [], counts }] });
   const one = layOver(now, [send("2")]);
   expect(one.families[0]!.counts).toEqual({ ...counts, running: 1, your_turn: 0 });
   expect(one.families[0]!.active.map((t) => t.state)).toEqual(["running", "waiting"]);
-  expect(where(one)).toEqual({ needsYou: 1, yourTurn: 0, running: 0 });
+  expect(where(one)).toEqual(INBOX);
   const both = layOver(now, [send("2"), send("3")]);
   expect(both.families[0]!.counts).toEqual({ ...counts, running: 2, needs_you: 0, your_turn: 0 });
   expect(where(both)).toEqual(WORKING);

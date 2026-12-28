@@ -3,7 +3,7 @@ import { type ReactNode, useCallback } from "react";
 import type { ArchiveEntry, BranchEntry, RepoResponse } from "../../contract";
 import { ActiveGroups } from "../components/entries";
 import { FamilyFold } from "../components/family";
-import { BackLink, isPlainTap } from "../components/links";
+import { BackLink, isPlainTap, useHasBack } from "../components/links";
 import { More, PagedRows } from "../components/more";
 import { FoldArrow, Slide, Unfold, useFold } from "../components/motion";
 import { NewSessionIn } from "../components/new-session";
@@ -11,7 +11,7 @@ import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { Empty, Panel } from "../components/panel";
 import { ProjectMark } from "../components/project";
-import { Row, RowTitle } from "../components/row";
+import { Row, RowTitle, startedElsewhere } from "../components/row";
 import { statusOf } from "../components/status";
 import { type Loaded, useData, usePaged, useRepo } from "../lib/data";
 import { shortAgo } from "../lib/format";
@@ -68,7 +68,7 @@ function ArchiveRow({ entry: { thread, family }, here }: { entry: ArchiveEntry; 
         here={here}
         line={thread.last_line}
         time={thread.last_activity_at}
-        from={thread.parent}
+        from={startedElsewhere(thread)}
         className="bg-transparent"
       />
       {family && <FamilyFold family={family} />}
@@ -137,8 +137,8 @@ function BranchRow({ branch, repo }: { branch: BranchEntry; repo: string }) {
 /** Everything in a project that is not in its archive. */
 function activeIn(page: RepoResponse) {
   const groups = groupSessions(page, page.threads);
-  const { needsYou, running, yourTurn, pinned, snoozed } = groups;
-  const shown = [...needsYou, ...running, ...yourTurn, ...pinned].map((entry) => entry.key);
+  const { inbox, working, resting, pinned, snoozed } = groups;
+  const shown = [...inbox, ...working, ...resting, ...pinned].map((entry) => entry.key);
   // The family of one that is put off has no row of its own when nothing else goes on in it.
   const quiet = [...snoozed.map((item) => item.thread_id ?? item.key), ...page.families.map((family) => family.parent.id)];
   return { groups, active: new Set([...shown, ...quiet]) };
@@ -148,8 +148,9 @@ function Repo({ page }: { page: RepoResponse }) {
   const { repo, branches, archive, live_page: live } = page;
   const { groups, active } = activeIn(page);
   const stuck = useStuck(repo.name).length;
-  const empty = active.size + stuck === 0 ? "Nothing is active here now" : emptyInbox(groups, stuck);
-  const blank = active.size + stuck === 0 && archive.count === 0 && branches.length === 0;
+  const idle = active.size + groups.notices.length + groups.outcomes.length + stuck === 0;
+  const empty = idle ? "Nothing is active here now" : emptyInbox(groups, stuck);
+  const blank = idle && archive.count === 0 && branches.length === 0;
   if (blank) {
     return (
       <div className="space-y-2 px-3 pt-[1.375rem]">
@@ -249,6 +250,7 @@ function useRepoNow(name: string): Loaded<RepoResponse | null> {
 
 export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
   const loaded = useRepoNow(name);
+  const back = useHasBack();
   useTitle(tab === "live" ? `Live, ${name}` : name);
   if (loaded.state === "ready" && !loaded.value) {
     return (
@@ -261,17 +263,17 @@ export function RepoScreen({ name, tab }: { name: string; tab: Tab }) {
   const repo = page?.repo;
   return (
     <main className="mx-auto max-w-3xl pb-10">
-      <header className="px-5 pt-[1.125rem] ps-2">
+      <header className={cn("pt-[1.125rem] pe-5", back ? "ps-2" : "ps-5")}>
         <div className="flex items-center gap-3">
           <BackLink />
-          <ProjectMark name={name} className="-ms-2 size-10" />
+          <ProjectMark name={name} className={cn("size-10", back && "-ms-2")} />
           <h1 className="min-w-0 flex-1 text-[1.5625rem] leading-[1.1] font-bold tracking-[-0.035em]">
             <span className="line-clamp-3 wrap-anywhere">{name}</span>
           </h1>
           {page?.settings && <NewSessionIn name={name} />}
         </div>
         {repo && (repo.description || repo.hidden) && (
-          <p className="ps-3 pt-3 text-[0.9375rem] text-muted-foreground">
+          <p className={cn("pt-3 text-[0.9375rem] text-muted-foreground", back && "ps-3")}>
             {repo.hidden && "Hidden. "}
             {repo.description}
           </p>

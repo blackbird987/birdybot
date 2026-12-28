@@ -1,4 +1,4 @@
-import { ChevronDown, ExternalLink, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { use, useEffect, useId, useRef, useState } from "react";
 import type { ChosenSettings, Setting, Settings } from "../../contract";
 import type { ThreadView } from "../lib/data";
@@ -8,7 +8,7 @@ import { whyNotSent } from "../lib/refused";
 import { nameOf, type Option, optionFor, optionsOf, type SettingName, SETTINGS } from "../lib/settings";
 import { cn } from "../lib/utils";
 import { Sheet, useSheet } from "./sheet";
-import { Button, buttonVariants } from "./ui/button";
+import { Button } from "./ui/button";
 
 /** What there is to choose, and which one counts. `own` is what was chosen, null for the default. */
 function Options({ label, setting, own, choose }: {
@@ -157,12 +157,12 @@ function useSettings({ thread: { id }, settings, refresh }: ThreadView) {
   return { own, choose: login && choose, problem };
 }
 
-/** The ways to change how a session works, and the way to it in Discord. */
+/** The ways to change how a session works. */
 export function SessionSettings({ view }: { view: ThreadView }) {
   const sheet = useSheet();
   const id = useId();
   const { own, choose, problem } = useSettings(view);
-  const { settings, live, thread } = view;
+  const { settings, live } = view;
   return (
     <>
       <Button
@@ -193,15 +193,6 @@ export function SessionSettings({ view }: { view: ThreadView }) {
             <p role="status" className="px-2 text-[0.9375rem] text-medium empty:hidden">
               {problem && `Not changed. ${problem}`}
             </p>
-            <a
-              href={thread.discord_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={cn(buttonVariants({ variant: "ghost" }), "w-full border")}
-            >
-              <ExternalLink aria-hidden />
-              Open in Discord
-            </a>
           </div>
         )}
       </Sheet>

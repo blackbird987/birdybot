@@ -2,7 +2,7 @@ import { Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice } from "../../contract";
 import { CopyButton } from "../components/copy-button";
-import { BackLink } from "../components/links";
+import { BackLink, useHasBack } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Panel, Section } from "../components/panel";
 import { Sheet, useSheet } from "../components/sheet";
@@ -379,7 +379,7 @@ function Device({ device, onForget }: { device: KnownDevice; onForget: (() => vo
         <p className="font-semibold wrap-anywhere">{name}</p>
         <p className="text-sm text-medium">{device.this ? "This device" : `Seen ${since(last_seen_at, now)}`}</p>
         <p className="text-sm text-muted-foreground wrap-anywhere">
-          Added {since(created_at, now)} {added_by === null ? "from Discord" : `from ${added_by}`}
+          Added {since(created_at, now)} {added_by === null ? "with /app pair" : `from ${added_by}`}
         </p>
       </div>
       {onForget && (
@@ -486,11 +486,14 @@ function Devices({ devices, android }: DevicesResponse) {
 /** Who is let in, a way to let one more in, and the apps to do that with. */
 export function DevicesScreen() {
   const loaded = useDevices();
+  const back = useHasBack();
   useTitle("Devices and apps");
   useScroll(loaded.state === "ready");
   return (
     <main className="mx-auto max-w-2xl pb-10">
-      <header className="z-10 flex items-center gap-2 bg-background py-2.5 ps-1 pe-4 tall:sticky tall:top-0">
+      <header
+        className={cn("z-10 flex min-h-16 items-center gap-2 bg-background py-2.5 pe-4 tall:sticky tall:top-0", back ? "ps-1" : "ps-5")}
+      >
         <BackLink />
         <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Devices and apps</h1>
       </header>

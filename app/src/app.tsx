@@ -1,11 +1,15 @@
-import { type ReactNode, use, useState } from "react";
+import { type ReactNode, use, useCallback, useEffect, useRef, useState } from "react";
 import { GlideScope, PageMotion } from "./components/motion";
 import { NoteScope } from "./components/note";
 import { UnknownRoute } from "./components/page";
+import { Sidebar } from "./components/sidebar";
+import { buttonVariants } from "./components/ui/button";
+import { HomeContext, useAskHome } from "./lib/data";
 import { LoginContext, usePaired } from "./lib/login";
-import { PageContext, type Pages, PagesContext, usePages, visit } from "./lib/pages";
-import { pageAddress, parseRoute, type Route, useAddress } from "./lib/router";
+import { emptyPage, PageContext, type Pages, PagesContext, usePages, visit } from "./lib/pages";
+import { homeHref, pageAddress, parseRoute, type Route, useAddress } from "./lib/router";
 import { NewVersionContext, useNewVersion } from "./lib/version";
+import { SidebarContext, useSidebar, useWide } from "./lib/wide";
 import { AskScreen, NewScreen } from "./screens/ask";
 import { DevicesScreen } from "./screens/devices";
 import { HomeScreen } from "./screens/home";
@@ -17,7 +21,7 @@ import { ThreadScreen } from "./screens/thread";
 function screenOf(route: Route): ReactNode {
   switch (route.page) {
     case "home":
-      return <HomeScreen sample={route.sample} />;
+      return <HomeScreen />;
     case "repo":
       return <RepoScreen name={route.name} tab={route.tab} />;
     case "row":
@@ -50,17 +54,95 @@ function Page({ address, children }: { address: string; children: ReactNode }) {
   );
 }
 
+/**
+ * Moves the keyboard to the page when another one came in: to its heading, and
+ * while that is still on its way to the page as a whole. Only next to the list,
+ * where it would stay in the row that was tapped, and not when something on
+ * the page took it already.
+ */
+function useToPage(address: string) {
+  const sidebar = useSidebar();
+  const column = useRef<HTMLDivElement>(null);
+  const toPage = useCallback(() => {
+    const to = column.current?.querySelector<HTMLElement>("h1") ?? column.current;
+    if (!to) return;
+    to.tabIndex = -1;
+    to.focus({ preventScroll: true });
+  }, []);
+  const shown = useRef(address);
+  useEffect(() => {
+    if (shown.current === address) return;
+    shown.current = address;
+    const page = column.current;
+    const at = document.activeElement;
+    if (!sidebar || !page || (at !== document.body && page.contains(at))) return;
+    toPage();
+    if (document.activeElement !== page) return;
+    const coming = new MutationObserver(() => {
+      if (document.activeElement !== page) coming.disconnect();
+      else if (page.querySelector("h1")) toPage();
+    });
+    coming.observe(page, { childList: true, subtree: true });
+    return () => coming.disconnect();
+  }, [address, sidebar, toPage]);
+  return { column, toPage };
+}
+
+/** The page, and on a computer the list of sessions next to it. */
+function Frame({ route, children }: { route: Route; children: ReactNode }) {
+  const sidebar = useSidebar();
+  const address = pageAddress(route) ?? "unknown";
+  const home = useAskHome(route.page === "home" ? route.sample : "busy", sidebar || route.page === "home");
+  const { column, toPage } = useToPage(address);
+  const list = sidebar && (
+    <>
+      <a
+        href={window.location.hash || homeHref()}
+        onClick={(event) => {
+          event.preventDefault();
+          toPage();
+        }}
+        className={buttonVariants({
+          variant: "primary",
+          className: "sr-only focus:not-sr-only focus:fixed focus:start-3 focus:top-3 focus:z-30",
+        })}
+      >
+        Skip to the page
+      </a>
+      <Sidebar route={route} />
+    </>
+  );
+  return (
+    <HomeContext value={home}>
+      <NoteScope>
+        {(note) => (
+          <div className={sidebar ? "flex" : undefined}>
+            {list}
+            <div ref={column} className="min-w-0 flex-1 outline-none">
+              <PageMotion key={address}>{children}</PageMotion>
+              {note}
+            </div>
+          </div>
+        )}
+      </NoteScope>
+    </HomeContext>
+  );
+}
+
 /** Everything there is to read. What it remembers goes with it when this device is no longer let in. */
 function Reader({ route }: { route: Route }) {
   const [pages] = useState<Pages>(() => new Map());
-  const address = pageAddress(route) ?? "unknown";
+  /** Of what is there on every page. It is never one of the oldest. */
+  const [own] = useState(emptyPage);
   return (
     <PagesContext value={pages}>
-      <NoteScope>
-        <PageMotion key={address}>
-          <Page address={address}>{screenOf(route)}</Page>
-        </PageMotion>
-      </NoteScope>
+      <PageContext value={own}>
+        <SidebarContext value={useWide()}>
+          <Frame route={route}>
+            <Page address={pageAddress(route) ?? "unknown"}>{screenOf(route)}</Page>
+          </Frame>
+        </SidebarContext>
+      </PageContext>
     </PagesContext>
   );
 }

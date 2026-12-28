@@ -12,6 +12,7 @@ import { createDevice, LoginContext } from "./lib/login";
 import { lostPicture } from "./lib/outbox";
 import { MAX_PICTURE_BYTES, MAX_PICTURES, NoPicture, prepare } from "./lib/pictures";
 import { homeHref, newHref, threadHref } from "./lib/router";
+import { media } from "./test-media";
 import { fakeIndexedDB, fakeMicrophone } from "./test-voice";
 
 /** Pictures with a message, from the file that was picked up to what is sent to the bot. */
@@ -141,7 +142,7 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
 
 const goTo = (href: string) => act(() => void (window.location.hash = href));
 const field = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
-const home = () => screen.findByRole("heading", { level: 2, name: /Needs you/ });
+const home = () => screen.findByRole("heading", { level: 2, name: "Inbox" });
 async function open() {
   goTo(threadHref(TALK.id));
   await field();
@@ -441,7 +442,7 @@ describe("the ways to add a picture", () => {
   });
 
   it("asks on a phone whether to take one or to pick some", async () => {
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
+    media((query) => query === "(pointer: coarse)");
     await enter();
     const opened = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     press("Add pictures");

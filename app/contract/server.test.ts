@@ -7,12 +7,12 @@ import { MAX_BYTES, MAX_CLIPS } from "../src/lib/clips";
 import { foldThread } from "../src/lib/fold";
 import { MAX_CHARS } from "../src/lib/outbox";
 import { KINDS } from "../src/lib/recorder";
-import { type Entry, type Groups, groupSessions, isFamilyActive } from "../src/lib/sessions";
+import { type Entry, type Groups, groupSessions, isFamilyActive, waitingGroup } from "../src/lib/sessions";
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
-  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type RepoResponse, type SentResponse,
-  type StartResponse, type ThreadResponse,
+  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type RepoResponse,
+  type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
 
 /*
@@ -42,6 +42,12 @@ interface Answers {
   /** A code made on a device that is in already, and who is in after it was used. */
   offer: CodeResponse;
   devices: DevicesResponse;
+  /** Sessions that wait for a time, a job, a limit or each other, and some that asked long ago. */
+  with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
+  with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
+  outcomes: Outcome[];
+  /** A thread with nothing in the log, one that went on after it began, and what was said in both before that. */
+  with_older: { thread: ThreadResponse; started: ThreadResponse; pages: OlderResponse[] };
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -54,7 +60,7 @@ function errorsOf(type: string, value: unknown): string[] {
   return validate(value) ? [] : (validate.errors ?? []).map((e) => `${e.instancePath} ${e.message}`);
 }
 
-const entriesOf = ({ needsYou, running, yourTurn, pinned }: Groups): Entry[] => [...needsYou, ...running, ...yourTurn, ...pinned];
+const entriesOf = ({ inbox, working, resting, pinned }: Groups): Entry[] => [...inbox, ...working, ...resting, ...pinned];
 /** Every thread that shows among what is active. */
 const activeIds = (entries: readonly Entry[]) =>
   new Set(entries.flatMap(({ key, family }) => (family ? [family.parent, ...family.active].map((t) => t.id) : [key])));
@@ -67,7 +73,8 @@ describe("the server's answers", () => {
       for (const page of pages) expect(errorsOf("ArchivePage", page), name).toEqual([]);
     }
     for (const [id, page] of Object.entries(answers.families)) expect(errorsOf("FamilyPage", page), id).toEqual([]);
-    for (const page of [...answers.threads, answers.after_sending, answers.snoozed.thread, ...Object.values(answers.with_actions)]) {
+    const invented = [answers.with_actions, answers.with_waits.threads, answers.with_items.threads].flatMap((pages) => Object.values(pages));
+    for (const page of [...answers.threads, answers.after_sending, answers.snoozed.thread, ...invented]) {
       expect(errorsOf("ThreadResponse", page), page.thread.title).toEqual([]);
       for (const event of page.events.filter(isKnownEvent)) {
         expect(errorsOf("KnownEvent", event), `${page.thread.title}: ${event.kind} ${event.id}`).toEqual([]);
@@ -75,8 +82,9 @@ describe("the server's answers", () => {
       expect(() => foldThread(page.events), page.thread.title).not.toThrow();
     }
     for (const error of answers.errors) expect(errorsOf("ErrorResponse", error)).toEqual([]);
-    for (const sent of answers.sent) expect(errorsOf("SentResponse", sent)).toEqual([]);
-    expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held", "sent"]);
+    for (const sent of answers.sent) expect(errorsOf("thread_id" in sent ? "StartResponse" : "SentResponse", sent)).toEqual([]);
+    expect(answers.sent.map((sent) => sent.state)).toEqual(["sent", "held", "sent", "sent"]);
+    expect(answers.sent[1]!.question?.choices).toEqual(["secret", "not_secret"]);
     for (const [name, page] of Object.entries(answers.live)) expect(errorsOf("LivePageResponse", page), name).toEqual([]);
     for (const row of answers.live_rows) expect(errorsOf("LiveRowResponse", row), row.row.title).toEqual([]);
     for (const started of answers.started) expect(errorsOf("StartResponse", started)).toEqual([]);
@@ -102,15 +110,43 @@ describe("the server's answers", () => {
     const actions = Object.fromEntries(Object.entries(answers.with_actions).map(([name, page]) => [name, page.actions]));
     const later = { until: null };
     const branch = (id: string, busy = false) => ({ instance_id: id, name: `claude-bot/${id}`, into: "master", busy });
-    expect(actions).toEqual({
-      act_held: { stop: null, branch: branch("t-90"), later },
-      act_failed: { stop: null, branch: branch("t-91"), later },
-      act_resolving: { stop: "q-92", branch: null, later: null },
-      act_paused: { stop: null, branch: null, later },
-      act_busy: { stop: null, branch: { ...branch("q-94", true), name: "claude-bot/t-94" }, later },
-      act_gone: { stop: null, branch: null, later },
-      act_parked: { stop: null, branch: null, later: null },
-    });
+    const none = { stop: null, branch: null, later, open: [] };
+    expect(actions).toEqual(
+      Object.fromEntries(
+        Object.entries({
+          act_held: { ...none, branch: branch("t-90"), can: { branch: "t-90", close: "q-90" } },
+          act_failed: { ...none, branch: branch("t-91"), can: { branch: "t-91", resolve: "t-91", close: "t-91" } },
+          act_resolving: { ...none, stop: "q-92", later: null, can: { branch: "t-92" } },
+          act_paused: { ...none, can: { branch: "t-93", continue: "t-93", close: "t-93" } },
+          act_busy: { ...none, branch: { ...branch("q-94", true), name: "claude-bot/t-94" }, can: { branch: "t-94" } },
+          act_gone: { ...none, can: { branch: "t-95", close: "t-95" } },
+          act_parked: { ...none, later: null, can: { start_now: "q-96", stop_waiting: "q-96" } },
+        }).map(([name, can]) => [name, { ...can, answers: actions[name]!.answers }]),
+      ),
+    );
+    // A new session can go on from an answer, and only from one that is there.
+    for (const [name, { events }] of Object.entries(answers.with_actions)) {
+      const messages = new Set(events.map((event) => event.message_id));
+      for (const message of Object.keys(actions[name]!.answers)) expect(messages, name).toContain(message);
+    }
+  });
+
+  it("say what can be done about what is no session, and show it first", () => {
+    const { home } = answers.with_items;
+    expect(errorsOf("HomeResponse", home)).toEqual([]);
+    const items = new Map(home.waiting.map((item) => [item.kind, item]));
+    expect(items.get("secret_request")).toMatchObject({ actions: ["allow", "deny"], stamp: null });
+    expect(items.get("update_ready")).toMatchObject({ actions: ["apply", "later"], stamp: null });
+    expect(items.get("peer_run_once")).toMatchObject({ actions: ["run", "decline"], stamp: null });
+    // What is approved or run is the command that was shown.
+    const deploys = home.waiting.filter((item) => item.kind === "deploy");
+    expect(deploys.length).toBeGreaterThan(0);
+    for (const { key, actions, about, stamp } of deploys) {
+      expect(actions, key).toHaveLength(1);
+      expect(stamp, key).toBeTruthy();
+      expect(about.map(({ what }) => what), key).toContain("command");
+    }
+    expect(answers.outcomes.map(({ ok }) => ok)).toContain(true);
   });
 
   it("know a session that was put off by its state, and list it only there", () => {
@@ -133,23 +169,59 @@ describe("the server's answers", () => {
   });
 
   it("have something of everything, so the rest of this file is about something", () => {
-    const { needsYou, running, yourTurn } = groupSessions(answers.home);
-    for (const group of [needsYou, running, yourTurn]) expect(group.length).toBeGreaterThan(0);
+    const { inbox, working, resting } = groupSessions(answers.with_waits.home);
+    for (const group of [inbox, working, resting]) expect(group.length).toBeGreaterThan(0);
     expect(answers.home.families.length).toBeGreaterThan(0);
     expect(Object.values(answers.archive).flat().length).toBeGreaterThan(0);
     const states = answers.threads.map((page) => page.thread.state);
     expect(states).toContain("unknown");
   });
 
-  const active: [string, ActiveSessions][] = [["home", answers.home], ["snoozed", answers.snoozed.home], ...repos];
+  it("agree about what waits by itself, what is late and what asked too long ago", () => {
+    const { home, repo, threads } = answers.with_waits;
+    for (const page of [home, repo]) {
+      const groups = groupSessions(page, "threads" in page ? page.threads : []);
+      const inbox = activeIds(groups.inbox);
+      const resting = activeIds(groups.resting);
+      const id = (name: string) => threads[name]!.thread.id;
+      for (const name of ["wait_wake", "wait_watch", "wait_usage", "wait_brake", "wait_others"]) {
+        expect(threads[name]!.thread.state, name).toBe("resting");
+        expect(resting, name).toContain(id(name));
+        expect(inbox, name).not.toContain(id(name));
+      }
+      // A wait that is late, and one that ends with something the owner has to do.
+      for (const name of ["wait_late", "wait_owner", "wait_pick"]) expect(inbox, name).toContain(id(name));
+      // It keeps its mark, in the archive.
+      for (const name of ["wait_old_question", "wait_old_failure", "wait_old_pick"]) {
+        expect(["waiting", "failed"], name).toContain(threads[name]!.thread.state);
+        expect([...inbox, ...resting], name).not.toContain(id(name));
+        expect(page.waiting.some((item) => item.thread_id === id(name)), name).toBe(false);
+        expect(repo.archive.entries.some((entry) => entry.thread.id === id(name)), name).toBe(true);
+      }
+    }
+  });
+
+  const active: [string, ActiveSessions][] = [
+    ["home", answers.home], ["snoozed", answers.snoozed.home], ...repos,
+    ["home with waits", answers.with_waits.home], ["project with waits", answers.with_waits.repo],
+  ];
   it.each(active)("%s only brings families that are active", (_, page) => {
     for (const family of page.families) expect(isFamilyActive(family, page), family.parent.title).toBe(true);
   });
 
   it.each(active)("%s says the same about a session as its waiting list does", (_, page) => {
-    const asks = new Set(page.waiting.filter((w) => w.kind !== "your_turn" && w.kind !== "failed_run").map((w) => w.thread_id));
+    const now = page.generated_at;
+    const group = (kind: "needs_you" | "your_turn") => page.waiting.filter((w) => waitingGroup(w, now) === kind);
+    const asks = new Set(group("needs_you").filter((w) => w.kind !== "failed_run").map((w) => w.thread_id));
+    const turns = new Set(group("your_turn").map((w) => w.thread_id));
     const threads = page.families.flatMap((family) => [family.parent, ...family.active]);
     for (const thread of threads.filter((t) => t.state === "waiting")) expect(asks, thread.title).toContain(thread.id);
+    for (const thread of threads.filter((t) => t.state === "your_turn")) expect(turns, thread.title).toContain(thread.id);
+    // The server only sends what still asks, and only a session is a thread.
+    for (const item of page.waiting) {
+      if (item.thread_id === null) expect(waitingGroup(item, now), item.key).toBe("notice");
+      else expect(["needs_you", "your_turn"], item.key).toContain(waitingGroup(item, now));
+    }
     const live = new Set(page.running.map((session) => session.thread_id));
     for (const item of page.waiting) if (item.thread_id !== null) expect(live).not.toContain(item.thread_id);
   });
@@ -171,7 +243,24 @@ describe("the server's answers", () => {
     for (const page of Object.values(answers.families)) {
       const ids = page.members.map((member) => member.id);
       expect(new Set(ids).size).toBe(ids.length);
-      for (const member of page.members) expect(["running", "queued", "waiting"]).not.toContain(member.state);
+      for (const member of page.members) expect(["running", "queued", "waiting", "resting"]).not.toContain(member.state);
+    }
+  });
+
+  it("give what was said before the log, and nothing that is in it", () => {
+    const { thread, started, pages } = answers.with_older;
+    for (const page of pages) expect(errorsOf("OlderResponse", page)).toEqual([]);
+    expect(thread.events).toEqual([]);
+    const [last, first, before] = pages;
+    expect(last!.cursor).not.toBeNull();
+    expect(first!.cursor).toBeNull();
+    const at = [...first!.messages, ...last!.messages].map((message) => message.at);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    const known = new Set(started.events.map((event) => event.message_id));
+    expect(before!.messages.length).toBeGreaterThan(0);
+    for (const { id, at: sent } of before!.messages) {
+      expect(known).not.toContain(id);
+      expect(sent).toBeLessThan(started.events[0]!.ts);
     }
   });
 

@@ -22,29 +22,34 @@ import subprocess
 import time
 import zlib
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from bot import config
-from bot.app_server import capture
+from bot import auto_update, config, vault
+from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Picture, Settings, Start, State
+from bot.app_server.inbox import (
+    ACTIONS, HELD, SENT, Action, Clip, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, Question, Settings,
+    Start, State, Who,
+)
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
-from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
+from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
+from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, snooze
+from bot.engine import live_state, peer_questions, snooze
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
 from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log
 from bot.store.picture_store import PictureStore
+from bot.store.records import DeployState
 from bot.store.state import StateStore
 
 MIN, HOUR, DAY = 60.0, 3600.0, 86400.0
-GUILD, LOBBY = "1", "2"
 
 
 def iso(at: float) -> str:
@@ -63,6 +68,7 @@ class Stage:
         self.log_file = folder / "events.db"
         self.pictures = PictureStore(folder / "pictures")
         self.usage: list[AccountUsage] = []
+        self.desk = capture.Desk()   # what the Discord layer would say of itself
         self._ids = 0
         self._runs = 0
         # How long ago something is that happens now. A served stage has a real clock.
@@ -70,7 +76,10 @@ class Stage:
         self._announced: list[Callable[[], None]] = []
         self._old_queue = config.USAGE_QUEUE_FILE
         config.USAGE_QUEUE_FILE = folder / "queue.json"
+        self._old_vault = config.VAULT_DIR
+        config.VAULT_DIR = folder / "vault"
         # Else the list has what this machine runs. Two of these are one model.
+        self._old_root = config._PROJECT_ROOT
         self._old_models = config.MODEL_CHOICES
         config.MODEL_CHOICES = ["opus", "sonnet", "claude-haiku-4-5", "claude-haiku-4-5-20251001"]
         self.store.mode, self.store.effort = "plan", "high"
@@ -84,8 +93,8 @@ class Stage:
         event_log.stop()
         self.pictures.stop()
         live_state._entries.clear()
-        config.USAGE_QUEUE_FILE = self._old_queue
-        config.MODEL_CHOICES = self._old_models
+        config.USAGE_QUEUE_FILE, config.VAULT_DIR = self._old_queue, self._old_vault
+        config.MODEL_CHOICES, config._PROJECT_ROOT = self._old_models, self._old_root
 
     # --- Building blocks ---
 
@@ -133,11 +142,16 @@ class Stage:
     def run(self, tid: str, status: str = "completed", ago: float = HOUR, *, id: str | None = None,  # noqa: A002
             origin: InstanceOrigin = InstanceOrigin.DIRECT, prompt: str = "", **fields: object) -> Instance:
         """An instance that is still on record. ``ago`` is its end."""
-        self._runs += 1
         project, info = self.info(tid)
         over = status not in ("running", "queued")
+        if id is not None and self.store.get_instance(id):
+            raise ValueError(f"There is a run {id} already")
+        while id is None:
+            self._runs += 1
+            if not self.store.get_instance(f"q-{self._runs}"):
+                id = f"q-{self._runs}"  # noqa: A001
         inst = Instance(
-            id=id or f"q-{self._runs}", name=None, instance_type=InstanceType.QUERY,
+            id=id, name=None, instance_type=InstanceType.QUERY,
             prompt=prompt or info.topic, repo_name=project, repo_path=str(self.folder / project),
             status=InstanceStatus(status))
         inst.session_id, inst.origin = info.session_id, origin
@@ -207,7 +221,27 @@ class Stage:
                      [{"label": b.label, "data": b.callback_data} for b in row] for row in merge_failed_button_specs(instance_id)])
 
     def queue(self, *entries: dict) -> None:
-        config.USAGE_QUEUE_FILE.write_text(json.dumps(entries), encoding="utf-8")
+        """These too, after what is held already."""
+        file = config.USAGE_QUEUE_FILE
+        before = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
+        file.write_text(json.dumps([*before, *entries]), encoding="utf-8")
+
+    def held(self, tid: str, qid: str, ago: float, prompt: str, *, until: float = 0.0, **fields: object) -> None:
+        """A start that is held, as the usage gate and the brake write it down."""
+        self.queue({"qid": qid, "channel_id": tid, "message_id": f"7{qid}", "lane": "", "status": "queued", "type": "text",
+                    "source": "user_message", "repo_name": self.info(tid)[0], "user_id": "", "user_name": "owner", "is_owner": True,
+                    "image_paths": [], "prompt": prompt, "created_at": iso(self.now - ago), "run_at": iso(self.now + until)} | fields)
+
+    def wake(self, tid: str, until: float, reason: str = "", **fields: object) -> None:
+        """A wake that the session set for itself. ``until`` is in seconds from now."""
+        self.store.add_wake("Look again.", tid, iso(self.now + until), self.info(tid)[0], reason=reason, **fields)
+
+    def nudge(self, tid: str, until: float) -> None:
+        self.store.upsert_nudge(f"nudge-{tid}", "Is there anything new?", tid, int(DAY), iso(self.now + until), self.info(tid)[0])
+
+    def watch(self, tid: str, ago: float, label: str, until: float = 4 * HOUR, **fields: object) -> None:
+        self.store.add_watch(Watch(id="", channel_id=tid, prompt="Read the result.", label=label, pid=1, repo_name=self.info(tid)[0],
+                                   armed_at=iso(self.now - ago), timeout_at=iso(self.now + until), **fields))
 
     def result(self, project: str, card: str, ago: float, every: float | None = None, **fields: object) -> Path:
         """A section of the project's Live page. ``ago`` is the age of what is in it."""
@@ -221,7 +255,7 @@ class Stage:
 
     def look(self) -> capture.Capture:
         return capture.take(store=self.store, runner=self.runner, forum_projects=self.projects,
-                            now=self.now, guild_id=GUILD, lobby_id=LOBBY)
+                            now=self.now, desk=self.desk)
 
     async def read_usage(self) -> list[AccountUsage]:
         return self.usage
@@ -242,12 +276,24 @@ def png(width: int, height: int, colour: tuple[int, int, int] = (90, 120, 200)) 
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+@dataclass
+class _OnHold:
+    """A message that waits for the owner, one question for each likely key."""
+    tid: str
+    text: str
+    heard: list[str]
+    pictures: Sequence[Picture]
+    asked: list[str] = field(default_factory=list)   # what the owner said so far
+
+
 class Postbox:
     """Takes in what the app sends, where the bot has bot/discord/app_inbox.py.
-    It writes the same events, and no turn starts."""
+    It writes the same events. A session that is started shows as running, and no
+    turn starts."""
 
     # A message with this in it waits for the owner, like one with a likely key.
     LIKELY_KEY = "a likely key"
+    PRIVATE_KEY = "a likely key of a wallet"
     # What is heard in the clips of a message, in turn. The audio goes nowhere.
     HEARD = (
         "Make the week view start on Monday, and keep the colours as they are.",
@@ -267,7 +313,7 @@ class Postbox:
         self.at: dict[str, float] = {}         # client id -> when
         self.got: list[tuple[str, str]] = []   # (thread, words or button), each once
         self.starts: list[Start] = []
-        self._held: dict[str, str] = {}        # client id -> thread
+        self._held: dict[str, _OnHold] = {}    # client id -> what is on hold
         self._starting: dict[str, asyncio.Task] = {}
         self._one_act = asyncio.Lock()
         self.stopped = False
@@ -281,8 +327,12 @@ class Postbox:
         self._acts: set[asyncio.Task] = set()
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
-        self.asked: list[tuple[str, PictureRef]] = []        # each time it was asked
+        self.asked: list[tuple[str, PictureRef | str]] = []        # each time it was asked
         self.discord_down = False
+        # What was said in a thread before the log, oldest first.
+        self.old: dict[str, list[OldMessage]] = {}
+        self.asked_older: list[tuple[str, int]] = []         # each time it was asked
+        self.old_secs = 0.0                                  # how long one page takes
 
     def _check(self, tid: str, client_id: str) -> None:
         if self.stopped:
@@ -327,8 +377,39 @@ class Postbox:
     def _screen(self, tid: str, client_id: str, text: str, heard: list[str],
                 pictures: Sequence[Picture]) -> State:
         if self.LIKELY_KEY in text:
-            self._held[client_id] = tid
+            self._held[client_id] = _OnHold(tid, text, heard, pictures)
             return HELD
+        return self._sent(tid, client_id, text, heard, pictures)
+
+    def question(self, client_id: str) -> Question | None:
+        if (hold := self._held.get(client_id)) is None:
+            return None
+        left = hold.text.split(self.LIKELY_KEY, len(hold.asked) + 1)[-1]
+        private = (self.LIKELY_KEY + left).startswith(self.PRIVATE_KEY)
+        return Question(f"{client_id[:6]}-{len(hold.asked)}",
+                        "This holds a value that may be a secret. Nothing has gone to the session yet.",
+                        ("secret", "not_secret", "private_key") if private else ("secret", "not_secret"))
+
+    async def answer(self, client_id: str, answer_id: str, hold: str, choice: HoldChoice) -> State:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if answer_id not in self.taken:
+            if (asked := self.question(client_id)) is None or asked.hold != hold:
+                raise NotSent("stale", "That was answered already.")
+            if choice not in asked.choices:
+                raise NotSent("bad_request")
+            held = self._held[client_id]
+            held.asked.append(choice)
+            self.taken[answer_id] = held.tid
+            if len(held.asked) == held.text.count(self.LIKELY_KEY):
+                del self._held[client_id]
+                start, *rest = held.text.split(self.LIKELY_KEY)
+                text = start + "".join((self.LIKELY_KEY if said == "not_secret" else "[removed]") + part
+                                       for said, part in zip(held.asked, rest))
+                self._sent(held.tid, client_id, text, held.heard, held.pictures)
+        return HELD if client_id in self._held else SENT
+
+    def _sent(self, tid: str, client_id: str, text: str, heard: list[str], pictures: Sequence[Picture]) -> State:
         said = "\n\n".join(filter(None, (text, *heard)))
         mid = self._take(tid, client_id, said)
         more: dict = {"voice": True} if heard else {}
@@ -346,6 +427,21 @@ class Postbox:
         if self.discord_down:
             raise ConnectionError(ref.message_ids[0])
         return next((self.in_discord[id_, ref.at] for id_ in ref.message_ids if (id_, ref.at) in self.in_discord), None)
+
+    async def older(self, tid: str, before: int) -> OldPage:
+        self.asked_older.append((tid, before))
+        await asyncio.sleep(self.old_secs)
+        if self.discord_down:
+            raise ConnectionError(tid)
+        found = [m for m in self.old.get(tid, []) if int(m.id) < before]
+        return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
+
+    async def older_picture(self, tid: str, message_id: str, at: int) -> bytes | None:
+        self.asked.append((tid, message_id))
+        await asyncio.sleep(0)
+        if self.discord_down:
+            raise ConnectionError(message_id)
+        return self.in_discord.get((message_id, at))
 
     async def pick(self, tid: str, client_id: str, button: str) -> State:
         self._check(tid, client_id)
@@ -387,23 +483,38 @@ class Postbox:
                 setattr(info, name, value)
         return SENT
 
-    async def act(self, tid: str, client_id: str, action: Action, instance_id: str) -> State:
-        self._check(tid, client_id)
-        if action not in ACTIONS:
-            raise NotSent("bad_request")
+    async def act(self, tid: str, client_id: str, action: Action, target: str,
+                  message_id: str | None = None) -> tuple[State, str]:
         # The bot has nothing to wait for between the look and the claim. This has.
         async with self._one_act:
+            if action == "branch" and client_id in self.taken:
+                return SENT, self.taken[client_id]
+            self._check(tid, client_id)
+            if action not in ACTIONS:
+                raise NotSent("bad_request")
             if client_id not in self.taken:
-                await self._act(tid, client_id, action, instance_id)
-        return SENT
+                await self._act(tid, client_id, action, target, message_id)
+        return SENT, self.taken[client_id]
 
-    async def _act(self, tid: str, client_id: str, action: Action, instance_id: str) -> None:
+    async def _act(self, tid: str, client_id: str, action: Action, instance_id: str, message_id: str | None) -> None:
         s = self._stage
         source = s.source()
         try:
             now = (await source.ask(lambda w: w.thread(tid, Page([], 0, False, False, 0))))["actions"]
         finally:
             source.stop()
+        if action not in self.ACTS:
+            offered = now["answers"].get(message_id) if message_id else now["can"].get(action)
+            if offered != instance_id:
+                raise NotSent("stale", "That changed in the meantime. Nothing was done.")
+            self._take(tid, client_id, f"{action}:{instance_id}")
+            s.say(tid, "tap", "", s.ago(), actor="owner", callback=f"{action}:{instance_id}")
+            if action == "branch":
+                project, info = s.info(tid)
+                self.taken[client_id] = s.thread(project, f"{info.topic} (branch)", s.ago(), human=s.ago(), branched_from=tid)
+            else:
+                self._more(tid, action, instance_id)
+            return
         branch = now["branch"] or {"instance_id": None, "busy": False}
         if branch["busy"] or instance_id != (now["stop"] if action == "stop" else branch["instance_id"]):
             raise NotSent("stale", "That is over.")
@@ -442,6 +553,70 @@ class Postbox:
         name = inst.branch if action != "stop" else inst.id
         s.say(tid, "message", self.ACTS[action][1].format(name), s.ago())
 
+    def _more(self, tid: str, action: Action, target: str) -> None:
+        """What the bot has taken away or added right after such a tap."""
+        s = self._stage
+        file = config.USAGE_QUEUE_FILE
+        queue = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
+        if action == "close":
+            s.store.put_recap(tid, (s.store.get_recap(tid) or {"open_items": [], "posted_at": s.now}) | {"closed_at": iso(s.now)})
+            return
+        if action == "queue":
+            queue = [e | {"status": "queued", "run_at": iso(s.now + 2 * HOUR)} if e["qid"] == target else e for e in queue]
+        else:
+            queue = [e for e in queue if e["qid"] != target]
+        file.write_text(json.dumps(queue), encoding="utf-8")
+        s.store.cancel_wakes(tid)
+        s.store.delete_watch(target)
+        orchestrator.pop_resume_payload(SimpleNamespace(_store=s.store), target)
+        if inst := s.store.get_instance(target):
+            inst.cooldown_retry_at = None
+            s.store.update_instance(inst)
+            if action == "continue":
+                s.store.clear_autopilot_chain(inst.session_id)
+        if action not in ("queue", "stop_waiting"):
+            s.live(s.run(tid, "running", ago=s.ago(), prompt="Go on"), tid, s.ago(), "Starting")
+
+    async def item(self, client_id: str, key: str, action: offers.ItemAction, stamp: str | None = None) -> State:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id in self.taken:
+            return SENT
+        s = self._stage
+        offer = offers.for_item(s.look(), key)
+        if offer is None or action not in offer.actions or (offer.stamp and offer.stamp != stamp):
+            raise NotSent("stale", "That changed in the meantime. Nothing was done.")
+        self._take("", client_id, f"{action} {key}")
+        kind, _, about = key.partition(":")
+        repo = about.rpartition(":")[0]
+        if kind == "secret":
+            vault.pop_request(about)
+        elif action == "approve":
+            s.store.set_deploy_config(repo, s.store.get_deploy_config(repo) | {"approved": True})
+        elif action == "deploy":
+            state = s.store.get_deploy_state(repo)
+            state.boot_ref = state.current_ref
+            s.store.set_deploy_state(repo, state)
+            self._ended(key, repo, "Deployed", "")
+        elif action == "later":
+            auto_update.leave_for_later(s.store, about, s.now + DAY)
+        elif action == "apply":
+            s.desk = replace(s.desk, busy=s.desk.busy | {key})
+        else:
+            record = s.store.peer_received(about)
+            s.store.peer_drop_received(about)
+            if action == "run":
+                self._ended(key, record["repo"], "Question from another machine", "A session answers it now.")
+        return SENT
+
+    def _ended(self, key: str, repo: str, title: str, text: str) -> None:
+        s = self._stage
+        done = capture.Outcome(key, repo, title, text, True, s.now - s.ago())
+        s.desk = replace(s.desk, outcomes=(done, *s.desk.outcomes))
+
+    def desk(self) -> capture.Desk:
+        return self._stage.desk
+
     async def started(self, repo: str, client_id: str) -> tuple[State, str] | None:
         if self.stopped:
             raise NotSent("unavailable")
@@ -472,7 +647,7 @@ class Postbox:
         return self.at.get(client_id)
 
     def thread_of(self, client_id: str) -> str | None:
-        return self.taken.get(client_id) or self._held.get(client_id)
+        return self.taken[client_id] if client_id in self.taken else getattr(self._held.get(client_id), "tid", None)
 
     async def stop(self) -> None:
         self.stopped = True
@@ -520,8 +695,7 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
     s.track("chain:t-70")
     t["held"] = s.thread("harbor", "Print the week on one page", 26 * HOUR, human=5 * MIN)
     s.past(t["held"], 25 * HOUR, summary="The page is too wide for A4.")
-    s.queue({"qid": "ab12", "channel_id": t["held"], "lane": "drain", "status": "queued", "source": "user_message",
-             "prompt": "Make it fit on A4", "created_at": iso(now - 5 * MIN), "run_at": iso(now)})
+    s.held(t["held"], "ab12", 5 * MIN, "Make it fit on A4", lane="drain")
 
     # Waiting for the owner.
     t["question"] = s.thread("harbor", "Which harbors come first", 7 * HOUR, turn=100 * MIN, human=3 * HOUR,
@@ -600,10 +774,11 @@ def with_actions(s: Stage, t: dict[str, str]) -> None:
               buttons: list[list[dict[str, str]]] | None = None) -> Instance:
         t[key] = s.thread("ropewalk", topic, ago + HOUR, turn=ago, human=ago + 30 * MIN)
         s.say(t[key], "inbound", f"{topic}, please.", ago + 30 * MIN, actor="owner", source="user_message", message_id=s.id_at(ago + 30 * MIN))
-        s.say(t[key], "result", said, ago, message_id=s.id_at(ago), instance_id=name, status="completed", origin="build",
+        answer = s.id_at(ago)
+        s.say(t[key], "result", said, ago, message_id=answer, instance_id=name, status="completed", origin="build",
               shape="inline", meta={"Branch": f"claude-bot/{name}"},
               buttons=buttons or [[{"label": "Merge", "data": f"merge:{name}"}, {"label": "Discard", "data": f"discard:{name}"}]])
-        return s.run(t[key], ago=ago, id=name, origin=InstanceOrigin.BUILD, summary=said,
+        return s.run(t[key], ago=ago, id=name, origin=InstanceOrigin.BUILD, summary=said, jsonl_uuid_by_msg_id={answer: "u1"},
                      **(s.branch("ropewalk", name, ago) if tree is None else tree))
 
     def work(inst: Instance) -> dict[str, str | None]:
@@ -653,6 +828,92 @@ def with_actions(s: Stage, t: dict[str, str]) -> None:
           cooldown_retry_at=iso(s.now + HOUR), cooldown_channel_id=t["act_parked"])
 
 
+def with_waits(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with a thread for everything that can go on by itself,
+    and for what became too old to ask. The app is held to the same cases."""
+    s.project("lighthouse", "The lamp, the horn and who polishes them.")
+
+    def answered(key: str, topic: str, ago: float, said: str, **fields: object) -> str:
+        t[key] = s.thread("lighthouse", topic, ago + HOUR, turn=ago, human=ago + 30 * MIN)
+        s.say(t[key], "inbound", f"{topic}, please.", ago + 30 * MIN, actor="owner", source="user_message",
+              message_id=s.id_at(ago + 30 * MIN))
+        run = s.run(t[key], **({"status": "completed", "ago": ago, "summary": said} | fields))
+        s.say(t[key], "result", said, ago, message_id=s.id_at(ago), instance_id=run.id, status=run.status.value,
+              origin="direct", shape="inline", meta={})
+        return t[key]
+
+    s.wake(answered("wait_wake", "Paint the door", 40 * MIN, "The first coat is on."), 3 * HOUR, "The paint has to dry")
+    s.watch(answered("wait_watch", "Test the horn all night", 12 * MIN, "The long test runs."), 12 * MIN, "Horn test", progress="45%")
+    s.held(answered("wait_usage", "Count the ships of a year", 3 * HOUR, "Say the word and I count them."), "u1", 10 * MIN,
+           "Count them", until=2 * HOUR)
+    s.held(answered("wait_brake", "Compare three lamps", 5 * HOUR, "Two of them are on paper."), "b1", 20 * MIN,
+           "Compare the third one too", lane="brake")
+
+    # It answered, and its helpers did not. One of them rests itself.
+    parent = answered("wait_others", "A new roof", 30 * MIN, "Two helpers look at it.")
+    child = s.thread("lighthouse", "Which slates", 29 * MIN, parent_thread_id=parent)
+    s.run(child, ago=25 * MIN, summary="The shop opens at nine.")
+    s.wake(child, 5 * HOUR, "The shop is closed")
+    done = s.thread("lighthouse", "How many slates", 29 * MIN, parent_thread_id=parent)
+    s.run(done, ago=20 * MIN, summary="Four hundred.")
+
+    # It should have gone on, and did not.
+    s.wake(answered("wait_late", "Is the fog gone", 2 * HOUR, "I look again in an hour."), -40 * MIN, "Fog")
+    s.wake(answered("wait_owner", "Order new glass", 90 * MIN, "It needs your login first."), 6 * HOUR,
+           "Your login at the glass shop", asks_owner=True)
+    # A nudge is nothing it waits for.
+    s.nudge(answered("wait_nudge", "The daily look at the lamp", 4 * HOUR, "The lamp is fine."), 20 * HOUR)
+    s.held(answered("wait_pick", "Polish the brass", 6 * HOUR, "Shall I?"), "p1", 15 * MIN, "Yes, all of it", until=HOUR,
+           status="awaiting_choice")
+
+    # Nobody replied for more than two days.
+    answered("wait_old_question", "The name of the boat", 3 * DAY, "Which name shall it have?", needs_input=True)
+    answered("wait_old_failure", "Measure the tide", 2.5 * DAY, "The tide table is gone.", status="failed", error="The tide table is gone.")
+    s.store.put_choice_offer(answered("wait_old_pick", "A colour for the tower", 4 * DAY, "Red or white?"), {
+        "instance_id": "q-1", "msg_id": "42", "labels": ["Red", "White"], "repo": "lighthouse", "offered_at": s.now - 4 * DAY})
+
+
+def with_items(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with everything that waits for the owner next to the
+    sessions, and a parent whose helpers are done."""
+    s.project("foundry", "Bells, from the wax to the first ring.")
+    s.project("bellows", "The air for the furnace.")
+    s.project("mould-shop", "The forms the bells are cast in.")
+
+    def deploy(repo: str, command: str, approved: bool, error: str | None, *changes: str) -> None:
+        s.store.set_deploy_config(repo, {"command": command, "approved": approved})
+        s.store.set_deploy_state(repo, DeployState(
+            boot_ref="a1", current_ref="b2", pending_sessions=["s1"] * len(changes),
+            pending_changes=list(changes), last_deploy_error=error))
+
+    deploy("foundry", "make install && systemctl --user restart foundry", False, None,
+           "The furnace says how warm it is", "A bell can have two names")
+    deploy("bellows", "./deploy.sh --quick", True, "exit 1: the air valve is stuck", "Less noise at night")
+    deploy("mould-shop", "self", True, None, "The forms have numbers")
+    asks = t["items_key"] = s.thread("foundry", "Order more tin", 2 * HOUR, turn=20 * MIN, human=HOUR)
+    s.run(asks, ago=20 * MIN, summary="I need the key of the shop to look at the prices.")
+    token = vault.add_request("TIN_SHOP_TOKEN", "foundry", asks, s.info(asks)[1].session_id,
+                              reason="to read the prices of the tin shop")
+    with vault._lock:   # it stamps this with the real clock
+        kept = vault._read_unlocked()
+        kept["requests"][token] |= {"msg_id": "90", "created_at": s.now - 20 * MIN}
+        vault._write_unlocked(kept)
+    s.store.peer_put_received({"id": "pq1", "status": peer_questions.CARDED, "created_at": s.now - 5 * MIN, "repo": "bellows",
+                               "text": "How much air does the furnace need?\nAnd is that per hour?", "card_message_id": "91"})
+    # A bot of its own, with a commit on master that it does not have yet.
+    (s.folder / "own").mkdir()
+    s.git("own", "init", "-q", "-b", "master")
+    s.git("own", "commit", "-q", "--allow-empty", "-m", "Start", ago=DAY)
+    newer = s.git("own", "commit-tree", "-p", "HEAD", "-m", "A louder bell", "HEAD^{tree}", ago=HOUR).strip()
+    config._PROJECT_ROOT = s.folder / "own"
+    auto_update._record_carded(s.store, newer, ["c1a2b3c A louder bell", "d4e5f6a The clapper stays on"])
+    s.store.set_platform_state(auto_update._STATE_KEY, s.store.get_platform_state(auto_update._STATE_KEY) | {"carded_at": s.now - HOUR})
+    parent = t["items_resume"] = s.thread("foundry", "A bell for the town hall", 3 * HOUR, turn=90 * MIN, human=2 * HOUR)
+    s.run(parent, ago=90 * MIN, summary="Two helpers look at the size and at the tone.")
+    s.store.set_platform_state("discord", (s.store.get_platform_state("discord") or {}) | {
+        orchestrator._PAYLOAD_KEY: {"r1": {"thread_id": parent, "prompt": "Both are done.", "at": iso(s.now - 30 * MIN), "msg_id": "92"}}})
+
+
 def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
     """One more project, with pictures from both sides and some from before the
     bot kept copies. Apart from ``invented`` for the same reason."""
@@ -679,6 +940,45 @@ def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
                           (4, png(1000, 700, clay))))
     s.say(tid, "result", "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
           20 * MIN, message_id=s.id_at(20 * MIN), status="completed")
+
+
+def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
+    """One more project, with what was said before the log was there: in one
+    session that is all there is, and the other one went on after."""
+    s.project("almanac", "Tides and moons for every day of the year.")
+
+    def old(tid: str, ago: float, who: Who, text: str, *pictures: OldPicture) -> str:
+        id_ = s.id_at(ago)
+        inbox.old.setdefault(tid, []).append(OldMessage(id_, s.now - ago, who, text, pictures))
+        return id_
+
+    tid = t["old_only"] = s.thread("almanac", "Spring tides for a whole year", 12 * DAY, turn=8 * DAY, human=8 * DAY)
+    old(tid, 12 * DAY, "bot", "**Session**\n\nCan the almanac give the spring tides for a whole year?")
+    old(tid, 12 * DAY - 5, "owner", "Can the almanac give the spring tides for a whole year?")
+    for n in range(1, 27):
+        ago = 12 * DAY - n * 2 * HOUR
+        old(tid, ago, "session", f"Fortnight {n} is worked out. The highest water comes {n % 3 + 1} days after the moon is full or new.")
+        old(tid, ago - 5 * MIN, "owner", "Go on with the next one.")
+    old(tid, 9 * DAY, "bot", "Implement the plan below exactly.\n\n" + "\n".join(
+        f"{n}. Add the tables of fortnight {n} to the almanac." for n in range(1, 27)))
+    chart = old(tid, 8.1 * DAY, "session", "All 26 are in. This is the year in one picture.", OldPicture(0, 1200, 500))
+    inbox.in_discord[chart, 0] = png(1200, 500, (70, 110, 150))
+    old(tid, 8 * DAY, "owner", "Good, that is what I meant.")
+    old(tid, 8 * DAY - 5 * MIN, "session", "## The year is complete\n\nThe almanac has all **26 fortnights** now.\n\n" + "\n\n".join(
+        f"In month {n} the water is highest two days after the full moon, and it is lowest a week later." for n in range(1, 13)))
+
+    tid = t["old_start"] = s.thread("almanac", "A page for the phases of the moon", 6 * DAY, turn=3 * HOUR, human=4 * HOUR)
+    photo = old(tid, 6 * DAY, "owner", "Can there be a page with the moon on it, like in this photo?", OldPicture(0, 800, 600))
+    inbox.in_discord[photo, 0] = png(800, 600, (60, 60, 90))
+    old(tid, 6 * DAY - 10 * MIN, "session", "Yes. One moon for each day, thirty to a page.")
+    old(tid, 6 * DAY - 15 * MIN, "guest", "Could it show the time it rises too?")
+    # In the log as well, because it was logged a moment after it was sent.
+    first = old(tid, 4 * HOUR, "owner", "Then make that page now.")
+    s.say(tid, "inbound", "Then make that page now.", 4 * HOUR - 2, actor="owner", source="user_message",
+          message_id=first, message_ids=[first])
+    done = old(tid, 3 * HOUR, "session", "The page is there, with the time the moon rises under each day.")
+    s.say(tid, "result", "The page is there, with the time the moon rises under each day.", 3 * HOUR,
+          message_id=done, status="completed")
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:

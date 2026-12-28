@@ -1,4 +1,4 @@
-import type { ChosenSettings, SentResponse } from "../../contract";
+import type { ChosenSettings, HoldChoice, HoldQuestion, SentResponse } from "../../contract";
 import type { Clip } from "./clips";
 import { createKeep } from "./kept";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
@@ -39,10 +39,12 @@ export interface Unsent extends About {
   settings: ChosenSettings;
   /** Milliseconds, on this device's clock. */
   at: number;
-  /** `held`: it may hold a secret, and the bot asks about it in Discord. */
+  /** `held`: it may hold a secret, and the bot asks about it first. */
   state: "sending" | "sent" | "failed" | "held";
   /** Why it failed, made to be read. */
   problem: string | null;
+  /** What the bot asks while it is held. Null when it can't say that yet. */
+  question: HoldQuestion | null;
 }
 
 /** One of them, with where it goes. */
@@ -78,6 +80,12 @@ export interface Outbox {
   stuck(): readonly Addressed[];
   /** Asks what became of those that can have arrived all the same. */
   check(): Promise<void>;
+  /**
+   * Answers what the bot asks about one that is held. Rejects when that did not
+   * count, and gives null when nothing is asked any more. `tap`: the same one
+   * again for another try.
+   */
+  answer(to: string, id: string, tap: string, choice: HoldChoice): Promise<Delivered | null>;
   /** The threads something was just sent to, or is being sent to. The same list like with `of`. */
   onItsWay(): readonly OnItsWay[];
   /** For what goes to a thread without being a message, like the answer to a question. */
@@ -194,6 +202,7 @@ const whole = (message: Unsent): Unsent => ({
   clips: clipsIn(message.clips),
   pictures: picturesIn(message.pictures),
   settings: settingsIn(message.settings),
+  question: message.question ?? null,
 });
 
 function parse(raw: string | null): unknown {
@@ -209,9 +218,9 @@ const listIn = (raw: string | null): unknown[] => {
 };
 const messagesIn = (raw: string | null): Unsent[] => listIn(raw).filter(isUnsent).map(whole);
 
-/** It was taken out in Discord, nobody answered there for 10 minutes, or the bot was started again meanwhile. */
+/** Nobody answered for 10 minutes, the bot was started again meanwhile, or it could not ask on. */
 export const LET_GO =
-  "The bot asked in Discord whether this holds a secret. It got no go-ahead, so it does not have it any more. You can send it again.";
+  "This was not sent: it waited for an answer about a secret, and the bot does not have it any more. You can send it again.";
 
 /** A clip this device lost, or can't read just now. */
 export const lostClip = (nr: number, of: number): string =>
@@ -223,6 +232,8 @@ export const lostPicture = (nr: number, of: number): string =>
 
 /** With the thread when that is not where it was sent to. */
 type Answer = SentResponse & { thread_id?: string };
+
+const same = (a: HoldQuestion | null, b: HoldQuestion | null): boolean => a?.hold === b?.hold;
 
 /** What the bot gets to see of a message, next to what goes with it. */
 export type Outgoing = Pick<Unsent, "id" | "text" | "settings">;
@@ -237,6 +248,7 @@ export interface Parts {
 export function createOutbox(
   say: (to: string, message: Outgoing, parts: Parts) => Promise<Answer>,
   find: (id: string) => Promise<Answer | null>,
+  reply: (id: string, tap: string, hold: string, choice: HoldChoice) => Promise<Answer>,
 ): Outbox {
   const storage = createStorage();
   const sounds = createKeep("clips");
@@ -356,16 +368,17 @@ export function createOutbox(
   );
 
   /** The bot has it. Gives where it is now. */
-  function arrived(to: string, message: Unsent, { state, at, thread_id: thread = to }: Answer): string {
+  function arrived(to: string, message: Unsent, { state, at, question, thread_id: thread = to }: Answer): string {
     const { id, title, repo } = message;
+    const now: Unsent = { ...message, state, problem: null, question };
     if (state === "sent") {
       went({ threadId: thread, title, repo, at });
       void sounds.drop(message.clips.map((clip) => clip.id));
     }
-    if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? { ...m, state, problem: null } : m)));
+    if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? now : m)));
     else {
       // First there and then gone here, so it is never in neither.
-      change(thread, (list) => [...list.filter((m) => m.id !== id), { ...message, state, problem: null }]);
+      change(thread, (list) => [...list.filter((m) => m.id !== id), now]);
       change(to, (list) => list.filter((m) => m.id !== id));
     }
     return thread;
@@ -438,11 +451,20 @@ export function createOutbox(
         const answer = await find(id).catch(() => undefined);
         // It was sent again or removed while we asked, or nobody answered.
         if (answer === undefined || inFlight.has(id) || !load(to).some((m) => m.id === id)) continue;
-        if (answer?.state === "sent") arrived(to, message, answer);
-        else if (answer === null && state === "held") {
+        // Another question may have come after the first, or it was answered in Discord.
+        if (answer?.state === "sent" || (answer && (state !== "held" || !same(message.question, answer.question)))) {
+          arrived(to, message, answer);
+        } else if (answer === null && state === "held") {
           change(to, (list) => list.map((m) => (m.id === id ? { ...m, state: "failed", problem: LET_GO } : m)));
         }
       }
+    },
+    async answer(to, id, tap, choice) {
+      const message = load(to).find((m) => m.id === id);
+      if (!message?.question) return null;
+      const answer = await reply(id, tap, message.question.hold, choice);
+      if (!load(to).some((m) => m.id === id)) return null;
+      return { to: arrived(to, message, answer), state: answer.state };
     },
     onItsWay: () =>
       (onItsWay ??= [
@@ -459,7 +481,7 @@ export function createOutbox(
       const [clips, pictures] = [loadClips(to), loadPictures(to)];
       const message: Unsent = {
         title, repo, id: newId(), text, clips, pictures, settings: loadSettings(to), at: Date.now(), state: "sending",
-        problem: null,
+        problem: null, question: null,
       };
       sweep();
       inFlight.add(message.id);

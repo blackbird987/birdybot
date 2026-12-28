@@ -7,19 +7,25 @@ import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD, BOOKLET, MOSS_PAGES } from "../fixtures/families";
 import { BLANK_REPO, BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, ODD_THREAD, OLD_THREAD, repoPage, summaries, threads } from "../fixtures/home";
 import { RESULTS_REPO, WATCH_REPO } from "../fixtures/live";
+import { resting as allResting } from "../fixtures/waiting";
 import { App } from "./app";
 import { CopyButton } from "./components/copy-button";
 import { Markdown } from "./components/markdown";
 import { type AppData, DataContext } from "./lib/data";
+import { clock } from "./lib/format";
 import { backAt } from "./lib/later";
+import { restText } from "./lib/resting";
 import { askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, repoHref, rowHref, threadHref } from "./lib/router";
-import { waitingGroup } from "./lib/sessions";
+import { askedAt, groupSessions, waitingGroup } from "./lib/sessions";
 import { RowFacts } from "./screens/live";
 
 window.scrollTo = vi.fn() as typeof window.scrollTo;
 Element.prototype.scrollIntoView = vi.fn();
 // Every test comes in as if the address was typed.
 beforeEach(() => history.replaceState(null, "", "#/"));
+
+/** What a tap says as long as there is no bot behind it. */
+const SAMPLE = "This is sample data, so nothing happens.";
 
 const loaded = () => waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
 
@@ -55,7 +61,7 @@ const openWorking = () => fireEvent.click(screen.getByRole("button", { name: /^\
 function expectHarmless(container: HTMLElement) {
   expect(container.querySelector("script, iframe, img, object, embed, [onerror], [onclick]")).toBeNull();
   for (const a of container.querySelectorAll("a")) {
-    expect(a.getAttribute("href")).toMatch(/^(#\/|https?:|discord:)/);
+    expect(a.getAttribute("href")).toMatch(/^(#\/|https?:)/);
     if (!a.getAttribute("href")!.startsWith("#")) expect(a.rel).toBe("noopener noreferrer");
   }
   // The one place to write is the app's own, and here it does nothing.
@@ -130,11 +136,14 @@ describe("an answer", () => {
 });
 
 describe("home", () => {
+  // The one whose helpers still work is not among them.
+  const resting = allResting.filter(({ why }) => why !== "others");
+
   it("shows all that waits on request, but for what waits too long", async () => {
     const container = await open(homeHref());
     for (let button; (button = screen.queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
     openAll(container);
-    expect(busyHome.waiting).toHaveLength(40);
+    expect(busyHome.waiting).toHaveLength(45);
     const text = container.textContent!;
     for (const item of busyHome.waiting) {
       if (waitingGroup(item, NOW)) expect(text).toContain(item.title);
@@ -145,10 +154,41 @@ describe("home", () => {
     expectHarmless(container);
   });
 
-  it("puts what needs you first, then your turn, and what runs in one line", async () => {
+  it("has one line each for what works, what waits and what is not a session, and then the one list", async () => {
     await open(homeHref());
-    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
-    expect(names).toEqual(["Needs you", "Your turn", "5 working, 1 stalled", "2 snoozed", "Projects", "Usage"]);
+    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/[^\d:]\d$/, "").trim());
+    expect(names).toEqual([
+      "5 working, 1 stalled",
+      `${resting.length} waiting, next at ${clock(Math.min(...resting.flatMap(({ until }) => until ?? [])))}`,
+      "1 bot update, 1 question from another machine, 3 deploys, 1 account",
+      "Inbox", "2 snoozed", "Projects", "Usage",
+    ]);
+    // They are closed, so what asks is still what you see first.
+    for (const line of names.slice(0, 3)) expect(screen.getByRole("button", { name: line }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("has what needs you and what is your turn in that list, the newest first", async () => {
+    await open(homeHref());
+    const list = screen.getByRole("heading", { level: 2, name: "Inbox" }).closest("section")!;
+    for (let button; (button = within(list).queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
+    const rows = [...list.querySelectorAll("li, section")].filter((row) => row.querySelector("h3"));
+    expect(rows.length).toBeGreaterThan(10);
+    const groups = groupSessions(busyHome);
+    const times = groups.inbox.map((entry) => askedAt(entry)!);
+    expect(times).toEqual(times.toSorted((a, b) => b - a));
+    const kinds = new Set(groups.inbox.flatMap(({ waiting }) => waiting.map((item) => waitingGroup(item, NOW))));
+    expect([...kinds].sort()).toEqual(["needs_you", "your_turn"]);
+  });
+
+  it("says why a session waits and until when", async () => {
+    await open(homeHref());
+    const line = screen.getByRole("button", { name: /^\d+ waiting/ });
+    fireEvent.click(line);
+    const text = line.closest("section")!.textContent!;
+    for (const item of resting) {
+      expect(text).toContain(item.title);
+      expect(text).toContain(restText(item, NOW));
+    }
   });
 
   it("has what is put off in one closed line, that says when it comes back", async () => {
@@ -188,7 +228,6 @@ describe("a project", () => {
     await waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
     expectHarmless(container);
     const ids = threadIds(container);
-    // A card has two ways in, its title and a button.
     for (const id of new Set(ids)) expect(await fixtureData.thread(id, {}), id).not.toBeNull();
   });
 
@@ -196,7 +235,8 @@ describe("a project", () => {
     await open(repoHref(BUSY_REPO));
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
     expect(names.slice(-2)).toEqual(["Archive", "Branches and merges"]);
-    expect(names[0]).toBe("Needs you");
+    expect(names).toContain("Inbox");
+    expect(names).not.toContain("Needs you");
     // What runs is one line, that opens.
     expect(names).not.toContain("Running");
     expect(screen.getByRole("button", { name: /\d+ working/ }).getAttribute("aria-expanded")).toBe("false");
@@ -504,8 +544,6 @@ describe("a thread", () => {
     const container = await open(threadHref(id));
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(title);
     expectHarmless(container);
-    fireEvent.click(screen.getByRole("button", { name: "Settings of this session" }));
-    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
   });
 
   it("draws the rare things", async () => {
@@ -514,7 +552,7 @@ describe("a thread", () => {
     for (const words of [
       "poll: Lantern colours for spring: 4 votes", "reaction_added", "Some messages were not recorded",
       "From the other machine, not trusted", "Automated prompt", "Not delivered: HTTPException",
-      "Thread closed", "Recording started on",
+      "Thread closed", "Load older messages",
     ]) {
       expect(container.textContent).toContain(words);
     }
@@ -533,21 +571,6 @@ describe("a thread", () => {
     expect(container.textContent).not.toContain("Running for");
   });
 
-  it("says when it is older than the log", async () => {
-    const old = await open(threadHref(OLD_THREAD));
-    expect(old.textContent).toContain("Nothing was recorded here");
-    expect(old.textContent).toContain("A thread from before the recording.");
-    expect(old.textContent).toContain("Recording started on");
-    expect(within(old).getByRole("link", { name: /Read it in Discord/ })).toBeTruthy();
-    cleanup();
-    const half: AppData = {
-      ...fixtureData,
-      thread: async (id, r) => ({ ...(await fixtureData.thread(id, r))!, log_started_at: NOW - 3600 }),
-    };
-    await open(threadHref(MAIN_THREAD), half);
-    expect(screen.getByRole("link", { name: /Read the start in Discord/ })).toBeTruthy();
-  });
-
   it("says when it does not exist", async () => {
     const container = await open(threadHref("404"));
     expect(container.textContent).toContain("This thread does not exist");
@@ -559,34 +582,28 @@ describe("a thread", () => {
     expect(screen.getByRole("button", { name: "Send" })).toHaveProperty("disabled", true);
     expect(container.querySelectorAll("[aria-label='Sent from here']")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "Settings of this session" }));
-    expect(screen.getByRole("link", { name: "Open in Discord" })).toBeTruthy();
     // What it is set to is there to see, not to change.
     expect(screen.getByRole("button", { name: "Build", pressed: true })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "Plan, default", pressed: false })).toHaveProperty("disabled", true);
   });
 
-  it("with sample data asks on an amber card, and answers go to Discord", async () => {
+  it("asks on an amber card, and with sample data an answer goes nowhere", async () => {
     const asks = busyHome.waiting.find((w) => w.kind === "choice_pick" && w.thread_id)!;
     await open(threadHref(asks.thread_id!));
-    const link = screen.getAllByRole("link", { name: /Answer in Discord/ })[0]!;
-    expect(link.getAttribute("href")).toMatch(/^(https:\/\/discord\.com|discord:)/);
-    expect(screen.queryByRole("button", { name: "The first" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "The first" }));
+    await screen.findByText(SAMPLE);
   });
 });
 
 describe("with sample data nothing is merged or stopped", () => {
-  it("shows the branch, and leaves it to Discord", async () => {
+  it("shows the branch, and does nothing with it", async () => {
     const held = busyHome.waiting.find((w) => w.kind === "merge_held" && w.thread_id)!;
     await open(threadHref(held.thread_id!));
     const card = screen.getByRole("region", { name: "Branch" });
     expect(card.textContent).toContain("Merge this work?");
-    expect(within(card).getByRole("link", { name: /Merge or Discard in Discord/ })).toBeTruthy();
-    expect(within(card).queryAllByRole("button")).toEqual([]);
-  });
-
-  it("offers no stop", async () => {
-    await open(threadHref(MAIN_THREAD));
-    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    fireEvent.click(within(card).getByRole("button", { name: "Merge" }));
+    await within(card).findByText(SAMPLE);
+    expect(within(card).getByRole("button", { name: "Merge" })).toBeTruthy();
   });
 });
 
@@ -594,7 +611,7 @@ describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
   const broken: AppData = {
     every: null, now: () => NOW, home: down, repo: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
-    devices: down, picture: down,
+    devices: down, picture: down, older: down,
   };
   const row = { card: "stations", row: "station-1" };
   it.each([
@@ -614,7 +631,7 @@ describe("when loading fails", () => {
     fails = true;
     history.back();
     await screen.findByText(/This is from earlier/);
-    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Inbox" })).toBeTruthy();
   });
 });
 
@@ -627,12 +644,12 @@ describe("earlier messages", () => {
       thread: (id, r) => ("before" in r && down ? Promise.reject(new Error("down")) : small.thread(id, r)),
     };
     await open(threadHref(MAIN_THREAD), flaky);
-    const button = screen.getByRole("button", { name: "Show earlier messages" });
+    const button = screen.getByRole("button", { name: "Load older messages" });
     fireEvent.click(button);
     expect(button).toHaveProperty("disabled", true);
-    await screen.findByText("They could not be loaded. Try again.");
+    await screen.findByText("The older messages can't be read right now.");
     down = false;
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
@@ -640,9 +657,87 @@ describe("earlier messages", () => {
     const container = await open(threadHref(MAIN_THREAD), small);
     const question = "The tide chart for Westkade reads an hour late";
     expect(container.textContent).not.toContain(question);
-    for (let more; (more = screen.queryByRole("button", { name: "Show earlier messages" })); await settle()) fireEvent.click(more);
+    for (let more; (more = screen.queryByRole("button", { name: "Load older messages" })); await settle()) fireEvent.click(more);
     openAll(container);
     expect(container.textContent).toContain(question);
+  });
+});
+
+describe("what was said before the log", () => {
+  const more = () => screen.queryByRole("button", { name: "Load older messages" });
+  const FIRST = "Can we draw the tide of today as a chart?";
+
+  it("is there by itself where the log has nothing, and grows upwards on request", async () => {
+    const container = await open(threadHref(OLD_THREAD));
+    expect(container.textContent).toContain("The curve is smooth now, and it fits on a phone.");
+    expect(container.textContent).toContain("Merged into main, 1 file");
+    expect(container.textContent).not.toContain(FIRST);
+    // Nothing of a run is known, so nothing is said about it.
+    expect(container.textContent).not.toContain("Cost, this part");
+    expect(screen.queryByRole("button", { name: "Branch from here" })).toBeNull();
+    fireEvent.click(more()!);
+    await settle();
+    openAll(container);
+    expect(container.textContent).toContain(FIRST);
+    // What the bot asked of the session folds like any other prompt.
+    expect(container.textContent).toContain("Automated prompt");
+    expect(more()).toBeNull();
+  });
+
+  it("comes above what is in the log, after the pages of the log itself", async () => {
+    const pages: AppData = { ...fixtureData, thread: (id, r) => fixtureData.thread(id, { ...r, limit: 12 }) };
+    const container = await open(threadHref(ODD_THREAD), pages);
+    const asked = "Who looks after the lantern shop at night?";
+    let clicks = 0;
+    for (; more(); await settle()) {
+      expect(container.textContent).not.toContain(asked);
+      fireEvent.click(more()!);
+      clicks += 1;
+    }
+    expect(clicks).toBeGreaterThan(2);
+    openAll(container);
+    const text = container.textContent!;
+    expect(text.indexOf(asked)).toBeGreaterThan(-1);
+    expect(text.indexOf(asked)).toBeLessThan(text.indexOf("Nightly check of the lantern shop"));
+    expectHarmless(container);
+  });
+
+  it("says when it can't be read, and tries again only when asked", async () => {
+    let asked = 0;
+    let down = true;
+    const flaky: AppData = {
+      ...fixtureData,
+      older: (id, before) => {
+        asked += 1;
+        return down ? Promise.reject(new Error("down")) : fixtureData.older(id, before);
+      },
+    };
+    const container = await open(threadHref(OLD_THREAD), flaky);
+    expect(screen.getByRole("alert").textContent).toBe("The older messages can't be read right now.");
+    // What is known without them is there.
+    expect(container.textContent).toContain("The curve is smooth now, and it fits on a phone.");
+    await settle();
+    expect(asked).toBe(1);
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(container.textContent).toContain("What I checked:"));
+    expect(asked).toBe(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says so when there is nothing", async () => {
+    const container = await open(threadHref(OLD_THREAD), { ...fixtureData, older: async () => ({ messages: [], cursor: null }) });
+    expect(container.textContent).toContain("There are no messages here");
+    expect(more()).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("is not asked for when the session began in the log", async () => {
+    const container = await open(threadHref(MAIN_THREAD), {
+      ...fixtureData, older: () => Promise.reject(new Error("Nobody may ask")),
+    });
+    expect(more()).toBeNull();
+    expect(container.textContent).not.toContain("can't be read");
   });
 });
 

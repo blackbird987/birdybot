@@ -7,7 +7,7 @@ import { NoteContext } from "../lib/note";
 import { newId } from "../lib/outbox";
 import { UNKNOWN, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
-import { Sheet, useSheet } from "./sheet";
+import { Sheet, SheetRow, SheetRows, useSheet } from "./sheet";
 import { Button } from "./ui/button";
 
 /*
@@ -80,23 +80,13 @@ function Choices({ session, onDone }: { session: PutOff; onDone(until: number | 
   const choices: Choice[] = [...(session.until === null ? [] : [{ name: "Back to inbox", until: null }]), ...laterOptions(now)];
   return (
     <>
-      <ul className="divided overflow-hidden rounded-[1.125rem] bg-card">
+      <SheetRows>
         {choices.map((choice) => (
-          <li key={choice.name}>
-            <button
-              type="button"
-              disabled={going !== null}
-              onClick={() => void choose(choice)}
-              className="flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start font-semibold hover:bg-muted disabled:opacity-60"
-            >
-              <span className="min-w-0 flex-1">{choice.name}</span>
-              <span className="text-[0.9375rem] font-normal text-medium tabular-nums">
-                {going === choice.name ? "Just a moment" : choice.until === null ? "Now" : backAt(choice.until, now).replace(/^at /, "")}
-              </span>
-            </button>
-          </li>
+          <SheetRow key={choice.name} name={choice.name} disabled={going !== null} onClick={() => void choose(choice)}>
+            {going === choice.name ? "Just a moment" : choice.until === null ? "Now" : backAt(choice.until, now).replace(/^at /, "")}
+          </SheetRow>
         ))}
-      </ul>
+      </SheetRows>
       <p role="status" className="px-2 pt-3 text-[0.9375rem] text-medium empty:hidden">
         {problem}
       </p>

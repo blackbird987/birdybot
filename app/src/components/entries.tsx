@@ -1,53 +1,62 @@
-import { type ReactNode, use } from "react";
-import type { LiveSession, SnoozedItem, WaitingItem } from "../../contract";
+import { type ReactNode, useId } from "react";
+import type { LiveSession, Outcome, RestingItem, SnoozedItem, WaitingItem } from "../../contract";
 import { useData } from "../lib/data";
 import { backAt } from "../lib/later";
-import { LoginContext } from "../lib/login";
-import { type Entry, type Groups, workingText } from "../lib/sessions";
-import { settledHere, wantsAnswer } from "../lib/waiting";
+import { restText } from "../lib/resting";
+import { askedAt, type Entry, type Groups, noticesText, restingText, workingText } from "../lib/sessions";
+import { noticeText, waitingText } from "../lib/waiting";
+import { isGoing, Options } from "./acting";
+import { itemGoing, useItemActing, WaitMenu } from "./actions";
 import { FamilyFold } from "./family";
+import { ItemFacts } from "./item-facts";
 import { BackToInbox, LaterButton, type PutOff } from "./later";
-import { DiscordLink, useThreadLink } from "./links";
 import { More } from "./more";
 import { FoldArrow, Slide, Unfold, useFold } from "./motion";
 import { NotSent, useStuck } from "./not-sent";
 import { Panel, Section } from "./panel";
-import { leadsTo, Row, RowHead, type RowProps, type RowTo } from "./row";
+import { Row, type RowProps, type RowTo, startedElsewhere } from "./row";
 import { type Status, statusOf, StatusIcon, waitingStatus } from "./status";
-import { buttonVariants } from "./ui/button";
 
 const PLACE = "row";
 
-/** A family goes by its parent, whichever member it is that asks or runs. */
-function about({ family, thread }: Entry, of?: WaitingItem | LiveSession): RowTo {
+type Member = WaitingItem | LiveSession | RestingItem;
+
+/** A family goes by its parent, whichever member it is that runs or rests. */
+function about({ family, thread }: Entry, of?: Member): RowTo {
   const known = family?.parent ?? thread;
   if (known) return known;
   return { id: of?.thread_id ?? null, title: of?.title ?? "", repo: of?.repo ?? null };
 }
 
 /** And then the member is named with what it says. */
-const saying = (to: RowTo, of: WaitingItem | LiveSession, text: string): string =>
+const saying = (to: RowTo, of: Member, text: string): string =>
   of.thread_id === to.id || of.thread_id === null ? text : [of.title, text].filter(Boolean).join(": ");
 
 /** The session that asks can be put off, and in a family that is only the one member. */
 const asking = ({ thread_id: id, title }: WaitingItem): PutOff | null => (id === null ? null : { id, title, until: null });
 
-type Props = { entry: Entry; here?: string | undefined };
-
 /** How an entry reads as a row. */
-function rowOf(entry: Entry): Omit<RowProps, "place"> {
-  const { waiting: [item], live, family, thread } = entry;
-  const from = family ? null : thread?.parent;
+function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
+  const { waiting: [item, ...more], live, resting, family, thread } = entry;
+  const from = family ? null : startedElsewhere(thread);
   if (item) {
-    const status = waitingStatus(item.kind);
-    const to = about(entry, item);
-    const said = saying(to, item, item.detail);
-    // Amber and white say what it is, these two do not.
-    const line = status.tone === "fail" || status.tone === "quiet" ? [status.label, said].filter(Boolean).join(": ") : said;
+    // It opens where the question is, also when that is one of a family.
+    const member = family !== null && item.thread_id !== family.parent.id;
+    const said = waitingText(item, now);
     const session = asking(item);
-    return { status, to, line, time: item.since, from, side: session && <LaterButton session={session} className="-my-2 -me-3" /> };
+    return {
+      status: waitingStatus(item.kind),
+      to: member ? { id: item.thread_id, title: item.title, repo: item.repo } : about(entry, item),
+      line: more.length > 0 ? `${said} (and ${more.length} more)` : said,
+      time: askedAt(entry),
+      from: member ? family.parent : from,
+      side: session && <LaterButton session={session} className="-my-2 -me-3" />,
+    };
   }
-  const run = live.find((s) => s.thread_id === family?.parent.id) ?? live[0];
+  const own = (s: Member) => s.thread_id === family?.parent.id;
+  // What the parent does itself goes first, and that it waits for the others is part of that.
+  const rest = resting.find(own);
+  const run = live.find(own) ?? (rest ? undefined : live[0]);
   if (run) {
     const status = statusOf(run.state);
     const to = about(entry, run);
@@ -55,6 +64,14 @@ function rowOf(entry: Entry): Omit<RowProps, "place"> {
     // It is under what works, so only what is not quite that says so.
     const line = run.state === "running" ? said : `${status.label}: ${said}`;
     return { status, to, line, time: run.started_at, from };
+  }
+  const waits = rest ?? resting[0];
+  if (waits) {
+    const to = about(entry, waits);
+    return {
+      status: statusOf("resting"), to, line: saying(to, waits, restText(waits, now)), from,
+      side: <WaitMenu key={waits.id} item={waits} />,
+    };
   }
   const shown = family?.parent ?? thread;
   return {
@@ -78,6 +95,7 @@ const EntryPanel = ({ entry, children }: { entry: Entry; children: ReactNode }) 
 
 /** As rows. Those next to each other share a panel, a family has its own. */
 function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string | undefined }) {
+  const now = useData().now();
   const panels: Entry[][] = [];
   for (const entry of entries) {
     const last = panels.at(-1);
@@ -89,7 +107,7 @@ function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string
     if (first!.family) {
       return (
         <EntryPanel key={first!.key} entry={first!}>
-          <Row {...rowOf(first!)} place={PLACE} here={here} />
+          <Row {...rowOf(first!, now)} place={PLACE} here={here} />
         </EntryPanel>
       );
     }
@@ -99,7 +117,7 @@ function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string
           <ul className="divided">
             {group.map((entry) => (
               <li key={entry.key}>
-                <Row {...rowOf(entry)} place={PLACE} here={here} />
+                <Row {...rowOf(entry, now)} place={PLACE} here={here} />
               </li>
             ))}
           </ul>
@@ -109,64 +127,89 @@ function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string
   });
 }
 
-/** `settle`: what to call it when this is where the thing is settled, and not only read. */
-function OpenHere({ to, settle }: { to: NonNullable<ReturnType<typeof leadsTo>>; settle: string | null }) {
-  const { href, onClick } = useThreadLink(to, PLACE);
+/** One of them. What it is about and what can be done opens in place. */
+function Notice({ item, here, alone }: { item: WaitingItem; here: string | undefined; alone: boolean }) {
+  const { key, kind, title, repo, detail, since, busy, about } = item;
+  const now = useData().now();
+  const [open, toggle] = useFold(`notice:${key}`, alone);
+  // Not in what opens: a tap goes on when that is closed again.
+  const { acting, options } = useItemActing(item);
+  const going = busy ? itemGoing(item) : isGoing(acting.attempt) ? acting.attempt.option.words.going : null;
   return (
-    <a href={href} onClick={onClick} className={buttonVariants({ variant: settle ? "need" : "soft" })}>
-      {settle ?? "Read here"}
-    </a>
+    <li className="bg-card">
+      <Row
+        status={going === null ? waitingStatus(kind) : { ...statusOf("running"), label: going }}
+        to={{ id: null, title, repo }}
+        place={PLACE}
+        here={here}
+        line={going ?? noticeText(item, now)}
+        time={since}
+        fold={{ open, toggle }}
+      />
+      {open && (
+        <Unfold>
+          <div className="space-y-3.5 ps-[3.1875rem] pe-4 pb-4 text-[0.9375rem] leading-[1.45] text-medium">
+            {about.length === 0 && detail && <p className="wrap-anywhere">{detail}</p>}
+            {kind === "account" && <p>This is the one thing that has to be done in Discord: type /auth there and log in.</p>}
+            <ItemFacts item={item} />
+            {options.length > 0 && <Options acting={acting} options={options} />}
+          </div>
+        </Unfold>
+      )}
+    </li>
   );
 }
 
-/** Something that needs the owner, with room for what it asks. */
-function NeedCard({ entry, here }: Props) {
-  const canSend = use(LoginContext) !== null;
-  const [item, ...more] = entry.waiting;
-  const row = rowOf(entry);
-  const { status, to, line } = row;
-  if (!item || status.tone !== "need") {
-    return (
-      <EntryPanel entry={entry}>
-        <Row {...row} place={PLACE} here={here} className={status.tone === "fail" ? "bg-fail-card" : "bg-card"} />
-      </EntryPanel>
-    );
-  }
-  const heading = leadsTo(to);
-  // The one that asks, which in a family is not always the one on the card.
-  const asker = leadsTo({ id: item.thread_id, title: item.title, repo: item.repo });
-  const settle = canSend && asker ? settledHere(item.kind) : null;
+/** What waits and is not a session, so it leads nowhere. */
+export function NoticeRows({ items, here }: { items: readonly WaitingItem[]; here?: string | undefined }) {
   return (
-    <EntryPanel entry={entry}>
-      <div className="bg-linear-to-b from-need-from to-need-to">
-        <div className="relative px-4 pt-[0.9375rem] pb-3.5">
-          <RowHead {...row} place={PLACE} here={here} line={status.label} />
-          {line && <p className="mt-2.5 line-clamp-4 text-[0.9375rem] text-need-text wrap-anywhere">{line}</p>}
-          {more.length > 0 && <p className="mt-1 text-sm text-need-text/80">and {more.length} more open here</p>}
-        </div>
-        <div className="flex flex-wrap gap-[0.5625rem] px-4 pb-4 *:flex-1 *:whitespace-nowrap">
-          {asker && settle && <OpenHere to={asker} settle={settle} />}
-          {item.discord_url && (
-            <DiscordLink href={item.discord_url} variant={settle ? "soft" : "need"}>
-              {wantsAnswer(item.kind) && !settle ? "Answer in Discord" : "Open in Discord"}
-            </DiscordLink>
-          )}
-          {heading && !settle && <OpenHere to={heading} settle={null} />}
-        </div>
-      </div>
-    </EntryPanel>
+    <Slide>
+      <Panel>
+        <ul className="divided">
+          {items.map((item) => (
+            <Notice key={item.key} item={item} here={here} alone={items.length === 1} />
+          ))}
+        </ul>
+      </Panel>
+    </Slide>
   );
 }
 
-const CARDS = 3;
+/** What came of something that took a while. The bot says it for a quarter of an hour. */
+export function OutcomeRows({ items, here }: { items: readonly Outcome[]; here?: string | undefined }) {
+  return (
+    <Slide>
+      <Panel>
+        <ul className="divided">
+          {items.map(({ key, repo, title, text, ok, at }) => (
+            <li key={key} className="bg-card">
+              <Row
+                status={statusOf(ok ? "completed" : "failed")}
+                to={{ id: null, title, repo }}
+                place={PLACE}
+                here={here}
+                time={at}
+                className={text ? "pb-1" : undefined}
+              />
+              {/* All of it: an error that is cut off says nothing. */}
+              {text && <p className="ps-[3.1875rem] pe-4 pb-3 text-sm text-medium wrap-anywhere whitespace-pre-line">{text}</p>}
+            </li>
+          ))}
+        </ul>
+      </Panel>
+    </Slide>
+  );
+}
+
 const ROWS = 6;
+const INBOX_ROWS = 12;
 
 /** A group with nothing to do in it now: one line, until you want to see it. */
 function Folded({ name, status, title, children }: { name: string; status: Status; title: string; children: ReactNode }) {
   const [open, toggle] = useFold(name);
   return (
     <Slide>
-      <section className="px-3 pt-[1.375rem]">
+      <section>
         <h2>
           <button
             type="button"
@@ -214,55 +257,69 @@ function SnoozedRows({ items, here }: { items: readonly SnoozedItem[]; here?: st
   );
 }
 
+/** Lines that belong together. */
+const Lines = ({ children }: { children: ReactNode }) => <div className="space-y-2 px-3 pt-[1.375rem] empty:hidden">{children}</div>;
+
 /**
- * What is active, on top of every page. It is an inbox: first what you can do
- * something about, then one line for what works, then what you keep at hand,
- * and last one line for what you put off.
+ * What is active, on top of every page. First one line each for what works,
+ * what goes on by itself and what waits and is not a session. Then the inbox:
+ * what you can do something about, the newest first. Then what you keep at
+ * hand, and last one line for what you put off.
  * `here`: the project whose page this is.
  */
 export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }) {
-  const { needsYou, running, yourTurn, pinned, snoozed } = groups;
+  const { inbox, working, resting, pinned, snoozed, notices, outcomes } = groups;
+  const now = useData().now();
   const stuck = useStuck(here);
-  const rows = (name: string, title: string, entries: Entry[]) =>
+  const heading = useId();
+  const line = (name: string, status: Status, title: string, entries: readonly Entry[]) =>
     entries.length > 0 && (
-      <Section title={title} count={entries.length}>
+      <Folded name={name} status={status} title={title}>
         <More name={name} items={entries} first={ROWS}>
           {(shown) => <EntryRows entries={shown} here={here} />}
         </More>
-      </Section>
+      </Folded>
     );
   return (
     <>
       <NotSent messages={stuck} />
-      {needsYou.length > 0 && (
-        <Section title="Needs you" count={needsYou.length} className="text-need">
-          <More name="needs" items={needsYou} first={CARDS}>
-            {(shown) => (
-              <>
-                {shown.slice(0, CARDS).map((entry) => (
-                  <NeedCard key={entry.key} entry={entry} here={here} />
-                ))}
-                <EntryRows entries={shown.slice(CARDS)} here={here} />
-              </>
-            )}
+      <Lines>
+        {line("working", statusOf("running"), workingText(working), working)}
+        {line("resting", statusOf("resting"), restingText(resting, now), resting)}
+        {notices.length > 0 && (
+          <Folded name="notices" status={waitingStatus(notices[0]!.kind)} title={noticesText(notices)}>
+            <NoticeRows items={notices} here={here} />
+          </Folded>
+        )}
+        {outcomes.length > 0 && <OutcomeRows items={outcomes} here={here} />}
+      </Lines>
+      {inbox.length > 0 && (
+        <Slide>
+          <section aria-labelledby={heading} className="space-y-2 px-3 pt-[1.375rem]">
+            <h2 id={heading} className="sr-only">
+              Inbox
+            </h2>
+            <More name="inbox" items={inbox} first={INBOX_ROWS}>
+              {(shown) => <EntryRows entries={shown} here={here} />}
+            </More>
+          </section>
+        </Slide>
+      )}
+      {pinned.length > 0 && (
+        <Section title="Pinned" count={pinned.length}>
+          <More name="pinned" items={pinned} first={ROWS}>
+            {(shown) => <EntryRows entries={shown} here={here} />}
           </More>
         </Section>
       )}
-      {rows("turn", "Your turn", yourTurn)}
-      {running.length > 0 && (
-        <Folded name="running" status={statusOf("running")} title={workingText(running)}>
-          <More name="working" items={running} first={ROWS}>
-            {(shown) => <EntryRows entries={shown} here={here} />}
-          </More>
-        </Folded>
-      )}
-      {rows("pinned", "Pinned", pinned)}
       {snoozed.length > 0 && (
-        <Folded name="snoozed" status={statusOf("snoozed")} title={`${snoozed.length} snoozed`}>
-          <More name="put-off" items={snoozed} first={ROWS}>
-            {(shown) => <SnoozedRows items={shown} here={here} />}
-          </More>
-        </Folded>
+        <Lines>
+          <Folded name="snoozed" status={statusOf("snoozed")} title={`${snoozed.length} snoozed`}>
+            <More name="put-off" items={snoozed} first={ROWS}>
+              {(shown) => <SnoozedRows items={shown} here={here} />}
+            </More>
+          </Folded>
+        </Lines>
       )}
     </>
   );

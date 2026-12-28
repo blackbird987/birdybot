@@ -20,11 +20,13 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from bot.app_server import offers
 from bot.app_server.branches import Git
 from bot.app_server.capture import Capture, Run
 from bot.app_server.events import LogIndex, Page
 from bot.app_server.history import History
-from bot.app_server.text import plain_line
+from bot.app_server.resting import Rest, Rests
+from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
 from bot.engine import recap, waiting
 from bot.engine.chain_git import branch_offer
@@ -35,6 +37,7 @@ from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
 TITLE_CHARS = 140
 LINE_CHARS = 200
 HEADLINE_CHARS = 100
+ABOUT_CHARS = 2000    # a line of what is shown before a tap, which is best not cut
 ARCHIVE_PAGE = 20
 FAMILY_PAGE = 30
 # Helpers that were started within this time of each other are one round.
@@ -45,11 +48,16 @@ DISCORD_EPOCH_MS = 1_420_070_400_000
 
 DONE = frozenset({"completed", "closed", "killed", "unknown"})
 _BUSY = (InstanceStatus.RUNNING, InstanceStatus.QUEUED)
-_WAITS_FOR = {
-    "drain": "Waits for the restart",
-    "brake": "Waits for the weekly brake",
-    "": "Waits for the usage limit",
-}
+
+# How long something of a session stays in the inbox, from when it asked or
+# answered. After that it is in the archive of its project, with its mark.
+INBOX_FOR = 2 * waiting.DAY
+# What waits for the owner without being a session. It never gets too old.
+NOTICES = frozenset({"deploy", "update_ready", "account", "peer_run_once"})
+# A wait the owner has to look at. It goes before what rests for another reason.
+_WAITS = frozenset({"late_wait", "owner_wait"})
+# There is an answer, and nothing that needs one.
+YOUR_TURN = _WAITS | {"open_items", "decided_away", "your_turn"}
 
 
 class BadCursor(ValueError):
@@ -79,20 +87,15 @@ def _number(thread_id: str) -> int:
         return 0
 
 
-def asks_for_owner(item: WaitingItem, now: float) -> str | None:
-    """``waitingGroup`` in app/src/lib/sessions.ts, to the letter.
-
-    The app shows a turn of the owner in a family only when its thread waits for
-    no helper of its own (``waitsForOthers`` there). Such a helper runs, so the
-    family is active here either way.
-    """
+def asks_for_owner(item: WaitingItem, tid: str | None, now: float) -> str | None:
+    """``waitingGroup`` in app/src/lib/sessions.ts, to the letter. ``tid`` is the
+    thread as the app gets it: null for a notice, and for one the bot lost."""
+    if tid is None or item.kind in NOTICES:
+        return "notice"
     # What was put off starts its age again when it comes back.
-    age = 0.0 if item.since is None else now - max(item.since, item.back_at or 0)
-    if item.kind == "your_turn":
-        return None if age > waiting.YOUR_TURN_MAX_AGE else "your_turn"
-    if item.kind == "failed_run" and age > waiting.FAILURE_MAX_AGE:
+    if item.since is not None and now - max(item.since, item.back_at or 0) > INBOX_FOR:
         return None
-    return "needs_you"
+    return "your_turn" if item.kind in YOUR_TURN else "needs_you"
 
 
 def public_usage(accounts: Iterable[Any]) -> list[dict]:
@@ -113,7 +116,7 @@ class World:
     def __init__(
         self, cap: Capture, *, history: History, log: LogIndex, items: list[WaitingItem],
         git: Git, bodies: Callable[[list[int]], dict[int, str]], usage: list[dict] | None = None,
-        snoozed: list[WaitingItem] | None = None,
+        snoozed: list[WaitingItem] | None = None, rests: Rests | None = None,
     ) -> None:
         self.now = cap.now
         self.log_on = cap.log_on
@@ -133,19 +136,28 @@ class World:
         self._stoppable: dict[str, str] = {}   # thread -> the run in it that can be stopped
         self._records = self._find_records()
         self._live = self._find_live()
-        self._items = [(i, self._known(i.thread_id)) for i in items if i.thread_id not in self._live]
+        self._items = [(i, None if i.kind in NOTICES else self._known(i.thread_id)) for i in items]
         self._item_of = {tid: item for item, tid in self._items if tid}
         # Put off by the owner. A thread is in one of the two lists, never in both.
-        self._snoozed = {i.thread_id: i for i in snoozed or ()
-                         if self._known(i.thread_id) and i.thread_id not in self._live}
+        self._snoozed = {i.thread_id: i for i in snoozed or () if self._known(i.thread_id)}
         self._item_of.update(self._snoozed)
         self._activity = {tid: self._last_activity(ref) for tid, ref in self._threads.items()}
-        self._states = {tid: self._find_state(ref) for tid, ref in self._threads.items()}
+        self._rests = rests or Rests()
+        self._others: dict[str, Rest] = {}     # it waits for helpers it started
+        self._states: dict[str, str] = {}
+        # A helper is always younger than what started it, so it comes first here.
+        for tid in sorted(self._threads, key=_number, reverse=True):
+            state = self._states[tid] = self._find_state(self._threads[tid])
+            parent = self._threads[tid].parent_thread_id
+            if state in ("running", "queued", "resting") and self._known(parent) and _number(parent) < _number(tid):
+                self._count_helper(parent, tid)
         # A row and its thread must not say two things. The list looks at the
         # last instance alone, the state also at the history and at a close.
-        self._items = [(i, tid) for i, tid in self._items if tid is None or self._fits(i, self._states[tid])]
-        self._snoozed = {tid: i for tid, i in self._snoozed.items() if self._fits(i, self._states[tid])}
-        self._states.update(dict.fromkeys(self._snoozed, "snoozed"))
+        self._items = [(i, tid) for i, tid in self._items
+                       if (tid is None or self._fits(i, self._states[tid])) and asks_for_owner(i, tid, self.now)]
+        self._snoozed = {tid: i for tid, i in self._snoozed.items() if self._states[tid] == "snoozed"}
+        self._resting = {tid: rest for tid, state in self._states.items()
+                         if state == "resting" and (rest := self._rest_of(tid))}
 
         self._up: dict[str, str] = {}          # thread -> where it came from
         self._round: dict[str, int] = {}
@@ -157,8 +169,7 @@ class World:
         for tid in sorted(self._threads, key=self._order, reverse=True):
             self._by_repo[self._repo_of(tid)].append(tid)
         # Threads that keep themselves, or their family, out of the archive.
-        self._asking = {tid for i, tid in self._items if tid and asks_for_owner(i, self.now)}
-        self._asking.update(self._live, self._snoozed)
+        self._asking = {tid for _, tid in self._items if tid} | {*self._live, *self._snoozed, *self._resting}
 
     # --- Facts about one thread ---
 
@@ -194,7 +205,8 @@ class World:
         return found
 
     def _find_live(self) -> dict[str, dict]:
-        """Thread -> its ``LiveSession``. One for each, a run before a held start."""
+        """Thread -> its ``LiveSession``. One for each. A start that is held is
+        none: nothing works on it, and it is among what rests."""
         found: dict[str, dict] = {}
 
         def add(tid: str | None, id_: str, headline: str, activity: str, started: float,
@@ -233,10 +245,6 @@ class World:
             headline = "Between two steps" if chain else "Working"
             # Between two steps there is no run, and Kill would say so.
             add(tid, id_, headline, "", started, "running", stop=not chain)
-
-        for h in sorted(self._cap.held, key=lambda h: h.asked_at):
-            add(self._known(h.thread_id), h.id, one_line(h.prompt, HEADLINE_CHARS) or "A start that waits",
-                _WAITS_FOR.get(h.lane, "Waits for its turn"), h.asked_at, "queued")
         return found
 
     def _last_activity(self, ref: ThreadRef) -> float:
@@ -250,10 +258,22 @@ class World:
     def _find_state(self, ref: ThreadRef) -> str:
         """``ThreadState``. The order is a decision: docs/design/app-server.md."""
         tid = ref.thread_id
-        live, item, record = self._live.get(tid), self._item_of.get(tid), self._records.get(tid)
+        live, item = self._live.get(tid), self._item_of.get(tid)
         if live:
             return "queued" if live["state"] == "queued" else "running"
-        if item and item.kind not in ("your_turn", "failed_run"):
+        if tid in self._rests.starts:
+            return "resting"
+        said = self._what_was_said(ref, item)
+        if tid in self._snoozed and self._fits(self._snoozed[tid], said):
+            return "snoozed"
+        if said in ("waiting", "failed", "killed") or (item and item.kind in _WAITS):
+            return said
+        return "resting" if tid in self._rests.waits or tid in self._others else said
+
+    def _what_was_said(self, ref: ThreadRef, item: WaitingItem | None) -> str:
+        """The state by its last turn, without anything that is still to come."""
+        record = self._records.get(ref.thread_id)
+        if item and self._fits(item, "waiting"):
             return "waiting"
         if (item and item.kind == "failed_run") or (record and record.status == "failed"):
             return "failed"
@@ -267,7 +287,21 @@ class World:
 
     @staticmethod
     def _fits(item: WaitingItem, state: str) -> bool:
-        return state == {"your_turn": "your_turn", "failed_run": "failed"}.get(item.kind, "waiting")
+        kind = "your_turn" if item.kind in YOUR_TURN else "failed" if item.kind == "failed_run" else "waiting"
+        return state == kind
+
+    def _count_helper(self, parent: str, tid: str) -> None:
+        known = self._others.get(parent)
+        self._others[parent] = Rest(
+            parent, parent, "others", min(created_at(tid), known.since if known else self.now),
+            count=1 + (known.count if known else 0))
+
+    def _rest_of(self, tid: str) -> Rest | None:
+        """The wait of a thread. Not only of one that rests: the owner can end a
+        wait that is late, or that is only there for them."""
+        if tid in self._live:
+            return None
+        return self._rests.starts.get(tid) or self._rests.offers.get(tid) or self._others.get(tid)
 
     def _is_closed(self, ref: ThreadRef, record: _Record | None) -> bool:
         recap = self._cap.recaps.get(ref.thread_id) or {}
@@ -321,7 +355,7 @@ class World:
         if not members:
             return None
         if root not in self._families:
-            counts = dict.fromkeys(("running", "needs_you", "your_turn", "failed", "snoozed", "done"), 0)
+            counts = dict.fromkeys(("running", "resting", "needs_you", "your_turn", "failed", "snoozed", "done"), 0)
             active: list[str] = []
             done: dict[tuple[int | None, str], int] = defaultdict(int)
             for member in sorted(members, key=self._order, reverse=True):
@@ -367,7 +401,7 @@ class World:
         return {
             "id": tid, "title": self.title(tid), "repo": self._repo_of(tid),
             "state": self._states[tid], "last_line": self._lines[tid],
-            "last_activity_at": self._activity[tid], "discord_url": self._link(tid), "pinned": False,
+            "last_activity_at": self._activity[tid], "pinned": False,
             "parent": None if up is None else {
                 "thread_id": up, "title": self.title(up), "repo": self._repo_of(up),
                 "link": "spawn" if self._threads[tid].parent_thread_id else "branch",
@@ -379,22 +413,34 @@ class World:
         self._load_lines(ids)
         return [self._summary(t) for t in ids]
 
-    def _link(self, channel_id: str) -> str:
-        return f"https://discord.com/channels/{self._cap.guild_id}/{channel_id}"
-
     # --- What is going on ---
 
     def _public_item(self, item: WaitingItem, tid: str | None) -> dict:
         ref = self._threads.get(tid or "")
         # The list cuts a title for Discord. There is more room here.
         full = ref is not None and item.title == waiting._title(ref)
-        channel = item.thread_id or self._cap.lobby_id
         return {
             "kind": item.kind, "key": item.key, "repo": self._item_repo(item, tid), "thread_id": tid,
             "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
             "detail": plain_line(item.detail, LINE_CHARS),
             "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
-            "discord_url": self._link(channel) if channel else None,
+        } | self._item_offer(item.key)
+
+    def _item_offer(self, key: str) -> dict:
+        """What can be done about it here, with what the owner has to see first."""
+        offer = offers.for_item(self._cap, key) or offers.ItemOffer()
+        return {
+            "actions": list(offer.actions), "stamp": offer.stamp, "busy": offer.busy,
+            "about": [{"what": what, "lines": exact_lines("\n".join(lines), ABOUT_CHARS)}
+                      for what, lines in offer.about],
+        }
+
+    def _public_rest(self, rest: Rest) -> dict:
+        tid = rest.thread_id
+        return {
+            "id": rest.id, "thread_id": tid, "repo": self._repo_of(tid), "title": self.title(tid), "why": rest.why,
+            "what": plain_line(rest.what, LINE_CHARS), "since": rest.since, "until": rest.until,
+            "count": rest.count, "can": list(rest.can),
         }
 
     def _item_repo(self, item: WaitingItem, tid: str | None) -> str | None:
@@ -407,9 +453,14 @@ class World:
             "waiting": [self._public_item(i, tid) for i, tid in self._items
                         if wanted(self._item_repo(i, tid), tid)],
             "running": [s for tid, s in self._live.items() if wanted(s["repo"], tid)],
+            "resting": [self._public_rest(rest) for tid, rest in self._resting.items()
+                        if wanted(self._repo_of(tid), tid)],
             "snoozed": [self._public_item(i, tid) | {"back_at": None, "until": i.back_at}
                         for tid, i in sorted(self._snoozed.items(), key=lambda s: s[1].back_at)
                         if wanted(self._item_repo(i, tid), tid)],
+            "outcomes": [{"key": o.key, "repo": o.repo, "title": plain_line(o.title, TITLE_CHARS),
+                          "text": plain_line(o.text, LINE_CHARS), "ok": o.ok, "at": o.at}
+                         for o in self._cap.desk.outcomes if wanted(o.repo, None)],
         }
 
     def _repo_summary(self, name: str) -> dict:
@@ -418,7 +469,8 @@ class World:
             "name": name, "description": one_line(self._cap.descriptions.get(name, ""), LINE_CHARS),
             "hidden": name in self._cap.hidden,
             "running": sum(s["repo"] == name for s in self._live.values()),
-            "waiting": sum(self._item_repo(i, tid) == name and asks_for_owner(i, self.now) == "needs_you"
+            "waiting": sum(self._item_repo(i, tid) == name
+                           and asks_for_owner(i, tid, self.now) in ("needs_you", "notice")
                            for i, tid in self._items),
             "last_activity_at": self._activity[own[0]] if own else None,
         }
@@ -471,11 +523,14 @@ class World:
 
     def thread(self, tid: str, page: Page) -> dict:
         begun = self._log.started_at
+        rest, item = self._rest_of(tid), self._item_of.get(tid)
         return {
             "thread": self._summary(tid), "events": page.events, "next_after": page.next_after,
             "has_more": page.has_more, "has_earlier": page.has_earlier, "latest_id": page.latest_id,
             "log_started_at": begun if begun is not None and created_at(tid) < begun else None,
-            "live": self._live.get(tid), "family": self._family(tid), "actions": self._actions(tid),
+            "live": self._live.get(tid), "resting": self._public_rest(rest) if rest else None,
+            "item": self._public_item(item, tid) if item and tid not in self._live else None,
+            "family": self._family(tid), "actions": self._actions(tid),
             "settings": self._settings(self._threads[tid]),
         }
 
@@ -519,6 +574,14 @@ class World:
                 "into": offer.inst.original_branch, "busy": offer.busy,
             },
             "later": self._later(tid),
+        } | self._more(tid)
+
+    def _more(self, tid: str) -> dict:
+        found = offers.for_thread(self._cap, self._rests, tid, self._item_of.get(tid))
+        return {
+            "can": {what: about for what, about in found.can.items()
+                    if what != "close" or self._states[tid] != "closed"},
+            "open": [plain_line(line, LINE_CHARS) for line in found.open], "answers": found.answers,
         }
 
     def _later(self, tid: str) -> dict | None:

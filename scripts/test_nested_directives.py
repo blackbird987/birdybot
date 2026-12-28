@@ -105,6 +105,10 @@ REAL = INCIDENT.replace(
 d = _parse_wake_directive(REAL) or {}
 _check("the parent's own wake is armed", d.get("delay_secs") == 7200, repr(d))
 _check("with the parent's own body", d.get("prompt") == "See whether the child finished.")
+d = _parse_wake_directive(INCIDENT.replace("[BOT_CMD: /wake delay=30d", "[BOT_CMD: /wake needs=you delay=30d")
+                          + "\n[BOT_CMD: /wake delay=5m]\n~~~wake\nLook.\n~~~\n") or {}
+_check("needs=you in the child's wake is not the parent's",
+       d.get("prompt") == "Look." and d.get("asks_owner") is False, repr(d))
 
 print("nesting inside plan and reply blocks")
 PLAN = """Kicking off the chain.

@@ -65,7 +65,7 @@ class _Store:
     def __init__(self) -> None:
         self.wakes: list[str] = []
 
-    def add_wake(self, prompt, channel_id, next_run_at, repo_name, repo_path) -> None:
+    def add_wake(self, prompt, channel_id, next_run_at, repo_name, repo_path, **_said) -> None:
         self.wakes.append(prompt)
 
     # A turn that arms a timer retires whatever job the thread was watching

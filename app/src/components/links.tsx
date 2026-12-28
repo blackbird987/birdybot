@@ -1,37 +1,23 @@
-import { ChevronLeft, ExternalLink } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import { ChevronLeft } from "lucide-react";
+import { createContext, type MouseEvent, use } from "react";
 import { usePages, visit } from "../lib/pages";
 import { goBack, homeHref, replaceAddress, threadHref } from "../lib/router";
 import { cn } from "../lib/utils";
+import { useSidebar } from "../lib/wide";
 import { GlidingTitle, useGlide } from "./motion";
 import { buttonVariants } from "./ui/button";
-
-/** What you cannot do here yet happens in Discord, and the link says so. */
-export function DiscordLink({
-  href,
-  children = "Open in Discord",
-  variant = "soft",
-  className,
-}: {
-  href: string;
-  children?: ReactNode;
-  variant?: "need" | "soft" | "ghost";
-  className?: string;
-}) {
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant }), className)}>
-      <span>{children}</span>
-      <ExternalLink aria-hidden />
-    </a>
-  );
-}
 
 /** A tap that stays on this page, not one that opens another tab. */
 export const isPlainTap = (event: MouseEvent): boolean =>
   event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 
-/** Back to where you came from. Without that it leads home. */
-export function BackLink({ fallback = homeHref() }: { fallback?: string }) {
+/** The list next to a page leads everywhere, but for a page that is one level under another. */
+export const useHasBack = (fallback?: string): boolean => !useSidebar() || fallback !== undefined;
+
+/** Back to where you came from. Without that it leads to the page above this one, `fallback`, or home. */
+export function BackLink({ fallback: above }: { fallback?: string | undefined }) {
+  const fallback = above ?? homeHref();
+  if (!useHasBack(above)) return null;
   return (
     <a
       href={fallback}
@@ -72,6 +58,9 @@ export function useThreadLink(to: Heading, place: string) {
   return { on, href, onClick };
 }
 
+/** The session that is open next to a list, to mark its row. */
+export const OpenContext = createContext<string | null>(null);
+
 /** For `place`: a tap takes the place of the sheet, so Back does not open it again. */
 export const IN_SHEET = "sheet";
 
@@ -79,11 +68,15 @@ export const IN_SHEET = "sheet";
 export const WHOLE_ROW =
   "outline-none after:absolute after:inset-0 hover:after:bg-white/3 focus-visible:after:rounded-[inherit] focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 active:after:bg-white/5";
 
+/** And the row of what is open looks like it. */
+const OPEN_ROW = "aria-[current=page]:after:bg-white/6 aria-[current=page]:after:shadow-[inset_0.1875rem_0_var(--color-foreground)]";
+
 /** The title of a thread, leading to it. `place` tells two rows of one thread apart. */
 export function ThreadLink({ to, place }: { to: Heading; place: string }) {
   const { on, href, onClick } = useThreadLink(to, place);
+  const open = use(OpenContext) === to.id;
   return (
-    <a href={href} onClick={onClick} className={WHOLE_ROW}>
+    <a href={href} onClick={onClick} aria-current={open ? "page" : undefined} className={cn(WHOLE_ROW, OPEN_ROW)}>
       <GlidingTitle id={to.id} on={on}>
         <span className="line-clamp-2 w-fit max-w-full wrap-anywhere">{to.title}</span>
       </GlidingTitle>

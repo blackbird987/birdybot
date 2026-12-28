@@ -4,9 +4,9 @@ Every request passes the same three questions before anything else happens.
 Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
-merge, a discard, a stop, a setting, a new session, a device to add or forget,
-the pairing) must also come from a page of this server and be JSON, or a form for
-a message with voice or pictures in it.
+merge, a stop or another action, the answer to what is on hold, a setting, a new
+session, a device to add or forget, the pairing) must also come from a page of this
+server and be JSON, or a form for a message with voice or pictures in it.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -39,15 +39,17 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
 )
 from bot.app_server.model import BadCursor, World
+from bot.app_server.offers import ITEM_ACTIONS
+from bot.app_server.older import Older, Unreachable
 from bot.app_server.pictures import Gone, NotNow, Pictures
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
 from bot.fsutil import open_contained
-from bot.pictures import TYPES, kind_of
+from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 
 log = logging.getLogger(__name__)
@@ -387,6 +389,20 @@ def _live_page(world: World, repo: str) -> dict | None:
     return live_page.count(path) if path else None
 
 
+async def _shown(asked: Awaitable[tuple[bytes, Kind] | None], none: Refused) -> web.Response:
+    """The answer with a picture in it, or why there is none."""
+    try:
+        found = await asked
+    except Gone:
+        raise Refused(410, "not_found", "The bot has no copy of this picture, and the message does not have it any more.") from None
+    except NotNow:
+        raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
+    if found is None:
+        raise none
+    data, kind = found
+    return web.Response(body=data, headers={"Content-Type": TYPES[kind], **PICTURE_HEADERS})
+
+
 def _whole(query: Any, name: str, *, low: int, high: int) -> int | None:
     raw = query.get(name)
     if raw is None:
@@ -474,7 +490,8 @@ class Api:
         self._paired = paired   # told of each device that came in
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
-        self._pictures = Pictures(source, inbox.picture)
+        self._pictures = Pictures(source, inbox)
+        self._older = Older(source, inbox)
 
     def stop(self) -> None:
         self._pictures.stop()
@@ -489,6 +506,8 @@ class Api:
             "/api/v1/repos/{name}/live": self.live_page,
             "/api/v1/repos/{name}/live/{card}/{row}": self.live_row,
             "/api/v1/threads/{id}": self.thread,
+            "/api/v1/threads/{id}/older": self.older,
+            "/api/v1/threads/{id}/older/{message}/{at}": self.older_picture,
             "/api/v1/threads/{id}/family": self.family,
             "/api/v1/threads/{id}/events/{event}/pictures/{at}": self.picture,
             "/api/v1/sends/{id}": self.send_state,
@@ -502,6 +521,8 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_with)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
+        app.router.add_post("/api/v1/items/action", self.item)
+        app.router.add_post("/api/v1/sends/{id}/answer", self.answer)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
         app.router.add_post("/api/v1/threads/{id}/settings", self.change_settings)
         app.router.add_post("/api/v1/devices", self.add_device)
@@ -614,16 +635,28 @@ class Api:
         none = Refused(404, "not_found", "There is no picture here.")
         if not await self._source.ask(lambda world: world.has_thread(tid)):
             raise none
+        return await _shown(self._pictures.get(tid, event, at), none)
+
+    async def older(self, request: web.Request) -> web.Response:
+        """A page of what was said before the log, read from Discord right now."""
+        tid = request.match_info["id"]
+        before = _whole(request.query, "before", low=1, high=2**63 - 1)
+        if not await self._source.ask(lambda world: world.has_thread(tid)):
+            raise Refused(404, "not_found", "The bot does not know this one.")
         try:
-            found = await self._pictures.get(tid, event, at)
-        except Gone:
-            raise Refused(410, "not_found", "The bot has no copy of this picture, and Discord does not have it any more.") from None
-        except NotNow:
-            raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
-        if found is None:
+            page = await self._older.page(tid, before)
+        except Unreachable:
+            raise Refused(503, "unavailable", "The bot can't read the older messages right now. Try again in a moment.") from None
+        return _respond(request, await self._source.run(_json_answer, page, request.headers.get("If-None-Match", "")))
+
+    async def older_picture(self, request: web.Request) -> web.Response:
+        tid, place = request.match_info["id"], request.match_info
+        message = _whole(place, "message", low=1, high=2**63 - 1)
+        at = _whole(place, "at", low=0, high=999)
+        none = Refused(404, "not_found", "There is no picture here.")
+        if not await self._source.ask(lambda world: world.has_thread(tid)) or not await self._older.has(tid, message):
             raise none
-        data, kind = found
-        return web.Response(body=data, headers={"Content-Type": TYPES[kind], **PICTURE_HEADERS})
+        return await _shown(self._pictures.older(tid, message, at), none)
 
     async def live_page(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
@@ -710,16 +743,43 @@ class Api:
         return await self._send(request, asked, send)
 
     async def act(self, request: web.Request) -> web.Response:
-        """Merge, discard or stop. The list is fixed here: no other button of the
+        """What can be done to a session. The list is fixed: no other button of the
         bot can be pressed through this."""
         asked = await _sent_json(request, PAIR_BYTES)
-        action, instance_id = asked.get("action"), asked.get("instance_id")
-        if action not in ACTIONS or not isinstance(instance_id, str):
+        action, target, message_id = asked.get("action"), asked.get("target"), asked.get("message_id")
+        # Only a new session starts from one certain answer.
+        if (action not in ACTIONS or not isinstance(target, str)
+                or not (message_id is None or action == "branch" and isinstance(message_id, str))):
             raise Refused(400, "bad_request", "Send an action.")
         tid = request.match_info["id"]
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.act(tid, client_id, action, instance_id))
+            return self._started(client_id, await self._inbox.act(tid, client_id, action, target, message_id))
+
+        return await self._send(request, asked, send)
+
+    async def item(self, request: web.Request) -> web.Response:
+        """The same for what waits for the owner next to the sessions."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        key, action, stamp = asked.get("key"), asked.get("action"), asked.get("stamp")
+        if action not in ITEM_ACTIONS or not isinstance(key, str) or not isinstance(stamp, str | None):
+            raise Refused(400, "bad_request", "Send an action.")
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.item(client_id, key, action, stamp))
+
+        return await self._send(request, asked, send)
+
+    async def answer(self, request: web.Request) -> web.Response:
+        """What the owner says about a message that may hold a secret."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        hold, choice = asked.get("hold"), asked.get("choice")
+        if choice not in HOLD_CHOICES or not isinstance(hold, str):
+            raise Refused(400, "bad_request", "Send an answer.")
+        sent = request.match_info["id"]
+
+        async def send(answer_id: str) -> dict:
+            return self._sent(sent, await self._inbox.answer(sent, answer_id, hold, choice))
 
         return await self._send(request, asked, send)
 
@@ -805,11 +865,14 @@ class Api:
 
     def _sent(self, client_id: str, state: State) -> dict:
         """``SentResponse``."""
-        return {"state": state, "at": self._inbox.sent_at(client_id)}
+        open_one = self._inbox.question(client_id) if state == HELD else None
+        return {"state": state, "at": self._inbox.sent_at(client_id),
+                "question": open_one and {"hold": open_one.hold, "text": open_one.text,
+                                          "choices": list(open_one.choices)}}
 
     async def send_state(self, request: web.Request) -> web.Response:
         """What became of something an app sent and lost track of. ``held`` for as
-        long as it did not go to its session. The answer has no words in it."""
+        long as it did not go to its session. The answer has none of its words."""
         client_id = request.match_info["id"]
         thread_id = self._inbox.thread_of(client_id)
         if thread_id is None:
@@ -912,8 +975,8 @@ class Api:
             gone = await self._source.run(
                 lambda: self._access.forget_id(request.match_info["id"], with_those_it_added=those_too))
         except LastDevice:
-            raise Refused(409, "stale", "Nobody could open the app after that. Add another device first, "
-                                        "or use /app forget in Discord.") from None
+            raise Refused(409, "stale", "Nobody could open the app after that. Connect another device "
+                                        "first.") from None
         except DevicesUnreadable:
             raise Refused(503, "unavailable", _NO_LIST) from None
         except OSError:

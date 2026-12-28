@@ -46,6 +46,7 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 sys.path.insert(0, _ROOT)
 
+from bot.engine import watches  # noqa: E402
 from bot.engine.nudges import (  # noqa: E402
     NudgeConfigError,
     load,
@@ -214,6 +215,24 @@ def test_survives_neighbours() -> None:
         oneshots = [s for s in st.list_schedules()
                     if s.resume_thread and not s.is_recurring and s.channel_id == "111"]
         check("but the one-shot wakes still supersede each other", len(oneshots), 1)
+
+        # Arming a watch retires the thread's timer, and stopping a wait drops
+        # it. Neither is about the nudge.
+        def nudge() -> tuple:
+            s = next(s for s in st.list_schedules() if s.label)
+            return s.id, s.next_run_at, s.prompt, s.owner_started
+        before = nudge()
+        check("a watch retires only the one-shot wake", st.cancel_wakes("111"), 1)
+        check("and the nudge keeps its time and its words", nudge(), before)
+        st.add_wake("poll a build", "111", "2099-01-01T00:00:00+00:00")
+        check_true("Start now finds the wake", watches.start_now(st, "111", now) is not None)
+        check("and moves only the wake", nudge(), before)
+        check("which is due now", st.one_shot_wakes("111")[0].next_run_at, now.isoformat())
+        check_true("Stop waiting drops the wake", watches.stop_waiting(st, "111") is not None)
+        check("and only that", (nudge(), st.one_shot_wakes("111")), (before, []))
+        check("with only a nudge there is nothing to start",
+              watches.start_now(st, "111", now), None)
+        check("and nothing to stop", (watches.stop_waiting(st, "111"), nudge()), (None, before))
 
         # And the nudge survives a save/load round trip (label is serialized).
         st.save()

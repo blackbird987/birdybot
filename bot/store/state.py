@@ -507,6 +507,11 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         self._app_sends = kept
         self.save()
 
+    def drop_app_send(self, client_id: str) -> None:
+        """Nothing came of it, so its id is free again."""
+        if self._app_sends.pop(client_id, None) is not None:
+            self.save()
+
     def list_app_sends(self) -> dict[str, dict]:
         return dict(self._app_sends)
 

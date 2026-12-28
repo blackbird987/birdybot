@@ -1,255 +1,318 @@
-import { GitMerge, Square } from "lucide-react";
-import { createContext, type ReactNode, use, useEffect, useId, useRef, useState } from "react";
-import type { BranchAction, SessionAction, ThreadActions } from "../../contract";
-import { newId } from "../lib/outbox";
-import { UNKNOWN, whyNotSent } from "../lib/refused";
+import { Ellipsis, GitMerge, Hourglass, Split, Square } from "lucide-react";
+import { createContext, type ReactNode, type Ref, use, useEffect, useRef } from "react";
+import type { BranchAction, ItemAction, MoreAction, RestingItem, SessionAction, ThreadActions, WaitingItem } from "../../contract";
+import { askAgain, type ThreadView, useData } from "../lib/data";
+import { CLOSE_ANYWAY, HELD_START, ITEM, SESSION } from "../lib/doing";
+import { LoginContext, onlySample } from "../lib/login";
+import { NoteContext, useHere, useLeave } from "../lib/note";
+import { expectRestart } from "../lib/restart";
+import { restText } from "../lib/resting";
+import { threadHref } from "../lib/router";
 import { cn } from "../lib/utils";
-import { DiscordLink } from "./links";
-import { StatusIcon, statusOf } from "./status";
+import { waitingText } from "../lib/waiting";
+import { type Act, type Acting, attemptOf, CARD, isGoing, NEED, type Offer, type Option, Options, useActing } from "./acting";
+import { ItemFacts } from "./item-facts";
+import type { Heading } from "./links";
+import { Sheet, useSheet } from "./sheet";
+import { type Status, StatusIcon, statusOf, waitingStatus } from "./status";
 import { Button } from "./ui/button";
 
 /*
- * What can be done to a session besides talking to it: merge or discard its
- * branch, and stop its run. Whether it can be done now is what the bot says
- * (`ThreadResponse.actions`), never what an old message still offers.
+ * What can be done to a session besides talking to it, and to what waits and
+ * is not a session. The bot says what can be done now (`ThreadResponse.actions`,
+ * `WaitingItem.actions`), and what a button says is in lib/doing.ts.
  */
 
-/** Does it: the tap's own id, what, and to which run. Rejects when it did not count. */
-export type Act = (id: string, action: SessionAction, run: string) => Promise<unknown>;
+const NOTHING: Acting<SessionAction> = { offer: { target: () => null, busy: () => false, said: null }, attempt: null, start: () => {} };
 
-/** One tap, until the page itself says what came of it. */
-interface Attempt {
-  id: string;
-  action: SessionAction;
-  run: string;
-  /** `unsure`: no answer came, so it can have arrived all the same. */
-  state: "sending" | "sent" | "refused" | "unsure";
-  problem: string | null;
-  /** What the bot offered when it took it. Null once it took too long to wait for something else. */
-  seen: ThreadActions | null;
+/** Of the session that is open. */
+export const ActingContext = createContext<Acting<SessionAction>>(NOTHING);
+
+/** What the bot says that can be done to a session now. */
+export const sessionOffer = (actions: ThreadActions): Offer<SessionAction> => ({
+  said: actions,
+  busy: (action) => (action === "merge" || action === "discard") && actions.branch?.busy === true,
+  target(action, from) {
+    switch (action) {
+      case "stop":
+        return actions.stop;
+      case "merge":
+      case "discard":
+        return actions.branch?.instance_id ?? null;
+      case "branch":
+        return (from === undefined ? actions.can.branch : actions.answers[from]) ?? null;
+      default:
+        return actions.can[action] ?? null;
+    }
+  },
+});
+
+/** The page of a session, for `useSessionAct`. A list has none: there you stay where you are. */
+interface OwnPage {
+  refresh: (() => void) | undefined;
 }
-
-interface Acting {
-  actions: ThreadActions;
-  attempt: Attempt | null;
-  start(action: SessionAction, run: string): void;
-}
-
-/** Null where nothing can be sent. */
-export const ActingContext = createContext<Acting | null>(null);
-
-/** After this long it is offered again, when nothing else came of it. */
-const PATIENCE = 20_000;
-
-function isOver({ action, run, state, seen }: Attempt, actions: ThreadActions): boolean {
-  const { stop, branch } = actions;
-  const offered = action === "stop" ? stop : (branch?.instance_id ?? null);
-  const busy = action !== "stop" && branch?.busy === true;
-  switch (state) {
-    case "sending":
-      return false;
-    case "sent":
-      return !busy && (seen === null || (action === "stop" ? offered !== run : actions !== seen));
-    // It did arrive, or there is nothing left to try again.
-    case "unsure":
-      return busy || offered !== run;
-    // Why not stays to be read, until there is something else to do.
-    case "refused":
-      return busy || (offered !== null && offered !== run);
-  }
-}
-
-/** Belongs to the thread and not to a button: the button can go while it is still being done. */
-export function useActing(act: Act | null, actions: ThreadActions): Acting | null {
-  const [attempt, setAttempt] = useState<Attempt | null>(null);
-  const newest = useRef(actions);
-  useEffect(() => {
-    newest.current = actions;
-  }, [actions]);
-  const over = attempt !== null && isOver(attempt, actions);
-  if (over) setAttempt(null);
-  useEffect(() => {
-    if (attempt?.state !== "sent" || attempt.seen === null) return;
-    const timer = window.setTimeout(() => setAttempt((now) => (now === attempt ? { ...now, seen: null } : now)), PATIENCE);
-    return () => window.clearTimeout(timer);
-  }, [attempt]);
-  if (!act) return null;
-
-  const start = (action: SessionAction, run: string) => {
-    // One the bot may have taken is the same tap once more. One it took is not.
-    const again = attempt?.state === "unsure" && attempt.action === action && attempt.run === run;
-    const id = again ? attempt.id : newId();
-    const settle = (state: Attempt["state"], problem: string | null) =>
-      setAttempt((now) => (now?.id === id ? { ...now, state, problem, seen: newest.current } : now));
-    setAttempt({ id, action, run, state: "sending", problem: null, seen: null });
-    act(id, action, run).then(
-      () => settle("sent", null),
-      (error: unknown) => {
-        const problem = whyNotSent(error);
-        settle(problem === UNKNOWN ? "unsure" : "refused", problem);
-      },
-    );
-  };
-  return { actions, attempt: over ? null : attempt, start };
-}
-
-const isGoing = (attempt: Attempt | null): attempt is Attempt => attempt?.state === "sending" || attempt?.state === "sent";
 
 /**
- * The second question before something is lost. It is about one run: when
- * something else is offered in the meantime, it is not asked any more.
+ * Has the bot do something to a session, and does here what comes with it:
+ * like after a message you leave one that gets to work.
  */
-function useConfirm(run: string | null) {
-  const [asked, setAsked] = useState<string | null>(null);
-  const goBack = useRef(false);
-  return {
-    open: run !== null && asked === run,
-    ask: () => setAsked(run),
-    close(back: boolean) {
-      goBack.current = back;
-      setAsked(null);
-    },
-    /** On the button that asks: after Cancel that is where you were. */
-    opener(button: HTMLButtonElement | null) {
-      if (!button || !goBack.current) return;
-      goBack.current = false;
-      button.focus();
-    },
+export function useSessionAct(session: Heading | null, page?: OwnPage): Act<SessionAction> {
+  const login = use(LoginContext);
+  const show = use(NoteContext);
+  const here = useHere();
+  const leave = useLeave();
+  return async (tap, { action, target, from, words }) => {
+    if (!login || !session) return onlySample();
+    const { id, title, repo } = session;
+    const { thread_id: to, at } = await login.act(id, tap, { action, target, from: from ?? null }).finally(() => {
+      page?.refresh?.();
+      askAgain();
+    });
+    if (action === "branch") {
+      if (here()) window.location.hash = threadHref(to);
+      else show({ text: `A new session from ${title} is ready`, href: threadHref(to) });
+      return;
+    }
+    if (words.works) login.outbox.went({ threadId: id, title, repo, at });
+    const over = words.works === true || action === "queue" || action === "close";
+    if (words.done !== undefined && (over || !page)) show({ text: `${title || "This session"} ${words.done}`, href: threadHref(id) });
+    if (over && page) leave();
   };
 }
 
-/** `question`: the id of what it asks. */
-function Confirm({ question, yes, onYes, onCancel }: { question: string; yes: string; onYes(): void; onCancel(): void }) {
-  const cancel = useRef<HTMLButtonElement>(null);
-  // Not on the other one: Enter must not go through on its own.
-  useEffect(() => cancel.current?.focus(), []);
+/** `need`: it stands out, because it waits for you. */
+function Card({ ref, label, title, status, need, children, options }: {
+  ref?: Ref<HTMLElement>;
+  label: string;
+  title: ReactNode;
+  status: Status;
+  need: boolean;
+  children?: ReactNode;
+  options: ReactNode;
+}) {
   return (
-    <div role="group" aria-labelledby={question} className="flex flex-wrap gap-[0.5625rem] *:flex-1 *:whitespace-nowrap">
-      <Button variant="primary" onClick={onYes}>
-        {yes}
-      </Button>
-      <Button ref={cancel} onClick={onCancel}>
-        Cancel
-      </Button>
-    </div>
-  );
-}
-
-const CARD = "rounded-[1.125rem] p-4 outline-none";
-const NEED = "bg-linear-to-b from-need-from to-need-to pt-[0.9375rem] text-need-text";
-
-const Name = ({ children }: { children: string }) => <span className="font-mono text-[0.9em] wrap-anywhere">{children}</span>;
-
-function progress(attempt: Attempt | null, { name, into }: BranchAction): ReactNode {
-  const branch = <Name>{name}</Name>;
-  if (!attempt) return <>{branch} is being merged or discarded</>;
-  const sending = attempt.state === "sending";
-  if (attempt.action === "discard") return sending ? <>Asking to discard {branch}</> : <>Discarding {branch}</>;
-  if (sending) return <>Asking to merge {branch}</>;
-  return into === null ? <>Merging {branch}</> : <>Merging {branch} into <Name>{into}</Name></>;
-}
-
-/** A branch that is ready: merge it or throw it away. */
-function Branch({ branch, discordUrl }: { branch: BranchAction; discordUrl: string }) {
-  const acting = use(ActingContext);
-  const card = useRef<HTMLElement>(null);
-  const question = useId();
-  const { instance_id: run, name, into, busy } = branch;
-  const confirm = useConfirm(run);
-  const attempt = acting?.attempt && acting.attempt.action !== "stop" ? acting.attempt : null;
-  const going = isGoing(attempt) ? attempt : null;
-  const start = (action: SessionAction) => {
-    // What was tapped goes away.
-    card.current?.focus({ preventScroll: true });
-    confirm.close(false);
-    acting?.start(action, run);
-  };
-  if (busy || going) {
-    return (
-      <section ref={card} tabIndex={-1} aria-label="Branch" className={cn(CARD, "flex gap-3 bg-card text-[0.9375rem]")}>
-        <StatusIcon status={statusOf("running")} hidden />
-        <p role="status" className="min-w-0 flex-1 wrap-anywhere">
-          {progress(going, branch)}
-        </p>
-      </section>
-    );
-  }
-  return (
-    <section ref={card} tabIndex={-1} aria-label="Branch" className={cn(CARD, NEED, "flex flex-col gap-3.5")}>
+    <section
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      aria-label={label}
+      className={cn(CARD, need ? NEED : "border bg-card", "flex flex-col gap-3.5")}
+    >
       <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
-        <StatusIcon status={{ tone: "need", label: "Needs you", Icon: GitMerge }} />
-        <div id={question} className="min-w-0 flex-1">
-          <h2 className="font-semibold">{confirm.open ? "Discard this work?" : "Merge this work?"}</h2>
-          <p className="text-[0.9375rem] wrap-anywhere">
-            {confirm.open ? (
-              <>
-                That deletes <Name>{name}</Name> and everything on it, and it can't be undone.
-              </>
-            ) : (
-              <>
-                It is on <Name>{name}</Name>
-                {into !== null && (
-                  <>
-                    {" "}
-                    and goes into <Name>{into}</Name>
-                  </>
-                )}
-              </>
-            )}
-          </p>
+        <StatusIcon status={status} hidden={!need} />
+        <div className="min-w-0 flex-1 space-y-1">
+          <h2 className="font-semibold wrap-anywhere">{title}</h2>
+          {children}
         </div>
       </div>
-      {!acting ? (
-        <DiscordLink href={discordUrl} variant="need" className="w-full">
-          Merge or Discard in Discord
-        </DiscordLink>
-      ) : confirm.open ? (
-        <Confirm question={question} yes="Discard the work" onYes={() => start("discard")} onCancel={() => confirm.close(true)} />
-      ) : (
-        <div className="flex flex-wrap gap-[0.5625rem] *:flex-1">
-          <Button variant="need" onClick={() => start("merge")}>
-            Merge
-          </Button>
-          <Button ref={confirm.opener} onClick={confirm.ask}>
-            Discard
-          </Button>
-        </div>
-      )}
-      <p role="status" className="text-sm empty:hidden">
-        {attempt?.problem}
-      </p>
+      {options}
     </section>
   );
 }
 
-/**
- * The end of a thread: its branch, when that can be merged or discarded.
- * `elsewhere` is what only Discord offers for it, by button label.
- */
-export function BranchCard({ branch, elsewhere, discordUrl }: {
-  branch: BranchAction | null;
-  elsewhere: readonly string[];
-  discordUrl: string;
-}) {
+const Name = ({ children }: { children: string }) => <span className="font-mono text-[0.9em] wrap-anywhere">{children}</span>;
+
+/** A branch that is ready: merge it or throw it away. `again`: that was tried, and another way on goes first. */
+function Branch({ branch: { instance_id: target, name, into, busy }, again }: { branch: BranchAction; again: boolean }) {
   const acting = use(ActingContext);
-  const attempt = acting?.attempt;
-  // Where it was tapped is gone, and why it was refused is not said anywhere else.
-  const homeless = attempt?.problem && (attempt.action === "stop" ? acting?.actions.stop !== attempt.run : !branch);
+  const place = useRef<HTMLElement>(null);
+  const options: Option<SessionAction>[] = [
+    { action: "merge", target, words: SESSION.merge },
+    {
+      action: "discard",
+      target,
+      words: SESSION.discard,
+      confirm: {
+        ...SESSION.discard.confirm!,
+        more: (
+          <p>
+            That deletes <Name>{name}</Name> and everything on it, and it can't be undone.
+          </p>
+        ),
+      },
+    },
+  ];
+  const attempt = attemptOf(acting, options);
+  if (busy || isGoing(attempt)) {
+    const { asking, going } = attempt?.option.words ?? { asking: "", going: "It is being merged or discarded" };
+    return (
+      <Card
+        ref={place}
+        label="Branch"
+        title={
+          <span role="status">
+            {attempt?.state === "sending" ? asking : going}: <Name>{name}</Name>
+          </span>
+        }
+        status={statusOf("running")}
+        need={false}
+        options={null}
+      />
+    );
+  }
+  return (
+    <Card
+      ref={place}
+      label="Branch"
+      title={again ? "Or try the merge once more" : "Merge this work?"}
+      status={again ? { tone: "quiet", label: "Branch", Icon: GitMerge } : { tone: "need", label: "Needs you", Icon: GitMerge }}
+      need={!again}
+      options={<Options acting={acting} options={options} need={!again} place={place} />}
+    >
+      <p className="text-[0.9375rem] wrap-anywhere">
+        It is on <Name>{name}</Name>
+        {into !== null && (
+          <>
+            {" "}
+            and goes into <Name>{into}</Name>
+          </>
+        )}
+      </p>
+    </Card>
+  );
+}
+
+/** Those the bot offers now. */
+const offered = (actions: ThreadActions["can"], words: { readonly [action in MoreAction]?: Option<SessionAction>["words"] }) =>
+  (Object.keys(words) as MoreAction[]).flatMap((action): Option<SessionAction>[] => {
+    const target = actions[action];
+    return target === undefined ? [] : [{ action, target, words: words[action]! }];
+  });
+
+/** A start that waits, and not a session that waits for something. */
+const isHeldStart = ({ why }: RestingItem): boolean => why === "usage" || why === "brake" || why === "restart";
+const waitWords = (resting: RestingItem | null) => {
+  const { start_now, stop_waiting } = !resting || isHeldStart(resting) ? HELD_START : SESSION;
+  return { start_now, stop_waiting };
+};
+
+/** What the session waits for, and what can be done about that. */
+function Wait({ view: { resting, item, actions } }: { view: ThreadView }) {
+  const acting = use(ActingContext);
+  const now = useData().now();
+  const asks = actions.can.queue !== undefined;
+  const { start_now, stop_waiting } = waitWords(asks ? null : resting);
+  const options = offered(actions.can, { start_now, ...(asks && { queue: SESSION.queue }), stop_waiting });
+  if (!resting && options.length === 0) return null;
+  const need = asks || item?.kind === "late_wait" || item?.kind === "owner_wait";
+  const title = item && need ? waitingText(item, now) : resting ? restText(resting, now) : "This has not started yet";
+  return (
+    <Card
+      label="Waiting"
+      title={title}
+      status={item && need ? waitingStatus(item.kind) : { tone: "quiet", label: "Waiting", Icon: Hourglass }}
+      need={need}
+      options={options.length > 0 && <Options acting={acting} options={options} need={need} />}
+    />
+  );
+}
+
+/** What a session stands still at, and the way on from there. */
+const STUCK = {
+  resume: { kind: "resume_parent", title: "The sessions it started are done" },
+  continue: { kind: "chain_paused", title: "The chain is paused" },
+  resolve: { kind: "merge_failed", title: "This could not be merged" },
+  retry: { kind: "failed_run", title: "The last run did not finish" },
+} as const;
+
+function GoOn({ view: { item, actions } }: { view: ThreadView }) {
+  const acting = use(ActingContext);
+  const { resume, continue: goOn, resolve, retry } = SESSION;
+  const options = offered(actions.can, { resume, continue: goOn, resolve, retry });
+  const [first] = options;
+  if (!first) return null;
+  const { kind, title } = STUCK[first.action as keyof typeof STUCK];
+  const need = item?.kind === kind;
+  return (
+    <Card
+      label="Going on"
+      title={title}
+      status={need ? waitingStatus(kind) : { tone: "quiet", label: "Stopped", Icon: statusOf("stalled").Icon! }}
+      need={need}
+      options={<Options acting={acting} options={options} need={need} />}
+    >
+      {need && item.detail && kind !== "resume_parent" && <p className="text-[0.9375rem] wrap-anywhere">{item.detail}</p>}
+    </Card>
+  );
+}
+
+/** The bot itself restarts with this, and then nothing answers for a while. */
+const restarts = ({ kind, about }: WaitingItem): boolean =>
+  kind === "update_ready" || about.some(({ what, lines }) => what === "command" && lines.join() === "self");
+
+/** What is going on with it, whoever asked for that. */
+export const itemGoing = (item: WaitingItem): string =>
+  restarts(item) ? "The bot updates and restarts" : item.kind === "peer_run_once" ? ITEM.run.going : ITEM.deploy.going;
+
+/** Once more, by name: which key goes to which project. */
+function handingOver({ about }: WaitingItem) {
+  const said = (which: string) => about.find(({ what }) => what === which)?.lines[0];
+  const [key, project] = [said("key"), said("project")];
+  return key && project ? { ...ITEM.allow.confirm!, title: `Let ${project} use ${key}?` } : undefined;
+}
+
+/** What can be done about something that is not a session. */
+export function useItemActing(item: WaitingItem, refresh?: () => void): { acting: Acting<ItemAction>; options: Option<ItemAction>[] } {
+  const login = use(LoginContext);
+  const show = use(NoteContext);
+  const target = item.stamp ?? item.key;
+  const offer: Offer<ItemAction> = {
+    said: item,
+    busy: () => item.busy,
+    target: (action) => (item.actions.includes(action) ? target : null),
+  };
+  const act: Act<ItemAction> = async (tap, { action, words }) => {
+    if (!login) return onlySample();
+    await login.actOn(item.key, tap, action, item.stamp).finally(() => {
+      refresh?.();
+      askAgain();
+    });
+    if ((action === "deploy" || action === "apply") && restarts(item)) expectRestart();
+    if (words.done !== undefined) show({ text: words.done });
+  };
+  const restarting = item.busy && restarts(item);
+  useEffect(() => {
+    if (restarting) expectRestart();
+  }, [restarting]);
+  const options = item.actions.map((action) => ({
+    action,
+    target,
+    words: ITEM[action],
+    ...(action === "allow" && { confirm: handingOver(item) }),
+  }));
+  return { acting: useActing(act, offer), options };
+}
+
+/** A question that came from the session, and is not in its conversation: it wants a key. */
+function Asked({ item, refresh }: { item: WaitingItem; refresh: () => void }) {
+  const now = useData().now();
+  const { acting, options } = useItemActing(item, refresh);
+  return (
+    <Card
+      label="Request"
+      title={waitingText({ ...item, detail: "" }, now)}
+      status={waitingStatus(item.kind)}
+      need
+      options={<Options acting={acting} options={options} need />}
+    >
+      <ItemFacts item={item} />
+    </Card>
+  );
+}
+
+/** The end of a session: what waits for you there, and what can be done about it. */
+export function ThreadEnd({ view }: { view: ThreadView }) {
+  const { offer, attempt } = use(ActingContext);
+  const { item, actions, refresh } = view;
+  // Where it was tapped can be gone, and then nothing else says why it did not count.
+  const gone = attempt !== null && offer.target(attempt.option.action, attempt.option.from) !== attempt.option.target;
   return (
     <div className="mt-5 space-y-3 empty:hidden">
-      {branch && <Branch branch={branch} discordUrl={discordUrl} />}
-      {!branch && elsewhere.length > 0 && (
-        <section aria-label="Branch" className={cn(CARD, NEED, "space-y-3.5")}>
-          <div className="flex gap-3 text-[0.96875rem] leading-[1.45]">
-            <StatusIcon status={statusOf("waiting")} />
-            <p className="min-w-0 flex-1">This waits for you, and only Discord can do it now</p>
-          </div>
-          <DiscordLink href={discordUrl} variant="need" className="w-full">
-            {elsewhere.join(" or ")} in Discord
-          </DiscordLink>
-        </section>
-      )}
-      {homeless && (
+      {actions.can.resolve !== undefined && <GoOn view={view} />}
+      {actions.branch && <Branch branch={actions.branch} again={actions.can.resolve !== undefined} />}
+      {item && item.actions.length > 0 && <Asked key={item.key} item={item} refresh={refresh} />}
+      <Wait view={view} />
+      {actions.can.resolve === undefined && <GoOn view={view} />}
+      {gone && attempt.problem && (
         <p role="status" className="rounded-[1.125rem] bg-card p-4 text-[0.9375rem] text-medium wrap-anywhere">
           {attempt.problem}
         </p>
@@ -261,39 +324,130 @@ export function BranchCard({ branch, elsewhere, discordUrl }: {
 /** At the bottom of the panel of a run that is going. */
 export function StopRun() {
   const acting = use(ActingContext);
-  const place = useRef<HTMLDivElement>(null);
-  const question = useId();
-  const run = acting?.actions.stop ?? null;
-  const confirm = useConfirm(run);
-  if (!acting || run === null) return null;
-  const attempt = acting.attempt?.action === "stop" ? acting.attempt : null;
-  const stop = () => {
-    place.current?.focus({ preventScroll: true });
-    confirm.close(false);
-    acting.start("stop", run);
-  };
+  const target = acting.offer.target("stop");
+  if (target === null) return null;
   return (
-    <div ref={place} tabIndex={-1} className="flex flex-col gap-3 border-t bg-card p-4 pt-3 outline-none">
-      {confirm.open ? (
-        <>
-          <p id={question} className="text-[0.9375rem] leading-[1.45]">
-            Stop this run? It ends where it is now.
-          </p>
-          <Confirm question={question} yes="Stop the run" onYes={stop} onCancel={() => confirm.close(true)} />
-        </>
-      ) : (
-        !isGoing(attempt) && (
-          <Button ref={confirm.opener} className="w-full" onClick={confirm.ask}>
-            <Square aria-hidden />
-            Stop
-          </Button>
-        )
-      )}
-      <p role="status" className="text-sm text-medium empty:hidden">
-        {attempt?.state === "sending" && "Asking to stop"}
-        {attempt?.state === "sent" && "Stopping"}
-        {attempt?.problem}
-      </p>
+    <div className="border-t bg-card p-4 pt-3">
+      <Options
+        acting={acting}
+        options={[{ action: "stop", target, words: SESSION.stop, icon: <Square aria-hidden /> }]}
+      />
     </div>
+  );
+}
+
+/** On an answer: a new session that knows everything up to there. `message`: of the answer. */
+export function BranchFrom({ message }: { message: string }) {
+  const acting = use(ActingContext);
+  const target = acting.offer.target("branch", message);
+  if (target === null) return null;
+  const option: Option<SessionAction> = { action: "branch", target, words: SESSION.branch, from: message };
+  const attempt = attemptOf(acting, [option]);
+  const problem = attempt?.problem;
+  return (
+    <>
+      <Button
+        variant="icon"
+        aria-label="New session from this answer"
+        disabled={isGoing(attempt)}
+        className="-my-3 [&>svg]:size-[1.125rem]"
+        onClick={() => acting.start(option)}
+      >
+        <Split aria-hidden className="rotate-90" />
+      </Button>
+      <p role="status" className="min-w-0 basis-full text-sm text-medium empty:hidden">
+        {isGoing(attempt) ? attempt.option.words.going : problem}
+      </p>
+    </>
+  );
+}
+
+/** What opens a sheet with more to do, at the end of a row or a header. */
+function MoreButton({ label, title, line, acting, options, className }: {
+  label: string;
+  title: string;
+  line: string;
+  acting: Acting<SessionAction>;
+  options: readonly Option<SessionAction>[];
+  className?: string;
+}) {
+  const sheet = useSheet();
+  return (
+    <>
+      <Button
+        variant="icon"
+        aria-haspopup="dialog"
+        aria-label={label}
+        // Over the link that covers a whole row.
+        className={cn("relative [&>svg]:size-5", className)}
+        onClick={sheet.open}
+      >
+        <Ellipsis aria-hidden />
+      </Button>
+      <Sheet dialog={sheet.dialog} title={title} line={line} close={sheet.close}>
+        {sheet.opened > 0 && (
+          <Options key={sheet.opened} acting={acting} options={options} rows />
+        )}
+      </Sheet>
+    </>
+  );
+}
+
+/** What closing leaves undone, one line each. */
+const leftOpen = ({ open, branch }: ThreadActions): string[] => [
+  ...(branch ? [`The branch ${branch.name} is not merged`] : []),
+  ...open,
+];
+
+/** What can be done to a whole session, whatever is going on in it. */
+export function SessionMenu({ session, actions, refresh }: { session: Heading; actions: ThreadActions; refresh: (() => void) | undefined }) {
+  const act = useSessionAct(session, { refresh });
+  const acting = useActing(act, sessionOffer(actions));
+  const left = leftOpen(actions);
+  const options = offered(actions.can, { branch: SESSION.branch, close: SESSION.close }).map((option) =>
+    option.action === "close" && left.length > 0
+      ? {
+          ...option,
+          confirm: {
+            ...CLOSE_ANYWAY,
+            more: (
+              <>
+                <p>This is still open:</p>
+                <ul className="list-disc space-y-1 ps-5">
+                  {left.map((line, n) => (
+                    <li key={n}>{line}</li>
+                  ))}
+                </ul>
+              </>
+            ),
+          },
+        }
+      : option,
+  );
+  if (options.length === 0) return null;
+  return <MoreButton label="More" title={session.title} line={session.repo} acting={acting} options={options} className="-me-2" />;
+}
+
+/** The same for a session that waits, from its row in a list. */
+export function WaitMenu({ item }: { item: RestingItem }) {
+  const { id: target, thread_id: id, title, repo, can } = item;
+  const now = useData().now();
+  const act = useSessionAct({ id, title, repo });
+  const acting = useActing<SessionAction>(act, {
+    said: item,
+    busy: () => false,
+    target: (action) => ((can as SessionAction[]).includes(action) ? target : null),
+  });
+  if (can.length === 0) return null;
+  const words = waitWords(item);
+  return (
+    <MoreButton
+      label={`Options: ${title || "this session"}`}
+      title={title || "This session"}
+      line={restText(item, now)}
+      acting={acting}
+      options={can.map((action) => ({ action, target, words: words[action] }))}
+      className="-my-2 -me-3"
+    />
   );
 }

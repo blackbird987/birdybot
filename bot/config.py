@@ -1529,6 +1529,9 @@ MAX_CONSEC_WAKES: int = 25                # stop a never-completing poll loop
 # as a notice-only check.
 WAKE_FALLBACK_DELAY_SECS: int = 180
 
+# How much of a wake's reason is kept with it, for the line the own app shows.
+WAKE_REASON_CHARS: int = 160
+
 # --- Watches: an event-triggered self-wake ----------------------------------
 # A wake fires on a clock, so a session facing a 40-minute job has to GUESS a
 # delay. A watch fires on the job itself: the bot polls the process (or a
@@ -3134,6 +3137,8 @@ poll loop of short wakes just to stay under a day.
 after the delay — that is how you continue; it is not optional decoration.
 - To poll a still-running job, emit a fresh [BOT_CMD: /wake] each time you wake, \
 and stop once the job is done and you've reported the result.
+- Add needs=you when the wait can only end by something the user has to do (a \
+login, a label, a file); the thread then stays on their list.
 - Put the [BOT_CMD: /wake] line at the top level of your message — NOT indented \
 inside a ``` code block or quoted with > (a fenced/quoted example is ignored on \
 purpose, so it can be discussed without firing).
@@ -3184,6 +3189,8 @@ wrong or omit it and the user still sees elapsed time and the log's last line.
 the plan: if it expires \
 you are resumed anyway and told the job did NOT finish, so you can decide \
 whether to keep waiting or report.
+- needs=you works here too, for a job that only goes on once the user does \
+something.
 - Same quoting rules as /wake — top level, not inside ``` or after >.
 - Use /wake for everything else: a deploy to propagate, an external API to \
 settle, anything with no local process to point at.

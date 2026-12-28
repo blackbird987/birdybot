@@ -568,6 +568,32 @@ def arm_snooze_store() -> None:
         check(list(store.list_snoozes()) == ["2", "3"] and store.get_snooze("5") is None, "one can be dropped")
 
 
+def arm_own_app() -> None:
+    print("what only the own app asks for")
+    from bot.engine.waiting import KIND_BY_NAME, WaitingItem
+    day = 86400
+    s = FakeStore()
+    s.instances = [inst("new", "s1", needs_input=True, ago=day), inst("old", "s2", needs_input=True, ago=4 * day),
+                   inst("lost", "s3", status="failed", error="boom", ago=10 * day), inst("said", "s4", ago=4 * day),
+                   inst("gone", "s5", needs_input=True, ago=4 * day)]
+    th = {f"t{n}": {"session_id": f"s{n}", "topic": f"T{n}"} for n in (1, 2, 3)}
+    th["t4"] = {"session_id": "s4", "topic": "T4", "last_turn_at": NOW - 4 * day}
+    check([i.thread_id for i in run(s, forum(th))] == ["t1"], "Discord drops a question after three days, and a failure")
+    got = run(s, forum(th), inbox_for=2 * day)
+    check([(i.thread_id, i.kind) for i in got] == [("t1", "question"), ("t2", "question"), ("t3", "failed_run")],
+          f"the app keeps them, and no answer that asked nothing (got {[(i.thread_id, i.kind) for i in got]})")
+
+    rest = [WaitingItem("late_wait", "late:t2", repo="a", thread_id="t2", since=NOW - 60),
+            WaitingItem("late_wait", "late:t1", repo="a", thread_id="t1", since=NOW - 60),
+            WaitingItem("start_pick", "start:1", repo="a", thread_id="t3", since=NOW - 60)]
+    got = {i.thread_id: i.kind for i in run(s, forum(th), inbox_for=2 * day, also=rest)}
+    check(got == {"t1": "question", "t2": "late_wait", "t3": "start_pick"},
+          f"in a thread, what still asks goes before what is too old to (got {got})")
+    s.instances.insert(0, inst("busy", "s3", status="running", ago=0))
+    check("t3" not in {i.thread_id for i in run(s, forum(th), inbox_for=2 * day, also=rest)}, "and a run before all of it")
+    check(not {i.kind for i in rest} & set(KIND_BY_NAME), "Discord has no word for them, so none may get there")
+
+
 def _many(n: int, title: str = "Topic") -> list:
     from bot.engine.waiting import WaitingItem
     ks = ["question", "failed_run", "chain_paused", "ready_to_merge"]
@@ -726,6 +752,7 @@ def main() -> int:
     arm_records()
     arm_snooze()
     arm_snooze_store()
+    arm_own_app()
     arm_render()
     arm_digest_stable()
     print()

@@ -12,7 +12,7 @@ import { Button, buttonVariants } from "./ui/button";
 function Projects({ repos, close }: { repos: readonly RepoSummary[]; close: () => void }) {
   const [text, setText] = useState("");
   const found = byRecent(named(repos, text));
-  if (repos.length === 0) return <Empty>No projects yet. Add one in Discord with /repo add.</Empty>;
+  if (repos.length === 0) return <Empty>No projects yet. A project is added by asking any session for it.</Empty>;
   return (
     <form
       role="search"
@@ -55,18 +55,25 @@ function Projects({ repos, close }: { repos: readonly RepoSummary[]; close: () =
           ))}
         </ul>
       </Panel>
+      <p className="px-2 pt-3 text-sm text-muted-foreground">Not here yet? Ask any session to add the project.</p>
     </form>
   );
 }
 
-/** From where every project is: first which one. */
-export function NewSession({ repos }: { repos: readonly RepoSummary[] }) {
+/** From where every project is: first which one. `short`: where there is little room. */
+export function NewSession({ repos, short = false }: { repos: readonly RepoSummary[]; short?: boolean }) {
   const sheet = useSheet();
   return (
     <>
-      <Button variant="primary" aria-haspopup="dialog" onClick={sheet.open} className="shrink-0">
+      <Button
+        variant="primary"
+        aria-haspopup="dialog"
+        aria-label={short ? "New session" : undefined}
+        onClick={sheet.open}
+        className="shrink-0"
+      >
         <Plus aria-hidden />
-        New session
+        {short ? "New" : "New session"}
       </Button>
       <Sheet dialog={sheet.dialog} title="New session" line="In which project?" close={sheet.close}>
         {sheet.opened > 0 && <Projects key={sheet.opened} repos={repos} close={sheet.close} />}

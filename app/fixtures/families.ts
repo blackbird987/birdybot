@@ -1,5 +1,5 @@
 import type { LiveSession, ParentLink, ThreadState, ThreadSummary } from "../contract";
-import { daysAgo, fakeId, hoursAgo, minutesAgo, threadUrl } from "./build";
+import { daysAgo, fakeId, hoursAgo, minutesAgo } from "./build";
 
 /** The parents. The first one asks a question, see `waiting.ts`. */
 export const BOOKLET = { thread_id: fakeId(307), title: "Yearly booklet", repo: "tide-tables" };
@@ -16,7 +16,7 @@ export const thread = (
   more: Partial<Pick<ThreadSummary, "pinned" | "parent">> = {},
 ): ThreadSummary => ({
   id: fakeId(n), title, repo, state, last_line: lastLine, last_activity_at: last,
-  discord_url: threadUrl(fakeId(n)), pinned: false, parent: null, ...more,
+  pinned: false, parent: null, ...more,
 });
 
 /** Its page holds an answer with everything an answer can hold. */
@@ -84,7 +84,7 @@ const signs: ThreadSummary[] = [
 export const members: ThreadSummary[] = [...booklet, ...mossPages, ...signs];
 
 export const parents: ThreadSummary[] = [
-  thread(5000, "moss-atlas", MOSS_PAGES.title, "completed", "Wave 13 is out: the last two pages and three checks.", minutesAgo(4)),
+  thread(5000, "moss-atlas", MOSS_PAGES.title, "resting", "Wave 13 is out: the last two pages and three checks.", minutesAgo(4)),
   thread(430, "harbor", SIGNS.title, "completed", "All signs are at the printer.", daysAgo(4)),
 ];
 

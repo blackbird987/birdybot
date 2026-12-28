@@ -1,11 +1,14 @@
 import { createContext, use, useSyncExternalStore } from "react";
-import type { ChosenSettings, CodeResponse, KnownDevice, SentResponse, SessionAction } from "../../contract";
+import type {
+  ChosenSettings, CodeResponse, ItemAction, KnownDevice, SentResponse, SessionAction, StartResponse,
+} from "../../contract";
 import type { Outbox } from "./outbox";
+import { Unsendable } from "./refused";
 import { shellOf } from "./shell";
 
 /*
  * What lets this device in: a token the server gives once, in return for a
- * code from another device or from Discord. It is in localStorage and not in a
+ * code from another device or from the bot. It is in localStorage and not in a
  * cookie, because a cookie goes to every port of a machine and other things are
  * served there.
  */
@@ -61,6 +64,18 @@ export function createDevice(): Device {
   };
 }
 
+/** With sample data everything is there to be seen, and nothing happens. */
+export const onlySample = (): Promise<never> => Promise.reject(new Unsendable("This is sample data, so nothing happens."));
+
+/** One thing to do to a session. */
+export interface Doing {
+  action: SessionAction;
+  /** What the bot offered it for. */
+  target: string;
+  /** To branch from an answer that is not the last one: its message. */
+  from?: string | null;
+}
+
 export interface Login {
   device: Device;
   /** Hands in a code. Rejects when it is not taken, see `Refused` in refused.ts. */
@@ -76,8 +91,10 @@ export interface Login {
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */
   pick(threadId: string, id: string, button: string): Promise<SentResponse>;
-  /** Merges, discards or stops what `ThreadResponse.actions` named. `id` and rejecting like with `pick`. */
-  act(threadId: string, id: string, action: SessionAction, instanceId: string): Promise<SentResponse>;
+  /** Does what `ThreadResponse.actions` offered. `id` and rejecting like with `pick`. */
+  act(threadId: string, id: string, doing: Doing): Promise<StartResponse>;
+  /** The same for what waits and is not a session. `stamp`: what it said about the command it showed. */
+  actOn(key: string, id: string, action: ItemAction, stamp: string | null): Promise<SentResponse>;
   /** Puts a session off until then (unix seconds), or takes that back with null. `id` and rejecting like with `pick`. */
   snooze(threadId: string, id: string, until: number | null): Promise<SentResponse>;
   /** For what comes next in a session, null for the default. `id` and rejecting like with `pick`. */

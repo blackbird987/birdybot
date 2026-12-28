@@ -7,11 +7,11 @@ apps to install for Android and the Linux desktop, which are in `shells/`
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
-Discord lets the first device in, and any device that is in lets in the next. You can
-write to a session, tap one of its answers, merge or discard its branch, stop its run,
-choose its mode, effort and model, start a session in any project, and manage the
-devices. Every other action is a link to the Discord thread. The rules for colour, order,
-families and motion are in section 11 of the design doc.
+Discord lets the first device in, and any device that is in lets in the next. What the
+owner does with a button in Discord can be done here, and no screen links to Discord. What
+a device may do, and what that means for a lost phone, is in "The two doors for a button"
+of the server's note. What is not here is in its "Known limits". The rules for colour,
+order, families and motion are in section 11 of the design doc.
 
 "Live" is the second tab of a project: what the project itself puts out, built from
 blocks (`docs/design/live-page.md`). In the code that is `livePage`, `LiveCard` and
@@ -63,7 +63,11 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   archived or a family, `waiting.ts` holds names and order for what waits on the
   owner, `project.ts` picks a project's colour, `diff.ts` and `remark.ts` read
   code blocks and headings. `data.ts` is what the screens call for data, and
-  asks again while the page is visible. `client.ts` asks the server, `login.ts`
+  asks again while the page is visible. `doing.ts` has the words of every button and what
+  it asks first, `resting.ts` says what a session waits for and until when, `older.ts` turns
+  messages from before the log into items of a thread, `restart.ts` knows that the bot is
+  starting again, so no answer is no surprise, `wide.ts` whether there is room for the sidebar.
+  `client.ts` asks the server, `login.ts`
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
   on the phone until the thread shows it), `recorder.ts` records one voice clip,
   `clips.ts` has the limits of clips, `pictures.ts` those of pictures and makes one fit
@@ -87,9 +91,12 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   recording bar and the clips, `pictures.tsx` the picture button, paste and drop and the
   previews, `gallery.tsx` the pictures in a conversation, `viewer.tsx` one over the whole
   screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the
-  answers to tap, `actions.tsx` merge, discard and stop, `later.tsx` the menu to
-  put a session off, `not-sent.tsx` what did not get out, `entries.tsx` the inbox
-  itself. `sheet.tsx` is what slides up from the bottom, for every menu here,
+  answers to tap, `actions.tsx` what can be done with a session, `acting.tsx` the one way
+  a button asks, waits and says what came of it, `held.tsx` the question about a held
+  message, `item-facts.tsx` what a decision is about (a command, a key's name, commits),
+  `later.tsx` the menu to put a session off, `not-sent.tsx` what did not get out,
+  `entries.tsx` the list itself and the thin lines above it, `sidebar.tsx` that list next to
+  a page on a computer. `sheet.tsx` is what slides up from the bottom, for every menu here,
   `settings.tsx` mode, effort and model, `new-session.tsx` the way to a new session with
   the list of projects. `live/` draws the Live
   page: `blocks.tsx` has one component per kind of block, `card.tsx` is the section
@@ -114,7 +121,8 @@ Addresses:
 - `#/repo/<name>/ask` starts a session about the Live page, with
   `?card=<card>&row=<row>` about one result
 - `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open and
-  `#/thread/<id>?picture=<event>.<place>` one of its pictures
+  `#/thread/<id>?picture=<event>.<place>` one of its pictures (`old-<message>.<place>` for
+  one from before the log)
 - `#/devices` is devices and apps
 - `#/pair/<code>` fills in a pairing code. It leaves the address before the first
   request
@@ -134,8 +142,9 @@ Addresses:
 - An unknown kind is legal and shows as a plain line. That means the
   `ThreadEvent` schema also accepts a malformed known event, so check events of
   a known kind against `KnownEvent`.
-- What can be merged, discarded or stopped is only in a page's `actions`. A `merge:`,
-  `discard:` or `kill:` button in an event says nothing about now.
+- What can be done now is only in a page's `actions`, an item's `actions` or a waiting
+  session's `can`. A button in an event says nothing about now. What comes with an offer (a
+  target, a stamp) goes back with the tap as it was.
 - `progress` with state `started` has no `instance_id` yet. Join it to the later
   states by `message_id`.
 - An `inbound` event with a `client_id` was sent from the app. Its bubble goes
@@ -147,8 +156,8 @@ Addresses:
 - The log's `result_file` is a path on the machine. The server sends the file
   name only.
 - Text marked `untrusted` comes from another machine and is labelled as such.
-- Every text is untrusted input for the screen: no raw HTML, only http, https
-  and discord links, and no picture a text points at. What the page does show are the
+- Every text is untrusted input for the screen: no raw HTML, only http and https
+  links, and no picture a text points at. What the page does show are the
   pictures the bot itself kept (`pictures` on an event), and those come from the bot.
 
 ## Adding an event kind

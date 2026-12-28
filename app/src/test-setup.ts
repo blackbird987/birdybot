@@ -1,5 +1,6 @@
 import { act, cleanup, configure, getConfig } from "@testing-library/react";
-import { afterEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
+import { phone } from "./test-media";
 
 // For the same reason as `testTimeout` in vite.config.ts.
 configure({ asyncUtilTimeout: 10_000 });
@@ -14,6 +15,8 @@ configure({
   },
 });
 afterEach(cleanup);
+// The contract test runs without a page.
+if (typeof window !== "undefined") beforeEach(phone);
 
 // Vitest has these for the browser of a test, and they can't read the blobs of jsdom.
 URL.createObjectURL = () => "blob:test";

@@ -11,17 +11,24 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
+from bot.app_server.capture import Desk
 from bot.app_server.events import PictureRef
+from bot.app_server.offers import ItemAction
 from bot.pictures import Kind
 
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
-HELD = "held"  # it may hold a secret: the owner settles that in Discord
+HELD = "held"  # it may hold a secret: the owner settles that, here or in Discord
 State = Literal["sent", "held"]
 
 # Everything a device can have done to a session, and nothing gets added by
 # accident: there is no way to ask for any other button of the bot's.
-Action = Literal["merge", "discard", "stop"]
+Action = Literal["merge", "discard", "stop", "start_now", "stop_waiting", "queue", "retry", "continue",
+                 "resume", "resolve", "close", "branch"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
+
+# The answers to a message on hold. The last one only where it can be one.
+HoldChoice = Literal["secret", "not_secret", "private_key"]
+HOLD_CHOICES: tuple[HoldChoice, ...] = get_args(HoldChoice)
 
 # What a session can have of its own, by name. None is back to the default.
 Settings = Mapping[str, str | None]
@@ -32,6 +39,40 @@ Settings = Mapping[str, str | None]
 HEAR_SECS = 180.0
 # What the owner reads when ``Inbox.hears`` is false.
 NO_VOICE = "The bot can't write out voice: it has no OpenAI key."
+
+
+# Who said something in a thread before the log was there. "bot" is a note of the
+# bot's own, "session" an answer, "guest" anybody else.
+Who = Literal["owner", "guest", "session", "bot"]
+
+
+@dataclass(frozen=True)
+class OldPicture:
+    """A picture of an old message, by its place in there."""
+
+    at: int
+    width: int | None = None
+    height: int | None = None
+
+
+@dataclass(frozen=True)
+class OldMessage:
+    """One message from before the log. Its text has been through the filter."""
+
+    id: str
+    at: float
+    who: Who
+    text: str
+    pictures: tuple[OldPicture, ...] = ()
+
+
+@dataclass(frozen=True)
+class OldPage:
+    """Some old messages, oldest first, and where to go on: ask for what is
+    before ``cursor``. None when there is nothing before them."""
+
+    messages: tuple[OldMessage, ...] = ()
+    cursor: int | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +107,15 @@ class Start:
     settings: Settings = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class Question:
+    """What a message on hold waits for. Never with any part of what is in it."""
+
+    hold: str
+    text: str
+    choices: tuple[HoldChoice, ...]
+
+
 class NotSent(Exception):
     """Nothing was sent and nothing was started, so the same id may be used
     again. ``code`` is an ``ErrorCode`` of app/contract/api.ts."""
@@ -94,10 +144,26 @@ class Inbox(Protocol):
     async def pick(self, thread_id: str, client_id: str, button: str) -> State:
         """Tap a choice; ``button`` is its callback. Raises ``NotSent``."""
 
-    async def act(self, thread_id: str, client_id: str, action: Action, instance_id: str) -> State:
-        """Merge or discard the branch of a session, or stop its run.
-        ``instance_id`` is the one the app was offered, and ``stale`` is raised
-        when that is no longer what this would act on. Raises ``NotSent``."""
+    async def act(self, thread_id: str, client_id: str, action: Action, target: str,
+                  message_id: str | None = None) -> tuple[State, str]:
+        """Do what the app offers for a session. ``target`` is what it was offered
+        for (a run, a wake, an entry of the queue), and ``stale`` is raised when that
+        is no longer what this would act on. ``message_id`` is the answer to branch
+        from. Gives the thread too, a new one for a branch. Raises ``NotSent``."""
+
+    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None) -> State:
+        """The same for what waits for the owner next to the sessions, by the key of
+        its ``WaitingItem`` and the ``stamp`` it was shown with. Raises ``NotSent``."""
+
+    def desk(self) -> Desk:
+        """What of that is going on, and how it ended."""
+
+    def question(self, client_id: str) -> Question | None:
+        """What the message with this id waits for, while it is on hold."""
+
+    async def answer(self, client_id: str, answer_id: str, hold: str, choice: HoldChoice) -> State:
+        """Answer that question. ``HELD`` again when there is a next one. Raises
+        ``NotSent``, ``stale`` when it was answered in Discord."""
 
     async def snooze(self, thread_id: str, client_id: str, until: float | None) -> State:
         """Put a session off until then, or back in the inbox without a time.
@@ -122,11 +188,19 @@ class Inbox(Protocol):
 
     def thread_of(self, client_id: str) -> str | None:
         """The session that what has this id went to, or will go to. Empty while
-        that is being opened, None when nothing with this id is known."""
+        that is being opened and for what is about no session, None when nothing
+        with this id is known."""
 
     async def picture(self, thread_id: str, ref: PictureRef) -> bytes | None:
         """A picture out of a message in Discord, or None when it is not there
         any more. Raises when Discord could not be asked."""
+
+    async def older(self, thread_id: str, before: int) -> OldPage:
+        """What was said in this thread before the message with this id. Raises
+        when Discord could not be asked."""
+
+    async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
+        """The picture in this place of an old message, like ``picture``."""
 
     async def stop(self) -> None:
         """Take nothing new, and finish what is half way."""

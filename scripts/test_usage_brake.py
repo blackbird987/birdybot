@@ -54,7 +54,7 @@ from bot.discord import (  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
 from bot.engine import (  # noqa: E402
-    auto_fix, commands, instance_cmds, judge, pending, plan_usage, usage_brake, workflows,
+    auto_fix, commands, instance_cmds, judge, pending, plan_usage, usage_brake, watches, workflows,
 )
 from bot.engine.cmd_state import _get_channel_lock  # noqa: E402
 from bot.engine.directives import chain as chain_mod  # noqa: E402
@@ -435,13 +435,16 @@ async def case_scheduler() -> None:
     store.add_wake("look at the build", "100", past)
     ran: list[Instance] = []
     woken: list[tuple] = []
+    taps: list[str] = []
 
     async def run(instance, context=None, **_kw):
         ran.append(instance)
         return RunResult(session_id="s", result_text="done")
 
-    async def on_wake(channel_id, prompt):
+    async def on_wake(channel_id, prompt, *, owner_started=False):
         woken.append((channel_id, prompt))
+        if owner_started:
+            taps.append(channel_id)
         return "done"
 
     async def on_result(*_a):
@@ -457,6 +460,13 @@ async def case_scheduler() -> None:
           LOGS.rows)
     check(sum(s.next_run_at == past for s in store.list_schedules()) == 2, "both stay due")
     check("2 schedule(s) or wake(s)" in await usage_brake.status_text(store), "/brake lists them")
+    store.add_wake("look at the tests", "200", "2099-01-01T00:00:00+00:00")
+    watches.start_now(store, "200")
+    await scheduler._check_schedules()
+    await settle()
+    check(taps == ["200"] and not ran, "a wake the owner starts now is a tap, and is not held", (taps, ran))
+    check(not store.one_shot_wakes("200"), "and it is gone once it ran")
+    woken.clear()
     roomy()
     await scheduler._check_schedules()
     await settle()
@@ -1005,6 +1015,7 @@ async def case_never_held() -> None:
         "engine/commands.py", "engine/query.py", "engine/settings_cmds.py",
         "engine/directives/chain.py", "discord/fleet.py", "discord/idle.py",
         "discord/prompt_review.py", "discord/usage_gate.py",
+        "app_server/capture.py",  # only shows that it holds, and never decides a start
     }
     users = {str(p.relative_to(ROOT / "bot")) for p in (ROOT / "bot").rglob("*.py")
              if re.search(r"\busage_brake\b", p.read_text(encoding="utf-8"))

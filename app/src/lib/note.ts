@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useEffect, useRef } from "react";
 import type { About, Delivered } from "./outbox";
-import { goBack, homeHref, placeHref } from "./router";
+import { placeHref } from "./router";
+import { useAway } from "./wide";
 
 /** A line about what just happened, that goes away by itself. */
 export interface Note {
@@ -45,12 +46,13 @@ export function useHere(): () => boolean {
 }
 
 /**
- * For once something is sent: what works needs nobody to look at it, so back to
- * the page you came from. Nothing happens when you left this one already.
+ * For once something is sent: what works needs nobody to look at it, so away
+ * from this page. Nothing happens when you left it already.
  */
 export function useLeave(): () => void {
   const here = useHere();
+  const away = useAway();
   return useCallback(() => {
-    if (here()) goBack(homeHref());
-  }, [here]);
+    if (here()) away();
+  }, [here, away]);
 }
