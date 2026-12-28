@@ -94,7 +94,8 @@ Now `prepare` takes the first of these that can be used:
 1. **The one the newest final check made.** `VERIFY_PROMPT` ("Show it") has the
    check make it while the app still runs, save it in `.shots/` (a folder that
    ignores itself, so git never sees it and the worktree can still be removed)
-   and name it in its report as PICTURE and LOOK_AT.
+   and name it in its report as PICTURE (the full path, because the check may
+   be working in a subfolder) and LOOK_AT.
    `step_parse._verify_picture` reads them from the last report, and
    `on_verify` keeps them on the instance (`verify_picture`, `verify_look_at`,
    `verify_no_picture`), after a pass or a manual only.

@@ -57,7 +57,7 @@ from bot import config  # noqa: E402
 from bot.claude.types import (  # noqa: E402
     Instance, InstanceOrigin, InstanceStatus, InstanceType,
 )
-from bot.engine import lifecycle, recap, waiting  # noqa: E402
+from bot.engine import images, lifecycle, recap, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform.base import ButtonSpec, CardSpec, RequestContext  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
@@ -759,7 +759,6 @@ def _bytes(path: str | None) -> bytes | None:
 
 
 def case_check_picture(tmp: Path) -> None:
-    from bot.engine import images
     home = tmp / "cp"
     repo, tree = home / "repo", home / "tree"
     repo.mkdir(parents=True)
@@ -771,17 +770,24 @@ def case_check_picture(tmp: Path) -> None:
     _git(repo, "commit", "-qm", "base")
     _git(repo, "worktree", "add", "-q", "-b", "feature", str(tree))
 
-    # The folder is made by the very command the final check is given.
-    shots = tree / ".shots"
     told = re.search(r"`(mkdir -p \.shots [^`]*)`", config.VERIFY_PROMPT)
     _check("shots: the check is told how to make its folder", told is not None)
     shell = shutil.which("bash") or shutil.which("sh")
-    if told and shell:
-        subprocess.run([shell, "-c", told.group(1)], cwd=tree, check=True)
-    else:  # no shell on this machine
-        shots.mkdir()
-        (shots / ".gitignore").write_text("*\n")
+
+    def make_shots(where: Path) -> Path:
+        """The folder, made by the very command the final check is given."""
+        where.mkdir(exist_ok=True)
+        made = where / ".shots"
+        if told and shell:
+            subprocess.run([shell, "-c", told.group(1)], cwd=where, check=True)
+        else:  # no shell on this machine
+            made.mkdir()
+            (made / ".gitignore").write_text("*\n")
+        return made
+
+    shots, below = make_shots(tree), make_shots(tree / "app")
     new_png, old_png, work_png = b"\x89PNG new", b"\x89PNG old", b"\x89PNG from the work"
+    (below / "result.png").write_bytes(b"\x89PNG from below")
     (shots / "result.png").write_bytes(new_png)
     (shots / "old.png").write_bytes(old_png)
     (shots / "work.png").write_bytes(work_png)
@@ -810,6 +816,12 @@ def case_check_picture(tmp: Path) -> None:
            turn.told)
     _check("check picture: the log says so, once", said == "final check t-v2", said)
     kept = draft.image_path
+
+    # Made while working in a subfolder: found by the full path it is asked for.
+    d, said = _prepare(store, final, _Turn(), [old, ran(
+        "t-sub", "11:00", verify_picture=str(below / "result.png"))])
+    _check("check picture: from a subfolder, by its full path",
+           _bytes(d.image_path) == b"\x89PNG from below", said)
 
     # It decides without one too: an older picture never stands in for it.
     for iid, kw, why in (
@@ -1273,6 +1285,10 @@ def case_wiring() -> None:
            0 < v.find("## Step 5") < v.find("## Show it") < v.find("## Step 6: Cleanup"))
     _check("check prompt: it stays there for the bot to copy",
            v.find("## Show it") < v.find("Leave it there") < v.find("## Step 6: Cleanup"))
+    _check("check prompt: the real size limit, for a picture and a GIF alike",
+           f"result.png (or .gif), under {images.MAX_IMAGE_BYTES // 1_000_000} MB" in v)
+    _check("check prompt: the full path, a check may work in a subfolder",
+           "PICTURE: <full path, or" in v)
     _check("check prompt: named in the report, before SUMMARY",
            0 < v.rfind("RESULT: pass | fail") < v.rfind("PICTURE:") < v.rfind("LOOK_AT:")
            < v.rfind("SUMMARY:"))
