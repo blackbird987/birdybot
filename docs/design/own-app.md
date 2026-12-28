@@ -125,8 +125,10 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   (`shells.md`), and we do not work around such a policy. For Chrome a server makes a
   small app out of the manifest and Google Play installs it
   (https://chromium.googlesource.com/chromium/src/+/HEAD/chrome/browser/android/webapk/README.md),
-  so that may be allowed where an APK from elsewhere is not. It is not tried on a real
-  phone yet. The APK and the desktop app stay as they are.
+  so that may be allowed where an APK from elsewhere is not. **It works on that phone**
+  (the owner, 2026-12-28), installed from the page as it was before it had a manifest, which
+  can leave Chrome's own bar in the window. Installing it again is not tried. The APK and the
+  desktop app stay as they are.
   Two things follow from it. The manifest goes to that server, so take it that the address
   of the bot does too, but no login and nothing of a session. And when no app can be made,
   Chrome leaves a shortcut (https://web.dev/learn/pwa/installation): on the home screen
@@ -187,21 +189,36 @@ Discord keeps working at every step.
    Discord thread.
    **Merge, discard and stop, built 2026-12-25** (same doc, "Merge, discard and
    stop"). **An inbox, "Later" and voice, built 2026-12-25** (`needs-you.md`, "Snooze",
-   and `app-server.md`, "Voice" and "Https"). **Starting a session in any project, typed
+   and `app-server.md`, "Voice and pictures" and "Https"). **Starting a session in any project, typed
    or spoken, and choosing mode, effort and model, built 2026-12-25** (`app-server.md`,
    "Mode, effort and model"). **An app to install on Android and on the Linux desktop,
    and devices managed in the app itself, built 2026-12-25** (`shells.md`, and
    `app-server.md`, "Devices"). **Installing the page from Chrome, built 2026-12-27**
-   (section 4, "Client"). Starting sessions and changing settings were the most used
+   (section 4, "Client"). **Sending and seeing pictures, a session that opens at its latest
+   answer, and folded prompts and steps, built 2026-12-28** (section 11, and
+   `app-server.md`, "Voice and pictures"). Starting sessions and changing settings were the most used
    taps left in Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode,
-   12 for the effort, and nothing else reached 10. Not there yet: pictures, steer, retry,
-   search, approvals, a paused chain, push.
+   12 for the effort, and nothing else reached 10. Not there yet: steer, retry, search,
+   approvals, a paused chain, push.
 5. **Discord becomes one of two front ends**, and after that the owner leaves it
    (decided 2026-12-25). Guests stay on Discord. The app is owner-only, with no guest
    path.
 
 **What comes next, and why in this order:**
 
+- **No more ways out to Discord, a sidebar, and no "Needs you" section. Asked for on
+  2026-12-28, proposed, and waiting for a go.** The owner does not want to be sent to Discord
+  and thinks the section can go once there is a sidebar. What was proposed: one list, newest
+  first, where an icon says whether a session asks something, failed or is done, and where it
+  moves to the archive after 2 days without a reply and keeps its icon there; on a computer
+  that list is a sidebar with the session next to it, on a phone it is home. Every Discord
+  link makes way for the thing itself: send now, retry, continue a paused chain, close,
+  branch, approve a deploy, answer a key request, and older conversations loaded into the
+  app. It is a piece of its own for two reasons. Today some of those links are the only way
+  to settle something, so they cannot just be taken out. And it means that any connected
+  device can approve a deploy and give a session a stored key, which `app-server.md` treats
+  as a decision of its own. Two things would stay in Discord for now: logging in a Claude
+  account, and getting back in after every connected device is lost.
 - **Notifications.** Without them the owner still has to look at Discord to know that
   something needs them. The login is in the page's own storage, where the native code of
   the app cannot reach it, and it should stay there: it can do everything. So the page
@@ -261,7 +278,7 @@ The same drift will hit Discord once the owner moves, and guests stay there
 **Reading a session**
 
 - Session view: no 2000-character splits or truncated titles, collapsible tool
-  calls, colored diffs, inline images, a fixed mode/effort/model bar.
+  calls, colored diffs, inline images (**Status: built 2026-12-28**), a fixed mode/effort/model bar.
 - Answers as a headline with folded detail. The 1200-character reply limit
   exists only because Discord collapses long text.
 - Chain pipeline view (plan, check, build, review, verify, merge). Spawn waves
@@ -287,7 +304,8 @@ The same drift will hit Discord once the owner moves, and guests stay there
 
 - Model and effort chosen per message in the compose box.
 - Compose: voice (**Status: built 2026-12-25**, tap to record, several clips and typed
-  text in one message, written out only when it is sent), Android share target, paste images. Queued
+  text in one message, written out only when it is sent), pictures (**Status: built
+  2026-12-28**, from the phone, the camera, a paste or a drop), Android share target. Queued
   messages ("send when the build finishes").
 - Walkie-talkie mode: answers read back aloud for a hands-free back-and-forth.
 
@@ -296,7 +314,7 @@ The same drift will hit Discord once the owner moves, and guests stay there
 - Instant feel: local copy first, sync behind it. Replies that resume after a
   dropped connection.
 - An app to install, on Android and on the PC. **Status: built 2026-12-25**
-  (`shells.md`), not tried on a phone yet.
+  (`shells.md`). The owner uses the page installed from Chrome since 2026-12-28.
 - Push notifications with action buttons, see "What comes next" in section 5.
 - Long-press app icon shortcuts ("new session in <repo>") and a home-screen widget.
   Both are possible now that there is an Android app.
@@ -338,9 +356,9 @@ thom.chat (MIT, SvelteKit with Convex), z1-chat (resumable streaming).
 
 Phases 1 and 2 have code, and the first parts of 3 and 4. The server was checked
 on a copy of the live data (counts, timings and the shape of every answer) and the
-app in a desktop browser at phone size with an invented bot. The owner has the
-read-only app on their phone since 2026-12-24. Typing and tapping were only checked
-in that browser: how the text box behaves above a real phone keyboard is open. Merge,
+app in a desktop browser at phone size with an invented bot. The owner uses the app on
+their phone since 2026-12-24. Pictures, and where a session opens, were only checked in
+that browser: the photo picker, the camera and a pinch on a real phone are open. Merge,
 discard and stop were tried on a throwaway repo and on the invented bot, not yet on a
 real session. The usage numbers are one month of logs. What was and was not tried of the
 installed apps is in `shells.md`. The phase order comes from
@@ -410,6 +428,42 @@ wave join and others read that field as "a bot started this and waits for it",
 so a branch would vanish from "Needs you" and could join a wave. Threads
 branched before 2026-12-23 have no value, and only the app's server reads the
 field. `scripts/test_branched_from.py`
+
+**Opening a session** (`app/src/lib/newest.ts`, `app/src/components/newest.tsx`)
+
+- It opens at the start of the last answer, or at what it asks, or at what it is doing now
+  when there is no answer yet. Before 2026-12-28 it opened at the last message sent to it,
+  and in 78 of 117 real sessions that was a long automated prompt with all its steps under
+  it, so the owner had to scroll every time.
+- A session that was read before comes back at the old spot at once, from memory. When the
+  first fresh answer of the server has something newer than what was in sight then, the page
+  goes there, once and without animation. Only a new answer or a new open question counts,
+  never a new step or an edit.
+- That is the one time new content moves the page, and it does not happen once the owner has
+  scrolled, tapped or typed. What comes in later never moves it, and neither does coming back
+  to an app that was in the background. A round button above the text box leads to the newest
+  whenever that is out of sight.
+
+**Folding** (`promptKind` and `isStep` in `app/src/lib/turns.ts`)
+
+- A prompt that nobody typed is one line: what kind it is and how it starts. The owner's and
+  a guest's own words are never folded.
+- The steps of a run that is over are one line, in every turn. What failed or asks something
+  stays in sight. What finishes while it is being read stays open.
+
+**Pictures** (`app/src/components/pictures.tsx`, `gallery.tsx`, `viewer.tsx`)
+
+- On a phone the picture button asks "Photos" or "Camera". One file field would do for both,
+  but on Android 14 and 15 Chrome can show only the photo picker for it, without a camera.
+  That comes from reports
+  (https://community.glideapps.com/t/image-picker-does-not-show-camera-option-in-chrome-android/74777,
+  https://blog.addpipe.com/html-file-input-accept-video-camera-option-is-missing-android-14-15/),
+  not from an official page and not from a phone of ours. With a mouse it opens the files at
+  once.
+- They stand with the answer and not among the steps: one at its own shape, more in a grid of
+  squares. The room is kept free before they are in. A tap opens it over the whole screen, and
+  the address says which one, so Back closes it.
+- A picture that is gone says so in its place, and does not send anybody to Discord.
 
 **Motion**
 

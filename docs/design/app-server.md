@@ -18,6 +18,8 @@ note of its own (`shells.md`).
 - `source.py`: makes one shared `World` from it in a worker.
 - `model.py`: the `World`: states, families, archive, pages. Pure.
 - `history.py`, `events.py`, `branches.py`, `text.py`: the readers and the filter.
+- `pictures.py`: the bytes of a picture in a conversation, from the bot's own copy or once
+  from Discord.
 - `live_page.py`: what a project itself puts out (`live-page.md`). Not the runs that
   are going on, those are `live` in a thread.
 - `builds.py`: keeps the served app as new as the bot.
@@ -92,11 +94,12 @@ All three commands are owner-only and only the owner sees the answer.
     because those were cut first.
 12. **Eleven requests change something: the pairing, a message, a pick, an action, a
     snooze, the settings of a session, a new session, a message and a new session with
-    voice, a code for one more device, and forgetting one.** They take JSON only, and
-    only from a page of this server (`_sent_json`). The two with voice are the exception:
-    those are forms, and keep the same checks (see "Voice"). Everything else is GET. No
-    CORS headers. The policy in `HEADERS` allows this server and nothing else, and sound
-    the page itself recorded (`media-src blob:`). The browser check of 2026-12-23 found no
+    voice or pictures, a code for one more device, and forgetting one.** They take JSON
+    only, and only from a page of this server (`_sent_json`). The two with voice or
+    pictures are the exception: those are forms, and keep the same checks (see "Voice and
+    pictures"). Everything else is GET. No CORS headers. The policy in `HEADERS` allows
+    this server and nothing else, and what the page itself holds: sound it recorded
+    (`media-src blob:`) and pictures it fetched (`img-src blob:`). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
 13. **Two harnesses, one set of answers.** `test_app_server.py --write` puts what
     the server says about the invented bot in `app/contract/server-answers.json`.
@@ -282,10 +285,11 @@ is already going on (`busy`). The app shows buttons for these and for nothing el
    `manifest-src 'self'`: without that line it falls back to `default-src 'none'`, the
    browser drops the manifest and nothing on the page says so.
 
-## Voice: rules that must hold
+## Voice and pictures: rules that must hold
 
 `POST /api/v1/threads/{id}/voice/{message id}` with a form: a `text` if there is one,
-then one to ten times `clip`. A new session starts with voice through
+then up to ten times `clip` and up to ten times `picture`, at least one of the two. The
+address still says voice, because an app that was open during an update sends there. A new session starts with voice through
 `POST /api/v1/repos/{name}/sessions/{message id}/voice`: the same form with a part `start`
 in front, JSON with what goes along with a typed start except the words. The other form
 refuses that part. The rules for sending hold for both, and these on top:
@@ -294,15 +298,17 @@ refuses that part. The rules for sending hold for both, and these on top:
    the token, where the page is from, the id, the project, the send limit. So a retry of a
    message that arrived gets its answer without uploading again, and nobody without a
    token can make the bot take 20 MB. What a new session is about and set to is the first
-   part of the form, so that is checked before the clips are read.
+   part of the form, so that is checked before the rest is read.
 2. **The bot gives up first and says why, and the app waits longer than that.** 180
    seconds to upload (`web.UPLOAD_SECS`), 180 seconds to write out all clips of one
-   message (`inbox.HEAR_SECS`), 400 seconds in the app (`VOICE_TIMEOUT` in
+   message (`inbox.HEAR_SECS`), 400 seconds in the app (`UPLOAD_TIMEOUT` in
    `app/src/lib/client.ts`). The other way round the app says "Not sent" while the bot
    goes on and starts the turn. `app/contract/server.test.ts` fails when somebody changes
    one side alone. Everything else the app sends keeps its 30 seconds.
-3. **Limits** (`web.VOICE_BYTES`, `VOICE_CLIPS`, `VOICE_KINDS`): 20 MB, ten clips, and
-   webm, ogg or mp4. The app stays under them (`app/src/lib/clips.ts`). One upload at a
+3. **Limits** (`web.FORM_BYTES`, `VOICE_CLIPS`, `VOICE_KINDS`, `PICTURES`,
+   `PICTURE_BYTES`): 20 MB for all of it together, ten clips of webm, ogg or mp4, and ten
+   pictures of 8 MB each, which is what the copy in Discord can hold. The app stays under
+   them (`app/src/lib/clips.ts`, `pictures.ts`). One upload at a
    time for each device. The same id sent again joins the work that is going on and is
    not refused by that. The name the speech service gets is made from the checked type.
 4. **Nothing is written out before the owner taps Send**, and then all of it or nothing.
@@ -318,7 +324,41 @@ refuses that part. The rules for sending hold for both, and these on top:
 8. **The sound is never stored on the bot**, and neither the words nor the sound reach
    its log. The clips live in the browser until the bot has the message.
 9. **Without a key for the speech service** a thread's answer says `voice: false`, and the
-   microphone in the app explains that.
+   microphone in the app explains that. Pictures work without it: only a form with a clip
+   in it is refused.
+10. **A picture is what its first bytes say** (`bot/pictures.py`): png, jpg, gif, webp or
+    bmp. The name and the type the phone gives are not looked at, and the name in Discord
+    and on disk is made here (`picture-1.jpg`).
+11. **The app makes a picture fit before it is sent, and takes out where it was taken**
+    (`app/src/lib/pictures.ts`): 2560 px on the long side, and always drawn again, also when
+    it was small enough. Only a GIF goes as it is, because drawing it would stop it. The
+    server does not check for a place, so another client has to do this itself.
+12. **Pictures follow the words.** The secret door looks at the text and the voice first,
+    then the pictures are parked for the session, copied and posted in Discord as real
+    attachments, and only when all of that worked the turn starts. When one part fails
+    nothing stays behind: no message, no parked file, no copy. A held message keeps its
+    pictures in the bot's memory and loses them with the hold.
+13. **The session gets them like an upload in Discord**: one helper
+    (`attachments.park_image`) writes the file and the line in the prompt for both, and one
+    sweep takes them away. The door cannot look into a picture, the same as in Discord.
+
+## Pictures in a conversation: rules that must hold
+
+`GET /api/v1/threads/{id}/events/{event}/pictures/{at}`. The page of a thread says which
+events have one, with width and height when they are known, so the app keeps the room free.
+
+1. **A picture is asked for by its place and never by a name or a path.** The event has to
+   be in that thread, and a thread the app cannot open has no pictures either. The id of the
+   copy stays on the server.
+2. **It needs the token like everything else.** An `<img>` cannot send one, so the app
+   fetches it and shows what it got (`usePicture` in `app/src/components/gallery.tsx`).
+3. **The type comes from the bytes**, next to `nosniff`. `Cache-Control` is private and one
+   day, with `Vary: Authorization`: a browser can keep one for that long, also after a purge.
+4. **A picture from before the bot kept copies is asked from Discord once**, on the bot's
+   loop, by the message the event names, three at a time, and kept from then on. When Discord
+   does not have it either the answer is 410 and says so, and it is not asked again for an
+   hour. When Discord cannot be reached it is 503, and the app tries again on a tap.
+5. **Reading and shrinking never meet**: see `event-log.md`, "Pictures".
 
 ## Https
 
@@ -466,12 +506,16 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   every few seconds on the page that shows the message, on home and on the project, and
   at once when it is opened again. It then says "not sent" with the reason and keeps the
   words, the clips and Try again. While no such page is open, nothing tells the owner.
+- A picture from before the bot kept copies has no width and height, so the page can move
+  once when it comes in. One that is gone from Discord too shows as "No picture".
+- The bot does not look into a picture, so a key on a screenshot is not held (the same as in
+  Discord).
 - A `/ref` that waits in a thread goes along with the next message, also when that
   one comes from the app. Its event then lacks the `ref` note.
 - Voice needs the https address and a page that stays on the screen: a phone that locks
   or a call ends the clip, and what was said until then is kept.
 - Clips that were not sent are in the browser of that one device.
-- The app sends no slash commands or pictures. Text that starts with a slash
+- The app sends no slash commands, and no files other than pictures. Text that starts with a slash
   is treated like the same text typed in Discord.
 - The ids of a copy are kept for 90 days, 2,000 at most. After that a copy reads as
   the bot's own message.

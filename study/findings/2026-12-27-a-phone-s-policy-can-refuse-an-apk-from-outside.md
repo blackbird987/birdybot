@@ -2,9 +2,10 @@
 id = "2026-12-27-a-phone-s-policy-can-refuse-an-apk-from-outside"
 title = "A phone's policy can refuse an APK from outside the Play Store"
 date = "2026-12-27"
-status = "stands"
+status = "superseded"
 question = "Can the owner's phone install the own app as an APK that the bot hands out?"
 verdict = "Not on the first real phone (2026-12-27): Android refused with its message that the administrator does not allow it, before the app was opened. That is the administrator's to change, and we do not work around it. The page can be installed from Chrome instead, which is not tried on that phone yet."
+superseded_by = ["2026-12-28-the-own-app-installs-from-chrome-on-a-phone-that"]
 +++
 The bot hands out a signed APK of the own app (`docs/design/shells.md`). On the first
 real phone, on 2026-12-27, Android refused to install it. The dialog was the one for a

@@ -10,6 +10,8 @@ Why a log of its own and not a mirror of what goes to Discord:
 - `bot/store/event_log.py`: the file, the queue and the writer thread.
 - `bot/platform/recording.py`: the messenger wrapper and the helpers hook
   points use.
+- `bot/store/picture_store.py` with `bot/pictures.py`: the bot's own copy of every
+  picture in it ("Pictures"). Harness: `scripts/test_picture_store.py`.
 - `scripts/event_log.py`: read it (`thread`, `stats`, `check`).
 - `scripts/event_log_purge.py`: take a leaked key out of it, by hand ("Purge").
 - `bot/engine/live_state.py`: not the log, but its counterpart in memory: what
@@ -78,7 +80,7 @@ that do not block the writer, and full-text search within reach for phase 2.
   `origin`, `result_file`, `buttons` and `shape` (`summary`, `inline`,
   `preview`, `finalize`: how Discord got it).
 - `message`, `card`, `file`: other sends. A card keeps its fields, a file only
-  its name and size. `repeats: "tap"` on a message: the "picked" line, which only
+  its name and size, and never a path. `repeats: "tap"` on a message: the "picked" line, which only
   says for Discord what the `tap` before it says. The own app leaves it out.
 - `progress`: the run's progress card: `started`, `stalled`, `recovered`,
   `finished`, `failed`, `killed` and a few rarer states. Heartbeats and activity
@@ -96,6 +98,10 @@ that do not block the writer, and full-text search within reach for phase 2.
   ids (left out above 100), `secret` the name the key is stored under. The
   emptied events keep their id, time, kind and message id and carry
   `purged: true`, with an empty body and only the structural keys of `data`.
+
+`data.pictures` is there on an `inbound`, a `card` and a `file` whose pictures the bot
+kept: `at` (its place among the files), `id` (its copy), and `width` and `height` when the
+file says them.
 
 `data.message_ids` is there when more than one message carried the event.
 `delivered: false` on a send means it raised or came back without an id. On an
@@ -134,6 +140,36 @@ notice went out instead of the answer.
   there was nothing left to do. Only a plain `False` is logged as a failure: a
   messenger that returns `None` has not said that it failed. Events from before
   this (v0.102.50 and older) mean "attempted".
+
+## Pictures
+
+An event says that a picture was there. The picture itself is in `data/pictures/`, one
+file for each, because the own app shows it without asking Discord (`app-server.md`,
+"Pictures in a conversation").
+
+- **The copy is made before the send and never gets in its way.** It has 2 seconds on a
+  thread of its own. When it fails or is late there is no copy, and the send goes on. It has
+  to come first, because the event names the copy and an event cannot be changed later.
+- **A send that failed keeps its copy**, because its event is written too, with
+  `delivered: false`. A message from the app that did not go through has no event and leaves
+  no copy.
+- **Only a picture by its first bytes, up to 25 MB.** Any other file stays a name and a size.
+- **The name of a file is an id that means nothing**, and only the event knows it. A picture
+  from before the bot kept copies is named after its event and place, and comes in when the
+  app asks for it.
+- **No filter can look into a picture.** `redact_secrets` works on text. A key in a
+  screenshot stays until somebody takes the event out by hand.
+- **After 90 days a small version stays** (1024 px, JPEG), made with `ffmpeg` or `magick`,
+  whichever is there. With neither, or when it gains nothing, the original stays. A GIF keeps
+  its first image only.
+- **8 GB is a guard, not a plan.** Measured on 2026-12-28, about 40 MB a day comes in, so 90
+  days are about 3.6 GB. Past the guard the oldest go first: small, then altogether. Nothing
+  younger than a day is ever touched.
+- **The sweep runs every six hours on a thread of its own, at the lowest priority.** A picture
+  is read whole and under the lock the small one is put in place with, so nobody gets half of
+  one.
+- **The folder is inside `DATA_DIR`**, which a confined session cannot see
+  (`session-sandbox.md`). Grant nothing in it.
 
 ## Live state
 
@@ -178,12 +214,15 @@ systemctl --user start claude-bot.service
   file and empties the write-ahead file, and searches the raw files for the
   value. Exit 3 means something is left, and it says where. Running it again
   finishes an interrupted run.
+- **The pictures of an event go with it**, and before its text does: when one cannot be
+  removed the text stays too, so the next run still knows which it was.
 - **Never automatic.** Nothing in the bot calls it.
 
 Limits:
 
 - `--secret` does not find a key that is split over two events. Use `--event`
   on both.
+- `--secret` does not find a key that is only visible in a picture. Use `--event`.
 - Run it before `/secret forget`, and before storing a new value under the same
   name. After that only `--event` reaches the old one.
 - A bot that starts during a purge cannot open the file, and runs without the
@@ -191,7 +230,8 @@ Limits:
 - The disk is btrfs: old blocks and snapshots can outlive the rewrite. Replace
   the key anyway.
 - A search index over the log and the copy a phone keeps (both later phases)
-  need clearing too. An app drops its copies when it sees the `removed` event.
+  need clearing too. An app drops its copies when it sees the `removed` event. A phone's
+  browser can hold a picture it has shown for up to a day.
 - `bot.log`, saved results, session transcripts and Discord are not touched.
 
 ## When something goes wrong
@@ -240,5 +280,5 @@ that thread on, and groups what the log does not have. It is the proof phase 2
 needs before anything is drawn from the log: what is left over should be only
 the known gaps above.
 
-Nothing trims the file. `stats` shows the growth per day and per year once there
+Nothing trims the log itself, only its pictures. `stats` shows the growth per day and per year once there
 is a day of it, and retention is decided on that number.

@@ -56,7 +56,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   an invented bot, written by `python scripts/test_app_server.py --write`, never
   by hand.
 - `fixtures/`: the sample data and the client that serves it. Loaded only with
-  `/?sample`.
+  `/?sample`. Its pictures are drawings made in code (`pictures.ts`), so there is no image
+  file here.
 - `src/lib/`: logic without a screen. `fold.ts` turns events into what a thread
   shows and `turns.ts` those into turns, `sessions.ts` decides what is active,
   archived or a family, `waiting.ts` holds names and order for what waits on the
@@ -65,13 +66,16 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   asks again while the page is visible. `client.ts` asks the server, `login.ts`
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
   on the phone until the thread shows it), `recorder.ts` records one voice clip,
-  `clips.ts` keeps the clips in the browser and has their limits, `overlay.ts` shows a
+  `clips.ts` has the limits of clips, `pictures.ts` those of pictures and makes one fit
+  before it is sent, `kept.ts` holds both in the browser until they are, `overlay.ts` shows a
   session you just wrote to as working before the bot does, `refused.ts` says why
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
   `later.ts` when "tonight" is, `shell.ts` knows whether the page runs in an installed
   app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
-  page until somebody taps the button, `version.ts` sees that the bot has a newer app,
+  page until somebody taps the button, `newest.ts` says what in a session is worth coming
+  back for, `gallery.ts` which pictures go together and what each one is called, `zoom.ts`
+  how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
   `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
   going back instant, `router.ts` the addresses. `live.ts` says how old a result is and
   `chart.ts` works out where the bars and lines of a chart go.
@@ -80,7 +84,9 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `voice.tsx` the microphone, the
-  recording bar and the clips, `message.tsx` holds the
+  recording bar and the clips, `pictures.tsx` the picture button, paste and drop and the
+  previews, `gallery.tsx` the pictures in a conversation, `viewer.tsx` one over the whole
+  screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the
   answers to tap, `actions.tsx` merge, discard and stop, `later.tsx` the menu to
   put a session off, `not-sent.tsx` what did not get out, `entries.tsx` the inbox
   itself. `sheet.tsx` is what slides up from the bottom, for every menu here,
@@ -107,7 +113,8 @@ Addresses:
 - `#/repo/<name>/new` starts a session in that project
 - `#/repo/<name>/ask` starts a session about the Live page, with
   `?card=<card>&row=<row>` about one result
-- `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open
+- `#/thread/<id>` is a thread, `#/thread/<id>?family` has its family sheet open and
+  `#/thread/<id>?picture=<event>.<place>` one of its pictures
 - `#/devices` is devices and apps
 - `#/pair/<code>` fills in a pairing code. It leaves the address before the first
   request
@@ -141,7 +148,8 @@ Addresses:
   name only.
 - Text marked `untrusted` comes from another machine and is labelled as such.
 - Every text is untrusted input for the screen: no raw HTML, only http, https
-  and discord links, and no picture loads by itself.
+  and discord links, and no picture a text points at. What the page does show are the
+  pictures the bot itself kept (`pictures` on an event), and those come from the bot.
 
 ## Adding an event kind
 

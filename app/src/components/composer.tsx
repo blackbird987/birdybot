@@ -233,7 +233,7 @@ export const Composer = ({ view, outdated, floating }: { view: ThreadView; outda
   <TextBar
     to={view.thread.id}
     about={view.thread}
-    placeholder="Message this session"
+    placeholder="Message"
     hears={view.voice}
     outdated={outdated}
     floating={floating}

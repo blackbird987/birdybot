@@ -193,9 +193,9 @@ As of 2026-12-25 (https://developer.android.com/developer-verification and its F
 A phone can also refuse on its own. With a work or school profile, or a device policy, its
 administrator can close it to every app from outside the Play Store. Android then says that
 the action is not allowed. This happened on the first real phone (2026-12-27,
-`study/findings/2026-12-27-a-phone-s-policy-can-refuse-an-apk-from-outside.md`). It is the
+`study/findings/2026-12-28-the-own-app-installs-from-chrome-on-a-phone-that.md`). It is the
 administrator's to change and we do not work around it: such a phone gets the page from
-Chrome, if its policy lets that through.
+Chrome, which works on that one.
 
 ## Checking it by hand
 
@@ -222,6 +222,9 @@ Tried on 2026-12-25, on the owner's kind of desktop:
   microphone given and the camera refused, links to outside, a redirect to somewhere else,
   the bot away and back, a page that crashed, the window's size after a restart, and that
   Electron's sandbox is on. `--install` twice in a made-up home folder.
+- **Desktop, pictures (2026-12-28):** the picture button asks for files, two of them were sent
+  and shown, and that needs nothing from the permission rules. The files were handed over by
+  the script, because the system's own dialog would have opened on the owner's screen.
 - **Android:** the build, the rules on the JVM with the same cases as the desktop app,
   `lint`, the signature, the permissions and the merged manifest.
 
@@ -237,4 +240,7 @@ Not tried:
   place of the window can differ.
 - A real microphone on the desktop: under Xvfb it was Chromium's made-up one.
 - Updating an installed APK with a newer one.
+- **The picker and the camera in the APK** (2026-12-28): built and checked by `lint` only. The
+  first thing to look at is whether a picked photo arrives, because the web view may not open
+  `content://` by itself (`setAllowContentAccess(false)`) and gets it from the file field.
 
