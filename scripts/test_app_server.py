@@ -54,9 +54,21 @@ config.VAULT_DIR = TMP / "vault"
 import aiohttp  # noqa: E402
 import aiohttp.web  # noqa: E402
 
-from _app_world import DAY, HOUR, MIN, Postbox, Stage, invented, iso, with_actions  # noqa: E402
+from _app_world import (  # noqa: E402
+    DAY,
+    HOUR,
+    MIN,
+    Postbox,
+    Stage,
+    invented,
+    iso,
+    png,
+    with_actions,
+    with_pictures,
+)
 
 from bot.app_server import builds as builds_mod  # noqa: E402
+from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import service, tailnet, web  # noqa: E402
 from bot.app_server.access import (  # noqa: E402
     CODE_LENGTH,
@@ -81,7 +93,7 @@ from bot.app_server.access import (  # noqa: E402
 from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
-from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Start  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Picture, Start  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
@@ -267,7 +279,7 @@ class Phone:
         status, _, body = await self.ask("POST", "/api/v1/" + path, body=body, **headers)
         return status, json.loads(body)
 
-    async def say_aloud(self, to: str, id_: str, *parts: tuple[str, str, bytes], **headers: str):
+    async def say_with(self, to: str, id_: str, *parts: tuple[str, str, bytes], **headers: str):
         """``(status, value)`` of a form with these parts: name, type and content.
         ``to`` is a thread, or a project as ``repos/<name>`` to start a session in."""
         form = b"".join(
@@ -971,8 +983,8 @@ async def test_voice() -> None:
             check((await phone.get(f"threads/{to}"))[1]["voice"] is True, "a session says that the bot can listen")
 
             print("\n  Refused before anything of it is read")
-            read = MagicMock(wraps=web._sent_voice)
-            with patched(web, _sent_voice=read):
+            read = MagicMock(wraps=web._sent_form)
+            with patched(web, _sent_form=read):
                 for label, asker, id_, headers, status in (
                     ("no token", Phone(server), "voice-0000000001", {}, 401),
                     ("another site's page", phone, "voice-0000000001", {"Origin": "http://evil.example"}, 403),
@@ -986,21 +998,29 @@ async def test_voice() -> None:
                         got = await phone.raw(
                             f"POST /api/v1/threads/{to}/voice/{id_} HTTP/1.1\r\nHost: {HOST}:{server._port}\r\nOrigin: {phone.base}\r\n"
                             f"Authorization: Bearer {phone.token}\r\nContent-Type: multipart/form-data; boundary={EDGE}\r\n"
-                            f"Content-Length: {web.VOICE_BYTES * 2}\r\n\r\n", whole=False)
+                            f"Content-Length: {web.FORM_BYTES * 2}\r\n\r\n", whole=False)
                         check(" 413 " in got, label, got)
                         continue
-                    got = await asker.say_aloud(to, id_, clip(), **headers)
+                    got = await asker.say_with(to, id_, clip(), **headers)
                     check(got[0] == status, label, got)
-                check((await phone.say_aloud("5", "voice-0000000001", clip()))[0] == 404, "a session that is not there")
-                with patched(inbox, hears=False):
-                    status, got = await phone.say_aloud(to, "voice-0000000001", clip())
-                    check(status == 503 and "key" in got["error"]["message"], "a bot that cannot listen says why", got)
-                    check((await phone.get(f"threads/{to}"))[1]["voice"] is False, "and so does the session")
+                check((await phone.say_with("5", "voice-0000000001", clip()))[0] == 404, "a session that is not there")
                 check(read.call_count == 0, "no form was read for any of these", read.call_count)
 
             print("\n  Refused while it is read")
             clock.now += SENDS_SECS
-            small = {"VOICE_BYTES": 4_000}
+            with patched(inbox, hears=False):
+                # It comes before the pictures, and nothing after it is waited for.
+                form = b"".join((f'--{EDGE}\r\nContent-Disposition: form-data; name="clip"\r\n'.encode(),
+                                 b"Content-Type: audio/ogg\r\n\r\nsou"))
+
+                async def endless():  # noqa: ANN202
+                    yield form
+                    await asyncio.sleep(30)
+
+                status, got = await asyncio.wait_for(phone.form(to, "voice-0000000001", endless()), 5)
+                check(status == 503 and "key" in got["error"]["message"], "a bot that cannot listen says why at the first clip", got)
+                check((await phone.get(f"threads/{to}"))[1]["voice"] is False, "and so does the session")
+            small = {"FORM_BYTES": 4_000}
             for label, parts, status, says in (
                 ("nothing in it", (), 400, ""),
                 ("words alone", (typed(WORDS),), 400, "nothing"),
@@ -1015,12 +1035,12 @@ async def test_voice() -> None:
                 ("a form in the form", (("clip", "multipart/mixed; boundary=b", b"--b\r\n\r\nx\r\n--b--"),), 400, "form"),
                 ("too many clips", (clip(),) * (web.VOICE_CLIPS + 1), 413, "10 voice clips"),
                 ("too long a text", (typed("x" * (web.SAY_CHARS + 1)), clip()), 413, "16,000"),
-                ("too large a clip", (clip(b"x" * 4_001),), 413, "too much voice"),
-                ("clips that are too large together", (clip(b"x" * 2_001),) * 2, 413, "too much voice"),
+                ("too large a clip", (clip(b"x" * 4_001),), 413, "too much"),
+                ("clips that are too large together", (clip(b"x" * 2_001),) * 2, 413, "too much"),
             ):
                 clock.now += SENDS_SECS
                 with patched(web, **(small if "large" in label else {})):
-                    status_, got = await phone.say_aloud(to, "voice-0000000001", *parts)
+                    status_, got = await phone.say_with(to, "voice-0000000001", *parts)
                 check(status_ == status and says in got["error"]["message"], label, (status_, got))
             for label, form in (("no form at all", b"nothing like a form"),
                                 ("half a form", f'--{EDGE}\r\nContent-Disposition: form-data; name="clip"\r\nContent-Type: audio/ogg\r\n\r\nso'.encode()),
@@ -1032,15 +1052,15 @@ async def test_voice() -> None:
             print("\n  Taken")
             clock.now += SENDS_SECS
             sounds = [bytes([k]) * 100_000 for k in (1, 2, 3)]
-            status, got = await phone.say_aloud(to, "voice-0000000002", typed(f" {WORDS}\0 "), clip(sounds[0]), clip(sounds[1], "audio/ogg"), clip(sounds[2], "audio/mp4"))
+            status, got = await phone.say_with(to, "voice-0000000002", typed(f" {WORDS}\0 "), clip(sounds[0]), clip(sounds[1], "audio/ogg"), clip(sounds[2], "audio/mp4"))
             check((status, got) == (200, sent_now(s)), "words and three clips are taken", got)
             check(inbox.clips == [[Clip(sounds[0], "audio/webm"), Clip(sounds[1], "audio/ogg"), Clip(sounds[2], "audio/mp4")]], "every clip whole, and in order")
             said = "\n\n".join((WORDS, *Postbox.HEARD))
             check(inbox.got == [(to, said)], "with what was typed on top", inbox.got)
             last = (await phone.get(f"threads/{to}"))[1]["events"][-1]
             check(last["body"] == said and last["data"]["voice"] is True, "and the session shows it as voice", last)
-            check((await phone.say_aloud(to, "voice-0000000003", clip()))[0] == 200 and inbox.got[-1][1] == Postbox.HEARD[0], "a clip alone is a message")
-            ten = (await phone.say_aloud(to, "voice-0000000004", *(clip(),) * web.VOICE_CLIPS))[0]
+            check((await phone.say_with(to, "voice-0000000003", clip()))[0] == 200 and inbox.got[-1][1] == Postbox.HEARD[0], "a clip alone is a message")
+            ten = (await phone.say_with(to, "voice-0000000004", *(clip(),) * web.VOICE_CLIPS))[0]
             check(ten == 200 and len(inbox.clips[-1]) == web.VOICE_CLIPS, "and so are ten of them", ten)
 
             print("\n  Sent again")
@@ -1049,14 +1069,14 @@ async def test_voice() -> None:
                 await asyncio.sleep(30)
 
             count = len(inbox.got)
-            with patched(web, _sent_voice=MagicMock(side_effect=AssertionError("read"))):
+            with patched(web, _sent_form=MagicMock(side_effect=AssertionError("read"))):
                 got = await asyncio.wait_for(phone.form(to, "voice-0000000002", never()), 5)
             check(got == (200, sent_now(s)) and len(inbox.got) == count, "one that arrived is answered without its clips", got)
-            check((await phone.say_aloud(t["branch"], "voice-0000000002", clip()))[0] == 400, "but not as a message of another session")
+            check((await phone.say_with(t["branch"], "voice-0000000002", clip()))[0] == 400, "but not as a message of another session")
 
             clock.now += SENDS_SECS
             with patched(inbox, hear_secs=0.3):
-                first = asyncio.create_task(phone.say_aloud(to, "voice-0000000005", clip()))
+                first = asyncio.create_task(phone.say_with(to, "voice-0000000005", clip()))
                 await until(lambda: "voice-0000000005" in inbox._hearing)
                 again = await phone.form(to, "voice-0000000005", b"")
                 check(again == await first == (200, sent_now(s)) and len(inbox.got) == count + 1, "a retry while it is written out waits for the same one", again)
@@ -1068,11 +1088,11 @@ async def test_voice() -> None:
 
             first = asyncio.create_task(phone.form(to, "voice-0000000006", slowly(2)))
             await until(lambda: bool(server_uploads(server)))
-            status, got = await phone.say_aloud(to, "voice-0000000007", clip())
+            status, got = await phone.say_with(to, "voice-0000000007", clip())
             check(status == 429 and got["error"]["retry_after"], "one upload at a time for a phone", got)
-            check((await other.say_aloud(to, "voice-0000000008", clip()))[0] == 200, "which does not hold up another")
+            check((await other.say_with(to, "voice-0000000008", clip()))[0] == 200, "which does not hold up another")
             check((await phone.send(f"{to}/messages", {"id": "message-0000000099", "text": WORDS}))[0] == 200, "nor a message without voice")
-            again = await phone.say_aloud(to, "voice-0000000006", clip())
+            again = await phone.say_with(to, "voice-0000000006", clip())
             status, got = await first
             check(again[0] == 200 and status == 409 and got["error"]["code"] == "stale", "the same message sent again takes the place of the first try", (again, got))
             check([c for c in inbox.taken if c == "voice-0000000006"] and not server_uploads(server), "and arrives once")
@@ -1088,13 +1108,200 @@ async def test_voice() -> None:
             check(await until(lambda: not server_uploads(server)) and len(inbox.got) == count, "a phone that is gone leaves nothing behind")
             clock.now += SENDS_SECS
             with patched(inbox, unheard="Voice clip 2 has no words in it, so nothing was sent."):
-                status, got = await phone.say_aloud(to, "voice-0000000011", clip(), clip())
+                status, got = await phone.say_with(to, "voice-0000000011", clip(), clip())
                 check(status == 503 and "clip 2" in got["error"]["message"] and len(inbox.got) == count, "the app hears which clip it was", got)
-            check((await phone.say_aloud(to, "voice-0000000011", clip()))[0] == 200, "and the same id can try again")
+            check((await phone.say_with(to, "voice-0000000011", clip()))[0] == 200, "and the same id can try again")
 
             clock.now += SENDS_SECS
-            got = [(await phone.say_aloud(to, "voice-0000000011", clip()))[0] for _ in range(SENDS + 1)]
+            got = [(await phone.say_with(to, "voice-0000000011", clip()))[0] for _ in range(SENDS + 1)]
             check(got == [200] * SENDS + [429], "and they count like any other message", got)
+
+
+def picture(data: bytes, kind: str = "image/png") -> tuple[str, str, bytes]:
+    return "picture", kind, data
+
+
+# The smallest start of each kind that is taken, and what comes close to one.
+STARTS = {
+    "png": png(2, 2), "jpg": b"\xff\xd8\xff\xe0" + b"x" * 20, "gif": b"GIF89a" + b"x" * 20,
+    "webp": b"RIFF\x20\0\0\0WEBPVP8 " + b"x" * 20, "bmp": b"BM" + b"x" * 12 + b"\x28\0\0\0" + b"x" * 20,
+}
+NO_PICTURES = {
+    "a page": b"<html><img src=x onerror=alert(1)></html>", "a drawing that can hold a script": b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+    "a photo as an iPhone keeps it": b"\0\0\0\x18ftypheic" + b"x" * 20, "words that start like a BMP": b"BM is a car, or not",
+    "a sound in the same box as a WebP": b"RIFF\x20\0\0\0WAVEfmt " + b"x" * 20, "half a PNG's first bytes": b"\x89PNG",
+    "nothing at all": b"",
+}
+
+
+async def test_pictures_in() -> None:
+    print("\nA message with pictures in it")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to = t["parent"]
+            check((await Phone(server).say_with(to, "photo-0000000001", picture(png(2, 2))))[0] == 401, "not without a token")
+            got = await phone.say_with(to, "photo-0000000001", picture(png(2, 2)), Origin="http://evil.example")
+            check(got[0] == 403, "not from another site's page", got)
+
+            print("\n  By its bytes, and by nothing else")
+            for kind, data in STARTS.items():
+                clock.now += SENDS_SECS
+                got = await phone.say_with(to, f"photo-kind-of-{kind}-00", picture(data, "text/html"))
+                check(got[0] == 200 and inbox.pictures[-1] == [Picture(data, kind)], f"{kind}, whatever the phone says it is", got)
+            for label, data in NO_PICTURES.items():
+                clock.now += SENDS_SECS
+                status, got = await phone.say_with(to, "photo-0000000001", picture(data))
+                check(status == 415 and "kind of picture" in got["error"]["message"], f"not {label}", (status, got))
+
+            print("\n  The limits")
+            count, small = len(inbox.got), png(2, 2)
+            sound = clip(b"x" * 900)
+            for label, parts, status, says, limits in (
+                ("too many", (picture(small),) * (web.PICTURES + 1), 413, "10 pictures", {}),
+                ("one that is too large", (picture(small + b"x" * 1_000),), 413, "8 MB", {"PICTURE_BYTES": 1_000}),
+                ("too much together", (picture(small + b"x" * 900),) * 2, 413, "in parts", {"FORM_BYTES": 1_500}),
+                ("too much with what was said", (sound, picture(small + b"x" * 900)), 413, "in parts", {"FORM_BYTES": 1_500}),
+                ("words after a picture", (picture(small), typed(WORDS)), 400, "form", {}),
+            ):
+                clock.now += SENDS_SECS
+                with patched(web, **limits):
+                    status_, got = await phone.say_with(to, "photo-0000000001", *parts)
+                check(status_ == status and says in got["error"]["message"], label, (status_, got))
+            check(len(inbox.got) == count and not server_uploads(server), "none of these reached a session")
+
+            print("\n  Taken")
+            clock.now += SENDS_SECS
+            two = png(40, 30), png(30, 40, (200, 80, 60))
+            with patched(inbox, hears=False):
+                status, got = await phone.say_with(to, "photo-0000000002", typed(WORDS), *map(picture, two))
+            check((status, got) == (200, sent_now(s)), "words and two pictures, also when the bot can't listen", got)
+            check(inbox.pictures[-1] == [Picture(data, "png") for data in two] and inbox.got[-1] == (to, WORDS), "whole, and in order")
+            clock.now += SENDS_SECS
+            got = await phone.say_with(to, "photo-0000000003", typed(WORDS), picture(two[0]), clip(), picture(two[1]))
+            check(got[0] == 200 and len(inbox.pictures[-1]) == 2 and inbox.clips[-1] == [Clip(b"sound", "audio/webm")], "with voice between them", got)
+            ten = (await phone.say_with(to, "photo-0000000004", *(picture(small),) * web.PICTURES))[0]
+            check(ten == 200 and len(inbox.pictures[-1]) == web.PICTURES and inbox.got[-1] == (to, ""), "ten, without a word", ten)
+            with patched(web, _sent_form=MagicMock(side_effect=AssertionError("read"))):
+                got = await phone.form(to, "photo-0000000004", b"")
+            check(got[0] == 200, "sent again it is answered without them", got)
+            about = ("start", "application/json", json.dumps({"about": {"kind": "new"}}).encode())
+            status, got = await phone.say_with("repos/orchard", "photo-0000000005", about, picture(two[0]))
+            check(status == 200 and inbox.starts[-1].pictures == [Picture(two[0], "png")] and got["thread_id"], "and a new session can start with one", got)
+
+
+async def test_pictures_out() -> None:
+    print("\nThe pictures in a conversation")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        with_pictures(s, t, inbox)
+        async with serving(s, inbox=inbox) as server:
+            phone = await paired(server)
+            tid = t["pictures"]
+            _, thread = await phone.get(f"threads/{tid}")
+            old, new, files = (next(e for e in thread["events"] if e["body"].startswith(words)) for words in ("This is how", "Here are", "The same"))
+            secret_ids = [p["id"] for (data,) in rows(s, "SELECT data FROM events") for p in json.loads(data).get("pictures", [])]
+
+            async def ask(event: dict, at: object, tid: str = tid, phone: Phone = phone, **headers: str):
+                status, headers, body = await phone.ask("GET", f"/api/v1/threads/{tid}/events/{event['id']}/pictures/{at}", **headers)
+                return status, headers, body
+
+            print("\n  What the app is told")
+            check(new["data"]["pictures"] == [{"at": 0, "width": 1200, "height": 1600}, {"at": 1, "width": 1600, "height": 1200}],
+                  "where each is, and how large", new["data"])
+            check([p["at"] for p in files["data"]["pictures"]] == [0, 1, 3, 4] and len(files["data"]["files"]) == 5, "a table is no picture", files["data"])
+            check(old["data"]["pictures"] == [{"at": 0}, {"at": 1}], "one from before the copies goes by its name", old["data"])
+            check(len(secret_ids) == 6 and not any(id_ in json.dumps(thread) for id_ in secret_ids), "and the name of a copy stays here", secret_ids)
+
+            print("\n  One of them")
+            for event, at, data in ((new, 0, png(1200, 1600, (40, 90, 170))), (files, 3, png(700, 1000, (40, 90, 170)))):
+                status, headers, body = await ask(event, at)
+                check(status == 200 and body == data, "by its place in the conversation", (status, len(body)))
+                check(headers["Content-Type"] == "image/png" and headers["X-Content-Type-Options"] == "nosniff"
+                      and headers["Cache-Control"].startswith("private") and headers["Vary"] == "Authorization"
+                      and headers["Content-Disposition"] == "inline" and "Server" not in headers, "as what it is, and kept by nobody else", dict(headers))
+            check(not inbox.asked, "without Discord")
+
+            print("\n  Not for everybody, and nothing else")
+            check((await ask(new, 0, phone=Phone(server)))[0] == 401, "not without a login")
+            check((await ask(new, 0, Host="evil.example"))[0] == 403, "not under another name")
+            for label, event, at, where in (
+                ("another thread", new, 0, t["parent"]), ("a thread the app does not know", new, 0, "5"),
+                ("a table", files, 2, tid), ("a place that is not there", new, 2, tid),
+                ("an event without one", next(e for e in thread["events"] if e["kind"] == "result"), 0, tid),
+                ("an event that is not there", {"id": 10**9}, 0, tid),
+            ):
+                status, _, body = await ask(event, at, where)
+                check(status == 404 and b"There is no picture here" in body, f"{label}: nothing", (status, body))
+            for at in ("-1", "x", "0.0", "..%2f0", "1e3", secret_ids[0]):
+                check((await ask(new, at))[0] in (400, 404), f"a place is a number: {at[:6]}")
+            check(not inbox.asked, "and Discord hears nothing of it")
+            hidden = s.say("77", "inbound", "", MIN, actor="owner", message_id="78", attachments=["a.png"], pictures=s.keep((0, png(2, 2))))
+            check((await ask({"id": hidden}, 0, "77"))[0] == 404, "none of a thread the app cannot open")
+
+            print("\n  From before the bot kept copies")
+            got = await asyncio.gather(*(ask(old, 0) for _ in range(4)))
+            check([g[0] for g in got] == [200] * 4 and got[0][2] == png(900, 600, (170, 80, 50)), "Discord still has it", [g[0] for g in got])
+            check(len(inbox.asked) == 1 and inbox.asked[0][0] == tid and len(inbox.asked[0][1].message_ids) == 1, "asked once, by its message", inbox.asked)
+            check((await ask(old, 0))[0] == 200 and len(inbox.asked) == 1, "and kept from then on")
+            copy = next(s.folder.glob("pictures/e*"))
+            check(copy.name == f"e{old['id']}-0.png" and abs(copy.stat().st_mtime - (NOW - 3 * DAY)) < 2, "as old as its message", copy.name)
+            for _ in range(2):
+                status, _, body = await ask(old, 1)
+                check(status == 410 and b"does not have it any more" in body, "one that is gone: it says so", (status, body))
+            check(len(inbox.asked) == 2, "and is not asked for again and again", len(inbox.asked))
+            before = s.id_at(HOUR)
+            late = {"id": s.say(tid, "file", "", HOUR, message_id=before, message_ids=[before], files=[{"name": "A.JPEG", "size": 5}])}
+            with patched(inbox, discord_down=True):
+                status, _, body = await ask(late, 0)
+            check(status == 503 and b"right now" in body and before.encode() not in body, "Discord is down: later, perhaps", (status, body))
+            inbox.in_discord[before, 0] = b"<html>not a picture</html>"
+            check((await ask(late, 0))[0] == 410, "what is no picture is not passed on")
+            unsent = {"id": s.say(tid, "file", "", HOUR, files=[{"name": "a.png", "size": 5}], error="refused")}
+            check((await ask(unsent, 0))[0] == 404 and len(inbox.asked) == 4, "one that never got there is not looked for", len(inbox.asked))
+
+            print("\n  When a copy is gone")
+            for copy in s.folder.glob("pictures/*"):
+                copy.unlink()
+            check((await ask(new, 0))[0] == 410 and len(inbox.asked) == 5, "Discord is asked, and then it is gone")
+
+
+async def test_a_late_look_for_a_picture() -> None:
+    print("\nTwo that ask for the same old picture, and one hears late that there is no copy")
+    ref = pictures_mod.PictureRef(7, 0, NOW, ("e7-0",), ("1",), False)
+    kept, asked, first_done, looks = {}, [], asyncio.Event(), 0
+
+    async def run(ask, *args):
+        nonlocal looks
+        got = ask(*args)
+        if ask == pictures._read:
+            looks += 1
+            if looks == 2:
+                await first_done.wait()
+        await asyncio.sleep(0)
+        return got
+
+    async def fetch(_tid: str, _ref: object) -> bytes:
+        asked.append(1)
+        return png(4, 3)
+
+    store = SimpleNamespace(read=kept.get, keep=lambda data, *, id_, ts: kept.update({id_: (data, "png")}))
+    source = SimpleNamespace(run=run, pictures=store, events=SimpleNamespace(picture=lambda *_: ref))
+    pictures = pictures_mod.Pictures(source, fetch)
+    first, late = (asyncio.create_task(pictures.get("5", 7, 0)) for _ in range(2))
+    got = await first
+    await asyncio.sleep(0)
+    first_done.set()
+    check(got == await late == (png(4, 3), "png"), "both get it")
+    check(len(asked) == 1, "and Discord is asked once", len(asked))
+
+
+def rows(s: Stage, question: str) -> list[tuple]:
+    with contextlib.closing(sqlite3.connect(s.log_file)) as conn:
+        return conn.execute(question).fetchall()
 
 
 def server_uploads(server: AppServer) -> dict:
@@ -1260,17 +1467,17 @@ async def test_starting_anywhere() -> None:
             def about(kind: str = "new", **more: object) -> tuple[str, str, bytes]:
                 return "start", "application/json", json.dumps({"about": {"kind": kind}} | more).encode()
 
-            read = MagicMock(wraps=web._sent_voice)
-            with patched(web, _sent_voice=read):
-                check((await Phone(server).say_aloud(to, "aloud-0000000001", about(), clip()))[0] == 401, "not without a token")
-                check((await phone.say_aloud(to, "aloud-0000000001", about(), clip(), Origin="http://evil.example"))[0] == 403, "not from another site's page")
-                check((await phone.say_aloud(to, "short", about(), clip()))[0] == 400, "not with a short id")
-                check((await phone.say_aloud("repos/none", "aloud-0000000001", about(), clip()))[0] == 404, "not in a project that is not there")
+            read = MagicMock(wraps=web._sent_form)
+            with patched(web, _sent_form=read):
+                check((await Phone(server).say_with(to, "aloud-0000000001", about(), clip()))[0] == 401, "not without a token")
+                check((await phone.say_with(to, "aloud-0000000001", about(), clip(), Origin="http://evil.example"))[0] == 403, "not from another site's page")
+                check((await phone.say_with(to, "short", about(), clip()))[0] == 400, "not with a short id")
+                check((await phone.say_with("repos/none", "aloud-0000000001", about(), clip()))[0] == 404, "not in a project that is not there")
+                check(read.call_count == 0, "no form was read for any of these", read.call_count)
                 with patched(inbox, hears=False):
-                    status, got = await phone.say_aloud(to, "aloud-0000000001", about(), clip())
+                    status, got = await phone.say_with(to, "aloud-0000000001", about(), clip())
                     check(status == 503 and "key" in got["error"]["message"], "a bot that cannot listen says why", got)
                     check((await phone.get("home"))[1]["voice"] is (await phone.get(to))[1]["voice"] is False, "and so do home and the project")
-                check(read.call_count == 0, "no form was read for any of these", read.call_count)
             check((await phone.get("home"))[1]["voice"] is (await phone.get(to))[1]["voice"] is True, "with a key they say that it can")
 
             for label, parts, status, says in (
@@ -1285,36 +1492,36 @@ async def test_starting_anywhere() -> None:
                 ("another kind of file", (about(), clip(kind="audio/wav")), 415, "kind"),
             ):
                 clock.now += SENDS_SECS
-                got = await phone.say_aloud(to, "aloud-0000000001", *parts)
+                got = await phone.say_with(to, "aloud-0000000001", *parts)
                 check(got[0] == status and says in got[1]["error"]["message"], label, got)
-            got = await phone.say_aloud(t["parent"], "aloud-0000000001", about(), clip())
+            got = await phone.say_with(t["parent"], "aloud-0000000001", about(), clip())
             check(got[0] == 400 and "form" in got[1]["error"]["message"], "a session that exists is not opened with one", got)
             count = len(s.projects["magpie"].threads)
             with patched(inbox, unheard="Clip 1 could not be written out, so nothing was sent."):
-                status, got = await phone.say_aloud(to, "aloud-0000000001", about(), clip())
+                status, got = await phone.say_with(to, "aloud-0000000001", about(), clip())
                 check(status == 503 and "Clip 1" in got["error"]["message"], "a clip that cannot be written out says so", got)
             check(inbox.starts == [] and inbox.got == [] and len(s.projects["magpie"].threads) == count and not server_uploads(server), "nothing was started for any of these")
 
             clock.now += SENDS_SECS
-            status, got = await phone.say_aloud(to, "aloud-0000000001", about(effort="low"), typed(WORDS), clip(), clip())
+            status, got = await phone.say_with(to, "aloud-0000000001", about(effort="low"), typed(WORDS), clip(), clip())
             tid = got["thread_id"]
             check((status, got) == (200, sent_now(s) | {"thread_id": tid}), "words and two clips start one", got)
             check(inbox.got == [(tid, "\n\n".join((WORDS, *Postbox.HEARD[:2])))] and inbox.starts[0].settings == {"effort": "low"}, "with all of that as its first message", inbox.got)
             check((await phone.get("sends/aloud-0000000001"))[1] == got, "and it can be asked for by its id")
-            with patched(web, _sent_voice=MagicMock(side_effect=AssertionError("read"))):
+            with patched(web, _sent_form=MagicMock(side_effect=AssertionError("read"))):
                 check(await phone.form(to, "aloud-0000000001", b"") == (200, got), "sent again it is answered without its clips")
             with patched(inbox, hear_secs=0.3):
-                first = asyncio.create_task(phone.say_aloud(to, "aloud-0000000002", about(), clip()))
+                first = asyncio.create_task(phone.say_with(to, "aloud-0000000002", about(), clip()))
                 await until(lambda: "aloud-0000000002" in inbox._starting)
                 again = await phone.form(to, "aloud-0000000002", b"")
                 check(again == await first and len(inbox.starts) == 2, "and while it is written out it waits for the same one", again)
 
             row = {"about": {"kind": "row", "card": "scans", "row": "scan-1"}}
-            status, got = await phone.say_aloud(to, "aloud-0000000003", about(**row), clip())
+            status, got = await phone.say_with(to, "aloud-0000000003", about(**row), clip())
             check(status == 200 and '"scan-1"' in inbox.starts[-1].note and inbox.starts[-1].about.startswith("Live"), "one about a row on the Live page gets the row", got)
-            status, got = await phone.say_aloud(to, "aloud-0000000004", about(**{"about": row["about"] | {"row": "scan-99"}}), clip())
+            status, got = await phone.say_with(to, "aloud-0000000004", about(**{"about": row["about"] | {"row": "scan-99"}}), clip())
             check(status == 409 and got["error"]["code"] == "stale" and len(inbox.starts) == 3, "and not when the row is gone", got)
-            status, got = await phone.say_aloud(to, "aloud-0000000005", about(), typed(Postbox.LIKELY_KEY), clip())
+            status, got = await phone.say_with(to, "aloud-0000000005", about(), typed(Postbox.LIKELY_KEY), clip())
             check(status == 200 and got["state"] == "held" and got["thread_id"], "one that may hold a key waits in its thread", got)
 
 
@@ -2289,7 +2496,7 @@ async def answers() -> str:
                 "errors": [(await Phone(server).get("home"))[1], (await phone.get("threads/5"))[1],
                            (await phone.send(f"{t['question']}/choice", {"id": "tap-000000000001", "button": "choice:q-49:0"}))[1]],
                 # Said on both sides: the app keeps to these, and waits longer than both together.
-                "voice": {"bytes": web.VOICE_BYTES, "clips": web.VOICE_CLIPS, "kinds": sorted(web.VOICE_KINDS),
+                "voice": {"bytes": web.FORM_BYTES, "clips": web.VOICE_CLIPS, "kinds": sorted(web.VOICE_KINDS),
                           "upload_secs": web.UPLOAD_SECS, "hear_secs": HEAR_SECS},
                 "sent": [(await phone.send(to, {"id": f"message-000000000{n}", "text": text}))[1]
                          for n, text in enumerate(("The three nearest, please.", f"Here is {Postbox.LIKELY_KEY}."))],
@@ -2308,6 +2515,9 @@ async def answers() -> str:
                 for n, (text, about) in enumerate((
                     ("Why was this one left alone?", {"kind": "row", "card": "scans", "row": "scan-1"}),
                     (f"Here is {Postbox.LIKELY_KEY}.", {"kind": "page"})))]
+            with_pictures(s, t, Postbox(s))
+            server._source.drop()
+            value["with_pictures"] = await get(f"threads/{t['pictures']}")
             offer = (await phone.post("devices", {}))[1]
             SECRETS.append(offer["code"])
             await Phone(server).pair(offer["code"], "Tablet")
@@ -2342,7 +2552,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -2358,12 +2568,14 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         with_actions(s, t)
         inbox = Postbox(s)
         inbox.act_secs = 4.0
+        with_pictures(s, t, inbox)
         server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), inbox=inbox, builds=Build(app_dir),
                            files=web.Files(app_dir), port=port, host=HOST)
         task = asyncio.create_task(server.run())
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
+        print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)
         for name, tid in t.items():
             if name.startswith("act_"):

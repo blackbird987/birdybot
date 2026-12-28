@@ -13,9 +13,13 @@ up in the shell history and in the process list. Store it first (paste it in a
 thread, or ``/secret add``) and name it here. No value is ever printed.
 
 What it does: empties the text of each event, keeps its place in the thread
-(id, time, kind, message id), notes the removal as a ``removed`` event, rewrites
-the file so the old bytes are gone from it, and then looks for the value in the
-raw files. It can be run again: an interrupted run is finished by the next one.
+(id, time, kind, message id), removes the bot's copies of its pictures, notes the
+removal as a ``removed`` event, rewrites the file so the old bytes are gone from
+it, and then looks for the value in the raw files. It can be run again: an
+interrupted run is finished by the next one.
+
+A key that is only visible in a picture is not found by name: nothing here reads
+pictures. Give the event's id for that one.
 
 Exit 0 done, 1 not confirmed, 2 refused (nothing changed), 3 something is left:
 read the message. Limits, and what else may hold a copy: the "Purge" section of
@@ -57,6 +61,7 @@ KEPT_KEYS = frozenset({
     "silent", "state", "status", "shape", "origin", "prompt", "untrusted", "unattributed",
     "test_webhook", "stale", "text_unchanged", "dropped", "events", "count", "purged",
 })
+PICTURES = "pictures"  # the folder next to the log (config.PICTURES_DIR)
 LISTED_IDS = 100    # ids named in the ``removed`` event; the count is always there
 SHOWN = 50          # lines printed before the question
 CHUNK = 1 << 20
@@ -64,7 +69,8 @@ CHUNK = 1 << 20
 CLOSING = """\
 Also check, because this only cleaned the event log:
 - Revoke or replace the key anyway. The disk is btrfs, so old blocks and snapshots can outlive this.
-- A search index over the log, and the copy a phone keeps, need clearing too.
+- A search index over the log, and the copy a phone keeps, need clearing too. A phone can hold a picture for a day.
+- A key in a picture is not found by its name. If it was in a screenshot, run this again with --event for that one.
 - Not touched: the bot's logs, saved results, session transcripts, and Discord itself.
 - Do this before /secret forget, and before storing a new value under the same name. After that only --event can reach what is left."""
 
@@ -202,11 +208,20 @@ def _open_alone(db: Path) -> sqlite3.Connection:
     return conn
 
 
-def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str], bool],
-                secret: str | None) -> None:
-    """One transaction: all of it or none, the trigger included."""
-    from bot.store import event_log
+def _picture_ids(data: str) -> list[str]:
+    """The ids of the bot's own copies, as the event names them."""
+    named = (_parsed(data) or {}).get("pictures")
+    return [str(p["id"]) for p in named if isinstance(p, dict) and "id" in p] if isinstance(named, list) else []
 
+
+def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str], bool],
+                secret: str | None, pictures: Path) -> int:
+    """One transaction: all of it or none, the trigger included. The pictures go
+    before the event forgets their ids, so a file that stays stops all of it and
+    the next run finds it again. How many went."""
+    from bot.store import event_log, picture_store
+
+    gone = 0
     note: dict = {"count": len(ids)}
     if len(ids) <= LISTED_IDS:
         note["events"] = ids
@@ -217,6 +232,7 @@ def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str],
         conn.execute("DROP TRIGGER events_no_update")
         for i in ids:
             data = conn.execute("SELECT data FROM events WHERE id = ?", (i,)).fetchone()["data"]
+            gone += picture_store.remove_of_event(pictures, i, _picture_ids(data))
             conn.execute("UPDATE events SET body = '', data = ? WHERE id = ?",
                          (_reduced(data, holds), i))
         conn.execute(event_log.NO_UPDATE_TRIGGER)
@@ -227,6 +243,7 @@ def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str],
         with contextlib.suppress(sqlite3.Error):
             conn.execute("ROLLBACK")
         raise
+    return gone
 
 
 def _rewrite_file(conn: sqlite3.Connection) -> None:
@@ -287,9 +304,14 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: boo
                 return DECLINED
             conn.execute("PRAGMA secure_delete = ON")
             if rows:
-                _empty_rows(conn, [r["id"] for r in rows], holds, secret)
+                gone = _empty_rows(conn, [r["id"] for r in rows], holds, secret, db.parent / PICTURES)
+                if gone:
+                    print(f"{gone} picture(s) removed")
         except sqlite3.Error as e:
-            raise Refused(f"The log could not be changed ({e}). Nothing was removed.") from None
+            raise Refused(f"The log could not be changed ({e}). No text was removed.") from None
+        except OSError as e:
+            raise Refused(f"A picture could not be removed ({type(e).__name__}). "
+                          "No text was removed. Run this again.") from None
         try:
             # With nothing to empty as well: that finishes an interrupted run.
             _rewrite_file(conn)

@@ -627,7 +627,7 @@ export interface SentResponse {
  */
 export type StartAbout = { kind: "new" } | { kind: "page" } | { kind: "row"; card: string; row: string };
 
-/** The first part of the form that starts a session with voice, as JSON. */
+/** The first part of the form that starts a session with voice or pictures, as JSON. */
 export interface Opening extends ChosenSettings {
   about: StartAbout;
 }

@@ -320,8 +320,28 @@
     border-radius: 1.5rem;
   }
 }
+/* One picture over everything. */
+.viewer {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  overflow: hidden;
+  background: #050506;
+  color: var(--color-foreground);
+}
+.viewer[open] {
+  animation: viewer-in 0.2s;
+}
+@keyframes viewer-in {
+  from {
+    opacity: 0;
+  }
+}
+
 /* The page under it stays where it is. */
-html:has(.sheet[open]) {
+html:has(:is(.sheet, .viewer)[open]) {
   overflow: hidden;
   scrollbar-gutter: stable;
 }

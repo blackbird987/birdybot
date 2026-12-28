@@ -567,10 +567,13 @@ def test_run_refused() -> None:
 # --- The event log ----------------------------------------------------------
 
 def test_event_log_denied() -> None:
-    """events.db holds every thread's words, so no confined session may read it."""
+    """events.db holds every thread's words and the pictures folder what was in
+    it to see, so no confined session may read either."""
     repo = new_repo("event-log")
     check("the log lives in the data folder", config.EVENT_LOG_FILE.name == "events.db"
           and config.EVENT_LOG_FILE.parent.name == "data", config.EVENT_LOG_FILE)
+    check("and so do the pictures", config.PICTURES_DIR.name == "pictures"
+          and config.PICTURES_DIR.parent == config.EVENT_LOG_FILE.parent, config.PICTURES_DIR)
 
     # HOME is TMP here, so the second one is a data folder outside home.
     outside = Path(tempfile.mkdtemp(prefix="sbx-data-"))
@@ -583,9 +586,9 @@ def test_event_log_denied() -> None:
                 fs = settings["sandbox"]["filesystem"]
                 denied = [os.path.expanduser(p) for p in fs["denyRead"]]
                 opened = fs["allowRead"] + fs["allowWrite"] + settings["permissions"].get("additionalDirectories", [])
-                for end in ("", "-wal", "-shm"):
-                    name = str(data_dir / f"events.db{end}")
-                    check(f"{label}: events.db{end} is under a deny",
+                for what in ("events.db", "events.db-wal", "events.db-shm", "pictures", f"pictures/{'0' * 32}.png"):
+                    name = str(data_dir / what)
+                    check(f"{label}: {what} is under a deny",
                           any(sandbox.is_within(name, d) for d in denied), denied)
                     check(f"{label}: and under nothing that is opened",
                           not any(sandbox.is_within(name, o) for o in opened), opened)

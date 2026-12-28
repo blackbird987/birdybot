@@ -1,6 +1,7 @@
 import type { ThreadResponse } from "../contract";
 import { choices, fakeId, minutesAgo, recorder, threadUrl } from "./build";
 import { BOOKLET, branched } from "./families";
+import { sketches } from "./pictures";
 import { settings } from "./settings";
 import build from "./texts/build.md?raw";
 import diagnosis from "./texts/diagnosis.md?raw";
@@ -17,7 +18,7 @@ r.add(312, "history_loaded", "", { session_id: "sample-session-1", count: 6 });
 
 // A question, an answer that asks back, and the tap that picks.
 r.add(310, "inbound", "The tide chart for Westkade reads an hour late since the clocks changed. Can you look why? Screenshot attached.",
-  { attachments: ["westkade-chart.png"] }, { ...owner, msg: 1001 });
+  { attachments: ["westkade-chart.png"], pictures: sketches("phone") }, { ...owner, msg: 1001 });
 r.add(310, "progress", "Thinking", { state: "started" }, { msg: 1002 });
 r.add(307, "progress", "Done in 2m 51s", { state: "finished" }, { msg: 1002, run: "q-901" });
 r.add(307, "result", diagnosis, {
@@ -57,12 +58,18 @@ r.add(245, "delete", "", {}, { msg: 1011 });
 r.add(244, "tap", "", { callback: "retry:t-903", label: "Retry" }, { actor: "owner", msg: 1010 });
 r.add(244, "progress", "Verifying", { state: "started" }, { msg: 1012 });
 r.add(235, "progress", "Done in 8m 55s", { state: "finished" }, { msg: 1012, run: "t-904" });
+// Several at once, just before the answer they are about.
+r.add(235, "file", "The other four stations, on the same day", {
+  files: ["noordhaven", "oosterwad", "zandplaat", "all-stations"].map((name, n) => ({ name: `${name}.png`, size: 90_000 + 7_000 * n })),
+  pictures: sketches("north", "east", "small", "wide"),
+}, { msg: 1024 });
 r.add(235, "result", verifyOk, {
   status: "completed", origin: "verify", mode: "build", result_file: "t-904.md", shape: "inline",
   meta: { Cost: "$0.8815", Duration: "8m 55s", Turns: "19", Mode: "build", Branch: "work/t-902" },
 }, { msg: 1013, run: "t-904" });
 r.add(234, "file", "The day of the clock change, before and after", {
   files: [{ name: "clock-change-before-after.png", size: 184_320 }, { name: "westkade-2026.csv", size: 61_944 }],
+  pictures: sketches("wide", null),
 }, { msg: 1014 });
 
 // The merge waits for a word from the owner.
@@ -96,6 +103,7 @@ r.add(64, "card", "Charts read the right hour again, on every day of the year.",
     ["Next", "1. **Wind term:** add it for the three northern stations"],
   ],
   color: "gold", footer: "3 answers, $10.14, merged", image: "clock-change-before-after.png",
+  pictures: sketches("wide"),
 }, { msg: 1021 });
 
 // And on it goes: this run is still going.

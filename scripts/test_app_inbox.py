@@ -46,14 +46,18 @@ from bot import config, vault  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="app_inbox_"))
 config.VAULT_DIR = TMP / "vault"
+config.PENDING_IMAGES_DIR = TMP / "pending_images"
+config.PENDING_IMAGES_DIR.mkdir()
 
 import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only script
+from _app_world import png  # noqa: E402
 
 from bot.app_server import live_page  # noqa: E402
-from bot.app_server.inbox import HEAR_SECS, HELD, SENT, Clip, NotSent, Start  # noqa: E402
+from bot.app_server.events import PictureRef  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, HELD, SENT, Clip, NotSent, Picture, Start  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType, KillOutcome  # noqa: E402
-from bot.discord import app_inbox, inbound, interactions, mirror, secret_door  # noqa: E402
+from bot.discord import app_inbox, attachments, inbound, interactions, mirror, secret_door  # noqa: E402
 from bot.discord import bot as bot_mod  # noqa: E402
 from bot.discord.access import AccessResult  # noqa: E402
 from bot.discord.adapter import DiscordMessenger  # noqa: E402
@@ -61,11 +65,12 @@ from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
 from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, waiting  # noqa: E402
+from bot.engine import images  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
 from bot.services import audio  # noqa: E402
-from bot.store import event_log, history  # noqa: E402
+from bot.store import event_log, history, picture_store  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 FAILS: list[str] = []
@@ -93,12 +98,20 @@ def check(cond: object, label: str, detail: object = "") -> None:
 # --- Stand-ins -------------------------------------------------------------
 
 
+class Attachment:
+    def __init__(self, filename: str, data: bytes) -> None:
+        self.id, self.filename, self.data, self.size = id(self), filename, data, len(data)
+        self.content_type = f"image/{filename.rpartition('.')[2]}"
+        self.read = AsyncMock(return_value=data)
+
+
 class Message:
     def __init__(self, channel: Thread, content: str, *, by: int = BOT_ID, **kw: object) -> None:
         self.channel, self.content, self.kw = channel, content, kw
         self.id = channel.next_id()
         self.author = SimpleNamespace(id=by, bot=by == BOT_ID, display_name="Skipper")
-        self.webhook_id, self.guild, self.attachments, self.embeds = None, None, [], []
+        self.webhook_id, self.guild, self.embeds = None, None, []
+        self.attachments = [Attachment(f.filename, f.fp.read()) for f in kw.get("files", ())]
         self.flags, self.type = SimpleNamespace(value=0), None
 
     async def delete(self) -> None:
@@ -143,10 +156,17 @@ class Thread(discord.Thread):
         self.messages.append(Message(self, content, **kw))
         return self.messages[-1]
 
-    def typed(self, content: str) -> Message:
+    def typed(self, content: str, *attached: Attachment) -> Message:
         """Written by the owner, in Discord itself."""
         self.messages.append(Message(self, content, by=OWNER_ID))
+        self.messages[-1].attachments = list(attached)
         return self.messages[-1]
+
+    async def fetch_message(self, id_: int) -> Message:
+        self.fetched = [*getattr(self, "fetched", []), id_]
+        if found := next((m for m in self.messages if m.id == id_), None):
+            return found
+        raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Message")
 
     async def edit(self, **kw: object) -> None:
         self.archived = kw.get("archived", self.archived)
@@ -864,6 +884,197 @@ def every_way(inbox: AppInbox, tid: str) -> tuple:
             inbox.act(tid, new_id(), "stop", "t-1"))
 
 
+TWO = [Picture(png(4, 3), "png"), Picture(b"\xff\xd8\xff\xe0 a photo", "jpg")]
+NAMES = ["picture-1.png", "picture-2.jpg"]
+PARKED = re.compile(re.escape(str(config.PENDING_IMAGES_DIR)) + r"/[0-9a-f]{32}\.(png|jpg|webp)")
+
+
+def parked() -> list[Path]:
+    return list(config.PENDING_IMAGES_DIR.glob("*"))
+
+
+async def test_pictures() -> None:
+    print("\nPictures, the same as an upload in Discord")
+    for text in (WORDS, ""):
+        async with running() as log:
+            there, here = new_bot(), new_bot()
+            swept: list[int] = []
+            here._schedule_pending_image_sweep = lambda swept=swept: swept.append(1)
+            message = there.threads[T].typed(text, *(Attachment(n, p.data) for n, p in zip(NAMES, TWO, strict=True)))
+            await there._route_screened(message, OWNER, secret_door.DoorResult(text=None))
+            check(await AppInbox(here).say(T, new_id(), text, (), TWO) == SENT, "sent" + (" with words" if text else " without a word"))
+            await settle()
+            (ctx1, prompt1), (ctx2, prompt2) = log.turns
+            one, two = as_facts(ctx1), as_facts(ctx2)
+            check(one.pop("inbound_logged") and two.pop("inbound_logged"), "both are logged by then")
+            theirs, ours = one.pop("pending_image_paths"), two.pop("pending_image_paths")
+            check(one == two, "with the same context", {k: (one[k], two.get(k)) for k in one if one[k] != two.get(k)})
+            check(PARKED.sub("PATH", prompt1) == PARKED.sub("PATH", prompt2) and all(p in prompt2 for p in ours), "and the same prompt, with where they are", (prompt1, prompt2))
+            check([Path(p).read_bytes() for p in ours] == [Path(p).read_bytes() for p in theirs] == [p.data for p in TWO] and not set(ours) & set(theirs), "where they are parked, each on its own")
+            check(swept == [1], "and what is old there is cleared up after the turn", swept)
+            copy = here.threads[T].messages
+            check(len(copy) == 1 and copy[0].content.split("\n")[1:] == ([text] if text else []) and mirror.MARKER in copy[0].content, "one copy, which says where it is from", copy[0].content)
+            check([(a.filename, a.data) for a in copy[0].attachments] == [(n, p.data) for n, p in zip(NAMES, TWO, strict=True)], "with the pictures in it")
+        said = [e for e in log.events if e["kind"] == "inbound"]
+        check(len(said) == 2 and said[0]["data"]["attachments"] == said[1]["data"]["attachments"] == NAMES and said[1]["body"] == text, "and their names in the log", said)
+        check(str(config.PENDING_IMAGES_DIR) not in str(log.events), "without where they are")
+
+    print("\nMore than one message can hold")
+    async with running() as log:
+        bot = new_bot()
+        many = [Picture(b"GIF89a" + bytes([n]) * 60, "gif") for n in range(7)]
+        with patched(images, MAX_MESSAGE_BYTES=200):
+            long = "\n".join(f"{WORDS} {n:03}" for n in range(200))
+            one = new_id()
+            check(await AppInbox(bot).say(T, one, long, (), many) == SENT, "sent")
+            await settle()
+        copy = bot.threads[T].messages
+        held = [len(m.attachments) for m in copy]
+        texts = [k for k, m in enumerate(copy) if m.content]
+        check(sum(held) == 7 and max(held) == 3 and held[texts[-1]] == 3 and all(n == 0 for n in held[: texts[-1]]), "the first come with the last words, the others after it", held)
+        check([a.data for m in copy for a in m.attachments] == [p.data for p in many], "in order")
+        check(bot._store.list_app_sends()[one]["message_ids"] == [str(m.id) for m in copy], "all of them are the owner's")
+        check(len(log.turns) == 1 and len(log.turns[0][0].pending_image_paths) == 7, "and it is one turn")
+
+    print("\nAll of it, or nothing")
+    before = set(parked())
+    for refuse_from in range(3):
+        async with running() as log:
+            bot = new_bot()
+            bot.threads[T].refuse_from = refuse_from
+            inbox, one = AppInbox(bot), new_id()
+            with patched(images, MAX_MESSAGE_BYTES=200):
+                got = await refused(inbox.say(T, one, WORDS, (), many))
+                check(got == "unavailable" and not bot.threads[T].messages and set(parked()) == before, f"Discord refuses post {refuse_from}: nothing is left, here or there", (got, bot.threads[T].said()))
+                check(not bot._store.list_app_sends() and not log.turns, "no turn, and nothing stored")
+                bot.threads[T].refuse_from = None
+                check(await inbox.say(T, one, WORDS, (), many) == SENT, "and the same message can be sent again")
+            await settle()
+            before = set(parked())
+    async with running() as log:
+        bot = new_bot()
+        real, left = attachments.park_image, [1]
+
+        def full(*args: object) -> tuple[str, str]:
+            left[0] -= 1
+            if left[0] < 0:
+                raise OSError(28, WORDS)
+            return real(*args)
+
+        with patched(attachments, park_image=full):
+            got = await refused(AppInbox(bot).say(T, new_id(), WORDS, (), TWO))
+        check(got == "unavailable" and not bot.threads[T].messages and set(parked()) == before and not log.turns, "a full disk stops the message, and leaves no half of it", got)
+
+    print("\nThe id is stored before the turn starts")
+    async with running() as log:
+        bot = new_bot()
+        inbox, one, seen = AppInbox(bot), new_id(), []
+        start_turn = inbox._start_turn
+        inbox._start_turn = lambda work: (seen.append(inbox.sent_at(one) is not None and len(bot.threads[T].messages) == 1), start_turn(work))
+        check(await inbox.say(T, one, "", (), TWO) == SENT and seen == [True], "with the copy already there", seen)
+        check(await inbox.say(T, one, "", (), TWO) == SENT and len(bot.threads[T].messages) == 1, "sent twice is one")
+
+    print("\nWith words that wait for an answer")
+    for choice, goes in (("no", True), ("yes", True), (None, False)):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one, before = AppInbox(bot), new_id(), set(parked())
+            check(await inbox.say(T, one, f"{WORDS}: try {UNSURE} now", (), TWO) == HELD and not bot.threads[T].messages and set(parked()) == before, f"{choice}: nothing is posted or parked yet")
+            if choice is None:
+                await secret_door.expire_hold(bot, hold_id())
+            else:
+                await secret_door.resolve_hold(bot, hold_id(), choice)
+            await settle()
+            check(len(log.turns) == goes and len(bot.threads[T].messages) == goes, "answered: it goes on" if goes else "dropped: it never does", log.turns)
+            check(len(set(parked()) - before) == 2 * goes, "with its pictures" if goes else "and its pictures are gone")
+            if goes:
+                check([a.data for a in bot.threads[T].messages[0].attachments] == [p.data for p in TWO], "whole")
+            check(not any(s.pictures for s in inbox._open.values()), "and nothing keeps them")
+
+    print("\nA new session")
+    async with running() as log:
+        bot = new_bot()
+
+        async def find() -> Start:
+            return Start(WORDS, pictures=TWO)
+
+        state, tid = await AppInbox(bot).start("harbor", new_id(), find)
+        await settle()
+        check(state == SENT and [a.filename for a in bot.threads[tid].messages[-1].attachments] == NAMES, "starts with them")
+        check(len(log.turns) == 1 and len(log.turns[0][0].pending_image_paths) == 2, "in its first turn")
+
+
+async def test_kept_pictures() -> None:
+    print("\nThe bot's own copies of them")
+    folder = Path(tempfile.mkdtemp(dir=TMP)) / "pictures"
+    names = lambda: {f.name for f in folder.iterdir()} if folder.is_dir() else set()  # noqa: E731
+    picture_store.start(folder)
+    try:
+        real = [png(8, 6), png(6, 8)]
+        two = [Picture(data, "png") for data in real]
+        async with running() as log:
+            there, here = new_bot(), new_bot()
+            message = there.threads[T].typed(WORDS, *(Attachment(n, p.data) for n, p in zip(NAMES, two, strict=True)))
+            await there._route_screened(message, OWNER, secret_door.DoorResult(text=None))
+            check(await AppInbox(here).say(T, new_id(), WORDS, (), two) == SENT, "sent")
+            await settle()
+        theirs, ours = (e["data"]["pictures"] for e in log.events if e["kind"] == "inbound")
+        without = [[{k: v for k, v in p.items() if k != "id"} for p in one] for one in (theirs, ours)]
+        check(without[0] == without[1] == [{"at": 0, "width": 8, "height": 6}, {"at": 1, "width": 6, "height": 8}], "the log names them the same way for both", without)
+        check(names() == {f"{p['id']}.png" for p in theirs + ours} and len(names()) == 4, "one for each", names())
+        check([picture_store.current().read(p["id"])[0] for p in ours] == real, "and they are the pictures")
+
+        before = names()
+        async with running() as log:
+            bot = new_bot()
+            bot.threads[T].refuse_from = 0
+            check(await refused(AppInbox(bot).say(T, new_id(), WORDS, (), two)) == "unavailable" and names() == before, "a message that is not sent leaves none", names())
+            check(await AppInbox(bot := new_bot()).say(T, new_id(), f"{WORDS}: try {UNSURE} now", (), two) == HELD and names() == before, "nor does one that still waits")
+            await secret_door.expire_hold(bot, hold_id())
+            check(names() == before, "or is dropped")
+            check(await AppInbox(bot := new_bot()).say(T, new_id(), f"{WORDS}: try {UNSURE} now", (), two) == HELD, "one that waits")
+            await secret_door.resolve_hold(bot, hold_id(), "no")
+            await settle()
+            check(len(names() - before) == 2, "and goes on has its own by then", names())
+            with patched(picture_store.PictureStore, keep=MagicMock(side_effect=OSError(28, "full"))):
+                check(await AppInbox(bot := new_bot()).say(T, new_id(), WORDS, (), two) == SENT and len(bot.threads[T].messages[0].attachments) == 2, "without room for one it is sent all the same")
+            await settle()
+        check("pictures" not in [e for e in log.events if e["kind"] == "inbound"][-1]["data"], "and the log names none")
+    finally:
+        picture_store.stop()
+
+    print("\nOne from before, out of Discord")
+    bot = new_bot()
+    inbox, thread = AppInbox(bot), bot.threads[T]
+    first = thread.typed("", Attachment("a.png", b"a"), Attachment("b.txt", b"b"))
+    second = thread.typed("", Attachment("c.png", b"c"))
+    card = thread.typed("")
+
+    def ref(at: int, *messages: Message, on_a_card: bool = False) -> PictureRef:
+        return PictureRef(1, at, 0.0, (), tuple(str(m.id) for m in messages), on_a_card)
+
+    for at, data in ((0, b"a"), (1, b"b"), (2, b"c"), (3, None)):
+        check(await inbox.picture(T, ref(at, first, second)) == data, f"place {at} over all its messages")
+    check(await inbox.picture(OTHER, ref(0, first)) is None, "not from another thread")
+    first.attachments[0].size = picture_store.MAX_BYTES + 1
+    check(await inbox.picture(T, ref(0, first)) is None and first.attachments[0].read.await_count == 1, "one that is far too large is not even fetched")
+    second.attachments[0].read = AsyncMock(side_effect=RuntimeError(WORDS))
+    try:
+        await inbox.picture(T, ref(0, second))
+        check(False, "Discord that does not answer is not the same as gone")
+    except RuntimeError:
+        check(True, "Discord that does not answer is not the same as gone")
+    bot.http = SimpleNamespace(get_from_cdn=AsyncMock(return_value=b"d"))
+    for url, data in (("https://cdn.discordapp.com/attachments/1/2/d.png?ex=1", b"d"), ("https://media.discordapp.net/d.png", b"d"),
+                      ("http://cdn.discordapp.com/d.png", None), ("https://cdn.discordapp.com.evil.example/d.png", None),
+                      ("https://evil.example/cdn.discordapp.com", None), ("attachment://d.png", None), (None, None)):
+        card.embeds = [SimpleNamespace(image=SimpleNamespace(url=url))]
+        check(await inbox.picture(T, ref(0, card, on_a_card=True)) == data, f"on a card, only from where Discord keeps files: {str(url)[:44]}")
+    check(bot.http.get_from_cdn.await_count == 2, "and no other place is ever asked")
+    card.embeds = []
+    check(await inbox.picture(T, ref(0, card, on_a_card=True)) is None, "a card without one")
+
+
 async def test_failures() -> None:
     print("\nDiscord refuses the copy")
     long = "\n".join(f"{WORDS} {n:03}" for n in range(200))
@@ -922,6 +1133,49 @@ async def test_failures() -> None:
         bot.threads[T].slow.set()
         await stopping
         check(on_its_way.done() and on_its_way.result() == SENT and turn_done.is_set(), "and for its turn to be written down")
+
+    before = set(parked())
+    for pictures, waits in ((TWO, True), ((), False)):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one = AppInbox(bot), new_id()
+            bot.threads[T].slow = asyncio.Event()
+            on_its_way = asyncio.create_task(inbox.say(T, one, WORDS, (), pictures))
+            await asyncio.sleep(0.05)
+            with patched(app_inbox, _SETTLE_SECS=0.05):
+                stopping = asyncio.create_task(inbox.stop())
+                await asyncio.sleep(0.2)
+                check(stopping.done() != waits, "pictures get longer to go up" if waits else "than words do")
+                bot.threads[T].slow.set()
+                await stopping
+            if waits:
+                check(on_its_way.done() and bot._store.get_app_send(one), "so it is known by its id, and a second try is not a second message")
+            await on_its_way
+            await settle()
+    for path in set(parked()) - before:
+        path.unlink()
+
+    async with running() as log:
+        bot = new_bot()
+        inbox, copying, forgotten = AppInbox(bot), asyncio.Event(), []
+
+        async def slow_copies(_sources: object) -> list[dict]:
+            await copying.wait()
+            return [{"at": 0, "id": "a"}]
+
+        async def forget(kept: list[dict]) -> None:
+            forgotten.extend(kept)
+
+        with patched(picture_store, copies=slow_copies, forget=forget):
+            on_its_way = asyncio.create_task(inbox.say(T, new_id(), WORDS, (), TWO))
+            await asyncio.sleep(0.05)
+            stopping = asyncio.create_task(inbox.stop())
+            await asyncio.sleep(0.05)
+            copying.set()
+            check(await refused(on_its_way) == "unavailable" and not bot.threads[T].messages, "one that is not going up yet stays on the phone", bot.threads[T].said())
+            await stopping
+        await settle()
+        check(set(parked()) == before and forgotten == [{"at": 0, "id": "a"}] and not log.turns, "and leaves nothing here", (forgotten, log.turns))
 
     async with running(lambda *_a: asyncio.sleep(30)):
         bot = new_bot()
@@ -1433,13 +1687,15 @@ async def test_who_said_it() -> None:
         await thread.send(f"{mirror.MARKER}\nmerge it, the session said")
         await thread.send("an answer")
         await inbox.say(T, new_id(), long)
+        await inbox.say(T, new_id(), "", (), TWO)
         await settle()
         messenger = DiscordMessenger.__new__(DiscordMessenger)
         messenger._bot = SimpleNamespace(_store=bot._store, _is_owner=lambda id_: id_ == OWNER_ID)
         messenger._resolve_channel = AsyncMock(return_value=thread)
         asked = await messenger.owner_messages(T)
-        check(asked[:2] == ["typed in Discord", "sent from the app"] and len(asked) == 3, "typed and sent count, and a text that looks sent does not", [a[:40] for a in asked])
+        check(asked[:2] == ["typed in Discord", "sent from the app"] and len(asked) == 4, "typed and sent count, and a text that looks sent does not", [a[:40] for a in asked])
         check(asked[2].split() == long.split(), "a long one is one message, whole", asked[2][:80])
+        check(asked[3] == f"[attached: {', '.join(NAMES)}]", "and so do pictures without a word", asked[3])
         check(mirror.sent_from_app(bot._store, OTHER) == {} and mirror.sent_from_app(None, T) == {}, "in this thread only")
 
         print("\nThe briefing of a new session")
@@ -1748,7 +2004,7 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_kept_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_who_said_it,
          test_start, test_start_anywhere, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

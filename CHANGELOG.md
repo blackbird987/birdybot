@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## v0.102.64, Pictures in the own app, and a session opens at its latest answer (2026-12-28)
+
+### Added
+- **Pictures in a message, from the own app.** A picture button next to the microphone: on a phone it asks "Photos" or "Camera", on a computer it opens your files, and pasting or dropping works too. Up to 10 pictures, 20 MB together with voice, also in a new session and also without words. You see them small before sending and can take one out, and what did not get sent is kept on the device. A large picture is made smaller first (long side 2560 pixels), and **the place a photo was taken is always removed** before it leaves the phone. A picture the browser cannot open is refused with a reason. **Not tried on a real phone yet**: neither the photo picker nor the camera.
+- **You see the pictures of a conversation in the own app.** They sit next to the answer, or in your own message, several in a grid. A tap opens one over the whole screen, with zoom, and Back or Escape closes it. The bot now keeps its own copy of every picture it sends or gets, in `data/pictures/`. Pictures from before this are fetched from Discord once, and the app says so when one is gone. After 90 days only a small version stays, when `ffmpeg` or ImageMagick is there to make it.
+- **A round button to the newest**, above the text box, when the latest answer is out of sight.
+
+### Changed
+- **A session opens at its latest answer**, or at the question that waits for you, and no longer at a long automated prompt above it (78 of 117 measured sessions did). Coming back to a session with nothing new keeps your old spot. With something new, the page shows the old spot first and goes to the new answer once, unless you already scrolled, tapped or typed. After that, new content never moves what you are reading.
+- **Less in the way in a session.** An automated prompt is one line that opens with a tap, your own words never fold. The steps of a finished run are folded, also in the last turn. What failed or asks you something stays visible.
+- **Purging the event log also removes the pictures of what is purged** (`scripts/event_log_purge.py`). No filter looks into a picture, so a secret on a screenshot has to be purged by hand.
+
+Design: `docs/design/own-app.md`, section 11, `docs/design/app-server.md`, "Voice and pictures" and "Pictures in a conversation", `docs/design/event-log.md`, "Pictures". Harnesses: `scripts/test_app_server.py`, `scripts/test_app_inbox.py`, `scripts/test_picture_store.py`, `scripts/test_event_log.py`, `scripts/test_shells.py`, and the app's own tests.
+
 ## v0.102.63, Install the own app from Chrome on an Android phone (2026-12-27)
 
 ### Added

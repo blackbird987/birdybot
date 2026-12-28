@@ -66,8 +66,8 @@ describe("addresses", () => {
     expect(parseRoute("")).toEqual({ page: "home", sample: "busy" });
     expect(parseRoute(homeHref())).toEqual({ page: "home", sample: "busy" });
     expect(parseRoute(homeHref("empty"))).toEqual({ page: "home", sample: "empty" });
-    expect(parseRoute(threadHref("12"))).toEqual({ page: "thread", id: "12", family: false });
-    expect(parseRoute(familyHref("12"))).toEqual({ page: "thread", id: "12", family: true });
+    expect(parseRoute(threadHref("12"))).toEqual({ page: "thread", id: "12", family: false, picture: null });
+    expect(parseRoute(familyHref("12"))).toEqual({ page: "thread", id: "12", family: true, picture: null });
   });
   it.each(["harbor", "a b", "a/b", "50%", "what?", "#1", "ünï", "..", "home", "live", "ask", "new"])("keeps the name of a project whole: %s", (name) => {
     const row = { card: "scans", row: `${name}/live/2?card=x&row=1+1` };

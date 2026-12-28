@@ -23,8 +23,10 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from urllib.parse import quote
 
+from bot.pictures import KINDS
 from bot.platform.redact import redact_secrets
 from bot.store.event_log import SCHEMA_VERSION
+from bot.store.picture_store import fetched_id
 
 TIMEOUT_SECS = 5.0
 MAX_LIMIT = 500
@@ -32,6 +34,8 @@ MAX_LIMIT = 500
 # a closed one stays closed after them.
 HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse"})
 _SPOKEN = frozenset({"inbound", "result", "message", "card"})
+# What an event calls a picture when the bot has no copy that says so.
+_PICTURE_ENDINGS = frozenset({".jpeg", *(f".{kind}" for kind in KINDS)})
 _COLUMNS = "id, ts, thread_id, kind, actor, source, message_id, instance_id, body, data"
 
 
@@ -73,6 +77,19 @@ class Page:
     latest_id: int
 
 
+@dataclass(frozen=True)
+class PictureRef:
+    """One picture of one event, and what is needed to find it."""
+    event_id: int
+    at: int
+    ts: float
+    # Of the copy the bot made when it was sent, and of one it fetches later.
+    ids: tuple[str, ...]
+    # The messages in Discord it is in, together with the others of its event.
+    message_ids: tuple[str, ...]
+    on_a_card: bool
+
+
 def _json(text: str) -> dict:
     try:
         value = json.loads(text)
@@ -97,10 +114,52 @@ def _again(value: Any) -> Any:
     return value
 
 
+def _names(kind: str, facts: dict) -> list[str]:
+    """The files of an event in order. A picture is known by its place here."""
+    if kind == "file":
+        files = facts.get("files")
+        return [str(f.get("name") or "") if isinstance(f, dict) else ""
+                for f in (files if isinstance(files, list) else [])]
+    if kind == "inbound":
+        attached = facts.get("attachments")
+        return [str(name) for name in (attached if isinstance(attached, list) else [])]
+    return [str(facts["image"])] if kind == "card" and facts.get("image") else []
+
+
+def _copies(facts: dict, count: int) -> dict[int, dict]:
+    """The copies the log names, by their place."""
+    kept = facts.get("pictures")
+    return {p["at"]: p for p in (kept if isinstance(kept, list) else [])
+            if isinstance(p, dict) and isinstance(p.get("at"), int) and 0 <= p["at"] < count}
+
+
+def _pictures(kind: str, facts: dict, message_id: str | None) -> list[dict]:
+    """``PictureInfo`` for each picture of an event. The id of a copy stays here.
+
+    One from before the bot kept copies goes by the ending of its name, and only
+    when it did get to Discord, the one place it can still come from.
+    """
+    names = _names(kind, facts)
+    copies = _copies(facts, len(names))
+    found = []
+    for at, name in enumerate(names):
+        copy = copies.get(at)
+        if copy is None and not (message_id and PurePosixPath(name.lower()).suffix in _PICTURE_ENDINGS):
+            continue
+        sides = [copy.get(side) if copy else None for side in ("width", "height")]
+        known = all(isinstance(side, int) and side > 0 for side in sides)
+        found.append({"at": at} | (dict(zip(("width", "height"), sides, strict=True)) if known else {}))
+    return found
+
+
 def public_event(row: tuple) -> dict:
     """One row the way ``ThreadEvent`` in app/contract/events.ts has it."""
     id_, ts, thread_id, kind, actor, source, message_id, instance_id, body, data = row
     facts = _again(_json(data))
+    if shown := _pictures(kind, facts, message_id):
+        facts["pictures"] = shown
+    else:
+        facts.pop("pictures", None)
     if facts.get("result_file"):
         facts["result_file"] = file_name(facts["result_file"])
     if facts.get("image"):
@@ -168,6 +227,23 @@ class EventReader:
                     found.update(conn.execute(
                         f"SELECT id, body FROM events WHERE id IN ({','.join('?' * len(some))})", some))
         return found
+
+    def picture(self, thread_id: str, event_id: int, at: int) -> PictureRef | None:
+        """The picture in this place of this event, if that is in this thread."""
+        with self._open() as conn:
+            row = conn.execute("SELECT ts, kind, message_id, data FROM events WHERE id = ? AND thread_id = ?",
+                               (event_id, thread_id)).fetchone()
+        if row is None:
+            return None
+        ts, kind, message_id, data = row
+        facts = _json(data)
+        if not any(p["at"] == at for p in _pictures(kind, facts, message_id)):
+            return None
+        copy = _copies(facts, at + 1).get(at, {})
+        sent = facts.get("message_ids")
+        ids = [str(id_) for id_ in sent] if isinstance(sent, list) else []
+        return PictureRef(event_id, at, ts, tuple(filter(None, (copy.get("id"), fetched_id(event_id, at)))),
+                          tuple(ids or filter(None, [message_id])), kind == "card")
 
     def page(self, thread_id: str, *, after: int | None = None, before: int | None = None,
              limit: int = 100) -> Page:

@@ -27,9 +27,10 @@ import asyncio
 import logging
 import re
 import subprocess
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from bot import config
 from bot.claude.gitpaths import git_toplevel
@@ -247,16 +248,24 @@ class Upload:
     caption: str | None = None
 
 
-def pack_messages(items: list[Upload]) -> list[list[Upload]]:
+class _Sized(Protocol):
+    @property
+    def size(self) -> int: ...
+
+
+T = TypeVar("T", bound=_Sized)
+
+
+def pack_messages(items: Sequence[T]) -> list[list[T]]:
     """Split accepted uploads into per-message groups.
 
     Order is kept. A group closes when the next file would push it past
     ``MAX_MESSAGE_BYTES`` or ``MAX_FILES_PER_MESSAGE``. Every item fits a group
-    on its own because ``resolve_image`` already refused anything over
-    ``MAX_IMAGE_BYTES``.
+    on its own because ``resolve_image``, and for the own app its server,
+    already refused anything over ``MAX_IMAGE_BYTES``.
     """
-    groups: list[list[Upload]] = []
-    current: list[Upload] = []
+    groups: list[list[T]] = []
+    current: list[T] = []
     current_bytes = 0
     for item in items:
         if current and (

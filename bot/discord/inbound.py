@@ -60,6 +60,8 @@ class Said:
     spoken: list[str] = field(default_factory=list)
     message_id: str | None = None
     attachments: list[str] = field(default_factory=list)
+    # The bot's own copies of the pictures among them, as the log names them.
+    pictures: list[dict] = field(default_factory=list)
     env_summary: str = ""
     test_webhook: bool = False
     # Whoever calls has logged it already, so the turn must not log it again.
@@ -79,6 +81,8 @@ def log_said(ctx: RequestContext, said: Said, *, ref: bool = False) -> None:
         data: dict = {}
         if said.attachments:
             data["attachments"] = list(said.attachments)
+        if said.pictures:
+            data["pictures"] = list(said.pictures)
         if said.spoken:
             data["voice"] = True
         if ref:

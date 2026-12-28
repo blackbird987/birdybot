@@ -1,5 +1,5 @@
 import { isKnownEvent } from "../../contract";
-import type { Actor, Button, CardColor, FileInfo, KnownEvent, SendData, ThreadEvent } from "../../contract";
+import type { Actor, Button, CardColor, FileInfo, KnownEvent, PictureInfo, SendData, ThreadEvent } from "../../contract";
 
 /** A button on a message. `choice` ones answer a question the bot asked. */
 export interface ButtonView {
@@ -41,6 +41,8 @@ export interface SaidItem extends MessageItem {
   ref: boolean;
   envSummary: string | null;
   attachments: string[];
+  /** Which of those can be seen here. */
+  pictures: PictureInfo[];
   /** What the app called it, when it was sent from there. */
   clientId: string | null;
 }
@@ -65,10 +67,13 @@ export interface CardItem extends MessageItem {
   color: CardColor;
   footer: string;
   image: string | null;
+  pictures: PictureInfo[];
 }
 export interface FilesItem extends MessageItem {
   type: "files";
   files: FileInfo[];
+  /** Which of those can be seen here. */
+  pictures: PictureInfo[];
 }
 
 /** One run, however many progress events it took. */
@@ -201,6 +206,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
             ref: d.ref === true,
             envSummary: d.env_summary ?? null,
             attachments: d.attachments ?? [],
+            pictures: d.pictures ?? [],
             clientId: d.client_id ?? null,
           },
           event.message_id,
@@ -241,9 +247,9 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         break;
 
       case "card": {
-        const { title, fields, color, footer, image } = event.data;
+        const { title, fields, color, footer, image, pictures = [] } = event.data;
         add(
-          { ...message(event.data), type: "card", title, fields, color, footer, image: image ?? null },
+          { ...message(event.data), type: "card", title, fields, color, footer, image: image ?? null, pictures },
           event.message_id,
           event.data.message_ids,
         );
@@ -252,7 +258,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
 
       case "file":
         add(
-          { ...message(event.data), type: "files", files: event.data.files },
+          { ...message(event.data), type: "files", files: event.data.files, pictures: event.data.pictures ?? [] },
           event.message_id,
           event.data.message_ids,
         );

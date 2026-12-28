@@ -1,5 +1,6 @@
 import { X } from "lucide-react";
-import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { closeTo } from "../lib/router";
 import { Button } from "./ui/button";
 
 /** A sheet that a button on the page opens. */
@@ -15,6 +16,38 @@ export function useSheet() {
       dialog.current?.showModal();
     },
     close: () => dialog.current?.close(),
+  };
+}
+
+/**
+ * Something on top of the page `under`. The address says whether it is open,
+ * so the browser's Back closes it.
+ */
+export function useOnTop(open: boolean, under: string) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  /** Closing is under way, and must not be asked for twice. */
+  const closing = useRef(false);
+  useEffect(() => {
+    closing.current = false;
+    const sheet = dialog.current;
+    if (!sheet || sheet.open === open) return;
+    if (open) sheet.showModal();
+    else sheet.close();
+  }, [open]);
+  const close = () => {
+    if (!open || closing.current) return;
+    closing.current = true;
+    closeTo(under);
+  };
+  return {
+    dialog,
+    close,
+    // The address decides, so Escape asks for that instead of closing it here.
+    onCancel: (event: { preventDefault(): void }) => {
+      event.preventDefault();
+      close();
+    },
+    onClose: close,
   };
 }
 

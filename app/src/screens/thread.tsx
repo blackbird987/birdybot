@@ -1,31 +1,36 @@
-import { ChevronRight, Network } from "lucide-react";
+import { Bot, ChevronRight, Network } from "lucide-react";
 import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { type Act, ActingContext, BranchCard, StopRun, useActing } from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
+import { GalleryContext } from "../components/gallery";
 import { LaterButton } from "../components/later";
 import { DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
-import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
-import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
+import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../components/motion";
+import { ToNewest, useNewest } from "../components/newest";
+import { Content, HomeLink, Message, useTitle } from "../components/page";
 import { ProjectName } from "../components/project";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
+import { Viewer } from "../components/viewer";
 import { type ThreadView, useData, useThread } from "../lib/data";
 import { branchButtons, costOf, dollars, openPoints, threadFacts } from "../lib/facts";
 import {
-  type AnswerItem, type ContentItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn, type ViewItem,
+  type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn,
+  type ViewItem,
 } from "../lib/fold";
-import { date, minutes, when } from "../lib/format";
+import { date, headline, minutes, when } from "../lib/format";
 import { LoginContext } from "../lib/login";
+import { LIVE } from "../lib/newest";
 import { NoteContext, useLeave } from "../lib/note";
 import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
-import { familyHref, threadHref } from "../lib/router";
+import { familyHref, type PicturePlace, threadHref } from "../lib/router";
 import { familySize } from "../lib/sessions";
-import { asksOwner, loneNote, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
+import { asksOwner, loneNote, promptKind, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
 import { cn } from "../lib/utils";
 
 /** What every part of a thread needs to know about the thread it is in. */
@@ -40,9 +45,44 @@ function Time({ ts, children }: { ts: number; children?: ReactNode }) {
   );
 }
 
-/** What a person said, on the right. A prompt and a stranger get the other side. */
+/**
+ * What no person wrote. It can be pages long, and it is for the session and
+ * not for you, so it is one line until you want to read it.
+ */
+function Prompt({ item }: { item: SaidItem }) {
+  const [open, toggle] = useFold(`prompt:${item.key}`);
+  return (
+    <section
+      aria-label="Automated prompt"
+      className={cn("overflow-hidden rounded-[1.125rem] border bg-card", item.untrusted && "border-dashed border-muted-foreground")}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="flex min-h-11 w-full items-center gap-2.5 px-4 text-start text-sm hover:bg-muted"
+      >
+        <Bot aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="max-w-[70%] shrink-0 truncate font-medium text-medium">{promptKind(item)}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{headline(item.body)}</span>
+        <FoldArrow open={open} />
+      </button>
+      {open && (
+        <Unfold>
+          <div className="space-y-3 border-t bg-card px-4 py-3">
+            <MessageBody item={item} />
+            <Flags item={item} />
+            <Time ts={item.ts} />
+          </div>
+        </Unfold>
+      )}
+    </section>
+  );
+}
+
+/** What a person said, the owner's on the right. Never folded. */
 function Bubble({ item, thread }: { item: SaidItem; thread: ThreadSummary }) {
-  const own = item.actor === "owner" && !item.automated;
+  const own = item.actor === "owner";
   return (
     <div className={cn("flex flex-col gap-1.5", own ? "items-end ps-8" : "items-start pe-8")}>
       {item.actor === "guest" && <p className="text-[0.8125rem] text-muted-foreground">Guest</p>}
@@ -80,19 +120,26 @@ function Step({ item }: { item: ViewItem }) {
   );
 }
 
-const StepRow = ({ icon, children }: { icon: ReactNode; children: ReactNode }) => (
-  <li className="relative flex gap-3 py-[0.34375rem] text-[0.9375rem] text-medium before:absolute before:inset-y-0 before:start-2.5 before:w-0.5 before:bg-rail first:before:top-3 last:before:bottom-auto last:before:h-3">
+const StepRow = ({ icon, spot, children }: { icon: ReactNode; spot?: string; children: ReactNode }) => (
+  <li
+    data-spot={spot}
+    className="relative flex gap-3 py-[0.34375rem] text-[0.9375rem] text-medium before:absolute before:inset-y-0 before:start-2.5 before:w-0.5 before:bg-rail first:before:top-3 last:before:bottom-auto last:before:h-3"
+  >
     <span className="relative">{icon}</span>
     <div className="min-w-0 flex-1">{children}</div>
   </li>
 );
 
-/** What a run did on the way to its answer, step by step. */
+/**
+ * What a run did on the way to its answer, step by step. Open while it goes
+ * on or when it failed, for everything else the answer is what counts.
+ */
 function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSession | null; open: boolean }) {
   const now = useData().now();
-  const [open, toggle] = useFold(`steps:${block.key}`, whole);
   const { run, steps, took } = block;
   const going = live && !isRunOver(run.state) ? live : null;
+  // One that ends while you read it stays open.
+  const [open, toggle] = useSteadyFold(`steps:${block.key}`, whole && (going !== null || run.state === "failed"));
   const status = statusOf(going?.state ?? run.state);
   if (steps.length === 0 && !going) {
     return (
@@ -106,7 +153,7 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
   const time = going ? now - going.started_at : took;
   const waits = going?.state === "queued";
   return (
-    <section aria-label="Steps" className="overflow-hidden rounded-[1.125rem]">
+    <section aria-label="Steps" data-spot={going && !open ? LIVE : undefined} className="overflow-hidden rounded-[1.125rem]">
       <button
         type="button"
         aria-expanded={open}
@@ -129,6 +176,7 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
             ))}
             {going && (
               <StepRow
+                spot={LIVE}
                 icon={<StatusIcon status={statusOf(going.state)} hidden className="size-[1.375rem] bg-card p-0.5" />}
               >
                 <p className="font-semibold text-foreground wrap-anywhere">{going.headline}</p>
@@ -143,13 +191,17 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
   );
 }
 
-function Answer({ item, thread }: { item: AnswerItem; thread: ThreadSummary }) {
+/** `pictures`: what was posted with it. */
+function Answer({ item, pictures, thread }: { item: AnswerItem; pictures: readonly FilesItem[]; thread: ThreadSummary }) {
   const asks = asksOwner(item);
   const { before, question } = asks && isOpenQuestion(item) ? splitQuestion(item.body) : { before: item.body, question: null };
   const cost = costOf(item);
   return (
     <article className="space-y-3">
       <MessageBody item={item} text={before} />
+      {pictures.map((posted) => (
+        <Posted key={posted.key} item={posted} thread={thread} />
+      ))}
       <Flags item={item} />
       <Time ts={item.ts}>
         {item.meta.Duration && `, took ${item.meta.Duration}`}
@@ -181,12 +233,12 @@ function Posted({ item, thread }: { item: ContentItem; thread: ThreadSummary }) 
   );
 }
 
-function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
+function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: readonly FilesItem[]; thread: ThreadSummary }) {
   switch (item.type) {
     case "said":
-      return <Bubble item={item} thread={thread} />;
+      return item.automated ? <Prompt item={item} /> : <Bubble item={item} thread={thread} />;
     case "answer":
-      return <Answer item={item} thread={thread} />;
+      return <Answer item={item} pictures={pictures} thread={thread} />;
     case "note":
     case "card":
     case "files":
@@ -202,7 +254,7 @@ function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
   }
 }
 
-/** `open`: with its steps, instead of one line for them. */
+/** `open`: with the steps that matter now, see `Steps`. A `data-spot` is where `useNewest` can lead. */
 function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boolean }) {
   const blocks = turnBlocks(turn.items);
   return (
@@ -212,7 +264,9 @@ function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boo
         block.type === "steps" ? (
           <Steps key={block.key} block={block} open={open} live={live} />
         ) : (
-          <Item key={block.key} item={block.item} thread={thread} />
+          <div key={block.key} data-spot={block.key}>
+            <Item item={block.item} pictures={block.pictures} thread={thread} />
+          </div>
         ),
       )}
     </div>
@@ -387,8 +441,6 @@ const Header = ({ heading, state, live, later, children }: {
   </TopBar>
 );
 
-const START = "[data-last-turn]";
-
 /**
  * The first turn that is drawn whole. The last one is, and it stays that way
  * when others come after it: it must not fold up while somebody reads it.
@@ -425,14 +477,14 @@ function Thread({ view, act }: { view: ThreadView; act: Act | null }) {
         n < whole && !loneNote(turn) ? (
           <OlderTurn key={turn.key} turn={turn} thread={thread} />
         ) : (
-          <section key={turn.key} data-last-turn={turn === last && n > 0 ? "" : undefined} className="pt-3">
+          <section key={turn.key} data-spot={turn.key} className="pt-3">
             <h2 className="sr-only">{turnTitle(turn)}</h2>
             <TurnBody turn={turn} open thread={thread} live={turn === last ? live : null} />
           </section>
         ),
       )}
       {live && !shown && (
-        <section aria-label="Running" className="mt-5 overflow-hidden rounded-[1.125rem]">
+        <section aria-label="Running" data-spot={LIVE} className="mt-5 overflow-hidden rounded-[1.125rem]">
           <p className="flex gap-3 bg-card p-4 text-[0.9375rem]">
             <StatusIcon status={statusOf(live.state)} />
             <span className="min-w-0 wrap-anywhere">
@@ -472,7 +524,8 @@ function useAnswered(about: Heading | null): (at: number | null) => void {
   );
 }
 
-export function ThreadScreen({ id, family: familyOpen }: { id: string; family: boolean }) {
+/** `family` and `picture`: what is open on top of it. */
+export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; family: boolean; picture: PicturePlace | null }) {
   const page = usePageMemory();
   const root = useRef<HTMLDivElement>(null);
   const loaded = useThread(id);
@@ -494,7 +547,7 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
   );
   const act: Act | null = login && ((tap, action, run) => login.act(id, tap, action, run).finally(refresh));
   useTitle(heading?.title ?? "Thread");
-  useScroll(loaded.state === "ready", { start: () => root.current?.querySelector(START) ?? null });
+  const newest = useNewest(root, loaded);
   if (loaded.state === "ready" && !view) {
     return (
       <Message title="This thread does not exist">
@@ -524,13 +577,23 @@ export function ThreadScreen({ id, family: familyOpen }: { id: string; family: b
       )}
       <div className="flex-1">
         <PickContext value={pick}>
-          <Content loaded={loaded} footer>
-            {(value) => value && <Thread view={value} act={act} />}
-          </Content>
+          <GalleryContext value={id}>
+            <Content loaded={loaded} footer>
+              {(value) => value && <Thread view={value} act={act} />}
+            </Content>
+          </GalleryContext>
         </PickContext>
       </div>
-      {view && <Composer key={id} view={view} outdated={loaded.state === "ready" && loaded.outdated} />}
+      {view && (
+        <Composer
+          key={id}
+          view={view}
+          outdated={loaded.state === "ready" && loaded.outdated}
+          floating={<ToNewest {...newest} />}
+        />
+      )}
       {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
+      <Viewer threadId={id} items={view?.items ?? []} place={picture} />
     </div>
   );
 }

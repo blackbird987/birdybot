@@ -166,6 +166,7 @@ class AppServer:
             await self._inbox.stop()
         except Exception as exc:
             log.warning("App: messages did not end cleanly (%s)", type(exc).__name__)
+        self._api.stop()
         self._source.stop()
         for task in self._telling:
             task.cancel()
@@ -293,7 +294,7 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
     from bot import config
     from bot.app_server import capture
     from bot.engine import plan_usage
-    from bot.store import history
+    from bot.store import history, picture_store
 
     def look() -> capture.Capture:
         return capture.take(
@@ -303,7 +304,10 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
     return AppServer(
         access=Access(config.APP_DEVICES_FILE),
         source=Source(capture=look, store=store, history_file=history.HISTORY_FILE,
-                      events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage),
+                      events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage,
+                      # The one the bot writes to, because reading has to know when
+                      # it puts a small one in the place of an old one.
+                      pictures=picture_store.current() or picture_store.PictureStore(config.PICTURES_DIR)),
         inbox=inbox,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
         port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner)

@@ -13,6 +13,7 @@ import { DiscordLink } from "./links";
 import { Markdown } from "./markdown";
 import { useCheck } from "./not-sent";
 import { Outdated } from "./page";
+import { DropHere, Previews, useDropped, usePicker, usePictures } from "./pictures";
 import { SessionSettings } from "./settings";
 import { statusOf, StatusIcon } from "./status";
 import { Button } from "./ui/button";
@@ -67,12 +68,14 @@ function useAboveKeyboard(bar: RefObject<HTMLElement | null>) {
 }
 
 /** The bar at the bottom of a page where you write. `to`: see `Outbox`, and `useSent` for where sending leads. */
-export function TextBar({ to, about, placeholder, start = "", above, before, hears, outdated }: {
+export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, outdated }: {
   to: string;
   about: About;
   placeholder: string;
   /** What is in it when you wrote nothing yet. */
   start?: string;
+  /** Over the page, right above everything here. */
+  floating?: ReactNode;
   /** On top of the bar. */
   above?: ReactNode;
   /** On the left of what you write. */
@@ -84,6 +87,9 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
   const outbox = use(LoginContext)?.outbox;
   const sent = useSent(to, about);
   const voice = useVoice(to, hears ?? false);
+  const { pictures, adding, notice, add, remove } = usePictures(to);
+  const picker = usePicker(add);
+  const dropping = useDropped(add);
   const [text, setText] = useState(() => (outbox && (outbox.draft(to) || start)) ?? "");
   const bar = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -100,21 +106,23 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
   const words = text.trim();
   const length = [...words].length;
   const tooLong = length > MAX_CHARS;
-  const tooMuch = bytesOf(voice.clips) > MAX_BYTES;
-  const nothing = words === "" && voice.clips.length === 0 && voice.state !== "recording";
+  const tooMuch = bytesOf(voice.clips) + bytesOf(pictures) > MAX_BYTES;
+  const nothing = words === "" && voice.clips.length + pictures.length === 0 && voice.state !== "recording";
+  const cannotSend = !outbox || nothing || tooLong || tooMuch || adding > 0 || voice.state === "asking";
   const write = (next: string) => {
     setText(next);
     outbox?.keepDraft(to, next);
   };
   const send = async () => {
-    if (!outbox || nothing || tooLong || tooMuch || voice.state === "asking" || ending.current) return;
+    if (cannotSend || ending.current) return;
     // What you are saying goes along. When there is nothing to keep of it, you decide again.
     if (voice.state === "recording") {
       ending.current = true;
       const more = await voice.finish().finally(() => (ending.current = false));
       if (!more) return;
     }
-    if (bytesOf(outbox.draftClips(to)) > MAX_BYTES) return;
+    // Either may have changed while you were still talking.
+    if (outbox.adding(to).count > 0 || bytesOf(outbox.draftClips(to)) + bytesOf(outbox.draftPictures(to)) > MAX_BYTES) return;
     sent(outbox.send(to, about, words));
     write("");
   };
@@ -123,6 +131,8 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
       ref={bar}
       className="pointer-events-none sticky bottom-[var(--note,0px)] z-10 space-y-2 bg-linear-to-t from-background from-60% px-2.5 pt-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]"
     >
+      {floating}
+      {outbox && dropping && <DropHere />}
       {outdated && <Outdated />}
       {above && <div className="pointer-events-auto">{above}</div>}
       <div className="pointer-events-auto rounded-3xl bg-muted shadow-[inset_0_1px_0_#ffffff0f] outline-foreground/45 has-[textarea:focus-visible]:outline-1">
@@ -133,7 +143,7 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
         )}
         {tooMuch && (
           <p role="status" className="px-4 pt-3 text-sm text-medium">
-            This is too much voice for one message. Take a clip out and send it after this one.
+            This is too much for one message. Take something out and send it after this one.
           </p>
         )}
         {voice.clips.length > 0 && (
@@ -141,16 +151,25 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
             <Clips label="Voice clips to send" clips={voice.clips} playable remove={voice.remove} />
           </div>
         )}
-        {voice.clips.some((clip) => clip.fleeting) && (
+        {pictures.length + adding > 0 && (
+          <div className="max-h-[min(30dvh,10.5rem)] overflow-y-auto px-3 pt-3">
+            <Previews label="Pictures to send" pictures={pictures} adding={adding} remove={remove} />
+          </div>
+        )}
+        {[...voice.clips, ...pictures].some((part) => part.fleeting) && (
           <p role="status" className="px-4 pt-2 text-sm text-medium">
-            This browser can't keep voice clips. They are lost when you close this page.
+            This browser can't keep what you add here. It is lost when you close this page.
           </p>
         )}
+        <p role="status" className="px-4 pt-3 text-sm text-medium wrap-anywhere empty:hidden">
+          {notice}
+        </p>
         <p role="status" className="px-4 pt-3 text-sm text-medium empty:hidden">
           {voice.notice}
         </p>
         {voice.state === "recording" && <RecordingBar since={voice.since} discard={voice.discard} />}
-        <div className={cn("flex items-end gap-1 p-0.5", !before && "ps-4")}>
+        {outbox && picker.choice}
+        <div className={cn("flex flex-wrap items-end justify-end gap-1 p-0.5", !before && "ps-4")}>
           {before}
           {/* 16 px at least: under that an iPhone zooms in on it. */}
           <textarea
@@ -166,8 +185,14 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
               event.preventDefault();
               void send();
             }}
-            className="max-h-[min(40dvh,12rem)] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground"
+            className={cn(
+              "max-h-[min(40dvh,12rem)] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground",
+              // On a phone what you write has a line of its own.
+              "max-sm:not-placeholder-shown:order-first max-sm:not-placeholder-shown:basis-full max-sm:focus:order-first max-sm:focus:basis-full",
+              before && "max-sm:not-placeholder-shown:px-3.5 max-sm:focus:px-3.5",
+            )}
           />
+          {outbox && picker.button}
           {outbox && hears !== undefined && (
             // One button for both, so a second tap on the same spot ends it.
             <Button
@@ -190,7 +215,7 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
           <Button
             variant="icon"
             aria-label="Send"
-            disabled={!outbox || nothing || tooLong || tooMuch || voice.state === "asking"}
+            disabled={cannotSend}
             // The keyboard stays when it was there, and does not come when it was not.
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => void send()}
@@ -205,13 +230,14 @@ export function TextBar({ to, about, placeholder, start = "", above, before, hea
 }
 
 /** Where you write to a session. */
-export const Composer = ({ view, outdated }: { view: ThreadView; outdated: boolean }) => (
+export const Composer = ({ view, outdated, floating }: { view: ThreadView; outdated: boolean; floating: ReactNode }) => (
   <TextBar
     to={view.thread.id}
     about={view.thread}
-    placeholder="Message this session"
+    placeholder="Message"
     hears={view.voice}
     outdated={outdated}
+    floating={floating}
     before={<SessionSettings view={view} />}
   />
 );
@@ -247,7 +273,7 @@ export function OnTheWay({ to, about, discord = null, arrived = NONE }: {
           discord={discord}
           retry={() => sent(outbox.retry(to, message.id))}
           remove={() => outbox.remove(to, [message.id])}
-          leaveOut={(clipId) => outbox.leaveOut(to, message.id, clipId)}
+          leaveOut={(partId) => outbox.leaveOut(to, message.id, partId)}
         />
       ))}
     </section>
@@ -266,9 +292,9 @@ function Waiting({ message, repo, discord, retry, remove, leaveOut }: {
   discord: string | null;
   retry: () => void;
   remove: () => void;
-  leaveOut: (clipId: string) => void;
+  leaveOut: (partId: string) => void;
 }) {
-  const { text, clips, state, problem } = message;
+  const { text, clips, pictures, state, problem } = message;
   const root = useRef<HTMLDivElement>(null);
   // You just sent it, so that is where you want to be. Not when you come back to an old one.
   const [fresh] = useState(state === "sending");
@@ -293,6 +319,9 @@ function Waiting({ message, repo, discord, retry, remove, leaveOut }: {
             // A clip without words would hold the rest back for good.
             remove={state === "failed" ? leaveOut : undefined}
           />
+        )}
+        {pictures.length > 0 && (
+          <Previews label="Pictures" pictures={pictures} remove={state === "failed" ? leaveOut : undefined} />
         )}
       </div>
       <div role="status" className="max-w-full text-[0.8125rem] text-muted-foreground">

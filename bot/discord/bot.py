@@ -22,6 +22,7 @@ import asyncio
 import logging
 import time as _time
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import discord
@@ -55,6 +56,7 @@ from bot.engine import commands
 from bot.engine import quiet as quiet_mod
 from bot.platform.base import RequestContext, delete_after
 from bot.platform.recording import RecordingMessenger, send_line
+from bot.store import picture_store
 
 if TYPE_CHECKING:
     from bot.app_server.service import AppServer
@@ -105,11 +107,13 @@ def _can_start_session(bot: ClaudeBot, channel: Any) -> bool:
     )
 
 
-def _said(
+async def _said(
     message: discord.Message, access: AccessResult, door: secret_door.DoorResult,
-    text: str, image_paths: list[str], typed: str, spoken: list[str],
+    text: str, image_paths: list[str], shown: list[tuple[int, Path]],
+    typed: str, spoken: list[str],
 ) -> inbound.Said:
-    """A Discord message as the shared inbound path takes it."""
+    """A Discord message as the shared inbound path takes it. ``shown`` are its
+    pictures: the place of each among the attachments, and where it is parked."""
     return inbound.Said(
         channel=message.channel,
         user_id=message.author.id,
@@ -122,6 +126,7 @@ def _said(
         spoken=list(spoken),
         message_id=str(message.id),
         attachments=[a.filename for a in message.attachments if a.filename],
+        pictures=await picture_store.copies(shown),
         env_summary=door.env_summary,
         test_webhook=bool(getattr(message, "webhook_id", None)),
     )
@@ -758,12 +763,13 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 spoken.append(screened)
             return screened
 
+        shown: list[tuple[int, Path]] = []
         text, _image_paths, _go_on = await attachments.ingest_attachments(
             message, text, voice_enabled=self._voice_enabled,
             quiet=message.channel.id in self._forums.archive_channel_ids,
             prefetched=door.prefetched, sanitized=door.sanitized,
             consumed=door.consumed, settled=door.transcripts,
-            transcript_screen=_screen_and_keep,
+            transcript_screen=_screen_and_keep, shown=shown,
         )
         if not _go_on:
             return
@@ -864,9 +870,9 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
 
                     if lookup:
                         # The turn itself is shared with the own app.
-                        await inbound.run_typed(self, _said(
+                        await inbound.run_typed(self, await _said(
                             message, msg_access, door, text, _image_paths,
-                            typed, spoken,
+                            shown, typed, spoken,
                         ), *lookup)
                         return
 
@@ -876,8 +882,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             ctx.user_id = str(message.author.id)
             ctx.user_name = message.author.display_name
             ctx.pending_image_paths = list(_image_paths)
-            inbound.log_said(ctx, _said(
-                message, msg_access, door, text, _image_paths, typed, spoken))
+            inbound.log_said(ctx, await _said(
+                message, msg_access, door, text, _image_paths, shown, typed, spoken))
             await commands.on_text(ctx, await inbound.with_tweets(text))
         finally:
             # Uploads are deliberately NOT deleted here.  This frame returning

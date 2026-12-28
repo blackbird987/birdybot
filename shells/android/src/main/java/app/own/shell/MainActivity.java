@@ -4,6 +4,8 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.ApplicationInfo;
@@ -18,6 +20,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.MediaStore;
 import android.view.View;
 import android.view.ViewGroup.LayoutParams;
 import android.view.WindowInsets;
@@ -26,6 +29,7 @@ import android.webkit.ConsoleMessage;
 import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -36,6 +40,7 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -56,8 +61,11 @@ public final class MainActivity extends Activity implements Screens.Actions {
     /** Android may take a page away when memory is short. More often than this, it says so. */
     private static final long TAKEN_MS = 30_000;
     private static final int ASK_MICROPHONE = 1;
+    private static final int PICK_PICTURES = 2;
+    private static final int TAKE_PHOTO = 3;
     private static final String ADDRESS = "address";
     private static final String PLACE = "place";
+    private static final String PHOTO = "photo";
 
     /** Closes the sheet on top, the way Escape does, and says whether there was one. */
     private static final String CLOSE_SHEET = "(function () {"
@@ -102,6 +110,10 @@ public final class MainActivity extends Activity implements Screens.Actions {
     /** The page, while Android asks the owner about the microphone. */
     private PermissionRequest wanted;
     private boolean mayHear;
+    /** The page, while the owner picks pictures for it. */
+    private ValueCallback<Uri[]> picking;
+    /** Where the camera puts the photo it is open for, or null. */
+    private Uri photo;
     private final AudioManager.AudioRecordingCallback recording = new AudioManager.AudioRecordingCallback() {
         @Override
         public void onRecordingConfigChanged(List<AudioRecordingConfiguration> now) {
@@ -127,7 +139,11 @@ public final class MainActivity extends Activity implements Screens.Actions {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         }
         setContentView(root);
-        if (saved != null) place = saved.getString(PLACE, "");
+        if (saved != null) {
+            place = saved.getString(PLACE, "");
+            String taking = saved.getString(PHOTO);
+            if (taking != null) photo = Uri.parse(taking);
+        }
         if (saved == null && link(getIntent())) return;
         if (address == null) start(0, "", "");
         else open(place);
@@ -144,6 +160,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
         super.onSaveInstanceState(state);
         // A code is for once, and it is nobody's business afterwards.
         if (!place.startsWith("#/pair")) state.putString(PLACE, place);
+        if (photo != null) state.putString(PHOTO, photo.toString());
     }
 
     @Override
@@ -216,6 +233,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
         ready = false;
         reopen = false;
         answer(false);
+        picked(null);
         if (web == null) return;
         WebView old = web;
         web = null;
@@ -315,7 +333,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
         }
     }
 
-    // --- the microphone -------------------------------------------------------
+    // --- the microphone and pictures ------------------------------------------
 
     private final class Around extends WebChromeClient {
         /** The microphone and nothing else, for the page of the bot and nobody else. */
@@ -336,6 +354,20 @@ public final class MainActivity extends Activity implements Screens.Actions {
         @Override
         public void onPermissionRequestCanceled(PermissionRequest request) {
             if (request == wanted) wanted = null;
+        }
+
+        /**
+         * Pictures, with the picker or the camera of the phone. The page gets what the
+         * owner picks there and can't look at anything else, so it takes no permission.
+         * A page that never hears how it ended could never ask again.
+         */
+        @Override
+        public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+            picked(null);
+            picking = callback;
+            if (view != web || !Links.isOwn(address, view.getUrl())) picked(null);
+            else if (!params.isCaptureEnabled() || !takePhoto()) pick(params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            return true;
         }
 
         /** What a page writes there would otherwise end up in the log of the phone. */
@@ -361,6 +393,78 @@ public final class MainActivity extends Activity implements Screens.Actions {
         } else {
             request.deny();
         }
+    }
+
+    private void pick(boolean several) {
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several);
+        try {
+            startActivityForResult(intent, PICK_PICTURES);
+        } catch (ActivityNotFoundException nobody) {
+            Toast.makeText(this, R.string.no_app_for_pictures, Toast.LENGTH_LONG).show();
+            picked(null);
+        }
+    }
+
+    /**
+     * The camera writes into a place that this app made for it among the photos of the
+     * phone. Says whether there was one, and a camera to open.
+     */
+    private boolean takePhoto() {
+        ContentValues kind = new ContentValues();
+        kind.put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg");
+        try {
+            photo = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, kind);
+            if (photo == null) return false;
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("", photo));
+            startActivityForResult(intent, TAKE_PHOTO);
+            return true;
+        } catch (ActivityNotFoundException | IllegalArgumentException | IllegalStateException | SecurityException no) {
+            forgetPhoto();
+            return false;
+        }
+    }
+
+    /** Leaves no empty photo behind. */
+    private void forgetPhoto() {
+        if (photo != null) getContentResolver().delete(photo, null, null);
+        photo = null;
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == TAKE_PHOTO) {
+            if (result != RESULT_OK) forgetPhoto();
+            picked(photo == null ? null : new Uri[] {photo});
+            // From here on it is a photo like any other.
+            photo = null;
+        } else if (code == PICK_PICTURES) {
+            picked(result == RESULT_OK && data != null ? picturesIn(data) : null);
+        }
+    }
+
+    /**
+     * Any app can offer itself as the picker. What it gives has to come from an app: a
+     * path (file://) could be one of our own files, with the login in it.
+     */
+    private Uri[] picturesIn(Intent data) {
+        List<Uri> all = new ArrayList<>();
+        ClipData several = data.getClipData();
+        if (several == null) all.add(data.getData());
+        else for (int i = 0; i < several.getItemCount(); i++) all.add(several.getItemAt(i).getUri());
+        all.removeIf(one -> one == null || !"content".equals(one.getScheme()));
+        return all.isEmpty() ? null : all.toArray(new Uri[0]);
+    }
+
+    /** Null is for nothing. The page can be gone by now, and then nobody waits for it. */
+    private void picked(Uri[] pictures) {
+        if (picking == null) return;
+        ValueCallback<Uri[]> callback = picking;
+        picking = null;
+        callback.onReceiveValue(pictures);
     }
 
     /**

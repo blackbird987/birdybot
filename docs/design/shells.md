@@ -68,9 +68,15 @@ the same key. An open desktop app stays the old version until it is started agai
    Discord. Everything else does nothing. A redirect to somewhere else means that it is
    not the bot that answers.
 6. **A bad certificate is refused, without a way past it.**
-7. **The microphone and nothing else**, for the own origin only. On the desktop also
-   copying to the clipboard. The page does not get the camera, the location or
-   notifications, also not when it asks for them together with the microphone.
+7. **The microphone is the only thing the page may use by itself**, for the own origin only.
+   On the desktop also copying to the clipboard. The page does not get the camera, the
+   location or notifications, also not when it asks for them together with the microphone.
+   **Pictures are what the owner picks**: a file field opens the picker or the camera app of
+   the phone, and the page gets what comes back and can't look further. That takes no
+   permission, so none is asked for. The page is always told how it ended, also after
+   Cancel and when it is taken away, because a page that waits can't ask again. A picker
+   can be any app, so only something that an app hands out (`content://`) is passed on and
+   never a path, which could be the shell's own files.
 8. **No key, no address and no name in the repo.** It is public. The address is in the
    phone's own settings, the key in `~/.config/own-app/`.
 9. **Nothing but the owner takes away a screen where they type an address or are asked
@@ -140,6 +146,10 @@ its name, so an old one can simply be deleted.
 - **The renderer can be taken away** when the phone is short of memory. The page then opens
   again where it was, once. A page that crashes, or is taken away twice in half a minute,
   gets a screen with "Try again".
+- **The camera writes into a new photo** that the app made for it in the phone's own
+  collection. That needs no permission since Android 10, and the photo stays there like any
+  other. After Cancel the empty one is taken away. The page asks for the camera and for
+  photos apart, because one field for both shows only photos on newer phones (`own-app.md`).
 - **No backup to Google or to a new phone** (`allowBackup`, `keep_here.xml`), because the
   login is in there. A new phone gets its own.
 - A code from a pairing link goes along again with "Try again", so a bot that was away for a
@@ -183,9 +193,9 @@ As of 2026-12-25 (https://developer.android.com/developer-verification and its F
 A phone can also refuse on its own. With a work or school profile, or a device policy, its
 administrator can close it to every app from outside the Play Store. Android then says that
 the action is not allowed. This happened on the first real phone (2026-12-27,
-`study/findings/2026-12-27-a-phone-s-policy-can-refuse-an-apk-from-outside.md`). It is the
+`study/findings/2026-12-28-the-own-app-installs-from-chrome-on-a-phone-that.md`). It is the
 administrator's to change and we do not work around it: such a phone gets the page from
-Chrome, if its policy lets that through.
+Chrome, which works on that one.
 
 ## Checking it by hand
 
@@ -212,6 +222,9 @@ Tried on 2026-12-25, on the owner's kind of desktop:
   microphone given and the camera refused, links to outside, a redirect to somewhere else,
   the bot away and back, a page that crashed, the window's size after a restart, and that
   Electron's sandbox is on. `--install` twice in a made-up home folder.
+- **Desktop, pictures (2026-12-28):** the picture button asks for files, two of them were sent
+  and shown, and that needs nothing from the permission rules. The files were handed over by
+  the script, because the system's own dialog would have opened on the owner's screen.
 - **Android:** the build, the rules on the JVM with the same cases as the desktop app,
   `lint`, the signature, the permissions and the merged manifest.
 
@@ -227,4 +240,7 @@ Not tried:
   place of the window can differ.
 - A real microphone on the desktop: under Xvfb it was Chromium's made-up one.
 - Updating an installed APK with a newer one.
+- **The picker and the camera in the APK** (2026-12-28): built and checked by `lint` only. The
+  first thing to look at is whether a picked photo arrives, because the web view may not open
+  `content://` by itself (`setAllowContentAccess(false)`) and gets it from the file field.
 

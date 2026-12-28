@@ -53,6 +53,9 @@ r.add(640, "progress", "Killed by you", { state: "killed" }, { msg: 2009, run: "
 r.add(620, "progress", "Thinking", { state: "started" }, { msg: 2010 });
 r.add(615, "progress", "Interrupted by bot restart", { state: "interrupted" }, { msg: 2010, run: "q-955" });
 
+// One the bot has no copy of, and Discord not either.
+r.add(610, "inbound", "", { attachments: ["lantern.jpg"], pictures: [{ at: 0 }] }, { actor: "owner", source: "user_message", msg: 2015 });
+
 r.add(600, "gap", "", { dropped: 12 }, { source: "event_log" });
 r.add(590, "edit", "This edit is about a message on an earlier page.", { buttons: [] }, { msg: 1 });
 r.add(580, "list", "**2 sessions**\n\n- `q-951` completed, 1m 40s\n- `q-954` killed", { silent: true }, { msg: 2011 });

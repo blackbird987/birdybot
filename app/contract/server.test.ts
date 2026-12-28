@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
-import { VOICE_TIMEOUT } from "../src/lib/client";
+import { UPLOAD_TIMEOUT } from "../src/lib/client";
 import { MAX_BYTES, MAX_CLIPS } from "../src/lib/clips";
 import { foldThread } from "../src/lib/fold";
 import { MAX_CHARS } from "../src/lib/outbox";
@@ -182,6 +182,6 @@ describe("the server's answers", () => {
     expect(MAX_BYTES + 4 * MAX_CHARS).toBeLessThan(bytes);
     for (const kind of KINDS) expect(kinds).toContain(kind.split(";")[0]);
     // Otherwise the app says that it failed while the bot goes on and starts the turn.
-    expect(VOICE_TIMEOUT / 1000).toBeGreaterThan(upload_secs + hear_secs + 30);
+    expect(UPLOAD_TIMEOUT / 1000).toBeGreaterThan(upload_secs + hear_secs + 30);
   });
 });

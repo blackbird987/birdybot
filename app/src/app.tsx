@@ -27,7 +27,7 @@ function screenOf(route: Route): ReactNode {
     case "new":
       return <NewScreen name={route.name} />;
     case "thread":
-      return <ThreadScreen id={route.id} family={route.family} />;
+      return <ThreadScreen id={route.id} family={route.family} picture={route.picture} />;
     case "devices":
       return <DevicesScreen />;
     // With sample data there is nothing to connect to.

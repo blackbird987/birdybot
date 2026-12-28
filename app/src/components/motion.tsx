@@ -1,8 +1,8 @@
 import { ChevronDown } from "lucide-react";
 import {
-  addTransitionType, createContext, type ReactNode, startTransition, use, useCallback, useMemo, ViewTransition,
+  addTransitionType, createContext, type ReactNode, startTransition, use, useCallback, useEffect, useMemo, ViewTransition,
 } from "react";
-import { useKept } from "../lib/pages";
+import { useKept, usePageMemory } from "../lib/pages";
 import { cn } from "../lib/utils";
 
 /*
@@ -35,6 +35,20 @@ export function useFold(name: string, initial = false): [open: boolean, toggle: 
       setOpen(!open);
     });
   }, [open, setOpen]);
+  return [open, toggle];
+}
+
+/**
+ * The same, for when `initial` can be another one the next time. How it was
+ * first drawn is how it stays, until somebody taps it: the page would be
+ * higher or lower than the one you left.
+ */
+export function useSteadyFold(name: string, initial: boolean): [open: boolean, toggle: () => void] {
+  const { kept } = usePageMemory();
+  const [open, toggle] = useFold(name, initial);
+  useEffect(() => {
+    kept.set(`fold:${name}`, open);
+  }, [kept, name, open]);
   return [open, toggle];
 }
 
