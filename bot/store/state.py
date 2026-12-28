@@ -821,6 +821,9 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
                 inst.status = InstanceStatus.FAILED
                 inst.error = "Bot restarted, instance interrupted"
                 inst.finished_at = datetime.now(timezone.utc).isoformat()
+                # No result came, so the session the CLI named is all there is.
+                inst.session_id = inst.live_session_id or inst.session_id
+                inst.mark_cut_off()
                 orphans.append(inst)
         if orphans:
             self.save()
@@ -832,10 +835,13 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         The weekly brake can hold a start for days. A chain it holds needs its
         source. An open spawn wave needs its parent, which lists the children,
         and the latest record of each child, which says how that child ended.
+        A run that goes on after a restart is read when its turn comes.
         """
         keep = replay_queue.held_chain_sources()
         children: set[str] = set()
         for inst in self._instances.values():
+            if inst.cut_off == "waiting":
+                keep.add(inst.id)
             if inst.spawn_dispatched_thread_ids and not inst.spawn_wave_released:
                 keep.add(inst.id)
                 children.update(inst.spawn_dispatched_thread_ids)

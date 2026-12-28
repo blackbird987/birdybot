@@ -63,6 +63,14 @@ PLAN_ORIGINS = frozenset({InstanceOrigin.PLAN, InstanceOrigin.REVIEW_PLAN, Insta
 # and kept out of history, eval and everything else a turn normally feeds.
 PEER_ORIGINS = frozenset({InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY})
 
+# Runs that are not started again when a restart cut them off. They only read,
+# to say something about work that is somewhere else, and whoever asked for them
+# asks again: a tap, the next pass of a loop, the next end card.
+_CUT_OFF_ENDS_ORIGINS = PEER_ORIGINS | {
+    InstanceOrigin.TLDR, InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.JUDGE,
+    InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
+}
+
 
 # Origins that run on the strong build model (config.BUILD_MODEL, default
 # opus). Everything NOT listed — direct chat, plan, review_plan,
@@ -260,6 +268,7 @@ class Instance:
     # reader that shows failures must ask goes_on_by_itself first. See
     # bot/engine/cut_off.py and docs/design/drain-queue.md
     cut_off: str = ""
+    live_session_id: str | None = None     # The session the CLI said it is in, written down at once for a crash that leaves no result. session_id only follows at the end, the recovery steps read it
     continues: str | None = None           # The cut-off run this one carries on. A run that has this set and is cut off too does not go on again
     channel_id: str | None = None          # The thread this run was started in. A first turn has no session on its thread yet, so nothing else leads back to it
     # The message behind a typed turn as a restart queue entry, kept while the
@@ -381,6 +390,20 @@ class Instance:
         """
         return self.cut_off in ("waiting", "went_on")
 
+    def mark_cut_off(self) -> None:
+        """A stop or a crash of the bot ended this run. Decide if it goes on.
+
+        At most once in a row: a session whose own work takes the bot down
+        would otherwise do that again after every start. A scheduled job has no
+        thread to go on in, and a repeating one comes back by itself.
+        """
+        ends = (
+            self.continues
+            or self.origin in _CUT_OFF_ENDS_ORIGINS
+            or self.instance_type == InstanceType.SCHEDULED
+        )
+        self.cut_off = "stopped" if ends else "waiting"
+
     def display_id(self) -> str:
         if self.name:
             return f"[{self.id}:{self.name}]"
@@ -469,6 +492,7 @@ class Instance:
             "cooldown_retries": self.cooldown_retries,
             "cooldown_channel_id": self.cooldown_channel_id,
             "cut_off": self.cut_off,
+            "live_session_id": self.live_session_id,
             "continues": self.continues,
             "channel_id": self.channel_id,
             "replay_entry": self.replay_entry,
@@ -564,6 +588,7 @@ class Instance:
             cooldown_retries=d.get("cooldown_retries", 0),
             cooldown_channel_id=d.get("cooldown_channel_id"),
             cut_off=d.get("cut_off", ""),
+            live_session_id=d.get("live_session_id"),
             continues=d.get("continues"),
             channel_id=d.get("channel_id"),
             replay_entry=d.get("replay_entry"),

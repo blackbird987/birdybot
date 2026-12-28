@@ -607,6 +607,22 @@ class ClaudeRunner(
         result.error_message = INTERRUPTED_MESSAGE
         return result
 
+    def _note_live_session(self, instance: Instance, session_id: str) -> None:
+        """Write down which session the CLI is in, for a crash of the bot.
+
+        Saved at once when the instance did not know it yet: without it a first
+        turn that a crash cut off could not go on in its own conversation.
+        """
+        if instance.live_session_id == session_id:
+            return
+        instance.live_session_id = session_id
+        if self._store:
+            try:
+                self._store.update_instance(
+                    instance, critical=session_id != instance.session_id)
+            except Exception:
+                log.exception("could not write down the session of %s", instance.id)
+
     async def sleep_unless_stopping(self, secs: float) -> None:
         """Sleep, but wake at once when the bot starts to stop."""
         try:
@@ -1338,6 +1354,7 @@ class ClaudeRunner(
                     # Eagerly capture session_id so it survives early termination
                     if not captured_session_id and event.get("session_id"):
                         captured_session_id = event["session_id"]
+                        self._note_live_session(instance, captured_session_id)
                     # End-of-turn watchdog detection: arm only when this
                     # assistant turn ends with stop_reason="end_turn" AND
                     # no tool_use blocks (nothing left for the CLI to do).

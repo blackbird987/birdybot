@@ -281,6 +281,11 @@ def full_instance() -> Instance:
         spawn_blocked_resumes=2,
         spawn_wave_unresolved_thread_ids=["th-2"],
         spawn_late_reported_thread_ids=["th-2"],
+        cut_off="waiting",
+        live_session_id="sess-live-2222",
+        continues="t-498",
+        channel_id="chan-own",
+        replay_entry={"channel_id": "chan-own", "prompt": "do the thing"},
     )
 
 
