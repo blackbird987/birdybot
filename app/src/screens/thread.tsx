@@ -1,4 +1,4 @@
-import { ChevronRight, Network } from "lucide-react";
+import { Bot, ChevronRight, Network } from "lucide-react";
 import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FamilySummary, LiveSession, ThreadSummary } from "../../contract";
 import { type Act, ActingContext, BranchCard, StopRun, useActing } from "../components/actions";
@@ -7,7 +7,7 @@ import { FamilySheet } from "../components/family-sheet";
 import { LaterButton } from "../components/later";
 import { DiscordLink, type Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
-import { FoldArrow, GlidingTitle, Unfold, useFold } from "../components/motion";
+import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../components/motion";
 import { ToNewest, useNewest } from "../components/newest";
 import { Content, HomeLink, Message, useTitle } from "../components/page";
 import { ProjectName } from "../components/project";
@@ -19,7 +19,7 @@ import { branchButtons, costOf, dollars, openPoints, threadFacts } from "../lib/
 import {
   type AnswerItem, type ContentItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn, type ViewItem,
 } from "../lib/fold";
-import { date, minutes, when } from "../lib/format";
+import { date, headline, minutes, when } from "../lib/format";
 import { LoginContext } from "../lib/login";
 import { LIVE } from "../lib/newest";
 import { NoteContext, useLeave } from "../lib/note";
@@ -27,7 +27,7 @@ import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
 import { familyHref, threadHref } from "../lib/router";
 import { familySize } from "../lib/sessions";
-import { asksOwner, loneNote, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
+import { asksOwner, loneNote, promptKind, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
 import { cn } from "../lib/utils";
 
 /** What every part of a thread needs to know about the thread it is in. */
@@ -42,9 +42,44 @@ function Time({ ts, children }: { ts: number; children?: ReactNode }) {
   );
 }
 
-/** What a person said, on the right. A prompt and a stranger get the other side. */
+/**
+ * What no person wrote. It can be pages long, and it is for the session and
+ * not for you, so it is one line until you want to read it.
+ */
+function Prompt({ item }: { item: SaidItem }) {
+  const [open, toggle] = useFold(`prompt:${item.key}`);
+  return (
+    <section
+      aria-label="Automated prompt"
+      className={cn("overflow-hidden rounded-[1.125rem] border bg-card", item.untrusted && "border-dashed border-muted-foreground")}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="flex min-h-11 w-full items-center gap-2.5 px-4 text-start text-sm hover:bg-muted"
+      >
+        <Bot aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+        <span className="max-w-[70%] shrink-0 truncate font-medium text-medium">{promptKind(item)}</span>
+        <span className="min-w-0 flex-1 truncate text-muted-foreground">{headline(item.body)}</span>
+        <FoldArrow open={open} />
+      </button>
+      {open && (
+        <Unfold>
+          <div className="space-y-3 border-t bg-card px-4 py-3">
+            <MessageBody item={item} />
+            <Flags item={item} />
+            <Time ts={item.ts} />
+          </div>
+        </Unfold>
+      )}
+    </section>
+  );
+}
+
+/** What a person said, the owner's on the right. Never folded. */
 function Bubble({ item, thread }: { item: SaidItem; thread: ThreadSummary }) {
-  const own = item.actor === "owner" && !item.automated;
+  const own = item.actor === "owner";
   return (
     <div className={cn("flex flex-col gap-1.5", own ? "items-end ps-8" : "items-start pe-8")}>
       {item.actor === "guest" && <p className="text-[0.8125rem] text-muted-foreground">Guest</p>}
@@ -92,12 +127,16 @@ const StepRow = ({ icon, spot, children }: { icon: ReactNode; spot?: string; chi
   </li>
 );
 
-/** What a run did on the way to its answer, step by step. */
+/**
+ * What a run did on the way to its answer, step by step. Open while it goes
+ * on or when it failed, for everything else the answer is what counts.
+ */
 function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSession | null; open: boolean }) {
   const now = useData().now();
-  const [open, toggle] = useFold(`steps:${block.key}`, whole);
   const { run, steps, took } = block;
   const going = live && !isRunOver(run.state) ? live : null;
+  // One that ends while you read it stays open.
+  const [open, toggle] = useSteadyFold(`steps:${block.key}`, whole && (going !== null || run.state === "failed"));
   const status = statusOf(going?.state ?? run.state);
   if (steps.length === 0 && !going) {
     return (
@@ -190,7 +229,7 @@ function Posted({ item, thread }: { item: ContentItem; thread: ThreadSummary }) 
 function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
   switch (item.type) {
     case "said":
-      return <Bubble item={item} thread={thread} />;
+      return item.automated ? <Prompt item={item} /> : <Bubble item={item} thread={thread} />;
     case "answer":
       return <Answer item={item} thread={thread} />;
     case "note":
@@ -208,7 +247,7 @@ function Item({ item, thread }: { item: ViewItem; thread: ThreadSummary }) {
   }
 }
 
-/** `open`: with its steps, instead of one line for them. A `data-spot` is where `useNewest` can lead. */
+/** `open`: with the steps that matter now, see `Steps`. A `data-spot` is where `useNewest` can lead. */
 function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boolean }) {
   const blocks = turnBlocks(turn.items);
   return (

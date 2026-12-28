@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LiveSession, ThreadEvent } from "../contract";
 import { choices, recorder } from "../fixtures/build";
@@ -61,6 +61,7 @@ function session() {
       r.add(60, "result", text, labels.length > 0 ? { ...result, buttons: [choices(RUN, ...labels)] } : result, { msg, run: RUN });
       return msg;
     },
+    fails: () => r.add(60, "progress", "Failed", { state: "failed" }, { msg: 5000 + n, run: RUN }),
     edits: (msg: number, text: string) => r.add(50, "edit", text, {}, { msg, run: RUN }),
   };
 }
@@ -297,6 +298,61 @@ describe("a session you were in before", () => {
     state.wait = Promise.resolve();
     await enter();
     expect(inSight()).toContain("The third answer");
+  });
+});
+
+describe("what is in the way", () => {
+  const steps = () => screen.getByRole("region", { name: "Steps" });
+  const isOpen = (part: HTMLElement) => part.querySelector("button")!.getAttribute("aria-expanded") === "true";
+
+  it("is one line for a prompt that no person wrote, and never for what somebody said", async () => {
+    const it = session();
+    it.asks(LONG);
+    it.prompts("**Wake up**\n\nThe rest of a long prompt");
+    start(it);
+    await enter();
+    const prompt = screen.getByRole("region", { name: "Automated prompt" });
+    expect(isOpen(prompt)).toBe(false);
+    expect(prompt.textContent).toBe("Wake-upWake up");
+    fireEvent.click(prompt.querySelector("button")!);
+    expect(prompt.textContent).toContain("The rest of a long prompt");
+    // Yours is an earlier turn here, and whole once that is open.
+    fireEvent.click(screen.getByRole("button", { name: /Read every page/ }));
+    expect(screen.getAllByText((_, e) => e?.tagName === "P" && e.textContent === LONG.trim())).toHaveLength(1);
+  });
+
+  it("is the steps of a run that is over, and not of one that goes on or failed", async () => {
+    const it = session();
+    it.asks("Is the booklet ready?");
+    it.starts();
+    it.step("Read the layout");
+    const state = start(it);
+    state.live = running;
+    await enter();
+    expect(steps().textContent).toContain("Read the layout");
+    // It ends while you read it, and nothing moves. Also not after you were gone.
+    it.answers("The first answer");
+    state.live = null;
+    await next();
+    expect(screen.getByText("The first answer")).toBeTruthy();
+    expect(isOpen(steps())).toBe(true);
+    await leave();
+    await enter();
+    expect(isOpen(steps())).toBe(true);
+    cleanup();
+    // Coming in when it is over already.
+    start(it);
+    await enter();
+    expect(isOpen(steps())).toBe(false);
+    cleanup();
+    const failing = session();
+    failing.asks("Is the booklet ready?");
+    failing.starts();
+    failing.step("Read the layout");
+    failing.fails();
+    start(failing);
+    await enter();
+    expect(isOpen(steps())).toBe(true);
   });
 });
 

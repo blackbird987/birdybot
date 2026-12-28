@@ -1,5 +1,5 @@
 import { openActions, openPoints } from "./facts";
-import { isContent, isOpenQuestion, isRunOver, type NoteItem, type RunItem, type Turn, type ViewItem } from "./fold";
+import { isContent, isOpenQuestion, isRunOver, type NoteItem, type RunItem, type SaidItem, type Turn, type ViewItem } from "./fold";
 import { headline } from "./format";
 
 /** How a turn stands: its last run, unless something in it waits on the owner. */
@@ -26,6 +26,23 @@ export function turnTitle(turn: Turn): string {
   if (first?.type === "line") return first.text;
   return headline(loneNote(turn)?.body ?? "") || "Before the first question";
 }
+
+/** What wrote a prompt that no person did, by its source in the log. */
+const PROMPTS: Readonly<Record<string, string>> = {
+  wake: "Wake-up",
+  spawn: "Task from another session",
+  spawn_dispatch: "Task from another session",
+  parent_reply: "Reply from another session",
+  wave_resume: "Results from other sessions",
+  join: "Results from other sessions",
+  replay: "Sent again by the bot",
+  callback_resume: "Next step",
+  secret_allow: "A key was allowed",
+};
+
+export const promptKind = ({ source, untrusted }: SaidItem): string =>
+  // A source is a name from the log, and it can be one that every object has.
+  untrusted ? "From the other machine, not trusted" : (Object.hasOwn(PROMPTS, source) && PROMPTS[source]) || "Automated prompt";
 
 /** What a run did, for one panel. */
 export interface StepsBlock {
