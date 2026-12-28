@@ -14,6 +14,8 @@ The card answers that in one look:
   missing and built, whichever the work was;
 * **what is still open**: what only the owner can do, and what the session
   could pick up next, each Next item a button;
+* **a picture of it working**, made by the final check, with one line on what to
+  look at in it;
 * the facts the bot knows for certain (version, merge, size of the change),
   taken from git and never from the model.
 
@@ -44,7 +46,7 @@ import logging
 import re
 import shutil
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from bot import config
@@ -70,6 +72,8 @@ CARDS_KEPT = 10         # earlier card ids a record remembers for branch-row tap
 # Notes line on a card that keeps the thread open for an earlier card's branch.
 CARRIED_HOLD_NOTE = ("An earlier branch in this thread still waits for Merge "
                      "or Discard on its card above")
+# The line above the final check's picture: what to look at in it.
+LOOK_AT_FIELD = "Look at"
 IMAGE_DIR_NAME = "recap_images"
 IMAGE_KEEP_S = 7 * 86400   # kept pictures older than this are deleted
 # What a Next button sends. A label alone ("Fix the flaky test") reads as a
@@ -292,6 +296,11 @@ class Facts:
     model: str | None = None
     started_at: float | None = None
     hold_reason: str | None = None
+    # The final check whose picture this card may show (``newest_check``), why
+    # it made none, and whether ``prepare`` has its picture already.
+    final_check: Instance | None = None
+    no_picture: str = ""
+    picture_kept: bool = False
 
 
 def lineage(store, final: Instance, extra: list[Instance] | None = None) -> list[Instance]:
@@ -321,6 +330,25 @@ def lineage(store, final: Instance, extra: list[Instance] | None = None) -> list
             seen.add(inst.id)
             out.append(inst)
     return out
+
+
+def newest_check(insts: list[Instance], branch: str | None) -> Instance | None:
+    """The last final check that ran on ``branch``, or None.
+
+    A lineage walks back through every earlier chain in the thread, and an old
+    chain's picture shows other work. A merge or discard clears the branch of
+    every step on it, so without a branch there is nothing to match on.
+    """
+    if not branch:
+        return None
+
+    def started(inst: Instance) -> float:
+        at = parse_iso_utc(inst.created_at)
+        return at.timestamp() if at else 0.0
+
+    return max((i for i in insts
+                if i.origin == InstanceOrigin.VERIFY and i.branch == branch),
+               key=started, default=None)
 
 
 def _git(repo: str, *args: str) -> str | None:
@@ -423,6 +451,11 @@ async def gather_facts(
                   target=final.original_branch)
     try:
         insts = lineage(ctx.store, final, chain_instances)
+        # The newest one decides, also when it made no picture: an older
+        # check's picture shows the work as it was before.
+        check = facts.final_check = newest_check(insts, final.branch)
+        if check is not None and check.verify_no_picture:
+            facts.no_picture = _clip(redact_secrets(check.verify_no_picture), BULLET_CHARS)
         seen_checks: set[str] = set()
         for inst in insts:
             reason = (inst.manual_verify_reason or "").strip()
@@ -511,6 +544,8 @@ def facts_text(facts: Facts) -> str:
         lines.append(f"- {facts.leftovers} review leftovers were filed in TODO.md")
     if facts.hold_reason:
         lines.append(f"- Merge held for the user: {facts.hold_reason}")
+    if facts.picture_kept:
+        lines.append("- The picture for the card is chosen already: write IMAGE: none")
     if facts.owner_messages:
         lines.append("- What the user typed in this thread, oldest first:")
         lines.extend(f"  {i}. {m}" for i, m in enumerate(facts.owner_messages, 1))
@@ -527,6 +562,8 @@ class Draft:
     facts: Facts
     recap: Recap | None = None
     image_path: str | None = None
+    # What to look at in it. Only the final check's own picture has one.
+    look_at: str | None = None
 
 
 async def _drop_status_line(ctx, inst: Instance) -> None:
@@ -585,27 +622,35 @@ async def run_recap_turn(ctx, final: Instance, facts: Facts) -> Recap | None:
     return parse_recap(inst.read_result_text())
 
 
-def keep_image(store, final: Instance, raw: str | None, *, ctx=None) -> str | None:
-    """Copy the picture the recap named somewhere the merge will not delete.
+def keep_image(store, inst: Instance, raw: str | None, *, ctx=None,
+               own_folder: bool = False) -> str | None:
+    """Copy a picture ``inst`` named somewhere the merge will not delete.
 
     Same path rules as ``/image`` (and the same sandbox answer), then a copy
     under the data dir, because a build's worktree is gone once it merges.
-    None when anything about it is off: no picture is better than no card.
+    ``own_folder`` takes a file from the run's own worktree only: ``/image``
+    also looks in the main folder, where another session may have left a file
+    with the same name. None when anything about it is off: no picture is
+    better than no card.
     """
     if not raw:
         return None
     try:
         from bot.claude.sandbox import instance_confined
         from bot.engine.images import resolve_image
-        path, reason = resolve_image(
-            raw, final, sandboxed=instance_confined(store, final, ctx=ctx))
+        if own_folder and not inst.worktree_path:
+            log.info("End card: picture %r refused (%s has no worktree)", raw, inst.id)
+            return None
+        # What a sandboxed run may name is exactly its own folder.
+        path, reason = resolve_image(raw, inst, sandboxed=(
+            own_folder or instance_confined(store, inst, ctx=ctx)))
         if path is None:
             log.info("End card: picture %r refused (%s)", raw, reason)
             return None
         dest_dir = config.DATA_DIR / IMAGE_DIR_NAME
         dest_dir.mkdir(parents=True, exist_ok=True)
         prune_images(dest_dir)
-        dest = dest_dir / f"{final.id}{path.suffix.lower()}"
+        dest = dest_dir / f"{inst.id}{path.suffix.lower()}"
         shutil.copyfile(path, dest)
         return str(dest)
     except Exception:
@@ -633,6 +678,18 @@ def prune_images(dest_dir: Path, *, max_age_s: float = IMAGE_KEEP_S,
     return gone
 
 
+def _no_check_picture(facts: Facts) -> str:
+    """Why the card does not show the final check's picture, for the log."""
+    check = facts.final_check
+    if check is None:
+        return "no final check on this branch"
+    if check.verify_picture:
+        return f"the one final check {check.id} named cannot be used"
+    if facts.no_picture:
+        return f"final check {check.id} made none: {facts.no_picture}"
+    return f"final check {check.id} named none"
+
+
 async def prepare(
     ctx, final: Instance, *, chain_instances: list[Instance] | None = None,
     leftovers: int = 0, hold_reason: str | None = None,
@@ -649,12 +706,26 @@ async def prepare(
         log.warning("End card: no facts for %s", final.id, exc_info=True)
         facts = Facts(repo=final.repo_name or "")
     draft = Draft(final=final, facts=facts)
+    # The final check's picture first, and apart from the recap: a recap turn
+    # that fails or never starts must not cost it.
+    check = facts.final_check
+    if check is not None:
+        draft.image_path = keep_image(ctx.store, check, check.verify_picture,
+                                      ctx=ctx, own_folder=True)
+        if draft.image_path:
+            draft.look_at = check.verify_look_at
+            facts.picture_kept = True
     try:
         draft.recap = await run_recap_turn(ctx, final, facts)
-        if draft.recap and draft.recap.image:
-            draft.image_path = keep_image(ctx.store, final, draft.recap.image, ctx=ctx)
     except Exception:
         log.warning("End card: no recap for %s", final.id, exc_info=True)
+    if draft.image_path is None and draft.recap and draft.recap.image:
+        draft.image_path = keep_image(ctx.store, final, draft.recap.image, ctx=ctx)
+    if facts.picture_kept:
+        source = f"final check {check.id}"
+    else:
+        source = f"{'the work' if draft.image_path else 'none'} ({_no_check_picture(facts)})"
+    log.info("End card: picture for %s: %s", final.id, source)
     return draft
 
 
@@ -832,8 +903,15 @@ def build_card(draft: Draft, state: EndState, *, now: float | None = None,
                      f"{'s' if facts.leftovers != 1 else ''} filed in TODO.md")
     if carries_hold:
         extra.append(CARRIED_HOLD_NOTE)
+    if not draft.image_path and facts.no_picture:
+        extra.append(f"No picture: {facts.no_picture}")
     if extra:
         fields.append(("Notes", _bullets(extra)))
+    # Last, so it stands right above the picture. Information, like the note
+    # on a missing one: neither is an open item.
+    if draft.image_path and draft.look_at:
+        fields.append((LOOK_AT_FIELD,
+                       _clip(redact_secrets(draft.look_at), BULLET_CHARS)))
 
     if state.kind in _TROUBLE_KINDS or open_items or held or carries_hold:
         color = "gold"
@@ -990,7 +1068,9 @@ async def _send(ctx, card: Card, buttons: list[list[ButtonSpec]],
         except Exception:
             log.warning("End card: the embed was refused, sending it as text",
                         exc_info=True)
-    text = card.spec.as_text()
+    # Text carries no picture, so there is nothing to look at in it.
+    text = replace(card.spec, fields=[
+        f for f in card.spec.fields if f[0] != LOOK_AT_FIELD]).as_text()
     try:
         msg_id = await ctx.messenger.send_result(
             ctx.channel_id, ctx.messenger.markdown_to_markup(text),

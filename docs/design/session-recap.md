@@ -20,6 +20,8 @@ Now the end is one card:
     For you     • Log in once on a real phone
     Next        1. **Add the expiry test**: Write a test that ...
     Notes       • 2 review leftovers filed in TODO.md
+    Look at     Your name is still in the corner after the deploy
+    (the picture the final check made of it)
     bot · 1h 12m · Opus · abc1234                          (footer)
     [Add the expiry test] [Clean old sessions] [Do all]
     [Close]
@@ -81,6 +83,48 @@ Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
   in git's own merge lines, so a clip cannot cut a token in half and slip it
   past the redactor.
 
+## Where the picture comes from
+
+A finished build shows itself: one picture of it working, or a short GIF when
+movement is the point, with one line on what to look at. The card used to take
+a picture only when one happened to exist, which was 32 of 61 finished builds
+(`study/findings/2026-12-28-do-more-finished-builds-show-a-picture-once-the.md`).
+Now `prepare` takes the first of these that can be used:
+
+1. **The one the newest final check made.** `VERIFY_PROMPT` ("Show it") has the
+   check make it while the app still runs, save it in `.shots/` (a folder that
+   ignores itself, so git never sees it and the worktree can still be removed)
+   and name it in its report as PICTURE and LOOK_AT.
+   `step_parse._verify_picture` reads them from the last report, and
+   `on_verify` keeps them on the instance (`verify_picture`, `verify_look_at`,
+   `verify_no_picture`), after a pass or a manual only.
+2. **The one the recap turn names** (IMAGE): a picture the work left behind.
+   That turn never makes one, and is told to write none once the first is in.
+3. **None.** When the check said why, the card says so in its Notes: "No
+   picture: only the log changed".
+
+What keeps it the right picture:
+
+- **The newest check decides, also when it made none or was skipped**
+  (`newest_check`, by start time). An older check's picture shows the work as
+  it was before the last change.
+- **Only a check on the same branch.** `lineage` walks back through every
+  earlier chain in the thread, and an earlier chain's picture shows other work.
+  A merge or discard clears the branch of every step on it, so a run without a
+  branch matches nothing.
+- **Only a file in that check's own worktree** (`keep_image(own_folder=True)`),
+  with links followed first. `/image` also looks in the main folder, where
+  another session may have left a `.shots/result.png` of its own.
+- **Copied before the merge, and apart from the recap turn.** The merge takes
+  the worktree away, and a recap turn that fails or never starts costs the
+  words, not the picture.
+- **One log line per card** says which of the three it was, and why it was not
+  the check's (`End card: picture for ...`).
+
+Two limits. A change made after the last final check on that branch is not in
+its picture. A check started by hand, outside a chain, shows its picture only
+once the thread gets an end card.
+
 ## Things that must not drift
 
 - **Anything open keeps the thread open.** "For you" lines, Next items, a
@@ -100,6 +144,11 @@ Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
   you. A decision that still needs the owner belongs in FOR_YOU, and the
   prompt says so. A card with no DECIDED key (an older session, the
   facts-only fallback) renders exactly as before.
+- **"Look at" and "No picture" are information too.** Neither is an open item,
+  and a missing picture never fails a check. "Look at" is the last field, so it
+  stands right above the picture, and it is there only with the check's own
+  picture: not with the recap's, and not on a card sent as text, which carries
+  no picture.
 - **The recap block's cap is 1300 characters, in the prompt only.** It was
   900 before Decided; three Decided bullets (about 400 characters) do not
   fit in 900 next to the other keys. The parser does not enforce it: each
@@ -180,11 +229,11 @@ Code: `bot/engine/recap.py`. Prompt: `config.RECAP_PROMPT` (with
   pings, so one event is one ping.
 - **Discord limits.** Title 256, each field 1024, at most 25 fields, the whole
   embed under 6000 (`_fit_embed` shrinks the longest field first), at most 5
-  button rows. An image the session names goes through `images.resolve_image`
-  and `sandbox.instance_confined`, then is copied to `DATA_DIR/recap_images` so
-  it outlives the worktree; the adapter drops it on an upload error rather than
-  losing the card. Copies older than a week are deleted on the next keep
-  (`prune_images`).
+  button rows. A picture goes through `images.resolve_image` (the final check's
+  from its own worktree only, the recap's by what `sandbox.instance_confined`
+  says), then is copied to `DATA_DIR/recap_images` so it outlives the worktree;
+  the adapter drops it on an upload error rather than losing the card. Copies
+  older than a week are deleted on the next keep (`prune_images`).
 
 ## What this does not do
 

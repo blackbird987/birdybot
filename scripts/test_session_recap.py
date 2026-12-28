@@ -20,6 +20,10 @@ Pins the invariants in docs/design/session-recap.md:
     numbered list; the open items show in Needs you until someone writes;
   * the recap turn is read-only, on the RECAP origin, deletes its own status
     line and is skipped during a reboot drain;
+  * the picture: the newest final check's on the same branch, from that check's
+    own folder, else the one the recap names, else none and why; a failed recap
+    turn or a removed worktree never costs it, and neither "Look at" nor "No
+    picture" is an open item;
   * a Done's result card and a chain release's are left to the end card, and
     their status line names the version or commit instead;
   * everything stays inside Discord's limits (5 rows, 256-char title,
@@ -35,11 +39,14 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import asyncio
 import inspect
+import logging
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
 import time
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -457,9 +464,25 @@ def case_limits() -> None:
            [len(v) for _, v in c.spec.fields])
     _check("limits: field count", len(c.spec.fields) <= 25)
     _check("limits: description", len(c.spec.description) <= 4096, len(c.spec.description))
-    total = len(c.spec.title) + len(c.spec.description) + len(c.spec.footer) + sum(
-        len(n) + len(v) for n, v in c.spec.fields)
-    _check("limits: whole embed under 6000", total <= 6000, total)
+
+    def total(card: recap.Card) -> int:
+        return len(card.spec.title) + len(card.spec.description) + len(card.spec.footer) + sum(
+            len(n) + len(v) for n, v in card.spec.fields)
+    _check("limits: whole embed under 6000", total(c) <= 6000, total(c))
+    # The line above the picture is short and stays whole: the long fields
+    # give way first.
+    d = _draft(facts, rec)
+    d.image_path, d.look_at = "shot.png", "The new button, at the top right. " * 6
+    withpic = recap.build_card(d, recap.EndState(
+        kind="held", branch_instance_id="t-9", merge_notes=["Merged\n" + "\n".join([long] * 5)],
+        decided_note=long))
+    _check("limits: the line above the picture stays whole",
+           withpic.spec.fields[-1] == (recap.LOOK_AT_FIELD, d.look_at.strip()), withpic.spec.fields[-1])
+    _check("limits: under 6000 with it", total(withpic) <= 6000, total(withpic))
+    d.look_at = long
+    withpic = recap.build_card(d, recap.EndState(kind="merged"))
+    _check("limits: a long one is clipped",
+           len(_field(withpic, recap.LOOK_AT_FIELD) or "") == recap.BULLET_CHARS)
     rows = recap.card_buttons(c, "t-1", recap.EndState(kind="held", branch_instance_id="t-9"))
     _check("limits: rows", len(rows) <= 5, len(rows))
     _check("limits: labels", all(len(b.label) <= 80 for r in rows for b in r))
@@ -682,6 +705,232 @@ def case_image(tmp: Path) -> None:
         sandbox.instance_confined = orig
     _check("image: an unconfined one can", recap.keep_image(store, final, str(config.DATA_DIR / "inside.png"))
            is not None)
+
+
+# --- the final check's picture ---------------------------------------------
+
+
+class _Turn:
+    """Stands in for the recap turn: what it was told, the picture it names."""
+
+    def __init__(self, image: str | None = None, fails: bool = False) -> None:
+        self.image, self.fails, self.told = image, fails, ""
+
+    async def __call__(self, _ctx, _final, facts):  # noqa: ANN001
+        self.told = recap.facts_text(facts)
+        if self.fails:
+            raise RuntimeError("the turn itself raised")
+        return recap.Recap(headline="Done", asked="x", now=["y"], image=self.image)
+
+
+class _Lines(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.INFO)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(record.getMessage())
+
+
+def _prepare(store, final, turn, checks) -> tuple[recap.Draft, str]:  # noqa: ANN001
+    """``recap.prepare`` with a stubbed turn: the draft, and what the log says
+    about its picture (every such line, so a second one shows)."""
+    seen, orig, level = _Lines(), recap.run_recap_turn, recap.log.level
+    recap.run_recap_turn = turn
+    recap.log.addHandler(seen)
+    recap.log.setLevel(logging.INFO)
+    # The owner's own thread. One with a guest in it, which is the default here,
+    # may use no other folder anyway, and that would hide the check's own rule.
+    ctx = replace(_ctx(store), thread_has_guest=False)
+    try:
+        draft = asyncio.run(recap.prepare(ctx, final, chain_instances=checks))
+    finally:
+        recap.run_recap_turn = orig
+        recap.log.removeHandler(seen)
+        recap.log.setLevel(level)
+    head = f"End card: picture for {final.id}: "
+    return draft, " / ".join(x[len(head):] for x in seen.lines if x.startswith(head))
+
+
+def _bytes(path: str | None) -> bytes | None:
+    return Path(path).read_bytes() if path else None
+
+
+def case_check_picture(tmp: Path) -> None:
+    from bot.engine import images
+    home = tmp / "cp"
+    repo, tree = home / "repo", home / "tree"
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q", "-b", "master")
+    _git(repo, "config", "user.email", "t@t")
+    _git(repo, "config", "user.name", "t")
+    (repo / "a.txt").write_text("a\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "base")
+    _git(repo, "worktree", "add", "-q", "-b", "feature", str(tree))
+
+    # The folder is made by the very command the final check is given.
+    shots = tree / ".shots"
+    told = re.search(r"`(mkdir -p \.shots [^`]*)`", config.VERIFY_PROMPT)
+    _check("shots: the check is told how to make its folder", told is not None)
+    shell = shutil.which("bash") or shutil.which("sh")
+    if told and shell:
+        subprocess.run([shell, "-c", told.group(1)], cwd=tree, check=True)
+    else:  # no shell on this machine
+        shots.mkdir()
+        (shots / ".gitignore").write_text("*\n")
+    new_png, old_png, work_png = b"\x89PNG new", b"\x89PNG old", b"\x89PNG from the work"
+    (shots / "result.png").write_bytes(new_png)
+    (shots / "old.png").write_bytes(old_png)
+    (shots / "work.png").write_bytes(work_png)
+    _check("shots: git sees none of it", _git(tree, "status", "--porcelain") == "",
+           _git(tree, "status", "--porcelain"))
+
+    here = dict(repo_path=str(repo), worktree_path=str(tree), branch="feature",
+                original_branch="master")
+
+    def ran(iid: str, at: str, **kw) -> Instance:  # noqa: ANN003
+        return _inst(iid, **{**here, "origin": InstanceOrigin.VERIFY,
+                             "created_at": f"2026-12-28T{at}:00+00:00", **kw})
+
+    store = _store(home / "s")
+    final = _inst("t-r", origin=InstanceOrigin.RELEASE,
+                  created_at="2026-12-28T12:00:00+00:00", **here)
+    old = ran("t-v1", "10:00", verify_picture=".shots/old.png", verify_look_at="The old line")
+    new = ran("t-v2", "11:00", verify_picture=".shots/result.png", verify_look_at="The new button")
+
+    # The newest check, by its start: they come in oldest first here.
+    turn = _Turn(image=".shots/work.png")
+    draft, said = _prepare(store, final, turn, [old, new])
+    _check("check picture: the newest check's", _bytes(draft.image_path) == new_png, draft.image_path)
+    _check("check picture: with its line", draft.look_at == "The new button", draft.look_at)
+    _check("check picture: the recap turn is told", "chosen already: write IMAGE: none" in turn.told,
+           turn.told)
+    _check("check picture: the log says so, once", said == "final check t-v2", said)
+    kept = draft.image_path
+
+    # It decides without one too: an older picture never stands in for it.
+    for iid, kw, why in (
+        ("t-v3", {"verify_no_picture": "only the log changed"}, "made none: only the log changed"),
+        ("t-v4", {}, "named none"),  # skipped, or it said nothing
+    ):
+        turn = _Turn()
+        d, said = _prepare(store, final, turn, [new, ran(iid, "11:30", **kw)])
+        _check(f"check picture: the newest {why.split(':')[0]}, no older one",
+               d.image_path is None and d.look_at is None, d.image_path)
+        _check(f"check picture: {iid} in the log", said == f"none (final check {iid} {why})", said)
+        _check(f"check picture: {iid}, the turn may name one", "IMAGE" not in turn.told, turn.told)
+        d, said = _prepare(store, final, _Turn(image=".shots/work.png"), [new, ran(iid, "11:30", **kw)])
+        _check(f"check picture: {iid}, the work's own instead",
+               _bytes(d.image_path) == work_png and d.look_at is None, d.image_path)
+        _check(f"check picture: {iid}, the work in the log",
+               said == f"the work (final check {iid} {why})", said)
+        card = recap.build_card(d, recap.EndState(kind="merged"))
+        _check(f"check picture: {iid}, a picture means no word on a missing one",
+               _field(card, "Notes") is None and _field(card, recap.LOOK_AT_FIELD) is None,
+               card.spec.fields)
+
+    # Another branch's check shows other work. So does one whose branch a merge
+    # cleared, also for a run that has no branch itself.
+    other = ran("t-v5", "11:50", branch="other", verify_picture=".shots/old.png")
+    merged = ran("t-v6", "11:55", branch=None, verify_picture=".shots/old.png")
+    d, said = _prepare(store, final, _Turn(), [other, merged])
+    _check("check picture: another branch's is not this card's", d.image_path is None, d.image_path)
+    _check("check picture: nothing on this branch", said == "none (no final check on this branch)", said)
+    d, said = _prepare(store, final, _Turn(), [new, other, merged])
+    _check("check picture: this branch's, older than those", _bytes(d.image_path) == new_png, said)
+    d, _ = _prepare(store, _inst("q-1", repo_path=str(repo)), _Turn(), [merged])
+    _check("check picture: no branch matches none", d.image_path is None, d.image_path)
+
+    # A file the check may not use: the recap's picture, then none.
+    (repo / ".shots").mkdir()
+    foreign = repo / ".shots" / "foreign.png"
+    foreign.write_bytes(b"\x89PNG of another session")
+    with (shots / "big.png").open("wb") as fh:
+        fh.truncate(images.MAX_IMAGE_BYTES + 1)
+    bad = {
+        "missing": ".shots/gone.png",
+        "too big": ".shots/big.png",
+        "no picture": "a.txt",
+        "only in the main folder": ".shots/foreign.png",
+        "in the main folder by its full path": str(foreign),
+    }
+    try:
+        (shots / "link.png").symlink_to(foreign)
+        bad["a link to another folder"] = ".shots/link.png"
+    except OSError:  # Windows without the right to make one
+        pass
+    for why, raw in bad.items():
+        broken = ran("t-bad", "11:00", verify_picture=raw, verify_look_at="Not this one")
+        turn = _Turn(image=".shots/work.png")
+        d, said = _prepare(store, final, turn, [old, broken])
+        _check(f"unusable, {why}: the work's instead",
+               _bytes(d.image_path) == work_png and d.look_at is None, d.image_path)
+        _check(f"unusable, {why}: the turn may name one", "IMAGE" not in turn.told, turn.told)
+        _check(f"unusable, {why}: in the log",
+               said == "the work (the one final check t-bad named cannot be used)", said)
+        d, said = _prepare(store, final, _Turn(), [old, broken])
+        _check(f"unusable, {why}: then none", d.image_path is None and d.look_at is None, d.image_path)
+    # Without a worktree its folder is the main one, which every session shares.
+    d, _ = _prepare(store, final, _Turn(), [ran(
+        "t-main", "11:00", worktree_path=None, verify_picture=".shots/foreign.png")])
+    _check("unusable: a check without a folder of its own", d.image_path is None, d.image_path)
+
+    # The recap failing in any way costs the words, never the picture.
+    async def no_turn(*_a, **_kw):  # noqa: ANN002, ANN003
+        return None
+    for what, stub in (("raises", _Turn(fails=True)), ("does not run", no_turn)):
+        d, said = _prepare(store, final, stub, [new])
+        _check(f"check picture: kept when the recap turn {what}", d.recap is None
+               and _bytes(d.image_path) == new_png and d.look_at == "The new button", (d, said))
+
+    # On the card: right above the picture, and nothing to do about it.
+    m = _Messenger()
+    asyncio.run(recap.post(_ctx(store, m, cid="chan-look"), draft, recap.EndState(kind="merged"),
+                           close=True))
+    spec = m.cards[0][0]
+    _check("look at: the last field, with the picture", spec.fields[-1] == ("Look at", "The new button")
+           and spec.image_path == kept, (spec.fields, spec.image_path))
+    _check("look at: not an open item", spec.color == "green" and "open" not in spec.description
+           and store.get_recap("chan-look")["open_items"] == [], spec)
+    _check("look at: the thread still closes", m.closed == [("chan-look", True)], m.closed)
+    bare = recap.build_card(replace(draft, image_path=None), recap.EndState(kind="merged"))
+    _check("look at: never without a picture", _field(bare, "Look at") is None, bare.spec.fields)
+    # As text there is no picture, so nothing to look at in it.
+    m = _Messenger(cards=False)
+    asyncio.run(recap.post(_ctx(store, m, cid="chan-text"), draft, recap.EndState(kind="merged"),
+                           close=False))
+    _check("look at: not in a card sent as text", "The new button" not in m.sent[0][0]
+           and "Look at" not in m.sent[0][0] and "**You asked**" in m.sent[0][0], m.sent)
+
+    # Nothing to see: said once in the notes, and that is information too.
+    why = ran("t-v7", "11:30", verify_no_picture="only the log changed")
+    d, _ = _prepare(store, final, _Turn(), [why])
+    m = _Messenger()
+    asyncio.run(recap.post(_ctx(store, m, cid="chan-none"), d, recap.EndState(kind="merged"),
+                           close=True))
+    spec = m.cards[0][0]
+    _check("no picture: in the notes", dict(spec.fields).get("Notes")
+           == "• No picture: only the log changed", spec.fields)
+    _check("no picture: not an open item", spec.color == "green" and "open" not in spec.description
+           and m.closed == [("chan-none", True)], (spec, m.closed))
+
+    # Both lines are a session's own words.
+    token = "ghp_" + "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8"
+    d, _ = _prepare(store, final, _Turn(), [ran(
+        "t-v8", "11:30", verify_picture=".shots/result.png", verify_look_at="w " * 100 + token)])
+    look = _field(recap.build_card(d, recap.EndState()), "Look at")
+    _check("look at: a secret is redacted before the clip", look and "ghp_" not in look, look)
+    d, said = _prepare(store, final, _Turn(), [ran(
+        "t-v9", "11:30", verify_no_picture="w " * 100 + token)])
+    note = _field(recap.build_card(d, recap.EndState()), "Notes")
+    _check("no picture: a secret is redacted before the clip",
+           note and "ghp_" not in note and "ghp_" not in said, (note, said))
+
+    # What the merge does next: the folder goes, without force, the copy stays.
+    _git(repo, "worktree", "remove", str(tree))
+    _check("check picture: the copy outlives the worktree", not tree.exists()
+           and _bytes(kept) == new_png, kept)
 
 
 # --- posting, the gate, the record -----------------------------------------
@@ -943,6 +1192,17 @@ def case_wiring() -> None:
     _check("prompt: DECIDED is never how the code is built", "Never how the code is built" in p)
     _check("prompt: cap is 1300", "under 1300 characters" in p and "under 900 characters" not in p)
     _check("prompt: TL;DR cap untouched", "Under 900 characters" in config.TLDR_PROMPT)
+    # The final check makes the picture while the app still runs, the recap
+    # turn never does.
+    v = config.VERIFY_PROMPT
+    _check("check prompt: the picture before the cleanup",
+           0 < v.find("## Step 5") < v.find("## Show it") < v.find("## Step 6: Cleanup"))
+    _check("check prompt: named in the report, before SUMMARY",
+           0 < v.rfind("RESULT: pass | fail") < v.rfind("PICTURE:") < v.rfind("LOOK_AT:")
+           < v.rfind("SUMMARY:"))
+    _check("check prompt: no picture fails nothing", "never a reason for fail or manual" in v)
+    _check("check prompt: the bot shows it", "Do not post it with the image directive" in v)
+    _check("prompt: the recap turn makes none", "Never make one now" in p)
 
     done = _inst(origin=InstanceOrigin.DONE)
     rel = _inst(origin=InstanceOrigin.RELEASE)
@@ -1057,6 +1317,7 @@ def main() -> int:
             case_git_facts(tmp)
             case_recap_turn(tmp)
             case_image(tmp)
+            case_check_picture(tmp)
             case_post_and_gate(tmp)
             case_needs_you(tmp)
             case_wiring()

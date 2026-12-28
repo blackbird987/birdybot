@@ -29,7 +29,9 @@ What is pinned:
     that does not converge, an empty-diff build (dirty rescue vs halt);
   * verify_release skip rules (no entry SHA, entry == HEAD);
   * multi-phase builds (spawn sequence, design gate, risk gate);
-  * resume (`resume_autopilot_chain` skips the answered step, restores kwargs).
+  * resume (`resume_autopilot_chain` skips the answered step, restores kwargs);
+  * the picture a verify makes of the change: what is read from its report, that
+    only a pass or a manual keeps it, and that the chain's end card shows it.
 
 Everything external is stubbed at the ``chain_runner`` module attribute the
 loop reads (patching the ``workflows`` re-export would change nothing): the step functions (``on_sensors``, ``on_review_code``, ``on_verify``,
@@ -50,6 +52,8 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import asyncio
+import copy
+import shutil
 import sys
 import tempfile
 from pathlib import Path
@@ -62,7 +66,7 @@ from bot.claude.types import (  # noqa: E402
     ChainPhaseState, Instance, InstanceOrigin, InstanceStatus, InstanceType,
     Phase,
 )
-from bot.engine import chain_runner, workflows  # noqa: E402
+from bot.engine import chain_runner, steps, workflows  # noqa: E402
 from bot.engine.plan_check import CheckOutcome  # noqa: E402
 from bot.platform.base import RequestContext  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
@@ -1094,6 +1098,241 @@ with tempfile.TemporaryDirectory() as _d:
              _verify_not_done(_inst), "none of it ran live")
     check_eq("_verify_not_done: none with no result file",
              _verify_not_done(SimpleNamespace(result_file=None)), None)
+
+
+# --------------------------------------------------------------------------
+# 7. the picture the final check makes
+# --------------------------------------------------------------------------
+
+print()
+print("the final check's picture: reading the report")
+
+from bot.engine.step_parse import _verify_picture  # noqa: E402
+
+SHOT = ".shots/result.png"
+
+
+def _report(*lines: str, result: str = "pass") -> str:
+    return "\n".join(["```verify", f"RESULT: {result}", *lines, "SUMMARY: works", "```", ""])
+
+
+with tempfile.TemporaryDirectory() as _d:
+    _f = Path(_d) / "verify.md"
+    _inst = SimpleNamespace(result_file=str(_f))
+
+    def _read(text: str):
+        _f.write_text(text, encoding="utf-8")
+        return _verify_picture(_inst)
+
+    check_eq("a path and what to look at",
+             _read(_report(f"PICTURE: {SHOT}", "LOOK_AT: the gold button, top right")),
+             (SHOT, "the gold button, top right", None))
+    check_eq("the last block counts",
+             _read(_report("PICTURE: .shots/old.png", "LOOK_AT: the old one") + "\nlater\n"
+                   + _report("PICTURE: none: only the log changed")),
+             (None, None, "only the log changed"))
+    for _q in ('"', "'", "`"):
+        check_eq(f"a path in {_q} is the path",
+                 _read(_report(f"PICTURE: {_q}{SHOT}{_q}"))[0], SHOT)
+    check_eq("a file called none is a file", _read(_report("PICTURE: none.png"))[0], "none.png")
+
+    for _none in ("none", "None.", "n/a", "N/A", "...", "\u2026", "-", "", "none:", "none: ...",
+                  "none: <why>", '<path, or "none: " and why there is nothing to see>'):
+        check_eq(f"no path and no reason ({_none!r})",
+                 _read(_report(f"PICTURE: {_none}", "LOOK_AT: n/a")), (None, None, None))
+    for _none, _why in (
+        ("none: only the log changed", "only the log changed"),
+        ("None - backend only", "backend only"),
+        ("none \u2014 backend only", "backend only"),
+        ("none\u2014backend only", "backend only"),
+        ("none (backend only)", "backend only"),
+        ("n/a, a prompt change", "a prompt change"),
+        ("`none: only the log changed`", "only the log changed"),
+        ("none: nothing to see (config only)", "nothing to see (config only)"),
+        ("nothing to see, a prompt change", "nothing to see, a prompt change"),
+        ("none of this can be seen", "none of this can be seen"),
+    ):
+        check_eq(f"none with a reason ({_none!r})",
+                 _read(_report(f"PICTURE: {_none}")), (None, None, _why))
+
+    check_eq("an empty PICTURE line does not take the next line for a path",
+             _read(_report("PICTURE:", "LOOK_AT: the button"))[0], None)
+    check_eq("both lines missing, as in a report from before this",
+             _read(_report()), (None, None, None))
+    for _look in ('The button now says "Merge"', "None of the tiles overlap"):
+        check_eq(f"what to look at stays as it was written ({_look!r})",
+                 _read(_report(f"PICTURE: {SHOT}", f"LOOK_AT: {_look}")), (SHOT, _look, None))
+    for _look in ("none", "n/a", "...", "", "<one plain line>"):
+        check_eq(f"a placeholder is not a line ({_look!r})",
+                 _read(_report(f"PICTURE: {SHOT}", f"LOOK_AT: {_look}")), (SHOT, None, None))
+    check("the prompt has a report to quote", "PICTURE: <" in config.VERIFY_PROMPT)
+    check_eq("a report that only quotes the prompt says nothing",
+             _read(config.VERIFY_PROMPT), (None, None, None))
+    check_eq("no verify block", _read("no block here"), (None, None, None))
+    check_eq("no result file", _verify_picture(SimpleNamespace(result_file=None)),
+             (None, None, None))
+    check_eq("a result file that is gone",
+             _verify_picture(SimpleNamespace(result_file=str(_f) + ".gone")), (None, None, None))
+
+print()
+print("the final check's picture: which checks keep it")
+
+SHOWN = (f"PICTURE: {SHOT}", "LOOK_AT: the gold button")
+
+
+def _final_check(sc: Scenario, *rounds: str) -> list[Instance]:
+    """Script the runs behind the real ``on_verify``. Returns them as they come.
+
+    A round is the report's RESULT, or ``question`` / ``crashed`` for a passing
+    report from a run that asked something or died.
+    """
+    ran: list[Instance] = []
+
+    async def spawn(ctx, source_id, cfg, source_msg_id=None, **kw):
+        kind = rounds[len(ran)]
+        inst = sc._make("verify")
+        inst.origin = cfg.origin
+        report = kind if kind in ("pass", "fail", "manual", "skip") else "pass"
+        path = Path(sc.tmp.name) / f"{inst.id}.md"
+        path.write_text(_report(*sc.shows, result=report), encoding="utf-8")
+        inst.result_file = str(path)
+        inst.needs_input = kind == "question"
+        if kind == "crashed":
+            inst.status = InstanceStatus.FAILED
+        # The store gets a copy, so what the step only sets and never saves
+        # does not count as kept.
+        sc.store.update_instance(copy.copy(inst))
+        ran.append(inst)
+        return inst
+
+    sc.shows = SHOWN
+    sc._undo.append((steps, "spawn_from", steps.spawn_from))
+    steps.spawn_from = spawn
+    return ran
+
+
+def _kept(sc: Scenario, inst: Instance) -> tuple:
+    """What the store holds, not what the step returned."""
+    got = sc.store.get_instance(inst.id)
+    return got.verify_picture, got.verify_look_at, got.verify_no_picture
+
+
+NOTHING = (None, None, None)
+for _rounds, _want in (
+    (("pass",), [(SHOT, "the gold button", None)]),
+    (("manual",), [(SHOT, "the gold button", None)]),
+    (("skip",), [NOTHING]),
+    (("question",), [NOTHING]),
+    (("crashed",), [NOTHING]),
+    (("fail", "fail", "fail"), [NOTHING] * 3),
+    (("fail", "pass"), [NOTHING, (SHOT, "the gold button", None)]),
+):
+    s = scenario()
+    _ran = _final_check(s, *_rounds)
+    run(steps.on_verify(s.ctx, SOURCE_ID, SOURCE_MSG))
+    check_eq(f"{' then '.join(_rounds)}: what is kept", [_kept(s, i) for i in _ran], _want)
+    check(f"{' then '.join(_rounds)}: known as the final check",
+          {i.origin for i in _ran} == {InstanceOrigin.VERIFY})
+    s.close()
+
+s = scenario()
+_ran = _final_check(s, "pass")
+s.shows = ("PICTURE: none: only the log changed", "LOOK_AT: n/a")
+run(steps.on_verify(s.ctx, SOURCE_ID, SOURCE_MSG))
+check_eq("a pass with nothing to see keeps the reason",
+         _kept(s, _ran[0]), (None, None, "only the log changed"))
+s.close()
+
+print()
+print("the final check's picture: a chain ends on a card that shows it")
+
+PNG = b"\x89PNG the change, running"
+
+
+class CardMessenger(FakeMessenger):
+    """Takes a card as a card, so its picture and its fields can be read."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.shown: list[dict] = []
+        self.closes = 0
+
+    async def send_card(self, channel_id, card, buttons=None, silent=False,
+                        mention_user_id=None):
+        # Read now: this is when Discord gets the file.
+        self.shown.append({
+            "fields": card.fields, "silent": silent,
+            "picture": Path(card.image_path).read_bytes() if card.image_path else None,
+        })
+        return "m-card"
+
+    async def close_conversation(self, *a, **kw) -> None:
+        self.closes += 1
+
+
+def _chain_with_picture(preset: str, *shows: str, picture: bytes | None = PNG) -> tuple:
+    """A scripted chain on one branch in one real folder, with the real final
+    check, whose merge takes the folder away. Returns (scenario, card)."""
+    sc = scenario()
+    sc.messenger = sc.ctx.messenger = CardMessenger()
+    tree = Path(sc.repo_path) / ".worktrees" / "t-1"
+    (tree / ".shots").mkdir(parents=True)
+    if picture is not None:
+        (tree / SHOT).write_bytes(picture)
+
+    make, merge = sc._make, chain_runner._finalize_merge
+
+    def on_the_branch(prefix, **kw):
+        inst = make(prefix, **kw)
+        inst.branch, inst.worktree_path = "claude-bot/t-1", str(tree)
+        return inst
+
+    async def merge_and_clean(ctx, target, **kw):
+        out = await merge(ctx, target, **kw)
+        shutil.rmtree(tree)
+        return out
+
+    sc._make = on_the_branch
+    _final_check(sc, "pass")
+    sc.shows = shows
+    sc._patch("on_verify", steps.on_verify)
+    sc._patch("_finalize_merge", merge_and_clean)
+    data_dir, config.DATA_DIR = config.DATA_DIR, Path(sc.tmp.name) / "data"
+    try:
+        run(_chain(preset)(sc))
+    finally:
+        config.DATA_DIR = data_dir
+    cards = sc.messenger.shown
+    check_eq(f"{preset}: one card", len(cards), 1)
+    return sc, (cards[0] if cards else {"fields": [], "silent": None, "picture": None})
+
+
+for _preset, _outcome in (("ship", "merged"), ("hold", "completed"), ("verify", "completed")):
+    s, _card = _chain_with_picture(_preset, *SHOWN)
+    check_eq(f"{_preset}: the chain finished", s.final_eval().get("outcome"), _outcome)
+    check_eq(f"{_preset}: the card shows the picture", _card["picture"], PNG)
+    check_eq(f"{_preset}: with the line right above it",
+             _card["fields"][-1:], [("Look at", "the gold button")])
+    s.close()
+
+s, _card = _chain_with_picture("ship", *SHOWN)
+check_eq("ship: a picture keeps no thread open and pings nobody",
+         (s.messenger.closes, _card["silent"]), (1, True))
+s.close()
+
+s, _card = _chain_with_picture("ship", "PICTURE: none: only the log changed", picture=None)
+_fields = dict(_card["fields"])
+check("nothing to see: the card says so, without a picture",
+      _card["picture"] is None and "Look at" not in _fields
+      and "No picture: only the log changed" in _fields.get("Notes", ""), repr(_card))
+check_eq("nothing to see: that keeps no thread open and pings nobody either",
+         (s.messenger.closes, _card["silent"]), (1, True))
+s.close()
+
+s, _card = _chain_with_picture("ship", *SHOWN, picture=None)
+check("a picture that was named but never made: a card without one",
+      _card["picture"] is None and "Look at" not in dict(_card["fields"]), repr(_card))
+s.close()
 
 
 # One preset table: the directive parser and the chip's flow text must name
