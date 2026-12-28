@@ -216,6 +216,7 @@ async def resume_interrupted_chains(
     from bot.engine.chain_git import read_cut_off_release
     from bot.engine.cmd_state import _get_channel_lock
     from bot.engine.release_steps import cut_off_release_text
+    from bot.engine.step_spawn import _notify_user
 
     await discord_bot._wait_for_ready("resume_interrupted_chains")
 
@@ -353,10 +354,13 @@ async def resume_interrupted_chains(
         log.warning("Chain for session %s was cut off at %s twice in a row; "
                     "not resuming it", session_id, steps[0])
         ctx = discord_bot._ctx(thread_id, session_id=session_id, thread_info=info)
+        ctx.user_id = run.user_id
         await ctx.messenger.send_text(
             thread_id, text,
             [[ButtonSpec("Continue Autopilot", f"continue_autopilot:{run.id}")]]
-            if paused else None)
+            if paused else None, silent=True)
+        await _notify_user(
+            ctx, f"{label} stopped at {steps[0]} after a restart. Read the message above.")
 
     # Each chain runs in its own task. Awaited one after another, a single
     # chain that builds for twenty minutes held every other thread's chain
@@ -369,6 +373,9 @@ async def resume_interrupted_chains(
         )
 
         ctx = discord_bot._ctx(thread_id, session_id=session_id, thread_info=info)
+        # Whoever started it. Without this a resumed chain mentions nobody when
+        # it stops or finishes, and the restart would cost the owner the news.
+        ctx.user_id = source.user_id
         discord_bot._forums.attach_session_callbacks(ctx, info, thread_id)
 
         # Notify user that chain is resuming

@@ -26,7 +26,7 @@ from datetime import datetime, timezone
 
 from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
-from bot.engine import judge, prior_art
+from bot.engine import cut_off, judge, prior_art
 from bot.engine.chain_git import _resolve_chain_repo_path
 from bot.engine.step_parse import (
     _BUILD_PLAN_INJECT_MAX,
@@ -162,6 +162,12 @@ async def _note(ctx: RequestContext, text: str) -> None:
         log.debug("Plan check note failed for %s", ctx.channel_id, exc_info=True)
 
 
+async def _say_stopped(ctx: RequestContext, run: Instance) -> None:
+    """These runs are silent, so a second cut would leave a red line and no reason."""
+    if cut_off.cut_twice(run):
+        await _note(ctx, cut_off.STOPPED_TEXT)
+
+
 # --- The step ---
 
 async def run_plan_check(
@@ -261,6 +267,7 @@ async def _check(
     row["reviewer"] = review.id
     row["reviewer_cost"] = review.cost_usd
     if review.status == InstanceStatus.KILLED or review.cut_off:
+        await _say_stopped(ctx, review)
         _halt(out, row, review, "cut off by a restart" if review.cut_off else "killed")
         return
     out.instances.append(review)
@@ -323,6 +330,7 @@ async def _apply(
         return
     row["author_cost"] = author.cost_usd
     if author.status == InstanceStatus.KILLED or author.cut_off:
+        await _say_stopped(ctx, author)
         _halt(out, row, author, "cut off by a restart" if author.cut_off else "killed")
         return
     out.instances.append(author)

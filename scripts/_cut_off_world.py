@@ -19,12 +19,14 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import asyncio
 import json
+import logging
 import os
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +40,7 @@ from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.runner import core as runner_core  # noqa: E402
 from bot.claude.types import Instance  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
+from bot.discord.startup import StartupMixin  # noqa: E402
 from bot.discord.thread_ctx import ThreadContextMixin  # noqa: E402
 from bot.discord.usage_gate import UsageGateMixin  # noqa: E402
 from bot.engine import cmd_state, commands, cut_off, pending  # noqa: E402
@@ -116,6 +119,9 @@ for step, *rest in todo:
     elif step == "hang":
         note(event="hang")
         while True: time.sleep(60)
+    elif step == "gate":
+        note(event="hang")
+        while not os.path.exists(box + "/gate"): time.sleep(0.02)
 out(type="result", subtype="success", is_error=False, result=said, session_id=sid, num_turns=1, total_cost_usd=0)
 note(event="end")
 '''
@@ -211,7 +217,7 @@ class Messenger:
         return any(text in t for t in self.shown.values())
 
 
-class Bot(UsageGateMixin, ThreadContextMixin):
+class Bot(UsageGateMixin, ThreadContextMixin, StartupMixin):
     """The queue, the replays and the contexts of the real bot, without Discord."""
 
     _discord_user_id = None
@@ -354,29 +360,41 @@ class World:
         await self._tasks_end()
         self.store.save()
 
-    async def _tasks_end(self) -> None:
-        for task in [*self.tasks, *self.bot._usage_queue_tasks]:
-            try:
-                await asyncio.wait_for(asyncio.shield(task), timeout=10)
-            except asyncio.TimeoutError:
-                raise AssertionError(f"{task.get_name()} did not end with the bot")
+    @staticmethod
+    def _at_work() -> list[asyncio.Task]:
+        """Every task but the test's own: turns, and the chains that go on after one."""
+        return [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+
+    async def _tasks_end(self, timeout: float = 20) -> None:
+        while at_work := self._at_work():
+            done, _ = await asyncio.wait(at_work, timeout=timeout)
+            if not done:
+                raise AssertionError(f"still at work: {[t.get_name() for t in at_work]}")
+        for task in self.tasks:
+            task.result()
         self.tasks.clear()
+
+    idle = _tasks_end
 
     async def crash(self) -> None:
         """The bot is gone at once. Only what was already on disk is left."""
         kept = {p: p.read_bytes() for p in (self.dir / "state.json", config.USAGE_QUEUE_FILE)
                 if p.exists()}
-        for task in [*self.tasks, *self.bot._usage_queue_tasks]:
-            task.cancel()
-        for proc in list(self.runner._processes.values()):
-            if proc.returncode is None:
-                proc.kill()
-        await asyncio.gather(*self.tasks, *self.bot._usage_queue_tasks, return_exceptions=True)
-        self.tasks.clear()
+        await self._kill_everything()
         for path in (self.dir / "state.json", config.USAGE_QUEUE_FILE):
             path.unlink(missing_ok=True)
         for path, data in kept.items():
             path.write_bytes(data)
+
+    async def _kill_everything(self) -> None:
+        for proc in list(self.runner._processes.values()):
+            if proc.returncode is None:
+                proc.kill()
+        while at_work := self._at_work():
+            for task in at_work:
+                task.cancel()
+            await asyncio.wait(at_work, timeout=5)
+        self.tasks.clear()
 
     def boot(self) -> list[Instance]:
         """bot/app.py up to the moment Discord starts. Returns the orphans it found."""
@@ -407,6 +425,10 @@ class World:
         self.bot._usage_queue_last_release = None
         await self.bot._fire_due_entries(datetime.now(timezone.utc))
         await asyncio.sleep(0)
+
+    async def clean_up(self) -> None:
+        """What the Discord side does with worktrees and half releases at a start."""
+        await self.bot._startup_worktree_cleanup()
 
     async def resume_chains(self) -> None:
         """What app.py starts for the chains, without its five seconds."""
@@ -478,6 +500,10 @@ class World:
         shown = "\n".join(self.messenger.shown.values())
         raise AssertionError(f"no CLI run is at work. Shown:\n{shown[-1500:]}")
 
+    def open_gate(self) -> None:
+        """Let the CLI runs that wait at a ``gate`` go on."""
+        (self.dir / "gate").touch()
+
     def cli_dies(self, how: signal.Signals = signal.SIGTERM) -> None:
         """systemd ends the sessions before it tells the bot."""
         for proc in self.runner._processes.values():
@@ -494,4 +520,43 @@ class World:
         return [i for i in rows if origin is None or i.origin == origin]
 
 
-__all__ = ["OWNER", "World", "git"]
+# --- The cases of a harness ---------------------------------------------------
+
+_failures: list[str] = []
+_checks = 0
+
+
+def check(name: str, ok: bool, detail: object = "") -> None:
+    global _checks
+    _checks += 1
+    if not ok:
+        _failures.append(name)
+        print(f"  FAIL  {name}  {detail}")
+
+
+async def _one(fn) -> None:
+    w = World(threads=getattr(fn, "threads", None), accounts=getattr(fn, "accounts", 1))
+    try:
+        await asyncio.wait_for(fn(w), timeout=60)
+    finally:
+        await w._kill_everything()
+        w.close()
+
+
+def run_cases(cases: list, argv: list[str]) -> int:
+    logging.basicConfig(level=logging.CRITICAL)
+    for fn in cases:
+        if argv and not any(word in fn.__name__ for word in argv):
+            continue
+        before = len(_failures)
+        try:
+            asyncio.run(_one(fn))
+        except Exception:
+            check(fn.__name__, False, "\n" + traceback.format_exc()[-2500:])
+        print(f"{'ok  ' if len(_failures) == before else 'FAIL'}  {fn.__name__}")
+    print(f"\n{_checks - len(_failures)} of {_checks} checks passed")
+    if _failures:
+        print("Failed: " + ", ".join(_failures))
+        return 1
+    print("All checks passed.")
+    return 0

@@ -15,18 +15,16 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import asyncio
-import logging
 import os
 import signal
 import sys
-import traceback
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from _cut_off_world import World, git  # noqa: E402
+from _cut_off_world import World, check, git, run_cases  # noqa: E402
 
 from bot import config, replay_queue  # noqa: E402
 from bot.app_server import capture  # noqa: E402
@@ -39,18 +37,6 @@ from bot.engine import cut_off  # noqa: E402
 
 D = InstanceOrigin.DIRECT
 FAILED, COMPLETED = InstanceStatus.FAILED, InstanceStatus.COMPLETED
-
-_failures: list[str] = []
-_checks = 0
-
-
-def check(name: str, ok: bool, detail: object = "") -> None:
-    global _checks
-    _checks += 1
-    if not ok:
-        _failures.append(name)
-        print(f"  FAIL  {name}  {detail}")
-
 
 CASES: list = []
 
@@ -800,40 +786,5 @@ async def views(w: World) -> None:
         w.store.list_instances(all_=True), datetime.now(timezone.utc)))
 
 
-# ---------------------------------------------------------------------------
-
-async def _one(fn) -> None:
-    w = World(threads=getattr(fn, "threads", None), accounts=getattr(fn, "accounts", 1))
-    try:
-        await asyncio.wait_for(fn(w), timeout=60)
-    finally:
-        for proc in list(w.runner._processes.values()):
-            if proc.returncode is None:
-                proc.kill()
-        for task in [*w.tasks, *w.bot._usage_queue_tasks]:
-            task.cancel()
-        await asyncio.gather(*w.tasks, *w.bot._usage_queue_tasks, return_exceptions=True)
-        w.close()
-
-
-def main(cases: list, argv: list[str]) -> int:
-    logging.basicConfig(level=logging.CRITICAL)
-    for fn in cases:
-        if argv and not any(word in fn.__name__ for word in argv):
-            continue
-        before = len(_failures)
-        try:
-            asyncio.run(_one(fn))
-        except Exception:
-            check(fn.__name__, False, "\n" + traceback.format_exc()[-2500:])
-        print(f"{'ok  ' if len(_failures) == before else 'FAIL'}  {fn.__name__}")
-    print(f"\n{_checks - len(_failures)} of {_checks} checks passed")
-    if _failures:
-        print("Failed: " + ", ".join(_failures))
-        return 1
-    print("All checks passed.")
-    return 0
-
-
 if __name__ == "__main__":
-    sys.exit(main(CASES, sys.argv[1:]))
+    sys.exit(run_cases(CASES, sys.argv[1:]))
