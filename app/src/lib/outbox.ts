@@ -2,7 +2,7 @@ import type { ChosenSettings, SentResponse } from "../../contract";
 import type { Clip } from "./clips";
 import { createKeep } from "./kept";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
-import type { Picture, Prepared } from "./pictures";
+import { canBePicture, FULL, MAX_PICTURES, NoPicture, type Picture, prepare } from "./pictures";
 import { UNKNOWN, Unsendable, whyNotSent } from "./refused";
 import { SETTINGS } from "./settings";
 
@@ -56,6 +56,14 @@ export interface Delivered {
   state: "sent" | "held" | "failed";
 }
 
+/** Pictures on their way into a draft. */
+export interface Adding {
+  /** How many are still being made ready. The draft can't be sent before that. */
+  count: number;
+  /** Why something was not added, or null. */
+  notice: string | null;
+}
+
 export interface Outbox {
   /** The same list again as long as nothing changed. */
   of(to: string): readonly Unsent[];
@@ -84,8 +92,10 @@ export interface Outbox {
   dropClip(to: string, clipId: string): void;
   /** The pictures that go with it. The same list like with `of`. */
   draftPictures(to: string): readonly Picture[];
-  /** One more of them. */
-  keepPicture(to: string, picture: Prepared): void;
+  /** Makes these ready and adds them, also when you look at something else meanwhile. */
+  addPictures(to: string, files: readonly File[]): void;
+  /** How far that is. The same object like with `of`. */
+  adding(to: string): Adding;
   dropPicture(to: string, pictureId: string): void;
   /** What was chosen for the session that is about to start, only where it is not the default. The same object like with `of`. */
   draftSettings(to: string): ChosenSettings;
@@ -100,6 +110,8 @@ export interface Outbox {
 
 /** What the server takes, in characters and not in the units of a JS string. */
 export const MAX_CHARS = 16_000;
+
+export const NOT_ADDING: Adding = { count: 0, notice: null };
 
 const UNSENT = "own-app:unsent:";
 const DRAFT = "own-app:draft:";
@@ -236,6 +248,7 @@ export function createOutbox(
   const drafted = new Map<string, readonly Clip[]>();
   /** For `draftPictures`. */
   const attached = new Map<string, readonly Picture[]>();
+  const adding = new Map<string, Adding>();
   /** And for `draftSettings`. */
   const chosen = new Map<string, ChosenSettings>();
   /** Messages this page is waiting for an answer about. */
@@ -303,6 +316,25 @@ export function createOutbox(
     attached.delete(to);
     tell();
   };
+  const addingTo = (to: string) => adding.get(to) ?? NOT_ADDING;
+  const changeAdding = (to: string, next: Partial<Adding>) => {
+    const now = { ...addingTo(to), ...next };
+    if (now.count === 0 && now.notice === null) adding.delete(to);
+    else adding.set(to, now);
+    tell();
+  };
+  /** One at a time for the whole app: a large photo takes a lot of memory while it is open. */
+  let line: Promise<void> = Promise.resolve();
+  async function addPicture(to: string, file: File) {
+    if (!canBePicture(file)) throw new NoPicture("Only pictures can go with a message.");
+    if (loadPictures(to).length >= MAX_PICTURES) throw new NoPicture(FULL);
+    const { data, width, height } = await prepare(file);
+    const picture: Picture = { id: newId(), width, height, bytes: data.size };
+    changePictures(to, (pictures) => [...pictures, picture]);
+    void photos.put(picture.id, data).then((stays) => {
+      if (!stays) changePictures(to, (all) => all.map((p) => (p.id === picture.id ? { ...p, fleeting: true } : p)));
+    });
+  }
   const loadSettings = (to: string) => settingsIn(parse(storage.read(DRAFT_SETTINGS + to)));
   const keepSettings = (to: string, settings: ChosenSettings) => {
     storage.write(DRAFT_SETTINGS + to, Object.keys(settings).length > 0 ? JSON.stringify(settings) : null);
@@ -434,6 +466,7 @@ export function createOutbox(
       change(to, (list) => [...list, message]);
       if (clips.length > 0) changeClips(to, () => []);
       if (pictures.length > 0) changePictures(to, () => []);
+      changeAdding(to, { notice: null });
       if (Object.keys(message.settings).length > 0) keepSettings(to, {});
       return deliver(to, message);
     },
@@ -482,14 +515,21 @@ export function createOutbox(
       if (!pictures) attached.set(to, (pictures = loadPictures(to)));
       return pictures;
     },
-    keepPicture(to, { data, width, height }) {
-      const picture: Picture = { id: newId(), width, height, bytes: data.size };
-      changePictures(to, (pictures) => [...pictures, picture]);
-      void photos.put(picture.id, data).then((stays) => {
-        if (!stays) changePictures(to, (all) => all.map((p) => (p.id === picture.id ? { ...p, fleeting: true } : p)));
+    addPictures(to, files) {
+      if (files.length === 0) return;
+      changeAdding(to, { count: addingTo(to).count + files.length, notice: null });
+      line = line.then(async () => {
+        const problems = new Set<string>();
+        for (const file of files) {
+          await addPicture(to, file).catch((error) => problems.add(error instanceof NoPicture ? error.message : String(error)));
+          changeAdding(to, { count: addingTo(to).count - 1 });
+        }
+        if (problems.size > 0) changeAdding(to, { notice: [...problems].join(" ") });
       });
     },
+    adding: addingTo,
     dropPicture(to, pictureId) {
+      changeAdding(to, { notice: null });
       changePictures(to, (pictures) => pictures.filter((picture) => picture.id !== pictureId));
       void photos.drop([pictureId]);
     },

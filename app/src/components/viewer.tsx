@@ -102,7 +102,8 @@ function useZoom({ of, stage, picture, turn }: {
     whole: () => change(() => WHOLE, true),
     handlers: {
       onPointerDown: (event: PointerEvent<HTMLElement>) => {
-        if (event.button !== 0) return;
+        // A button in the stage keeps its own click: captured, that would go to the stage.
+        if (event.button !== 0 || (event.target as Element).closest("button")) return;
         // So it still counts when the finger leaves the stage.
         event.currentTarget.setPointerCapture?.(event.pointerId);
         const at = pointOf(event);

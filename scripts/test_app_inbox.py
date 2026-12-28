@@ -1134,6 +1134,49 @@ async def test_failures() -> None:
         await stopping
         check(on_its_way.done() and on_its_way.result() == SENT and turn_done.is_set(), "and for its turn to be written down")
 
+    before = set(parked())
+    for pictures, waits in ((TWO, True), ((), False)):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one = AppInbox(bot), new_id()
+            bot.threads[T].slow = asyncio.Event()
+            on_its_way = asyncio.create_task(inbox.say(T, one, WORDS, (), pictures))
+            await asyncio.sleep(0.05)
+            with patched(app_inbox, _SETTLE_SECS=0.05):
+                stopping = asyncio.create_task(inbox.stop())
+                await asyncio.sleep(0.2)
+                check(stopping.done() != waits, "pictures get longer to go up" if waits else "than words do")
+                bot.threads[T].slow.set()
+                await stopping
+            if waits:
+                check(on_its_way.done() and bot._store.get_app_send(one), "so it is known by its id, and a second try is not a second message")
+            await on_its_way
+            await settle()
+    for path in set(parked()) - before:
+        path.unlink()
+
+    async with running() as log:
+        bot = new_bot()
+        inbox, copying, forgotten = AppInbox(bot), asyncio.Event(), []
+
+        async def slow_copies(_sources: object) -> list[dict]:
+            await copying.wait()
+            return [{"at": 0, "id": "a"}]
+
+        async def forget(kept: list[dict]) -> None:
+            forgotten.extend(kept)
+
+        with patched(picture_store, copies=slow_copies, forget=forget):
+            on_its_way = asyncio.create_task(inbox.say(T, new_id(), WORDS, (), TWO))
+            await asyncio.sleep(0.05)
+            stopping = asyncio.create_task(inbox.stop())
+            await asyncio.sleep(0.05)
+            copying.set()
+            check(await refused(on_its_way) == "unavailable" and not bot.threads[T].messages, "one that is not going up yet stays on the phone", bot.threads[T].said())
+            await stopping
+        await settle()
+        check(set(parked()) == before and forgotten == [{"at": 0, "id": "a"}] and not log.turns, "and leaves nothing here", (forgotten, log.turns))
+
     async with running(lambda *_a: asyncio.sleep(30)):
         bot = new_bot()
         inbox = AppInbox(bot)

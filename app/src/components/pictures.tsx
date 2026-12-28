@@ -1,70 +1,31 @@
 import { Camera, ImageOff, ImagePlus, Images, LoaderCircle, X } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { LoginContext, useOutbox } from "../lib/login";
-import { MAX_PICTURES, NoPicture, type Picture, prepare } from "../lib/pictures";
+import { NOT_ADDING } from "../lib/outbox";
+import type { Picture } from "../lib/pictures";
 import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
 /*
- * Pictures that go with a message: picked, taken, pasted or dropped. They are
- * made ready one by one (lib/pictures.ts) and wait in the draft, like voice
+ * Pictures that go with a message: picked, taken, pasted or dropped. The outbox
+ * makes them ready (lib/pictures.ts), and they wait in the draft like voice
  * clips do.
  */
 
 const NONE: readonly Picture[] = [];
 
-const OTHER = "Only pictures can go with a message.";
-const FULL = `${MAX_PICTURES} pictures is the most for one message. Send these, and add the rest to the next one.`;
-
-/** A phone does not always know what a file is, and then opening it tells. */
-const canBePicture = ({ type }: File) => type === "" || type.startsWith("image/");
-
 /** The pictures in the draft of `to`, and adding more. */
 export function usePictures(to: string) {
   const outbox = use(LoginContext)?.outbox;
-  const pictures = useOutbox((from) => from.draftPictures(to), NONE);
-  /** How many are being made ready. */
-  const [adding, setAdding] = useState(0);
-  const [notice, setNotice] = useState<string | null>(null);
-  /** One at a time: a large photo takes a lot of memory while it is open. */
-  const line = useRef<Promise<void>>(Promise.resolve());
-
-  async function addOne(file: File): Promise<string | null> {
-    if (!outbox) return null;
-    if (!canBePicture(file)) return OTHER;
-    if (outbox.draftPictures(to).length >= MAX_PICTURES) return FULL;
-    try {
-      // It goes to the draft, so it is there when you went on meanwhile.
-      outbox.keepPicture(to, await prepare(file));
-      return null;
-    } catch (error) {
-      return error instanceof NoPicture ? error.message : String(error);
-    }
-  }
-  function add(files: readonly File[]) {
-    if (!outbox || files.length === 0) return;
-    setNotice(null);
-    setAdding((before) => before + files.length);
-    line.current = line.current.then(async () => {
-      const problems = new Set<string>();
-      for (const file of files) {
-        const problem = await addOne(file);
-        if (problem !== null) problems.add(problem);
-        setAdding((before) => before - 1);
-      }
-      if (problems.size > 0) setNotice([...problems].join(" "));
-    });
-  }
+  const { count, notice } = useOutbox((from) => from.adding(to), NOT_ADDING);
   return {
-    pictures,
-    adding,
+    pictures: useOutbox((from) => from.draftPictures(to), NONE),
+    /** How many are being made ready. */
+    adding: count,
     /** Why something was not added, or null. */
     notice,
-    add,
-    remove: (pictureId: string) => {
-      setNotice(null);
-      outbox?.dropPicture(to, pictureId);
-    },
+    add: (files: readonly File[]) => outbox?.addPictures(to, files),
+    remove: (pictureId: string) => outbox?.dropPicture(to, pictureId),
   };
 }
 

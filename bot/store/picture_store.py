@@ -223,14 +223,21 @@ class PictureStore:
         files.sort()
         total = sum(size for _, size, _ in files)
         left: list[tuple[int, Path]] = []
+        failed = 0
         for ts, size, file in files:
             if self._stopping.is_set() or now - ts < DAY:
                 break
             if now - ts > WHOLE_DAYS * DAY or total > MAX_TOTAL:
-                file, smaller = self._make_small(file, size)
-                total -= size - smaller
-                size = smaller
+                try:
+                    file, smaller = self._make_small(file, size)
+                except OSError:  # a full disk, and then the deleting below is what helps
+                    failed += 1
+                else:
+                    total -= size - smaller
+                    size = smaller
             left.append((size, file))
+        if failed:
+            log.warning("Pictures: %d could not be made small", failed)
         for size, file in left:
             if total <= MAX_TOTAL or self._stopping.is_set():
                 break

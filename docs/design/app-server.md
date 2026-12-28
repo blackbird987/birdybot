@@ -142,7 +142,9 @@ key. `/action` takes `{id, action, instance_id}`, see the next section.
    Ark, a control room, an archive or a monitor thread.
 8. **The request never waits for the turn.** The turn runs in a task of its own. On
    a stop the inbox takes nothing new and finishes what is half way, and the turn
-   lands in the restart queue like any other (`drain-queue.md`).
+   lands in the restart queue like any other (`drain-queue.md`). A message with pictures
+   gets longer for that (`_UPLOAD_SECS`): cut off while it goes up it can be in Discord
+   with nothing here that says so, and the next try would post it twice.
 9. **A new session is an empty thread and then the same steps in it**
    (`AppInbox.start`). The thread is called "new-session" and not after what the owner
    wrote, because that was not screened yet. A small line says what it is about, for

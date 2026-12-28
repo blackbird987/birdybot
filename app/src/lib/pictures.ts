@@ -14,6 +14,7 @@ export type Prepared = Pick<Picture, "width" | "height"> & { data: Blob };
 
 /* The server has the same limits (PICTURES and PICTURE_BYTES in bot/app_server/web.py). */
 export const MAX_PICTURES = 10;
+export const FULL = `${MAX_PICTURES} pictures is the most for one message. Send these, and add the rest to the next one.`;
 export const MAX_PICTURE_BYTES = 8_000_000;
 /** The long side. Small text in a screenshot can still be read. */
 export const MAX_SIDE = 2560;
@@ -23,6 +24,9 @@ const QUALITIES = [0.9, 0.75, 0.5];
 
 /** Why a picture was not added. The message is made to be read. */
 export class NoPicture extends Error {}
+
+/** A phone does not always know what a file is, and then opening it tells. */
+export const canBePicture = ({ type }: Blob): boolean => type === "" || type.startsWith("image/");
 
 const named = (file: Blob): string => (file instanceof File && file.name !== "" ? `"${file.name}"` : "that picture");
 const cannotOpen = (file: Blob) => new NoPicture(`This browser can't open ${named(file)}, so it was not added. Send it as a JPEG or PNG.`);

@@ -66,6 +66,10 @@ log = logging.getLogger(__name__)
 # How long ``stop`` waits for a turn that was just started to reach the restart
 # queue. One that is really running is the drain's business.
 _SETTLE_SECS = 2.0
+# A message with pictures is given longer to go up. Cut off half way it can be in
+# Discord all the same with nothing here that says so, and then the next try from
+# the phone posts it a second time.
+_UPLOAD_SECS = 12.0
 _JUST_STARTED_SECS = 15.0
 
 # How many clips of one message are written out at the same time.
@@ -287,8 +291,10 @@ class AppInbox:
         # Nothing of these is posted yet, and one can take minutes.
         for task in self._hearing:
             task.cancel()
-        if tasks := [s.task for s in self._open.values() if s.task and not s.task.done()]:
-            await asyncio.wait(tasks, timeout=_SETTLE_SECS)
+        if going := [s for s in self._open.values() if s.task and not s.task.done()]:
+            await asyncio.wait(
+                [s.task for s in going],
+                timeout=_UPLOAD_SECS if any(s.pictures for s in going) else _SETTLE_SECS)
         now = asyncio.get_running_loop().time()
         fresh = [t for t, at in self._turns.items() if now - at < _JUST_STARTED_SECS]
         if fresh:
@@ -507,6 +513,8 @@ class AppInbox:
         prompt, paths = await asyncio.to_thread(_park, words.text, names, send.pictures)
         kept = await picture_store.copies([(at, p.data) for at, p in enumerate(send.pictures)])
         try:
+            if self._stopping:  # since the copies, which can take seconds
+                raise NotSent("unavailable")
             message_ids = await self._post(channel, words.text, names, send.pictures)
         except BaseException:
             attachments.unlink_image_paths(paths, site="app")

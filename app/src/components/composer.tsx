@@ -121,7 +121,8 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
       const more = await voice.finish().finally(() => (ending.current = false));
       if (!more) return;
     }
-    if (bytesOf(outbox.draftClips(to)) + bytesOf(outbox.draftPictures(to)) > MAX_BYTES) return;
+    // Either may have changed while you were still talking.
+    if (outbox.adding(to).count > 0 || bytesOf(outbox.draftClips(to)) + bytesOf(outbox.draftPictures(to)) > MAX_BYTES) return;
     sent(outbox.send(to, about, words));
     write("");
   };

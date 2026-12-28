@@ -25,6 +25,7 @@ import tempfile
 import threading
 import traceback
 from pathlib import Path
+from unittest.mock import MagicMock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -232,6 +233,14 @@ def test_total() -> None:
             store.sweep(NOW)
             want = {f"e{n}-0" + ("-s.jpg" if kind == "small" else ".png") for n, kind in left.items()}
             check(names(folder) == want, label, names(folder))
+
+    print("on a full disk")
+    with kept_in() as (store, folder), patched(picture_store, MAX_TOTAL=2 * size), patched(store, _shrink=lambda *_a: small), \
+            patched(store, _write=MagicMock(side_effect=OSError(28, "full"))):
+        with patched(store, _write=PictureStore._write.__get__(store)):
+            old_ones(store, 100, 30, 20, 0.2, data=data)
+        store.sweep(NOW)
+        check(names(folder) == {"e3-0.png", "e4-0.png"}, "none can be made small, and the oldest still go", names(folder))
 
     print("read while it is made small")
     with kept_in() as (store, _), patched(store, _shrink=lambda *_a: small):

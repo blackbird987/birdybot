@@ -42,6 +42,8 @@ let sizes: [string, number, number][];
 let weigh: (kind: string, quality: number | undefined) => number;
 /** What was done on the canvas, in order. */
 let drawn: string[];
+/** No picture opens before this. */
+let gate: Promise<void>;
 
 const JPEG = "\xff\xd8\xff\xe0";
 const PNG = "\x89PNG\r\n\x1a\n";
@@ -61,7 +63,8 @@ class FakeImage {
   naturalHeight = 0;
   says = "";
   set src(url: string) {
-    void read(urls.get(url)!).then((says) => {
+    void read(urls.get(url)!).then(async (says) => {
+      await gate;
       const [, width, height] = sizes.find(([start]) => says.startsWith(start)) ?? [];
       if (!width || !height) return this.onerror?.();
       Object.assign(this, { naturalWidth: width, naturalHeight: height, says });
@@ -78,6 +81,7 @@ beforeEach(() => {
   urls = new Map();
   reply = () => sent;
   hears = true;
+  gate = Promise.resolve();
   sizes = [[JPEG, 4000, 3000], [PNG, 1080, 2340], [GIF, 320, 200], [WEBP, 800, 600]];
   weigh = () => 100;
   database = fakeIndexedDB();
@@ -317,6 +321,27 @@ describe("pictures with a message", () => {
     await screen.findByText(/Only pictures can go with a message.*can't open "IMG_1.HEIC"/);
     press("Remove picture 1");
     expect(screen.queryByText(/Only pictures can go/)).toBeNull();
+  });
+
+  it("are still coming when you look at something else and are back before they are there", async () => {
+    await enter();
+    await write("Look");
+    let open_ = () => {};
+    gate = new Promise((done) => (open_ = done));
+    pick(...Array.from({ length: MAX_PICTURES - 1 }, (_, nr) => file(`${JPEG}|${nr}`)));
+    goTo(homeHref());
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull());
+    await open();
+    expect(shown()).toBe(MAX_PICTURES - 1);
+    expect(button("Send").disabled).toBe(true);
+    // Those count for the most there can be.
+    pick(file(`${JPEG}|a`), file(`${JPEG}|b`));
+    open_();
+    await ready(MAX_PICTURES);
+    await screen.findByText(/10 pictures is the most/);
+    press("Send");
+    await waitFor(() => expect(pictures(uploads[0])).toHaveLength(MAX_PICTURES));
+    expect(screen.queryByText(/10 pictures is the most/)).toBeNull();
   });
 
   it("stop at ten, and at what one message can hold", async () => {

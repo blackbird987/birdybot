@@ -267,6 +267,13 @@ describe("over the whole screen", () => {
     });
     expect(inViewer().getByRole("alert").textContent).toContain("Try again in a moment.");
     fails = false;
+    // A click goes to whatever holds the pointer, so the button must keep it.
+    const capture = vi.mocked(Element.prototype.setPointerCapture).mockClear();
+    const again = inViewer().getByRole("button", { name: "Try again" });
+    fireEvent.pointerDown(again, { pointerId: 1, button: 0 });
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.pointerDown(again.parentElement!, { pointerId: 2, button: 0 });
+    expect(capture).toHaveBeenCalledOnce();
     press("Try again");
     await waitFor(() => expect(big()).not.toBeNull());
   });
