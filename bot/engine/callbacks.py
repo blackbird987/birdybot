@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 from bot import config
-from bot.claude.types import Instance
+from bot.claude.types import Instance, InstanceOrigin
 from bot.engine import missed, recap
 from bot.engine import (
     lifecycle,
@@ -35,6 +35,7 @@ from bot.engine.branch_actions import (
 from bot.engine.cmd_state import _clear_chain_on_manual_finalize
 from bot.engine.instance_cmds import (
     _start_retry,
+    on_cut_off_release,
     on_new,
     on_share,
     perform_kill,
@@ -352,6 +353,33 @@ _WORKFLOW_ACTIONS = {
     "continue_anyway": "on_continue_anyway",
     "sess_resume": "on_sess_resume",
 }
+
+# Steps with a button of their own: a cut-off one goes on through that button's
+# handler, which knows its branch, its locks and what follows it.
+_BUTTON_STEPS = frozenset({
+    InstanceOrigin.PLAN, InstanceOrigin.BUILD, InstanceOrigin.REVIEW_PLAN,
+    InstanceOrigin.APPLY_REVISIONS, InstanceOrigin.REVIEW_CODE,
+    InstanceOrigin.COMMIT, InstanceOrigin.DONE,
+})
+
+
+async def on_cut_off_step(ctx: RequestContext, inst: Instance) -> None:
+    """Carry on one step outside a chain that a restart cut off.
+
+    Released by the restart queue, under the channel lock. A step goes on in its
+    own branch and worktree, and not as a message in the main checkout.
+    """
+    ctx.cut_off_id = inst.id
+    source = ctx.store.get_instance(inst.parent_id) if inst.parent_id else None
+    if inst.origin in _BUTTON_STEPS and source:
+        await handle_callback(ctx, inst.origin.value, source.id)
+    elif inst.origin == InstanceOrigin.RESOLVE_MERGE and source:
+        await _on_resolve_merge(ctx, source.id, None)
+    elif inst.origin == InstanceOrigin.RELEASE and not inst.branch:
+        await on_cut_off_release(ctx, inst)
+    else:
+        await _on_retry(ctx, inst, None)
+
 
 _MODE_ACTIONS = {"mode_explore": "explore", "mode_plan": "plan", "mode_build": "build"}
 

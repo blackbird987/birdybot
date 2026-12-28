@@ -176,6 +176,7 @@ async def spawn_from(
                     "user_id": source.user_id or (ctx.user_id or ""),
                     "user_name": source.user_name or (ctx.user_name or ""),
                     "is_owner": source.is_owner_session,
+                    "continues": ctx.cut_off_id,
                 })
             await ctx.messenger.send_text(
                 ctx.channel_id,

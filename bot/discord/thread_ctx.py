@@ -565,6 +565,7 @@ class ThreadContextMixin:
         *, source: str = "replay",
         is_owner: bool | None = None, user_id: str | None = None,
         user_name: str | None = None, owner_started: bool = False,
+        continues: str | None = None, session_id: str | None = None,
     ) -> bool:
         """Look up a thread, build context, and dispatch a prompt through on_text.
 
@@ -581,6 +582,9 @@ class ThreadContextMixin:
 
         *owner_started* is a tap on Run now: someone waits for this turn,
         whatever *source* says.
+
+        *continues* is the cut-off run this turn carries on, and *session_id* the
+        session it was in. The thread's own binding wins over that one.
         """
         lookup = self._forums.thread_to_project(channel_id)
         if not lookup:
@@ -599,7 +603,7 @@ class ThreadContextMixin:
         except Exception:
             log.debug("Wake-on-work check failed for %s",
                       proj.repo_name, exc_info=True)
-        session_id = info.session_id or None
+        session_id = info.session_id or session_id
         resolved_repo = repo_name or (
             proj.repo_name if proj.repo_name != "_default" else None
         )
@@ -623,6 +627,7 @@ class ThreadContextMixin:
         # slash, interactions, spawn, app-resume) which all attach.
         self._forums.attach_session_callbacks(ctx, info, channel_id)
         ctx.owner_started = owner_started
+        ctx.cut_off_id = continues
         if source == "spawn_dispatch":
             # A held spawn starts like a direct one, without the priming pass
             # (see _spawn_session).
@@ -730,6 +735,31 @@ class ThreadContextMixin:
         finally:
             await self._after_turn(ctx, channel_id, dashboard=False)
 
+    async def _replay_step(self, entry: dict) -> None:
+        """Carry on one step outside a chain that a restart cut off."""
+        from bot.engine.callbacks import on_cut_off_step
+        from bot.engine.commands import _get_channel_lock
+        channel_id = entry["channel_id"]
+        ctx = self._entry_ctx(entry)
+        if ctx is None:
+            return
+        try:
+            await self._forums.wake_repo_if_dormant(
+                entry.get("repo_name") or ctx.repo_name, notify_channel_id=channel_id)
+        except Exception:
+            log.debug("Wake-on-work check failed for %s", channel_id, exc_info=True)
+        self._cancel_sleep(channel_id)
+        async with _get_channel_lock(channel_id):
+            # Asked again under the lock: Retry can have been tapped meanwhile.
+            run = self._store.get_instance(entry["instance_id"])
+            if run is None or run.cut_off != "waiting":
+                return
+            log.info("Carrying on %s %s in thread %s", run.origin.value, run.id, channel_id)
+            try:
+                await on_cut_off_step(ctx, run)
+            finally:
+                await self._after_turn(ctx, channel_id, dashboard=False)
+
     async def _replay_callback(self, entry: dict) -> None:
         """Replay a button callback action that was interrupted by reboot."""
         channel_id = entry.get("channel_id")
@@ -742,6 +772,8 @@ class ThreadContextMixin:
         ctx = self._entry_ctx(entry)
         if ctx is None:
             return
+
+        ctx.cut_off_id = entry.get("continues")
 
         # Map origin values back to button action names
         _ORIGIN_TO_ACTION = {

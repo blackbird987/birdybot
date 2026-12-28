@@ -19,6 +19,7 @@ from bot.engine import (
     sessions as sessions_mod,
     workflows,
 )
+from bot.engine.release_steps import cut_off_release, cut_off_release_text
 from bot.platform.base import RequestContext
 from bot.platform.recording import buttons_data, one_event
 from bot.platform.formatting import (
@@ -212,6 +213,27 @@ async def tag_after_release(ctx: RequestContext, inst: Instance) -> None:
             f"Run `git push origin {tag}` to publish.",
             silent=True,
         )
+
+
+async def on_cut_off_release(ctx: RequestContext, inst: Instance) -> None:
+    """Carry on a /release that a restart cut off, if git says it did nothing yet."""
+    async with ctx.runner.release_lock_scope(inst.repo_path, "release-cut-off"):
+        found = await cut_off_release(ctx)
+        if found:
+            if found.state == "tagged":
+                cut_off.taken_over(ctx.store, inst)
+            else:
+                cut_off.stop(ctx.store, inst, f"its release is {found.state}")
+            await ctx.messenger.send_text(
+                ctx.channel_id, cut_off_release_text(found, in_chain=False))
+            return
+        started = await _start_retry(ctx, inst)
+        if not started:
+            return
+        new_inst, handle = started
+        await lifecycle.run_instance(ctx, new_inst, handle=handle)
+        await lifecycle.backfill_thread_session(ctx, new_inst)
+        await tag_after_release(ctx, new_inst)
 
 
 # --- /list ---

@@ -15,6 +15,7 @@ from bot import config, paths, replay_queue
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
+from bot.engine import cut_off
 from bot.engine.pending import PendingPrompt
 from bot.platform.base import NotificationService
 from bot.store.state import StateStore
@@ -124,8 +125,9 @@ async def cleanup_orphan_messages(
     the interrupted status, so users see a clean resolution instead of a stale
     'processing...' indicator.
 
-    Skips instances that will be auto-resumed (via chain resume or drain queue
-    callback) to avoid the confusing "interrupted" → immediate restart sequence.
+    A run that goes on by itself says that instead (bot/engine/cut_off.py). Of the
+    others, those in a thread that resumes something else are left alone, to avoid
+    the confusing "interrupted" → immediate restart sequence.
 
     ``interrupt_reason`` names the cause when startup managed to establish one
     (currently: the previous run was OOM-killed). It lands in the thread the
@@ -139,8 +141,9 @@ async def cleanup_orphan_messages(
     from bot.engine import lifecycle
     from bot.platform.base import MessageHandle
     for inst in orphans:
-        # Skip instances that will auto-resume via chain or drain callback
-        if inst.session_id and inst.session_id in _resuming:
+        cut_text = (cut_off.GOES_ON_TEXT if inst.goes_on_by_itself
+                    else cut_off.STOPPED_TEXT if cut_off.cut_twice(inst) else None)
+        if not cut_text and inst.session_id and inst.session_id in _resuming:
             continue
 
         for platform, msg_ids in inst.message_ids.items():
@@ -150,11 +153,11 @@ async def cleanup_orphan_messages(
             # The last message_id is typically the thinking/progress message
             last_msg_id = msg_ids[-1]
             try:
-                channel_id = None
-                if inst.session_id and hasattr(messenger, 'find_channel_for_session'):
+                # A first turn that died has no thread bound to its session.
+                channel_id = inst.channel_id
+                if not channel_id and inst.session_id and hasattr(messenger, 'find_channel_for_session'):
                     channel_id = messenger.find_channel_for_session(inst.session_id)
-                # Also skip if channel is in drain callback set
-                if channel_id and channel_id in _drain_cbs:
+                if not cut_text and channel_id and channel_id in _drain_cbs:
                     continue
                 if channel_id:
                     handle = MessageHandle(
@@ -164,6 +167,7 @@ async def cleanup_orphan_messages(
                     try:
                         await lifecycle.edit_progress(
                             messenger, handle,
+                            cut_text or
                             f"{inst.display_id()} interrupted by bot restart"
                             + (f" — {interrupt_reason}" if interrupt_reason else ""),
                             "interrupted", inst.id,

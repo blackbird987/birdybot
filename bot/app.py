@@ -21,7 +21,7 @@ from bot.claude.runner import ClaudeRunner
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
 from bot.engine import commands as engine_commands
-from bot.engine import secret_scan, usage_brake
+from bot.engine import cut_off, secret_scan, usage_brake
 from bot.platform.base import NotificationService
 from bot.platform.formatting import redact_secrets
 from bot.platform.recording import send_line
@@ -552,6 +552,8 @@ async def run() -> int | None:
     # new waiting prompt can overwrite the old ones. In this order, because the
     # buttons among the imported entries count too.
     restart = replay_queue.import_restart_entries()
+    # What was running gets its entry behind those, for the same reasons.
+    ended = cut_off.plan(store)
     drain_callback_channel_ids = replay_queue.waiting_button_channels()
 
     # Start platform tasks
@@ -781,7 +783,8 @@ async def run() -> int | None:
     # Skips instances that will be auto-resumed to avoid confusing
     # "interrupted" → immediate restart sequence.
     await boot_recovery.cleanup_orphan_messages(
-        notifier, orphans, auto_resuming_sessions, drain_callback_channel_ids,
+        notifier, list({i.id: i for i in (*orphans, *ended)}.values()),
+        auto_resuming_sessions, drain_callback_channel_ids,
         interrupt_reason=oom_reason,
     )
 

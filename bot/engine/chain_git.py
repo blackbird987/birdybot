@@ -5,18 +5,21 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import subprocess
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from bot.procutil import run_capture
 from bot.claude.gitpaths import git_dir_stat, ref_sha
+from bot.claude.runner.git_release import _RELEASE_COMMIT_RE
 from bot.claude.types import (
     Instance, InstanceOrigin,
     InstanceStatus,
 )
 from bot.engine.waiting import _NOT_A_TURN
+from bot.textutil import parse_iso_utc
 
 log = logging.getLogger(__name__)
 
@@ -307,6 +310,113 @@ def _find_prior_build_for_chain(
     return _find_session_branch_instance(
         store, session_id, predicate=is_chainable,
     )
+
+
+def _find_cut_off_build(
+    store, session_id: str | None, repo_path: str | None, runner=None,
+) -> Instance | None:
+    """The build of this session that a restart cut off, to go on in its worktree.
+
+    Only the newest build of the session counts: an older one that was cut off
+    has been followed up since. None when its branch or worktree is gone, or when
+    it is still running (two builds never write one worktree at the same time).
+    """
+    newest = _newest_build(store, session_id, repo_path)
+    if newest is None or newest.cut_off not in ("waiting", "stopped"):
+        return None
+    if runner is not None and newest.id in set(runner.active_ids):
+        return None
+    return _find_session_branch_instance(store, session_id, instances=[newest])
+
+
+def _newest_build(store, session_id: str | None, repo_path: str | None) -> Instance | None:
+    if not session_id or not repo_path:
+        return None
+    return next((
+        i for i in store.list_instances(all_=True)  # newest first
+        if i.session_id == session_id and i.repo_path == repo_path
+        and i.origin == InstanceOrigin.BUILD
+    ), None)
+
+
+async def _branch_point(inst: Instance) -> str | None:
+    """Where this build's branch left the main branch. None when git can't say.
+
+    What a build that goes on is measured from, so commits made before the cut
+    count and a build that did nothing at all is still caught.
+    """
+    if not (inst.worktree_path and inst.original_branch):
+        return None
+    try:
+        return await asyncio.to_thread(
+            _git_line, inst.worktree_path, "merge-base", "HEAD", inst.original_branch)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        log.warning("Could not read where %s left %s", inst.branch, inst.original_branch,
+                    exc_info=True)
+        return None
+
+
+@dataclass(frozen=True)
+class CutOffRelease:
+    """What git says about a release step that a restart cut off.
+
+    ``tagged``    the release commit and its tag are both there: it is done.
+    ``untagged``  a release commit without its tag.
+    ``dirty``     no release commit, and files that were changed but not committed.
+    ``clean``     nothing happened yet: the step can run again.
+    ``unknown``   git could not answer.
+    """
+    state: Literal["tagged", "untagged", "dirty", "clean", "unknown"]
+    version: str = ""
+    commit: str = ""
+
+
+# A release step makes one or a few commits. More than this since it began is
+# not a release step.
+_CUT_OFF_LOG_DEPTH = 50
+
+
+def _git_line(path: str, *args: str) -> str:
+    """One answer from git. Raises when git does not give it."""
+    r = run_capture(["git", *args], cwd=path, timeout=20, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise ValueError(f"git {args[0]} failed: {(r.stderr or '').strip()[:200]}")
+    return (r.stdout or "").strip()
+
+
+def read_cut_off_release(inst: Instance) -> CutOffRelease:
+    """Did the cut-off release step *inst* get to its commit, and is it tagged?
+
+    Read in the branch's own worktree, or in the repo for a ``/release`` on the
+    main branch. Commits that are on the main branch already are not this step's.
+    Blocking: call it in a thread.
+    """
+    path = inst.worktree_path if inst.branch else inst.repo_path
+    began = parse_iso_utc(inst.created_at)
+    if not path or began is None or not Path(path).is_dir():
+        return CutOffRelease("unknown")
+    others = [f"^{inst.original_branch}"] if inst.branch and inst.original_branch else []
+    try:
+        listed = _git_line(
+            path, "log", "--first-parent", f"-n{_CUT_OFF_LOG_DEPTH}",
+            "--format=%H%x00%ct%x00%s", "HEAD", *others, "--")
+        for line in listed.splitlines():
+            commit, when, subject = line.split("\x00", 2)
+            match = _RELEASE_COMMIT_RE.match(subject)
+            # Git keeps whole seconds.
+            if not match or int(when) < int(began.timestamp()):
+                continue
+            version = match.group(1)
+            tagged = _git_line(path, "for-each-ref", "--format=%(objectname) %(*objectname)",
+                               f"refs/tags/{version}")
+            return CutOffRelease("tagged" if commit in tagged.split() else "untagged",
+                                 version, commit)
+        dirty = bool(_git_line(path, "status", "--porcelain"))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        log.warning("Could not read what the cut-off release %s left behind", inst.id,
+                    exc_info=True)
+        return CutOffRelease("unknown")
+    return CutOffRelease("dirty" if dirty else "clean")
 
 
 _DIFF_PAYLOAD_CAP = 20 * 1024  # 20KB before truncation

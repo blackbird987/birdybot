@@ -135,6 +135,27 @@ def stop(store, inst: Instance, why: str) -> None:
     store.update_instance(inst, critical=True)
 
 
+def still_due(store, entry: dict) -> bool:
+    """The turn of this queue entry came. Is there still something to run?
+
+    A person can have started the cut-off run again while its entry waited, and
+    then "carry on" says nothing. An entry that also holds a newer message still
+    runs, for that message alone.
+    """
+    run_id = entry.get("continues")
+    if not run_id:
+        return True
+    run = store.get_instance(run_id)
+    if run is not None and run.cut_off == "waiting":
+        return True
+    if (entry.get("type", "text") != "text" or entry.get("qid") == qid_for(run_id)
+            or entry.get("prompt") == config.CUT_OFF_NOTE):
+        log.info("Cut-off run %s was already picked up, its entry is dropped", run_id)
+        return False
+    del entry["continues"]
+    return True
+
+
 def settle_released(store, instance_id: str | None) -> None:
     """After its queue entry ran: is the cut-off run still waiting for somebody?
 
@@ -283,8 +304,11 @@ def _with_newer_message(entry: dict, entries: list[dict]) -> bool:
     return False
 
 
-def plan(store) -> None:
+def plan(store) -> list[Instance]:
     """Decide what every run that was cut off does next. Boot only.
+
+    Returns the runs that do not go on after all, because their card can already
+    say that they do.
 
     Runs after ``replay_queue.import_restart_entries`` and before Discord starts:
     the releaser may take an entry, and the forum map is read, as soon as Discord
@@ -292,16 +316,19 @@ def plan(store) -> None:
     the entry names its run. The queue is written before the store, for the
     reason ``import_restart_entries`` gives. Never raises.
     """
-    try:
-        _plan(store)
-    except Exception:
-        log.exception("Could not plan the work a restart cut off")
-
-
-def _plan(store) -> None:
     waiting = [i for i in store.list_instances(all_=True) if i.cut_off == "waiting"]
     if not waiting:
-        return
+        return []
+    try:
+        return _plan(store, waiting)
+    except Exception:
+        log.exception("Could not plan the work a restart cut off")
+        for inst in waiting:
+            stop(store, inst, "the restart queue could not be written")
+        return waiting
+
+
+def _plan(store, waiting: list[Instance]) -> list[Instance]:
     chains = running_chains(store)
     threads = _threads(store)
     in_chain = chains | {
@@ -337,3 +364,4 @@ def _plan(store) -> None:
     for inst, why in ended:
         stop(store, inst, why)
     store.save()
+    return [inst for inst, _ in ended]

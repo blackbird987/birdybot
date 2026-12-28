@@ -191,7 +191,9 @@ def _held(now: float, brake: Brake) -> list[Held]:
             why, until = "restart", None
         return Held(
             id=str(e.get("qid") or ""), thread_id=str(e.get("channel_id") or ""), why=why,
-            prompt=str(e.get("prompt") or "") if e.get("source") in HUMAN_SOURCES else "",
+            # "Carry on" is the bot's text, whoever sent what it carries on.
+            prompt=str(e.get("prompt") or "")
+            if e.get("source") in HUMAN_SOURCES and not e.get("continues") else "",
             asked_at=_epoch(e.get("created_at")) or now, until=until,
             asks=e.get("status") == "awaiting_choice")
 

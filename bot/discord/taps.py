@@ -128,23 +128,11 @@ def _quiet_the_gate(bot: ClaudeBot, channel_id: str) -> None:
 
 
 async def _replay(bot: ClaudeBot, entry: dict, held: bool) -> None:
-    kind, channel_id = entry.get("type", "text"), entry["channel_id"]
     try:
-        if kind == "callback":
-            await bot._replay_callback(entry)
-        elif kind == "chain":
-            await bot._replay_chain(entry)
-        else:
-            from bot.discord.attachments import prepare_replayed_prompt
-            await bot._replay_to_thread(
-                channel_id, prepare_replayed_prompt(entry["prompt"], entry.get("image_paths", [])),
-                repo_name=entry.get("repo_name"), is_owner=entry.get("is_owner"),
-                user_id=entry.get("user_id"), user_name=entry.get("user_name"),
-                source=replay_queue.replay_source(entry), owner_started=held,
-            )
+        await bot._run_entry(entry, owner_started=held)
     except Exception:
         # Nobody waits for this. Without it Run now would just do nothing.
-        log.exception("Run Now replay failed for %s", channel_id)
+        log.exception("Run Now replay failed for %s", entry["channel_id"])
 
 
 # --- A run parked until its limit resets ---------------------------------------

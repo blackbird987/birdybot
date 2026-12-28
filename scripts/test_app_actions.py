@@ -57,7 +57,7 @@ def bot_with(**kw):  # noqa: ANN003, ANN201
     """The bot of ``test_app_inbox``, that also keeps what would have been a turn."""
     bot = new_bot(**kw)
     bot._usage_gate_bypass, bot.replayed, bot.retired = {}, [], []
-    bot._runner.is_draining = bot._runner.is_soft_draining = bot._runner.is_busy = False
+    bot._runner.is_draining = bot._runner.is_stopping = bot._runner.is_soft_draining = bot._runner.is_busy = False
 
     async def replay(channel_id: str, prompt: str, **more: object) -> None:
         bot.replayed.append((channel_id, prompt, more))

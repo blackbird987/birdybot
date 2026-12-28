@@ -46,7 +46,7 @@ the stub class below lists them, one line each, in ``_REAL``):
   _queue_may_release, _usage_queue_in_stagger, _replay_channel_busy,
   _next_release, _usage_queue_has_release, _usage_queue_pop_next,
   _usage_queue_slot_free, _fire_due_entries, _usage_queue_tick_secs,
-  _release_usage_entry, _replay_usage_entry, _retire_gate_message,
+  _release_usage_entry, _replay_usage_entry, _run_entry, _retire_gate_message,
   _migrate_relative_image_paths, _usage_queue_startup_drain,
   _usage_queue_replay_loop, _replay_to_thread, _replay_callback,
   _after_turn (the post-turn bookkeeping both replays end with), _entry_ctx,
@@ -187,10 +187,10 @@ class _Forums:
 
 
 class _Runner:
-    """``usage_slot_free`` and ``is_draining`` are all the queue asks a runner."""
+    """``usage_slot_free``, ``is_draining`` and ``is_stopping`` are all the queue asks a runner."""
 
     def __init__(self) -> None:
-        self.is_draining = False
+        self.is_draining = self.is_stopping = False
         self.free: bool | str = True   # "raise" makes the check fail
         self.asked = 0
 
@@ -243,7 +243,7 @@ _REAL = (
     "_queue_may_release", "_usage_queue_in_stagger", "_replay_channel_busy",
     "_next_release", "_usage_queue_has_release", "_usage_queue_pop_next",
     "_usage_queue_slot_free", "_fire_due_entries", "_usage_queue_tick_secs",
-    "_release_usage_entry", "_replay_usage_entry", "_retire_gate_message",
+    "_release_usage_entry", "_replay_usage_entry", "_run_entry", "_replay_step", "_retire_gate_message",
     "_migrate_relative_image_paths", "_usage_queue_startup_drain",
     "_usage_queue_replay_loop", "_replay_to_thread", "_thread_guest_id", "_thread_guest_ids", "_thread_family", "_family_has_guest", "_replay_callback",
     "_after_turn", "_entry_ctx", "_replay_chain", "_hold_start", "_stamp_brake_time",

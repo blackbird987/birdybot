@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from pathlib import Path
 
@@ -13,7 +14,9 @@ from bot.claude.types import (
 )
 from bot.platform.base import ButtonSpec, RequestContext
 
+from bot.engine import cut_off
 from bot.engine.chain_git import (
+    CutOffRelease,
     _DIFF_PAYLOAD_CAP,
     _git_diff_payload,
     _git_diff_stat,
@@ -21,6 +24,7 @@ from bot.engine.chain_git import (
     _git_log_messages,
     _read_unreleased_block,
     _resolve_chain_repo_path,
+    read_cut_off_release,
 )
 from bot.engine.step_parse import _parse_verifier_json
 from bot.engine.step_spawn import (
@@ -225,15 +229,58 @@ async def on_verify_release(
     return result
 
 
+async def cut_off_release(ctx: RequestContext) -> CutOffRelease | None:
+    """What git says about the release this request carries on. None: run it.
+
+    Asked right before the spawn, under the release lock. A second run can not
+    repair a release by itself: the prompt aborts on a dirty tree and on an empty
+    Unreleased section, and the bot makes the tag, not the session. So only a
+    release that did nothing yet runs again, and anything unclear stops.
+    """
+    run = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
+    if run is None or run.origin != InstanceOrigin.RELEASE:
+        return None
+    found = await asyncio.to_thread(read_cut_off_release, run)
+    log.info("Cut-off release %s is %s %s", run.id, found.state, found.version)
+    if found.state == "clean":
+        return None
+    if found.state == "tagged" and not run.branch and not cut_off.has_conversation(run):
+        # It was still waiting for its turn, so that release is somebody else's.
+        return None
+    return found
+
+
+def cut_off_release_text(found: CutOffRelease, *, in_chain: bool) -> str:
+    """Why a cut-off release does not run again, and what a person does next."""
+    commit = f"{found.version} (`{found.commit[:7]}`)"
+    if found.state == "tagged":
+        return f"The release of {commit} was finished before the restart. It has its tag."
+    if found.state == "untagged":
+        after = ("Continue goes on with the merge, which sets the tag." if in_chain else
+                 f"If it is right, set the tag: `git tag {found.version} {found.commit[:7]}`.")
+        return (f"The restart came after the release commit of {commit} and before its tag, "
+                f"so the release is not run again. Look at that commit first. {after}")
+    again = ("then tap Continue to run the release step again." if in_chain
+             else "then start `/release` again.")
+    if found.state == "dirty":
+        return ("The restart cut the release off halfway: files were changed and not committed. "
+                f"It is not run again over them. Commit or undo them, {again}")
+    return ("The restart cut the release off, and git could not say how far it got. "
+            f"It is not run again blindly. Look at the branch, {again}")
+
+
 async def on_release_chain(
     ctx: RequestContext,
     source_id: str,
     source_msg_id: str | None = None,
-) -> Instance | None:
+) -> Instance | CutOffRelease | None:
     """Run the autopilot `release` chain step — cuts version, updates files, tags.
 
     Reuses RELEASE_PROMPT (the same prompt /release uses) so behavior matches
     the manual command. Defaults to `patch` bump.
+
+    A ``CutOffRelease`` means that nothing ran: a restart had cut this step off,
+    and git says that it is done, or that a person has to look first.
     """
     prompt = config.RELEASE_PROMPT.format(version_hint="patch")
     cfg = SpawnConfig(
@@ -250,5 +297,7 @@ async def on_release_chain(
     repo_path_for_lock = source.repo_path if source else None
     if repo_path_for_lock:
         async with ctx.runner.release_lock_scope(repo_path_for_lock, "release-chain"):
+            if found := await cut_off_release(ctx):
+                return found
             return await spawn_from(ctx, source_id, cfg, source_msg_id=source_msg_id)
     return await spawn_from(ctx, source_id, cfg, source_msg_id=source_msg_id)
