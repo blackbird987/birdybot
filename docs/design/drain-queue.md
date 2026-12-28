@@ -163,6 +163,23 @@ again in full. Later steps of a chain are new work and have their own turn. A ph
 release that needs a look stay paused with Continue, any other step ends its chain, as a
 failed step does.
 
+**`waiting` always ends.** The card, the own app and a parent of a spawn wave all wait for
+it, so a run left in it looks busy for good. Besides being picked up (`went_on`):
+
+- Its turn came and nothing started, also because of an error on the way: `stopped`
+  (`settle_released`, in a `finally`). Not while the bot stops, then the next start decides.
+- The owner cancelled the held entry: `stopped`, and the card says that.
+- Git shows that its work was done (a release with its tag, a conflict that was already
+  committed): `COMPLETED` (`was_finished`). `went_on` would be wrong here, no newer run
+  ever ends it.
+
+**A run started again by a person before its turn** (Retry) leaves its entry with nothing
+to carry on. `still_due` drops that entry when it comes up, and asks once more after the
+thread's lock is taken. When a newer message had taken "carry on" along, only that message
+runs. In the same way a later run of one request, like the fresh build after a branch that
+was gone, is queued as ordinary work when a drain refuses it (`still_owed`). Named as the
+cut-off run it would be dropped as already picked up.
+
 **The same half-done work.** `chain_git._find_cut_off_build` finds the cut-off build of a
 session while git still has its branch and worktree. The chain's build step, the phase loop
 and `on_build` all ask it and pass it on as `chain_from`, so the build goes on over its own
@@ -220,6 +237,8 @@ other.
   first, and "carry on" follows as a turn of its own.
 - A message that was read, but whose run was not yet written down, is lost in a crash.
   So is a `/chain` whose first step had not begun.
+- An automatic fix goes on, but the deploy that would follow it is lost with the process.
+  Its thread says so.
 - A judge that is cut off makes the whole verify step run again.
 - A later phase whose worktree is gone stops the chain. It does not start over.
 - What a merge set aside in the stash before a hard crash stays in the stash list.

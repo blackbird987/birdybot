@@ -816,6 +816,7 @@ async def case_auto_fix() -> None:
     real_ctx = af._Ctx
     af._Ctx = lambda: SimpleNamespace(
         messenger=af._Messenger(), is_owner=False, channel_id="555", source="auto_fix",
+        runner=SimpleNamespace(is_draining=False),
         owner_started=False, user_id=None, user_name=None, maybe_prime_briefing=None)
     try:
         await auto_fix.spawn_fix_session(bot, "alpha", "deploy", "fix it")

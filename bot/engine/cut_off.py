@@ -23,7 +23,7 @@ from datetime import datetime, timedelta, timezone
 from bot import config, replay_queue
 from bot.claude.runner.session_files import last_line_at
 from bot.claude.types import (
-    CUT_OFF_ENDS_ORIGINS, CUT_OFF_TWICE_MESSAGE, Instance, InstanceOrigin,
+    CUT_OFF_ENDS_ORIGINS, CUT_OFF_TWICE_MESSAGE, Instance, InstanceOrigin, InstanceStatus,
 )
 from bot.platform.base import RequestContext
 from bot.textutil import parse_iso_utc
@@ -36,10 +36,14 @@ MAX_AGE = timedelta(hours=48)
 
 GOES_ON_TEXT = "Cut off by a restart of the bot. It goes on by itself."
 STOPPED_TEXT = CUT_OFF_TWICE_MESSAGE
+CANCELLED_TEXT = "Cut off by a restart of the bot. Going on by itself was cancelled."
 
 # Steps that exist only inside a chain. Without that chain nothing reads what
 # they come back with.
 _CHAIN_ONLY_ORIGINS = frozenset({InstanceOrigin.PLAN_CHECK, InstanceOrigin.PLAN_CHECK_APPLY})
+
+# What stands in front of a newer message that takes "carry on" along.
+_WITH_NEWER = f"{config.CUT_OFF_NOTE}\n\n{config.CUT_OFF_NEW_MESSAGE}\n\n"
 
 # A line only the CLI's own bookkeeping wrote (a hook, a queue operation) is not
 # yet a conversation.
@@ -108,12 +112,45 @@ def taken_over(store, inst: Instance | None) -> None:
         store.update_instance(inst, critical=True)
 
 
+def was_finished(store, inst: Instance | None) -> None:
+    """Git says that this cut-off run had done its work, so nothing carries it on.
+
+    It is written down as finished and not as picked up. No newer run would end
+    that one, and its thread would be shown as busy for good.
+    """
+    if inst is None or not inst.cut_off:
+        return
+    _settle(inst, "")
+    inst.status = InstanceStatus.COMPLETED
+    inst.error = None
+    store.update_instance(inst, critical=True)
+
+
+def still_owed(ctx: RequestContext) -> str | None:
+    """The cut-off run this request has yet to carry on, for whoever queues the request.
+
+    None once a run of it did. The rest of the request is ordinary work then, and
+    ``still_due`` would take it for work somebody else already picked up.
+    """
+    run = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
+    return run.id if run is not None and run.cut_off == "waiting" else None
+
+
 def note(ctx: RequestContext) -> str:
     """What a session that carries on is told first. Once per request."""
     if not ctx.cut_off_id or ctx.cut_off_told:
         return ""
     ctx.cut_off_told = True
     return f"{config.CUT_OFF_NOTE}\n\n"
+
+
+def goes_on(ctx: RequestContext, result: Instance | None) -> bool:
+    """Did a stop of the bot end this step of a chain, so that the next start runs it again?
+
+    No result here means that the stopping or draining bot refused the spawn, so
+    nothing ran at all.
+    """
+    return ctx.runner.is_draining if result is None else result.goes_on_by_itself
 
 
 def forget(ctx: RequestContext) -> None:
@@ -159,6 +196,7 @@ def still_due(store, entry: dict) -> bool:
         log.info("Cut-off run %s was already picked up, its entry is dropped", run_id)
         return False
     del entry["continues"]
+    entry["prompt"] = entry.get("prompt", "").removeprefix(_WITH_NEWER)
     return True
 
 
@@ -308,8 +346,7 @@ def _with_newer_message(entry: dict, entries: list[dict]) -> bool:
                 and str(other.get("user_id") or "") == str(entry.get("user_id") or "")
                 and other.get("is_owner") == entry.get("is_owner")
                 and replay_queue.replay_source(other) == replay_queue.replay_source(entry)):
-            other["prompt"] = "\n\n".join(
-                (config.CUT_OFF_NOTE, config.CUT_OFF_NEW_MESSAGE, other.get("prompt", "")))
+            other["prompt"] = _WITH_NEWER + other.get("prompt", "")
             for key in ("continues", "session_id", "run_at", "created_at"):
                 other[key] = entry[key]
             return True

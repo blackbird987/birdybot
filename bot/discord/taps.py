@@ -23,7 +23,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from bot import auto_update, replay_queue, vault
-from bot.engine import waiting
+from bot.engine import cut_off, waiting
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -71,6 +71,11 @@ def _cancel_held(bot: ClaudeBot, qid: str) -> Tap:
         # The weekly brake held a child's turn. Without it the child never
         # reports, so its wave must hear that it is not coming.
         parent = bot._stamp_brake_time(entry["channel_id"], "held_cancelled_at")
+    if entry.get("continues"):
+        # Without its entry nothing would ever carry this run on, and it would be
+        # shown as busy until the next start put it back in the queue.
+        cut_off.stop(bot._store, bot._store.get_instance(entry["continues"]),
+                     "its start was cancelled", told=cut_off.CANCELLED_TEXT)
     from bot.discord.attachments import unlink_image_paths
     unlink_image_paths(entry.get("image_paths", []), site="cancel")
 

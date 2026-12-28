@@ -21,7 +21,7 @@ from bot.discord.access import AccessResult, load_access_config
 from bot.discord import idle as idle_mod
 from bot.discord import spawn_colors
 from bot.discord.forums import ThreadInfo
-from bot.engine import commands
+from bot.engine import commands, cut_off
 from bot.platform.base import THREAD_SETTINGS, RequestContext, SpawnArgs, SpawnResult
 from bot.platform.modes import cap_mode
 
@@ -752,7 +752,7 @@ class ThreadContextMixin:
         async with _get_channel_lock(channel_id):
             # Asked again under the lock: Retry can have been tapped meanwhile.
             run = self._store.get_instance(entry["instance_id"])
-            if run is None or run.cut_off != "waiting":
+            if run is None or not cut_off.still_due(self._store, entry):
                 return
             log.info("Carrying on %s %s in thread %s", run.origin.value, run.id, channel_id)
             try:
@@ -800,6 +800,8 @@ class ThreadContextMixin:
         from bot.engine.commands import _get_channel_lock
         lock = _get_channel_lock(channel_id)
         async with lock:
+            if not cut_off.still_due(self._store, entry):
+                return
             try:
                 await commands.handle_callback(
                     ctx, button_action, instance_id, source_msg_id=source_msg_id,

@@ -35,7 +35,7 @@ async def spawn_fix_session(
     """
     from bot.claude.types import InstanceStatus
     from bot.engine import commands as engine_commands
-    from bot.engine import usage_brake
+    from bot.engine import cut_off, usage_brake
     from bot.engine import workflows
 
     store = bot._store
@@ -183,11 +183,14 @@ async def spawn_fix_session(
     )
 
     if not chain_succeeded:
+        text = "Auto-fix chain did not complete: manual intervention needed."
+        if cut_off.goes_on(ctx, result):
+            text = "The bot restarts. The fix goes on by itself after that."
+            if on_success:
+                # The callback lives in this process only.
+                text += " The deploy after it does not: start that yourself once the fix is merged."
         try:
-            await ctx.messenger.send_text(
-                channel_id,
-                "Auto-fix chain did not complete — manual intervention needed.",
-            )
+            await ctx.messenger.send_text(channel_id, text)
         except Exception:
             pass
         _clear_thread(store, repo_name, trigger, bot)

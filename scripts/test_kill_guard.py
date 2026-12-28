@@ -270,6 +270,14 @@ def python_side() -> None:
     other = {"PATH": "/a", "BASH_ENV": "/x/mine.bash"}
     kg.apply_env(other)
     check("an earlier BASH_ENV is kept to be read as well", other[kg.NEXT_VAR] == "/x/mine.bash")
+    # A session of the installed bot that works in a worktree starts programs from there.
+    elsewhere = "/y/bot/claude/kill_guard"
+    nested = {"PATH": f"{elsewhere}/bin:/a", "BASH_ENV": f"{elsewhere}/env.bash",
+              kg.NEXT_VAR: "/x/mine.bash"}
+    kg.apply_env(nested)
+    check("the guard of another checkout is replaced, and what it kept is kept",
+          (nested["PATH"], nested["BASH_ENV"], nested[kg.NEXT_VAR])
+          == (f"{kg.BIN_DIR}:/a", str(kg.ENV_FILE), "/x/mine.bash"), nested)
     check("a stored key cannot take one of these names",
           all(vault.is_denied(n) for n in ("BASH_ENV", "PATH", kg.DIR_VAR, kg.PIDS_VAR, kg.NEXT_VAR)))
     check("the programs in front of PATH may be run",
@@ -433,6 +441,12 @@ def inside() -> None:
 
     print("two guards, of two checkouts")
     shutil.copytree(GUARD, broken)
+    env = tree.env()
+    env["BASH_ENV"] = str(broken / "env.bash")
+    from bot.claude import kill_guard as kg
+    kg.apply_env(env)
+    out = tree.run("echo alive", env=env)
+    check("a shell with both still starts", out[:2] == (0, "alive\n"), out)
     env = tree.env()
     env["PATH"] = f"{broken}/bin:{env['PATH']}"
     out = tree.run("sleep 60 & " + child + "pkill -P $$ sleep; wait $!; echo $?; "

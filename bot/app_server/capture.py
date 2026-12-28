@@ -216,8 +216,8 @@ def _parked(store: Any, instances: list[Any], now: float, brake: Brake) -> list[
 
 
 def _cut_off(instances: list[Any], now: float) -> list[Held]:
-    """Runs a restart cut off that go on by themselves. Most have an entry in the
-    queue as well, and that one says more. A chain's step has none."""
+    """Runs a restart cut off that go on by themselves. A chain's step has no entry
+    in the queue. The others do, and a thread shows one of the two: they say the same."""
     return [
         Held(id=i.id, thread_id=str(i.channel_id), why="restart", prompt="",
              asked_at=_epoch(i.created_at) or now)

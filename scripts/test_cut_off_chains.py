@@ -483,6 +483,9 @@ async def _release(state: str, scan: str, w: World) -> None:
         check("the chain goes on past it", w.messenger.says("finished before the restart"), shown[-3:])
         check("the tag is still the release commit's",
               git(w.repo, "log", "-1", "--format=%s", "v0.2.0") == "v0.2.0: A")
+        last = w.runs(O.RELEASE)[-1]
+        check("its run is finished, not busy for good",
+              (last.status, last.cut_off) == (COMPLETED, ""), (last.status, last.cut_off))
         merged_once(w)
         return
     word = {"untagged": "before its tag", "dirty": "changed and not committed",
@@ -557,9 +560,9 @@ for _landed in (False, True):
         CASES.append(_fn)
 
 
-@case
-async def resolver_goes_on_over_the_open_merge(w: World) -> None:
-    """The merge conflicts, and the run that resolves it is cut off halfway."""
+async def _resolver_cut_off(w: World, *orders: list) -> tuple:
+    """The merge conflicts, and the run that resolves it is cut off after *orders*.
+    The build and the resolver's own start."""
     await ship(w, *upto("review_code"), [HANG])
     build = w.runs(O.BUILD)[0]
     (w.repo / "a.txt").write_text("something else\n")
@@ -571,11 +574,20 @@ async def resolver_goes_on_over_the_open_merge(w: World) -> None:
     await w.resume_chains()
     await w.idle()
     [conflicted] = w.store.list_pending_merges()
-    w.cli([["write", "a.txt", "both\n"], ["git", "add", "a.txt"], HANG])
+    w.cli([*orders, HANG])
     w.tap("100", "resolve_merge", conflicted)
     await w.hanging(2)
     was = w.journal()[-1]
     await cut(w, "kill_all")
+    return build, was
+
+
+RESOLVE = [["write", "a.txt", "both\n"], ["git", "add", "a.txt"]]
+
+
+@case
+async def resolver_goes_on_over_the_open_merge(w: World) -> None:
+    build, was = await _resolver_cut_off(w, *RESOLVE)
     check("the merge is still open in the build's worktree",
           bool(git(build.worktree_path, "rev-parse", "-q", "--verify", "MERGE_HEAD")))
     w.cli([["git", "commit", "--no-edit"], ["say", "Resolved."]], RECAP)
@@ -591,6 +603,20 @@ async def resolver_goes_on_over_the_open_merge(w: World) -> None:
           and "a.txt" in again["dirty"] and "AA" not in again["dirty"], (was["dirty"], again["dirty"]))
     check("its version is the one in master", git(w.repo, "show", "master:a.txt") == "both")
     check("nothing waits for a merge any more", not w.store.list_pending_merges())
+
+
+@case
+async def resolver_that_had_committed_already(w: World) -> None:
+    await _resolver_cut_off(w, *RESOLVE, ["git", "commit", "--no-edit"])
+    before = len(w.journal())
+    w.cli(RECAP)
+    await w.release_all()
+    await w.idle()
+    check("no second resolver", not [j for j in w.journal()[before:] if CARRY_ON in j["prompt"]])
+    check("its version is the one in master", git(w.repo, "show", "master:a.txt") == "both")
+    last = w.runs(O.RESOLVE_MERGE)[-1]
+    check("its run is finished, not busy for good",
+          (last.status, last.cut_off) == (COMPLETED, ""), (last.status, last.cut_off))
 
 
 @case

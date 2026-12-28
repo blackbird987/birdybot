@@ -204,7 +204,7 @@ async def _on_resolve_merge(
     if err == "CLEAN":
         # Replay merged cleanly — skip resolver, go straight to merging into master.
         # Also when the resolver had made its commit before the restart.
-        cut_off.taken_over(ctx.store, cut)
+        cut_off.was_finished(ctx.store, cut)
         await ctx.messenger.send_text(
             ctx.channel_id,
             "Replay of the merge succeeded without conflicts — proceeding to merge into master.",

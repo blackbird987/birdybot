@@ -41,6 +41,13 @@ PIDS_VAR = "BOT_KILL_GUARD_PIDS"
 NEXT_VAR = "BOT_KILL_GUARD_NEXT"
 
 
+def _is_a_guard(path: str) -> bool:
+    """One of these files, also in another checkout. Each does the whole job, and
+    two that read or call each other would never end."""
+    own = Path(path)
+    return own.parent.name == GUARD_DIR.name and own.name in (ENV_FILE.name, BIN_DIR.name)
+
+
 def _is_user_manager(proc: psutil.Process) -> bool:
     try:
         cmdline = proc.cmdline()
@@ -84,11 +91,11 @@ def apply_env(env: dict[str, str]) -> None:
     if not sys.platform.startswith("linux"):
         return
     before = env.get("BASH_ENV", "")
-    if before and before != str(ENV_FILE):
+    if before and not _is_a_guard(before):
         env[NEXT_VAR] = before
     env["BASH_ENV"] = str(ENV_FILE)
     env[DIR_VAR] = str(GUARD_DIR)
     env[PIDS_VAR] = protected()
     path = env.get("PATH") or os.defpath
-    rest = [d for d in path.split(os.pathsep) if d != str(BIN_DIR)]
+    rest = [d for d in path.split(os.pathsep) if not _is_a_guard(d)]
     env["PATH"] = os.pathsep.join([str(BIN_DIR), *rest])

@@ -189,14 +189,13 @@ async def _exit_chain_needs_input(
 
 
 def _cut_off_here(ctx: RequestContext, step: str, result: Instance | None) -> bool:
-    """Did a stop of the bot end this step, so that the next start runs it again?
+    """Is this the end of the chain for this process (``cut_off.goes_on``)?
 
     The chain state already names this step and stays "running", which is what
     boot recovery goes on from. Falling through would call the step failed and
-    clear that state. No result here means that the stopping or draining bot
-    refused the spawn, so nothing ran at all.
+    clear that state.
     """
-    cut = ctx.runner.is_draining if result is None else result.goes_on_by_itself
+    cut = cut_off.goes_on(ctx, result)
     if cut:
         log.info("Chain stopped at %s for a restart of the bot", step)
     return cut
@@ -1374,7 +1373,7 @@ async def _run_autopilot_chain(
                         ctx.channel_id,
                         cut_off_release_text(released, in_chain=True), silent=True,
                     )
-                    cut_off.taken_over(
+                    cut_off.was_finished(
                         ctx.store, ctx.store.get_instance(ctx.cut_off_id))
                     result = ctx.store.get_instance(current_id)
                     completed_steps.append(step)

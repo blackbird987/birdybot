@@ -48,7 +48,10 @@ the pid was computed. For `pkill` it asks `pgrep` with the same filters, for
   `xargs kill`, `env kill`, and `pkill`: the CLI's own shell snapshot defines a
   `pkill` function after `BASH_ENV` was read, so a function of ours would be
   replaced, but it ends in `command pkill`, which is found on PATH.
-- **An earlier `BASH_ENV` is still read**, through `BOT_KILL_GUARD_NEXT`.
+- **An earlier `BASH_ENV` is still read**, through `BOT_KILL_GUARD_NEXT`. Not when it is
+  this guard from another checkout, as in a worktree's code started by a session of the
+  installed bot: that one replaces it. Its `env.bash` read as the next would read itself
+  for ever, and every bash of the session crashed.
 - **The wrapper skips every guard folder on PATH**, not only its own. A session
   that works on this repo can have two, and they would call each other for ever.
 - **The names `BOT_KILL_GUARD*`, `BASH_ENV` and `PATH` are reserved in the vault.**

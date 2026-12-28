@@ -33,6 +33,7 @@ from bot.claude.runner import accounts, core as runner_core  # noqa: E402
 from bot.claude.types import (  # noqa: E402
     CUT_OFF_TWICE_MESSAGE, INTERRUPTED_MESSAGE, InstanceOrigin, InstanceStatus,
 )
+from bot.discord import taps  # noqa: E402
 from bot.engine import cut_off  # noqa: E402
 
 D = InstanceOrigin.DIRECT
@@ -214,6 +215,24 @@ async def newer_message_goes_with_it(w: World) -> None:
 
 
 @case
+async def newer_message_runs_alone_when_retry_came_first(w: World) -> None:
+    w.cli(WORK, DONE, DONE)
+    w.say("100", "do the thing")
+    await w.hanging()
+    w.runner.queue_for_replay({
+        "type": "text", "platform": "discord", "channel_id": "100", "prompt": "and also this",
+        "repo_name": "proj", "user_id": "u1", "user_name": "someone", "is_owner": True,
+        "source": "user_message"})
+    await w.restart()
+    await w.tap("100", "retry", w.runs()[0].id)
+    await w.release_all()
+    last = w.journal()[-1]["prompt"]
+    check("the message still runs", len(w.journal()) == 3 and "and also this" in last, last)
+    check("and is not told to carry on again",
+          "Carry on where it stopped" not in last and config.CUT_OFF_NEW_MESSAGE not in last, last)
+
+
+@case
 async def message_of_somebody_else_stays_apart(w: World) -> None:
     w.cli(WORK, DONE, DONE)
     w.say("100", "do the thing")
@@ -336,6 +355,38 @@ async def typed_first_after_the_start(w: World) -> None:
     check("the retry took it over", w.runs()[0].cut_off == "went_on", w.runs()[0].cut_off)
     await w.release_all()
     check("so it does not run a second time", len(w.journal()) == 2, len(w.journal()))
+
+
+@case
+async def cancelled_while_it_waits(w: World) -> None:
+    """The weekly brake holds it and the owner taps Cancel."""
+    w.cli(WORK)
+    w.say("100", "do the thing")
+    await w.hanging()
+    await w.restart()
+    [entry] = w.queue()
+    tap = taps.held_start(w.bot, "usage_cancel", entry["qid"])
+    [run] = w.runs()
+    check("the tap is taken", tap.done and not w.queue(), tap)
+    check("the run waits for nothing any more", run.cut_off == "stopped", run.cut_off)
+    check("and says why", run.error == cut_off.CANCELLED_TEXT, run.error)
+    await w.restart()
+    check("the next start does not bring it back", not w.queue(), w.queue())
+
+
+@case
+async def error_on_the_way_to_the_start(w: World) -> None:
+    w.cli(WORK)
+    w.say("100", "do the thing")
+    await w.hanging()
+    await w.restart()
+
+    async def broken(*_a, **_kw):
+        raise RuntimeError("stand-in")
+    w.bot._replay_to_thread = broken
+    await w.release_all()
+    check("nothing carries it on, so it is a failure to look at",
+          w.runs()[0].cut_off == "stopped" and not w.queue(), w.runs()[0].cut_off)
 
 
 @case
@@ -717,6 +768,50 @@ async def build_whose_worktree_is_gone(w: World) -> None:
     check("a fresh build then", last["cwd"] != where and len(w.journal()) == 3, last["cwd"])
     check("and the thread is told", w.messenger.says("no longer there") or w.messenger.says("is gone"),
           list(w.messenger.shown.values()))
+
+
+@case
+async def reboot_before_the_fresh_build(w: World) -> None:
+    """The old build is given up, and a reboot begins before the new one is there."""
+    where = await _build_cut_off(w)
+    await w.stop()
+    git(w.repo, "worktree", "remove", "--force", where)
+    git(w.repo, "branch", "-D", w.runs()[-1].branch)
+    w.boot()
+    send = w.messenger.send_text
+
+    async def then_reboot(channel_id, text, *a, **kw):
+        if "is gone" in text:
+            w.runner.hold_new_work()
+        return await send(channel_id, text, *a, **kw)
+    w.messenger.send_text = then_reboot
+    await w.release_one()
+    await w.idle()
+    w.messenger.send_text = send
+    check("the thread is promised that it goes on", w.messenger.says("will auto-resume after restart"),
+          list(w.messenger.shown.values())[-3:])
+    await w.restart()
+    w.cli([["write", "x.txt", "x\n"], ["commit", "all"], ["say", "Built."]])
+    await w.release_all()
+    check("and it does", len(w.journal()) == 3 and w.messenger.says("Built."), len(w.journal()))
+
+
+@case
+async def release_command_that_was_finished(w: World) -> None:
+    """The tag is there, and the run that made it was cut off a moment later."""
+    from bot.engine.instance_cmds import on_release
+    w.cli([["write", "CHANGELOG.md", "# Changelog\n\n## [Unreleased]\n\n## v0.2.0: A\n"],
+           ["commit", "v0.2.0: A"], ["git", "tag", "v0.2.0"], ["hang"]])
+    w.go(on_release(w.bot.ctx("100"), ""))
+    await w.hanging()
+    await w.restart()
+    await w.release_all()
+    [run] = w.runs()
+    check("it does not run again", len(w.journal()) == 1, len(w.journal()))
+    check("the thread hears that it was done", w.messenger.says("finished before the restart"),
+          list(w.messenger.shown.values())[-2:])
+    check("the run is finished, not busy for good",
+          (run.status, run.cut_off, run.error) == (COMPLETED, "", None), (run.status, run.cut_off, run.error))
 
 
 @case

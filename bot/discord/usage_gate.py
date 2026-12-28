@@ -551,29 +551,32 @@ class UsageGateMixin:
         """
         if not cut_off.still_due(self._store, entry):
             return True
-        kind = entry.get("type", "text")
-        found = True
-        if kind == "callback":
-            await self._replay_callback(entry)
-        elif kind == "chain":
-            await self._replay_chain(entry)
-        elif kind == "step":
-            await self._replay_step(entry)
-        else:
-            carries_on = {"continues": entry["continues"],
-                          "session_id": entry.get("session_id")} if entry.get("continues") else {}
-            found = await self._replay_to_thread(
-                entry["channel_id"],
-                prepare_replayed_prompt(entry.get("prompt", ""), entry.get("image_paths", [])),
-                repo_name=entry.get("repo_name"),
-                source=replay_queue.replay_source(entry),
-                is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
-                user_name=entry.get("user_name"), owner_started=owner_started,
-                **carries_on,
-            )
-        if not self._runner.is_stopping:
-            cut_off.settle_released(self._store, entry.get("continues"))
-        return found is not False
+        try:
+            kind = entry.get("type", "text")
+            if kind == "callback":
+                await self._replay_callback(entry)
+            elif kind == "chain":
+                await self._replay_chain(entry)
+            elif kind == "step":
+                await self._replay_step(entry)
+            else:
+                carries_on = {"continues": entry["continues"],
+                              "session_id": entry.get("session_id")} if entry.get("continues") else {}
+                found = await self._replay_to_thread(
+                    entry["channel_id"],
+                    prepare_replayed_prompt(entry.get("prompt", ""), entry.get("image_paths", [])),
+                    repo_name=entry.get("repo_name"),
+                    source=replay_queue.replay_source(entry),
+                    is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
+                    user_name=entry.get("user_name"), owner_started=owner_started,
+                    **carries_on,
+                )
+                return found is not False
+            return True
+        finally:
+            # Also after an error: nothing else would end the wait of its run.
+            if not self._runner.is_stopping:
+                cut_off.settle_released(self._store, entry.get("continues"))
 
     async def _replay_usage_entry(self, entry: dict) -> None:
         """Replay one released entry and retire its card."""

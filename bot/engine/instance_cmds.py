@@ -222,7 +222,7 @@ async def on_cut_off_release(ctx: RequestContext, inst: Instance) -> None:
         if found:
             text = cut_off_release_text(found, in_chain=False)
             if found.state == "tagged":
-                cut_off.taken_over(ctx.store, inst)
+                cut_off.was_finished(ctx.store, inst)
             else:
                 cut_off.stop(ctx.store, inst, f"its release is {found.state}", told=text)
             await ctx.messenger.send_text(ctx.channel_id, text)
