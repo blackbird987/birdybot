@@ -93,7 +93,7 @@ export const HELD_START = {
 } satisfies { [action in "start_now" | "stop_waiting"]: Words };
 
 /** What some of them are called on a button in Discord. */
-const IN_DISCORD: { readonly [name: string]: SessionAction } = {
+const OTHER_NAMES: { readonly [name: string]: SessionAction } = {
   kill: "stop",
   continue_autopilot: "continue",
   resolve_merge: "resolve",
@@ -103,7 +103,7 @@ const IN_DISCORD: { readonly [name: string]: SessionAction } = {
 /** What was tapped, for a tap in the log that has no button on the page: "Stop waiting". */
 export function tappedName(callback: string): string | null {
   const [name = ""] = callback.split(":");
-  const action = Object.hasOwn(IN_DISCORD, name) ? IN_DISCORD[name] : name;
+  const action = Object.hasOwn(OTHER_NAMES, name) ? OTHER_NAMES[name] : name;
   return Object.entries(SESSION).find(([known]) => known === action)?.[1].label ?? null;
 }
 

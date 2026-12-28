@@ -337,7 +337,7 @@ def _elapsed_secs(watch: Watch, now: datetime) -> int:
 def render_heartbeat(watch: Watch, now: datetime) -> str:
     """The live "still running" message body. Remembers how far the job is."""
     elapsed = format_delay_secs(_elapsed_secs(watch, now))
-    lines = [f"⏳ **{label_of(watch, 'job')}** — running {elapsed}"]
+    lines = [f"⏳ **{label_of(watch, 'job')}**, running {elapsed}"]
 
     tail = read_log_tail(watch)
     prog = parse_progress(tail, watch.progress_re)
