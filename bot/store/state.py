@@ -743,6 +743,9 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         new_inst.user_name = inst.user_name
         new_inst.bash_policy = inst.bash_policy
         new_inst.bash_policy_baseline = inst.bash_policy_baseline
+        new_inst.channel_id = inst.channel_id
+        # Still the same piece of work. A tapped retry starts it anew.
+        new_inst.continues = inst.continues
         if inst.session_id:
             new_inst.session_id = inst.session_id
         if inst.branch:

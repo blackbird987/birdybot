@@ -11,6 +11,7 @@ from bot import config, vault
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus, InstanceType
 from bot.engine import (
+    cut_off,
     lifecycle,
     live_state,
     pending as pending_mod,
@@ -101,6 +102,7 @@ async def _enqueue_with_pending_ui(
         callback_instance_id=callback_instance_id,
         callback_source_msg_id=callback_source_msg_id,
         source=ctx.source,
+        continues=ctx.cut_off_id,
     )
 
 
@@ -217,6 +219,24 @@ async def _run_query(
         await _execute_query(ctx, prompt)
 
 
+def _replay_entry(ctx: RequestContext, prompt: str) -> dict:
+    """This message as a restart queue entry, to run it after the next start."""
+    return {
+        "channel_id": ctx.channel_id,
+        "platform": ctx.platform,
+        "prompt": prompt,
+        "repo_name": ctx.repo_name,
+        "user_id": ctx.user_id,
+        "user_name": ctx.user_name,
+        "is_owner": ctx.is_owner,
+        # A held start the owner let go is theirs now, the weekly brake
+        # must not hold it a second time.
+        "source": "replay" if ctx.owner_started else ctx.source,
+        # Keeps the uploads from the reaper until the message runs.
+        "image_paths": list(ctx.pending_image_paths),
+    }
+
+
 async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # Block spawns during reboot drain. Active-session overlap is no longer
     # rejected here — the per-channel lock + Queued embed handle it visibly.
@@ -224,18 +244,10 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     if spawn_err:
         if ctx.runner.is_draining:
             saved = ctx.runner.queue_for_replay({
-                "channel_id": ctx.channel_id,
-                "platform": ctx.platform,
-                "prompt": prompt,
-                "repo_name": ctx.repo_name,
-                "user_id": ctx.user_id,
-                "user_name": ctx.user_name,
-                "is_owner": ctx.is_owner,
-                # A held start the owner let go is theirs now, the weekly brake
-                # must not hold it a second time.
-                "source": "replay" if ctx.owner_started else ctx.source,
-                # Keeps the uploads from the reaper until the message runs.
-                "image_paths": list(ctx.pending_image_paths),
+                **_replay_entry(ctx, prompt),
+                # A cut-off run this message carries on is still not carried on.
+                **({"continues": ctx.cut_off_id, "session_id": ctx.session_id}
+                   if ctx.cut_off_id else {}),
             })
             await ctx.messenger.send_text(
                 ctx.channel_id,
@@ -321,6 +333,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # The thread's own session is the only one resumed. Threads are isolated:
     # a thread with no session starts fresh, never on a global one.
     resume_session = ctx.session_id or None
+
+    # From before the priming, which a replay gets anew.
+    replay_entry = _replay_entry(ctx, vault.strip_literals(prompt))
 
     # Context priming. Two trigger paths:
     #   "cold"   — no resumable session at all (fresh thread, post-account-swap,
@@ -422,6 +437,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     if resume_session:
         inst.session_id = resume_session
     inst.status = InstanceStatus.RUNNING
+    inst.replay_entry = replay_entry
+    cut_off.carry(ctx, inst)
+    cut_off.forget(ctx)
     ctx.store.update_instance(inst, critical=True)
 
     if resume_session:
@@ -479,6 +497,15 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         finally:
             heartbeat_task.cancel()
 
+        if result.interrupted:
+            lifecycle.finalize_run(ctx, inst, result)
+            finalized = True
+            if inst.goes_on_by_itself:
+                # The next start puts its session on the thread and carries it on
+                # (cut_off.plan). This process is on its way out.
+                await lifecycle.edit_interrupted_card(ctx, handle, inst.id, goes_on=True)
+                return
+
         # Update thinking message to show completion
         elapsed_str = format_elapsed(asyncio.get_event_loop().time() - start_time)
         icon = "✅" if not result.is_error else "❌"
@@ -490,8 +517,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         except Exception:
             pass
 
-        lifecycle.finalize_run(ctx, inst, result)
-        finalized = True
+        if not finalized:
+            lifecycle.finalize_run(ctx, inst, result)
+            finalized = True
 
         # Write session_id back immediately (before lock release), and BEFORE
         # the cooldown early-return below.  A usage-limit failure is not the end
@@ -611,7 +639,8 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             except Exception:
                 log.exception("could not record the interrupted run %s", inst.id)
             if result is None:
-                await lifecycle.edit_interrupted_card(ctx, handle, inst.id)
+                await lifecycle.edit_interrupted_card(
+                    ctx, handle, inst.id, goes_on=inst.goes_on_by_itself)
         raise
     except Exception as e:
         # Without this a runner exception left the chat run RUNNING forever,

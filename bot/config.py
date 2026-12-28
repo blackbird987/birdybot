@@ -1091,6 +1091,20 @@ PRIME_SITUATION_COMPACTED = (
     "quoted messages below to recover what the thread is about."
 )
 
+# In front of the prompt of a run that carries on one the bot's own restart cut
+# off (bot/engine/cut_off.py). Weakness it covers: a resumed session reads its
+# last command as something that still has to happen, and runs it again. On
+# 2026-12-28 that last command was what had taken the bot down.
+CUT_OFF_NOTE = (
+    "[The bot restarted and cut off the previous run of this work before it was "
+    "finished. Nothing was wrong with the work itself. Carry on where it stopped, "
+    "do not start over. First look at what is already there: `git status`, "
+    "`git log --oneline -10`, and the files you were changing. Look at what your "
+    "last command did before you run it again: it may have run completely, half, or "
+    "not at all, and it may be what stopped the bot.]"
+)
+CUT_OFF_NEW_MESSAGE = "A newer message is waiting for you too. Take it into account:"
+
 # Same slot, same reasoning, different wall: prepended to the prompt of an
 # attempt auto-resumed after the memory guard reaped the previous one. Carries
 # the actual numbers because they are the whole content of the advice — "use

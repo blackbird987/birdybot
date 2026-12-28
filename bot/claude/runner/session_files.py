@@ -36,6 +36,46 @@ _UUID_RE = re.compile(
 )
 
 
+def last_line_at(
+    path: Path, size: int, *, kinds: frozenset[str] | None = None,
+) -> datetime | None:
+    """When the last complete line of a session's append-only JSONL was written.
+
+    The CLI writes each turn as a newline-terminated JSON object with a
+    ``"timestamp": "<iso8601>"`` field. This reads the file's tail and walks
+    backward through complete lines (a final part without its newline is a line
+    being written); the first one with a valid timestamp wins. 256 KB, then 1 MB.
+
+    With *kinds* only lines of those types count, and the reads go on until the
+    whole file was seen: one tool result can be larger than any fixed tail.
+    """
+    tail = 256 * 1024
+    while True:
+        try:
+            with open(path, "rb") as fh:
+                if size > tail:
+                    fh.seek(size - tail)
+                chunk = fh.read()
+        except OSError:
+            return None
+        for raw in reversed(chunk.split(b"\n")[:-1]):
+            if not raw.strip():
+                continue
+            try:
+                obj = _json_mod.loads(raw)
+            except (_json_mod.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(obj, dict) or (kinds and obj.get("type") not in kinds):
+                continue
+            ts = obj.get("timestamp")
+            parsed = parse_iso_utc(ts) if isinstance(ts, str) else None
+            if parsed is not None:
+                return parsed
+        if size <= tail or (kinds is None and tail >= 1024 * 1024):
+            return None
+        tail *= 4 if kinds is None else 8
+
+
 class SessionFilesMixin:
     """Session transcripts across accounts and worktrees. Mixed into ClaudeRunner."""
 
@@ -137,69 +177,19 @@ class SessionFilesMixin:
                 time.sleep(0.05 * (2 ** attempt))  # 50ms, 100ms, 200ms
 
     def _jsonl_last_timestamp(self, path: Path) -> datetime | None:
-        """Return the timestamp of the last complete turn in an append-only JSONL.
+        """``last_line_at``, cached by (path, mtime_ns, size): any append busts it.
 
-        The CLI writes each turn as a newline-terminated JSON object with a
-        ``"timestamp": "<iso8601>"`` field.  We tail the file and walk
-        backward through complete lines; first parseable line with a valid
-        timestamp wins.
-
-        - Tail 256KB; expand to 1MB once if no complete line parses.
-        - Only accept lines ending in ``\\n`` (guards against a final partial
-          line written mid-append).
-        - Returns None on parse failure / missing field — caller falls back
-          to ``path.stat().st_mtime``.
-
-        Cached by (path, mtime_ns, size) — any append busts the cache because
-        size changes.
+        None on parse failure or a missing field, and the caller then falls back
+        to ``path.stat().st_mtime``.
         """
         try:
             st = path.stat()
         except OSError:
             return None
         cache_key = (str(path), st.st_mtime_ns, st.st_size)
-        if cache_key in self._freshness_cache:
-            return self._freshness_cache[cache_key]
-
-        def _parse_tail(tail_bytes: int) -> datetime | None:
-            try:
-                with open(path, "rb") as fh:
-                    if st.st_size > tail_bytes:
-                        fh.seek(st.st_size - tail_bytes)
-                    chunk = fh.read()
-            except OSError:
-                return None
-            # Walk backward through newline-terminated lines only.
-            # A final byte that isn't \n means the last "line" is mid-write —
-            # discard it implicitly by starting our scan at the last \n.
-            if not chunk:
-                return None
-            # rsplit on \n; the trailing element after the last \n is the
-            # partial (we drop it). Reverse what's left to walk newest first.
-            parts = chunk.split(b"\n")
-            # If the file ends with \n, parts[-1] == b'' (empty after final \n).
-            # If it doesn't, parts[-1] is the partial — drop it either way.
-            complete_lines = parts[:-1]
-            for raw in reversed(complete_lines):
-                if not raw.strip():
-                    continue
-                try:
-                    obj = _json_mod.loads(raw)
-                except (_json_mod.JSONDecodeError, UnicodeDecodeError):
-                    continue
-                ts = obj.get("timestamp") if isinstance(obj, dict) else None
-                if not isinstance(ts, str):
-                    continue
-                parsed = parse_iso_utc(ts)
-                if parsed is not None:
-                    return parsed
-            return None
-
-        result = _parse_tail(256 * 1024)
-        if result is None and st.st_size > 256 * 1024:
-            result = _parse_tail(1024 * 1024)
-        self._freshness_cache[cache_key] = result
-        return result
+        if cache_key not in self._freshness_cache:
+            self._freshness_cache[cache_key] = last_line_at(path, st.st_size)
+        return self._freshness_cache[cache_key]
 
     def _resolve_session_jsonl_paths(
         self,

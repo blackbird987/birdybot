@@ -787,7 +787,12 @@ class ClaudeRunner(
 
         # Git worktree isolation for build tasks
         if instance.branch:
+            known = instance.worktree_path
             await self._ensure_worktree(instance, provider=provider)
+            if instance.worktree_path != known and self._store:
+                # On disk before the CLI starts. A build a crash cuts off goes
+                # on in its own worktree, and this is what says which one.
+                self._store.update_instance(instance, critical=True)
 
         # Use worktree as cwd if available (file isolation)
         working_dir = instance.worktree_path or instance.repo_path or None

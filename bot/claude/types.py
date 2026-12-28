@@ -66,7 +66,7 @@ PEER_ORIGINS = frozenset({InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVE
 # Runs that are not started again when a restart cut them off. They only read,
 # to say something about work that is somewhere else, and whoever asked for them
 # asks again: a tap, the next pass of a loop, the next end card.
-_CUT_OFF_ENDS_ORIGINS = PEER_ORIGINS | {
+CUT_OFF_ENDS_ORIGINS = PEER_ORIGINS | {
     InstanceOrigin.TLDR, InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.JUDGE,
     InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
 }
@@ -399,7 +399,7 @@ class Instance:
         """
         ends = (
             self.continues
-            or self.origin in _CUT_OFF_ENDS_ORIGINS
+            or self.origin in CUT_OFF_ENDS_ORIGINS
             or self.instance_type == InstanceType.SCHEDULED
         )
         self.cut_off = "stopped" if ends else "waiting"

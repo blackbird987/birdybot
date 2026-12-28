@@ -13,7 +13,7 @@ from bot.claude.types import (
     Instance, InstanceOrigin,
     InstanceStatus, InstanceType,
 )
-from bot.engine import cmd_state, lifecycle
+from bot.engine import cmd_state, cut_off, lifecycle
 from bot.platform.base import RequestContext
 from bot.platform.modes import cap_mode
 from bot.platform.formatting import (
@@ -76,6 +76,10 @@ class SpawnConfig:
     # that would otherwise be inherited from the parent (e.g. a build-mode
     # parent leaking write tools into a triage subagent).
     permission_mode: str | None = None
+    # The new run goes on where a cut-off one stopped, in its branch and
+    # worktree, because a person started the step again. A request that carries a
+    # cut-off run on by itself says so in ctx.cut_off_id.
+    goes_on: bool = False
 
 
 def _enforce_readonly_floor(
@@ -214,9 +218,14 @@ async def spawn_from(
         cfg.permission_mode, effective_spawn_mode, inherited_baseline,
     )
 
+    # Asked also when it is not used: only the first run of a step is the one that
+    # was cut off. A fresh session or a read-only one has nothing to carry on.
+    goes_on = cut_off.note(ctx) or (f"{config.CUT_OFF_NOTE}\n\n" if cfg.goes_on else "")
+    if not cfg.resume_session or cfg.permission_mode:
+        goes_on = ""
     new_inst = ctx.store.create_instance(
         instance_type=cfg.instance_type,
-        prompt=cfg.prompt,
+        prompt=goes_on + cfg.prompt,
         mode=effective_spawn_mode,
     )
     new_inst.origin = cfg.origin
@@ -279,6 +288,7 @@ async def spawn_from(
     elif cfg.auto_branch:
         new_inst.branch = f"{config.BRANCH_PREFIX}/{new_inst.id}"
 
+    cut_off.carry(ctx, new_inst)
     ctx.store.update_instance(new_inst)
 
     # Strip workflow buttons from the source message, but keep Expand/log if
@@ -399,6 +409,7 @@ async def spawn_resolver_detached(
     new_inst.original_branch = source.original_branch
     new_inst.worktree_path = source.worktree_path
     new_inst.chained_from = source.id
+    cut_off.carry(ctx, new_inst)
     ctx.store.update_instance(new_inst)
 
     escaped = ctx.messenger.escape(new_inst.display_id())
