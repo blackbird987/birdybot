@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.64, Pictures in the own app, and a session opens at its latest answer (2026-12-28)
+
 ### Added
 - **Pictures in a message, from the own app.** A picture button next to the microphone: on a phone it asks "Photos" or "Camera", on a computer it opens your files, and pasting or dropping works too. Up to 10 pictures, 20 MB together with voice, also in a new session and also without words. You see them small before sending and can take one out, and what did not get sent is kept on the device. A large picture is made smaller first (long side 2560 pixels), and **the place a photo was taken is always removed** before it leaves the phone. A picture the browser cannot open is refused with a reason. **Not tried on a real phone yet**: neither the photo picker nor the camera.
 - **You see the pictures of a conversation in the own app.** They sit next to the answer, or in your own message, several in a grid. A tap opens one over the whole screen, with zoom, and Back or Escape closes it. The bot now keeps its own copy of every picture it sends or gets, in `data/pictures/`. Pictures from before this are fetched from Discord once, and the app says so when one is gone. After 90 days only a small version stays, when `ffmpeg` or ImageMagick is there to make it.
