@@ -1090,7 +1090,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
     def failure_count_today(self) -> int:
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         return sum(1 for i in self._instances.values()
-                   if i.status == InstanceStatus.FAILED
+                   if i.status == InstanceStatus.FAILED and not i.goes_on_by_itself
                    and i.created_at.startswith(today))
 
     def running_count(self) -> int:

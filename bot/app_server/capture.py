@@ -48,7 +48,8 @@ class Run:
 
 @dataclass(frozen=True, slots=True)
 class Held:
-    """A start that waits: in the queue file, or a run parked until a limit resets."""
+    """A start that waits: in the queue file, a run parked until a limit resets,
+    or one that a restart cut off."""
     id: str
     thread_id: str
     why: Literal["usage", "brake", "restart"]
@@ -214,6 +215,15 @@ def _parked(store: Any, instances: list[Any], now: float, brake: Brake) -> list[
     return [held(i) for i in instances if i.cooldown_retry_at and i.cooldown_channel_id]
 
 
+def _cut_off(instances: list[Any], now: float) -> list[Held]:
+    """Runs a restart cut off that go on by themselves. Most have an entry in the
+    queue as well, and that one says more. A chain's step has none."""
+    return [
+        Held(id=i.id, thread_id=str(i.channel_id), why="restart", prompt="",
+             asked_at=_epoch(i.created_at) or now)
+        for i in instances if i.cut_off == "waiting" and i.channel_id]
+
+
 def _waits(store: Any) -> list[Wait]:
     """The watch of a thread goes before its wake: when it fires, it is one."""
     def job(watch: Any) -> str:
@@ -263,7 +273,7 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         threads=thread_index(forum_projects),
         live=live_state.snapshot(runner),
         tracked=frozenset(runner.tracked_ids),
-        held=_held(now, brake) + _parked(store, instances, now, brake),
+        held=_held(now, brake) + _parked(store, instances, now, brake) + _cut_off(instances, now),
         waits=_waits(store),
         brake=brake,
         runs=[_run(i) for i in instances],

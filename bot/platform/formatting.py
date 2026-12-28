@@ -633,7 +633,7 @@ def format_instance_list_md(instances: list[Instance]) -> str:
 
     lines = []
     for inst in instances:
-        icon = status_icon(inst.status)
+        icon = "🔄" if inst.goes_on_by_itself else status_icon(inst.status)
         name_part = f":{inst.name}" if inst.name else ""
         parent_part = f" ← {inst.parent_id}" if inst.parent_id else ""
         prompt_preview = inst.prompt[:40] + "..." if len(inst.prompt) > 40 else inst.prompt
