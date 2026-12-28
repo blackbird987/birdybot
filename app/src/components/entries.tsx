@@ -148,7 +148,7 @@ function Notice({ item, here, alone }: { item: WaitingItem; here: string | undef
       />
       {open && (
         <Unfold>
-          <div className="space-y-3.5 ps-[3.4375rem] pe-4 pb-4 text-[0.9375rem] leading-[1.45] text-medium">
+          <div className="space-y-3.5 ps-[3.1875rem] pe-4 pb-4 text-[0.9375rem] leading-[1.45] text-medium">
             {about.length === 0 && detail && <p className="wrap-anywhere">{detail}</p>}
             {kind === "account" && <p>This is the one thing that has to be done in Discord: type /auth there and log in.</p>}
             <ItemFacts item={item} />
@@ -183,9 +183,16 @@ export function OutcomeRows({ items, here }: { items: readonly Outcome[]; here?:
         <ul className="divided">
           {items.map(({ key, repo, title, text, ok, at }) => (
             <li key={key} className="bg-card">
-              <Row status={statusOf(ok ? "completed" : "failed")} to={{ id: null, title, repo }} place={PLACE} here={here} time={at} />
+              <Row
+                status={statusOf(ok ? "completed" : "failed")}
+                to={{ id: null, title, repo }}
+                place={PLACE}
+                here={here}
+                time={at}
+                className={text ? "pb-1" : undefined}
+              />
               {/* All of it: an error that is cut off says nothing. */}
-              {text && <p className="-mt-1.5 ps-[3.4375rem] pe-4 pb-3 text-sm text-medium wrap-anywhere whitespace-pre-line">{text}</p>}
+              {text && <p className="ps-[3.1875rem] pe-4 pb-3 text-sm text-medium wrap-anywhere whitespace-pre-line">{text}</p>}
             </li>
           ))}
         </ul>
