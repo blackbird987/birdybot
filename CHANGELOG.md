@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 ### Added
-- **Every finished build shows itself.** When the final check passed and there is something to see, it now makes one picture of the change working in the real app, or a short GIF when movement is the point. The last card in the thread shows it, with one line on what to look at. When the check made none, the card says why in its notes. Until now the card only took a picture that happened to exist: 32 of 61 finished builds from 23 to 28 December had one. A missing picture never fails a check and never keeps a thread open. **Not seen in a real chain yet**: it works from the bot's next restart on.
+- **Every finished build shows itself.** When the final check passed and there is something to see, it now makes one picture of the change working in the real app, or a short GIF when movement is the point. The last card in the thread shows it, with one line on what to look at. When there is no picture at all, the card's notes give the check's reason. Until now the card only took a picture that happened to exist: 32 of 61 finished builds from 23 to 28 December had one. A missing picture never fails a check and never keeps a thread open. **Not seen in a real chain yet**: it works from the bot's next restart on.
 
 Design: `docs/design/session-recap.md`, "Where the picture comes from". Harnesses: `scripts/test_session_recap.py`, `scripts/test_autopilot_chain.py`, `scripts/test_state_roundtrip.py`. Finding: `study/findings/2026-12-28-do-more-finished-builds-show-a-picture-once-the.md`.
 

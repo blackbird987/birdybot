@@ -46,7 +46,7 @@ import logging
 import re
 import shutil
 import time
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from bot import config
@@ -687,7 +687,7 @@ def _no_check_picture(facts: Facts) -> str:
         return f"the one final check {check.id} named cannot be used"
     if facts.no_picture:
         return f"final check {check.id} made none: {facts.no_picture}"
-    return f"final check {check.id} named none"
+    return f"final check {check.id} left none and no reason"
 
 
 async def prepare(
@@ -931,7 +931,7 @@ def build_card(draft: Draft, state: EndState, *, now: float | None = None,
     fields = _fit_embed(title, description, footer, fields)
     spec = CardSpec(title=title, description=description,
                     fields=fields, color=color, footer=footer,
-                    image_path=draft.image_path)
+                    image_path=draft.image_path, image_field=LOOK_AT_FIELD)
     return Card(spec=spec, open_items=open_items, next_items=next_items, held=held,
                 carries_hold=carries_hold)
 
@@ -1068,9 +1068,7 @@ async def _send(ctx, card: Card, buttons: list[list[ButtonSpec]],
         except Exception:
             log.warning("End card: the embed was refused, sending it as text",
                         exc_info=True)
-    # Text carries no picture, so there is nothing to look at in it.
-    text = replace(card.spec, fields=[
-        f for f in card.spec.fields if f[0] != LOOK_AT_FIELD]).as_text()
+    text = card.spec.as_text()
     try:
         msg_id = await ctx.messenger.send_result(
             ctx.channel_id, ctx.messenger.markdown_to_markup(text),

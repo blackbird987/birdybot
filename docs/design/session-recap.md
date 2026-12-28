@@ -117,13 +117,16 @@ What keeps it the right picture:
   another session may have left a `.shots/result.png` of its own.
 - **Copied before the merge, and apart from the recap turn.** The merge takes
   the worktree away, and a recap turn that fails or never starts costs the
-  words, not the picture.
+  words, not the picture. The copy is made several steps after the check, so
+  the check is told to leave the file where it is.
 - **One log line per card** says which of the three it was, and why it was not
   the check's (`End card: picture for ...`).
 
 Two limits. A change made after the last final check on that branch is not in
-its picture. A check started by hand, outside a chain, shows its picture only
-once the thread gets an end card.
+its picture. And only `on_verify` reads a check's report: one that a retry ran
+again, or that stopped to ask something and was finished in the answer, is
+still the newest check, but its picture and line are not kept. The card then
+takes the picture the recap names, without a line.
 
 ## Things that must not drift
 
@@ -146,9 +149,12 @@ once the thread gets an end card.
   facts-only fallback) renders exactly as before.
 - **"Look at" and "No picture" are information too.** Neither is an open item,
   and a missing picture never fails a check. "Look at" is the last field, so it
-  stands right above the picture, and it is there only with the check's own
-  picture: not with the recap's, and not on a card sent as text, which carries
-  no picture.
+  stands right above the picture, and only above the check's own, never the
+  recap's.
+- **"Look at" never stands without its picture.** The card names it as the
+  field about the picture (`CardSpec.image_field`), and every way out that
+  cannot show the picture sends `without_image()`: a card sent as text, a file
+  that is gone or too big, a picture Discord refuses.
 - **The recap block's cap is 1300 characters, in the prompt only.** It was
   900 before Decided; three Decided bullets (about 400 characters) do not
   fit in 900 next to the other keys. The parser does not enforce it: each
@@ -232,8 +238,9 @@ once the thread gets an end card.
   button rows. A picture goes through `images.resolve_image` (the final check's
   from its own worktree only, the recap's by what `sandbox.instance_confined`
   says), then is copied to `DATA_DIR/recap_images` so it outlives the worktree;
-  the adapter drops it on an upload error rather than losing the card. Copies
-  older than a week are deleted on the next keep (`prune_images`).
+  the adapter sends the card without it on an upload error rather than losing
+  the card. Copies older than a week are deleted on the next keep
+  (`prune_images`).
 
 ## What this does not do
 

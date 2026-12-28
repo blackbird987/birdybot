@@ -523,10 +523,10 @@ def _verify_picture(inst: Instance) -> tuple[str | None, str | None, str | None]
     look_at = _report_line(block, _VERIFY_LOOK_AT_RE)
     if _NOT_DONE_EMPTY_RE.match(look_at):
         look_at = ""
-    none = _NO_PICTURE_RE.match(path)
-    if none is None:
+    said_none = _NO_PICTURE_RE.match(path)
+    if not said_none:
         return path or None, look_at or None, None
-    why = path[none.end():].strip()
+    why = path[said_none.end():].strip()
     if why and why[0] not in _NONE_SEPARATORS + "(":
         why = path  # "none of this can be seen" is a reason as it stands
     why = why.lstrip(" " + _NONE_SEPARATORS)

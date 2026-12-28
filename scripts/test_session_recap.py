@@ -22,8 +22,9 @@ Pins the invariants in docs/design/session-recap.md:
     line and is skipped during a reboot drain;
   * the picture: the newest final check's on the same branch, from that check's
     own folder, else the one the recap names, else none and why; a failed recap
-    turn or a removed worktree never costs it, and neither "Look at" nor "No
-    picture" is an open item;
+    turn or a removed worktree never costs it, neither "Look at" nor "No
+    picture" is an open item, and "Look at" never stands on a card without its
+    picture, also when Discord is what refuses it;
   * a Done's result card and a chain release's are left to the end card, and
     their status line names the version or commit instead;
   * everything stays inside Discord's limits (5 rows, 256-char title,
@@ -48,6 +49,7 @@ import tempfile
 import time
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -57,7 +59,7 @@ from bot.claude.types import (  # noqa: E402
 )
 from bot.engine import lifecycle, recap, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
-from bot.platform.base import CardSpec, RequestContext  # noqa: E402
+from bot.platform.base import ButtonSpec, CardSpec, RequestContext  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -812,7 +814,8 @@ def case_check_picture(tmp: Path) -> None:
     # It decides without one too: an older picture never stands in for it.
     for iid, kw, why in (
         ("t-v3", {"verify_no_picture": "only the log changed"}, "made none: only the log changed"),
-        ("t-v4", {}, "named none"),  # skipped, or it said nothing
+        # Skipped, failed, run again by a retry, or it left the line out.
+        ("t-v4", {}, "left none and no reason"),
     ):
         turn = _Turn()
         d, said = _prepare(store, final, turn, [new, ran(iid, "11:30", **kw)])
@@ -931,6 +934,77 @@ def case_check_picture(tmp: Path) -> None:
     _git(repo, "worktree", "remove", str(tree))
     _check("check picture: the copy outlives the worktree", not tree.exists()
            and _bytes(kept) == new_png, kept)
+
+
+def case_discord_card(tmp: Path) -> None:
+    """The real Discord messenger. A picture it cannot show costs the picture
+    and the line about it, and nothing else on the card."""
+    import discord
+
+    from bot.discord import adapter
+    home = tmp / "dc"
+    home.mkdir()
+    shot, big = home / "shot.PNG", home / "big.png"
+    shot.write_bytes(b"\x89PNG fake")
+    with big.open("wb") as fh:
+        fh.truncate(adapter._CARD_IMAGE_MAX_BYTES + 1)
+
+    class _Channel:
+        def __init__(self, refusals: int) -> None:
+            self.refusals, self.got = refusals, []
+
+        async def send(self, *, embed, view, content, silent, file=None):  # noqa: ANN001
+            self.got.append({
+                "title": embed.title, "text": embed.description, "footer": embed.footer.text,
+                "fields": [(f.name, f.value) for f in embed.fields], "shows": embed.image.url,
+                "file": file and file.filename,
+                "buttons": [b.custom_id for b in view.children] if view else [],
+                "content": content, "silent": silent,
+            })
+            if file:
+                file.close()
+            if len(self.got) <= self.refusals:
+                raise discord.HTTPException(SimpleNamespace(status=400, reason="Bad Request"), "no")
+            return SimpleNamespace(id=900 + len(self.got))
+
+    def send(picture: Path | None, refusals: int = 0, owner: str | None = None) -> tuple[str, list[dict]]:
+        """The id that came back ("raised" when none did), and every message sent."""
+        channel = _Channel(refusals)
+        draft = replace(_draft(rec=recap.Recap(headline="Done", asked="x", now=["y"])),
+                        image_path=picture and str(picture), look_at="The new button")
+        card = recap.build_card(draft, recap.EndState(kind="merged"), now=1_000_000.0)
+        messenger = adapter.DiscordMessenger(SimpleNamespace(get_channel=lambda _cid: channel))
+        try:
+            mid = asyncio.run(messenger.send_card(
+                "1", card.spec, buttons=[[ButtonSpec("Close", "recap_close:t-1")]],
+                silent=True, mention_user_id=owner))
+        except discord.HTTPException:
+            mid = "raised"
+        return mid, channel.got
+
+    mid, got = send(shot)
+    _check("discord: sent once, with the picture", mid == "901" and len(got) == 1, (mid, got))
+    full = got[0]
+    _check("discord: the picture inside the card", full["file"] == "recap.png"
+           and full["shows"] == "attachment://recap.png", full)
+    _check("discord: its line right above it", full["fields"][-1] == ("Look at", "The new button"), full)
+    bare = {**full, "fields": full["fields"][:-1], "shows": None, "file": None}
+    _check("discord: the rest is a whole card", len(bare["fields"]) == 2 and bare["silent"] is True
+           and bare["buttons"] == ["recap_close:t-1"], bare)
+
+    ping = {"content": "<@7>", "silent": False}
+    for what, came, want in (
+        ("a picture it refuses, sent again without both", send(shot, refusals=1), ("902", [full, bare])),
+        ("the ping stays on it", send(shot, refusals=1, owner="7"),
+         ("902", [{**full, **ping}, {**bare, **ping}])),
+        ("a picture that is gone, sent once without both", send(home / "gone.png"), ("901", [bare])),
+        ("a picture that is too big, sent once without both", send(big), ("901", [bare])),
+        ("no picture, no line about one", send(None), ("901", [bare])),
+        # The card itself refused is the caller's to handle: it has the text form.
+        ("a refused card raises", send(None, refusals=9), ("raised", [bare])),
+        ("also once its picture is off", send(shot, refusals=9), ("raised", [full, bare])),
+    ):
+        _check(f"discord: {what}", came == want, came)
 
 
 # --- posting, the gate, the record -----------------------------------------
@@ -1197,6 +1271,8 @@ def case_wiring() -> None:
     v = config.VERIFY_PROMPT
     _check("check prompt: the picture before the cleanup",
            0 < v.find("## Step 5") < v.find("## Show it") < v.find("## Step 6: Cleanup"))
+    _check("check prompt: it stays there for the bot to copy",
+           v.find("## Show it") < v.find("Leave it there") < v.find("## Step 6: Cleanup"))
     _check("check prompt: named in the report, before SUMMARY",
            0 < v.rfind("RESULT: pass | fail") < v.rfind("PICTURE:") < v.rfind("LOOK_AT:")
            < v.rfind("SUMMARY:"))
@@ -1318,6 +1394,7 @@ def main() -> int:
             case_recap_turn(tmp)
             case_image(tmp)
             case_check_picture(tmp)
+            case_discord_card(tmp)
             case_post_and_gate(tmp)
             case_needs_you(tmp)
             case_wiring()
