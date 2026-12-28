@@ -92,7 +92,7 @@ async def try_apply_tags_after_run(bot: ClaudeBot, channel_id: str) -> None:
     # Find the most recent instance for this session
     for inst in bot._store.list_instances()[:5]:
         if inst.session_id and inst.session_id == info.session_id:
-            new_status = inst.status.value
+            new_status = "running" if inst.goes_on_by_itself else inst.status.value
             await apply_thread_tags(ch, new_status, info.origin, mode=mode)
             break
     if new_status is None:
@@ -114,7 +114,7 @@ async def try_apply_tags_after_run(bot: ClaudeBot, channel_id: str) -> None:
                 return False
             for sub_inst in bot._store.list_instances():
                 if sub_inst.session_id == sub_info.session_id:
-                    return sub_inst.status.value in ("queued", "running")
+                    return sub_inst.goes_on_by_itself or sub_inst.status.value in ("queued", "running")
             return False
 
         try:

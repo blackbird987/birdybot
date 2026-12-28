@@ -93,6 +93,7 @@ class _Ctx:
     platform: str = "discord"
     user_id: str | None = None
     user_name: str | None = None
+    cut_off_id: str = ""
 
 
 def _cfg(resume_session: bool) -> workflows.SpawnConfig:

@@ -399,7 +399,7 @@ class AdmissionMixin:
         # would find nothing to terminate, evaporate, and the session would
         # spawn minutes later into a thread that already said it had stopped.
         # Returning is enough — _run_impl checks the mark before it spawns.
-        if instance.id in self._intentional_kills:
+        if instance.id in self._intentional_kills or self.is_stopping:
             return
 
         await self._reclaim_idle_daemons(f"{instance.id} waiting to start")
@@ -471,8 +471,8 @@ class AdmissionMixin:
                 told = True
                 last_told = now
                 await _notify(on_progress, "Waiting for memory before starting", body, "on memory hold")
-            await asyncio.sleep(max(1, config.MEM_ADMISSION_POLL_SECS))
-            if instance.id in self._intentional_kills:
+            await self.sleep_unless_stopping(max(1, config.MEM_ADMISSION_POLL_SECS))
+            if instance.id in self._intentional_kills or self.is_stopping:
                 log.info(
                     "Memory hold for %s abandoned — stop requested", instance.id,
                 )
@@ -780,8 +780,8 @@ class AdmissionMixin:
                     last_told = now
                     await _notify(on_progress, "Waiting for usage headroom", body,
                                   "on usage hold")
-                await asyncio.sleep(config.USAGE_PACE_POLL_SECS)
-                if instance.id in self._intentional_kills:
+                await self.sleep_unless_stopping(config.USAGE_PACE_POLL_SECS)
+                if instance.id in self._intentional_kills or self.is_stopping:
                     log.info("Usage hold for %s abandoned: stop requested", instance.id)
                     return usage_pacing.UsageSlot(account)
                 account, decision = await self._usage_check(instance)

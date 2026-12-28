@@ -143,6 +143,56 @@ def _check_wrapper_shape(failures: list[str]) -> None:
         cgroups._scope_supported = saved
 
 
+async def _check_stop_order(failures: list[str]) -> None:
+    """The bot stops before its sessions, and a refusal costs only the order."""
+    saved = (cgroups._scope_supported, cgroups._stop_order,
+             memory._own_cgroup_path, cgroups.subprocess.run, config.SESSION_SCOPES_ENABLED)
+    calls: list[list[str]] = []
+    refuse: tuple[str, ...] = ()
+
+    def fake_run(cmd, **_kwargs):
+        calls.append(list(cmd))
+        bad = [a for a in cmd if a.startswith(refuse)] if refuse else []
+        return cgroups.subprocess.CompletedProcess(
+            cmd, 1 if bad else 0, b"", b"Unknown assignment: x" if bad else b"")
+
+    def orders(cmd: list[str]) -> list[str]:
+        return [a for a in cmd[:cmd.index("--")] if a.startswith("Before=")]
+
+    async def probe(own: Path, refused: tuple[str, ...] = ()) -> tuple[bool, list[str]]:
+        nonlocal refuse
+        refuse = refused
+        calls.clear()
+        memory._own_cgroup_path = lambda: own   # type: ignore[assignment]
+        ok, _why = await cgroups._probe_scope()
+        cgroups._scope_supported = ok
+        return ok, orders(cgroups.wrap_command(["claude", "--"], "t-1") if ok else ["--"])
+
+    try:
+        config.SESSION_SCOPES_ENABLED = True
+        cgroups.subprocess.run = fake_run   # type: ignore[assignment]
+        service = Path("/sys/fs/cgroup/user.slice/app.slice/some-bot.service")
+        if await probe(service) != (True, ["Before=some-bot.service"]):
+            failures.append("a session's scope is not ordered to stop after the bot's service")
+        if len(calls) != 1 or orders(calls[0]) != ["Before=some-bot.service"]:
+            failures.append(f"the probe does not try the order a session is started with: {calls}")
+
+        if await probe(service, ("Before=",)) != (True, []):
+            failures.append("a systemd that refuses the order did not fall back to scopes without it")
+        if len(calls) != 2:
+            failures.append(f"a refused order was probed {len(calls)} time(s), wanted 2")
+        if (await probe(service, ("--slice=",)))[0]:
+            failures.append("a systemd that refuses scopes altogether was called usable")
+
+        if await probe(Path("/sys/fs/cgroup/user.slice/app.slice/terminal.scope")) != (True, []):
+            failures.append("a bot that is no service still orders its sessions")
+        if len(calls) != 1:
+            failures.append("a bot that is no service probed twice")
+    finally:
+        (cgroups._scope_supported, cgroups._stop_order, memory._own_cgroup_path,
+         cgroups.subprocess.run, config.SESSION_SCOPES_ENABLED) = saved
+
+
 def _check_probe_seam(failures: list[str]) -> None:
     """The probe must not look like a session spawn.
 
@@ -336,8 +386,11 @@ async def _check_unique_unit_per_spawn(failures: list[str]) -> None:
                     if kw.arg == "unit" and isinstance(kw.value, ast.Name):
                         wrap_units.add(kw.value.id)
             elif attr == "_adopt_session_scope" and len(node.args) >= 3:
+                # A name of its own, or the field the spawn plan carries it in.
                 if isinstance(node.args[2], ast.Name):
                     adopt_units.add(node.args[2].id)
+                elif isinstance(node.args[2], ast.Attribute):
+                    adopt_units.add(node.args[2].attr)
             elif attr == "adopt_session" and fn.name == "_adopt_session_scope":
                 forwards_unit = any(kw.arg == "unit" for kw in node.keywords)
     if not wrap_units:
@@ -825,6 +878,7 @@ async def _amain() -> int:
     _check_probe_seam(failures)
     _check_adoption_offpath(failures)
     await _check_scope_disabled_path(failures)
+    await _check_stop_order(failures)
     await _check_adoption_identity(failures)
     await _check_unique_unit_per_spawn(failures)
     _check_orphan_roots(failures)

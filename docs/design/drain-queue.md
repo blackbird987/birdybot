@@ -108,6 +108,121 @@ the same process. When it succeeded, `hold_new_work()` follows with no await bet
 again after `stop_event.wait()` for a signal or an update. Without it a message in the last
 seconds started a session that was killed with the process.
 
+`hold_new_work()` also says that the stop is certain (`runner.is_stopping`). `is_draining`
+does not: it is true as well while a reboot waits for running work, which can take long,
+ends nothing and can be cancelled. What a run does with its own death goes by
+`is_stopping` only.
+
+## What a stop cuts off
+
+On 2026-12-28 every session on the machine was stopped in the same moment as the bot. Not
+one went on by itself: the bot, still waiting for running work, took each "Exit code 143"
+for an ordinary failure, and a failed step clears its chain. Boot recovery relies on that
+chain state and found nothing. A turn outside a chain was never resumed at all. Since then a run that a stop ends is its own ending, not a failure.
+
+**The dying bot writes down facts, the next one decides.** `core._cut_off_by_stop` marks
+the result `interrupted`. That takes a kill shape, or the bot's own `kill_all`, with the
+stop certain. A kill shape nobody can explain waits up to `STOP_SIGNAL_GRACE_SECS` for the
+stop first, because systemd can be quicker with the sessions than with the bot. These win
+over it: a Kill or Steer, also one that lands in that wait, a reap, and both memory
+endings with their wording. A turn that was finished when the signal came is finished.
+
+**Nothing starts a run once the stop is certain.** Every retry and rescue step asks
+`_stopped_before_spawning`. A run cut off before its first word has no turns, which is
+what a broken account looks like, so with two accounts it would have been started again
+by a bot that was about to be killed.
+
+**`Instance.cut_off`** is empty, or `waiting` (the next start carries it on), `went_on`,
+or `stopped`. After a hard crash `mark_orphans` sets it for whatever was still running,
+so the two take the same way from there. `cut_off.plan` decides once per start, before
+Discord starts:
+
+- **A step of a running chain** gets no entry. The chain state still names the step, and
+  `resume_interrupted_chains` runs it again.
+- **Every other run** gets one entry in the drain lane, with the run's id in `continues`
+  and in its `qid`, so a second start before it is released adds nothing. A direct turn is
+  a `text` entry: "carry on" (`config.CUT_OFF_NOTE`) when its session holds a
+  conversation, and otherwise the message itself, because there is nothing to carry on.
+  A step a button, `/bg` or a retry started is a `step` entry and starts through the same
+  function as that button did. It is never a `callback` entry: one of those makes boot
+  recovery skip the thread's chain.
+- A newer message by the same person that waits for the same thread takes "carry on" along
+  and they run as one turn.
+- Older than 48 hours, a thread that is gone, or a scheduled job (it has its own next
+  time): it stays stopped, and the card says so.
+- Read-only helpers (end card, TL;DR, judge, step-back, prompt review, peer answers) do
+  not go on. The plan check belongs to its chain and starts fresh there.
+
+Source, unattended, the weekly brake and a guest's limits come from the run, as with a
+message that never started.
+
+**At most once in a row.** A run that carries on another has `continues` set
+(`cut_off.carry`). Cut off as well, it stays `stopped` and the thread says why: it may be
+what stops the bot, as it was on 2026-12-28. This also holds for a message that was sent
+again in full. Later steps of a chain are new work and have their own turn. A phase and a
+release that needs a look stay paused with Continue, any other step ends its chain, as a
+failed step does.
+
+**`waiting` always ends.** The card, the own app and a parent of a spawn wave all wait for
+it, so a run left in it looks busy for good. Besides being picked up (`went_on`):
+
+- Its turn came and nothing started, also because of an error on the way: `stopped`
+  (`settle_released`, in a `finally`). Not while the bot stops, then the next start decides.
+- The owner cancelled the held entry: `stopped`, and the card says that.
+- Git shows that its work was done (a release with its tag, a conflict that was already
+  committed): `COMPLETED` (`was_finished`). `went_on` would be wrong here, no newer run
+  ever ends it.
+
+**A run started again by a person before its turn** (Retry) leaves its entry with nothing
+to carry on. `still_due` drops that entry when it comes up, and asks once more after the
+thread's lock is taken. When a newer message had taken "carry on" along, only that message
+runs. In the same way a later run of one request, like the fresh build after a branch that
+was gone, is queued as ordinary work when a drain refuses it (`still_owed`). Named as the
+cut-off run it would be dropped as already picked up.
+
+**The same half-done work.** `chain_git._find_cut_off_build` finds the cut-off build of a
+session while git still has its branch and worktree. The chain's build step, the phase loop
+and `on_build` all ask it and pass it on as `chain_from`, so the build goes on over its own
+uncommitted files. Without a branch or worktree it starts fresh and the thread says that.
+The guard against an empty build measures such a build from where its branch left the main
+branch, so commits from before the cut count. Everything that writes keeps the rule that
+two runs never share a worktree.
+
+**Phases.** A moved HEAD counts as a finished phase only when that phase's own run is
+COMPLETED. Otherwise the phase runs again from its old `pre_phase_head`. The worktree and
+the id of the first build are on disk from the moment the worktree exists, on the run
+itself, and the phase loop takes them from there.
+
+**Release.** The step commits a version and the tag comes later, from the merge (in
+`/release` right after the run). So a second run can cut a second version, or stop on its
+own half. `chain_git.read_cut_off_release` lets git decide before anything starts:
+
+- commit and tag are there: the step is done, the next one starts;
+- a commit without its tag: the chain stops and names the version, and Continue goes on
+  to the merge, which sets the tag;
+- uncommitted changes, or git cannot answer: it stops, and Continue runs the step again;
+- clean and no release commit since the step began: it runs again.
+
+`scan_orphan_release_commits` looks for a version without its tag at every start. It used
+to look at running runs only, and `mark_orphans` had just made failures of those, so it
+never found one. It now takes runs that stay stopped, and leaves the rest to the step.
+Which of the two is first makes no difference.
+
+A Done on its own runs again in every state: committing what is there is its first job,
+and after a finished release commit [Unreleased] is empty, so it cuts no second version.
+
+**Merge.** The clean-up at a start merges finished Done runs of the last day by itself. It
+leaves a branch alone whose chain still runs, or both would take it. A merge that had
+landed when the bot died is recognised by its merge commit and finished (tag, push,
+clean-up) instead of merged twice. A cut-off conflict resolver goes on over the open merge
+in its worktree.
+
+**What the owner sees.** The card says that a restart cut it off and that it goes on by
+itself, the own app shows it as resting ("After the restart"), and it is in none of the
+lists of failures. A parent of a spawn wave does not hear of it (`waiting` and `went_on`
+count as running). A resumed chain mentions whoever started it when it ends, like any
+other.
+
 ## Known limits
 
 - A message sent in the seconds when no bot process is connected is not seen at all.
@@ -116,7 +231,19 @@ seconds started a session that was killed with the process.
   ends, because the chain holds the thread for its whole length. It stays on disk.
 - A new message typed while an older one for that thread still waits in the queue runs
   first.
-- An entry already released when the process dies is treated like any interrupted run.
+- An entry already released when the process dies goes on like any cut-off run. The
+  second time it does not.
+- A message typed after the start, before the "carry on" of its thread is released, runs
+  first, and "carry on" follows as a turn of its own.
+- A message that was read, but whose run was not yet written down, is lost in a crash.
+  So is a `/chain` whose first step had not begun.
+- An automatic fix goes on, but the deploy that would follow it is lost with the process.
+  Its thread says so.
+- A judge that is cut off makes the whole verify step run again.
+- A later phase whose worktree is gone stops the chain. It does not start over.
+- What a merge set aside in the stash before a hard crash stays in the stash list.
+- A logout is seen only as far as systemd does its part, see the stop order in
+  `docs/design/oomd-session-scopes.md`. No real logout was tried.
 - A released message that a second drain refuses is queued again, behind later ones of
   its thread.
 - There is one reboot note. A reboot ordered while the resume prompt of the last one is
@@ -124,7 +251,10 @@ seconds started a session that was killed with the process.
   older prompt is still sent, otherwise only the newer one is.
 - A message that could not be saved is not retried. The sender is told to send it again.
 
-Harness: `python scripts/test_drain_queue.py`. The usage lane is covered by
+Harness: `python scripts/test_drain_queue.py`. Work that was cut off is in
+`python scripts/test_cut_off.py` (single turns and steps) and
+`python scripts/test_cut_off_chains.py` (chains), which end a bot in every way with a
+stand-in CLI (`scripts/_cut_off_world.py`) and look at what the next one starts. The usage lane is covered by
 `python scripts/test_usage_gate.py`, the brake lane by `python scripts/test_usage_brake.py`,
 the wait and the reboot note by `python scripts/test_boot_modules.py`, following threads
 after ready by `python scripts/test_reconcile_forums.py`.

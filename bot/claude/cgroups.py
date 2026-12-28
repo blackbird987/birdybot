@@ -470,6 +470,8 @@ _scope_probe_lock: asyncio.Lock | None = None
 _scope_reason: str = ""
 _scope_probed_at: float = 0.0
 _scope_stale: bool = False
+# Does systemd take the order in which the bot and a session stop?
+_stop_order: bool = False
 
 
 def scope_unit_name(instance_id: str, attempt: str = "") -> str:
@@ -593,6 +595,23 @@ async def _probe_scope() -> tuple[bool, str]:
         return False, "systemd-run not found"
     if memory._own_cgroup_path() is None:
         return False, "no cgroup v2"
+    global _stop_order
+    order = _ordering_properties()
+    ok, refused, why = await _try_scope(order)
+    if refused and order:
+        # The order is a help at a logout and no reason to lose the scopes.
+        ok, _, second = await _try_scope([])
+        if ok:
+            log.warning(
+                "Session scopes: systemd refuses %s (%s). At a logout the sessions "
+                "stop at the same moment as the bot.", order[-1], why)
+        why, order = second, []
+    _stop_order = bool(order)
+    return ok, why
+
+
+async def _try_scope(extra: list[str]) -> tuple[bool, bool, str]:
+    """Run ``true`` in a scope. Returns (it worked, systemd refused it, why)."""
     cmd = [
         "systemd-run", "--user", "--scope", "--quiet", "--collect",
         f"--slice={config.SESSION_SLICE}",
@@ -605,7 +624,7 @@ async def _probe_scope() -> tuple[bool, str]:
         # The same properties a session is spawned with, so a systemd that
         # rejects them fails here, as "no scopes", rather than failing every
         # session spawn.
-        *_ceiling_properties(),
+        *_ceiling_properties(), *extra,
         "--", "true",
     ]
     # Deliberately blocking subprocess.run on a worker thread, and NOT
@@ -620,13 +639,31 @@ async def _probe_scope() -> tuple[bool, str]:
             capture_output=True, timeout=20,
         )
     except subprocess.TimeoutExpired:
-        return False, "systemd-run probe timed out"
+        return False, False, "systemd-run probe timed out"
     except Exception as exc:
-        return False, f"{type(exc).__name__} running systemd-run"
+        return False, False, f"{type(exc).__name__} running systemd-run"
     if res.returncode != 0:
         detail = (res.stderr or b"").decode(errors="replace").strip().splitlines()
-        return False, (detail[-1] if detail else f"rc={res.returncode}")
-    return True, ""
+        return False, True, (detail[-1] if detail else f"rc={res.returncode}")
+    return True, False, ""
+
+
+def _ordering_properties() -> list[str]:
+    """Let systemd stop the bot before it stops a session.
+
+    When the whole user manager goes down (a logout, a shutdown, or somebody who
+    ends it), every unit is stopped in one job. Without an order the sessions die
+    at the same moment as the bot, or before it: on 2026-12-28 their stop began
+    half a second before the bot noticed its own signal, so the time it gives
+    running work to finish was of no use to them. An order between two units counts in
+    reverse when they stop, so ``Before=`` makes the scope wait for the bot.
+    It does nothing when only one of the two stops: a restart of the bot still
+    leaves the sessions alone. docs/design/oomd-session-scopes.md
+
+    Empty when the bot is no systemd service, as in a terminal.
+    """
+    own = memory._own_cgroup_path()
+    return ["-p", f"Before={own.name}"] if own and own.name.endswith(".service") else []
 
 
 def _ceiling_properties() -> list[str]:
@@ -666,7 +703,7 @@ def wrap_command(
         "systemd-run", "--user", "--scope", "--quiet", "--collect",
         f"--slice={config.SESSION_SLICE}",
         f"--unit={unit or scope_unit_name(instance_id)}",
-        *_ceiling_properties(),
+        *_ceiling_properties(), *(_ordering_properties() if _stop_order else ()),
         "--", *cmd,
     ]
 

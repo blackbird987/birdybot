@@ -508,6 +508,7 @@ async def case_tapped_label() -> None:
             await query.on_text(SimpleNamespace(
                 source=source, has_note=False, channel_id="93", reset_spawn_wave_count=None,
                 offer_usage_limit_choice=None, inbound_logged=True, user_id="1", user_name="q",
+                cut_off_id=None, cut_off_told=False,
                 store=SimpleNamespace(get_pending_merge_by_channel=lambda _c: None),
             ), "Create repo foo")
     finally:
@@ -599,6 +600,7 @@ def _query_ctx(runner, sent: list[str], **extra) -> RequestContext:
         "runner": runner, "channel_id": "111", "platform": "discord", "repo_name": "Repo",
         "user_id": "u1", "user_name": "someone", "is_owner": True, "source": "user_message",
         "owner_started": False, "pending_image_paths": ["/tmp/shot.png"],
+        "cut_off_id": None, "cut_off_told": False,
         "messenger": SimpleNamespace(send_text=send_text), **extra})
 
 

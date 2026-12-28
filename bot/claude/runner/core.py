@@ -7,6 +7,7 @@ import enum
 import json as _json_mod
 import logging
 import os
+import sys
 import time
 from collections import Counter
 from contextlib import asynccontextmanager, nullcontext
@@ -21,7 +22,7 @@ if TYPE_CHECKING:
 from bot import config, replay_queue, vault
 from bot.textutil import parse_iso_utc
 from bot.claude.auth_health import account_label
-from bot.claude import cgroups, memory, sandbox, usage_pacing
+from bot.claude import cgroups, kill_guard, memory, sandbox, usage_pacing
 from bot.claude.parser import (
     ProgressEvent,
     RunResult,
@@ -38,7 +39,7 @@ from bot.claude.parser import (
 )
 from bot.claude.provider import ProviderConfig, get_provider
 from bot.claude.types import (
-    PEER_ORIGINS, Instance, InstanceOrigin, KillOutcome,
+    INTERRUPTED_MESSAGE, PEER_ORIGINS, Instance, InstanceOrigin, KillOutcome,
 )
 from bot.claude.runner.accounts import AccountsMixin
 from bot.claude.runner.admission import AdmissionMixin
@@ -54,6 +55,8 @@ from bot.claude.runner.common import (
     ProgressCallback,
     RecoveryCallback,
     SESSION_STRIPPED_ENV_VARS,
+    STOP_SETTLE_SECS,
+    STOP_SIGNAL_GRACE_SECS,
     StallCallback,
     _NOWND,
     _notify,
@@ -285,6 +288,21 @@ class ClaudeRunner(
         # Reboot draining: set when a reboot is queued to block new spawns
         self._draining = False
 
+        # The stop is certain and running work is about to be cut off. Not the
+        # same as _draining, which is also true while a reboot waits (for hours
+        # if need be) for running work and can still be cancelled: a run that
+        # dies in that time is an ordinary failure and may still recover. An
+        # event, so the waits before a spawn end at once. See
+        # docs/design/drain-queue.md, "A run that is cut off".
+        self._stopping = asyncio.Event()
+        # Runs kill_all() ended because the bot was stopping. Kept apart from
+        # _intentional_kills, so that a Kill the owner gives in the same
+        # moment stays a Kill.
+        self._shutdown_kills: set[str] = set()
+        # Runs that died without a known cause and wait a few seconds to see
+        # whether the bot is being stopped too (_cut_off_by_stop).
+        self._awaiting_stop: set[str] = set()
+
         # Reboot coalescing: multiple instances can queue reboot requests,
         # but only one reboot executes after all tasks finish.
         self._reboot_requests: list[dict] = []
@@ -469,6 +487,7 @@ class ClaudeRunner(
         self._kill_reasons.pop(instance.id, None)
         self._kill_card_owners.discard(instance.id)
         self._bot_signalled.discard(instance.id)
+        self._shutdown_kills.discard(instance.id)
         # Usage first, and outside the concurrency slot: a session held for
         # its account's usage must not sit in one of the MAX_CONCURRENT slots,
         # or a backlog for a nearly spent account locks out work the other
@@ -513,6 +532,10 @@ class ClaudeRunner(
         instead (see its docstring) and the callers of this honour it at every
         point a spawn is about to happen.
 
+        The same check keeps a stopping bot from starting anything: a run that
+        was still waiting, or one a recovery step is about to try again, comes
+        back as interrupted and goes on at the next start.  A Kill wins.
+
         Returns the tombstone to hand back, or None to carry on.  The mark is
         deliberately left set: several recovery layers inspect the result they
         get back and recurse *again* (account failover, model downgrade), so
@@ -521,6 +544,14 @@ class ClaudeRunner(
         this before the first spawn as well as before a retry.
         """
         if instance.id not in self._intentional_kills:
+            if self._stopping.is_set():
+                log.info("Not spawning for %s: the bot is stopping", instance.id)
+                return RunResult(
+                    is_error=True,
+                    error_message=INTERRUPTED_MESSAGE,
+                    session_id=instance.session_id,
+                    interrupted=True,
+                )
             return None
         log.info(
             "Not spawning for %s — kill requested with no process to signal",
@@ -534,6 +565,74 @@ class ClaudeRunner(
             kill_reason=self._kill_reasons.get(instance.id),
             kill_owns_card=instance.id in self._kill_card_owners,
         )
+
+    async def _cut_off_by_stop(
+        self, instance: Instance, result: RunResult, *, ours: bool,
+    ) -> RunResult | None:
+        """The result to return when the bot's own stop is what ended this run.
+
+        None when it is an ordinary ending, which the recovery steps then get.
+        A turn that finished before the signal came is not an error and is left
+        alone. ``ours`` says that the bot itself signalled the process, which
+        explains the kill shape without a stop.
+
+        When the machine or the session is going down, systemd can end the run
+        a moment before it tells the bot, so a kill shape nobody can explain
+        waits shortly for that. A Kill that lands in the wait is honoured.
+        """
+        if (
+            not result.is_error
+            or result.memory_kill_note is not None
+            or result.oom_kill_note is not None
+        ):
+            return None
+        if instance.id not in self._shutdown_kills and not is_kill_shape(result.exit_code):
+            return None
+        if not self._stopping.is_set() and not ours and sys.platform != "win32":
+            self._awaiting_stop.add(instance.id)
+            try:
+                await self.sleep_unless_stopping(STOP_SIGNAL_GRACE_SECS)
+            finally:
+                self._awaiting_stop.discard(instance.id)
+            if instance.id in self._intentional_kills:
+                return self._stopped_before_spawning(instance)
+        if not self._stopping.is_set():
+            return None
+        log.warning(
+            "%s was cut off because the bot is stopping (exit code %s)",
+            instance.id, result.exit_code,
+        )
+        result.interrupted = True
+        result.error_message = INTERRUPTED_MESSAGE
+        return result
+
+    def _note_live_session(self, instance: Instance, session_id: str) -> None:
+        """Write down which session the CLI is in, for a crash of the bot.
+
+        Saved at once when the instance did not know it yet: without it a first
+        turn that a crash cut off could not go on in its own conversation.
+        """
+        if instance.live_session_id == session_id:
+            return
+        instance.live_session_id = session_id
+        if self._store:
+            try:
+                self._store.update_instance(
+                    instance, critical=session_id != instance.session_id)
+            except Exception:
+                log.exception("could not write down the session of %s", instance.id)
+
+    async def sleep_unless_stopping(self, secs: float) -> None:
+        """Sleep, but wake at once when the bot starts to stop."""
+        try:
+            await asyncio.wait_for(self._stopping.wait(), timeout=secs)
+        except asyncio.TimeoutError:
+            pass
+
+    @property
+    def is_stopping(self) -> bool:
+        """The stop is certain, unlike ``is_draining``, which can be cancelled."""
+        return self._stopping.is_set()
 
     async def _run_impl(
         self,
@@ -603,9 +702,18 @@ class ClaudeRunner(
             # stable wording rather than "Exit code -9": the account-failover
             # heuristic in particular, which would otherwise read a session
             # killed before its first turn as the account falling over.
-            if spawn.scoped and instance.id not in self._bot_signalled:
+            ours = instance.id in self._bot_signalled
+            if spawn.scoped and not ours:
                 await _classify_oom_kill(result, spawn.scope_unit)
             self._bot_signalled.discard(instance.id)
+
+            # After the memory check, which must win, and before every rescue
+            # below: a run cut off before its first text has no turns and no
+            # output, and the account step would read that as a broken account
+            # and start it again in a bot that is on its way out.
+            stopped = await self._cut_off_by_stop(instance, result, ours=ours)
+            if stopped is not None:
+                return stopped
 
             # Every rescue below is a step in recovery.py, tried in the order
             # _RECOVERY_STEPS gives. The first that answers ends the run.
@@ -678,7 +786,12 @@ class ClaudeRunner(
 
         # Git worktree isolation for build tasks
         if instance.branch:
+            known = instance.worktree_path
             await self._ensure_worktree(instance, provider=provider)
+            if instance.worktree_path != known and self._store:
+                # On disk before the CLI starts. A build a crash cuts off goes
+                # on in its own worktree, and this is what says which one.
+                self._store.update_instance(instance, critical=True)
 
         # Use worktree as cwd if available (file isolation)
         working_dir = instance.worktree_path or instance.repo_path or None
@@ -849,6 +962,11 @@ class ClaudeRunner(
             env.update(vault.env_for_repo(instance.repo_name))
         if sandbox_run:
             sandbox.apply_env(env, sandbox_run)
+        else:
+            # So that no `kill` in this session's shells can end the desktop,
+            # the bot or this session itself. A sandbox has process numbers of
+            # its own, in which none of those exists.
+            kill_guard.apply_env(env)
         if account_dir:
             env[provider.config_dir_env] = account_dir
 
@@ -1245,6 +1363,7 @@ class ClaudeRunner(
                     # Eagerly capture session_id so it survives early termination
                     if not captured_session_id and event.get("session_id"):
                         captured_session_id = event["session_id"]
+                        self._note_live_session(instance, captured_session_id)
                     # End-of-turn watchdog detection: arm only when this
                     # assistant turn ends with stop_reason="end_turn" AND
                     # no tool_use blocks (nothing left for the CLI to do).
@@ -1951,6 +2070,7 @@ class ClaudeRunner(
         """
         self._reboot_requests.clear()
         self._draining = False
+        self._stopping.clear()
         self._cancel_defer_escalation()
         if self._drain_timer_task and not self._drain_timer_task.done():
             self._drain_timer_task.cancel()
@@ -1961,8 +2081,11 @@ class ClaudeRunner(
         """Queue everything from here on: shutdown is certain.
 
         No timer and no way back, unlike a reboot drain, which can still fail.
+        From here a run that is killed was cut off and is no failure, and no
+        attempt of any run starts any more.
         """
         self._draining = True
+        self._stopping.set()
 
     def queue_for_replay(self, entry: dict) -> bool:
         """Save a refused message or button press to run after the reboot.
@@ -2096,7 +2219,13 @@ class ClaudeRunner(
                 len(self._active_tasks),
                 len(self._processes),
             )
+            # Only this forced end is a stop. The waiting kind of drain never
+            # gets here, and running work finishes in it as usual.
+            self._stopping.set()
             await self.kill_all()
+            # The runs that were cut off need a moment to be written down as
+            # that. Cleared first, they would look like plain orphans.
+            await self.wait_until_idle(STOP_SETTLE_SECS)
             self.force_clear_tasks()
             self._maybe_fire_idle_reboot()
         except asyncio.CancelledError:
@@ -2149,7 +2278,7 @@ class ClaudeRunner(
         checks the mark on re-entry and bails instead.
         """
         proc = self._processes.get(instance_id)
-        if not proc:
+        if not proc or instance_id in self._awaiting_stop:
             if instance_id in self._active_tasks and (
                 intentional or reason is not None
             ):
@@ -2250,12 +2379,15 @@ class ClaudeRunner(
         return KillOutcome.FINALIZED
 
     async def kill_all(self) -> int:
-        """Terminate all running processes. Returns count killed."""
-        killed = 0
-        for iid in list(self._processes.keys()):
-            if await self.kill(iid):
-                killed += 1
-        return killed
+        """End every running process because the bot is stopping.
+
+        Returns the count killed. All at once and not one after the other:
+        each may take five seconds to go, and the unit that stops the bot does
+        not wait that long for ten of them.
+        """
+        ids = list(self._processes)
+        self._shutdown_kills.update(ids)
+        return sum(await asyncio.gather(*(self.kill(iid) for iid in ids)))
 
     # --- Per-repo locking ---
 

@@ -63,6 +63,24 @@ PLAN_ORIGINS = frozenset({InstanceOrigin.PLAN, InstanceOrigin.REVIEW_PLAN, Insta
 # and kept out of history, eval and everything else a turn normally feeds.
 PEER_ORIGINS = frozenset({InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY})
 
+# What a cut-off run says of itself until somebody finds out more: one that ended
+# because the bot was stopping, and one that the next start found still running.
+# Shown as it is on the card of a run that does not go on by itself.
+INTERRUPTED_MESSAGE = "Cut off by a restart of the bot"
+CUT_OFF_TWICE_MESSAGE = (
+    "Cut off by a restart of the bot, for the second time in a row. It is not "
+    "started again by itself, because this work may be what stops the bot."
+)
+ORPHANED_MESSAGE = "Bot restarted, instance interrupted"
+
+# Runs that are not started again when a restart cut them off. They only read,
+# to say something about work that is somewhere else, and whoever asked for them
+# asks again: a tap, the next pass of a loop, the next end card.
+CUT_OFF_ENDS_ORIGINS = PEER_ORIGINS | {
+    InstanceOrigin.TLDR, InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.JUDGE,
+    InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
+}
+
 
 # Origins that run on the strong build model (config.BUILD_MODEL, default
 # opus). Everything NOT listed — direct chat, plan, review_plan,
@@ -253,6 +271,20 @@ class Instance:
     cooldown_retry_at: str | None = None   # ISO datetime — auto-retry after usage limit
     cooldown_retries: int = 0              # Count of cooldown retries attempted (capped at 3)
     cooldown_channel_id: str | None = None # Channel to retry in (for cooldown loop)
+    # A run that ended because the bot itself was stopping, or that a dead bot
+    # left behind. "" = not cut off, "waiting" = goes on at the next start (or
+    # its queue entry waits), "went_on" = another run carries it on,
+    # "stopped" = cut off and stays a failure. The status stays FAILED, so a
+    # reader that shows failures must ask goes_on_by_itself first. See
+    # bot/engine/cut_off.py and docs/design/drain-queue.md
+    cut_off: str = ""
+    live_session_id: str | None = None     # The session the CLI said it is in, written down at once for a crash that leaves no result. session_id only follows at the end, the recovery steps read it
+    continues: str | None = None           # The cut-off run this one carries on. A run that has this set and is cut off too does not go on again
+    channel_id: str | None = None          # The thread this run was started in. A first turn has no session on its thread yet, so nothing else leads back to it
+    # The message behind a typed turn as a restart queue entry, kept while the
+    # run is going on and dropped when it ends normally. ``prompt`` holds the
+    # built prompt and cannot be replayed without its preamble coming twice.
+    replay_entry: dict | None = None
     api_fallback: bool = False            # Force API billing fallback on next run
     session_account: str | None = None   # Account dir whose ~/.claude/projects/ owns session_id (for prefer-on-resume)
     chained_from: str | None = None       # Instance ID of the prior build whose branch+worktree this build was stacked on
@@ -359,6 +391,29 @@ class Instance:
     # Not persisted; it describes one attempt.
     _context_overflow_note: str | None = None
 
+    @property
+    def goes_on_by_itself(self) -> bool:
+        """Cut off by a restart, and carried on without anybody's help.
+
+        Such a run is FAILED in the registry, because it did not finish, but
+        it is no failure to show or to report: its work goes on.
+        """
+        return self.cut_off in ("waiting", "went_on")
+
+    def mark_cut_off(self) -> None:
+        """A stop or a crash of the bot ended this run. Decide if it goes on.
+
+        At most once in a row: a session whose own work takes the bot down
+        would otherwise do that again after every start. A scheduled job has no
+        thread to go on in, and a repeating one comes back by itself.
+        """
+        ends = (
+            self.continues
+            or self.origin in CUT_OFF_ENDS_ORIGINS
+            or self.instance_type == InstanceType.SCHEDULED
+        )
+        self.cut_off = "stopped" if ends else "waiting"
+
     def display_id(self) -> str:
         if self.name:
             return f"[{self.id}:{self.name}]"
@@ -446,6 +501,11 @@ class Instance:
             "cooldown_retry_at": self.cooldown_retry_at,
             "cooldown_retries": self.cooldown_retries,
             "cooldown_channel_id": self.cooldown_channel_id,
+            "cut_off": self.cut_off,
+            "live_session_id": self.live_session_id,
+            "continues": self.continues,
+            "channel_id": self.channel_id,
+            "replay_entry": self.replay_entry,
             "api_fallback": self.api_fallback,
             "session_account": self.session_account,
             "chained_from": self.chained_from,
@@ -537,6 +597,11 @@ class Instance:
             cooldown_retry_at=d.get("cooldown_retry_at"),
             cooldown_retries=d.get("cooldown_retries", 0),
             cooldown_channel_id=d.get("cooldown_channel_id"),
+            cut_off=d.get("cut_off", ""),
+            live_session_id=d.get("live_session_id"),
+            continues=d.get("continues"),
+            channel_id=d.get("channel_id"),
+            replay_entry=d.get("replay_entry"),
             api_fallback=d.get("api_fallback", False),
             session_account=d.get("session_account"),
             chained_from=d.get("chained_from"),
@@ -652,6 +717,11 @@ class RunResult:
     # memory.max). The pre-formatted note the resumed attempt is told, the
     # same shape as memory_kill_note, which is the bot's own reap.
     oom_kill_note: str | None = None
+    # True when the bot was stopping and that is what ended this run, or kept
+    # it from starting. Nobody asked for it and nothing is wrong with the run:
+    # it goes on at the next start (bot/engine/cut_off.py). Never set together
+    # with killed_intentionally, and never for a reap or an out-of-memory kill.
+    interrupted: bool = False
 
 
 class KillOutcome(str, Enum):

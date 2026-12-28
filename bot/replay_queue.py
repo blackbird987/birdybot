@@ -130,8 +130,11 @@ def waits_for_brake(entry: dict) -> bool:
     restart is no way past the brake.
     """
     return is_brake(entry) or (
-        is_drain(entry) and entry.get("type", "text") == "text"
-        and entry.get("source") in UNATTENDED_SOURCES
+        is_drain(entry) and (
+            entry.get("source") in UNATTENDED_SOURCES
+            if entry.get("type", "text") == "text" else
+            entry.get("type") == "step" and bool(entry.get("unattended"))
+        )
     )
 
 
@@ -252,6 +255,7 @@ def _from_pending(p: PendingPrompt) -> dict:
         "source": p.source,
         # Its "Queued" card, which the release edits.
         "message_id": p.message_id,
+        "continues": p.continues,
     }
 
 

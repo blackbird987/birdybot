@@ -23,7 +23,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from bot import auto_update, replay_queue, vault
-from bot.engine import waiting
+from bot.engine import cut_off, waiting
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -71,6 +71,11 @@ def _cancel_held(bot: ClaudeBot, qid: str) -> Tap:
         # The weekly brake held a child's turn. Without it the child never
         # reports, so its wave must hear that it is not coming.
         parent = bot._stamp_brake_time(entry["channel_id"], "held_cancelled_at")
+    if entry.get("continues"):
+        # Without its entry nothing would ever carry this run on, and it would be
+        # shown as busy until the next start put it back in the queue.
+        cut_off.stop(bot._store, bot._store.get_instance(entry["continues"]),
+                     "its start was cancelled", told=cut_off.CANCELLED_TEXT)
     from bot.discord.attachments import unlink_image_paths
     unlink_image_paths(entry.get("image_paths", []), site="cancel")
 
@@ -128,23 +133,11 @@ def _quiet_the_gate(bot: ClaudeBot, channel_id: str) -> None:
 
 
 async def _replay(bot: ClaudeBot, entry: dict, held: bool) -> None:
-    kind, channel_id = entry.get("type", "text"), entry["channel_id"]
     try:
-        if kind == "callback":
-            await bot._replay_callback(entry)
-        elif kind == "chain":
-            await bot._replay_chain(entry)
-        else:
-            from bot.discord.attachments import prepare_replayed_prompt
-            await bot._replay_to_thread(
-                channel_id, prepare_replayed_prompt(entry["prompt"], entry.get("image_paths", [])),
-                repo_name=entry.get("repo_name"), is_owner=entry.get("is_owner"),
-                user_id=entry.get("user_id"), user_name=entry.get("user_name"),
-                source=replay_queue.replay_source(entry), owner_started=held,
-            )
+        await bot._run_entry(entry, owner_started=held)
     except Exception:
         # Nobody waits for this. Without it Run now would just do nothing.
-        log.exception("Run Now replay failed for %s", channel_id)
+        log.exception("Run Now replay failed for %s", entry["channel_id"])
 
 
 # --- A run parked until its limit resets ---------------------------------------

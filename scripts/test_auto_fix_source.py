@@ -18,6 +18,7 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 import asyncio
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -99,25 +100,33 @@ class _Messenger:
     def format_mention(self, uid):
         return ""
 
-    async def send_text(self, *a, **k):
-        return None
+    def __init__(self):
+        self.sent = []
+
+    async def send_text(self, channel_id, text, *a, **k):
+        self.sent.append(text)
 
 
 class _Ctx:
     def __init__(self):
         self.messenger = _Messenger()
+        self.runner = SimpleNamespace(is_draining=False)
         self.is_owner = False
 
 
 class _Bot:
     _discord_user_id = None
+    draining = False
 
     def __init__(self, store):
         self._store = store
         self._forums = _Forums()
+        self.ctx = None
 
     def _ctx(self, channel_id, **kw):
-        return _Ctx()
+        self.ctx = _Ctx()
+        self.ctx.runner.is_draining = self.draining
+        return self.ctx
 
 
 async def main() -> int:
@@ -134,15 +143,31 @@ async def main() -> int:
         seen.append((inst_id, msg_id))
         return None
 
+    async def told(draining=False, on_success=None):
+        bot = _Bot(store)
+        bot.draining = draining
+        await auto_fix.spawn_fix_session(
+            bot, "alpha", "deploy", "fix it", on_success=on_success, max_retries=9)
+        await asyncio.sleep(0)
+        return bot.ctx.messenger.sent[-1]
+
     saved = (commands.on_text, workflows.on_autopilot)
     commands.on_text = fake_on_text
     workflows.on_autopilot = fake_on_autopilot
     try:
-        await auto_fix.spawn_fix_session(_Bot(store), "alpha", "deploy", "fix it")
-        await asyncio.sleep(0)
+        plain = await told()
+        _check("a chain that ends asks for a person", "manual intervention needed" in plain, plain)
+        started = list(seen)
+        cut = await told(draining=True)
+        _check("one that a restart cuts off goes on by itself",
+               "goes on by itself" in cut and "manual" not in cut and "deploy" not in cut, cut)
+        cut = await told(draining=True, on_success=lambda: None)
+        _check("and the deploy that followed it is left to a person",
+               "goes on by itself" in cut and "start that yourself" in cut, cut)
     finally:
         commands.on_text, workflows.on_autopilot = saved
 
+    seen = started
     _check("the chain is started exactly once", len(seen) == 1, str(seen))
     _check("the chain's source is the session's newest instance",
            bool(seen) and seen[0][0] == "q-3", str(seen))

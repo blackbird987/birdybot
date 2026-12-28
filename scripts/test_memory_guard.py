@@ -267,10 +267,14 @@ def _plant_tree(hold_secs: int = 60) -> subprocess.Popen:
 
 
 def _wait_for_tree(pid: int, want_mb: float, timeout: float = 30.0) -> memory.TreeMemory:
-    """Poll until the planted allocation is resident, or give up."""
+    """Poll until the planted allocation is resident, or give up.
+
+    Asks for it in one process. The shells count towards the total, so that one
+    is there a few MB before the runaway itself is.
+    """
     deadline = time.monotonic() + timeout
     sample = memory.sample_tree(pid)
-    while time.monotonic() < deadline and sample.total_mb < want_mb:
+    while time.monotonic() < deadline and sample.biggest_mb < want_mb:
         time.sleep(0.25)
         sample = memory.sample_tree(pid)
     return sample
@@ -1551,12 +1555,16 @@ def _orphan_scripts() -> tuple[Path, Path]:
     The name is the whole point. `find_orphans` matches against the full
     command line, so a python script *called* VBCSCompiler.py is exactly as
     reclaimable as the real Roslyn server and needs no .NET installed to test.
+
+    Each says when it is up, in a file with its pid in the name. One that is
+    still starting is not idle, and before its exec it is not a python yet.
     """
     global _ORPHAN_DIR
     if _ORPHAN_DIR is None:
         _ORPHAN_DIR = tempfile.TemporaryDirectory(prefix="memguard-orphan-")
     base = Path(_ORPHAN_DIR.name)
-    body = "import time\ntime.sleep(120)\n"
+    up = "import os, sys, time\nopen(f'{sys.argv[0]}.{os.getpid()}.up', 'w').close()\n"
+    body = up + "time.sleep(120)\n"
     daemon = base / "VBCSCompiler.py"
     plain = base / "somebody-elses-job.py"
     for path in (daemon, plain):
@@ -1566,7 +1574,7 @@ def _orphan_scripts() -> tuple[Path, Path]:
     busy = base / "MSBuildTaskHost.py"
     if not busy.exists():
         busy.write_text(
-            "import time\n"
+            up +
             "end = time.time() + 120\n"
             "while time.time() < end:\n"
             "    pass\n",
@@ -1591,6 +1599,8 @@ def _plant_orphan(script: Path) -> int | None:
     inherited at fork and setsid does not change it. That is precisely the
     shape the leaked compiler server had.
     """
+    for old in script.parent.glob(f"{script.name}.*.up"):
+        old.unlink()  # of an earlier one, or of a plain child on this script
     # --fork is load-bearing: setsid only forks on its own when it is already
     # a process group leader, and without a fork it just exec()s in place and
     # the "orphan" stays a plain child of this process.
@@ -1599,21 +1609,14 @@ def _plant_orphan(script: Path) -> int | None:
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     proc.wait(timeout=10)
-    try:
-        import psutil
-    except ImportError:
-        return None
-    # Find it by command line: setsid's own pid is gone and the survivor's is
-    # not reported back to us.
-    deadline = time.monotonic() + 10.0
+    # setsid's own pid is gone and the survivor's is not reported back to us,
+    # so it names itself, once it is up.
+    deadline = time.monotonic() + 30.0
     while time.monotonic() < deadline:
-        for p in psutil.process_iter(["pid", "cmdline"]):
-            try:
-                if str(script) in " ".join(p.info["cmdline"] or []):
-                    return p.info["pid"]
-            except Exception:
-                continue
-        time.sleep(0.2)
+        for up in script.parent.glob(f"{script.name}.*.up"):
+            up.unlink()
+            return int(up.name.split(".")[-2])
+        time.sleep(0.05)
     return None
 
 
@@ -1778,7 +1781,6 @@ def _check_orphan_detection(failures: list[str]) -> None:
             failures.append("could not plant a busy daemon to test the reap-time idle check")
         else:
             try:
-                time.sleep(0.5)   # let it actually start spinning
                 # Scanned at an unreachable busy threshold, so it comes back
                 # flagged reclaimable with a real pid and a real start time —
                 # exactly the entry a scan would produce if it had sampled the

@@ -23,7 +23,7 @@ from bot.claude.parser import is_context_overflow_error, looks_like_fatal_auth_e
 from bot.claude.provider import get_provider
 from bot.claude.runner import RebootResult
 from bot.claude.types import (
-    CODE_CHANGE_TOOLS, PEER_ORIGINS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus,
+    CODE_CHANGE_TOOLS, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus,
     RunResult,
 )
 from bot.platform.base import ButtonSpec, MessageHandle, Messenger, RequestContext
@@ -48,7 +48,7 @@ from bot.platform.formatting import (
     strip_verify_blocks,
 )
 from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
-from bot.engine import live_state, secret_scan, waiting, watches
+from bot.engine import cut_off, live_state, secret_scan, waiting, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
 from bot.store import event_log, history as history_mod
@@ -562,6 +562,7 @@ async def run_instance(
     # from a previous run in the same thread.  Fire-and-forget on tag clear —
     # the thread may not be a forum thread.
     inst.warning_pinned = False
+    inst.channel_id = ctx.channel_id
     if inst.origin not in _NOT_A_TURN_ORIGINS:  # the tag belongs to the thread's own session
         asyncio.create_task(_try_apply_near_limit(ctx, inst, False))
     ctx.store.update_instance(inst, critical=True)
@@ -610,6 +611,13 @@ async def run_instance(
             if heartbeat_task:
                 heartbeat_task.cancel()
 
+        if result.interrupted:
+            finalize_run(ctx, inst, result)
+            finalized = True
+            if inst.goes_on_by_itself:
+                await edit_interrupted_card(ctx, handle, inst.id, goes_on=True)
+                return
+
         # Update thinking message to show completion.
         # Skipped only when the killer will rewrite this very message — the
         # Kill button turns the card it sits on into "Killed <id>" with
@@ -648,8 +656,9 @@ async def run_instance(
             except Exception:
                 pass
 
-        finalize_run(ctx, inst, result)
-        finalized = True
+        if not finalized:
+            finalize_run(ctx, inst, result)
+            finalized = True
 
         # Intentional kill (Steer / resolve-cancel) — finalize already
         # wrote KILLED status and preserved error_message
@@ -780,7 +789,7 @@ async def run_instance(
         # Only overwrite thinking message if result wasn't delivered,
         # otherwise it already shows the correct completion status.
         if not delivered:
-            await edit_interrupted_card(ctx, handle, inst.id)
+            await edit_interrupted_card(ctx, handle, inst.id, goes_on=inst.goes_on_by_itself)
         raise
 
     except Exception as e:
@@ -795,8 +804,10 @@ async def run_instance(
 
 def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
     """Record a run that shutdown cancelled before it produced a result."""
+    inst.session_id = inst.live_session_id or inst.session_id
+    inst.mark_cut_off()
     inst.status = InstanceStatus.FAILED
-    inst.error = "Bot restarted, instance interrupted"
+    inst.error = ORPHANED_MESSAGE
     inst.finished_at = datetime.now(timezone.utc).isoformat()
     ctx.store.update_instance(inst, critical=True)
 
@@ -814,12 +825,15 @@ async def edit_progress(
 
 async def edit_interrupted_card(
     ctx: RequestContext, handle: MessageHandle | None, instance_id: str,
+    *, goes_on: bool = False,
 ) -> None:
     if not handle:
         return
     try:
-        await edit_progress(ctx.messenger, handle, "Interrupted by bot restart",
-                            "interrupted", instance_id)
+        await edit_progress(
+            ctx.messenger, handle,
+            f"🔄 {cut_off.GOES_ON_TEXT}" if goes_on else "Interrupted by bot restart",
+            "interrupted", instance_id)
     except (asyncio.CancelledError, Exception):
         pass
 
@@ -972,6 +986,12 @@ DECIDED_AWAY_MARKER = "decided while you were away"
 
 def finalize_run(ctx: RequestContext, inst: Instance, result: RunResult) -> None:
     """Apply RunResult to Instance and persist."""
+    if result.interrupted:
+        inst.mark_cut_off()
+        if cut_off.cut_twice(inst):
+            result.error_message = cut_off.STOPPED_TEXT
+    if inst.cut_off != "waiting":
+        inst.replay_entry = None  # only a run that goes on needs its message again
     # Defense in depth: a synthetic RunResult from refuse-to-spawn or an
     # error path may carry session_id=None even though the instance has a
     # valid prior session.  Don't clobber it — that's exactly the t-3452
@@ -1059,6 +1079,11 @@ def finalize_run(ctx: RequestContext, inst: Instance, result: RunResult) -> None
     # The other machine's text and answers about a repo stop here. A later session's
     # prompt quotes history, and the evals quote results.
     if inst.origin in PEER_ORIGINS:
+        return
+
+    # No failure to learn from or to list: the run that carries it on is the one
+    # that ends, and has its own line.
+    if inst.goes_on_by_itself:
         return
 
     # Append to persistent session history log (best-effort)

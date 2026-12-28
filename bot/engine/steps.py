@@ -14,7 +14,7 @@ from bot.claude.types import (
     InstanceStatus, InstanceType, merge_msg_is_failure,
     merge_msg_release_orphaned, merge_msg_repo_unusable,
 )
-from bot.engine import ai_project, prior_art, sessions as sessions_mod
+from bot.engine import ai_project, cut_off, prior_art, sessions as sessions_mod
 from bot.platform.base import RequestContext
 from bot.platform.formatting import (
     merge_failed_banner,
@@ -22,6 +22,7 @@ from bot.platform.formatting import (
 )
 
 from bot.engine.chain_git import (
+    _find_cut_off_build,
     _find_prior_build_for_chain,
     _find_recoverable_session_predecessor,
     _resolve_chain_repo_path,
@@ -60,6 +61,45 @@ async def on_plan(ctx: RequestContext, source_id: str, source_msg_id: str | None
     ), source_msg_id=source_msg_id)
 
 
+def find_cut_off_build(
+    ctx: RequestContext, source: Instance | None,
+) -> tuple[Instance | None, bool]:
+    """The build a restart cut off, and if its worktree is there to go on in."""
+    if source is None:
+        return None, False
+    return _find_cut_off_build(
+        ctx.store, source.session_id, source.repo_path, ctx.runner,
+        run_id=ctx.cut_off_id,
+    )
+
+
+async def cut_off_build(ctx: RequestContext, source: Instance | None) -> Instance | None:
+    """The build a restart cut off, for this build to go on in its worktree.
+
+    None means a fresh build. The thread hears it when there was one.
+    """
+    run, can_go_on = find_cut_off_build(ctx, source)
+    if run is None or can_go_on:
+        return run
+    await cut_off_build_is_gone(ctx, run)
+    return None
+
+
+async def cut_off_build_is_gone(ctx: RequestContext, run: Instance) -> None:
+    """Say in the thread that what this build had done is not coming back."""
+    log.warning("Cut-off build %s: branch %s or its worktree is gone", run.id, run.branch)
+    cut_off.taken_over(ctx.store, run)
+    try:
+        await ctx.messenger.send_text(
+            ctx.channel_id,
+            "The branch of the build that a restart cut off is gone, "
+            "so this build starts fresh from the main branch.",
+            silent=True,
+        )
+    except Exception:
+        log.debug("Fresh build notice failed for %s", ctx.channel_id, exc_info=True)
+
+
 async def on_build(ctx: RequestContext, source_id: str, source_msg_id: str | None = None) -> Instance | None:
     source = ctx.store.get_instance(source_id)
     if not source:
@@ -78,6 +118,19 @@ async def on_build(ctx: RequestContext, source_id: str, source_msg_id: str | Non
     # _extract_latest_plan_text for how the plan is recovered when the
     # in-flight chain list is empty (broken-chain recovery).
     prompt = _with_plan(_extract_latest_plan_text(ctx, [], source_id), base_prompt)
+
+    # A build that a restart cut off goes on where it stopped, with what it had
+    # not committed yet. Asked before the lookup below, which only knows builds
+    # that finished.
+    found = await cut_off_build(ctx, source)
+    if found:
+        log.info("Build %s goes on in %s", found.id, found.worktree_path)
+        return await spawn_from(ctx, found.id, SpawnConfig(
+            instance_type=InstanceType.TASK, prompt=prompt,
+            mode="build", origin=InstanceOrigin.BUILD,
+            status_text="Building on...", resume_session=True,
+            copy_branch=True, chain_from=found.id, goes_on=True, silent=True,
+        ), source_msg_id=source_msg_id)
 
     # Stack on the prior unmerged build in this thread/session if one exists,
     # so successive Builds extend the same branch instead of re-cutting from
@@ -577,7 +630,9 @@ async def on_verify(ctx: RequestContext, source_id: str, source_msg_id: str | No
             silent=True,
         ), source_msg_id=current_msg)
 
-        if not result:
+        # A restart cut it off. That says nothing about the feature or about the
+        # environment, so it is not an outcome: the caller leaves the step as it is.
+        if not result or result.cut_off:
             break
 
         # Claude paused mid-verify to ask a question. `needs_input` rides on a

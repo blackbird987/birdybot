@@ -40,6 +40,11 @@ to the parent instead of making the user do it.
   its own. `state._needed_by_open_work` keeps the parent and each child's latest
   record from being pruned meanwhile, and `_parent_reachable` wakes a parent
   Discord archived by itself. One the owner closed stays closed.
+- **A child that a restart cut off is running, not failed.** `Instance.goes_on_by_itself`
+  says that the next start carries it on (`docs/design/drain-queue.md`), so its parent
+  hears of it when it is done, and the clocks above treat it as live. That is safe because
+  the restart queue or its chain always ends it: it runs again, or it becomes `stopped` and
+  counts as failed.
 - **A report that lands after its wave closed is still delivered.** A released
   wave used to swallow the straggler's finalize on a `debug` line, so a child
   the partial release had written off finished, wrote a full report, and told

@@ -24,4 +24,4 @@ claude-bot = "bot.__main__:main"
 include = ["bot*"]
 
 [tool.setuptools.package-data]
-bot = ["bip39_english.txt"]
+bot = ["bip39_english.txt", "claude/kill_guard/*.bash", "claude/kill_guard/bin/*"]

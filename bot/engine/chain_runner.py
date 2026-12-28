@@ -12,17 +12,22 @@ from bot.claude.types import (
     InstanceStatus, InstanceType,
 )
 from bot.platform.base import ButtonSpec, RequestContext
-from bot.engine import judge
+from bot.engine import cut_off, judge
 from bot.engine.cmd_state import within_dollar_budget
 from bot.engine.plan_check import run_plan_check
 
 from bot.engine.chain_git import (
+    CutOffRelease,
+    _branch_point,
+    _find_half_merged_instance,
     _find_mergeable_instance,
     _git_head,
     _git_head_sha,
+    _newest_build,
     _resolve_chain_repo_path,
 )
 from bot.engine.release_steps import (
+    cut_off_release_text,
     on_release_chain,
     on_verify_release,
     release_verified,
@@ -56,6 +61,9 @@ from bot.engine.steps import (
     MergeOutcome,
     _finalize_merge,
     _prior_art_prefix,
+    cut_off_build,
+    cut_off_build_is_gone,
+    find_cut_off_build,
     on_done,
     on_review_code,
     on_sensors,
@@ -177,6 +185,70 @@ async def _exit_chain_needs_input(
         ctx, source_id, session_id, steps, completed_steps,
         chain_instances, result, outcome, suffix,
         clear_state=clear_state, intervention=intervention,
+    )
+
+
+def _cut_off_here(ctx: RequestContext, step: str, result: Instance | None) -> bool:
+    """Is this the end of the chain for this process (``cut_off.goes_on``)?
+
+    The chain state already names this step and stays "running", which is what
+    boot recovery goes on from. Falling through would call the step failed and
+    clear that state.
+    """
+    cut = cut_off.goes_on(ctx, result)
+    if cut:
+        log.info("Chain stopped at %s for a restart of the bot", step)
+    return cut
+
+
+def _blocked_text(chain_label: str, step: str, result: Instance | None) -> str:
+    """The ping of a chain that ends at a failed step."""
+    if result is not None and result.cut_off:
+        return f"{chain_label} stopped at {step}. {cut_off.STOPPED_TEXT}"
+    return f"{chain_label} blocked at {step} — needs your attention."
+
+
+def _phase_blocked_text(phase_id: str, result: Instance | None) -> str:
+    if result is not None and result.cut_off:
+        return f"Phase `{phase_id}`: {cut_off.STOPPED_TEXT}"
+    return f"Phase `{phase_id}` needs your attention."
+
+
+async def _stop_at_cut_off_release(
+    ctx: RequestContext,
+    source_id: str,
+    session_id: str | None,
+    steps: list[str],
+    completed_steps: list[str],
+    chain_instances: list[Instance],
+    current_id: str,
+    found: CutOffRelease,
+    chain_label: str,
+) -> None:
+    """A restart cut the release step off and git says not to run it again.
+
+    The chain is paused with the reason in the thread. Continue takes it from
+    there: past the release when its commit is there, else through it once more
+    (``resume_autopilot_chain``). With nothing left after a finished release
+    commit there is nothing to continue, and the branch waits for its merge.
+    """
+    merge_follows = "merge" in steps
+    text = cut_off_release_text(found, in_chain=True, merge_follows=merge_follows)
+    run = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
+    cut_off.stop(ctx.store, run, f"its release is {found.state}", told=text)
+    over = found.state == "untagged" and not merge_follows
+    await ctx.messenger.send_text(
+        ctx.channel_id, text,
+        [[ButtonSpec("Merge", f"merge:{current_id}"),
+          ButtonSpec("Discard", f"discard:{current_id}")]] if over else
+        [[ButtonSpec("Continue Autopilot", f"continue_autopilot:{current_id}")]],
+        silent=True,
+    )
+    await _exit_chain(
+        ctx, source_id, session_id, steps, completed_steps, chain_instances, None,
+        "release_untagged" if found.state == "untagged" else "release_cut_off",
+        f"{chain_label} stopped at release after a restart. Read the message above.",
+        clear_state=over, intervention=True,
     )
 
 
@@ -473,6 +545,8 @@ async def _review_plan_loop(
                     permission_mode="explore",
                 ), source_msg_id=pre_triage_msg)
 
+                if triage_result and triage_result.cut_off:
+                    return triage_result, False
                 if (triage_result
                         and triage_result.status == InstanceStatus.COMPLETED
                         and not triage_result.needs_input):
@@ -760,6 +834,10 @@ async def _run_autopilot_chain(
     card_token = recap.begin_card_follows()
     try:
         for step in steps:
+            if completed_steps:
+                # The step that was cut off is behind us. The rest is new work.
+                cut_off.forget(ctx)
+
             # Update remaining steps in session state for resume
             remaining = steps[steps.index(step):]
             ctx.store.set_autopilot_chain(session_id, remaining)
@@ -860,15 +938,27 @@ async def _run_autopilot_chain(
                         if phase is None:
                             break
 
+                        # A build of this phase that a restart cut off. Its
+                        # commits so far do not make the phase finished.
+                        cut, goes_on = find_cut_off_build(ctx, source)
+                        last_build = _newest_build(
+                            ctx.store, source.session_id, source.repo_path,
+                        ) if source else None
+                        ended = cut is None and (
+                            last_build is None
+                            or last_build.status == InstanceStatus.COMPLETED)
+
                         # Mid-spawn reboot recovery: pre_phase_head set with no
                         # pause means we crashed between capture and completion.
-                        # If git HEAD moved, the phase committed — advance.
+                        # If git HEAD moved and that run came to its own end,
+                        # the phase committed: advance.
                         # EXCEPT for risk gates (non-final): if we crashed
                         # between phase completion and persisting paused_at,
                         # silently advancing would skip the human-review gate
                         # the user explicitly asked for. Pause now instead so
                         # the gate's intent is preserved across the crash.
-                        if phase_state.paused_at is None and phase_state.pre_phase_head:
+                        if (ended and phase_state.paused_at is None
+                                and phase_state.pre_phase_head):
                             check_path = phase_state.worktree_path or (source.repo_path if source else None)
                             current_head = await _git_head(check_path)
                             if current_head and current_head != phase_state.pre_phase_head:
@@ -915,9 +1005,29 @@ async def _run_autopilot_chain(
                             )
                             return result
 
-                        # 4a: capture HEAD before spawning the phase build.
+                        # The first phase makes the worktree, and its place is
+                        # written down after its run (4c). A run that was cut
+                        # off never got there, but its own record has it.
+                        if cut and phase_state.cursor == 0 and (
+                                not goes_on or not phase_state.first_build_id):
+                            if not goes_on:
+                                await cut_off_build_is_gone(ctx, cut)
+                                phase_state.pre_phase_head = None
+                            phase_state.worktree_path = cut.worktree_path if goes_on else None
+                            phase_state.first_build_id = cut.id if goes_on else None
+                            ctx.store.set_phase_spawn_metadata(
+                                session_id, phase_state.worktree_path,
+                                phase_state.first_build_id,
+                            )
+
+                        # 4a: capture HEAD before spawning the phase build. One
+                        # that goes on keeps its own, so its commits from
+                        # before the cut count as this phase's work.
                         capture_path = phase_state.worktree_path or (source.repo_path if source else None)
-                        pre_head = await _git_head(capture_path)
+                        pre_head = (
+                            (phase_state.pre_phase_head if goes_on else None)
+                            or await _git_head(capture_path)
+                        )
                         ctx.store.set_pre_phase_head(session_id, pre_head)
 
                         # 4b: spawn the phase. First phase auto-branches; later
@@ -927,6 +1037,8 @@ async def _run_autopilot_chain(
                         spawn_source_id = current_id
                         if not is_first and phase_state.first_build_id:
                             spawn_source_id = phase_state.first_build_id
+                        if goes_on:
+                            spawn_source_id = cut.id
 
                         # Use replace (not .format) so titles containing
                         # `{...}` (e.g. "Refactor `{get_user}`") don't crash.
@@ -939,7 +1051,9 @@ async def _run_autopilot_chain(
                         # Subsequent phases run inside the same build session
                         # with just-committed code as their anchor, so the
                         # extra prompt budget isn't worth it on every phase.
-                        if is_first:
+                        # A first phase that goes on may have been cut off
+                        # before it read the plan.
+                        if is_first or (goes_on and phase_state.cursor == 0):
                             phase_prompt = _with_plan(
                                 _extract_latest_plan_text(
                                     ctx, chain_instances, source_id,
@@ -957,18 +1071,13 @@ async def _run_autopilot_chain(
                                 resume_session=True,
                                 auto_branch=is_first,
                                 copy_branch=not is_first,
+                                chain_from=cut.id if goes_on else None,
+                                goes_on=goes_on,
                                 silent=True,
                             ),
                             source_msg_id=current_msg,
                         )
                         result = phase_result
-
-                        # The reboot drain refused this phase. Nothing ran, so
-                        # the chain and phase state stay as they are and boot
-                        # recovery re-runs it (see the same check further down).
-                        if not phase_result and ctx.runner.is_draining:
-                            log.info("Chain stopped at phase %s for the reboot drain", phase.id)
-                            return None
 
                         # 4c: atomically record worktree + first build id from
                         # the spawn output. Atomic so a crash between writes
@@ -985,6 +1094,9 @@ async def _run_autopilot_chain(
                             phase_state.worktree_path = phase_result.worktree_path
                             phase_state.first_build_id = phase_result.id
 
+                        if _cut_off_here(ctx, f"phase {phase.id}", phase_result):
+                            return phase_result
+
                         # Mid-phase failure / needs_input: pause at "pre" so
                         # resume re-runs this same phase after the user replies.
                         if (not phase_result
@@ -999,7 +1111,7 @@ async def _run_autopilot_chain(
                             await _exit_chain(
                                 ctx, source_id, session_id, steps, completed_steps,
                                 chain_instances, phase_result, outcome,
-                                f"Phase `{phase.id}` needs your attention.",
+                                _phase_blocked_text(phase.id, phase_result),
                                 intervention=True,
                             )
                             return phase_result
@@ -1028,6 +1140,8 @@ async def _run_autopilot_chain(
                             if nudged is not None:
                                 phase_result = nudged
                                 result = nudged
+                                if _cut_off_here(ctx, f"phase {phase.id}", nudged):
+                                    return nudged
                                 if (nudged.status != InstanceStatus.COMPLETED
                                         or nudged.needs_input):
                                     # Mirror the mid-phase failure exit: pause
@@ -1041,7 +1155,7 @@ async def _run_autopilot_chain(
                                         ctx, source_id, session_id, steps,
                                         completed_steps, chain_instances,
                                         nudged, outcome,
-                                        f"Phase `{phase.id}` needs your attention.",
+                                        _phase_blocked_text(phase.id, nudged),
                                         intervention=True,
                                     )
                                     return nudged
@@ -1122,6 +1236,8 @@ async def _run_autopilot_chain(
                         current_id = phase_result.id
                         current_msg = _last_msg_id(phase_result, ctx.platform)
 
+                        cut_off.forget(ctx)
+
                         # Advance — atomic clear of paused_at + pre_phase_head.
                         phase_state = ctx.store.advance_chain_phase(session_id)
                         if phase_state is None:
@@ -1153,10 +1269,14 @@ async def _run_autopilot_chain(
                     # below can compare against the post-build worktree HEAD.
                     # Source is typically a q-* step with no worktree, so we
                     # fall back to repo_path (= worktree's initial HEAD).
-                    pre_build_head: str | None = None
-                    if source:
+                    # A build that goes on after a restart is measured from
+                    # where its branch began: its commits from before the cut
+                    # are its work too.
+                    found = await cut_off_build(ctx, source)
+                    pre_build_head = await _branch_point(found) if found else None
+                    if source and not pre_build_head:
                         pre_build_head = await _git_head(
-                            source.worktree_path or source.repo_path
+                            (found or source).worktree_path or source.repo_path
                         )
                     base_prompt = (
                         config.BUILD_FROM_PLAN_PROMPT if is_plan
@@ -1168,12 +1288,15 @@ async def _run_autopilot_chain(
                         ),
                         base_prompt,
                     )
-                    result = await spawn_from(ctx, current_id, SpawnConfig(
+                    result = await spawn_from(ctx, found.id if found else current_id, SpawnConfig(
                         instance_type=InstanceType.TASK,
                         prompt=build_prompt,
                         mode="build", origin=InstanceOrigin.BUILD,
-                        status_text="Building...", resume_session=True,
-                        auto_branch=True, silent=True,
+                        status_text="Building on..." if found else "Building...",
+                        resume_session=True,
+                        auto_branch=found is None, copy_branch=found is not None,
+                        chain_from=found.id if found else None,
+                        goes_on=found is not None, silent=True,
                     ), source_msg_id=current_msg)
             elif step == "sensors":
                 result = await on_sensors(ctx, current_id, current_msg)
@@ -1190,7 +1313,10 @@ async def _run_autopilot_chain(
                 # a stable diff anchor (entry_sha..HEAD).
                 src_for_sha = ctx.store.get_instance(current_id)
                 repo_path = _resolve_chain_repo_path(src_for_sha)
-                if repo_path:
+                # One that was cut off has its anchor already. A new one would
+                # hide the commits it made before that from the verifier.
+                anchored = ctx.cut_off_id and ctx.store.get_chain_entry_sha(session_id)
+                if repo_path and not anchored:
                     head_sha = _git_head_sha(repo_path)
                     if head_sha:
                         ctx.store.set_chain_entry_sha(session_id, head_sha)
@@ -1234,7 +1360,25 @@ async def _run_autopilot_chain(
             elif step == "release":
                 # Cut a release if [Unreleased] has entries; the prompt itself
                 # aborts cleanly when the section is empty (no harm done).
-                result = await on_release_chain(ctx, current_id, current_msg)
+                released = await on_release_chain(ctx, current_id, current_msg)
+                if isinstance(released, CutOffRelease):
+                    if released.state != "tagged":
+                        await _stop_at_cut_off_release(
+                            ctx, source_id, session_id, steps, completed_steps,
+                            chain_instances, current_id, released, chain_label,
+                        )
+                        return None
+                    # Finished before the restart, tag and all: the next step.
+                    await ctx.messenger.send_text(
+                        ctx.channel_id,
+                        cut_off_release_text(released, in_chain=True), silent=True,
+                    )
+                    cut_off.was_finished(
+                        ctx.store, ctx.store.get_instance(ctx.cut_off_id))
+                    result = ctx.store.get_instance(current_id)
+                    completed_steps.append(step)
+                    continue
+                result = released
             elif step == "merge":
                 # Merge step: git operations only, no Claude instance.
                 # On resume after restart, result may be None — look up the
@@ -1244,6 +1388,17 @@ async def _run_autopilot_chain(
                     merge_target = result
                 else:
                     merge_target = _find_mergeable_instance(ctx.store, session_id)
+                    if merge_target is None and not completed_steps:
+                        # Resumed right here: a merge can be past its worktree.
+                        merge_target = _find_half_merged_instance(ctx.store, session_id)
+                    if merge_target is None and not completed_steps:
+                        # The merge was already done and written down, or the
+                        # branch was thrown away.
+                        await ctx.messenger.send_text(
+                            ctx.channel_id,
+                            "Nothing left to merge: this session's branch is "
+                            "already merged or discarded.", silent=True,
+                        )
 
                 if merge_target and merge_target.branch and merge_target.original_branch:
                     # The end card's facts are read before the merge, while
@@ -1308,12 +1463,8 @@ async def _run_autopilot_chain(
                 # This avoids the status guard running on a non-Instance result.
                 break
 
-            # A reboot drain refused this step's spawn. The chain state already
-            # names this step and stays "running", so boot recovery re-runs from
-            # here. Falling through would call it failed and clear that state.
-            if not result and ctx.runner.is_draining:
-                log.info("Chain stopped at %s for the reboot drain", step)
-                return None
+            if _cut_off_here(ctx, step, result):
+                return result
 
             if not result or result.status != InstanceStatus.COMPLETED or result.needs_input:
                 # Chain paused/failed/question — notify user, state saved for resume
@@ -1328,7 +1479,8 @@ async def _run_autopilot_chain(
                 # release (commit landed but tag failed) leaves the worktree
                 # in a state that's hard to debug from the chain failure
                 # embed alone. Surface a one-liner before exiting.
-                if step == "release" and outcome == "failed":
+                if step == "release" and outcome == "failed" and not (
+                        result and result.cut_off):
                     try:
                         await ctx.messenger.send_text(
                             ctx.channel_id,
@@ -1350,10 +1502,7 @@ async def _run_autopilot_chain(
                 # ("couldn't be parsed" rather than "flagged phantom claims").
                 suffix_override: str | None = None
                 if outcome == "failed":
-                    suffix_override = (
-                        f"{chain_label} blocked at {step} — "
-                        f"needs your attention."
-                    )
+                    suffix_override = _blocked_text(chain_label, step, result)
                 elif (
                     outcome == "phantom_detected"
                     and result._verifier_parse_failed
@@ -1404,6 +1553,8 @@ async def _run_autopilot_chain(
                     if nudged is not None:
                         result = nudged
                         current_msg = _last_msg_id(result, ctx.platform)
+                        if _cut_off_here(ctx, step, result):
+                            return result
                         if (result.status != InstanceStatus.COMPLETED
                                 or result.needs_input):
                             # Nudge turn killed/failed/asked a question —
@@ -1414,9 +1565,8 @@ async def _run_autopilot_chain(
                                 else "failed"
                             )
                             suffix_override = (
-                                f"{chain_label} blocked at {step} — "
-                                f"needs your attention."
-                            ) if outcome == "failed" else None
+                                _blocked_text(chain_label, step, result)
+                                if outcome == "failed" else None)
                             await _exit_chain_needs_input(
                                 ctx, source_id, session_id, steps,
                                 completed_steps, chain_instances, result,
@@ -1547,6 +1697,9 @@ async def resume_autopilot_chain(
     loop reads `paused_at` from `chain_phases` to decide which phase to run
     next. Skipping would jump past the build entirely.
 
+    Release exception: a release step that a restart cut off without a release
+    commit is not an answered step, so it runs again.
+
     LOCK CONTRACT: callers MUST hold ``commands._get_channel_lock(channel_id)``
     while invoking this function and for the duration of the returned
     awaitable.  Without the lock, a concurrent text/button on the same
@@ -1565,8 +1718,12 @@ async def resume_autopilot_chain(
     chain = ctx.store.get_autopilot_chain(session_id)
     if not chain:
         return None
+    paused_for = (ctx.store.get_autopilot_chain_meta(session_id) or {}).get("reason")
     phase_state = ctx.store.get_chain_phases(session_id) if session_id else None
     if phase_state and phase_state.phases and chain and chain[0] == "build":
+        remaining = chain
+    elif paused_for == "release_cut_off":
+        # Nothing was released, and a person has looked at what was left behind.
         remaining = chain
     else:
         remaining = chain[1:] if len(chain) >= 2 else chain
@@ -1596,6 +1753,8 @@ async def _launch_chain(
     if not source:
         await ctx.messenger.send_text(ctx.channel_id, "Instance not found.")
         return None
+    # A chain of its own, also when a turn that was cut off started it.
+    cut_off.forget(ctx)
 
     try:
         idx = steps.index(start_from)

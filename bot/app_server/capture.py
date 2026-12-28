@@ -48,7 +48,8 @@ class Run:
 
 @dataclass(frozen=True, slots=True)
 class Held:
-    """A start that waits: in the queue file, or a run parked until a limit resets."""
+    """A start that waits: in the queue file, a run parked until a limit resets,
+    or one that a restart cut off."""
     id: str
     thread_id: str
     why: Literal["usage", "brake", "restart"]
@@ -191,7 +192,9 @@ def _held(now: float, brake: Brake) -> list[Held]:
             why, until = "restart", None
         return Held(
             id=str(e.get("qid") or ""), thread_id=str(e.get("channel_id") or ""), why=why,
-            prompt=str(e.get("prompt") or "") if e.get("source") in HUMAN_SOURCES else "",
+            # "Carry on" is the bot's text, whoever sent what it carries on.
+            prompt=str(e.get("prompt") or "")
+            if e.get("source") in HUMAN_SOURCES and not e.get("continues") else "",
             asked_at=_epoch(e.get("created_at")) or now, until=until,
             asks=e.get("status") == "awaiting_choice")
 
@@ -210,6 +213,15 @@ def _parked(store: Any, instances: list[Any], now: float, brake: Brake) -> list[
                     asked_at=_epoch(i.finished_at) or _epoch(i.created_at) or now, until=until)
 
     return [held(i) for i in instances if i.cooldown_retry_at and i.cooldown_channel_id]
+
+
+def _cut_off(instances: list[Any], now: float) -> list[Held]:
+    """Runs a restart cut off that go on by themselves. A chain's step has no entry
+    in the queue. The others do, and a thread shows one of the two: they say the same."""
+    return [
+        Held(id=i.id, thread_id=str(i.channel_id), why="restart", prompt="",
+             asked_at=_epoch(i.created_at) or now)
+        for i in instances if i.cut_off == "waiting" and i.channel_id]
 
 
 def _waits(store: Any) -> list[Wait]:
@@ -261,7 +273,7 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         threads=thread_index(forum_projects),
         live=live_state.snapshot(runner),
         tracked=frozenset(runner.tracked_ids),
-        held=_held(now, brake) + _parked(store, instances, now, brake),
+        held=_held(now, brake) + _parked(store, instances, now, brake) + _cut_off(instances, now),
         waits=_waits(store),
         brake=brake,
         runs=[_run(i) for i in instances],

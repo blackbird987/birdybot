@@ -23,7 +23,9 @@ from bot.claude.gitpaths import git_common_dir
 from bot.claude.hooks import test_mutex
 from bot.claude.provider import ProviderConfig
 from bot.claude.types import (
-    Instance, InstanceOrigin, InstanceStatus, merge_msg_is_failure,
+    CUT_OFF_TWICE_MESSAGE, INTERRUPTED_MESSAGE, ORPHANED_MESSAGE,
+    Instance, InstanceOrigin, InstanceStatus,
+    merge_msg_is_failure,
 )
 
 log = logging.getLogger(__name__)
@@ -1057,13 +1059,19 @@ class WorktreeMixin:
         """Detect release sessions that committed a version bump but never
         tagged it (bot died or session was killed mid-release).
 
+        Only for a cut-off run that nobody carries on. ``mark_orphans`` has made
+        every run of the process before this one FAILED by the time this runs, so
+        a RUNNING one belongs to this process, and a chain's release has no tag
+        before its merge: reading either as a crash would report healthy work.
+        A session whose chain is still there is left to the release step, which
+        asks git itself before it runs again (``release_steps.cut_off_release``),
+        and so is a run that waits for its turn. One run is reported once: its
+        error is what was said about it.
+
         Conservative by design: only acts on instances whose own worktree
         still exists AND whose worktree HEAD carries a ``vX.Y.Z:`` commit
-        with no matching tag. Other startup-stale instances (QUEUED that
-        never ran, RUNNING that never committed, worktree already cleaned
-        up) are left untouched — their HEAD reflects nothing about THIS
-        instance's release attempt, so we'd misattribute. They get handled
-        by the existing recovery / cleanup paths.
+        with no matching tag. Others are left untouched: their HEAD reflects
+        nothing about THIS instance's release attempt, so we'd misattribute.
         """
         import re as _re
         events: list[ReleaseRecoveryEvent] = []
@@ -1073,12 +1081,15 @@ class WorktreeMixin:
         version_re = _re.compile(r"^(v\d+\.\d+\.\d+(?:\.\d+)?)[:\s]")
 
         target_origins = {InstanceOrigin.RELEASE, InstanceOrigin.DONE}
-        non_terminal = {InstanceStatus.RUNNING, InstanceStatus.QUEUED}
+        chains = store.get_all_autopilot_chains()
 
         for inst in store.list_instances(all_=True):
             if inst.origin not in target_origins:
                 continue
-            if inst.status not in non_terminal:
+            if inst.cut_off != "stopped" or inst.error not in (
+                    INTERRUPTED_MESSAGE, ORPHANED_MESSAGE, CUT_OFF_TWICE_MESSAGE):
+                continue
+            if inst.session_id in chains:
                 continue
             if not inst.repo_path or not Path(inst.repo_path).is_dir():
                 continue
@@ -1128,25 +1139,11 @@ class WorktreeMixin:
                 continue
 
             repo_name = path_to_name.get(inst.repo_path, inst.repo_path)
-            inst.status = InstanceStatus.FAILED
             inst.error = (
                 f"Release session interrupted: commit {commit_sha[:12]} bumped "
                 f"to {version} but no matching tag exists. Verify before re-running."
             )
             store.update_instance(inst)
-            # Stop autopilot chain resume from silently re-spawning another
-            # release attempt against the same session — leaving the bumped
-            # commit on the branch and a fresh release on top is the failure
-            # mode this probe is meant to prevent. User decides via the
-            # surfaced notice whether to /release again or revert.
-            if inst.session_id:
-                try:
-                    store.clear_chain_state(inst.session_id)
-                except Exception:
-                    log.debug(
-                        "Failed to clear autopilot chain for session %s",
-                        inst.session_id, exc_info=True,
-                    )
             events.append(ReleaseRecoveryEvent(
                 instance_id=inst.id, repo_name=repo_name,
                 branch=inst.branch, commit_sha=commit_sha,
@@ -1196,8 +1193,16 @@ class WorktreeMixin:
         # (merge_branch already acquires repo lock internally)
         # Age gate: skip instances older than 24h to avoid silently merging
         # stale/diverged branches. User can still /merge manually.
+        # A session whose chain is still in the store has its own merge step, or
+        # waits for a tap before it: merged here, the branch would be gone from
+        # under its release step, and two of them would work on it at once.
         MAX_STALE_AGE_HOURS = 24
         now = datetime.now(timezone.utc)
+        chains = set(store.get_all_autopilot_chains())
+        chain_threads = {
+            i.channel_id for i in store.list_instances(all_=True)
+            if i.channel_id and i.session_id in chains
+        }
         done_insts = [
             inst for inst in store.list_instances(all_=True)
             if inst.origin == InstanceOrigin.DONE
@@ -1207,6 +1212,9 @@ class WorktreeMixin:
         ]
         for inst in done_insts:
             branch_name = inst.branch
+            if inst.session_id in chains or inst.channel_id in chain_threads:
+                messages.append(f"skip {branch_name}: its chain is not finished")
+                continue
             # Check age — use finished_at, fall back to created_at
             age_ref = inst.finished_at or inst.created_at
             ref_dt = parse_iso_utc(age_ref)
@@ -1241,7 +1249,8 @@ class WorktreeMixin:
             if decision == "skip":
                 messages.append(f"skip {branch_name}: {reason} — use /merge manually")
                 continue
-            if decision == "noop":
+            if decision == "noop" and not await asyncio.to_thread(
+                    self._landed_merge, inst.repo_path, branch_name, inst.original_branch):
                 messages.append(f"no-op {branch_name}: {reason}")
                 # Branch already merged; clear stale branch refs on all
                 # instances (including source) so this case doesn't recur

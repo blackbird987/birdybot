@@ -500,8 +500,8 @@ The first time, after the merge:
 In this order, the first that fits (`World._find_state`):
 
 1. it runs, or its start waits for a place: `running`, `queued`
-2. its start is held for usage, the brake or a restart, and nobody has to do anything:
-   `resting`
+2. its start is held for usage, the brake or a restart, or a restart cut it off and it goes
+   on after the next start, and nobody has to do anything: `resting`
 3. the owner put it off: `snoozed`
 4. something in it needs the owner (`waiting.collect`): `waiting`
 5. its newest run failed or was stopped: `failed`, `killed`

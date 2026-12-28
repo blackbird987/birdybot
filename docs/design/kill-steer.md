@@ -36,5 +36,15 @@ The own app's Stop comes in through `inbound.run_action` and `handle_callback` l
 Kill button, but without a `source_msg_id`: there is no card it sat on, so lifecycle
 resolves the live one, as with `/kill` (`docs/design/app-server.md`).
 
+**A stop of the bot is neither a Kill nor a Steer.** `kill_all` at the end of a shutdown
+goes through the same `kill()`, so it writes down which runs it ended
+(`core._shutdown_kills`). Those, and runs that die with a kill shape while the stop is
+certain, come back as `interrupted` and go on after the start
+(`docs/design/drain-queue.md`). An announced Kill or Steer is looked at first, so a Kill in
+the same moment stays a Kill and its run does not come back.
+
+What a session may end with `kill` in its own shell is another subject:
+`docs/design/kill-guard.md`.
+
 Harness: `python scripts/test_kill_shape.py` (add `--live` to terminate the real
 CLI and check the returncode it actually produces).

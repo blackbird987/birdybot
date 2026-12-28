@@ -40,7 +40,7 @@ from bot import config, replay_queue
 from bot.claude.types import InstanceStatus
 from bot.discord import interactions as interactions_mod
 from bot.discord.attachments import prepare_replayed_prompt, refresh_image_retention
-from bot.engine import usage_brake
+from bot.engine import cut_off, usage_brake
 from bot.platform.base import RequestContext
 
 log = logging.getLogger(__name__)
@@ -539,15 +539,47 @@ class UsageGateMixin:
         self._replaying_channels[task] = str(entry.get("channel_id"))
         task.add_done_callback(lambda t: self._replaying_channels.pop(t, None))
 
-    async def _replay_usage_entry(self, entry: dict) -> None:
-        """Replay one released entry. Dispatches by ``type``.
+    async def _run_entry(self, entry: dict, *, owner_started: bool = False) -> bool:
+        """Run what an entry holds. Dispatches by ``type``. False: its thread is gone.
 
         Text entries replay through on_text (``_replay_to_thread``), callback
         entries re-fire the button action (``_replay_callback``, which holds the
         channel lock, so two entries for one thread still run in turn), chain
-        entries go through the /chain drain (``_replay_chain``). Entries
-        without a ``type`` field (pre-0.87) default to text.
+        entries go through the /chain drain (``_replay_chain``), and a step that a
+        restart cut off goes on through ``_replay_step``. Entries without a
+        ``type`` field (pre-0.87) default to text.
         """
+        if not cut_off.still_due(self._store, entry):
+            return True
+        try:
+            kind = entry.get("type", "text")
+            if kind == "callback":
+                await self._replay_callback(entry)
+            elif kind == "chain":
+                await self._replay_chain(entry)
+            elif kind == "step":
+                await self._replay_step(entry)
+            else:
+                carries_on = {"continues": entry["continues"],
+                              "session_id": entry.get("session_id")} if entry.get("continues") else {}
+                found = await self._replay_to_thread(
+                    entry["channel_id"],
+                    prepare_replayed_prompt(entry.get("prompt", ""), entry.get("image_paths", [])),
+                    repo_name=entry.get("repo_name"),
+                    source=replay_queue.replay_source(entry),
+                    is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
+                    user_name=entry.get("user_name"), owner_started=owner_started,
+                    **carries_on,
+                )
+                return found is not False
+            return True
+        finally:
+            # Also after an error: nothing else would end the wait of its run.
+            if not self._runner.is_stopping:
+                cut_off.settle_released(self._store, entry.get("continues"))
+
+    async def _replay_usage_entry(self, entry: dict) -> None:
+        """Replay one released entry and retire its card."""
         # Clear the stale gate message (best-effort) so its buttons don't
         # linger as "already resolved" traps once the prompt is running.
         if replay_queue.is_drain(entry) or replay_queue.is_brake(entry):
@@ -555,24 +587,9 @@ class UsageGateMixin:
         else:
             await self._retire_gate_message(entry)
         try:
-            if entry.get("type", "text") == "callback":
-                await self._replay_callback(entry)
-            elif entry.get("type") == "chain":
-                await self._replay_chain(entry)
-            else:
-                prompt = prepare_replayed_prompt(
-                    entry.get("prompt", ""), entry.get("image_paths", []),
-                )
-                found = await self._replay_to_thread(
-                    entry["channel_id"], prompt,
-                    repo_name=entry.get("repo_name"),
-                    source=replay_queue.replay_source(entry),
-                    is_owner=entry.get("is_owner"), user_id=entry.get("user_id"),
-                    user_name=entry.get("user_name"),
-                )
-                if found is False:
-                    log.warning("Queued message %s not run: thread %s is gone",
-                                entry.get("qid"), entry.get("channel_id"))
+            if not await self._run_entry(entry):
+                log.warning("Queued message %s not run: thread %s is gone",
+                            entry.get("qid"), entry.get("channel_id"))
         except Exception:
             log.exception(
                 "usage_queue replay failed for %s", entry.get("qid"),

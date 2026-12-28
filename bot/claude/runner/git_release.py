@@ -259,11 +259,11 @@ class ReleaseMixin:
     """Release tags: cutting them and checking what a tree contains. Mixed into ClaudeRunner."""
 
     def _release_commit_window(
-        self, repo: str, branch_tip: str,
+        self, repo: str, branch_tip: str, base: str = "HEAD^1",
     ) -> list[tuple[str, str]]:
         """Return (sha, subject) pairs for branch-unique commits, newest-first.
 
-        Walks ``HEAD^1..<branch_tip>`` along first-parent so we only see
+        Walks ``<base>..<branch_tip>`` along first-parent so we only see
         commits the merged-in branch contributed (i.e. the LLM's release
         commit and any cleanup commits it made after). Capped at
         ``_TAG_WALKBACK_CAP`` defensively. Returns an empty list on any git
@@ -275,7 +275,7 @@ class ReleaseMixin:
                     "git", "log", "--first-parent",
                     f"-{_TAG_WALKBACK_CAP}",
                     "--format=%H%x09%s",
-                    f"HEAD^1..{branch_tip}",
+                    f"{base}..{branch_tip}",
                 ],
                 cwd=repo,
             )
@@ -284,8 +284,8 @@ class ReleaseMixin:
             return []
         if r.returncode != 0:
             log.debug(
-                "git log HEAD^1..%s failed in %s (rc=%d): %s",
-                branch_tip, repo, r.returncode, (r.stderr or "").strip(),
+                "git log %s..%s failed in %s (rc=%d): %s",
+                base, branch_tip, repo, r.returncode, (r.stderr or "").strip(),
             )
             return []
         out: list[tuple[str, str]] = []
@@ -297,9 +297,12 @@ class ReleaseMixin:
         return out
 
     def _tag_release_at(
-        self, repo: str, branch_tip: str,
+        self, repo: str, branch_tip: str, base: str = "HEAD^1",
     ) -> tuple[str | None, list[str]]:
         """Walk the branch-unique window for ``vX.Y.Z: ...`` and tag it.
+
+        ``base`` is where the branch's own commits begin: the first parent of
+        the merge, which is ``HEAD`` unless the merge landed before a restart.
 
         Returns ``(tag_name, candidate_shas)``:
           - ``tag_name`` is the tag name when we created it, when it already
@@ -310,7 +313,7 @@ class ReleaseMixin:
             push block to look for any pre-existing tags that live on those
             commits (legacy LLM-created tags before this deferral landed).
         """
-        window = self._release_commit_window(repo, branch_tip)
+        window = self._release_commit_window(repo, branch_tip, base)
         candidate_shas = [sha for sha, _ in window]
         for sha, subject in window:
             m = _RELEASE_COMMIT_RE.match(subject)
@@ -378,6 +381,7 @@ class ReleaseMixin:
 
     def _stale_version_warning(
         self, repo: str, tag_name: str | None, branch_tip: str,
+        base: str = "HEAD^1",
     ) -> str:
         """Warn when the just-merged release's version trails existing tags.
 
@@ -388,8 +392,8 @@ class ReleaseMixin:
         below the actual latest.  Either way the user must be told —
         untagged releases have already gone missing this way (v0.92.53).
 
-        ``branch_tip`` must match the value passed to ``_tag_release_at``
-        so both walk the same commit window.
+        ``branch_tip`` and ``base`` must match the values passed to
+        ``_tag_release_at`` so both walk the same commit window.
 
         Returns "" when there is nothing to warn about (no release commit
         in the window, or the version is the new maximum).
@@ -399,7 +403,7 @@ class ReleaseMixin:
             # present but not tagged" by re-walking the window for a
             # release subject.
             try:
-                window = self._release_commit_window(repo, branch_tip)
+                window = self._release_commit_window(repo, branch_tip, base)
             except Exception:
                 return ""
             for _sha, subject in window:

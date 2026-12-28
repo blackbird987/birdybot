@@ -321,7 +321,8 @@ def _recorded_child_state(bot: ClaudeBot, child_thread_id: str) -> ChildState:
     inst = _latest_instance_for_session(bot, info.session_id)
     if inst is None:
         return ChildState(child_thread_id, "pending", title, None)
-    if inst.status not in _TERMINAL:
+    if inst.status not in _TERMINAL or inst.goes_on_by_itself:
+        # A run that a restart cut off is stored as failed, and goes on.
         return ChildState(child_thread_id, "running", title, inst)
     if inst.needs_input:
         # finalize_run flips status to COMPLETED whenever the model paused with
@@ -465,7 +466,8 @@ def _wave_ceiling_passed(bot: ClaudeBot, inst: Instance) -> bool:
 
 
 def _child_is_live(bot: ClaudeBot, child: ChildState) -> bool:
-    """True iff this child has a CLI process running RIGHT NOW in this bot.
+    """True iff this child has a CLI process running RIGHT NOW in this bot, or
+    is a cut-off run whose turn to go on is still to come.
 
     The timeout exists for children that are *gone* — killed during a reboot,
     dead before recording a session. It was firing on children that were merely
@@ -478,7 +480,13 @@ def _child_is_live(bot: ClaudeBot, child: ChildState) -> bool:
     would turn the timeout off permanently for exactly the case it was written
     for. The channel lookup covers a child too young to have recorded a session
     yet ("pending"), which is the shape a wave sees seconds after dispatch.
+
+    ``cut_off == "waiting"`` is the one stored state that is trusted. It cannot
+    last: the queue or the chain that picks the run up also ends it when nothing
+    started (``cut_off.settle_released``).
     """
+    if child.inst is not None and child.inst.cut_off == "waiting":
+        return True
     runner = getattr(bot, "_runner", None)
     if runner is None:
         return False

@@ -359,11 +359,70 @@ class MergeMixin:
             # Here as well as in the merge itself: a sandbox refusal never gets
             # that far, and must not show an earlier attempt's note.
             self._last_merge_failure_note.pop(instance.id, None)
+            # Before the sandbox question too: a merge that landed is no
+            # longer a thing to allow or refuse.
+            landed = await asyncio.to_thread(
+                self._landed_merge, instance.repo_path, branch, instance.original_branch)
+            if landed:
+                return await asyncio.to_thread(
+                    self._finish_landed_merge, instance, landed)
             if not owner_approved:
                 blocked = await asyncio.to_thread(self._sandbox_merge_block, instance)
                 if blocked:
                     return blocked
             return await asyncio.to_thread(self._merge_branch_sync, instance)
+
+    @staticmethod
+    def _landed_merge(repo: str, branch: str, target: str) -> str | None:
+        """The merge commit *branch* landed on *target* with, or None.
+
+        Only a stop between ``git merge`` and the saved state leaves a branch
+        that the bot still calls open and git calls merged. Merging it again
+        says "Already up to date" and makes no commit, and everything after a
+        merge reads ``HEAD^2``, which is then some other branch or nothing.
+        A branch that got commits since is not landed.
+        """
+        try:
+            found = run_capture(
+                ["git", "log", "--first-parent", "--merges", "-n1", "-F",
+                 f"--grep=Merge {branch} (", "--format=%H", f"refs/heads/{target}", "--"],
+                cwd=repo)
+        except (OSError, subprocess.SubprocessError):
+            log.warning("Could not look for a landed merge of %s in %s", branch, repo,
+                        exc_info=True)
+            return None
+        merge = (found.stdout or "").strip() if found.returncode == 0 else ""
+        if not merge:
+            return None
+        tip = ref_sha(repo, f"refs/heads/{branch}")
+        return merge if tip in (None, ref_sha(repo, f"{merge}^2")) else None
+
+    def _finish_landed_merge(self, instance: Instance, merge: str) -> str:
+        """Do what a stop left out after *merge*: clean-up, release tag, push.
+
+        Each part is a no-op when the first attempt got to it.
+        """
+        repo, target, branch = instance.repo_path, instance.original_branch, instance.branch
+        log.info("Merge of %s landed as %s before a restart, finishing it", branch, merge[:12])
+        self._last_merge_failure_kind.pop(instance.id, None)
+        self._copy_session_from_worktree(instance, None)
+        self._remove_worktree_and_branch(instance, repo)
+        candidate_shas: list[str] = []
+        tag_name: str | None = None
+        warning = ""
+        try:
+            window = (f"{merge}^2", f"{merge}^1")
+            tag_name, candidate_shas = self._tag_release_at(repo, *window)
+            warning = self._stale_version_warning(repo, tag_name, *window)
+        except Exception:
+            log.exception("Tag-release step raised in %s", repo)
+        warning += self._release_containment_warning(repo, tag_name)
+        has_remote = run_capture(
+            ["git", "remote", "get-url", "origin"], cwd=repo).returncode == 0
+        push_note = self._push_with_tags(repo, target, has_remote, candidate_shas)
+        instance.branch = None
+        instance.worktree_path = None
+        return f"Already merged ({branch} → {target}){warning}{push_note}"
 
     def _merge_branch_sync(self, instance: Instance) -> str:
         repo = instance.repo_path

@@ -14,10 +14,12 @@ from bot import config
 from bot.claude import sandbox
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, KillOutcome
 from bot.engine import (
+    cut_off,
     lifecycle,
     sessions as sessions_mod,
     workflows,
 )
+from bot.engine.release_steps import cut_off_release, cut_off_release_text
 from bot.platform.base import RequestContext
 from bot.platform.recording import buttons_data, one_event
 from bot.platform.formatting import (
@@ -99,6 +101,7 @@ async def on_bg(ctx: RequestContext, text: str) -> None:
     inst.effort = ctx.effective_effort
     inst.branch = f"{config.BRANCH_PREFIX}/{inst.id}"
     inst.status = InstanceStatus.QUEUED
+    inst.channel_id = ctx.channel_id  # it waits before it runs, and a restart may come first
     ctx.store.update_instance(inst)
 
     escaped = ctx.messenger.escape(inst.display_id())
@@ -165,6 +168,7 @@ async def on_release(ctx: RequestContext, text: str) -> None:
     inst.origin_platform = ctx.platform
     inst.effort = ctx.effective_effort
     inst.status = InstanceStatus.QUEUED
+    inst.channel_id = ctx.channel_id  # it waits for the lock, and a restart may come first
     ctx.store.update_instance(inst)
 
     escaped = ctx.messenger.escape(inst.display_id())
@@ -178,34 +182,58 @@ async def on_release(ctx: RequestContext, text: str) -> None:
     async def _release_with_lock() -> None:
         async with ctx.runner.release_lock_scope(repo_path, "release-cmd"):
             await _run_bg_task(ctx, inst)
-            # /release is the standalone (no-merge) release path: the LLM
-            # commits on master directly. We still defer tag creation to the
-            # bot so the same idempotent + conflict-safe codepath handles
-            # both flows. Pass "HEAD" because there is no merge — the
-            # release commit is on the current branch tip. Window is
-            # HEAD^1..HEAD (a single commit), which assumes the LLM stops
-            # after the release commit per the new RELEASE_PROMPT contract.
-            # If the LLM ever lands a cleanup commit on top, this miss is
-            # silent — the merge path covers the multi-commit case.
-            if inst.status == InstanceStatus.COMPLETED:
-                try:
-                    tag, _ = await asyncio.to_thread(
-                        ctx.runner._tag_release_at, repo_path, "HEAD",
-                    )
-                except Exception:
-                    log.exception(
-                        "Tag-release step raised in %s after /release", repo_path,
-                    )
-                    tag = None
-                if tag:
-                    await ctx.messenger.send_text(
-                        ctx.channel_id,
-                        f"Created tag `{tag}` on master. "
-                        f"Run `git push origin {tag}` to publish.",
-                        silent=True,
-                    )
+            await tag_after_release(ctx, inst)
 
     asyncio.create_task(_release_with_lock())
+
+
+async def tag_after_release(ctx: RequestContext, inst: Instance) -> None:
+    """Tag what a /release run committed. The caller holds the release lock.
+
+    /release is the standalone (no-merge) release path: the LLM commits on
+    master directly. We still defer tag creation to the bot so the same
+    idempotent + conflict-safe codepath handles both flows. Pass "HEAD" because
+    there is no merge: the release commit is on the current branch tip. Window
+    is HEAD^1..HEAD (a single commit), which assumes the LLM stops after the
+    release commit per the RELEASE_PROMPT contract. If the LLM ever lands a
+    cleanup commit on top, this miss is silent: the merge path covers the
+    multi-commit case.
+    """
+    if inst.status != InstanceStatus.COMPLETED:
+        return
+    try:
+        tag, _ = await asyncio.to_thread(ctx.runner._tag_release_at, inst.repo_path, "HEAD")
+    except Exception:
+        log.exception("Tag-release step raised in %s after /release", inst.repo_path)
+        return
+    if tag:
+        await ctx.messenger.send_text(
+            ctx.channel_id,
+            f"Created tag `{tag}` on master. "
+            f"Run `git push origin {tag}` to publish.",
+            silent=True,
+        )
+
+
+async def on_cut_off_release(ctx: RequestContext, inst: Instance) -> None:
+    """Carry on a /release that a restart cut off, if git says it did nothing yet."""
+    async with ctx.runner.release_lock_scope(inst.repo_path, "release-cut-off"):
+        found = await cut_off_release(ctx)
+        if found:
+            text = cut_off_release_text(found, in_chain=False)
+            if found.state == "tagged":
+                cut_off.was_finished(ctx.store, inst)
+            else:
+                cut_off.stop(ctx.store, inst, f"its release is {found.state}", told=text)
+            await ctx.messenger.send_text(ctx.channel_id, text)
+            return
+        started = await _start_retry(ctx, inst)
+        if not started:
+            return
+        new_inst, handle = started
+        await lifecycle.run_instance(ctx, new_inst, handle=handle)
+        await lifecycle.backfill_thread_session(ctx, new_inst)
+        await tag_after_release(ctx, new_inst)
 
 
 # --- /list ---
@@ -408,6 +436,10 @@ async def _start_retry(
     daily budget is not checked here because the caller gates on the
     fallback's own spending cap instead.
 
+    A run a restart cut off carries on in its session instead of getting its
+    prompt again. The queue's releaser comes here for that too, with the run in
+    ``ctx.cut_off_id``; then nobody asked, and ``cut_off.carry`` ties the two.
+
     Returns None, after telling the user why, when the retry cannot start.
     The caller runs the instance and backfills the thread session itself:
     run_instance never binds, and that pairing is checked at every call site
@@ -428,8 +460,16 @@ async def _start_retry(
         model=None if pay_per_use else inst.model,
     )
     new_inst.vault_eligible = inst.vault_eligible and not ctx.thread_has_guest
-    # Someone asked for this one, whatever started the original.
-    new_inst.unattended = False
+    by_itself = ctx.cut_off_id == inst.id
+    if inst.cut_off and cut_off.has_conversation(inst):
+        new_inst.prompt = config.CUT_OFF_NOTE
+    if by_itself:
+        cut_off.carry(ctx, new_inst)
+    else:
+        # Someone asked for this one, whatever started the original.
+        new_inst.unattended = False
+        new_inst.continues = None
+        cut_off.taken_over(ctx.store, inst)
     sandbox.stamp_guest(new_inst, ctx, source=inst)
     if pay_per_use:
         new_inst.api_fallback = True
@@ -445,7 +485,9 @@ async def _start_retry(
     escaped = ctx.messenger.escape(new_inst.display_id())
     label = (
         f"{escaped} continuing with {config.API_FALLBACK_MODEL} (pay-per-use)..."
-        if pay_per_use else f"⏳ {escaped} retrying..."
+        if pay_per_use
+        else f"⏳ {escaped} carrying on..." if by_itself
+        else f"⏳ {escaped} retrying..."
     )
     handle = await ctx.messenger.send_thinking(
         ctx.channel_id, label, buttons=running_button_specs(new_inst.id),

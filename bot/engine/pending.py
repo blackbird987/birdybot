@@ -71,6 +71,9 @@ class PendingPrompt:
     # The queued request's ctx.source ("user_message", "choice_tap", ...), so a
     # Steer re-runs it as what it was. None (older entries) runs as "system".
     source: str | None = None
+    # The cut-off run this message carries on, so that a second restart while it
+    # waits does not write a second entry for it (bot/engine/cut_off.py).
+    continues: str | None = None
 
     def to_json(self) -> dict:
         d = asdict(self)
@@ -99,6 +102,7 @@ class PendingPrompt:
             callback_instance_id=data.get("callback_instance_id"),
             callback_source_msg_id=data.get("callback_source_msg_id"),
             source=data.get("source"),
+            continues=data.get("continues"),
         )
 
 
@@ -129,6 +133,7 @@ def register(
     callback_instance_id: str | None = None,
     callback_source_msg_id: str | None = None,
     source: str | None = None,
+    continues: str | None = None,
 ) -> PendingPrompt:
     """Register a new pending prompt and persist.
 
@@ -157,6 +162,7 @@ def register(
         callback_instance_id=callback_instance_id,
         callback_source_msg_id=callback_source_msg_id,
         source=source,
+        continues=continues,
     )
     _by_id[pending.id] = pending
     _by_channel.setdefault(channel_id, []).append(pending.id)

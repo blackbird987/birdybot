@@ -586,6 +586,10 @@ async def run_recap_turn(ctx, final: Instance, facts: Facts) -> Recap | None:
     """
     if not final.session_id or not final.repo_path or not Path(final.repo_path).is_dir():
         return None
+    if final.worktree_path and not Path(final.worktree_path).is_dir():
+        # A merge that landed before a restart took it along. A turn would
+        # start by putting the worktree of a merged branch back.
+        return None
     # spawn_from tells the user why it refused, which on a card that posts
     # anyway is only noise: each of its refusals is checked here first and
     # skipped quietly, and the card goes out with the bot's facts alone.

@@ -17,6 +17,7 @@ from bot.textutil import parse_iso_utc
 from bot import paths, replay_queue
 from bot.claude import sandbox
 from bot.claude.types import (
+    ORPHANED_MESSAGE,
     Instance,
     InstanceStatus,
     InstanceType,
@@ -743,6 +744,9 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         new_inst.user_name = inst.user_name
         new_inst.bash_policy = inst.bash_policy
         new_inst.bash_policy_baseline = inst.bash_policy_baseline
+        new_inst.channel_id = inst.channel_id
+        # Still the same piece of work. A tapped retry starts it anew.
+        new_inst.continues = inst.continues
         if inst.session_id:
             new_inst.session_id = inst.session_id
         if inst.branch:
@@ -819,8 +823,11 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         for inst in self._instances.values():
             if inst.status in (InstanceStatus.RUNNING, InstanceStatus.QUEUED):
                 inst.status = InstanceStatus.FAILED
-                inst.error = "Bot restarted, instance interrupted"
+                inst.error = ORPHANED_MESSAGE
                 inst.finished_at = datetime.now(timezone.utc).isoformat()
+                # No result came, so the session the CLI named is all there is.
+                inst.session_id = inst.live_session_id or inst.session_id
+                inst.mark_cut_off()
                 orphans.append(inst)
         if orphans:
             self.save()
@@ -832,10 +839,13 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         The weekly brake can hold a start for days. A chain it holds needs its
         source. An open spawn wave needs its parent, which lists the children,
         and the latest record of each child, which says how that child ended.
+        A run that goes on after a restart is read when its turn comes.
         """
         keep = replay_queue.held_chain_sources()
         children: set[str] = set()
         for inst in self._instances.values():
+            if inst.cut_off == "waiting":
+                keep.add(inst.id)
             if inst.spawn_dispatched_thread_ids and not inst.spawn_wave_released:
                 keep.add(inst.id)
                 children.update(inst.spawn_dispatched_thread_ids)
@@ -1080,7 +1090,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
     def failure_count_today(self) -> int:
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         return sum(1 for i in self._instances.values()
-                   if i.status == InstanceStatus.FAILED
+                   if i.status == InstanceStatus.FAILED and not i.goes_on_by_itself
                    and i.created_at.startswith(today))
 
     def running_count(self) -> int:
