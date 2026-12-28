@@ -1,6 +1,6 @@
 import { CornerDownRight } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ParentLink } from "../../contract";
+import type { ThreadSummary } from "../../contract";
 import { useData } from "../lib/data";
 import { shortAgo } from "../lib/format";
 import { cn } from "../lib/utils";
@@ -16,6 +16,12 @@ export interface RowTo {
 }
 
 export const leadsTo = ({ id, title, repo }: RowTo): Heading | null => (id === null ? null : { id, title, repo: repo ?? "" });
+
+/** The session in another project that started it. */
+export function startedElsewhere(thread: ThreadSummary | null): Heading | null {
+  const parent = thread?.parent;
+  return parent && parent.repo !== thread.repo ? { id: parent.thread_id, title: parent.title, repo: parent.repo } : null;
+}
 
 export function RowTitle({ to, place }: { to: RowTo; place: string }) {
   const heading = leadsTo(to);
@@ -44,8 +50,8 @@ export interface RowProps {
   line?: string | undefined;
   /** Unix seconds, for how long ago. */
   time?: number | null | undefined;
-  /** Shown when it came from another project. */
-  from?: ParentLink | null | undefined;
+  /** The session that started it, when that is worth a line. */
+  from?: Heading | null | undefined;
   /** At the end of the row, something to tap besides the row itself. */
   side?: ReactNode;
 }
@@ -62,11 +68,16 @@ export function RowHead({ status, to, place, here, line, time, from, side }: Row
         <SubLine repo={to.repo} here={here}>
           {line}
         </SubLine>
-        {from && from.repo !== to.repo && (
+        {from && (
           <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[0.8125rem] text-muted-foreground">
             <CornerDownRight aria-hidden className="size-3.5 shrink-0" />
             <span className="truncate">
-              from {from.title}, <ProjectName name={from.repo} />
+              from {from.title}
+              {from.repo !== to.repo && (
+                <>
+                  , <ProjectName name={from.repo} />
+                </>
+              )}
             </span>
           </p>
         )}

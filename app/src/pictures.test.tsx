@@ -141,7 +141,7 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
 
 const goTo = (href: string) => act(() => void (window.location.hash = href));
 const field = () => screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message" });
-const home = () => screen.findByRole("heading", { level: 2, name: /Needs you/ });
+const home = () => screen.findByRole("heading", { level: 2, name: "Inbox" });
 async function open() {
   goTo(threadHref(TALK.id));
   await field();

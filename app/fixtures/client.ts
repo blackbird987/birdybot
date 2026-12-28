@@ -54,6 +54,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   return {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
+    resting: busyHome.resting.find((r) => r.thread_id === summary.id) ?? null,
     family: null, live_page: false, voice: true, settings: settings(),
   };
 }

@@ -764,6 +764,7 @@ class Watch:
     every_secs: int = 120        # heartbeat refresh cadence
     heartbeat_msg_id: str | None = None
     last_beat_at: str = ""
+    progress: str = ""           # "45%", as the last heartbeat read it from the log
     repo_name: str = ""
     repo_path: str = ""
     # The session said (needs=you) that this only ends by something the owner
@@ -787,6 +788,7 @@ class Watch:
             "every_secs": self.every_secs,
             "heartbeat_msg_id": self.heartbeat_msg_id,
             "last_beat_at": self.last_beat_at,
+            "progress": self.progress,
             "repo_name": self.repo_name,
             "repo_path": self.repo_path,
             "asks_owner": self.asks_owner,
@@ -810,6 +812,7 @@ class Watch:
             every_secs=d.get("every_secs", 120),
             heartbeat_msg_id=d.get("heartbeat_msg_id"),
             last_beat_at=d.get("last_beat_at", ""),
+            progress=d.get("progress", ""),
             repo_name=d.get("repo_name", ""),
             repo_path=d.get("repo_path", ""),
             asks_owner=d.get("asks_owner", False),

@@ -84,7 +84,7 @@ const signs: ThreadSummary[] = [
 export const members: ThreadSummary[] = [...booklet, ...mossPages, ...signs];
 
 export const parents: ThreadSummary[] = [
-  thread(5000, "moss-atlas", MOSS_PAGES.title, "completed", "Wave 13 is out: the last two pages and three checks.", minutesAgo(4)),
+  thread(5000, "moss-atlas", MOSS_PAGES.title, "resting", "Wave 13 is out: the last two pages and three checks.", minutesAgo(4)),
   thread(430, "harbor", SIGNS.title, "completed", "All signs are at the printer.", daysAgo(4)),
 ];
 

@@ -39,6 +39,7 @@ import tempfile
 import time
 import traceback
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -65,6 +66,7 @@ from _app_world import (  # noqa: E402
     png,
     with_actions,
     with_pictures,
+    with_waits,
 )
 
 from bot.app_server import builds as builds_mod  # noqa: E402
@@ -94,11 +96,11 @@ from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
 from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Picture, Start  # noqa: E402
-from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, asks_for_owner, created_at  # noqa: E402
+from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
-from bot.engine import lifecycle, live_state, snooze, waiting  # noqa: E402
+from bot.engine import lifecycle, live_state, snooze, usage_brake, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
 from bot.store import event_log  # noqa: E402
@@ -1847,9 +1849,9 @@ async def test_states() -> None:
         w = await world(s)
         states = {name: w._states[tid] for name, tid in t.items()}
         want = {
-            "parent": "your_turn", "old_a": "completed", "asks": "completed", "busy_child": "running", "failed_child": "failed",
-            "branch": "completed", "stalled": "running", "between": "running", "held": "queued", "question": "waiting", "turn": "your_turn",
-            "open_items": "waiting", "failed": "failed", "ready": "waiting", "old_failure": "failed", "killed": "killed", "closed": "closed",
+            "parent": "resting", "old_a": "completed", "asks": "completed", "busy_child": "running", "failed_child": "failed",
+            "branch": "completed", "stalled": "running", "between": "running", "held": "resting", "question": "waiting", "turn": "your_turn",
+            "open_items": "your_turn", "failed": "failed", "ready": "waiting", "old_failure": "failed", "killed": "killed", "closed": "closed",
             "finished": "closed", "no_record": "unknown", "resting": "completed", "family": "completed",
         }
         for name, state in want.items():
@@ -1859,17 +1861,21 @@ async def test_states() -> None:
         rows = {i["thread_id"]: i for i in home["waiting"]}
         check(t["asks"] not in rows, "a helper that asks its parent does not ask the owner")
         check(rows[t["ready"]]["kind"] == "ready_to_merge", "built work asks to be merged", rows.get(t["ready"]))
-        check(rows[t["open_items"]]["detail"] == "Add the weights (+1 more)", "open items are named")
+        check(t["open_items"] not in rows and w._item_of[t["open_items"]].detail == "Add the weights (+1 more)",
+              "open items are named, and do not ask for more than two days")
         live = {x["thread_id"]: x for x in home["running"]}
-        check(set(live) == {t[n] for n in ("busy_child", "stalled", "between", "held")}, "all that runs, and nothing else", live)
+        check(set(live) == {t[n] for n in ("busy_child", "stalled", "between")}, "all that runs, and nothing else", live)
         check(live[t["stalled"]]["state"] == "stalled" and live[t["stalled"]]["context_pct"] == 72, "a stalled run says so")
         check(live[t["between"]]["headline"] == "Between two steps", "a chain between two steps is running", live[t["between"]])
-        check(live[t["held"]] | {"repo": "", "title": ""} == {
-            "instance_id": "ab12", "thread_id": t["held"], "repo": "", "title": "", "headline": "Make it fit on A4",
-            "activity": "Waits for the restart", "started_at": NOW - 5 * MIN, "context_pct": None, "state": "queued"},
-            "a start that waits is queued, under the id it has in the queue", live[t["held"]])
+        rests = {x["thread_id"]: x for x in home["resting"]}
+        check(set(rests) == {t["held"], t["parent"]}, "and all that rests", rests)
+        check(rests[t["held"]] == {
+            "thread_id": t["held"], "repo": "harbor", "title": "Print the week on one page", "why": "restart", "what": "Make it fit on A4",
+            "since": NOW - 5 * MIN, "until": None, "count": 0, "can": []}, "a start that waits for a restart, which nobody can hurry", rests[t["held"]])
+        check(rests[t["parent"]]["why"] == "others" and rests[t["parent"]]["count"] == 1 and rests[t["parent"]]["can"] == [],
+              "an answer that only says that helpers were started waits for them", rests[t["parent"]])
         for item in home["waiting"]:
-            want_state = {"your_turn": "your_turn", "failed_run": "failed"}.get(item["kind"], "waiting")
+            want_state = "your_turn" if item["kind"] in YOUR_TURN else "failed" if item["kind"] == "failed_run" else "waiting"
             check(item["thread_id"] is None or w._states[item["thread_id"]] == want_state, f"a row and its thread agree: {item['kind']}")
 
         # The history can know of a turn that the list does not.
@@ -1907,16 +1913,110 @@ async def test_states() -> None:
         parked = s.thread("harbor", "Hit the limit", HOUR)
         s.run(parked, "failed", ago=10 * MIN, cooldown_retry_at=iso(NOW + HOUR), cooldown_channel_id=parked)
         w = await world(s)
-        check(w._states[parked] == "queued" and w._live[parked]["activity"] == "Waits for the usage limit", "a run that starts again after the limit is queued")
+        rest = next(x for x in w.home()["resting"] if x["thread_id"] == parked)
+        check(w._states[parked] == "resting" and (rest["why"], rest["until"]) == ("usage", NOW + HOUR) and parked not in w._live,
+              "a run that starts again after the limit rests until then", rest)
 
     print("\nToo old to ask for anything")
-    for kind, age, group in (("your_turn", waiting.YOUR_TURN_MAX_AGE, "your_turn"), ("your_turn", waiting.YOUR_TURN_MAX_AGE + 1, None),
-                             ("failed_run", waiting.FAILURE_MAX_AGE, "needs_you"), ("failed_run", waiting.FAILURE_MAX_AGE + 1, None),
-                             ("question", 30 * DAY, "needs_you")):
-        check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - age), NOW) == group, f"{kind} of {age:.0f} s: {group}")
-        if kind != "question":
-            check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - 30 * DAY, back_at=NOW - age), NOW) == group,
+    for kind, tid, age, group in (
+        ("your_turn", "1", INBOX_FOR, "your_turn"), ("your_turn", "1", INBOX_FOR + 1, None),
+        ("open_items", "1", INBOX_FOR, "your_turn"), ("open_items", "1", INBOX_FOR + 1, None),
+        ("decided_away", "1", 60, "your_turn"), ("late_wait", "1", 60, "your_turn"), ("owner_wait", "1", 60, "your_turn"),
+        ("failed_run", "1", INBOX_FOR, "needs_you"), ("failed_run", "1", INBOX_FOR + 1, None),
+        ("question", "1", INBOX_FOR, "needs_you"), ("question", "1", INBOX_FOR + 1, None),
+        ("start_pick", "1", 60, "needs_you"), ("something_new", "1", 60, "needs_you"),
+        ("deploy", None, 30 * DAY, "notice"), ("peer_run_once", "1", 30 * DAY, "notice"), ("secret_request", None, 30 * DAY, "notice"),
+    ):
+        check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - age), tid, NOW) == group, f"{kind} of {age:.0f} s: {group}")
+        if group != "notice":
+            check(asks_for_owner(waiting.WaitingItem(kind, "k", since=NOW - 30 * DAY, back_at=NOW - age), tid, NOW) == group,
                   f"{kind} that came back {age:.0f} s ago: {group}")
+    check(asks_for_owner(waiting.WaitingItem("question", "k"), "1", NOW) == "needs_you", "without a time it is not old")
+
+
+async def test_waits() -> None:
+    print("\nWhat goes on by itself")
+    with stage() as (s, t):
+        with_waits(s, t)
+        w = await world(s)
+        home, repo = w.home(), w.repo("lighthouse")
+        rests = {x["thread_id"]: x for x in home["resting"]}
+        rows = {x["thread_id"]: x for x in home["waiting"]}
+
+        def rest(name: str) -> tuple:
+            got = rests.get(t[name]) or {}
+            return tuple(got.get(x) for x in ("why", "what", "since", "until", "count", "can"))
+
+        both = ["start_now", "stop_waiting"]
+        for name, want in {
+            "wait_wake": ("wake", "The paint has to dry", NOW - 40 * MIN, NOW + 3 * HOUR, 0, both),
+            # When it gives up is not when the job ends.
+            "wait_watch": ("watch", "Horn test, 45%", NOW - 12 * MIN, None, 0, both),
+            "wait_usage": ("usage", "Count them", NOW - 10 * MIN, NOW + 2 * HOUR, 0, both),
+            "wait_brake": ("brake", "Compare the third one too", NOW - 20 * MIN, None, 0, both),
+            "wait_others": ("others", "", NOW - 29 * MIN, None, 1, []),
+        }.items():
+            check(w._states[t[name]] == "resting" and rest(name) == want, f"{name}: {want[0]}", rest(name))
+            check(t[name] not in rows, f"{name}: does not ask as well")
+            check(w.thread(t[name], page())["resting"] == rests[t[name]], f"{name}: the session says the same")
+            check(w.thread(t[name], page())["actions"]["later"] is None, f"{name}: nothing to put off")
+        check({x["thread_id"] for x in repo["resting"]} == {tid for tid, x in rests.items() if x["repo"] == "lighthouse"} and len(repo["resting"]) == 6,
+              "its project lists the same ones", repo["resting"])
+        family = next(f for f in repo["families"] if f["parent"]["id"] == t["wait_others"])
+        check(family["counts"]["resting"] == 1 and family["counts"]["done"] == 1, "a helper that rests is counted as that", family["counts"])
+
+        print("\nWhat was going to and did not, and what only the owner ends")
+        for name, kind, since, detail in (("wait_late", "late_wait", NOW - 40 * MIN, "Fog"),
+                                          ("wait_owner", "owner_wait", NOW - 90 * MIN, "Your login at the glass shop")):
+            row = rows.get(t[name]) or {}
+            check((row.get("kind"), row.get("since"), row.get("detail")) == (kind, since, detail), f"{name}: asks", row)
+            got = w.thread(t[name], page())
+            check(w._states[t[name]] == "your_turn" and t[name] not in rests, f"{name}: it is the owner's turn", w._states[t[name]])
+            check(got["resting"]["can"] == both and got["actions"]["later"] == {"until": None}, f"{name}: its wait can still be ended", got["resting"])
+        check(rows[t["wait_pick"]]["kind"] == "start_pick" and w._states[t["wait_pick"]] == "waiting", "a start that asks when to go", rows.get(t["wait_pick"]))
+        check(rows[t["wait_nudge"]]["kind"] == "your_turn" and w.thread(t["wait_nudge"], page())["resting"] is None,
+              "a nudge is nothing a session waits for", rows.get(t["wait_nudge"]))
+
+        print("\nAfter two days")
+        archive = {e["thread"]["id"]: e["thread"] for e in all_archive(w, "lighthouse")}
+        for name, state in (("wait_old_question", "waiting"), ("wait_old_failure", "failed"), ("wait_old_pick", "waiting")):
+            check(t[name] not in rows and archive.get(t[name], {}).get("state") == state, f"{name}: in the archive, with its mark", w._states[t[name]])
+
+        print("\nWhen it is time")
+        for minutes, state in ((5, "resting"), (15, "your_turn")):
+            s.now = NOW + 3 * HOUR + minutes * MIN
+            check((await world(s))._states[t["wait_wake"]] == state, f"{minutes} minutes past its time: {state}")
+        held = usage_brake.Decision(holding=True, reason="weekly", lifts_at=datetime.fromtimestamp(NOW + 30 * HOUR, tz=timezone.utc))
+        with patched(usage_brake, holding_now=lambda _store: held):
+            w = await world(s)
+            rests = {x["thread_id"]: x for x in w.home()["resting"]}
+            check(w._states[t["wait_wake"]] == "resting" and (rests[t["wait_wake"]]["why"], rests[t["wait_wake"]]["until"]) == ("brake", NOW + 30 * HOUR),
+                  "unless the weekly brake holds it", rests.get(t["wait_wake"]))
+        s.now = NOW
+        s.wake(t["wait_wake"], -11 * MIN, "The paint has to dry", owner_started=True)
+        s.watch(t["wait_wake"], HOUR, "Paint", until=-11 * MIN)
+        check((await world(s))._states[t["wait_wake"]] == "your_turn", "a watch that nobody looks at any more is late too")
+
+        print("\nWhat goes before it")
+        one = t["wait_watch"]
+        s.live(s.run(one, "running", ago=MIN, id="q-201"), one, MIN)
+        w = await world(s)
+        check(w._states[one] == "running" and one not in {x["thread_id"] for x in w.home()["resting"]} and w.thread(one, page())["resting"] is None,
+              "a run, and then there is nothing to end")
+        two = t["wait_wake"]
+        s.store.delete_watch(next(x.id for x in s.store.list_watches() if x.channel_id == two))
+        s.wake(two, HOUR, "The paint has to dry")
+        s.run(two, ago=30 * MIN, needs_input=True, summary="Red or blue?")
+        w = await world(s)
+        check(w._states[two] == "waiting" and w.thread(two, page())["resting"]["why"] == "wake", "a question, and its wait can still be ended", w._states[two])
+        s.run(two, "failed", ago=20 * MIN)
+        check((await world(s))._states[two] == "failed", "a failure")
+        s.run(two, "killed", ago=10 * MIN)
+        check((await world(s))._states[two] == "killed", "a run that was stopped")
+        s.run(two, ago=5 * MIN)
+        snooze.put_off(s.store, t["wait_late"], NOW + HOUR, now=NOW)
+        w = await world(s)
+        check((w._states[two], w._states[t["wait_late"]]) == ("resting", "snoozed"), "and a late one can be put off", w._states[t["wait_late"]])
 
 
 async def test_families() -> None:
@@ -1924,7 +2024,7 @@ async def test_families() -> None:
     with stage() as (s, t):
         w = await world(s)
         family = next(f for f in w.home()["families"] if f["parent"]["id"] == t["parent"])
-        check(family["counts"] == {"running": 1, "needs_you": 0, "your_turn": 0, "failed": 1, "snoozed": 0, "done": 4}, "its members are counted by state", family["counts"])
+        check(family["counts"] == {"running": 1, "resting": 0, "needs_you": 0, "your_turn": 0, "failed": 1, "snoozed": 0, "done": 4}, "its members are counted by state", family["counts"])
         check({m["id"] for m in family["active"]} == {t["busy_child"], t["failed_child"]}, "what is going on is listed")
         check(sorted(family["done"], key=str) == sorted([
             {"round": 1, "repo": "harbor", "count": 1}, {"round": 1, "repo": "orchard", "count": 1},
@@ -2012,7 +2112,7 @@ async def test_archive() -> None:
             repo = w.repo(name)
             entries = all_archive(w, name)
             ids = [e["thread"]["id"] for e in entries]
-            shown = {i["thread_id"] for i in repo["waiting"]} | {x["thread_id"] for x in repo["running"]} | {f["parent"]["id"] for f in repo["families"]}
+            shown = {x["thread_id"] for key in ("waiting", "running", "resting") for x in repo[key]} | {f["parent"]["id"] for f in repo["families"]}
             inside = {m for r, all_ in w._members.items() if w._repo_of(r) == name for m in all_}
             own = {tid for tid in s.projects[name].threads}
             check(len(ids) == len(set(ids)) == repo["archive"]["count"], f"{name}: every line once, and the count is right", len(ids))
@@ -2050,7 +2150,7 @@ async def test_archive() -> None:
         repos = {r["name"]: r for r in w.home()["repos"]}
         check(repos["lantern"]["hidden"] and not repos["harbor"]["hidden"], "hidden is said, not left out")
         check(repos["harbor"]["description"].startswith("Berth planning"), "a project says what it is")
-        check(repos["orchard"]["running"] == 2 and repos["orchard"]["waiting"] == 2, "what is going on is counted", repos["orchard"])
+        check(repos["orchard"]["running"] == 2 and repos["orchard"]["waiting"] == 1, "what is going on is counted", repos["orchard"])
         usage = w.home()["usage"][0]
         check(usage["scoped"] == [{"name": "Largest model", "pct": 80.0, "resets_at": None}] and usage["session_resets_at"] == NOW + 2 * HOUR,
               "the limits are in the answer", usage)
@@ -2504,6 +2604,10 @@ async def answers() -> str:
             value["after_sending"] = await get(f"threads/{t['question']}")
             with_actions(s, t)
             value["with_actions"] = {name: await get(f"threads/{t[name]}") for name in t if name.startswith("act_")}
+            with_waits(s, t)
+            server._source.drop()
+            value["with_waits"] = {"repo": await get("repos/lighthouse"), "home": await get("home"),
+                                   "threads": {name: await get(f"threads/{t[name]}") for name in t if name.startswith("wait_")}}
             value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "instance_id": "t-95"}))[1])
             value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "instance_id": "t-90"}))[1])
             for name, hours in (("question", 3), ("turn", 12)):
@@ -2552,7 +2656,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -2566,6 +2670,7 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         s.look = lambda: replace(real_look(), now=time.time())  # type: ignore[method-assign]
         s.ago = lambda: s.now - time.time()
         with_actions(s, t)
+        with_waits(s, t)
         inbox = Postbox(s)
         inbox.act_secs = 4.0
         with_pictures(s, t, inbox)

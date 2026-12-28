@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+### Added
+- **A group "Waiting" in the own app**, for a session that goes on by itself and needs nothing from you: it wakes at a time, watches a job, or its start is held by the usage limit, the weekly brake or a restart. The line says what it waits for and until when ("Wakes at 14:20", "Test run, 12 min", "Usage limit, back at 16:00"). A session that waits for others it started stays under "working" while those run. The other way around, something that should have started more than ten minutes ago comes back to your list and says so.
+- **A session can say that its wait needs you.** `/wake` and `/watch` take `needs=you`, for a wait that only ends when you do something, such as a login. It then stays in your list. Nothing is read from what a session writes in prose.
+- **A start that asks you when to go now shows in the own app too.** Only its card in Discord knew of it before.
+
+### Changed
+- **One list in the own app instead of "Needs you" and "Your turn".** Everything that waits for you is in it, the newest on top, one row for a session with everything it started. Amber is only for what needs an answer or a decision. What is working, what is waiting and what waits outside a session (a deploy, an update, an account) are thin lines above the list that open with a tap.
+- **Everything leaves that list after two days**, also a question or a failure. It keeps its mark in the archive of its project until somebody replies. The lists in Discord are the same as before.
+
+### Fixed
+- **Arming a watch no longer deletes a thread's daily nudge.** Taking back a thread's wake removed every planned start of that thread, so a nudge from `config/nudges.json` was gone until the next restart.
+
 ## v0.102.64, Pictures in the own app, and a session opens at its latest answer (2026-12-28)
 
 ### Added

@@ -43,10 +43,12 @@ from urllib.parse import urlsplit
 import discord
 
 from bot import config
+from bot.app_server import capture, resting
 from bot.app_server.events import PictureRef
 from bot.app_server.inbox import (
     ACTIONS, HEAR_SECS, HELD, NO_VOICE, SENT, Action, Clip, NotSent, Picture, Settings, Start, State,
 )
+from bot.app_server.model import INBOX_FOR
 from bot.discord import attachments, inbound, mirror, secret_door
 from bot.discord.access import AccessResult
 from bot.engine import live_state, quiet, recap, snooze, waiting
@@ -81,6 +83,22 @@ _ENDINGS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a"}
 _FILE_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
 
 OWNER = AccessResult(allowed=True, is_owner=True)
+
+
+class _AnyBranch(waiting.GitReader):
+    """Git may not run on the loop. A branch that might ask counts as asking."""
+
+    def branch_exists(self, *_: str) -> bool:
+        return True
+
+    def is_ancestor(self, *_: str) -> bool:
+        return False
+
+    def ahead(self, *_: str) -> int:
+        return 1
+
+
+_ANY_BRANCH = _AnyBranch()
 
 # What each one is called on a button in Discord.
 _BUTTONS: dict[Action, str] = {"merge": "merge", "discard": "discard", "stop": "kill"}
@@ -251,6 +269,8 @@ class AppInbox:
                 raise NotSent("bad_request", f"Pick a time that is still to come, at most {snooze.MAX_DAYS} days away.")
             if any(self._runs_here(thread_id, i) for i in self._bot._runner.tracked_ids):
                 raise NotSent("stale", "This session is working, so there is nothing to put off yet.")
+            if self._only_rests(thread_id, now):
+                raise NotSent("stale", "This session goes on by itself, so there is nothing to put off.")
         store = self._bot._store
         quiet.note_owner_seen(store)
         if until is None:
@@ -332,6 +352,22 @@ class AppInbox:
         if record:
             return SENT
         return HELD if send and send.held else None
+
+    def _look(self, now: float) -> capture.Capture:
+        """What the app is shown, as it is this moment."""
+        bot = self._bot
+        return capture.take(store=bot._store, runner=bot._runner,
+                            forum_projects=bot._forums.forum_projects, now=now)
+
+    def _only_rests(self, thread_id: str, now: float) -> bool:
+        """It starts by itself later, and nothing in it asks for the owner."""
+        cap = self._look(now)
+        rests = resting.sort_out(cap)
+        if thread_id in rests.starts:
+            return True
+        return thread_id in rests.waits and not any(
+            item.thread_id == thread_id for item in waiting.collect(
+                self._bot._store, cap.threads, now=now, git=_ANY_BRANCH, also=rests.asks, inbox_for=INBOX_FOR))
 
     # --- a new session ---
 

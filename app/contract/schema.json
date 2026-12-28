@@ -143,6 +143,74 @@
       "additionalProperties": false,
       "description": "Put off by the owner. It comes back by itself, sooner when something new happens."
     },
+    "RestingItem": {
+      "type": "object",
+      "properties": {
+        "thread_id": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "wake",
+            "watch",
+            "usage",
+            "brake",
+            "restart",
+            "others"
+          ],
+          "description": "What it waits for: a time it set itself (`wake`), a job it watches, the usage limit, the weekly brake, a restart of the bot, or helpers it started."
+        },
+        "what": {
+          "type": "string",
+          "description": "One line: why it waits, the name of the job, or what it is going to do."
+        },
+        "since": {
+          "type": "number"
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When it goes on. Null when nobody can say."
+        },
+        "count": {
+          "type": "integer",
+          "description": "For `others`: how many of them are not done."
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "start_now",
+              "stop_waiting"
+            ]
+          },
+          "description": "What the owner can do about it now."
+        }
+      },
+      "required": [
+        "thread_id",
+        "repo",
+        "title",
+        "why",
+        "what",
+        "since",
+        "until",
+        "count",
+        "can"
+      ],
+      "additionalProperties": false,
+      "description": "A session that goes on by itself: nothing works on it now, and nothing asks for the owner. The app calls this \"Waiting\". It is the state `resting`, and not `waiting`, which is the opposite: that one needs the owner."
+    },
     "ScopedUsage": {
       "type": "object",
       "properties": {
@@ -258,7 +326,7 @@
         },
         "waiting": {
           "type": "integer",
-          "description": "What needs the owner here. `your_turn` is not in this count."
+          "description": "What needs the owner here. A session that only answered is not in this count."
         },
         "last_activity_at": {
           "type": [
@@ -331,7 +399,7 @@
         "state"
       ],
       "additionalProperties": false,
-      "description": "A run that is going right now, or waits for its place."
+      "description": "A run that is going right now, or waits for its place in the runner."
     },
     "ThreadState": {
       "type": "string",
@@ -341,6 +409,7 @@
         "waiting",
         "your_turn",
         "snoozed",
+        "resting",
         "completed",
         "failed",
         "killed",
@@ -490,6 +559,9 @@
               "type": "integer",
               "description": "Queued ones too."
             },
+            "resting": {
+              "type": "integer"
+            },
             "needs_you": {
               "type": "integer"
             },
@@ -508,6 +580,7 @@
           },
           "required": [
             "running",
+            "resting",
             "needs_you",
             "your_turn",
             "failed",
@@ -522,7 +595,7 @@
           "items": {
             "$ref": "#/definitions/ThreadSummary"
           },
-          "description": "Every member that is not done, failed ones too."
+          "description": "Every member that is not done, failed and resting ones too."
         },
         "done": {
           "type": "array",
@@ -598,13 +671,21 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/WaitingItem"
-          }
+          },
+          "description": "Only what still asks. An older one has its mark in the archive."
         },
         "running": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/LiveSession"
           }
+        },
+        "resting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestingItem"
+          },
+          "description": "One for each thread that rests."
         },
         "snoozed": {
           "type": "array",
@@ -618,13 +699,14 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the three above."
+          "description": "Families with a member, or a parent, that is in one of the four above."
         }
       },
       "required": [
         "generated_at",
         "waiting",
         "running",
+        "resting",
         "snoozed",
         "families"
       ],
@@ -642,13 +724,21 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/WaitingItem"
-          }
+          },
+          "description": "Only what still asks. An older one has its mark in the archive."
         },
         "running": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/LiveSession"
           }
+        },
+        "resting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestingItem"
+          },
+          "description": "One for each thread that rests."
         },
         "snoozed": {
           "type": "array",
@@ -662,7 +752,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the three above."
+          "description": "Families with a member, or a parent, that is in one of the four above."
         },
         "usage": {
           "type": "array",
@@ -689,6 +779,7 @@
         "families",
         "generated_at",
         "repos",
+        "resting",
         "running",
         "settings",
         "snoozed",
@@ -864,13 +955,21 @@
           "type": "array",
           "items": {
             "$ref": "#/definitions/WaitingItem"
-          }
+          },
+          "description": "Only what still asks. An older one has its mark in the archive."
         },
         "running": {
           "type": "array",
           "items": {
             "$ref": "#/definitions/LiveSession"
           }
+        },
+        "resting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/RestingItem"
+          },
+          "description": "One for each thread that rests."
         },
         "snoozed": {
           "type": "array",
@@ -884,7 +983,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the three above."
+          "description": "Families with a member, or a parent, that is in one of the four above."
         },
         "repo": {
           "$ref": "#/definitions/RepoSummary"
@@ -894,7 +993,7 @@
           "items": {
             "$ref": "#/definitions/ThreadSummary"
           },
-          "description": "The threads behind the three lists above, and those that are pinned. Members of a family in `families` are inside that family and not in here."
+          "description": "The threads behind the four lists above, and those that are pinned. Members of a family in `families` are inside that family and not in here."
         },
         "archive": {
           "type": "object",
@@ -979,6 +1078,7 @@
         "generated_at",
         "live_page",
         "repo",
+        "resting",
         "running",
         "settings",
         "snoozed",
@@ -1193,6 +1293,17 @@
             }
           ]
         },
+        "resting": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RestingItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What it waits for by itself. Also there when that is late, or when only the owner can end it, so that it can still be started or stopped here."
+        },
         "actions": {
           "$ref": "#/definitions/ThreadActions"
         },
@@ -1229,6 +1340,7 @@
         "latest_id",
         "log_started_at",
         "live",
+        "resting",
         "actions",
         "family",
         "settings",

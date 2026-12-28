@@ -394,7 +394,7 @@ def fixture_state() -> dict:
         armed_at="2026-10-11T08:00:00+00:00",
         timeout_at="2026-10-11T14:00:00+00:00", every_secs=240,
         heartbeat_msg_id="hb-555", last_beat_at="2026-10-11T09:00:00+00:00",
-        repo_name="alpha", repo_path=f"{R}/repos/alpha", asks_owner=True,
+        repo_name="alpha", repo_path=f"{R}/repos/alpha", asks_owner=True, progress="45%",
     )
     return {
         "instances": [full_instance().to_dict(), sparse_instance().to_dict()],

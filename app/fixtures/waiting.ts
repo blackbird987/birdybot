@@ -1,5 +1,6 @@
-import type { SnoozedItem, WaitingItem } from "../contract";
+import type { RestingItem, SnoozedItem, WaitingItem } from "../contract";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW, threadUrl } from "./build";
+import { MOSS_PAGES } from "./families";
 
 type Row = [kind: string, repo: string | null, title: string, detail: string, since: number | null];
 
@@ -45,9 +46,12 @@ const rows: Row[] = [
   ["your_turn", "orchard-cam", "Count the apples", "Answered: 212 on camera 2", daysAgo(16)],
   // A kind a later bot could send.
   ["calendar_conflict", "harbor", "Two inspections on one morning", "Friday 9:00", minutesAgo(48)],
+  ["start_pick", "moss-atlas", "Redraw all the maps", "Redraw the maps with the new colours", minutesAgo(14)],
+  ["late_wait", "copper-fox", "Snow report at noon", "Read the snow report of noon", hoursAgo(2)],
+  ["owner_wait", "kettle", "Parts for the new lid", "Tell me when the parts are in", hoursAgo(3)],
 ];
 
-const NO_THREAD = new Set(["update_ready", "account"]);
+const NO_THREAD = new Set(["update_ready", "account", "deploy", "peer_run_once"]);
 
 /** What waits on the made-up owner: every known kind, and one that is not. */
 export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, since], n) => ({
@@ -63,6 +67,22 @@ export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, sinc
   // The update has a card in the bot's own channel, the account has nothing.
   discord_url: kind === "account" ? null : threadUrl(fakeId(kind === "update_ready" ? 99 : 300 + n)),
 }));
+
+const rest = (
+  n: number, repo: string, title: string, why: RestingItem["why"], what: string, since: number, until: number | null,
+  can: RestingItem["can"] = ["start_now", "stop_waiting"], count = 0,
+): RestingItem => ({ thread_id: fakeId(n), repo, title, why, what, since, until, count, can });
+
+/** They go on by themselves, each for another reason. */
+export const resting: RestingItem[] = [
+  rest(380, "tide-tables", "Tides of the new year", "wake", "the yearly figures should be out", hoursAgo(2), NOW + 1.5 * 3600),
+  rest(381, "harbor", "Full test of the crane log", "watch", "Crane log test, 45%", minutesAgo(12), null),
+  rest(382, "moss-atlas", "Names for the last twelve mosses", "usage", "Look up the last twelve names", minutesAgo(48), NOW + 2.2 * 3600),
+  rest(383, "copper-fox", "Weekly check of the trails", "brake", "Check which trails are closed", hoursAgo(5), NOW + 2.6 * 86400),
+  // Its family works, so it is not under Waiting.
+  rest(5000, "moss-atlas", MOSS_PAGES.title, "others", "", minutesAgo(4), null, [], 3),
+  rest(384, "kettle", "Shorter manual", "restart", "Make the manual one page", minutesAgo(1), null, []),
+];
 
 /** Put off, the first to come back first. */
 export const snoozed: SnoozedItem[] = [

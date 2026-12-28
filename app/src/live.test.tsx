@@ -220,7 +220,7 @@ describe("connecting this device", () => {
     await act(() => new Promise((done) => setTimeout(done, 30)));
     expect(calls).toEqual([]);
     connect();
-    await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+    await screen.findByRole("heading", { level: 2, name: "Inbox" });
     expect(calls[0]!.path).toBe("pair");
     expect(calls[0]!.init.method).toBe("POST");
     expect(JSON.parse(String(calls[0]!.init.body))).toEqual({ code: CODE, name: expect.any(String) });
@@ -254,7 +254,7 @@ describe("connecting this device", () => {
     handler = usual;
     fireEvent.change(codeField(), { target: { value: CODE } });
     connect();
-    await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+    await screen.findByRole("heading", { level: 2, name: "Inbox" });
   });
 
   it("works with a link that is opened while the app is", async () => {
@@ -303,7 +303,7 @@ function talk() {
   r.add(28, "result", "First answer.", { status: "completed", buttons: [] }, { msg: 3, run: "q-1" });
   const page = (more: Partial<ThreadResponse> = {}): ThreadResponse => ({
     thread: TALK, events: [...r.events], next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
-    latest_id: r.events.at(-1)!.id, log_started_at: null, live: null,
+    latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, resting: null,
     actions: { stop: null, branch: null, later: null }, family: null, live_page: false, voice: true, settings: settings(), ...more,
   });
   return { r, page };
@@ -439,7 +439,7 @@ describe("a page that is open", () => {
         <App />
       </DataContext>,
     );
-    await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+    await screen.findByRole("heading", { level: 2, name: "Inbox" });
     act(() => void window.dispatchEvent(new Event("online")));
     expect(asked).toBe(1);
   });
@@ -538,7 +538,7 @@ const say = (text: string) => {
 const onTheWay = () => screen.queryByRole("region", { name: "Sent from here" });
 const again = () => fireEvent.click(screen.getByRole("button", { name: "Try again" }));
 /** The home page, by the group that is always on it. */
-const home = () => screen.findByRole("heading", { level: 2, name: /Needs you/ });
+const home = () => screen.findByRole("heading", { level: 2, name: "Inbox" });
 const goTo = (href: string) => act(() => void (window.location.hash = href));
 async function open() {
   goTo(threadHref(TALK.id));
@@ -1330,7 +1330,7 @@ describe("a question with answers to tap", () => {
     expect(told[1]).toEqual(told[0]);
   });
 
-  it("is what its card on the home page leads to, also when one of a family asks", async () => {
+  it("is what its row on the home page leads to, also when one of a family asks", async () => {
     const asker = busyHome.waiting.find((w) => w.kind === "choice_pick")!;
     const { parent, active } = busyHome.families[0]!;
     for (const thread of [TALK, active.find((t) => t.id !== parent.id)!]) {
@@ -1338,9 +1338,11 @@ describe("a question with answers to tap", () => {
       const threads = thread === TALK ? [TALK] : [];
       handler = (path, init) => (path === "home" ? { body: { ...busyHome, threads, waiting } } : usual(path, init));
       start(homeHref(), paired());
-      const link = await screen.findByRole("link", { name: "Answer here" });
+      const list = within((await home()).closest("section")!);
+      const link = list.getByRole("link", { name: thread.title });
       expect(link.getAttribute("href")).toBe(threadHref(thread.id));
-      expect(screen.queryByRole("link", { name: "Answer in Discord" })).toBeNull();
+      expect(list.getByText(new RegExp(asker.detail.slice(0, 20)))).toBeTruthy();
+      expect(list.queryByText(`from ${parent.title}`, { exact: false }) !== null).toBe(thread !== TALK);
       cleanup();
     }
   });
@@ -1603,7 +1605,7 @@ describe("merge, discard and stop", () => {
     const waiting = busyHome.waiting.filter((w) => w.kind === "merge_held" || w.kind === "ready_to_merge").slice(0, 1);
     handler = (at, init) => (at === "home" ? { body: { ...busyHome, families: [], threads: [], waiting } } : usual(at, init));
     start(homeHref(), paired());
-    const link = await screen.findByRole("link", { name: "Decide here" });
+    const link = within((await home()).closest("section")!).getByRole("link", { name: waiting[0]!.title });
     expect(link.getAttribute("href")).toBe(threadHref(waiting[0]!.thread_id!));
   });
 });

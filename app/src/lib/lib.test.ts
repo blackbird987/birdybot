@@ -124,7 +124,7 @@ it("finds the line that says something", () => {
 describe("waiting items", () => {
   it("sorts by kind, then the longest wait, and unknown kinds last", () => {
     const sorted = sortWaiting(busyHome.waiting);
-    expect(sorted).toHaveLength(40);
+    expect(sorted).toHaveLength(43);
     expect(sorted.at(-1)!.kind in WAITING_KINDS).toBe(false);
     const known = Object.keys(WAITING_KINDS);
     const ranks = sorted.slice(0, -1).map((item) => known.indexOf(item.kind));

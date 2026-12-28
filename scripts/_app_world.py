@@ -32,7 +32,7 @@ from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, Clip, NotSent, Picture, Settings, Start, State
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
-from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
+from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord.forums import ForumProject, ThreadInfo
 from bot.engine import live_state, snooze
 from bot.engine.branch_actions import announce_branch_action
@@ -207,7 +207,27 @@ class Stage:
                      [{"label": b.label, "data": b.callback_data} for b in row] for row in merge_failed_button_specs(instance_id)])
 
     def queue(self, *entries: dict) -> None:
-        config.USAGE_QUEUE_FILE.write_text(json.dumps(entries), encoding="utf-8")
+        """These too, after what is held already."""
+        file = config.USAGE_QUEUE_FILE
+        before = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
+        file.write_text(json.dumps([*before, *entries]), encoding="utf-8")
+
+    def held(self, tid: str, qid: str, ago: float, prompt: str, *, until: float = 0.0, **fields: object) -> None:
+        """A start that is held, as the usage gate and the brake write it down."""
+        self.queue({"qid": qid, "channel_id": tid, "message_id": f"7{qid}", "lane": "", "status": "queued", "type": "text",
+                    "source": "user_message", "repo_name": self.info(tid)[0], "user_id": "", "user_name": "owner", "is_owner": True,
+                    "image_paths": [], "prompt": prompt, "created_at": iso(self.now - ago), "run_at": iso(self.now + until)} | fields)
+
+    def wake(self, tid: str, until: float, reason: str = "", **fields: object) -> None:
+        """A wake that the session set for itself. ``until`` is in seconds from now."""
+        self.store.add_wake("Look again.", tid, iso(self.now + until), self.info(tid)[0], reason=reason, **fields)
+
+    def nudge(self, tid: str, until: float) -> None:
+        self.store.upsert_nudge(f"nudge-{tid}", "Is there anything new?", tid, int(DAY), iso(self.now + until), self.info(tid)[0])
+
+    def watch(self, tid: str, ago: float, label: str, until: float = 4 * HOUR, **fields: object) -> None:
+        self.store.add_watch(Watch(id="", channel_id=tid, prompt="Read the result.", label=label, pid=1, repo_name=self.info(tid)[0],
+                                   armed_at=iso(self.now - ago), timeout_at=iso(self.now + until), **fields))
 
     def result(self, project: str, card: str, ago: float, every: float | None = None, **fields: object) -> Path:
         """A section of the project's Live page. ``ago`` is the age of what is in it."""
@@ -520,8 +540,7 @@ def invented(folder: Path, now: float) -> tuple[Stage, dict[str, str]]:
     s.track("chain:t-70")
     t["held"] = s.thread("harbor", "Print the week on one page", 26 * HOUR, human=5 * MIN)
     s.past(t["held"], 25 * HOUR, summary="The page is too wide for A4.")
-    s.queue({"qid": "ab12", "channel_id": t["held"], "lane": "drain", "status": "queued", "source": "user_message",
-             "prompt": "Make it fit on A4", "created_at": iso(now - 5 * MIN), "run_at": iso(now)})
+    s.held(t["held"], "ab12", 5 * MIN, "Make it fit on A4", lane="drain")
 
     # Waiting for the owner.
     t["question"] = s.thread("harbor", "Which harbors come first", 7 * HOUR, turn=100 * MIN, human=3 * HOUR,
@@ -651,6 +670,51 @@ def with_actions(s: Stage, t: dict[str, str]) -> None:
     t["act_parked"] = s.thread("ropewalk", "Weigh a rope by its length", 8 * HOUR, human=10 * MIN)
     s.run(t["act_parked"], "failed", ago=10 * MIN, id="q-96", error="Out of usage.",
           cooldown_retry_at=iso(s.now + HOUR), cooldown_channel_id=t["act_parked"])
+
+
+def with_waits(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with a thread for everything that can go on by itself,
+    and for what became too old to ask. The app is held to the same cases."""
+    s.project("lighthouse", "The lamp, the horn and who polishes them.")
+
+    def answered(key: str, topic: str, ago: float, said: str, **fields: object) -> str:
+        t[key] = s.thread("lighthouse", topic, ago + HOUR, turn=ago, human=ago + 30 * MIN)
+        s.say(t[key], "inbound", f"{topic}, please.", ago + 30 * MIN, actor="owner", source="user_message",
+              message_id=s.id_at(ago + 30 * MIN))
+        run = s.run(t[key], **({"status": "completed", "ago": ago, "summary": said} | fields))
+        s.say(t[key], "result", said, ago, message_id=s.id_at(ago), instance_id=run.id, status=run.status.value,
+              origin="direct", shape="inline", meta={})
+        return t[key]
+
+    s.wake(answered("wait_wake", "Paint the door", 40 * MIN, "The first coat is on."), 3 * HOUR, "The paint has to dry")
+    s.watch(answered("wait_watch", "Test the horn all night", 12 * MIN, "The long test runs."), 12 * MIN, "Horn test", progress="45%")
+    s.held(answered("wait_usage", "Count the ships of a year", 3 * HOUR, "Say the word and I count them."), "u1", 10 * MIN,
+           "Count them", until=2 * HOUR)
+    s.held(answered("wait_brake", "Compare three lamps", 5 * HOUR, "Two of them are on paper."), "b1", 20 * MIN,
+           "Compare the third one too", lane="brake")
+
+    # It answered, and its helpers did not. One of them rests itself.
+    parent = answered("wait_others", "A new roof", 30 * MIN, "Two helpers look at it.")
+    child = s.thread("lighthouse", "Which slates", 29 * MIN, parent_thread_id=parent)
+    s.run(child, ago=25 * MIN, summary="The shop opens at nine.")
+    s.wake(child, 5 * HOUR, "The shop is closed")
+    done = s.thread("lighthouse", "How many slates", 29 * MIN, parent_thread_id=parent)
+    s.run(done, ago=20 * MIN, summary="Four hundred.")
+
+    # It should have gone on, and did not.
+    s.wake(answered("wait_late", "Is the fog gone", 2 * HOUR, "I look again in an hour."), -40 * MIN, "Fog")
+    s.wake(answered("wait_owner", "Order new glass", 90 * MIN, "It needs your login first."), 6 * HOUR,
+           "Your login at the glass shop", asks_owner=True)
+    # A nudge is nothing it waits for.
+    s.nudge(answered("wait_nudge", "The daily look at the lamp", 4 * HOUR, "The lamp is fine."), 20 * HOUR)
+    s.held(answered("wait_pick", "Polish the brass", 6 * HOUR, "Shall I?"), "p1", 15 * MIN, "Yes, all of it", until=HOUR,
+           status="awaiting_choice")
+
+    # Nobody replied for more than two days.
+    answered("wait_old_question", "The name of the boat", 3 * DAY, "Which name shall it have?", needs_input=True)
+    answered("wait_old_failure", "Measure the tide", 2.5 * DAY, "The tide table is gone.", status="failed", error="The tide table is gone.")
+    s.store.put_choice_offer(answered("wait_old_pick", "A colour for the tower", 4 * DAY, "Red or white?"), {
+        "instance_id": "q-1", "msg_id": "42", "labels": ["Red", "White"], "repo": "lighthouse", "offered_at": s.now - 4 * DAY})
 
 
 def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:

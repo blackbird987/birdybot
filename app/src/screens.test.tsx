@@ -7,13 +7,16 @@ import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD, BOOKLET, MOSS_PAGES } from "../fixtures/families";
 import { BLANK_REPO, BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, ODD_THREAD, OLD_THREAD, repoPage, summaries, threads } from "../fixtures/home";
 import { RESULTS_REPO, WATCH_REPO } from "../fixtures/live";
+import { resting as allResting } from "../fixtures/waiting";
 import { App } from "./app";
 import { CopyButton } from "./components/copy-button";
 import { Markdown } from "./components/markdown";
 import { type AppData, DataContext } from "./lib/data";
+import { clock } from "./lib/format";
 import { backAt } from "./lib/later";
+import { restText } from "./lib/resting";
 import { askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, repoHref, rowHref, threadHref } from "./lib/router";
-import { waitingGroup } from "./lib/sessions";
+import { askedAt, groupSessions, waitingGroup } from "./lib/sessions";
 import { RowFacts } from "./screens/live";
 
 window.scrollTo = vi.fn() as typeof window.scrollTo;
@@ -130,11 +133,14 @@ describe("an answer", () => {
 });
 
 describe("home", () => {
+  // The one whose helpers still work is not among them.
+  const resting = allResting.filter(({ why }) => why !== "others");
+
   it("shows all that waits on request, but for what waits too long", async () => {
     const container = await open(homeHref());
     for (let button; (button = screen.queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
     openAll(container);
-    expect(busyHome.waiting).toHaveLength(40);
+    expect(busyHome.waiting).toHaveLength(43);
     const text = container.textContent!;
     for (const item of busyHome.waiting) {
       if (waitingGroup(item, NOW)) expect(text).toContain(item.title);
@@ -145,10 +151,41 @@ describe("home", () => {
     expectHarmless(container);
   });
 
-  it("puts what needs you first, then your turn, and what runs in one line", async () => {
+  it("has one line each for what works, what waits and what is not a session, and then the one list", async () => {
     await open(homeHref());
-    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
-    expect(names).toEqual(["Needs you", "Your turn", "5 working, 1 stalled", "2 snoozed", "Projects", "Usage"]);
+    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/[^\d:]\d$/, "").trim());
+    expect(names).toEqual([
+      "5 working, 1 stalled",
+      `${resting.length} waiting, next at ${clock(Math.min(...resting.flatMap(({ until }) => until ?? [])))}`,
+      "1 bot update, 1 question from another machine, 1 deploy, 1 account",
+      "Inbox", "2 snoozed", "Projects", "Usage",
+    ]);
+    // They are closed, so what asks is still what you see first.
+    for (const line of names.slice(0, 3)) expect(screen.getByRole("button", { name: line }).getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("has what needs you and what is your turn in that list, the newest first", async () => {
+    await open(homeHref());
+    const list = screen.getByRole("heading", { level: 2, name: "Inbox" }).closest("section")!;
+    for (let button; (button = within(list).queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
+    const rows = [...list.querySelectorAll("li, section")].filter((row) => row.querySelector("h3"));
+    expect(rows.length).toBeGreaterThan(10);
+    const groups = groupSessions(busyHome);
+    const times = groups.inbox.map((entry) => askedAt(entry)!);
+    expect(times).toEqual(times.toSorted((a, b) => b - a));
+    const kinds = new Set(groups.inbox.flatMap(({ waiting }) => waiting.map((item) => waitingGroup(item, NOW))));
+    expect([...kinds].sort()).toEqual(["needs_you", "your_turn"]);
+  });
+
+  it("says why a session waits and until when", async () => {
+    await open(homeHref());
+    const line = screen.getByRole("button", { name: /^\d+ waiting/ });
+    fireEvent.click(line);
+    const text = line.closest("section")!.textContent!;
+    for (const item of resting) {
+      expect(text).toContain(item.title);
+      expect(text).toContain(restText(item, NOW));
+    }
   });
 
   it("has what is put off in one closed line, that says when it comes back", async () => {
@@ -188,7 +225,6 @@ describe("a project", () => {
     await waitFor(() => expect(screen.queryByText("Loading")).toBeNull());
     expectHarmless(container);
     const ids = threadIds(container);
-    // A card has two ways in, its title and a button.
     for (const id of new Set(ids)) expect(await fixtureData.thread(id, {}), id).not.toBeNull();
   });
 
@@ -196,7 +232,8 @@ describe("a project", () => {
     await open(repoHref(BUSY_REPO));
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
     expect(names.slice(-2)).toEqual(["Archive", "Branches and merges"]);
-    expect(names[0]).toBe("Needs you");
+    expect(names).toContain("Inbox");
+    expect(names).not.toContain("Needs you");
     // What runs is one line, that opens.
     expect(names).not.toContain("Running");
     expect(screen.getByRole("button", { name: /\d+ working/ }).getAttribute("aria-expanded")).toBe("false");
@@ -614,7 +651,7 @@ describe("when loading fails", () => {
     fails = true;
     history.back();
     await screen.findByText(/This is from earlier/);
-    expect(screen.getByRole("heading", { level: 2, name: /Needs you/ })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "Inbox" })).toBeTruthy();
   });
 });
 

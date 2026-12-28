@@ -86,8 +86,8 @@ describe("sample data", () => {
     expect(events.some((e) => !isKnownEvent(e))).toBe(true);
   });
 
-  it("has 40 waiting items, one of a kind nobody knows", () => {
-    expect(busyHome.waiting).toHaveLength(40);
+  it("has 43 waiting items, one of a kind nobody knows", () => {
+    expect(busyHome.waiting).toHaveLength(43);
     expect(emptyHome.waiting).toHaveLength(0);
   });
 

@@ -32,6 +32,7 @@ import sys
 import tempfile
 import time
 import traceback
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MethodType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -64,7 +65,7 @@ from bot.discord.adapter import DiscordMessenger  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
-from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, waiting  # noqa: E402
+from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, snooze, waiting  # noqa: E402
 from bot.engine import images  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
@@ -1533,6 +1534,15 @@ async def test_snooze() -> None:
             tracks(bot, ran(bot))
             check(await refused(inbox.snooze(T, new_id(), until)) == "stale" and store.get_snooze(T) is None, "a session that works has nothing to put off")
             check(await inbox.snooze(OTHER, new_id(), until) == SENT, "which says nothing about another one")
+            bot._runner.tracked_ids = frozenset()
+            snooze.take_back(store, OTHER, now=time.time())
+            store.upsert_nudge("tidy", "Look around", OTHER, 86_400, (datetime.now(UTC) + timedelta(hours=1)).isoformat())
+            check(await inbox.snooze(OTHER, new_id(), until) == SENT, "a session with only a nudge can be put off")
+            snooze.take_back(store, OTHER, now=time.time())
+            store.add_wake("Go on", OTHER, (datetime.now(UTC) + timedelta(hours=1)).isoformat(), reason="the numbers are in")
+            check(await refused(inbox.snooze(OTHER, new_id(), until)) == "stale" and store.get_snooze(OTHER) is None, "one that wakes by itself has nothing to put off")
+            with patched(waiting, _READERS=(("your_turn", lambda _c: [waiting.WaitingItem(kind="question", key="q", repo="harbor", thread_id=OTHER, since=time.time())]),)):
+                check(await inbox.snooze(OTHER, new_id(), until) == SENT, "unless it asked something as well")
             bot._forums.user_control_thread_ids.add(OTHER)
             check(await refused(inbox.snooze(OTHER, new_id(), until)) == "not_found", "and a control room is no session")
             await inbox.stop()

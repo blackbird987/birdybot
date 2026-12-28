@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Literal
 
 from bot import replay_queue
 from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import live_state
+from bot.engine import live_state, usage_brake
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
+from bot.engine.watches import label_of
 from bot.platform.base import HUMAN_SOURCES
 from bot.platform.modes import model_suggestions
 from bot.store import event_log
@@ -49,9 +50,30 @@ class Held:
     """A start that waits: in the queue file, or a run parked until a limit resets."""
     id: str
     thread_id: str
-    lane: str                     # drain, brake, or empty for the usage limit
+    why: Literal["usage", "brake", "restart"]
     prompt: str                   # empty when they are not a person's own words
     asked_at: float
+    until: float | None = None    # when it goes, where that is known
+    asks: bool = False            # not before the owner said when, on its card
+
+
+@dataclass(frozen=True, slots=True)
+class Wait:
+    """A session that goes on by itself: its one wake, or the job it watches."""
+    thread_id: str
+    why: Literal["wake", "watch"]
+    what: str                     # in the session's own words
+    since: float | None           # None for a wake: since its last answer
+    until: float | None           # a wake's time, or when a watch gives up
+    asks_owner: bool = False      # only the owner can end it, says the session
+    owner_started: bool = False   # they did, so it is on its way
+
+
+@dataclass(frozen=True, slots=True)
+class Brake:
+    """The weekly brake as it was read last. No answer means it holds nothing."""
+    holding: bool = False
+    lifts_at: float | None = None
 
 
 @dataclass
@@ -61,6 +83,8 @@ class Capture:
     live: list[live_state.LiveEntry] = field(default_factory=list)
     tracked: frozenset[str] = frozenset()
     held: list[Held] = field(default_factory=list)
+    waits: list[Wait] = field(default_factory=list)
+    brake: Brake = Brake()
     runs: list[Run] = field(default_factory=list)     # newest first
     recaps: dict[str, dict] = field(default_factory=dict)
     chained: frozenset[str] = frozenset()         # sessions with a stored chain
@@ -88,28 +112,59 @@ def _run(inst: Any) -> Run:
     )
 
 
-def _held(now: float) -> list[Held]:
+def _brake(store: Any) -> Brake:
+    said = usage_brake.holding_now(store)   # never fetches and never waits
+    return Brake(said.holding, said.lifts_at.timestamp() if said.lifts_at else None)
+
+
+def _held(now: float, brake: Brake) -> list[Held]:
     try:
         entries = replay_queue.read_queue()
     except OSError as exc:
         log.warning("App: the queue could not be read (%s)", type(exc).__name__)
         return []
-    # An entry that waits for a pick on its card is not going to start by itself.
-    return [
-        Held(id=str(e.get("qid") or ""), thread_id=str(e.get("channel_id") or ""),
-             lane=str(e.get("lane") or ""),
-             prompt=str(e.get("prompt") or "") if e.get("source") in HUMAN_SOURCES else "",
-             asked_at=_epoch(e.get("created_at")) or now)
-        for e in entries if e.get("status", "queued") == "queued"
-    ]
+
+    def held(e: dict) -> Held:
+        why, until = "usage", _epoch(e.get("run_at"))
+        if replay_queue.is_brake(e) or (brake.holding and replay_queue.waits_for_brake(e)):
+            why, until = "brake", brake.lifts_at
+        elif replay_queue.is_drain(e):
+            why, until = "restart", None
+        return Held(
+            id=str(e.get("qid") or ""), thread_id=str(e.get("channel_id") or ""), why=why,
+            prompt=str(e.get("prompt") or "") if e.get("source") in HUMAN_SOURCES else "",
+            asked_at=_epoch(e.get("created_at")) or now, until=until,
+            asks=e.get("status") == "awaiting_choice")
+
+    return [held(e) for e in entries]
 
 
-def _parked(instances: list[Any], now: float) -> list[Held]:
+def _parked(store: Any, instances: list[Any], now: float, brake: Brake) -> list[Held]:
     """Runs that hit the usage limit and start again by themselves later."""
+    def held(i: Any) -> Held:
+        why, until = "usage", _epoch(i.cooldown_retry_at)
+        # As the retry loop decides it: only a turn nobody waited for, and never
+        # one in the middle of a chain.
+        if brake.holding and (until or 0) <= now and i.unattended and not store.get_autopilot_chain(i.session_id):
+            why, until = "brake", brake.lifts_at
+        return Held(id=i.id, thread_id=str(i.cooldown_channel_id), why=why, prompt="",
+                    asked_at=_epoch(i.finished_at) or _epoch(i.created_at) or now, until=until)
+
+    return [held(i) for i in instances if i.cooldown_retry_at and i.cooldown_channel_id]
+
+
+def _waits(store: Any) -> list[Wait]:
+    """The watch of a thread goes before its wake: when it fires, it is one."""
+    def job(watch: Any) -> str:
+        how_far = "already ended" if watch.pid_dead_at_arm else watch.progress
+        return label_of(watch) + (f", {how_far}" if how_far else "")
+
     return [
-        Held(id=i.id, thread_id=str(i.cooldown_channel_id), lane="", prompt="",
-             asked_at=_epoch(i.finished_at) or _epoch(i.created_at) or now)
-        for i in instances if i.cooldown_retry_at and i.cooldown_channel_id
+        *(Wait(thread_id=w.channel_id, why="watch", what=job(w), since=_epoch(w.armed_at),
+               until=_epoch(w.timeout_at), asks_owner=w.asks_owner) for w in store.list_watches()),
+        *(Wait(thread_id=s.channel_id, why="wake", what=s.reason, since=None,
+               until=_epoch(s.next_run_at), asks_owner=s.asks_owner, owner_started=s.owner_started)
+          for s in store.one_shot_wakes()),
     ]
 
 
@@ -118,12 +173,15 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
     """Call it on the event loop."""
     repos = dict(store.list_repos())
     instances = store.list_instances(all_=True)
+    brake = _brake(store)
     return Capture(
         now=now,
         threads=thread_index(forum_projects),
         live=live_state.snapshot(runner),
         tracked=frozenset(runner.tracked_ids),
-        held=_held(now) + _parked(instances, now),
+        held=_held(now, brake) + _parked(store, instances, now, brake),
+        waits=_waits(store),
+        brake=brake,
         runs=[_run(i) for i in instances],
         recaps={str(k): dict(v) for k, v in store.list_recaps().items() if isinstance(v, dict)},
         chained=frozenset(store.get_all_autopilot_chains()),

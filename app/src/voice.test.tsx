@@ -134,7 +134,7 @@ async function enter() {
       </DataContext>
     </LoginContext>,
   );
-  await screen.findByRole("heading", { level: 2, name: /Needs you/ });
+  await screen.findByRole("heading", { level: 2, name: "Inbox" });
   await open();
 }
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
@@ -156,7 +156,7 @@ const chips = () => {
   const list = screen.queryByRole("list", { name: "Voice clips to send" });
   return list ? within(list).getAllByRole("listitem").map((chip) => chip.textContent) : [];
 };
-const home = () => screen.findByRole("heading", { level: 2, name: /Needs you/ });
+const home = () => screen.findByRole("heading", { level: 2, name: "Inbox" });
 const said = () => screen.getAllByRole("status").map((status) => status.textContent).join("\n");
 const WEBM = "audio/webm;codecs=opus";
 

@@ -131,6 +131,7 @@ export const mainThread: ThreadResponse = {
   has_earlier: false,
   latest_id: last.id + 37,
   log_started_at: null,
+  resting: null,
   live: {
     instance_id: "t-906",
     thread_id: MAIN_THREAD,

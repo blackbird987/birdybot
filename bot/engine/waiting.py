@@ -93,7 +93,14 @@ KINDS: tuple[Kind, ...] = (
     Kind("your_turn", "\U0001f4ac", "Your turn", "your turn"),
 )
 KIND_BY_NAME = {k.name: k for k in KINDS}
-_RANK = {k.name: i for i, k in enumerate(KINDS)}
+_RANK: dict[str, float] = {k.name: i for i, k in enumerate(KINDS)}
+# Only the own app has these (bot/app_server/resting.py): a start that asks when
+# to go, a wait that is over without a start, and one that only the owner ends.
+_RANK |= {
+    "start_pick": _RANK["choice_pick"] - 0.5,
+    "late_wait": _RANK["open_items"] - 0.6,
+    "owner_wait": _RANK["open_items"] - 0.5,
+}
 
 # Runs that are not a turn of their own: they do not shadow the thread's last
 # real turn, and their failures are never shown.
@@ -358,12 +365,20 @@ class _Ctx:
     running: set
     repos: dict
     snoozes: Snoozes
+    inbox_for: float | None = None  # see ``collect``
 
-    def fresh(self, since: float, max_age: float, thread_id: str | None = None) -> bool:
+    def fresh(self, since: float, max_age: float, thread_id: str | None = None, *,
+              answer: bool = False) -> bool:
         """Not too old to show. Every reader with an age limit asks this one, with
-        the thread the item is in."""
+        the thread the item is in. ``answer`` is one that asks for nothing."""
         return (self.now - since <= max_age
-                or self.snoozes.keeps(since, max_age, thread_id, self.now))
+                or self.snoozes.keeps(since, max_age, thread_id, self.now)
+                or (self.inbox_for is not None and not answer and thread_id in self.idx.threads))
+
+    def out_of_inbox(self, item: WaitingItem) -> bool:
+        """Never for Discord, whose lists have no such limit."""
+        return (self.inbox_for is not None and item.since is not None
+                and self.now - max(item.since, item.back_at or 0) > self.inbox_for)
 
     def dormant(self, repo: str | None) -> bool:
         if not repo:
@@ -511,7 +526,8 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
                          detail=one_line((inst.error or "").splitlines()[0] if inst.error else "",
                                          DETAIL_CHARS),
                          since=at)
-        elif (getattr(inst, "decided_away", False) and c.fresh(at, YOUR_TURN_MAX_AGE, ref.thread_id)
+        elif (getattr(inst, "decided_away", False)
+              and c.fresh(at, YOUR_TURN_MAX_AGE, ref.thread_id, answer=True)
               and inst.status == InstanceStatus.COMPLETED
               and (ref.last_human_at or 0) < at):
             # Quiet hours calls the owner has not seen yet. Closes when anyone
@@ -651,7 +667,7 @@ def _your_turn(c: _Ctx) -> Iterable[WaitingItem]:
     for ref in c.idx.threads.values():
         if ref.parent_thread_id or ref.last_turn_at is None:
             continue
-        if not c.fresh(ref.last_turn_at, YOUR_TURN_MAX_AGE, ref.thread_id):
+        if not c.fresh(ref.last_turn_at, YOUR_TURN_MAX_AGE, ref.thread_id, answer=True):
             continue
         if (ref.last_human_at or 0) >= ref.last_turn_at:
             continue
@@ -733,7 +749,9 @@ def _put_off(c: _Ctx, found: list[WaitingItem]) -> tuple[list[WaitingItem], list
 def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
             now: float | None = None, git: GitReader | None = None,
             stats: dict | None = None,
-            snoozed: list[WaitingItem] | None = None) -> list[WaitingItem]:
+            snoozed: list[WaitingItem] | None = None,
+            also: Iterable[WaitingItem] = (),
+            inbox_for: float | None = None) -> list[WaitingItem]:
     """Every item waiting on the owner, most urgent first.
 
     ``threads`` is a ``ThreadIndex`` (build it on the event loop with
@@ -742,6 +760,11 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
     ``repo`` keeps one repo's items. ``stats``, when given, gets the number of
     items each reader produced before dedup, for the harness. ``snoozed``, when
     given, gets what the owner put off, in the same shape and order.
+
+    The last two are for the own app. ``also`` are items it found itself, which
+    follow the same rules. With ``inbox_for`` seconds, what asks in a thread is
+    kept however old it is, because the app gives it a mark in the archive. In
+    one thread, something younger than that then goes before what is older.
     """
     if isinstance(threads, ThreadIndex):
         idx = threads
@@ -750,8 +773,9 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
     else:
         idx = thread_index(threads)
     c = _context(store, idx, time.time() if now is None else now, git or _GIT)
+    c.inbox_for = inbox_for
 
-    found: list[WaitingItem] = []
+    found: list[WaitingItem] = list(also)
     for name, reader in _READERS:
         try:
             got = list(reader(c))
@@ -772,7 +796,8 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
 def _one_each(c: _Ctx, found: list[WaitingItem], repo: str | None) -> list[WaitingItem]:
     """One item per thread: the most urgent kind wins. A running session has
     nothing waiting on the owner."""
-    found.sort(key=lambda i: (_RANK.get(i.kind, 99), -max(i.since or 0, i.back_at or 0)))
+    found.sort(key=lambda i: (c.out_of_inbox(i), _RANK.get(i.kind, 99),
+                              -max(i.since or 0, i.back_at or 0)))
     out: list[WaitingItem] = []
     seen_threads: set[str] = set()
     seen_keys: set[str] = set()

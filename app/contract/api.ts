@@ -32,6 +32,34 @@ export interface SnoozedItem extends WaitingItem {
   until: number;
 }
 
+/**
+ * A session that goes on by itself: nothing works on it now, and nothing asks
+ * for the owner. The app calls this "Waiting". It is the state `resting`, and
+ * not `waiting`, which is the opposite: that one needs the owner.
+ */
+export interface RestingItem {
+  thread_id: string;
+  repo: string;
+  title: string;
+  /**
+   * What it waits for: a time it set itself (`wake`), a job it watches, the
+   * usage limit, the weekly brake, a restart of the bot, or helpers it started.
+   */
+  why: "wake" | "watch" | "usage" | "brake" | "restart" | "others";
+  /** One line: why it waits, the name of the job, or what it is going to do. */
+  what: string;
+  since: number;
+  /** When it goes on. Null when nobody can say. */
+  until: number | null;
+  /**
+   * For `others`: how many of them are not done.
+   * @asType integer
+   */
+  count: number;
+  /** What the owner can do about it now. */
+  can: ("start_now" | "stop_waiting")[];
+}
+
 /** One model's own weekly limit. */
 export interface ScopedUsage {
   name: string;
@@ -63,14 +91,14 @@ export interface RepoSummary {
    */
   running: number;
   /**
-   * What needs the owner here. `your_turn` is not in this count.
+   * What needs the owner here. A session that only answered is not in this count.
    * @asType integer
    */
   waiting: number;
   last_activity_at: number | null;
 }
 
-/** A run that is going right now, or waits for its place. */
+/** A run that is going right now, or waits for its place in the runner. */
 export interface LiveSession {
   instance_id: string;
   thread_id: string;
@@ -89,12 +117,14 @@ export interface LiveSession {
 export type ThreadState =
   | "queued"
   | "running"
-  /** Something in it needs the owner. */
+  /** It needs an answer or a decision from the owner. */
   | "waiting"
-  /** It answered and nothing is open: the next word is the owner's. */
+  /** It answered, and nothing in it needs an answer: the next word is the owner's. */
   | "your_turn"
   /** One of the two above, and the owner put it off until later. */
   | "snoozed"
+  /** It goes on by itself, see `RestingItem`. Shown as "Waiting". */
+  | "resting"
   | "completed"
   | "failed"
   | "killed"
@@ -158,6 +188,8 @@ export interface FamilySummary {
      */
     running: number;
     /** @asType integer */
+    resting: number;
+    /** @asType integer */
     needs_you: number;
     /** @asType integer */
     your_turn: number;
@@ -168,7 +200,7 @@ export interface FamilySummary {
     /** @asType integer */
     done: number;
   };
-  /** Every member that is not done, failed ones too. */
+  /** Every member that is not done, failed and resting ones too. */
   active: ThreadSummary[];
   done: FamilyDone[];
 }
@@ -190,11 +222,14 @@ export interface FamilyPage {
 export interface ActiveSessions {
   /** The groups are made as of this moment, see `src/lib/sessions.ts`. */
   generated_at: number;
+  /** Only what still asks. An older one has its mark in the archive. */
   waiting: WaitingItem[];
   running: LiveSession[];
+  /** One for each thread that rests. */
+  resting: RestingItem[];
   /** The first to come back first. None of these is in `waiting`. */
   snoozed: SnoozedItem[];
-  /** Families with a member, or a parent, that is in one of the three above. */
+  /** Families with a member, or a parent, that is in one of the four above. */
   families: FamilySummary[];
 }
 
@@ -238,7 +273,7 @@ export interface BranchEntry {
 export interface RepoResponse extends ActiveSessions {
   repo: RepoSummary;
   /**
-   * The threads behind the three lists above, and those that are pinned.
+   * The threads behind the four lists above, and those that are pinned.
    * Members of a family in `families` are inside that family and not in here.
    */
   threads: ThreadSummary[];
@@ -356,6 +391,11 @@ export interface ThreadResponse {
    */
   log_started_at: number | null;
   live: LiveSession | null;
+  /**
+   * What it waits for by itself. Also there when that is late, or when only the
+   * owner can end it, so that it can still be started or stopped here.
+   */
+  resting: RestingItem | null;
   actions: ThreadActions;
   /** The family it is in, as the parent or as a member. */
   family: FamilySummary | null;

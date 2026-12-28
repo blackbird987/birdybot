@@ -1,6 +1,7 @@
 import type {
-  ActiveSessions, FamilyDone, FamilySummary, LiveSession, Round, SnoozedItem, ThreadState, ThreadSummary, WaitingItem,
+  ActiveSessions, FamilyDone, FamilySummary, LiveSession, RestingItem, Round, SnoozedItem, ThreadState, ThreadSummary, WaitingItem,
 } from "../../contract";
+import { backAt } from "./later";
 import { sortWaiting } from "./waiting";
 
 /*
@@ -12,44 +13,53 @@ import { sortWaiting } from "./waiting";
  */
 
 const DAY = 86_400;
-/** An answered session leaves the active ones after this many seconds. */
-export const YOUR_TURN_FOR = 2 * DAY;
-/** A failed one asks for attention for this many seconds. */
-export const FAILED_FOR = 3 * DAY;
+/** Something of a session leaves the inbox after this many seconds, for the archive of its project. */
+export const INBOX_FOR = 2 * DAY;
+/** They wait for the owner without being a session, and never get too old. */
+const NOTICES: ReadonlySet<string> = new Set(["deploy", "update_ready", "account", "peer_run_once"]);
+/** There is an answer, and nothing that needs one. */
+const YOUR_TURN: ReadonlySet<string> = new Set(["late_wait", "owner_wait", "open_items", "decided_away", "your_turn"]);
 
 /** Since when it asks: one that was put off starts again when it comes back. */
 const asksSince = ({ since, back_at }: WaitingItem): number | null => (since === null ? null : Math.max(since, back_at ?? 0));
 
-/** Where one waiting item counts. Null when it is too old to ask for anything. */
-export function waitingGroup(item: WaitingItem, now: number): "needs_you" | "your_turn" | null {
+/** `asks_for_owner` in bot/app_server/model.py, to the letter. Null when it is too old to ask for anything. */
+export function waitingGroup(item: WaitingItem, now: number): "notice" | "needs_you" | "your_turn" | null {
+  if (item.thread_id === null || NOTICES.has(item.kind)) return "notice";
   const asked = asksSince(item);
-  const age = asked === null ? 0 : now - asked;
-  if (item.kind === "your_turn") return age > YOUR_TURN_FOR ? null : "your_turn";
-  if (item.kind === "failed_run" && age > FAILED_FOR) return null;
-  return "needs_you";
+  if (asked !== null && now - asked > INBOX_FOR) return null;
+  return YOUR_TURN.has(item.kind) ? "your_turn" : "needs_you";
 }
 
-/** One row: a session, a whole family, or something that has no thread. */
+/** One row: a session or a whole family. */
 export interface Entry {
   key: string;
   /** What it waits on, most pressing first. Empty when it is not waiting. */
   waiting: WaitingItem[];
   live: LiveSession[];
+  /** What goes on by itself in it, later. */
+  resting: RestingItem[];
   family: FamilySummary | null;
   /** Null where the answer did not bring the thread along. */
   thread: ThreadSummary | null;
 }
 
 export interface Groups {
-  needsYou: Entry[];
-  yourTurn: Entry[];
+  /** What you can do something about, the newest first. */
+  inbox: Entry[];
   /** Working, or about to: nothing to do here until it answers. */
-  running: Entry[];
+  working: Entry[];
+  /** Nothing works in it and nothing asks. It goes on by itself, the first to do so first. */
+  resting: Entry[];
   /** Pinned, and nothing else is going on. */
   pinned: Entry[];
   /** Put off, session by session, the first to come back first. */
   snoozed: SnoozedItem[];
+  /** What waits for the owner and is not a session. */
+  notices: WaitingItem[];
 }
+
+const OTHERS_WAIT_FOR: ReadonlySet<ThreadState> = new Set(["running", "queued", "resting"]);
 
 /**
  * Whether a session started others that are still at it. Then its own answer
@@ -57,77 +67,95 @@ export interface Groups {
  */
 const waitsForOthers = (family: FamilySummary | null, id: string | null): boolean =>
   family?.active.some(
-    ({ parent, state }) => parent?.thread_id === id && parent.link === "spawn" && (state === "running" || state === "queued"),
+    ({ parent, state }) => parent?.thread_id === id && parent.link === "spawn" && OTHERS_WAIT_FOR.has(state),
   ) ?? false;
+
+/** Since the newest thing that it asks or answered. What has no time is new. */
+export const askedAt = ({ waiting }: Entry): number | null =>
+  waiting.reduce<number | null>((newest, item) => {
+    const at = asksSince(item);
+    return at === null || newest === null ? null : Math.max(newest, at);
+  }, 0);
+
+/** When the first thing in it goes on by itself. Null when nobody knows. */
+const goesOnAt = (resting: readonly RestingItem[]): number | null => {
+  const times = resting.flatMap(({ until }) => (until === null ? [] : [until]));
+  return times.length === 0 ? null : Math.min(...times);
+};
 
 /**
  * Sorts what is active into its groups. Each session is in one group, once: in
  * the most pressing one that fits. A family is one entry, in the most pressing
- * group of any of its members. What runs is folded away, so an answer comes
- * before it: a member that still works must not hide that another one is done.
+ * group of any of its members. What works or rests is folded away, so an answer
+ * comes before it: a member that still works must not hide that another one is
+ * done.
  */
 export function groupSessions(
-  { generated_at: now, waiting, running, snoozed, families }: ActiveSessions,
+  { generated_at: now, waiting, running, resting, snoozed, families }: ActiveSessions,
   threads: readonly ThreadSummary[] = [],
 ): Groups {
   const familyOf = new Map(families.flatMap((f) => [f.parent, ...f.active].map((t) => [t.id, f] as const)));
   const threadOf = new Map(threads.map((t) => [t.id, t]));
 
-  interface Unit extends Omit<Entry, "waiting"> {
-    needs: WaitingItem[];
+  interface Unit extends Entry {
     turns: WaitingItem[];
     pinned: boolean;
   }
   const units = new Map<string, Unit>();
-  const unit = (threadId: string | null, fallback: string): Unit => {
-    const family = (threadId !== null && familyOf.get(threadId)) || null;
-    const id = family?.parent.id ?? threadId;
-    const key = id ?? fallback;
+  const unit = (threadId: string): Unit => {
+    const family = familyOf.get(threadId) ?? null;
+    const key = family?.parent.id ?? threadId;
     let found = units.get(key);
     if (!found) {
-      const thread = family?.parent ?? (id === null ? undefined : threadOf.get(id)) ?? null;
-      found = { key, needs: [], turns: [], live: [], family, thread, pinned: thread?.pinned ?? false };
+      const thread = family?.parent ?? threadOf.get(key) ?? null;
+      found = { key, waiting: [], turns: [], live: [], resting: [], family, thread, pinned: thread?.pinned ?? false };
       units.set(key, found);
     }
     return found;
   };
 
   const working = new Set(running.map((s) => s.thread_id));
+  const groups: Groups = { inbox: [], working: [], resting: [], pinned: [], snoozed, notices: [] };
   for (const item of sortWaiting(waiting)) {
+    const { thread_id: id } = item;
     const group = waitingGroup(item, now);
-    if (group === "needs_you") unit(item.thread_id, item.key).needs.push(item);
-    if (group === "your_turn") {
-      const { family, turns } = unit(item.thread_id, item.key);
-      // At work again itself, then that answer is an old one.
-      const old = item.thread_id !== null && working.has(item.thread_id);
-      if (!old && !waitsForOthers(family, item.thread_id)) turns.push(item);
+    if (group === "notice" || id === null) groups.notices.push(item);
+    else if (group === "needs_you") unit(id).waiting.push(item);
+    else if (group === "your_turn") {
+      const { family, turns } = unit(id);
+      // At work again itself, or waiting for others: then that answer is an old one.
+      if (!working.has(id) && !waitsForOthers(family, id)) turns.push(item);
     }
   }
-  for (const live of running) unit(live.thread_id, live.thread_id).live.push(live);
-  for (const family of families) unit(family.parent.id, family.parent.id);
-  for (const { id, pinned } of threads) if (pinned) unit(id, id);
+  for (const live of running) unit(live.thread_id).live.push(live);
+  for (const rest of resting) unit(rest.thread_id).resting.push(rest);
+  for (const family of families) unit(family.parent.id);
+  for (const { id, pinned } of threads) if (pinned) unit(id);
 
   const asleep = new Set(snoozed.map((item) => item.thread_id));
-  const groups: Groups = { needsYou: [], yourTurn: [], running: [], pinned: [], snoozed };
-  for (const { needs, turns, pinned, ...entry } of units.values()) {
-    const busy = entry.live.length > 0 || (entry.family?.counts.running ?? 0) > 0;
-    if (needs.length > 0) groups.needsYou.push({ ...entry, waiting: needs });
-    else if (turns.length > 0) groups.yourTurn.push({ ...entry, waiting: turns });
-    else if (busy) groups.running.push({ ...entry, waiting: [] });
-    else if (pinned && !asleep.has(entry.key)) groups.pinned.push({ ...entry, waiting: [] });
+  for (const { turns, pinned, ...entry } of units.values()) {
+    entry.waiting.push(...turns);
+    const { running: work = 0, resting: rest = 0 } = entry.family?.counts ?? {};
+    if (entry.waiting.length > 0) groups.inbox.push(entry);
+    else if (entry.live.length > 0 || work > 0) groups.working.push(entry);
+    else if (entry.resting.length > 0 || rest > 0) groups.resting.push(entry);
+    else if (pinned && !asleep.has(entry.key)) groups.pinned.push(entry);
   }
 
   const started = (e: Entry) => Math.max(0, ...e.live.map((s) => s.started_at));
-  const since = ({ waiting: [item] }: Entry) => (item && asksSince(item)) ?? now;
-  groups.running.sort((a, b) => started(b) - started(a));
-  groups.yourTurn.sort((a, b) => since(b) - since(a));
+  const asked = (e: Entry) => askedAt(e) ?? now;
+  const goesOn = (e: Entry) => goesOnAt(e.resting) ?? Infinity;
+  const byTime = (a: number, b: number) => (a === b ? 0 : a - b);
+  groups.inbox.sort((a, b) => byTime(asked(b), asked(a)));
+  groups.working.sort((a, b) => byTime(started(b), started(a)));
+  groups.resting.sort((a, b) => byTime(goesOn(a), goesOn(b)));
   return groups;
 }
 
 /** `3 working, 1 stalled, 1 queued`: what is behind the folded line, session by session. */
-export function workingText(running: readonly Entry[]): string {
+export function workingText(working: readonly Entry[]): string {
   const counts = { running: 0, stalled: 0, queued: 0 };
-  for (const { live, family } of running) {
+  for (const { live, family } of working) {
     for (const { state } of live) counts[state] += 1;
     if (live.length === 0) counts.running += family?.counts.running ?? 0;
   }
@@ -135,18 +163,44 @@ export function workingText(running: readonly Entry[]): string {
   return parts.filter(([n]) => n > 0).map(([n, word]) => `${n} ${word}`).join(", ");
 }
 
-/** What an inbox with nothing in it says, or null when there is something in it. */
-export function emptyInbox({ needsYou, yourTurn, running, snoozed }: Groups, notSent: number): string | null {
-  if (needsYou.length + yourTurn.length + notSent > 0) return null;
-  return running.length + snoozed.length > 0 ? "Nothing needs you right now" : "Nothing needs you and nothing is running";
+/** `20 waiting, next at 14:20`: what goes on by itself, and when the first does. */
+export function restingText(resting: readonly Entry[], now: number): string {
+  const next = goesOnAt(resting.flatMap((entry) => entry.resting));
+  return `${resting.length} waiting${next === null ? "" : `, next ${next <= now ? "any moment" : backAt(next, now)}`}`;
 }
 
-/** Whether anything in this family keeps it out of the archive. */
+const NOTICE_WORDS: Readonly<Record<string, readonly [string, string]>> = {
+  deploy: ["deploy", "deploys"],
+  update_ready: ["bot update", "bot updates"],
+  account: ["account", "accounts"],
+  peer_run_once: ["question from another machine", "questions from another machine"],
+};
+
+/** `3 deploys, 1 account`. */
+export function noticesText(notices: readonly WaitingItem[]): string {
+  const counts = new Map<string, number>();
+  for (const { kind } of notices) {
+    const name = Object.hasOwn(NOTICE_WORDS, kind) ? kind : "";
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return [...counts].map(([kind, n]) => `${n} ${NOTICE_WORDS[kind]?.[n === 1 ? 0 : 1] ?? "more"}`).join(", ");
+}
+
+/** What an inbox with nothing in it says, or null when there is something in it. */
+export function emptyInbox({ inbox, working, resting, snoozed, notices }: Groups, notSent: number): string | null {
+  if (inbox.length + notSent > 0) return null;
+  if (notices.length > 0) return "No session needs you right now";
+  return working.length + resting.length + snoozed.length > 0
+    ? "Nothing needs you right now"
+    : "Nothing needs you and nothing is running";
+}
+
+/** Whether anything in this family keeps it out of the archive. `_is_active` in bot/app_server/model.py. */
 export function isFamilyActive(family: FamilySummary, active: ActiveSessions): boolean {
-  const { needsYou, running, yourTurn } = groupSessions({ ...active, families: [family] });
+  const { inbox, working, resting } = groupSessions({ ...active, families: [family] });
   const members = new Set([family.parent, ...family.active].map((t) => t.id));
   if (active.snoozed.some(({ thread_id: id }) => id !== null && members.has(id))) return true;
-  return family.parent.pinned || [...needsYou, ...running, ...yourTurn].some((e) => e.family !== null);
+  return family.parent.pinned || [...inbox, ...working, ...resting].some((e) => e.family !== null);
 }
 
 /** `1 needs you, 2 running, 24 done`: only what there is. */
@@ -156,6 +210,7 @@ export function familyText({ counts }: FamilySummary): string {
     [counts.running, "running"],
     [counts.your_turn, "your turn"],
     [counts.failed, "failed"],
+    [counts.resting, "waiting"],
     [counts.snoozed, "snoozed"],
     [counts.done, "done"],
   ] as const;
@@ -173,7 +228,7 @@ export function doneByRepo(done: readonly FamilyDone[]): { repo: string; count: 
     .sort((a, b) => b.count - a.count || a.repo.localeCompare(b.repo));
 }
 
-const PRESSING: ThreadState[] = ["waiting", "running", "queued", "your_turn", "failed", "snoozed"];
+const PRESSING: ThreadState[] = ["waiting", "running", "queued", "your_turn", "failed", "resting", "snoozed"];
 const pressing = (state: ThreadState): number => {
   const i = PRESSING.indexOf(state);
   return i < 0 ? PRESSING.length : i;

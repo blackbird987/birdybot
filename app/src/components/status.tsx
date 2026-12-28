@@ -9,16 +9,16 @@ import {
   Clock,
   CornerUpRight,
   Download,
+  Gauge,
   GitMerge,
   Hand,
+  Hourglass,
   KeyRound,
   LifeBuoy,
   ListChecks,
-  ListTodo,
   Lock,
   type LucideIcon,
   Monitor,
-  Moon,
   Pause,
   Rocket,
   RotateCcw,
@@ -58,6 +58,8 @@ const STATES: Record<string, Status> = {
   stalled: { tone: "quiet", label: "Gone quiet", Icon: CirclePause },
   waiting: { tone: "need", label: "Needs you" },
   your_turn: { tone: "turn", label: "Your turn" },
+  // Not `waiting`, which waits for the owner. This one goes on by itself.
+  resting: { tone: "quiet", label: "Waiting", Icon: Hourglass },
   snoozed: { tone: "quiet", label: "Snoozed", Icon: AlarmClock },
   finished: DONE,
   completed: DONE,
@@ -81,6 +83,7 @@ const KINDS: Record<WaitingKind, Omit<Status, "label">> = {
   peer_run_once: { tone: "need", Icon: Monitor },
   deploy: { tone: "need", Icon: Rocket },
   account: { tone: "need", Icon: UserX },
+  start_pick: { tone: "need", Icon: Gauge },
   choice_pick: { tone: "need", Icon: ListChecks },
   question: { tone: "need" },
   chain_paused: { tone: "need", Icon: Pause },
@@ -90,8 +93,10 @@ const KINDS: Record<WaitingKind, Omit<Status, "label">> = {
   failed_run: { tone: "fail" },
   manual_recovery: { tone: "need", Icon: LifeBuoy },
   ready_to_merge: { tone: "need", Icon: GitMerge },
-  open_items: { tone: "need", Icon: ListTodo },
-  decided_away: { tone: "need", Icon: Moon },
+  late_wait: { tone: "turn" },
+  owner_wait: { tone: "turn" },
+  open_items: { tone: "turn" },
+  decided_away: { tone: "turn" },
   your_turn: { tone: "turn" },
 };
 
@@ -107,6 +112,7 @@ export function familyStatus({ counts }: FamilySummary): Status {
   if (counts.running > 0) return RUNNING;
   if (counts.your_turn > 0) return statusOf("your_turn");
   if (counts.failed > 0) return statusOf("failed");
+  if (counts.resting > 0) return statusOf("resting");
   return counts.snoozed > 0 ? statusOf("snoozed") : DONE;
 }
 
