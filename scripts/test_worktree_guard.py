@@ -3,7 +3,9 @@
 Runs the hook as a real subprocess, the way Claude Code does: exit 0 lets a
 command through, exit 2 refuses it. Reading the main repo with ``git -C`` is
 allowed, anything that could change it is not. A command that can kill the
-user's systemd manager is refused too, also with ``--kills-only``.
+user's systemd manager is refused too, also with ``--kills-only``. Those cases
+ask the hook's own function, because a process for each of them is slow on a
+busy machine. A few go through the real hook at the end.
 
 Run: python scripts/test_worktree_guard.py
 """
@@ -21,6 +23,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HOOK = Path(__file__).resolve().parent.parent / "bot" / "claude" / "hooks" / "worktree_guard.py"
+sys.path.insert(0, str(HOOK.parent))
+
+import worktree_guard  # noqa: E402
+
 REPO = "/srv/proj"
 WT = "/srv/proj/.worktrees/t-1"
 
@@ -255,13 +261,20 @@ def run(command: str, args: tuple = (WT, REPO), tool: str = "Bash") -> tuple[int
     return proc.returncode, proc.stderr
 
 
+def ask(command: str) -> tuple[int, str]:
+    """What the hook does with a kill command, without starting it."""
+    reason = worktree_guard._evaluate_bash(command, WT, REPO)
+    return (2 if reason == worktree_guard.MANAGER_REASON else 0), reason or ""
+
+
 def main() -> int:
     failed = 0
-    allowed, refused = ALLOWED + KILLS_ALLOWED, REFUSED + KILLS_REFUSED
     with ThreadPoolExecutor(4) as pool:
-        results = list(pool.map(run, allowed + refused))
-    for i, command in enumerate(allowed + refused):
-        want = 0 if i < len(allowed) else 2
+        results = list(pool.map(run, ALLOWED + REFUSED))
+    results += map(ask, KILLS_ALLOWED + KILLS_REFUSED)
+    cases = [(c, 0) for c in ALLOWED] + [(c, 2) for c in REFUSED]
+    cases += [(c, 0) for c in KILLS_ALLOWED] + [(c, 2) for c in KILLS_REFUSED]
+    for i, (command, want) in enumerate(cases):
         code, err = results[i]
         ok = code == want and bool(err) == (want == 2)
         failed += not ok
@@ -275,6 +288,9 @@ def main() -> int:
     only = ("--kills-only",)
     code, err = run(INCIDENT, only)
     checks = [
+        ("the hook in a worktree refuses the incident command", run(INCIDENT) == (code, err)),
+        ("the hook in a worktree lets ordinary cleanup through",
+         run("pkill -f 'test_net_match the_match_over'") == (0, "")),
         ("--kills-only refuses the incident command", code == 2),
         ("the refusal says why", "`systemd --user`" in err and "desktop" in err),
         ("the refusal says what to do instead", all(
