@@ -552,7 +552,7 @@ describe("a thread", () => {
     for (const words of [
       "poll: Lantern colours for spring: 4 votes", "reaction_added", "Some messages were not recorded",
       "From the other machine, not trusted", "Automated prompt", "Not delivered: HTTPException",
-      "Thread closed", "Recording started on",
+      "Thread closed", "Load older messages",
     ]) {
       expect(container.textContent).toContain(words);
     }
@@ -569,20 +569,6 @@ describe("a thread", () => {
     expect(screen.getByRole("button", { name: /^Queued ?for 1 min$/ })).toBeTruthy();
     expect(screen.getByText("Queued for")).toBeTruthy();
     expect(container.textContent).not.toContain("Running for");
-  });
-
-  it("says when it is older than the log", async () => {
-    const old = await open(threadHref(OLD_THREAD));
-    expect(old.textContent).toContain("Nothing was recorded here");
-    expect(old.textContent).toContain("A thread from before the recording.");
-    expect(old.textContent).toContain("Recording started on");
-    cleanup();
-    const half: AppData = {
-      ...fixtureData,
-      thread: async (id, r) => ({ ...(await fixtureData.thread(id, r))!, log_started_at: NOW - 3600 }),
-    };
-    await open(threadHref(MAIN_THREAD), half);
-    expect(screen.getByText(/What was said before that is not here/)).toBeTruthy();
   });
 
   it("says when it does not exist", async () => {
@@ -625,7 +611,7 @@ describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
   const broken: AppData = {
     every: null, now: () => NOW, home: down, repo: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
-    devices: down, picture: down,
+    devices: down, picture: down, older: down,
   };
   const row = { card: "stations", row: "station-1" };
   it.each([
@@ -658,12 +644,12 @@ describe("earlier messages", () => {
       thread: (id, r) => ("before" in r && down ? Promise.reject(new Error("down")) : small.thread(id, r)),
     };
     await open(threadHref(MAIN_THREAD), flaky);
-    const button = screen.getByRole("button", { name: "Show earlier messages" });
+    const button = screen.getByRole("button", { name: "Load older messages" });
     fireEvent.click(button);
     expect(button).toHaveProperty("disabled", true);
-    await screen.findByText("They could not be loaded. Try again.");
+    await screen.findByText("The older messages can't be read right now.");
     down = false;
-    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
@@ -671,9 +657,87 @@ describe("earlier messages", () => {
     const container = await open(threadHref(MAIN_THREAD), small);
     const question = "The tide chart for Westkade reads an hour late";
     expect(container.textContent).not.toContain(question);
-    for (let more; (more = screen.queryByRole("button", { name: "Show earlier messages" })); await settle()) fireEvent.click(more);
+    for (let more; (more = screen.queryByRole("button", { name: "Load older messages" })); await settle()) fireEvent.click(more);
     openAll(container);
     expect(container.textContent).toContain(question);
+  });
+});
+
+describe("what was said before the log", () => {
+  const more = () => screen.queryByRole("button", { name: "Load older messages" });
+  const FIRST = "Can we draw the tide of today as a chart?";
+
+  it("is there by itself where the log has nothing, and grows upwards on request", async () => {
+    const container = await open(threadHref(OLD_THREAD));
+    expect(container.textContent).toContain("The curve is smooth now, and it fits on a phone.");
+    expect(container.textContent).toContain("Merged into main, 1 file");
+    expect(container.textContent).not.toContain(FIRST);
+    // Nothing of a run is known, so nothing is said about it.
+    expect(container.textContent).not.toContain("Cost, this part");
+    expect(screen.queryByRole("button", { name: "Branch from here" })).toBeNull();
+    fireEvent.click(more()!);
+    await settle();
+    openAll(container);
+    expect(container.textContent).toContain(FIRST);
+    // What the bot asked of the session folds like any other prompt.
+    expect(container.textContent).toContain("Automated prompt");
+    expect(more()).toBeNull();
+  });
+
+  it("comes above what is in the log, after the pages of the log itself", async () => {
+    const pages: AppData = { ...fixtureData, thread: (id, r) => fixtureData.thread(id, { ...r, limit: 12 }) };
+    const container = await open(threadHref(ODD_THREAD), pages);
+    const asked = "Who looks after the lantern shop at night?";
+    let clicks = 0;
+    for (; more(); await settle()) {
+      expect(container.textContent).not.toContain(asked);
+      fireEvent.click(more()!);
+      clicks += 1;
+    }
+    expect(clicks).toBeGreaterThan(2);
+    openAll(container);
+    const text = container.textContent!;
+    expect(text.indexOf(asked)).toBeGreaterThan(-1);
+    expect(text.indexOf(asked)).toBeLessThan(text.indexOf("Nightly check of the lantern shop"));
+    expectHarmless(container);
+  });
+
+  it("says when it can't be read, and tries again only when asked", async () => {
+    let asked = 0;
+    let down = true;
+    const flaky: AppData = {
+      ...fixtureData,
+      older: (id, before) => {
+        asked += 1;
+        return down ? Promise.reject(new Error("down")) : fixtureData.older(id, before);
+      },
+    };
+    const container = await open(threadHref(OLD_THREAD), flaky);
+    expect(screen.getByRole("alert").textContent).toBe("The older messages can't be read right now.");
+    // What is known without them is there.
+    expect(container.textContent).toContain("The curve is smooth now, and it fits on a phone.");
+    await settle();
+    expect(asked).toBe(1);
+    down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(container.textContent).toContain("What I checked:"));
+    expect(asked).toBe(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says so when there is nothing", async () => {
+    const container = await open(threadHref(OLD_THREAD), { ...fixtureData, older: async () => ({ messages: [], cursor: null }) });
+    expect(container.textContent).toContain("There are no messages here");
+    expect(more()).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("is not asked for when the session began in the log", async () => {
+    const container = await open(threadHref(MAIN_THREAD), {
+      ...fixtureData, older: () => Promise.reject(new Error("Nobody may ask")),
+    });
+    expect(more()).toBeNull();
+    expect(container.textContent).not.toContain("can't be read");
   });
 });
 

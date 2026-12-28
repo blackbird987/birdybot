@@ -4,6 +4,7 @@ import type { LiveSession, ThreadEvent } from "../contract";
 import { choices, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD } from "../fixtures/families";
+import { OLD_THREAD } from "../fixtures/home";
 import { App } from "./app";
 import { type AppData, DataContext } from "./lib/data";
 import { homeHref, threadHref } from "./lib/router";
@@ -369,4 +370,70 @@ it("does not glide when less motion is asked for", async () => {
   fireEvent.click(button()!);
   expect(inSight()).toContain("Yes");
   expect(smooth).toBe(false);
+});
+
+describe("a session from before the log", () => {
+  /** What the bot can read now, and how it is held back. */
+  function before() {
+    const state = { wait: Promise.resolve() as Promise<unknown>, down: false };
+    const data: AppData = {
+      ...fixtureData,
+      async older(id, from) {
+        await state.wait;
+        if (state.down) throw new Error("down");
+        return fixtureData.older(id, from);
+      },
+    };
+    render(
+      <DataContext value={data}>
+        <App />
+      </DataContext>,
+    );
+    return state;
+  }
+  async function visit() {
+    window.location.hash = threadHref(OLD_THREAD);
+    await screen.findByRole("textbox", { name: "Message" });
+    await settle();
+  }
+
+  it("opens at its last answer, however long that took to read", async () => {
+    let come = () => {};
+    const state = before();
+    state.wait = new Promise<void>((done) => (come = done));
+    await visit();
+    expect(screen.getByText(/^Loading/)).toBeTruthy();
+    // A tap while there is nothing to read is not reading.
+    fireEvent.pointerDown(document.body);
+    come();
+    await settle();
+    expect(inSight()).toContain("The curve is smooth now");
+    expect(smooth).toBe(false);
+  });
+
+  it("opens there too when it only worked the second time", async () => {
+    const state = before();
+    state.down = true;
+    await visit();
+    state.down = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(inSight()).toContain("The curve is smooth now");
+  });
+
+  it("keeps what is read in its place when more comes in above it", async () => {
+    // Every part of the page is as high as any other here.
+    const tall = () => document.querySelector("main")!.children.length * 100;
+    vi.spyOn(document.documentElement, "scrollHeight", "get").mockImplementation(tall);
+    const by = vi.spyOn(window, "scrollBy").mockImplementation((...to: unknown[]) => void (at += (to[0] as { top: number }).top));
+    before();
+    await visit();
+    scrollTo(300);
+    const was = tall();
+    fireEvent.click(screen.getByRole("button", { name: "Load older messages" }));
+    expect(by).not.toHaveBeenCalled();
+    await settle();
+    expect(tall()).toBeGreaterThan(was);
+    expect(at).toBe(300 + tall() - was);
+  });
 });

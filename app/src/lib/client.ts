@@ -1,7 +1,8 @@
 import type {
   ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
-  HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, Opening, PairRequest, PairResponse, PickRequest, RepoResponse,
-  SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
+  HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
+  PairRequest, PairResponse, PickRequest, RepoResponse, SayRequest, SentResponse, SettingsRequest, SnoozeRequest,
+  StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
@@ -19,6 +20,8 @@ const SEND_TIMEOUT = 30_000;
  * and HEAR_SECS in inbox.py), so this has to be longer than both together.
  */
 export const UPLOAD_TIMEOUT = 400_000;
+/** The bot reads these in Discord, and gives up before this does. */
+const OLDER_TIMEOUT = 30_000;
 /** A large one over a slow line, and one that the bot first has to get from Discord. */
 const PICTURE_TIMEOUT = 90_000;
 /** Answers to keep, so the server can say that nothing changed. */
@@ -76,9 +79,9 @@ export function createClient(device: Device): { data: AppData; login: Login } {
    * The same object again when nothing changed. Null when it does not exist.
    * `dated`: then it is a new one all the same, that says it still holds now.
    */
-  async function get<T>(path: string, keep = false, dated = false): Promise<T | null> {
+  async function get<T>(path: string, keep = false, dated = false, timeout?: number): Promise<T | null> {
     const before = known.get(path);
-    const response = await askAsDevice(path, before ? { headers: { "If-None-Match": before.etag } } : {});
+    const response = await askAsDevice(path, before ? { headers: { "If-None-Match": before.etag } } : {}, timeout);
     if (response.status === 304 && before) {
       const now = Date.parse(response.headers.get("Date") ?? "") / 1000;
       const { generated_at: was } = before.value as { generated_at: number };
@@ -187,9 +190,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const newest = after === undefined && before === undefined;
         return get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
       },
+      older: (id, before) => get<OlderResponse>(`threads/${id}/older${query({ before })}`, false, false, OLDER_TIMEOUT),
       async picture(threadId, { event, at }) {
         // It never changes, so the browser may keep it for as long as the bot says.
-        const path = `threads/${threadId}/events/${event}/pictures/${at}`;
+        const from = typeof event === "string" ? `older/${event}` : `events/${event}/pictures`;
+        const path = `threads/${threadId}/${from}/${at}`;
         const response = await askAsDevice(path, { cache: "default" }, PICTURE_TIMEOUT);
         if (!response.ok) throw await refusal(response);
         return response.blob();

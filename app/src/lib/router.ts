@@ -12,9 +12,12 @@ export interface RowPlace {
   row: string;
 }
 
-/** A picture in a thread: the event that brought it, and its place in that event. */
+/**
+ * A picture in a thread: the event that brought it, and its place in that event.
+ * One from before the log has no event, and there it is the id of its message.
+ */
 export interface PicturePlace {
-  event: number;
+  event: number | string;
   at: number;
 }
 
@@ -60,8 +63,9 @@ function repoRoute(name: string, rest: readonly string[], params: URLSearchParam
 }
 
 function pictureIn(params: URLSearchParams): PicturePlace | null {
-  const [, event, at] = /^(\d{1,15})\.(\d{1,3})$/.exec(params.get("picture") ?? "") ?? [];
-  return event !== undefined && at !== undefined ? { event: Number(event), at: Number(at) } : null;
+  const [, event, old, at] = /^(?:(\d{1,15})|old-(\d{1,20}))\.(\d{1,3})$/.exec(params.get("picture") ?? "") ?? [];
+  const from = old ?? (event && Number(event));
+  return from && at !== undefined ? { event: from, at: Number(at) } : null;
 }
 
 /** Hash routes, so any static file server on any path will do. */
@@ -100,7 +104,8 @@ export const threadHref = (id: string): string => `#/thread/${id}`;
 /** The page of what a message goes to, see `Outbox`: the id of a thread, or the address of a screen that starts one. */
 export const placeHref = (to: string): string => (to.startsWith("#") ? to : threadHref(to));
 export const familyHref = (id: string): string => `${threadHref(id)}?family`;
-export const pictureHref = (id: string, { event, at }: PicturePlace): string => `${threadHref(id)}?picture=${event}.${at}`;
+export const pictureHref = (id: string, { event, at }: PicturePlace): string =>
+  `${threadHref(id)}?picture=${typeof event === "string" ? `old-${event}` : event}.${at}`;
 export const devicesHref = (): string => "#/devices";
 export const pairHref = (): string => "#/pair";
 

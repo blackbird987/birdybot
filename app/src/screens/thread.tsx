@@ -1,5 +1,5 @@
 import { Bot, ChevronRight, Network } from "lucide-react";
-import { type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react";
 import type { FamilySummary, LiveSession, SessionAction, ThreadSummary } from "../../contract";
 import { type Act, useActing } from "../components/acting";
 import { ActingContext, BranchFrom, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct } from "../components/actions";
@@ -11,19 +11,19 @@ import type { Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../components/motion";
 import { ToNewest, useNewest } from "../components/newest";
-import { Content, HomeLink, Message, useTitle } from "../components/page";
+import { Content, HomeLink, Loading, Message, useTitle } from "../components/page";
 import { ProjectName } from "../components/project";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
 import { Viewer } from "../components/viewer";
-import { type ThreadView, useData, useThread } from "../lib/data";
+import { type Before, type ThreadView, useData, useThread } from "../lib/data";
 import { costOf, dollars, threadFacts } from "../lib/facts";
 import {
   type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn,
   type ViewItem,
 } from "../lib/fold";
-import { date, headline, minutes, when } from "../lib/format";
+import { headline, minutes, when } from "../lib/format";
 import { LoginContext, onlySample } from "../lib/login";
 import { LIVE } from "../lib/newest";
 import { NoteContext, useLeave } from "../lib/note";
@@ -307,61 +307,69 @@ function OlderTurn({ turn, thread }: { turn: Turn; thread: ThreadSummary }) {
   );
 }
 
-/** A session from before the log, or one of which nothing came in: what is known, and where the rest is. */
-function NothingRecorded({ view: { thread, log_started_at: started } }: { view: ThreadView }) {
+/** A session without a message on the page: they are still being read, or could not be, or there are none. */
+function NoMessages({ view: { thread, before } }: { view: ThreadView }) {
+  if (before.more && before.state !== "failed") return <Loading />;
   return (
     <section className="space-y-3 py-3">
-      <h2 className="font-semibold">Nothing was recorded here</h2>
+      <h2 role={before.more ? "alert" : undefined} className="font-semibold">
+        {before.more ? UNREAD : "There are no messages here"}
+      </h2>
       {thread.last_line && <p className="text-medium wrap-anywhere">{thread.last_line}</p>}
-      <p className="text-sm text-muted-foreground">
-        {started === null
-          ? "What was said is not here."
-          : `Recording started on ${date(started)}, and this session is older.`}
-      </p>
+      {before.more && <Button onClick={before.load}>Try again</Button>}
     </section>
   );
 }
 
-/** What is above the first message on the page. */
-function ThreadStart({ view }: { view: ThreadView }) {
-  const [loading, setLoading] = useState<"no" | "yes" | "failed">("no");
-  if (view.has_earlier) {
-    const load = () => {
-      setLoading("yes");
-      view.loadEarlier().then(
-        () => setLoading("no"),
-        () => setLoading("failed"),
-      );
-    };
-    return (
-      <div className="pb-3">
-        <Button className="w-full" disabled={loading === "yes"} onClick={load}>
-          Show earlier messages
-        </Button>
-        {loading === "failed" && (
-          <p role="alert" className="mt-2 text-sm text-medium">
-            They could not be loaded. Try again.
-          </p>
-        )}
-      </div>
-    );
-  }
-  if (view.log_started_at === null) return null;
+const UNREAD = "The older messages can't be read right now.";
+
+/** What is above the first message on the page: the way to the ones before it. */
+function ThreadStart({ before: { more, state, load } }: { before: Before }) {
+  if (!more) return null;
   return (
     <div className="pb-3">
-      <p className="text-sm text-muted-foreground">
-        Recording started on {date(view.log_started_at)}. What was said before that is not here.
-      </p>
+      <Button className="w-full" disabled={state === "loading"} onClick={load}>
+        {state === "loading" ? "Loading" : state === "failed" ? "Try again" : "Load older messages"}
+      </Button>
+      {state === "failed" && (
+        <p role="alert" className="mt-2 text-sm text-medium">
+          {UNREAD}
+        </p>
+      )}
     </div>
   );
 }
 
+/**
+ * Keeps what you read where it is on the screen when more comes in above it.
+ * Most browsers do that too, but not at the very top, where the button is. So
+ * theirs is off while the page changes, or it would be done twice.
+ */
+class Steady extends Component<{ items: readonly ViewItem[]; children: ReactNode }> {
+  override getSnapshotBeforeUpdate({ items: [was] }: Steady["props"]): number | null {
+    const at = was ? this.props.items.findIndex(({ key }) => key === was.key) : -1;
+    if (at <= 0) return null;
+    const { style, scrollHeight } = document.documentElement;
+    style.overflowAnchor = "none";
+    return scrollHeight;
+  }
+  override componentDidUpdate(_props: unknown, _state: unknown, before: number | null) {
+    if (before === null) return;
+    const { style, scrollHeight } = document.documentElement;
+    window.scrollBy({ top: scrollHeight - before, behavior: "instant" });
+    style.overflowAnchor = "";
+  }
+  override render() {
+    return this.props.children;
+  }
+}
+
 function Facts({ view }: { view: ThreadView }) {
   const now = useData().now();
-  const { thread, live, items, has_earlier } = view;
+  const { thread, live, items, has_earlier, log_started_at } = view;
   const { cost, branch } = threadFacts(items);
   const facts: [string, string][] = [
-    [has_earlier ? "Cost, this part" : "Cost", cost === null ? "Unknown" : dollars(cost)],
+    [cost !== null && (has_earlier || log_started_at !== null) ? "Cost, this part" : "Cost", cost === null ? "Unknown" : dollars(cost)],
     live ? [live.state === "queued" ? "Queued for" : "Running for", minutes(now - live.started_at)] : ["Last activity", when(thread.last_activity_at, now)],
     ["Branch", branch ?? "None"],
   ];
@@ -470,7 +478,7 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
   const shown = last?.items.some((item) => item.type === "run" && !isRunOver(item.state));
   const page = (
     <main className="px-4 pt-3">
-      {last ? <ThreadStart view={view} /> : <NothingRecorded view={view} />}
+      {last ? <ThreadStart before={view.before} /> : <NoMessages view={view} />}
       {turns.map((turn, n) =>
         n < whole && !loneNote(turn) ? (
           <OlderTurn key={turn.key} turn={turn} thread={thread} />
@@ -498,7 +506,11 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
       <Facts view={view} />
     </main>
   );
-  return <ActingContext value={acting}>{page}</ActingContext>;
+  return (
+    <ActingContext value={acting}>
+      <Steady items={items}>{page}</Steady>
+    </ActingContext>
+  );
 }
 
 /** What comes after a question is answered: the same as after a message, once it is certain. */

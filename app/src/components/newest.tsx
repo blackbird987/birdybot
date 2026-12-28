@@ -39,7 +39,9 @@ export interface Newest {
  * newest there is (`landingOf`). Coming back is to the old spot, from memory,
  * and when the first fresh answer brings something newer than what was in
  * sight here before, it goes there once. Not when you did something in the
- * meantime. From then on nothing that comes in moves what you read: `side`
+ * meantime. A session from before the log is empty until its messages are
+ * read, and then opens like any other.
+ * From then on nothing that comes in moves what you read: `side`
  * says where the newest is, for the button that leads there.
  */
 export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<ThreadView | null>): Newest {
@@ -57,6 +59,8 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
   const opening = useRef(true);
   const touched = useRef(false);
   const drawnAt = useRef(0);
+  /** Nothing is on it yet, and what was said before the log still comes. */
+  const blank = useRef(false);
 
   useScroll(ready, { start: () => find(root.current, landing) });
   useLayoutEffect(() => {
@@ -80,7 +84,7 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
   /** Keeps what is in sight now, and where the newest is. */
   const look = useEffectEvent(() => {
     const page = root.current;
-    if (!page || !view) return;
+    if (!page || !view || blank.current) return;
     const seen = (kept.get(SEEN) as number | undefined) ?? 0;
     const inSight = (item: { id: number; key: string }) => {
       const spot = item.id > seen ? find(page, item.key) : null;
@@ -92,6 +96,18 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
   });
 
   const arrive = useEffectEvent(() => {
+    if (view?.items.length === 0 && view.before.more) {
+      blank.current = true;
+      return;
+    }
+    if (blank.current) {
+      // Nobody was reading, so this is the opening, however long it took.
+      blank.current = false;
+      opening.current = false;
+      kept.set(SEEN, newestId(news));
+      find(root.current, landing)?.scrollIntoView();
+      return;
+    }
     const seen = kept.get(SEEN) as number | undefined;
     if (seen === undefined) {
       // Never here before, so it has just landed.

@@ -11,8 +11,8 @@ import { type Entry, type Groups, groupSessions, isFamilyActive, waitingGroup } 
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
-  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type Outcome, type RepoResponse, type SentResponse,
-  type StartResponse, type ThreadResponse,
+  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type RepoResponse,
+  type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
 
 /*
@@ -46,6 +46,8 @@ interface Answers {
   with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
   with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
   outcomes: Outcome[];
+  /** A thread with nothing in the log, one that went on after it began, and what was said in both before that. */
+  with_older: { thread: ThreadResponse; started: ThreadResponse; pages: OlderResponse[] };
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -242,6 +244,23 @@ describe("the server's answers", () => {
       const ids = page.members.map((member) => member.id);
       expect(new Set(ids).size).toBe(ids.length);
       for (const member of page.members) expect(["running", "queued", "waiting", "resting"]).not.toContain(member.state);
+    }
+  });
+
+  it("give what was said before the log, and nothing that is in it", () => {
+    const { thread, started, pages } = answers.with_older;
+    for (const page of pages) expect(errorsOf("OlderResponse", page)).toEqual([]);
+    expect(thread.events).toEqual([]);
+    const [last, first, before] = pages;
+    expect(last!.cursor).not.toBeNull();
+    expect(first!.cursor).toBeNull();
+    const at = [...first!.messages, ...last!.messages].map((message) => message.at);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    const known = new Set(started.events.map((event) => event.message_id));
+    expect(before!.messages.length).toBeGreaterThan(0);
+    for (const { id, at: sent } of before!.messages) {
+      expect(known).not.toContain(id);
+      expect(sent).toBeLessThan(started.events[0]!.ts);
     }
   });
 

@@ -32,7 +32,7 @@ export const UnknownRoute = () => {
 };
 
 /** Only shows when it takes long enough to wonder. */
-const Loading = () => (
+export const Loading = () => (
   <p role="status" className="late px-5 py-6 text-muted-foreground">
     Loading
   </p>

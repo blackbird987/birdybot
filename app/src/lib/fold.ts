@@ -19,6 +19,8 @@ interface Item {
 /** What every sent or typed message has. */
 interface MessageItem extends Item {
   body: string;
+  /** Its own id when it is from before the log, see `lib/older.ts`. */
+  old: string | null;
   instanceId: string | null;
   edited: boolean;
   delivered: boolean;
@@ -182,6 +184,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
     const message = (sent: SendData = {}): Omit<MessageItem, "type"> => ({
       ...base,
       body: event.body,
+      old: null,
       instanceId: event.instance_id,
       edited: false,
       delivered: sent.delivered !== false,

@@ -7,6 +7,7 @@ import { devices } from "./devices";
 import { ANSWER_THREAD } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
 import { livePage, livePageCount, liveRow } from "./live";
+import { older, olderPicture } from "./older";
 import { sketch } from "./pictures";
 import { settings } from "./settings";
 
@@ -108,7 +109,9 @@ export const fixtureData: AppData = {
   livePage: async (name) => (repoPage(name) ? livePage(name) : null),
   liveRow: async (name, place) => liveRow(name, place),
   devices: async () => devices,
+  older: async (id, before) => older(id, before),
   async picture(threadId, { event, at }) {
+    if (typeof event === "string") return sketch(olderPicture(threadId, event, at));
     const events = threads.find((t) => t.thread.id === threadId)?.events ?? [];
     const { pictures } = (events.find((e) => e.id === event)?.data ?? {}) as { pictures?: PictureInfo[] };
     return sketch(pictures?.find((p) => p.at === at));

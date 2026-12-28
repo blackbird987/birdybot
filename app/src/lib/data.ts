@@ -1,9 +1,10 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LivePageResponse, LiveRowResponse, RepoResponse,
+  ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
   ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
+import { olderItems } from "./older";
 import { useKept, usePageMemory } from "./pages";
 import type { PicturePlace, RowPlace, Sample } from "./router";
 
@@ -25,6 +26,8 @@ export interface AppData {
   family(parentId: string, request: FamilyRequest): Promise<FamilyPage | null>;
   /** Null when there is no such thread. */
   thread(id: string, request: ThreadRequest): Promise<ThreadResponse | null>;
+  /** What was said before the log, up to `before` or its end. Null when there is no such thread. */
+  older(id: string, before: string | null): Promise<OlderResponse | null>;
   /** Rejects with what is wrong when it can't be had, see lib/gallery.ts. */
   picture(threadId: string, place: PicturePlace): Promise<Blob>;
   devices(): Promise<DevicesResponse>;
@@ -192,10 +195,18 @@ export function useDevices(): Loaded<DevicesResponse> {
 
 export interface ThreadView extends Omit<ThreadResponse, "events"> {
   items: ViewItem[];
-  /** Rejects when the page could not be loaded. */
-  loadEarlier(): Promise<void>;
+  /** What was said before all that. */
+  before: Before;
   /** Asks for the newest right now, for when something was sent. */
   refresh(): void;
+}
+
+/** Pages above what is here: from the log, and then from before it. */
+export interface Before {
+  /** Whether there can be any. */
+  more: boolean;
+  state: "idle" | "loading" | "failed";
+  load(): void;
 }
 
 /** About three in four events only change an earlier one, so this is not much to read. */
@@ -216,7 +227,7 @@ export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | 
   return { ...fresh, events: [...old.events.slice(0, at), ...fresh.events], has_earlier: old.has_earlier };
 }
 
-/** The newest page of a thread, folded, growing upwards on request. */
+/** The newest page of a thread, folded, growing upwards on request. Where the log has nothing, by itself. */
 export function useThread(id: string): Loaded<ThreadView | null> {
   const data = useData();
   const load = useCallback(() => data.thread(id, { limit: PAGE }), [data, id]);
@@ -224,25 +235,54 @@ export function useThread(id: string): Loaded<ThreadView | null> {
 
   const page = loaded.state === "ready" ? loaded.value : null;
   const oldest = page?.events[0]?.id;
-  const loadEarlier = useCallback(async () => {
-    if (oldest === undefined) return;
-    const earlier = await data.thread(id, { before: oldest, limit: PAGE });
-    if (!earlier) throw new Error("The thread is gone");
-    change((now) =>
-      // Not when something else came in between.
-      now?.events[0]?.id === oldest
-        ? { ...now, events: [...earlier.events, ...now.events], has_earlier: earlier.has_earlier }
-        : now,
-    );
-  }, [data, id, oldest, change]);
+  const inLog = page?.has_earlier ?? false;
+  const [old, setOld] = useKept<OlderResponse | null>("older", null);
+  const [state, setState] = useState<Before["state"]>("idle");
+  const busy = useRef(false);
+  const loadBefore = useCallback(async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setState("loading");
+    try {
+      if (inLog && oldest !== undefined) {
+        const earlier = await data.thread(id, { before: oldest, limit: PAGE });
+        if (!earlier) throw new Error("The thread is gone");
+        change((now) =>
+          // Not when something else came in between.
+          now?.events[0]?.id === oldest
+            ? { ...now, events: [...earlier.events, ...now.events], has_earlier: earlier.has_earlier }
+            : now,
+        );
+      } else {
+        const older = await data.older(id, old?.cursor ?? null);
+        if (!older) throw new Error("The thread is gone");
+        setOld({ messages: [...older.messages, ...(old?.messages ?? [])], cursor: older.cursor });
+      }
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+    busy.current = false;
+  }, [data, id, inLog, oldest, change, old, setOld]);
+  const more = page !== null && (inLog || (page.log_started_at !== null && (!old || old.cursor !== null)));
+  const bare = more && oldest === undefined && old === null && state === "idle";
+  useEffect(() => {
+    if (bare) void loadBefore();
+  }, [bare, loadBefore]);
 
   const events = page?.events;
   const live = page?.live ?? null;
-  const items = useMemo(() => settleRuns(foldThread(events ?? []), live), [events, live]);
+  const logged = useMemo(() => settleRuns(foldThread(events ?? []), live), [events, live]);
+  const items = useMemo(() => {
+    if (inLog || !old) return logged;
+    // What came in while the first page was read can be in both.
+    const known = new Set(events?.map((event) => event.message_id));
+    return [...olderItems(old.messages.filter((message) => !known.has(message.id))), ...logged];
+  }, [inLog, old, events, logged]);
   return useMemo(() => {
     if (loaded.state !== "ready") return loaded;
-    return { ...loaded, value: page && { ...page, items, loadEarlier, refresh } };
-  }, [loaded, page, items, loadEarlier, refresh]);
+    return { ...loaded, value: page && { ...page, items, before: { more, state, load: () => void loadBefore() }, refresh } };
+  }, [loaded, page, items, more, state, loadBefore, refresh]);
 }
 
 /** A list that comes in pages. */

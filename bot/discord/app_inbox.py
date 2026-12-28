@@ -44,9 +44,10 @@ from bot import config
 from bot.app_server import resting
 from bot.app_server.events import PictureRef
 from bot.app_server.inbox import (
-    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, HoldChoice, NotSent, Picture, Question, Settings, Start, State,
+    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, HoldChoice, NotSent, OldPage, Picture, Question, Settings, Start,
+    State,
 )
-from bot.discord import attachments, inbound, mirror, secret_door
+from bot.discord import attachments, inbound, mirror, older, secret_door
 from bot.discord.app_actions import OWNER, AppActions, _seen, _Send
 from bot.engine import quiet, snooze, waiting
 from bot.engine.directives import choices
@@ -75,6 +76,13 @@ _ANSWERS_KEPT = 50
 _HEAR_AT_ONCE = 3
 # The speech service goes by the ending of the name. Made here and not by the phone.
 _ENDINGS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a"}
+
+# Of an old conversation: how many messages are read at once (the most Discord
+# gives), how many of them the app gets, and how often to look further when all
+# of them were status cards.
+_OLDER_READ = 100
+_OLDER_SHOWN = 50
+_OLDER_ROUNDS = 4
 
 # Where Discord keeps files. An address out of a message goes nowhere else.
 _FILE_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
@@ -325,18 +333,54 @@ class AppInbox(AppActions):
             try:
                 message = await channel.fetch_message(int(message_id))
                 if ref.on_a_card:
-                    return await self._from_card(message)
-                files = [a for a in message.attachments if a.filename]
+                    return await self._from_card(next((e for e in message.embeds if e.image and e.image.url), None))
+                files = older.files(message)
                 if place < len(files):
-                    file = files[place]
-                    return await file.read() if file.size <= picture_store.MAX_BYTES else None
+                    return await self._from_file(files[place])
                 place -= len(files)
             except (discord.NotFound, discord.Forbidden):
                 return None
         return None
 
-    async def _from_card(self, message: Any) -> bytes | None:
-        url = next((e.image.url for e in message.embeds if e.image and e.image.url), None)
+    async def older(self, thread_id: str, before: int) -> OldPage:
+        """See ``Inbox``. Reading wakes no archived thread."""
+        channel: Any = self._bot.get_partial_messageable(int(thread_id))
+        from_app = mirror.sent_from_app(self._bot._store, thread_id)
+        for _ in range(_OLDER_ROUNDS):
+            try:
+                read = [m async for m in channel.history(limit=_OLDER_READ, before=discord.Object(id=before))]
+            except discord.NotFound:
+                return OldPage()
+            # The filter goes over every text, so not on the loop.
+            found = await asyncio.to_thread(
+                older.read, read[::-1], me=self._bot.user.id, is_owner=self._bot._is_owner, from_app=from_app)
+            more = read[-1].id if len(read) == _OLDER_READ else None
+            if len(found) > _OLDER_SHOWN:
+                found = found[-_OLDER_SHOWN:]
+                more = int(found[0].id)
+            if found or more is None:
+                return OldPage(tuple(found), more)
+            before = more  # nothing but status cards: look further
+        return OldPage((), before)
+
+    async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
+        """See ``Inbox``. Only a message from before the log gets here."""
+        channel: Any = self._bot.get_partial_messageable(int(thread_id))
+        try:
+            message = await channel.fetch_message(int(message_id))
+            files = older.files(message)
+            if at < len(files):
+                return await self._from_file(files[at])
+            cards = older.cards(message) if message.author.id == self._bot.user.id else []
+            return await self._from_card(next(iter(cards[at - len(files):]), None))
+        except (discord.NotFound, discord.Forbidden):
+            return None
+
+    async def _from_file(self, file: Any) -> bytes | None:
+        return await file.read() if file.size <= picture_store.MAX_BYTES else None
+
+    async def _from_card(self, card: Any) -> bytes | None:
+        url = card.image.url if card and card.image else None
         if not url or urlsplit(url).hostname not in _FILE_HOSTS or urlsplit(url).scheme != "https":
             return None
         return await self._bot.http.get_from_cdn(url)

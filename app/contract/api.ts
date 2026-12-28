@@ -1,6 +1,6 @@
 /** What the server answers. Times are unix seconds, ids are strings. */
 
-import type { ThreadEvent } from "./events";
+import type { PictureInfo, ThreadEvent } from "./events";
 
 /**
  * Something that waits on the owner. `kind` is one of `WAITING_KINDS` in
@@ -457,6 +457,30 @@ export interface ThreadResponse {
   live_page: boolean;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
+}
+
+/**
+ * One message from before the bot kept a log, read from Discord on demand. The
+ * log never holds one of these, so nothing is there twice.
+ */
+export interface OlderMessage {
+  id: string;
+  /** Unix seconds. */
+  at: number;
+  /** `session`: an answer. `bot`: the rest of what the bot wrote. */
+  from: "owner" | "guest" | "session" | "bot";
+  /** Unformatted markdown. Can be empty when there are pictures. */
+  text: string;
+  /** A picture itself is at `threads/{id}/older/{message}/{at}`. */
+  pictures: PictureInfo[];
+}
+
+/** `threads/{id}/older`: what was said before the log, a page at a time from the end. */
+export interface OlderResponse {
+  /** Oldest first. */
+  messages: OlderMessage[];
+  /** Send this as `before` for the page before this one. Null when that was all. */
+  cursor: string | null;
 }
 
 /** @asType integer */

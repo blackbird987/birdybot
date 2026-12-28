@@ -75,7 +75,7 @@ export const summaries: ThreadSummary[] = [
   thread(414, "harbor", "Try a map without labels", "killed", "Stopped halfway, nothing was kept.", daysAgo(2)),
   thread(415, "harbor", "House rules for berth names", "completed", "Letters for the quay, numbers from the lighthouse on.", daysAgo(20), { pinned: true }),
   thread(416, "copper-fox", "Feed with closed trails", "failed", "The source is gone.", daysAgo(5)),
-  { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "A thread from before the recording.", daysAgo(11)), id: OLD_THREAD },
+  { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "The curve is smooth now, and it fits on a phone.", daysAgo(11)), id: OLD_THREAD },
   ...waiting
     .filter((w) => w.thread_id !== null)
     .map((w): ThreadSummary => ({

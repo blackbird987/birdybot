@@ -41,6 +41,40 @@ HEAR_SECS = 180.0
 NO_VOICE = "The bot can't write out voice: it has no OpenAI key."
 
 
+# Who said something in a thread before the log was there. "bot" is a note of the
+# bot's own, "session" an answer, "guest" anybody else.
+Who = Literal["owner", "guest", "session", "bot"]
+
+
+@dataclass(frozen=True)
+class OldPicture:
+    """A picture of an old message, by its place in there."""
+
+    at: int
+    width: int | None = None
+    height: int | None = None
+
+
+@dataclass(frozen=True)
+class OldMessage:
+    """One message from before the log. Its text has been through the filter."""
+
+    id: str
+    at: float
+    who: Who
+    text: str
+    pictures: tuple[OldPicture, ...] = ()
+
+
+@dataclass(frozen=True)
+class OldPage:
+    """Some old messages, oldest first, and where to go on: ask for what is
+    before ``cursor``. None when there is nothing before them."""
+
+    messages: tuple[OldMessage, ...] = ()
+    cursor: int | None = None
+
+
 @dataclass(frozen=True)
 class Clip:
     """Something the owner said, as the phone recorded it."""
@@ -160,6 +194,13 @@ class Inbox(Protocol):
     async def picture(self, thread_id: str, ref: PictureRef) -> bytes | None:
         """A picture out of a message in Discord, or None when it is not there
         any more. Raises when Discord could not be asked."""
+
+    async def older(self, thread_id: str, before: int) -> OldPage:
+        """What was said in this thread before the message with this id. Raises
+        when Discord could not be asked."""
+
+    async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
+        """The picture in this place of an old message, like ``picture``."""
 
     async def stop(self) -> None:
         """Take nothing new, and finish what is half way."""

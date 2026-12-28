@@ -31,7 +31,8 @@ from bot import auto_update, config, vault
 from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import (
-    ACTIONS, HELD, SENT, Action, Clip, HoldChoice, NotSent, Picture, Question, Settings, Start, State,
+    ACTIONS, HELD, SENT, Action, Clip, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, Question, Settings,
+    Start, State, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
@@ -321,8 +322,12 @@ class Postbox:
         self._acts: set[asyncio.Task] = set()
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
-        self.asked: list[tuple[str, PictureRef]] = []        # each time it was asked
+        self.asked: list[tuple[str, PictureRef | str]] = []        # each time it was asked
         self.discord_down = False
+        # What was said in a thread before the log, oldest first.
+        self.old: dict[str, list[OldMessage]] = {}
+        self.asked_older: list[tuple[str, int]] = []         # each time it was asked
+        self.old_secs = 0.0                                  # how long one page takes
 
     def _check(self, tid: str, client_id: str) -> None:
         if self.stopped:
@@ -417,6 +422,21 @@ class Postbox:
         if self.discord_down:
             raise ConnectionError(ref.message_ids[0])
         return next((self.in_discord[id_, ref.at] for id_ in ref.message_ids if (id_, ref.at) in self.in_discord), None)
+
+    async def older(self, tid: str, before: int) -> OldPage:
+        self.asked_older.append((tid, before))
+        await asyncio.sleep(self.old_secs)
+        if self.discord_down:
+            raise ConnectionError(tid)
+        found = [m for m in self.old.get(tid, []) if int(m.id) < before]
+        return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
+
+    async def older_picture(self, tid: str, message_id: str, at: int) -> bytes | None:
+        self.asked.append((tid, message_id))
+        await asyncio.sleep(0)
+        if self.discord_down:
+            raise ConnectionError(message_id)
+        return self.in_discord.get((message_id, at))
 
     async def pick(self, tid: str, client_id: str, button: str) -> State:
         self._check(tid, client_id)
@@ -915,6 +935,45 @@ def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
                           (4, png(1000, 700, clay))))
     s.say(tid, "result", "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
           20 * MIN, message_id=s.id_at(20 * MIN), status="completed")
+
+
+def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
+    """One more project, with what was said before the log was there: in one
+    session that is all there is, and the other one went on after."""
+    s.project("almanac", "Tides and moons for every day of the year.")
+
+    def old(tid: str, ago: float, who: Who, text: str, *pictures: OldPicture) -> str:
+        id_ = s.id_at(ago)
+        inbox.old.setdefault(tid, []).append(OldMessage(id_, s.now - ago, who, text, pictures))
+        return id_
+
+    tid = t["old_only"] = s.thread("almanac", "Spring tides for a whole year", 12 * DAY, turn=8 * DAY, human=8 * DAY)
+    old(tid, 12 * DAY, "bot", "**Session**\n\nCan the almanac give the spring tides for a whole year?")
+    old(tid, 12 * DAY - 5, "owner", "Can the almanac give the spring tides for a whole year?")
+    for n in range(1, 27):
+        ago = 12 * DAY - n * 2 * HOUR
+        old(tid, ago, "session", f"Fortnight {n} is worked out. The highest water comes {n % 3 + 1} days after the moon is full or new.")
+        old(tid, ago - 5 * MIN, "owner", "Go on with the next one.")
+    old(tid, 9 * DAY, "bot", "Implement the plan below exactly.\n\n" + "\n".join(
+        f"{n}. Add the tables of fortnight {n} to the almanac." for n in range(1, 27)))
+    chart = old(tid, 8.1 * DAY, "session", "All 26 are in. This is the year in one picture.", OldPicture(0, 1200, 500))
+    inbox.in_discord[chart, 0] = png(1200, 500, (70, 110, 150))
+    old(tid, 8 * DAY, "owner", "Good, that is what I meant.")
+    old(tid, 8 * DAY - 5 * MIN, "session", "## The year is complete\n\nThe almanac has all **26 fortnights** now.\n\n" + "\n\n".join(
+        f"In month {n} the water is highest two days after the full moon, and it is lowest a week later." for n in range(1, 13)))
+
+    tid = t["old_start"] = s.thread("almanac", "A page for the phases of the moon", 6 * DAY, turn=3 * HOUR, human=4 * HOUR)
+    photo = old(tid, 6 * DAY, "owner", "Can there be a page with the moon on it, like in this photo?", OldPicture(0, 800, 600))
+    inbox.in_discord[photo, 0] = png(800, 600, (60, 60, 90))
+    old(tid, 6 * DAY - 10 * MIN, "session", "Yes. One moon for each day, thirty to a page.")
+    old(tid, 6 * DAY - 15 * MIN, "guest", "Could it show the time it rises too?")
+    # In the log as well, because it was logged a moment after it was sent.
+    first = old(tid, 4 * HOUR, "owner", "Then make that page now.")
+    s.say(tid, "inbound", "Then make that page now.", 4 * HOUR - 2, actor="owner", source="user_message",
+          message_id=first, message_ids=[first])
+    done = old(tid, 3 * HOUR, "session", "The page is there, with the time the moon rises under each day.")
+    s.say(tid, "result", "The page is there, with the time the moon rises under each day.", 3 * HOUR,
+          message_id=done, status="completed")
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:

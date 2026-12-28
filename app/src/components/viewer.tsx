@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, ImageOff, X, ZoomIn, ZoomOut } from "lucide-react";
 import { type PointerEvent, type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ContentItem, isContent, type ViewItem } from "../lib/fold";
-import { captionOf, labelOf, type Shot, shotsOf } from "../lib/gallery";
+import { captionOf, labelOf, type Shot, shotsOf, sourceOf } from "../lib/gallery";
 import { type PicturePlace, pictureHref, replaceAddress, threadHref } from "../lib/router";
 import { CLOSER, type Frame, MAX_SCALE, move, type Point, type View, WHOLE, zoomTo } from "../lib/zoom";
 import { Loading, usePicture } from "./gallery";
@@ -242,7 +242,7 @@ function Open({ threadId, item, shots, shot, close }: {
 export function Viewer({ threadId, items, place }: { threadId: string; items: readonly ViewItem[]; place: PicturePlace | null }) {
   const { dialog, close, ...asks } = useOnTop(place !== null, threadHref(threadId));
   // It can be of a message on an earlier page, and then there is only the picture.
-  const item = items.filter(isContent).find(({ id }) => id === place?.event);
+  const item = items.filter(isContent).find((e) => sourceOf(e) === place?.event);
   const shots = item ? shotsOf(item) : [];
   const shot = place && (shots.find(({ at }) => at === place.at) ?? { ...place, name: "", says: "Picture", size: null });
   return (

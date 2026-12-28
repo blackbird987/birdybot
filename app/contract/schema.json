@@ -3560,6 +3560,73 @@
       "additionalProperties": false,
       "description": "A kind this app does not know yet. Legal, and drawn as a plain line. It also accepts a malformed event of a known kind, so check those against `KnownEvent`."
     },
+    "OlderMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "at": {
+          "type": "number",
+          "description": "Unix seconds."
+        },
+        "from": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "guest",
+            "session",
+            "bot"
+          ],
+          "description": "`session`: an answer. `bot`: the rest of what the bot wrote."
+        },
+        "text": {
+          "type": "string",
+          "description": "Unformatted markdown. Can be empty when there are pictures."
+        },
+        "pictures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PictureInfo"
+          },
+          "description": "A picture itself is at `threads/{id}/older/{message}/{at}`."
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "from",
+        "text",
+        "pictures"
+      ],
+      "additionalProperties": false,
+      "description": "One message from before the bot kept a log, read from Discord on demand. The log never holds one of these, so nothing is there twice."
+    },
+    "OlderResponse": {
+      "type": "object",
+      "properties": {
+        "messages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OlderMessage"
+          },
+          "description": "Oldest first."
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Send this as `before` for the page before this one. Null when that was all."
+        }
+      },
+      "required": [
+        "messages",
+        "cursor"
+      ],
+      "additionalProperties": false,
+      "description": "`threads/{id}/older`: what was said before the log, a page at a time from the end."
+    },
     "WholeNumber": {
       "type": "integer"
     },

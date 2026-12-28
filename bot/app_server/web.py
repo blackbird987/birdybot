@@ -43,12 +43,13 @@ from bot.app_server.inbox import (
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
+from bot.app_server.older import Older, Unreachable
 from bot.app_server.pictures import Gone, NotNow, Pictures
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
 from bot.fsutil import open_contained
-from bot.pictures import TYPES, kind_of
+from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 
 log = logging.getLogger(__name__)
@@ -388,6 +389,20 @@ def _live_page(world: World, repo: str) -> dict | None:
     return live_page.count(path) if path else None
 
 
+async def _shown(asked: Awaitable[tuple[bytes, Kind] | None], none: Refused) -> web.Response:
+    """The answer with a picture in it, or why there is none."""
+    try:
+        found = await asked
+    except Gone:
+        raise Refused(410, "not_found", "The bot has no copy of this picture, and the message does not have it any more.") from None
+    except NotNow:
+        raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
+    if found is None:
+        raise none
+    data, kind = found
+    return web.Response(body=data, headers={"Content-Type": TYPES[kind], **PICTURE_HEADERS})
+
+
 def _whole(query: Any, name: str, *, low: int, high: int) -> int | None:
     raw = query.get(name)
     if raw is None:
@@ -475,7 +490,8 @@ class Api:
         self._paired = paired   # told of each device that came in
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
-        self._pictures = Pictures(source, inbox.picture)
+        self._pictures = Pictures(source, inbox)
+        self._older = Older(source, inbox)
 
     def stop(self) -> None:
         self._pictures.stop()
@@ -490,6 +506,8 @@ class Api:
             "/api/v1/repos/{name}/live": self.live_page,
             "/api/v1/repos/{name}/live/{card}/{row}": self.live_row,
             "/api/v1/threads/{id}": self.thread,
+            "/api/v1/threads/{id}/older": self.older,
+            "/api/v1/threads/{id}/older/{message}/{at}": self.older_picture,
             "/api/v1/threads/{id}/family": self.family,
             "/api/v1/threads/{id}/events/{event}/pictures/{at}": self.picture,
             "/api/v1/sends/{id}": self.send_state,
@@ -617,16 +635,28 @@ class Api:
         none = Refused(404, "not_found", "There is no picture here.")
         if not await self._source.ask(lambda world: world.has_thread(tid)):
             raise none
+        return await _shown(self._pictures.get(tid, event, at), none)
+
+    async def older(self, request: web.Request) -> web.Response:
+        """A page of what was said before the log, read from Discord right now."""
+        tid = request.match_info["id"]
+        before = _whole(request.query, "before", low=1, high=2**63 - 1)
+        if not await self._source.ask(lambda world: world.has_thread(tid)):
+            raise Refused(404, "not_found", "The bot does not know this one.")
         try:
-            found = await self._pictures.get(tid, event, at)
-        except Gone:
-            raise Refused(410, "not_found", "The bot has no copy of this picture, and the message does not have it any more.") from None
-        except NotNow:
-            raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
-        if found is None:
+            page = await self._older.page(tid, before)
+        except Unreachable:
+            raise Refused(503, "unavailable", "The bot can't read the older messages right now. Try again in a moment.") from None
+        return _respond(request, await self._source.run(_json_answer, page, request.headers.get("If-None-Match", "")))
+
+    async def older_picture(self, request: web.Request) -> web.Response:
+        tid, place = request.match_info["id"], request.match_info
+        message = _whole(place, "message", low=1, high=2**63 - 1)
+        at = _whole(place, "at", low=0, high=999)
+        none = Refused(404, "not_found", "There is no picture here.")
+        if not await self._source.ask(lambda world: world.has_thread(tid)) or not await self._older.has(tid, message):
             raise none
-        data, kind = found
-        return web.Response(body=data, headers={"Content-Type": TYPES[kind], **PICTURE_HEADERS})
+        return await _shown(self._pictures.older(tid, message, at), none)
 
     async def live_page(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]

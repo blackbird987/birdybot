@@ -66,11 +66,13 @@ from _app_world import (  # noqa: E402
     png,
     with_actions,
     with_items,
+    with_older,
     with_pictures,
     with_waits,
 )
 
 from bot.app_server import builds as builds_mod  # noqa: E402
+from bot.app_server import older as older_mod  # noqa: E402
 from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import service, tailnet, web  # noqa: E402
 from bot.app_server.access import (  # noqa: E402
@@ -1292,19 +1294,117 @@ async def test_a_late_look_for_a_picture() -> None:
         await asyncio.sleep(0)
         return got
 
-    async def fetch(_tid: str, _ref: object) -> bytes:
+    async def picture(_tid: str, _ref: object) -> bytes:
         asked.append(1)
         return png(4, 3)
 
     store = SimpleNamespace(read=kept.get, keep=lambda data, *, id_, ts: kept.update({id_: (data, "png")}))
     source = SimpleNamespace(run=run, pictures=store, events=SimpleNamespace(picture=lambda *_: ref))
-    pictures = pictures_mod.Pictures(source, fetch)
+    pictures = pictures_mod.Pictures(source, SimpleNamespace(picture=picture))
     first, late = (asyncio.create_task(pictures.get("5", 7, 0)) for _ in range(2))
     got = await first
     await asyncio.sleep(0)
     first_done.set()
     check(got == await late == (png(4, 3), "png"), "both get it")
     check(len(asked) == 1, "and Discord is asked once", len(asked))
+
+
+async def test_older() -> None:
+    print("\nWhat was said before the log")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        with_older(s, t, inbox)
+        async with serving(s, inbox=inbox) as server:
+            phone = await paired(server)
+            only, start = t["old_only"], t["old_start"]
+            events = rows(s, "SELECT COUNT(*) FROM events")
+
+            print("\n  A session with nothing in the log")
+            status, page = await phone.get(f"threads/{only}/older")
+            all_ = inbox.old[only]
+            check(status == 200 and [m["id"] for m in page["messages"]] == [m.id for m in all_[-50:]], "its last page, oldest first", status)
+            check(page["messages"][-1] == {"id": all_[-1].id, "at": all_[-1].at, "from": "session", "text": all_[-1].text, "pictures": []},
+                  "who said it, when and what", page["messages"][-1])
+            check([m["pictures"] for m in page["messages"] if m["pictures"]] == [[{"at": 0, "width": 1200, "height": 500}]], "and where a picture is")
+            check(isinstance(page["cursor"], str), "there is more", page["cursor"])
+            _, first = await phone.get(f"threads/{only}/older?before={page['cursor']}")
+            check([m["id"] for m in first["messages"] + page["messages"]] == [m.id for m in all_] and first["cursor"] is None,
+                  "the page before it, nothing missing and nothing twice", len(first["messages"]))
+            check({m["from"] for m in first["messages"]} == {"bot", "owner", "session"}, "the bot, the owner and the session")
+            check([b for _, b in inbox.asked_older] == [2**63 - 1, int(page["cursor"])], "Discord is asked once for each page", inbox.asked_older)
+
+            print("\n  One that went on after the log began")
+            _, page = await phone.get(f"threads/{start}/older")
+            check([m["from"] for m in page["messages"]] == ["owner", "session", "guest"], "only what the log does not have", page["messages"])
+            _, thread = await phone.get(f"threads/{start}")
+            check(not {m["id"] for m in page["messages"]} & {e["message_id"] for e in thread["events"]}, "so nothing is there twice")
+            limit = inbox.asked_older[-1][1]
+            _, page = await phone.get(f"threads/{start}/older?before={2**62}")
+            check(len(page["messages"]) == 3 and inbox.asked_older[-1][1] == limit, "a later `before` gives no more", page["messages"])
+            _, none = await phone.get(f"threads/{start}/older?before={page['messages'][0]['id']}")
+            check(none == {"messages": [], "cursor": None}, "and before the first one there is nothing", none)
+
+            print("\n  Not for everybody, and nothing else")
+            asked = len(inbox.asked_older)
+            check((await Phone(server).get(f"threads/{only}/older"))[0] == 401, "not without a login")
+            check((await phone.get("threads/5/older"))[0] == 404, "not of a thread the app does not know")
+            for before in ("0", "-1", "x", "1e3", str(2**63)):
+                check((await phone.get(f"threads/{only}/older?before={before}"))[0] == 400, f"`before` is a number: {before[:4]}")
+            check(len(inbox.asked_older) == asked, "and Discord hears nothing of it")
+
+            print("\n  When Discord cannot be asked")
+            seen = len(SEEN)
+            with patched(inbox, discord_down=True):
+                status, got = await phone.get(f"threads/{only}/older")
+            check(status == 503 and got["error"]["code"] == "unavailable" and "right now" in got["error"]["message"], "it says so", got)
+            said = " ".join(SEEN[seen:])
+            check("ConnectionError" in said and only not in said, "in the log too, without which one", said)
+            with patched(inbox, old_secs=5.0), patched(older_mod, READ_SECS=0.05):
+                check((await phone.get(f"threads/{only}/older"))[0] == 503, "nor does anybody wait for ever")
+            at_once = most = 0
+            real = inbox.older
+
+            async def counted(tid: str, before: int):  # noqa: ANN202
+                nonlocal at_once, most
+                at_once += 1
+                most = max(most, at_once)
+                try:
+                    return await real(tid, before)
+                finally:
+                    at_once -= 1
+
+            with patched(inbox, older=counted, old_secs=0.02):
+                got = await asyncio.gather(*(phone.get(f"threads/{only}/older") for _ in range(6)))
+            check([g[0] for g in got] == [200] * 6 and most == older_mod.READ_AT_ONCE, "a few at once, and the others after them", most)
+
+            print("\n  Its pictures")
+            photo = page["messages"][0]["id"]
+            chart = next(m.id for m in all_ if m.pictures)
+
+            async def ask(tid: str, message: object, at: object = 0, phone: Phone = phone):  # noqa: ANN202
+                return await phone.ask("GET", f"/api/v1/threads/{tid}/older/{message}/{at}")
+
+            status, headers, body = await ask(start, photo)
+            check(status == 200 and body == png(800, 600, (60, 60, 90)) and headers["Content-Type"] == "image/png"
+                  and headers["Cache-Control"].startswith("private") and headers["X-Content-Type-Options"] == "nosniff", "one of them", status)
+            check((await ask(only, chart))[0] == 200, "also where the log has nothing")
+            check(not list(s.folder.glob("pictures/*")), "no copy stays here")
+            asked = len(inbox.asked)
+            check((await ask(only, chart, phone=Phone(server)))[0] == 401 and (await ask("5", chart))[0] == 404
+                  and (await ask(only, "x"))[0] == 400 and (await ask(only, chart, "x"))[0] == 400, "not for everybody")
+            logged = next(e["message_id"] for e in thread["events"])
+            check((await ask(start, logged))[0] == 404 and (await ask(start, s.id_at(HOUR)))[0] == 404,
+                  "a message the log has is asked for as an event")
+            check(len(inbox.asked) == asked, "Discord hears nothing of these")
+            for _ in range(2):
+                check((await ask(start, photo, 1))[0] == 410, "one that is not there any more")
+            check(len(inbox.asked) == asked + 1, "is not asked for again and again")
+            inbox.in_discord[photo, 2] = b"<html>not a picture</html>"
+            check((await ask(start, photo, 2))[0] == 410, "what is no picture is not passed on")
+            with patched(inbox, discord_down=True):
+                check((await ask(start, photo, 3))[0] == 503, "Discord is down: later, perhaps")
+
+            check(rows(s, "SELECT COUNT(*) FROM events") == events, "none of this is put in the log")
 
 
 def rows(s: Stage, question: str) -> list[tuple]:
@@ -2702,7 +2802,8 @@ async def answers() -> str:
     """The same text every time: a frozen clock, and ids that are nobody's."""
     with stage() as (s, t):
         devices = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=lambda: NOW)
-        async with serving(s, access=devices) as server:
+        inbox = Postbox(s)
+        async with serving(s, access=devices, inbox=inbox) as server:
             phone = await paired(server)
             to = f"{t['question']}/messages"
 
@@ -2760,9 +2861,17 @@ async def answers() -> str:
                 for n, (text, about) in enumerate((
                     ("Why was this one left alone?", {"kind": "row", "card": "scans", "row": "scan-1"}),
                     (f"Here is {Postbox.LIKELY_KEY}.", {"kind": "page"})))]
-            with_pictures(s, t, Postbox(s))
+            with_pictures(s, t, inbox)
             server._source.drop()
             value["with_pictures"] = await get(f"threads/{t['pictures']}")
+            with_older(s, t, inbox)
+            server._source.drop()
+            last = await get(f"threads/{t['old_only']}/older")
+            value["with_older"] = {
+                "thread": await get(f"threads/{t['old_only']}"), "started": await get(f"threads/{t['old_start']}"),
+                "pages": [last, await get(f"threads/{t['old_only']}/older?before={last['cursor']}"),
+                          await get(f"threads/{t['old_start']}/older")],
+            }
             offer = (await phone.post("devices", {}))[1]
             SECRETS.append(offer["code"])
             await Phone(server).pair(offer["code"], "Tablet")
@@ -2798,7 +2907,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -2817,6 +2926,8 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         inbox = Postbox(s)
         inbox.act_secs = 4.0
         with_pictures(s, t, inbox)
+        with_older(s, t, inbox)
+        inbox.old_secs = 0.8
         server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), inbox=inbox, builds=Build(app_dir),
                            files=web.Files(app_dir), port=port, host=HOST)
         task = asyncio.create_task(server.run())
@@ -2824,6 +2935,7 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
+        print(f"Threads from before the log: #/thread/{t['old_only']} and #/thread/{t['old_start']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)
         for name, tid in t.items():
             if name.startswith("act_"):
