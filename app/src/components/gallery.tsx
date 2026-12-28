@@ -93,7 +93,7 @@ function Tile({ threadId, shot, label, alone }: { threadId: string; shot: Shot; 
       onClick={() => lost && !lost.gone && again()}
       style={alone ? roomFor(shot) : undefined}
       className={cn(
-        "grid max-w-full place-items-center overflow-hidden rounded-xl bg-white/6 text-center text-sm text-medium",
+        "grid max-w-full grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden rounded-xl bg-white/6 text-center text-sm text-medium",
         !alone && "aspect-square",
       )}
     >
