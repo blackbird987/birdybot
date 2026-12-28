@@ -18,6 +18,7 @@ import discord
 from bot import config as bot_config
 from bot.claude import sandbox
 from bot.claude.runner import missing_predecessor_release
+from bot.discord.taps import Tap
 from bot.platform.redact import redact_secrets
 
 if TYPE_CHECKING:
@@ -30,13 +31,21 @@ log = logging.getLogger(__name__)
 
 _deploy_status_msgs: dict[str, int] = {}  # repo_name → message_id
 
+# Repos a deploy is going on for. Claimed with no await, so two taps, here or in
+# the own app, cannot push and deploy the same repo twice.
+_deploying: set[str] = set()
+
+
+def deploying() -> frozenset[str]:
+    return frozenset(_deploying)
+
 
 class DeployStatus:
     """Manages a single editable deploy status message in a control room.
 
     Used only for command-based deploys (not self-managed reboots).
-    Uses the bot token (channel.fetch_message) instead of the interaction
-    webhook token for edits, avoiding the 15-minute expiry on long deploys.
+    Posted and edited by the bot itself, never through an interaction: a deploy can
+    take longer than its 15 minutes, and one from the own app has none.
     """
 
     def __init__(self, channel: discord.abc.Messageable, msg: discord.Message,
@@ -102,48 +111,63 @@ class DeployStatus:
 
 
 async def _start_deploy_status(
-    interaction: discord.Interaction, repo_name: str, initial_text: str,
+    channel: discord.abc.Messageable, repo_name: str, initial_text: str,
     store: object | None = None,
-) -> DeployStatus:
-    """Send initial deploy status message, cleaning up the previous one.
-
-    Used only for command-based deploys (self-managed reboots use the embed).
-    """
-    # Delete previous status message for this repo
+) -> DeployStatus | None:
+    """Post the status message, after removing the previous one. None when Discord
+    does not take it: a deploy does not wait for its own status line."""
     old_msg_id = _deploy_status_msgs.pop(repo_name, None)
     if old_msg_id:
         try:
-            old_msg = await interaction.channel.fetch_message(old_msg_id)
+            old_msg = await channel.fetch_message(old_msg_id)
             await old_msg.delete()
         except (discord.NotFound, discord.HTTPException):
-            pass  # Already gone — dict entry already cleared by .pop()
-
-    # Send initial message via interaction (one-time use of webhook token)
-    msg = await interaction.followup.send(initial_text, wait=True)
+            pass  # Already gone, and its entry with it
+    try:
+        msg = await channel.send(initial_text)
+    except Exception:
+        log.warning("Deploy: could not post the status for %s", repo_name, exc_info=True)
+        return None
     _deploy_status_msgs[repo_name] = msg.id
-    return DeployStatus(interaction.channel, msg, repo_name, store=store)
+    return DeployStatus(channel, msg, repo_name, store=store)
+
+
+async def approve_deploy(bot: ClaudeBot, repo_name: str, *, command: str | None = None) -> Tap:
+    """Approve a file-sourced deploy config, so the repo can be deployed.
+
+    ``command`` is what the one who approves was shown. The file can change while
+    they look at it, and then it is not what they said yes to.
+    """
+    config = bot._store.get_deploy_config(repo_name)
+    if not config:
+        return Tap("stale", "No deploy config found.")
+    shown = deploy_command(config)
+    fingerprint = None
+    repo_path = bot._store.list_repos().get(repo_name)
+    if repo_path and sandbox.is_sandboxed(bot._store, repo_path):
+        fingerprint = await asyncio.to_thread(sandbox.deploy_fingerprint, repo_path, config)
+        config = bot._store.get_deploy_config(repo_name) or {}
+    if deploy_command(config) != shown or (command is not None and command != shown):
+        return Tap("stale", "The deploy command changed. Look at it again.")
+    config["approved"] = True
+    if fingerprint is not None:
+        config["approved_fingerprint"] = fingerprint
+    bot._store.set_deploy_config(repo_name, config)
+    asyncio.create_task(bot._forums.refresh_control_room(repo_name))
+    return Tap("done", f"Deploy approved for **{repo_name}**: `{shown}`")
+
+
+def deploy_command(config: dict) -> str:
+    """What runs, as it is shown to whoever approves it."""
+    return str(config.get("command") or "self")
 
 
 async def _handle_approve_deploy(
     bot: ClaudeBot, interaction: discord.Interaction, repo_name: str,
 ) -> None:
     """Approve a file-sourced deploy config so the Reboot button becomes active."""
-    config = bot._store.get_deploy_config(repo_name)
-    if not config:
-        await interaction.followup.send("No deploy config found.", ephemeral=True)
-        return
-    config["approved"] = True
-    repo_path = bot._store.list_repos().get(repo_name)
-    if repo_path and sandbox.is_sandboxed(bot._store, repo_path):
-        config["approved_fingerprint"] = await asyncio.to_thread(
-            sandbox.deploy_fingerprint, repo_path, config,
-        )
-    bot._store.set_deploy_config(repo_name, config)
-    await interaction.followup.send(
-        f"Deploy approved for **{repo_name}**: `{config.get('command', 'self')}`",
-        ephemeral=True,
-    )
-    asyncio.create_task(bot._forums.refresh_control_room(repo_name))
+    tap = await approve_deploy(bot, repo_name)
+    await interaction.followup.send(tap.text, ephemeral=True)
 
 
 async def execute_deploy(
@@ -429,113 +453,100 @@ async def _post_deploy_healthcheck(
 async def _handle_reboot_repo(
     bot: ClaudeBot, interaction: discord.Interaction, repo_name: str,
 ) -> None:
-    """Execute a reboot/deploy for a repo based on its deploy config.
+    """Execute a reboot/deploy for a repo based on its deploy config."""
+    tap = start_deploy(bot, repo_name, interaction.channel, str(interaction.channel_id))
+    # For a command the status message says it. Only who tapped sees the rest.
+    if tap.text:
+        await interaction.followup.send(tap.text, ephemeral=True)
+    if tap.after:
+        await tap.after()
 
-    Self-managed reboots show drain status in the control room embed.
-    Command-based deploys use a temporary status message (deleted after).
-    """
+
+def start_deploy(
+    bot: ClaudeBot, repo_name: str, channel: discord.abc.Messageable, channel_id: str,
+) -> Tap:
+    """Reboot or deploy a repo, as its config says. ``channel`` is where the status
+    goes, the repo's Control Room. Claims the repo: ``after`` must be run."""
     config = bot._store.get_deploy_config(repo_name)
     if not config or not config.get("approved"):
-        await interaction.followup.send(
-            "Deploy not configured or not approved.", ephemeral=True,
-        )
-        return
-
-    ds = bot._store.get_deploy_state(repo_name)
-    method = config.get("method", "command")
-
-    if method == "self":
-        # Guard against duplicate button clicks while already draining. A
-        # soft drain (a deferred reboot waiting on running work) is let
-        # through: the tap is how the owner forces it, as /reboot does.
+        return Tap("refused", "Deploy not configured or not approved.")
+    if repo_name in _deploying:
+        return Tap("stale", "A deploy of this repo is already running.")
+    if config.get("method", "command") == "self":
+        # Not while already draining. A soft drain (a deferred reboot waiting on
+        # running work) is let through: the tap is how the owner forces it, as
+        # /reboot does.
         if bot._runner.is_draining and not bot._runner.is_soft_draining:
-            await interaction.followup.send(
-                "Reboot already in progress.", ephemeral=True,
-            )
-            return
+            return Tap("stale", "Reboot already in progress.")
+        text, work = "Reboot initiated.", _reboot_self(bot, repo_name, channel_id)
+    else:
+        if not bot._store.list_repos().get(repo_name):
+            return Tap("refused", f"Repo `{repo_name}` not found, the deploy config may be stale.")
+        text, work = "", _deploy_with_command(bot, repo_name, config, channel)
+    _deploying.add(repo_name)  # No await between the check and this line.
 
-        msg = f"Reboot requested from control room ({repo_name})"
-        if ds and ds.pending_changes:
-            msg += f" ({len(ds.pending_changes)} pending changes)"
+    async def go() -> None:
+        try:
+            await work
+        finally:
+            _deploying.discard(repo_name)
+            asyncio.create_task(bot._forums.refresh_control_room(repo_name))
+            asyncio.create_task(bot._refresh_dashboard())
 
-        # Ephemeral ack — only the user who tapped Reboot sees this
-        await interaction.followup.send("Reboot initiated.", ephemeral=True)
+    return Tap("done", text, go)
 
-        # Drain active tasks — show status in the control room embed
-        if bot._runner.is_busy:
-            ids = ", ".join(bot._runner.active_ids) or "(between steps)"
-            drain_text = f"Waiting for active work: {ids}"
-            await bot._forums.refresh_control_room(
-                repo_name, drain_status=drain_text,
-            )
-            idle = await bot._runner.wait_until_idle(timeout=300)
-            if not idle:
-                remaining = ", ".join(bot._runner.active_ids)
-                drain_text = (
-                    f"Timed out — force-rebooting with "
-                    f"{bot._runner.active_count} still running: {remaining}"
-                )
-                await bot._forums.refresh_control_room(
-                    repo_name, drain_status=drain_text,
-                )
 
-        # Embed edit confirmed above — safe to request reboot now.
-        # force=True: explicit user-initiated deploy already drained active
-        # work via wait_until_idle above; bypass busy-check.
-        bot._runner.request_reboot({
-            "message": msg,
-            "channel_id": str(interaction.channel_id),
-            "platform": "discord",
-        }, force=True)
-        # NOTE: Do NOT reset deploy state here — capture_boot_baselines()
-        # handles it on the next startup when it detects self_managed=True.
+async def _reboot_self(bot: ClaudeBot, repo_name: str, channel_id: str) -> None:
+    """The bot's own deploy is a restart. Its status is in the Control Room's embed."""
+    ds = bot._store.get_deploy_state(repo_name)
+    msg = f"Reboot requested from control room ({repo_name})"
+    if ds and ds.pending_changes:
+        msg += f" ({len(ds.pending_changes)} pending changes)"
 
-    elif method == "command":
-        repo_path = bot._store.list_repos().get(repo_name)
-        if not repo_path:
-            await interaction.followup.send(
-                f"Repo `{repo_name}` not found — deploy config may be stale.",
-                ephemeral=True,
-            )
-            return
-
-        # Single status message for the deploy cycle (deleted after completion)
-        status = await _start_deploy_status(
-            interaction, repo_name, "Pushing to origin…",
-            store=bot._store,
+    if bot._runner.is_busy:
+        ids = ", ".join(bot._runner.active_ids) or "(between steps)"
+        await bot._forums.refresh_control_room(
+            repo_name, drain_status=f"Waiting for active work: {ids}",
         )
+        idle = await bot._runner.wait_until_idle(timeout=300)
+        if not idle:
+            remaining = ", ".join(bot._runner.active_ids)
+            await bot._forums.refresh_control_room(repo_name, drain_status=(
+                f"Timed out, force-rebooting with "
+                f"{bot._runner.active_count} still running: {remaining}"
+            ))
 
-        success, output, err_summary = await execute_deploy(
-            bot, repo_name, config,
-            status_callback=status.update,
-        )
+    # force=True: the owner asked, and the wait above already gave active work its
+    # time, so the busy check is not for this one.
+    bot._runner.request_reboot({
+        "message": msg, "channel_id": channel_id, "platform": "discord",
+    }, force=True)
+    # NOTE: Do NOT reset deploy state here: capture_boot_baselines() does it on
+    # the next startup, when it detects self_managed=True.
 
-        if success:
-            await status.update(
-                f"\u2705 Deploy successful.\n```\n{output}\n```"
-                if output.strip() else "\u2705 Deploy successful.",
-            )
-            # Post-deploy health gate
-            healthcheck = config.get("healthcheck")
-            if healthcheck:
-                asyncio.create_task(_post_deploy_healthcheck(
-                    bot, repo_name, config, healthcheck,
-                ))
-        else:
-            if output.strip():
-                await status.update(
-                    f"\u274c Deploy failed.\n```\n{output}\n```",
-                )
-            else:
-                await status.update(f"\u274c Deploy failed: {err_summary}")
 
-            # Auto-fix: spawn a fix session if enabled
-            if config.get("auto_fix"):
-                asyncio.create_task(_spawn_deploy_fix(
-                    bot, repo_name, config, output, err_summary,
-                ))
+async def _deploy_with_command(
+    bot: ClaudeBot, repo_name: str, config: dict, channel: discord.abc.Messageable,
+) -> None:
+    # One status message for the whole deploy, deleted at the end.
+    status = await _start_deploy_status(channel, repo_name, "Pushing to origin…", store=bot._store)
 
+    async def say(text: str) -> None:
+        if status:
+            await status.update(text)
+
+    success, output, err_summary = await execute_deploy(
+        bot, repo_name, config, status_callback=say,
+    )
+    shown = f"\n```\n{output}\n```" if output.strip() else ""
+    if success:
+        await say(f"\u2705 Deploy successful.{shown}")
+        healthcheck = config.get("healthcheck")
+        if healthcheck:
+            asyncio.create_task(_post_deploy_healthcheck(bot, repo_name, config, healthcheck))
+    else:
+        await say(f"\u274c Deploy failed.{shown}" if shown else f"\u274c Deploy failed: {err_summary}")
+        if config.get("auto_fix"):
+            asyncio.create_task(_spawn_deploy_fix(bot, repo_name, config, output, err_summary))
+    if status:
         await status.delete()
-
-    asyncio.create_task(bot._forums.refresh_control_room(repo_name))
-    asyncio.create_task(bot._refresh_dashboard())

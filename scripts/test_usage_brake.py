@@ -1015,6 +1015,7 @@ async def case_never_held() -> None:
         "engine/commands.py", "engine/query.py", "engine/settings_cmds.py",
         "engine/directives/chain.py", "discord/fleet.py", "discord/idle.py",
         "discord/prompt_review.py", "discord/usage_gate.py",
+        "app_server/capture.py",  # only shows that it holds, and never decides a start
     }
     users = {str(p.relative_to(ROOT / "bot")) for p in (ROOT / "bot").rglob("*.py")
              if re.search(r"\busage_brake\b", p.read_text(encoding="utf-8"))

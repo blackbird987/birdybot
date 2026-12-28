@@ -20,6 +20,7 @@ import discord
 
 from bot import config, peer_confine
 from bot.claude.types import InstanceStatus
+from bot.discord.taps import Tap
 from bot.engine import lifecycle, peer_questions, waiting
 from bot.engine.cmd_state import _get_channel_lock
 from bot.platform.buttons import running_button_specs
@@ -82,40 +83,41 @@ async def _say(interaction: discord.Interaction, text: str) -> None:
 
 async def handle_tap(bot: ClaudeBot, interaction: discord.Interaction, action: str, qid: str) -> None:
     """A button on a card. The owner's real user id is the only thing that opens it."""
-    global _answering
     if not is_peer_tap(interaction) or not bot._is_owner(interaction.user.id):
         await _say(interaction, "Only the owner can do that, and only on a card in the link channel.")
         return
+    done = tap(bot, action, qid, str(interaction.channel.id))
+    if done.state == "refused":
+        await _say(interaction, done.text)
+        return
+    await interaction.edit_original_response(content=done.text, view=None)
+
+
+def tap(bot: ClaudeBot, action: str, qid: str, thread_id: str) -> Tap:
+    """Run once or Decline, for the card in Discord and for the own app. Who may do
+    it is checked by whoever calls this. ``thread_id`` is the card's thread."""
+    global _answering
     store = bot._store
     refusal = peer_questions.tap_refusal(store, qid, peer_questions.now_secs())
     if refusal:
-        await interaction.edit_original_response(content=refusal, view=None)
-        return
+        return Tap("stale", refusal)
     transport = peer_questions.get_transport()
     if transport is None:
-        await _say(interaction, "The machine link has not started yet. Tap again in a minute.")
-        return
+        return Tap("refused", "The machine link has not started yet. Tap again in a minute.")
     if action == peer_questions.DECLINE_ACTION:
         peer_questions.tap_decline(store, qid)
         waiting.notify_changed()
-        await interaction.edit_original_response(content="Declined. Nothing was read.", view=None)
         _keep(asyncio.create_task(_pump(store, transport)))
-        return
+        return Tap("done", "Declined. Nothing was read.")
     if _answering:
-        await _say(interaction, "Another question is being answered. Tap again when it has finished.")
-        return
-    blocked = bot._runner.check_spawn_allowed()
-    if blocked:
-        await _say(interaction, "The bot is not starting sessions right now. Tap again in a few minutes.")
-        return
+        return Tap("refused", "Another question is being answered. Tap again when it has finished.")
+    if bot._runner.check_spawn_allowed():
+        return Tap("refused", "The bot is not starting sessions right now. Tap again in a few minutes.")
     _answering = True  # No await between the check and this line.
     record = peer_questions.mark_running(store, qid, peer_questions.now_secs())
     waiting.notify_changed()
-    _keep(asyncio.create_task(_answer(bot, record, transport, str(interaction.channel.id))))
-    await interaction.edit_original_response(
-        content=f"Running: checking the session is confined, then reading **{record['repo']}**.",
-        view=None,
-    )
+    _keep(asyncio.create_task(_answer(bot, record, transport, thread_id)))
+    return Tap("done", f"Running: checking the session is confined, then reading **{record['repo']}**.")
 
 
 async def _pump(store, transport) -> None:

@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from bot import auto_update, replay_queue
-from bot.discord import channels, inbound
+from bot import auto_update
+from bot.discord import channels, inbound, taps
 from bot.discord.peer_turns import handle_tap as _handle_peer_tap
 from bot.discord.deploy_flow import _handle_approve_deploy, _handle_reboot_repo
 from bot.discord.access import AccessResult, load_access_config
@@ -170,7 +170,7 @@ async def _secret_vault_call(interaction: discord.Interaction, fn, *args):
     try:
         return await asyncio.to_thread(fn, *args)
     except vault.VaultUnavailable:
-        await settle(interaction, "The secret vault file can't be read, so nothing changed.")
+        await settle(interaction, taps.VAULT_FAILED)
         return _VAULT_FAILED
 
 
@@ -209,38 +209,16 @@ async def _handle_secret_request(
     bot: ClaudeBot, interaction: discord.Interaction, action: str, token: str,
 ) -> None:
     """Allow or Deny a session's /secret request. The token outlives a restart."""
-    req = await _secret_vault_call(interaction, vault.pop_request, token)
-    if req is _VAULT_FAILED:
-        return
-    waiting.notify_changed()
-    if req is None:
-        await interaction.edit_original_response(content="That request is gone.", view=None)
-        return
-    name, repo, channel_id = req["name"], req["repo"], req["channel_id"]
-    if action == "secret_deny":
-        await interaction.edit_original_response(
-            content=f"Denied: {repo} does not get `{name}`.", view=None,
-        )
-        return
-    granted = await _secret_vault_call(interaction, vault.grant, name, repo)
-    if granted is _VAULT_FAILED:
-        return
-    if not granted:
-        await interaction.edit_original_response(content=f"`{name}` no longer exists.", view=None)
-        return
-    chain = bot._store.get_autopilot_chain_meta(req.get("session_id"))
-    if chain and chain.get("status") in ("running", "paused"):
-        await interaction.edit_original_response(
-            content=f"Allowed: {repo} can use `{name}`, from its next session on.", view=None,
-        )
-        return
-    await interaction.edit_original_response(content=f"Allowed: {repo} can use `{name}`.", view=None)
-    await bot._replay_to_thread(
-        channel_id,
-        f"The owner allowed your request: ${name} is now in your environment. Carry on.",
-        repo_name=repo, source="secret_allow", is_owner=True,
-        user_id=str(interaction.user.id), user_name=interaction.user.display_name,
+    tap = taps.key_request(
+        bot, token, allow=action != "secret_deny",
+        user_id=interaction.user.id, user_name=interaction.user.display_name,
     )
+    if tap.state == "refused":
+        await settle(interaction, tap.text)
+        return
+    await interaction.edit_original_response(content=tap.text, view=None)
+    if tap.after:
+        await tap.after()
 
 
 async def _handle_update_card(
@@ -257,15 +235,7 @@ async def _handle_update_card(
             [[ButtonSpec("Apply update", f"{auto_update.APPLY_ACTION}:{sha}")]],
         ))
         return
-    if bot._notifier is None:
-        await settle(interaction, "The bot is still starting. Try again in a moment.")
-        return
-    try:
-        outcome = await auto_update.apply_update(bot._runner, bot._notifier, sha)
-    except Exception:
-        log.exception("Auto-update: apply failed")
-        await settle(interaction, "The update could not be applied. Check the log.")
-        return
+    outcome = await taps.apply_update(bot, sha)
     if outcome.keep_buttons:
         await settle(interaction, outcome.message)
         return
@@ -276,9 +246,7 @@ async def _handle_update_card(
         # edit must not stop the reboot that goes with a landed commit.
         log.warning("Auto-update: could not edit the card", exc_info=True)
     if outcome.applied:
-        await auto_update.finish_update(
-            bot._runner, bot._notifier, outcome.n_commits, outcome.latest_msg,
-        )
+        await taps.finish_update(bot, outcome)
 
 
 def _record_tap(
@@ -369,15 +337,10 @@ async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
     # so the wave-cap counter is NOT reset.
     if action == "orch_resume":
         await interaction.response.defer()
-        from bot.discord.orchestrator import pop_resume_payload
-        token = instance_id  # second segment is the payload token
-        synth_prompt = pop_resume_payload(bot, token)
-        waiting.notify_changed()
-        if synth_prompt is None:
+        tap = taps.resume_parent(bot, instance_id, str(interaction.channel_id))
+        if not tap.done:
             try:
-                await interaction.followup.send(
-                    "Resume payload expired or already consumed.", ephemeral=True,
-                )
+                await interaction.followup.send(tap.text, ephemeral=True)
             except Exception:
                 pass
             return
@@ -387,8 +350,7 @@ async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
             await interaction.message.edit(view=None)
         except Exception:
             pass
-        channel_id = str(interaction.channel_id)
-        await bot._replay_to_thread(channel_id, synth_prompt, source="callback_resume")
+        await tap.after()
         return
     # --- /choices: a tap answers the card's question (choice:<iid>:<n>) ---
     # Ahead of _ACTIONS and the owner-only check on purpose: anyone allowed in
@@ -456,60 +418,11 @@ async def handle(bot: ClaudeBot, interaction: discord.Interaction) -> None:
         ))
         return
 
-    # --- Buttons that start a session (plan, build, review, etc.) ---
-    # Build ctx early so the usage-limit gate can see user info.
-    lookup = bot._forums.thread_to_project(channel_id)
-    t_info = lookup[1] if lookup else None
-    ctx = bot._ctx(channel_id, session_id=t_info.session_id if t_info else None,
-                    thread_info=t_info, access_result=btn_access)
-    ctx.user_id = str(interaction.user.id)
-    ctx.user_name = interaction.user.display_name
-
-    # Usage-limit gate: during throttle windows, offer Run/Queue/Cancel
-    # before spawning a Claude session.  Skipped when an instance is
-    # already running on the channel: the existing pending UI
-    # (Steer/Cancel) owns the mid-run case, and the gate would hide it.
-    from bot.engine.commands import (
-        _enqueue_with_pending_ui, _finish_pending_on_acquire, _get_channel_lock,
-    )
-    lock = _get_channel_lock(channel_id)
-    if not lock.locked():
-        handled = await bot._offer_usage_limit_choice_for_callback(
-            ctx, action, instance_id, source_msg_id,
-        )
-        if handled:
-            return
-
-    # Cosmetic side-effects flip the thread to "active": do this only
-    # after we've decided the query is actually going to run.
-    bot._cancel_sleep(channel_id)
-    asyncio.create_task(bot._clear_thread_sleeping(interaction.channel))
-    asyncio.create_task(bot._set_thread_active_tag(interaction.channel, True))
-    asyncio.create_task(bot._refresh_dashboard())
-
-    if t_info:
-        bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
-
-    # Acquire channel lock for query actions to prevent concurrent spawns
-    # (matches the serialization in _run_query for text messages).
-    # Mid-run button taps register an interactive Queued entry with Steer/Cancel.
-    # Buttons trigger callbacks rather than raw prompts: capture the
-    # callback args in structured fields so Steer can re-dispatch without
-    # string encoding.  ``_enqueue_with_pending_ui`` no-ops when the lock
-    # is free.
-    pending = await _enqueue_with_pending_ui(
-        ctx, "",
-        callback_action=action,
-        callback_instance_id=instance_id,
-        callback_source_msg_id=source_msg_id,
-    )
-    async with lock:
-        if await _finish_pending_on_acquire(ctx, pending):
-            return
-        try:
-            await commands.handle_callback(ctx, action, instance_id, source_msg_id)
-        finally:
-            await bot._after_turn(ctx, channel_id, pending_thread=True)
+    await inbound.run_starting_action(bot, inbound.Pressed(
+        channel_id=channel_id, user_id=interaction.user.id,
+        user_name=interaction.user.display_name, access=btn_access,
+        action=action, instance_id=instance_id, source_msg_id=source_msg_id,
+    ), interaction.channel)
 
 
 # --- Individual handlers ---
@@ -656,18 +569,15 @@ async def _handle_cancel_cooldown(
     bot: ClaudeBot, interaction: discord.Interaction, instance_id: str,
 ) -> None:
     """Cancel a cooldown auto-retry (lightweight, no channel lock needed)."""
-    inst = bot._store.get_instance(instance_id)
-    if not (inst and inst.cooldown_retry_at):
-        await interaction.followup.send("No pending auto-retry.", ephemeral=True)
+    tap = taps.parked_run(bot, instance_id, start=False)
+    if not tap.done:
+        await interaction.followup.send(tap.text, ephemeral=True)
         return
-    inst.cooldown_retry_at = None
-    inst.cooldown_channel_id = None
-    bot._store.update_instance(inst)
     # Edit the cooldown message in-place, removing the button
     try:
-        await interaction.message.edit(content="Auto-retry cancelled.", view=None)
+        await interaction.message.edit(content=tap.text, view=None)
     except Exception:
-        await interaction.followup.send("Auto-retry cancelled.")
+        await interaction.followup.send(tap.text)
 
 
 async def _handle_hold_merge(
@@ -858,139 +768,18 @@ async def _handle_usage_action(
     qid: str,
 ) -> None:
     """Dispatch Run / Queue / Cancel clicks from the usage-limit gate."""
-    msg = interaction.message
-
-    # "Already resolved" paths never overwrite the message content — the
-    # winning path (auto-fire, another click) has already rendered the
-    # correct final state.  We only edit the message when THIS click wins.
-
-    if action == "usage_cancel":
-        removed = await bot._usage_queue_remove(qid)
-        if removed:
-            if removed.get("source") in ("spawn_dispatch", "parent_reply"):
-                # The weekly brake held a child's turn. Without it the child
-                # never reports, so its wave must hear that it is not coming.
-                parent = bot._stamp_brake_time(removed["channel_id"], "held_cancelled_at")
-                if parent:
-                    from bot.discord import orchestrator
-                    asyncio.create_task(orchestrator.evaluate_wave_now(bot, parent))
-            from bot.discord.attachments import unlink_image_paths
-            unlink_image_paths(removed.get("image_paths", []), site="cancel")
-            if msg:
-                try:
-                    await msg.edit(content="Cancelled.", view=None)
-                except Exception:
-                    pass
-        else:
-            await interaction.followup.send(
-                "This prompt was already resolved.", ephemeral=True,
-            )
+    tap = taps.held_start(bot, action, qid)
+    if not tap.done:
+        # The card is left alone: whoever won has already written what became of it.
+        await interaction.followup.send(tap.text, ephemeral=True)
         return
-
-    if action == "usage_queue":
-        updated = await bot._usage_queue_update(qid, status="queued")
-        if not updated:
-            await interaction.followup.send(
-                "This prompt was already resolved.", ephemeral=True,
-            )
-            return
-        from bot.discord.usage_notifier import next_window_end_utc
-        unlock_ts = int(next_window_end_utc().timestamp())
-        # Show which button was queued so users skimming a thread can tell
-        # stacked entries apart.  Text prompts use the generic "Queued".
-        if updated.get("type") == "callback":
-            queued_label = f"{action_label(updated.get('action', ''))} queued"
-        else:
-            queued_label = "Queued"
-        if msg:
-            try:
-                await msg.edit(
-                    content=f"⏸ {queued_label} — will run at <t:{unlock_ts}:t>.",
-                    view=None,
-                )
-            except Exception:
-                pass
-        return
-
-    # action == "usage_run"
-    if bot._runner.is_draining and any(
-        e.get("qid") == qid and replay_queue.is_brake(e) for e in bot._read_usage_queue()
-    ):
-        # A restart is waiting for the sessions to end and would refuse this
-        # start. The entry is safe in the file.
-        await interaction.followup.send(
-            "The bot is about to restart. Tap Run now again after it.", ephemeral=True,
-        )
-        return
-    removed = await bot._usage_queue_remove(qid)
-    if not removed:
-        await interaction.followup.send(
-            "This prompt was already resolved.", ephemeral=True,
-        )
-        return
-
-    # That removal ended the reaper's queue exemption for this entry's
-    # uploads, and there are Discord round-trips between here and the replay.
-    # Restart their retention clock before awaiting anything, or a sweep
-    # landing in that gap can delete a picture this click just promised to
-    # look at.
-    from bot.discord.attachments import prepare_replayed_prompt, refresh_image_retention
-    refresh_image_retention(removed.get("image_paths", []))
-
-    if msg:
+    if interaction.message:
         try:
-            await msg.edit(content="Running now…", view=None)
+            await interaction.message.edit(content=tap.text, view=None)
         except Exception:
             pass
-
-    channel_id = removed["channel_id"]
-    # Held by the weekly brake: this tap starts this one piece of work, whatever
-    # the brake says, and is no consent for the usage gate.
-    held = replay_queue.waits_for_brake(removed)
-    if held:
-        log.info("Usage brake: Run now on %s in %s", qid, channel_id)
-        bot._stamp_brake_time(channel_id, "brake_released_at")
-    else:
-        # Quiet the gate for this thread for the rest of the throttle window:
-        # one Run Now click consents to bypass everything until the window ends.
-        from bot.discord.usage_notifier import next_window_end_utc
-        bot._usage_gate_bypass[channel_id] = next_window_end_utc()
-
-    # Dispatch by entry type.  Callback entries replay the original button
-    # action via _replay_callback (no images involved).  Text entries replay
-    # the prompt, re-arming the retention clock on whatever uploads it still
-    # references — see prepare_replayed_prompt.
-    if removed.get("type", "text") == "callback":
-        asyncio.create_task(bot._replay_callback(removed))
-    elif removed.get("type") == "chain":
-        asyncio.create_task(bot._replay_chain(removed))
-    else:
-        prompt = removed["prompt"]
-        repo_name = removed.get("repo_name")
-        image_paths = removed.get("image_paths", [])
-
-        async def _run_replay() -> None:
-            cleaned = prepare_replayed_prompt(prompt, image_paths)
-            try:
-                await bot._replay_to_thread(
-                    channel_id, cleaned, repo_name=repo_name,
-                    is_owner=removed.get("is_owner"), user_id=removed.get("user_id"),
-                    user_name=removed.get("user_name"),
-                    source=replay_queue.replay_source(removed), owner_started=held,
-                )
-            except Exception:
-                # Fire-and-forget: without this the traceback is swallowed as
-                # an unretrieved task exception and Run Now just does nothing.
-                log.exception("Run Now replay failed for %s", channel_id)
-
-        # No cleanup here on purpose.  This used to unlink the upload when
-        # _replay_to_thread returned — which also happens when the run is
-        # KILLED mid-read by a Steer, so the replacement run inherited a
-        # transcript pointing at a file deleted a second earlier.  The
-        # retention reaper owns these files now.
-        # Fire-and-forget so the interaction handler returns promptly; the
-        # lock inside _replay_to_thread serializes any concurrent spawn.
-        asyncio.create_task(_run_replay())
+    if tap.after:
+        asyncio.create_task(tap.after())
 
 
 async def _handle_repo_switch(
@@ -1233,121 +1022,23 @@ async def _handle_branch(
     bot: ClaudeBot, interaction: discord.Interaction,
     instance_id: str, btn_access: AccessResult,
 ) -> None:
-    """Fork the session JSONL at this message and open a new thread there.
-
-    The fork lives in the destination project dir keyed by the repo's CURRENT
-    path (looked up via ``store.list_repos()``), so ``--resume`` works even if
-    the instance's frozen ``repo_path`` has since been moved or renamed.
-    """
-    from bot import config
-    from bot.engine import workflows
-    from bot.claude.session_fork import (
-        encode_project_path, fork_session, get_last_assistant_uuid,
+    """Fork the session at this message and open a new thread there."""
+    done = await taps.branch_session(
+        bot, instance_id,
+        at_message=str(interaction.message.id) if interaction.message else None,
+        from_channel=str(interaction.channel_id), access=btn_access,
+        user_id=interaction.user.id, user_name=interaction.user.display_name,
     )
-
-    inst = bot._store.get_instance(instance_id)
-    if not inst:
-        await interaction.followup.send("Instance not found.", ephemeral=True)
+    if isinstance(done, str):
+        await interaction.followup.send(done, ephemeral=True)
         return
-    if not inst.session_id:
-        await interaction.followup.send(
-            "Can't branch — this instance has no session.", ephemeral=True,
-        )
-        return
-
-    # Resolve the CURRENT repo path (instance.repo_path is frozen at creation
-    # and may be stale if the user moved/re-registered the repo).
-    repo_name = inst.repo_name or ""
-    current_repo_path = bot._store.list_repos().get(repo_name) if repo_name else None
-    repo_path = current_repo_path or inst.repo_path
-    if not repo_path:
-        await interaction.followup.send(
-            "Can't branch — no repo path for this session.", ephemeral=True,
-        )
-        return
-
-    dest_dir = config.CLAUDE_PROJECTS_DIR / encode_project_path(repo_path)
-    src_path = dest_dir / f"{inst.session_id}.jsonl"
-    if not src_path.exists():
-        # Fall back to a global search (handles encoding mismatches, and a
-        # session that lives under a non-primary account's projects root).
-        found = await asyncio.to_thread(sessions_mod.find_session_file, inst.session_id)
-        if not found:
-            await interaction.followup.send(
-                "Can't branch — source session file not found.", ephemeral=True,
-            )
-            return
-        src_path = found
-        # Write the fork beside its source. Sending it to the primary account
-        # instead would strand it: sessions are pinned to the account that
-        # started them, so --resume would look in the source's dir and miss.
-        dest_dir = src_path.parent
-
-    source_msg_id = str(interaction.message.id) if interaction.message else None
-    target_uuid = inst.jsonl_uuid_by_msg_id.get(source_msg_id) if source_msg_id else None
-    if not target_uuid:
-        # Fallback: anchor at the most recent assistant uuid in the source.
-        target_uuid = await asyncio.to_thread(get_last_assistant_uuid, src_path)
-        if not target_uuid:
-            await interaction.followup.send(
-                "Can't branch — no fork point recorded.", ephemeral=True,
-            )
-            return
-
-    fork_result = await asyncio.to_thread(fork_session, src_path, target_uuid, dest_dir)
-    if not fork_result:
-        await interaction.followup.send(
-            "Branch failed — see bot logs for details.", ephemeral=True,
-        )
-        return
-    new_session_id, _new_path = fork_result
-    log.info(
-        "Branched session %s -> %s at uuid %s",
-        inst.session_id[:8], new_session_id[:8], target_uuid[:8],
-    )
-
-    # Build a topic for the new thread (60-char cap; emoji prefix stays well
-    # under Discord's 100-char channel-name limit).
-    base = (inst.summary or inst.prompt or "branched session").strip()
-    first_line = base.splitlines()[0] if base else "branched"
-    topic = f"\U0001f33f {first_line[:60]}"
-
-    forum_repo_name = repo_name or "_default"
-    creator = None if btn_access.is_owner else str(interaction.user.id)
-    thread = await bot._forums.get_or_create_session_thread(
-        forum_repo_name, new_session_id, topic, origin="branch",
-        user_id=creator, user_name=interaction.user.display_name if creator else None,
-    )
-    if not thread:
-        await interaction.followup.send(
-            "Branch failed — couldn't create thread.", ephemeral=True,
-        )
-        return
-
-    lookup_info = bot._forums.thread_to_project(str(thread.id))
-    ti = lookup_info[1] if lookup_info else None
-    if ti is not None:
-        ti.branched_from = str(interaction.channel_id)
-        bot._forums.save_forum_map()
-
-    asyncio.create_task(bot._send_redirect(thread))
-    ctx = bot._ctx(
-        str(thread.id), session_id=new_session_id,
-        repo_name=repo_name if repo_name else None,
-        thread_info=ti,
-        access_result=btn_access,
-    )
-    ctx.user_id = str(interaction.user.id)
-    ctx.user_name = interaction.user.display_name
-
     try:
         await interaction.followup.send(
-            f"\U0001f33f Branched into <#{thread.id}>.", ephemeral=True,
+            f"\U0001f33f Branched into <#{done.thread_id}>.", ephemeral=True,
         )
     except Exception:
         pass
-
-    await workflows.on_sess_resume(ctx, new_session_id, source_msg_id=None)
+    await done.after()
 
 
 async def _handle_new_session(

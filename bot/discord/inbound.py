@@ -258,9 +258,10 @@ async def run_choice(bot: ClaudeBot, picked: Picked) -> None:
 
 @dataclass
 class Pressed:
-    """A button that acts on something the bot already has: merge, discard,
-    kill, a log, a mode. Never one that starts a session, which needs the
-    usage gate and the channel's lock."""
+    """A button. ``run_action`` is for one that acts on something the bot already
+    has: merge, discard, kill, a log, a mode. One that starts a session goes
+    through ``run_starting_action``, which has the usage gate and the channel's
+    lock."""
 
     channel_id: str
     user_id: int
@@ -293,3 +294,52 @@ async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
             # Refresh forum tag immediately so the mode tag matches the
             # toggle without waiting for the next run to finish.
             asyncio.create_task(bot._try_apply_tags_after_run(channel_id))
+
+
+async def run_starting_action(bot: ClaudeBot, pressed: Pressed, channel: Any) -> None:
+    """Do what a button that starts a session says (plan, build, retry, continue),
+    and wait for the whole turn, or ask first when the usage gate wants to."""
+    channel_id, action = pressed.channel_id, pressed.action
+    instance_id, source_msg_id = pressed.instance_id, pressed.source_msg_id
+    lookup = bot._forums.thread_to_project(channel_id)
+    t_info = lookup[1] if lookup else None
+    # Before the gate, which wants to know whose start it is.
+    ctx = bot._ctx(channel_id, session_id=t_info.session_id if t_info else None,
+                   thread_info=t_info, access_result=pressed.access)
+    ctx.user_id = str(pressed.user_id)
+    ctx.user_name = pressed.user_name
+
+    # The gate is skipped while something runs in the channel: the queued card
+    # (Steer, Cancel) owns that case, and the gate would hide it.
+    from bot.engine.commands import (
+        _enqueue_with_pending_ui, _finish_pending_on_acquire, _get_channel_lock,
+    )
+    lock = _get_channel_lock(channel_id)
+    if not lock.locked() and await bot._offer_usage_limit_choice_for_callback(
+        ctx, action, instance_id, source_msg_id,
+    ):
+        return
+
+    # The thread looks active only once it is certain that something will run.
+    bot._cancel_sleep(channel_id)
+    asyncio.create_task(bot._clear_thread_sleeping(channel))
+    asyncio.create_task(bot._set_thread_active_tag(channel, True))
+    asyncio.create_task(bot._refresh_dashboard())
+    if t_info:
+        bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
+
+    # The lock keeps two starts in one thread apart, as ``_run_query`` does for
+    # typed text. A tap during a run gets a queued card with Steer and Cancel. It
+    # carries the callback's own arguments, so Steer can send it again. Nothing is
+    # posted when the lock is free.
+    pending = await _enqueue_with_pending_ui(
+        ctx, "", callback_action=action, callback_instance_id=instance_id,
+        callback_source_msg_id=source_msg_id,
+    )
+    async with lock:
+        if await _finish_pending_on_acquire(ctx, pending):
+            return
+        try:
+            await commands.handle_callback(ctx, action, instance_id, source_msg_id)
+        finally:
+            await bot._after_turn(ctx, channel_id, pending_thread=True)

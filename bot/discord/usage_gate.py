@@ -334,30 +334,11 @@ class UsageGateMixin:
 
     async def _usage_queue_update(self, qid: str, **fields) -> dict | None:
         async with self._usage_queue_lock:
-            entries = self._read_usage_queue()
-            updated = None
-            for e in entries:
-                if e.get("qid") == qid:
-                    e.update(fields)
-                    updated = e
-                    break
-            if updated is not None:
-                self._write_usage_queue_atomic(entries)
-            return updated
+            return replay_queue.mark(qid, **fields)
 
     async def _usage_queue_remove(self, qid: str) -> dict | None:
         async with self._usage_queue_lock:
-            entries = self._read_usage_queue()
-            removed = None
-            kept: list[dict] = []
-            for e in entries:
-                if removed is None and e.get("qid") == qid:
-                    removed = e
-                    continue
-                kept.append(e)
-            if removed is not None:
-                self._write_usage_queue_atomic(kept)
-            return removed
+            return replay_queue.take(qid)
 
     async def _usage_queue_promote_expired(self, now_utc: datetime) -> None:
         """Flip awaiting_choice -> queued for any entries whose run_at has passed.
