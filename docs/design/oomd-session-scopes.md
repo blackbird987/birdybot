@@ -248,6 +248,38 @@ and the deadline they wait out cannot disagree). Nothing readable means
 not-ours and the short deadline, which is the right way round: proceeding is
 the safe default when there is no evidence worth waiting on.
 
+### The stop order: the bot first, then its sessions
+
+The scopes keep a session alive through a restart of the bot. When the whole user manager
+goes down they did the opposite: systemd stops all units in one job, and without an order
+between them the sessions die at the same moment as the bot, or earlier. On 2026-12-28
+systemd began with the scopes, and the bot noticed its own signal half a second later. The
+30 seconds it gives running work to finish were of no use to work that was already dead.
+
+So the bot adds `-p Before=<its own unit>` to the `systemd-run` of every session. An order
+counts in reverse on the way down: a scope with `Before=` waits until the service has
+stopped. It does nothing when only one of the two stops.
+
+- **The name comes from the bot's own cgroup** (`cgroups._ordering_properties`). Started
+  from a terminal the bot is no service, and there is no order.
+- **The probe asks for it too, and a refusal costs only the order.** If systemd rejects the
+  property, the probe runs again without it, sessions keep their scopes, and the log says
+  that they stop together with the bot. `_stop_order` is set at the end of the probe, so no
+  session starts with something that was not tried.
+- **What a logout waits for now.** The bot gives running work 30 seconds, ends what is left
+  (10 more) and closes, so a logout or shutdown with sessions at work can take about 40
+  seconds longer than it did. It has to stay under `TimeoutStopSec=60` of the service and
+  the one minute that pid 1 gives the user manager (`user@.service`). By then the sessions
+  are gone and stopping their scopes takes no time. Raise the 30 seconds and that sum
+  has to be made again.
+
+Measured with throwaway units in one slice (systemd 259): without the order the scope got
+its signal together with the service, with it two seconds later, right after a service that
+took two seconds to stop. Not tried: a real logout or shutdown.
+
+What the bot does with a session that a stop ends anyway is in
+`docs/design/drain-queue.md`.
+
 ### Which cgroup is "ours" moved, and three readings did not follow it
 
 Every "are our own sessions doing this" reading was taken on the bot's own

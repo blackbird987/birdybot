@@ -79,6 +79,9 @@ Two things do stop the chain:
   longer gates `check_session` on `resume_session`: a replay queued for this fresh
   session would put a button press for the thread in the restart queue
   (`docs/design/drain-queue.md`) and make boot recovery skip the chain.
+- **A stop that ends the check.** The same: the state stays, and the next start checks the
+  plan again from the beginning, because nothing of it was half done. The second time in a
+  row the chain ends, and says why, because the check itself runs silently.
 
 That drain case exposed a bug in every step. A spawn refused during a drain returned
 None, the chain called it a failure, and the chain state was cleared. The chain now

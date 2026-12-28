@@ -49,6 +49,14 @@ seam: a run that recovered onto a fresh session and *then* hit the limit does
 bind, because the old id is already unreachable and the retry resumes the new
 one.
 
+**A first turn that a restart cuts off** is bound as well, but not here. The run counts
+as failed for `should_bind_session`, and the refusal above stays for every other failed
+run. At the next start `cut_off._bind_empty` fills the thread's empty binding, by the same
+two rules (never replace one, never from a worktree), and only when that session has a
+conversation on disk. Without it the "carry on" that follows would run in a session that
+knows nothing. A run without a conversation binds nothing and its message is sent again.
+See `docs/design/drain-queue.md`, harness `scripts/test_cut_off.py`.
+
 `on_self_wake` distinguishes "thread gone" (drop) from "thread alive but
 sessionless" (dispatch cold, log at WARNING). Lumping them together is what
 made the loss invisible for eight hours.

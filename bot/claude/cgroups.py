@@ -653,9 +653,9 @@ def _ordering_properties() -> list[str]:
 
     When the whole user manager goes down (a logout, a shutdown, or somebody who
     ends it), every unit is stopped in one job. Without an order the sessions die
-    at the same moment as the bot, or before it: on 2026-12-28 they were gone
-    before the bot had its own signal, so it recorded healthy runs as failures
-    and forgot their chains. An order between two units counts in
+    at the same moment as the bot, or before it: on 2026-12-28 their stop began
+    half a second before the bot noticed its own signal, so the time it gives
+    running work to finish was of no use to them. An order between two units counts in
     reverse when they stop, so ``Before=`` makes the scope wait for the bot.
     It does nothing when only one of the two stops: a restart of the bot still
     leaves the sessions alone. docs/design/oomd-session-scopes.md
