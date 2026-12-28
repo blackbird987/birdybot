@@ -63,6 +63,16 @@ PLAN_ORIGINS = frozenset({InstanceOrigin.PLAN, InstanceOrigin.REVIEW_PLAN, Insta
 # and kept out of history, eval and everything else a turn normally feeds.
 PEER_ORIGINS = frozenset({InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY})
 
+# What a cut-off run says of itself until somebody finds out more: one that ended
+# because the bot was stopping, and one that the next start found still running.
+# Shown as it is on the card of a run that does not go on by itself.
+INTERRUPTED_MESSAGE = "Cut off by a restart of the bot"
+CUT_OFF_TWICE_MESSAGE = (
+    "Cut off by a restart of the bot, for the second time in a row. It is not "
+    "started again by itself, because this work may be what stops the bot."
+)
+ORPHANED_MESSAGE = "Bot restarted, instance interrupted"
+
 # Runs that are not started again when a restart cut them off. They only read,
 # to say something about work that is somewhere else, and whoever asked for them
 # asks again: a tap, the next pass of a loop, the next end card.

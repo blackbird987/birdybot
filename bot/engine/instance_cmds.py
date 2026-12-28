@@ -220,12 +220,12 @@ async def on_cut_off_release(ctx: RequestContext, inst: Instance) -> None:
     async with ctx.runner.release_lock_scope(inst.repo_path, "release-cut-off"):
         found = await cut_off_release(ctx)
         if found:
+            text = cut_off_release_text(found, in_chain=False)
             if found.state == "tagged":
                 cut_off.taken_over(ctx.store, inst)
             else:
-                cut_off.stop(ctx.store, inst, f"its release is {found.state}")
-            await ctx.messenger.send_text(
-                ctx.channel_id, cut_off_release_text(found, in_chain=False))
+                cut_off.stop(ctx.store, inst, f"its release is {found.state}", told=text)
+            await ctx.messenger.send_text(ctx.channel_id, text)
             return
         started = await _start_retry(ctx, inst)
         if not started:

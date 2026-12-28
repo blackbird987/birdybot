@@ -14,10 +14,10 @@ from pathlib import Path
 from bot import config, paths, replay_queue
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
-from bot.claude.types import InstanceStatus
+from bot.claude.types import InstanceOrigin, InstanceStatus
 from bot.engine import cut_off
 from bot.engine.pending import PendingPrompt
-from bot.platform.base import NotificationService
+from bot.platform.base import ButtonSpec, NotificationService
 from bot.store.state import StateStore
 from bot.textutil import parse_iso_utc
 
@@ -203,12 +203,19 @@ async def resume_interrupted_chains(
     do NOT suppress chain resume — they answer a user message but don't
     continue the autopilot chain.
 
+    A step that a stop or a crash cut off (``cut_off.chain_run``) runs again in
+    its own branch, told that it carries on. The second time in a row it does
+    not: the chain ends there and the thread says why. Every path here that
+    drops a chain also ends its cut-off run, whose card says that it goes on.
+
     Brief delay lets the first queued message start first and take its lock.
     """
     from datetime import datetime, timedelta, timezone
 
     from bot.engine import chain_runner
+    from bot.engine.chain_git import read_cut_off_release
     from bot.engine.cmd_state import _get_channel_lock
+    from bot.engine.release_steps import cut_off_release_text
 
     await discord_bot._wait_for_ready("resume_interrupted_chains")
 
@@ -227,10 +234,14 @@ async def resume_interrupted_chains(
     stale_chain_ttl = timedelta(hours=48)
     now = datetime.now(timezone.utc)
     ready: list[tuple] = []
+    twice: list[tuple] = []
     for session_id, steps in all_chains.items():
         meta = store.get_autopilot_chain_meta(session_id) or {}
         status = meta.get("status")
         updated_at = meta.get("updated_at")
+
+        lookup = discord_bot._forums.session_to_thread(session_id)
+        run = cut_off.chain_run(store, session_id, lookup[0] if lookup else None)
 
         # Defensive: any chain without meta got dropped at load. If we still
         # see one here, something added a queue without going through
@@ -241,6 +252,7 @@ async def resume_interrupted_chains(
                 session_id,
             )
             store.clear_chain_state(session_id)
+            cut_off.stop(store, run, "its chain has no state")
             continue
 
         # Paused chains are waiting on the user (needs_input, phantom, phase
@@ -262,6 +274,7 @@ async def resume_interrupted_chains(
                     session_id, updated_at,
                 )
                 store.clear_chain_state(session_id)
+                cut_off.stop(store, run, "its chain has no readable time")
                 continue
             if now - ts > stale_chain_ttl:
                 log.warning(
@@ -269,16 +282,16 @@ async def resume_interrupted_chains(
                     session_id, now - ts, steps,
                 )
                 store.clear_chain_state(session_id)
+                cut_off.stop(store, run, "its chain is too old")
                 continue
 
-        # Find the thread for this session
-        lookup = discord_bot._forums.session_to_thread(session_id)
         if not lookup:
             log.warning(
                 "No thread found for interrupted chain session %s — clearing",
                 session_id,
             )
             store.clear_chain_state(session_id)
+            cut_off.stop(store, run, "its thread is not known")
             continue
 
         thread_id, info = lookup
@@ -289,6 +302,11 @@ async def resume_interrupted_chains(
                 "Skipping chain resume for session %s — thread %s covered by drain queue callback",
                 session_id, thread_id,
             )
+            cut_off.stop(store, run, "a button press waits in its thread")
+            continue
+
+        if cut_off.cut_twice(run):
+            twice.append((session_id, steps, thread_id, info, run))
             continue
 
         # Find the last COMPLETED instance to use as source
@@ -299,15 +317,52 @@ async def resume_interrupted_chains(
                 session_id,
             )
             store.clear_chain_state(session_id)
+            cut_off.stop(store, run, "its chain has no completed step")
             continue
 
-        ready.append((session_id, steps, thread_id, info, source))
+        ready.append((session_id, steps, thread_id, info, source, run))
+
+    async def _stop_one(session_id, steps, thread_id, info, run) -> None:
+        """Say that this chain stops here, and leave what a tap can go on with."""
+        label, _ = store.get_chain_kwargs(session_id)
+        text = f"{label} stopped at {steps[0]}. {cut_off.STOPPED_TEXT}"
+        paused = ""
+        if steps[0] == "build" and store.get_chain_phases(session_id):
+            # Continue runs this phase again. Cleared, the phases after it
+            # would be lost with it.
+            paused = "failed"
+        elif run.origin == InstanceOrigin.RELEASE:
+            found = await asyncio.to_thread(read_cut_off_release, run)
+            merge_follows = "merge" in steps
+            if found.state != "clean":
+                text += "\n" + cut_off_release_text(
+                    found, in_chain=True, merge_follows=merge_follows)
+                # Said here, so the scan for a release without its tag
+                # (worktrees.scan_orphan_release_commits) does not say it again.
+                run.error = text
+                store.update_instance(run)
+            if found.state in ("dirty", "unknown"):
+                paused = "release_cut_off"
+            elif found.state != "clean" and merge_follows:
+                paused = "release_untagged"
+        if paused:
+            store.set_autopilot_chain_status(session_id, "paused", reason=paused)
+        else:
+            store.clear_chain_state(session_id)
+        store.save()
+        log.warning("Chain for session %s was cut off at %s twice in a row; "
+                    "not resuming it", session_id, steps[0])
+        ctx = discord_bot._ctx(thread_id, session_id=session_id, thread_info=info)
+        await ctx.messenger.send_text(
+            thread_id, text,
+            [[ButtonSpec("Continue Autopilot", f"continue_autopilot:{run.id}")]]
+            if paused else None)
 
     # Each chain runs in its own task. Awaited one after another, a single
     # chain that builds for twenty minutes held every other thread's chain
     # behind it. Admission (the run slots and the memory hold in the runner)
     # still decides how many spawn at once.
-    async def _resume_one(session_id, steps, thread_id, info, source) -> None:
+    async def _resume_one(session_id, steps, thread_id, info, source, run) -> None:
         log.info(
             "Resuming autopilot chain for session %s in thread %s (steps: %s)",
             session_id, thread_id, steps,
@@ -338,7 +393,10 @@ async def resume_interrupted_chains(
                     "Chain for session %s changed while waiting for the "
                     "lock; not resuming it", session_id,
                 )
+                cut_off.stop(store, run, "its chain changed before its turn came")
                 return
+            if run is not None and run.cut_off == "waiting":
+                ctx.cut_off_id = run.id
             try:
                 # Re-run from chain[0], the interrupted step that never
                 # completed. This differs from resume_autopilot_chain(),
@@ -355,12 +413,15 @@ async def resume_interrupted_chains(
                     "Failed to resume autopilot chain for session %s", session_id,
                 )
             finally:
+                if run is not None and session_id not in cut_off.running_chains(store):
+                    cut_off.settle_released(store, run.id)
                 await discord_bot._after_turn(ctx, thread_id, dashboard=False)
 
     outcomes = await asyncio.gather(
+        *(_stop_one(*entry) for entry in twice),
         *(_resume_one(*entry) for entry in ready), return_exceptions=True,
     )
-    for entry, outcome in zip(ready, outcomes):
+    for entry, outcome in zip(twice + ready, outcomes):
         if isinstance(outcome, BaseException):
             log.error(
                 "Chain resume for session %s raised: %r", entry[0], outcome,

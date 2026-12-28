@@ -23,7 +23,7 @@ from bot.claude.parser import is_context_overflow_error, looks_like_fatal_auth_e
 from bot.claude.provider import get_provider
 from bot.claude.runner import RebootResult
 from bot.claude.types import (
-    CODE_CHANGE_TOOLS, PEER_ORIGINS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus,
+    CODE_CHANGE_TOOLS, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus,
     RunResult,
 )
 from bot.platform.base import ButtonSpec, MessageHandle, Messenger, RequestContext
@@ -807,7 +807,7 @@ def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
     inst.session_id = inst.live_session_id or inst.session_id
     inst.mark_cut_off()
     inst.status = InstanceStatus.FAILED
-    inst.error = "Bot restarted, instance interrupted"
+    inst.error = ORPHANED_MESSAGE
     inst.finished_at = datetime.now(timezone.utc).isoformat()
     ctx.store.update_instance(inst, critical=True)
 

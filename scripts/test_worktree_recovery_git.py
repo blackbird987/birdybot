@@ -42,7 +42,9 @@ sys.path.insert(0, os.path.dirname(_HERE))
 
 from bot.claude.runner import worktrees as runner_worktrees
 from bot.claude.runner import ClaudeRunner
-from bot.claude.types import InstanceOrigin, InstanceStatus
+from bot.claude.types import (
+    CUT_OFF_TWICE_MESSAGE, INTERRUPTED_MESSAGE, ORPHANED_MESSAGE, InstanceOrigin, InstanceStatus,
+)
 from bot.engine import workflows
 from bot.procutil import NOWND
 
@@ -84,6 +86,7 @@ class _Inst:
     manual_recovery_needed: bool = False
     manual_recovery_reason: str | None = None
     error: str | None = None
+    cut_off: str = ""
 
 
 @dataclass
@@ -91,6 +94,7 @@ class _Store:
     instances: list[_Inst] = field(default_factory=list)
     updated: list[str] = field(default_factory=list)
     cleared_chains: list[str] = field(default_factory=list)
+    chains: dict[str, list[str]] = field(default_factory=dict)
 
     def list_instances(self, all_: bool = False):
         return list(self.instances)
@@ -100,6 +104,9 @@ class _Store:
 
     def clear_chain_state(self, sid) -> None:
         self.cleared_chains.append(sid)
+
+    def get_all_autopilot_chains(self) -> dict[str, list[str]]:
+        return dict(self.chains)
 
 
 def _runner() -> ClaudeRunner:
@@ -313,21 +320,43 @@ def case_late_failure_rolls_back_then_retries(root: Path) -> None:
 def case_release_scan(root: Path) -> None:
     print("\n[startup: release committed but never tagged -> flagged]")
     repo, wt, branch = _make_repo(root)
-    untagged = _Inst("t-2", branch, str(wt), str(repo), origin=InstanceOrigin.RELEASE,
-                     session_id="sess-2")
-    store = _Store([untagged])
-    events = asyncio.run(_runner().scan_orphan_release_commits(store, {"r": str(repo)}))
-    _check([e.bumped_version for e in events] == ["v1.0.1"],
-           "the untagged v1.0.1 bump is reported", repr(events))
-    _check(untagged.status == InstanceStatus.FAILED, "the instance is marked failed")
-    _check(store.cleared_chains == ["sess-2"], "its autopilot chain is cleared")
+
+    def cut(**kw) -> _Inst:
+        """A release session as ``mark_orphans`` or a stop leaves it."""
+        return _Inst("t-2", branch, str(wt), str(repo), **{
+            "status": InstanceStatus.FAILED, "origin": InstanceOrigin.RELEASE,
+            "session_id": "sess-2", "error": ORPHANED_MESSAGE, "cut_off": "stopped", **kw})
+
+    def scan(store: _Store) -> list:
+        return asyncio.run(_runner().scan_orphan_release_commits(store, {"r": str(repo)}))
+
+    for error in (ORPHANED_MESSAGE, INTERRUPTED_MESSAGE, CUT_OFF_TWICE_MESSAGE):
+        store = _Store([cut(error=error)])
+        events = scan(store)
+        _check([e.bumped_version for e in events] == ["v1.0.1"],
+               f"the untagged v1.0.1 bump is reported ({error[:24]})", repr(events))
+        _check("v1.0.1" in store.instances[0].error, "its card names the version")
+        _check(scan(store) == [], "the next start does not report it again")
+
+    print("\n[startup: a release somebody else looks after -> left to them]")
+    for what, inst, chains in (
+        ("its chain asks git itself before the step", cut(), {"sess-2": ["release", "merge"]}),
+        ("it waits for its turn", cut(cut_off="waiting"), {}),
+        ("it runs in this process", cut(status=InstanceStatus.RUNNING, cut_off="", error=None), {}),
+        ("its thread was told already", cut(error="The restart came after the release commit"), {}),
+        ("it failed by itself", cut(cut_off="", error="Exit code 1"), {}),
+    ):
+        store = _Store([inst], chains=chains)
+        before = (inst.status, inst.error)
+        _check(scan(store) == [], f"nothing reported: {what}")
+        _check((inst.status, inst.error) == before and not store.updated
+               and not store.cleared_chains, "and nothing about it is changed")
 
     print("\n[startup: release committed and tagged -> left alone]")
     _git(repo, "tag", "v1.0.1", branch)
-    tagged = _Inst("t-3", branch, str(wt), str(repo), origin=InstanceOrigin.RELEASE)
-    events = asyncio.run(_runner().scan_orphan_release_commits(_Store([tagged]), {"r": str(repo)}))
-    _check(events == [], "nothing reported", repr(events))
-    _check(tagged.status == InstanceStatus.RUNNING, "status untouched")
+    store = _Store([cut()])
+    _check(scan(store) == [], "nothing reported")
+    _check(store.instances[0].error == ORPHANED_MESSAGE, "its card is untouched")
 
 
 def _rmtree(path: str) -> None:

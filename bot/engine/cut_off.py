@@ -22,7 +22,9 @@ from datetime import datetime, timedelta, timezone
 
 from bot import config, replay_queue
 from bot.claude.runner.session_files import last_line_at
-from bot.claude.types import CUT_OFF_ENDS_ORIGINS, Instance, InstanceOrigin
+from bot.claude.types import (
+    CUT_OFF_ENDS_ORIGINS, CUT_OFF_TWICE_MESSAGE, Instance, InstanceOrigin,
+)
 from bot.platform.base import RequestContext
 from bot.textutil import parse_iso_utc
 
@@ -33,10 +35,7 @@ log = logging.getLogger(__name__)
 MAX_AGE = timedelta(hours=48)
 
 GOES_ON_TEXT = "Cut off by a restart of the bot. It goes on by itself."
-STOPPED_TEXT = (
-    "Cut off by a restart of the bot, for the second time in a row. It is not "
-    "started again by itself, because this work may be what stops the bot."
-)
+STOPPED_TEXT = CUT_OFF_TWICE_MESSAGE
 
 # Steps that exist only inside a chain. Without that chain nothing reads what
 # they come back with.
@@ -128,10 +127,17 @@ def _settle(inst: Instance, state: str) -> None:
     inst.replay_entry = None
 
 
-def stop(store, inst: Instance, why: str) -> None:
-    """This run does not go on after all. It is an ordinary failure from here."""
+def stop(store, inst: Instance | None, why: str, *, told: str = "") -> None:
+    """This run does not go on after all. It is an ordinary failure from here.
+
+    A no-op for a run that somebody picked up in the meantime. *told* is what the
+    thread was told instead, which its card then says too.
+    """
+    if inst is None or inst.cut_off != "waiting":
+        return
     log.warning("Cut-off run %s does not go on: %s", inst.id, why)
     _settle(inst, "stopped")
+    inst.error = told or inst.error
     store.update_instance(inst, critical=True)
 
 
@@ -157,7 +163,7 @@ def still_due(store, entry: dict) -> bool:
 
 
 def settle_released(store, instance_id: str | None) -> None:
-    """After its queue entry ran: is the cut-off run still waiting for somebody?
+    """After its queue entry or its chain ran: is the cut-off run still waiting for somebody?
 
     Nothing picked it up when the thread was gone, a limit refused it, or its
     step no longer applies. An entry that went back into the queue still names it.
@@ -189,16 +195,22 @@ def chain_run(store, session_id: str, thread_id: str | None) -> Instance | None:
     """The step a chain was in when it was cut off, else None.
 
     The newest run of the chain's thread, because a reviewer has a session of its
-    own. A read-only helper beside the chain is not one of its steps.
+    own. A read-only helper beside the chain is not one of its steps, and neither
+    is a message typed between the start and the moment the chain goes on. Behind
+    such a message only a run that still waits counts: a stopped one can be what
+    an earlier chain left.
     """
+    typed_since = False
     for inst in store.list_instances(all_=True):  # newest first
         if inst.origin in CUT_OFF_ENDS_ORIGINS or (
                 inst.session_id != session_id
                 and (not thread_id or inst.channel_id != str(thread_id))):
             continue
         if inst.origin == InstanceOrigin.DIRECT:
-            return None  # a turn of its own, with its own entry
-        return inst if inst.cut_off in ("waiting", "stopped") else None
+            typed_since = True
+            continue
+        counts = ("waiting",) if typed_since else ("waiting", "stopped")
+        return inst if inst.cut_off in counts else None
     return None
 
 

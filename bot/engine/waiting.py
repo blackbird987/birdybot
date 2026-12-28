@@ -120,6 +120,8 @@ _CHAIN_REASONS = {
     "merge_failed": "merge conflict",
     "merge_stopped": "stopped before deploy",
     "review_did_not_converge": "plan review did not converge",
+    "release_cut_off": "a restart cut the release off",
+    "release_untagged": "the release commit has no tag yet",
 }
 
 

@@ -19,6 +19,7 @@ from bot.engine.plan_check import run_plan_check
 from bot.engine.chain_git import (
     CutOffRelease,
     _branch_point,
+    _find_half_merged_instance,
     _find_mergeable_instance,
     _git_head,
     _git_head_sha,
@@ -233,13 +234,12 @@ async def _stop_at_cut_off_release(
     commit there is nothing to continue, and the branch waits for its merge.
     """
     merge_follows = "merge" in steps
+    text = cut_off_release_text(found, in_chain=True, merge_follows=merge_follows)
     run = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
-    if run is not None:
-        cut_off.stop(ctx.store, run, f"its release is {found.state}")
+    cut_off.stop(ctx.store, run, f"its release is {found.state}", told=text)
     over = found.state == "untagged" and not merge_follows
     await ctx.messenger.send_text(
-        ctx.channel_id,
-        cut_off_release_text(found, in_chain=True, merge_follows=merge_follows),
+        ctx.channel_id, text,
         [[ButtonSpec("Merge", f"merge:{current_id}"),
           ButtonSpec("Discard", f"discard:{current_id}")]] if over else
         [[ButtonSpec("Continue Autopilot", f"continue_autopilot:{current_id}")]],
@@ -1389,6 +1389,17 @@ async def _run_autopilot_chain(
                     merge_target = result
                 else:
                     merge_target = _find_mergeable_instance(ctx.store, session_id)
+                    if merge_target is None and not completed_steps:
+                        # Resumed right here: a merge can be past its worktree.
+                        merge_target = _find_half_merged_instance(ctx.store, session_id)
+                    if merge_target is None and not completed_steps:
+                        # The merge was already done and written down, or the
+                        # branch was thrown away.
+                        await ctx.messenger.send_text(
+                            ctx.channel_id,
+                            "Nothing left to merge: this session's branch is "
+                            "already merged or discarded.", silent=True,
+                        )
 
                 if merge_target and merge_target.branch and merge_target.original_branch:
                     # The end card's facts are read before the merge, while

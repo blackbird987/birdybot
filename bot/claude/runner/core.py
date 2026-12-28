@@ -39,7 +39,7 @@ from bot.claude.parser import (
 )
 from bot.claude.provider import ProviderConfig, get_provider
 from bot.claude.types import (
-    PEER_ORIGINS, Instance, InstanceOrigin, KillOutcome,
+    INTERRUPTED_MESSAGE, PEER_ORIGINS, Instance, InstanceOrigin, KillOutcome,
 )
 from bot.claude.runner.accounts import AccountsMixin
 from bot.claude.runner.admission import AdmissionMixin
@@ -52,7 +52,6 @@ from bot.claude.runner.session_files import SessionFilesMixin
 from bot.claude.runner.worktrees import WorktreeMixin
 from bot.claude.runner.common import (
     ContextResetCallback,
-    INTERRUPTED_MESSAGE,
     ProgressCallback,
     RecoveryCallback,
     SESSION_STRIPPED_ENV_VARS,

@@ -10,7 +10,7 @@ from pathlib import Path
 from bot.procutil import run_capture
 from bot.claude.gitpaths import ref_sha
 from bot.claude.types import Instance, InstanceStatus, KillOutcome
-from bot.engine import workflows
+from bot.engine import cut_off, workflows
 from bot.platform.base import RequestContext
 from bot.platform.formatting import (
     merge_failed_button_specs,
@@ -27,8 +27,13 @@ log = logging.getLogger(__name__)
 _RESOLVE_TIMEOUT_SECONDS = 900  # 15 min cap on resolver run
 
 
-def _resolver_prep_worktree(inst: Instance) -> tuple[str | None, list[str], str | None]:
+def _resolver_prep_worktree(
+    inst: Instance, *, carry_on: bool = False,
+) -> tuple[str | None, list[str], str | None]:
     """Replay the failing merge inside the worktree so conflicts are live.
+
+    With *carry_on* a merge that is still open there is kept as it is: a restart
+    cut its resolver off, and what that one resolved is in the working tree.
 
     Runs synchronously — caller wraps in to_thread under the per-repo lock.
     Returns (error_message, conflict_files, pre_merge_sha). error_message is
@@ -39,6 +44,9 @@ def _resolver_prep_worktree(inst: Instance) -> tuple[str | None, list[str], str 
     if not inst.original_branch:
         return ("No original_branch on instance — cannot resolve.", [], None)
     wt = inst.worktree_path
+
+    if carry_on and ref_sha(wt, "MERGE_HEAD"):
+        return (None, _unmerged_files(wt), ref_sha(wt))
 
     # Best-effort abort any leftover merge state. If there's no merge in
     # progress this is a harmless no-op (non-zero exit, ignored).
@@ -52,8 +60,7 @@ def _resolver_prep_worktree(inst: Instance) -> tuple[str | None, list[str], str 
     # We don't pass --no-ff; we want the natural merge attempt.
     merge_r = run_capture(["git", "merge", "--no-commit", "--no-ff", inst.original_branch], cwd=wt)
     # Conflicts → returncode != 0 AND files in --diff-filter=U.
-    conflicts_r = run_capture(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt)
-    conflicts = [f.strip() for f in conflicts_r.stdout.splitlines() if f.strip()]
+    conflicts = _unmerged_files(wt)
     if merge_r.returncode == 0 and not conflicts:
         # Merge succeeded cleanly on replay — the original failure must have
         # been transient. Commit and let the caller skip the resolver.
@@ -65,6 +72,11 @@ def _resolver_prep_worktree(inst: Instance) -> tuple[str | None, list[str], str 
         run_capture(["git", "merge", "--abort"], cwd=wt)
         return (f"Replay failed with no conflict files: {detail}", [], None)
     return (None, conflicts, pre_sha)
+
+
+def _unmerged_files(wt: str) -> list[str]:
+    listed = run_capture(["git", "diff", "--name-only", "--diff-filter=U"], cwd=wt)
+    return [f.strip() for f in listed.stdout.splitlines() if f.strip()]
 
 
 def _resolver_verify(inst: Instance, pre_sha: str | None) -> tuple[bool, str]:
@@ -173,11 +185,14 @@ async def _on_resolve_merge(
         )
         return
 
+    # The resolver a restart cut off, when this carries it on.
+    cut = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
+
     # Pre-flight: replay the merge inside the worktree so conflicts are live.
     repo_lock = ctx.runner._get_repo_lock(inst.repo_path)
     async with repo_lock:
         err, conflicts, pre_sha = await asyncio.to_thread(
-            _resolver_prep_worktree, inst,
+            _resolver_prep_worktree, inst, carry_on=cut is not None,
         )
     if err and err != "CLEAN":
         await ctx.messenger.send_text(
@@ -188,6 +203,8 @@ async def _on_resolve_merge(
 
     if err == "CLEAN":
         # Replay merged cleanly — skip resolver, go straight to merging into master.
+        # Also when the resolver had made its commit before the restart.
+        cut_off.taken_over(ctx.store, cut)
         await ctx.messenger.send_text(
             ctx.channel_id,
             "Replay of the merge succeeded without conflicts — proceeding to merge into master.",
@@ -198,7 +215,12 @@ async def _on_resolve_merge(
 
     # Build prompt, consume any deferred user-typed guidance.
     deferred = (pending.get("deferred_text") or "").strip()
-    prompt = _build_resolver_prompt(inst, conflicts, deferred)
+    if cut is not None:
+        # Its own prompt again: it holds the guidance that was typed for it,
+        # which the pending merge gave away when it started.
+        prompt = f"{cut_off.note(ctx)}{cut.prompt}"
+    else:
+        prompt = _build_resolver_prompt(inst, conflicts, deferred)
 
     # Spawn detached so we can persist the resolver id before awaiting.
     spawned = await workflows.spawn_resolver_detached(
@@ -254,6 +276,17 @@ async def _on_resolve_merge(
     )
     ctx.store.set_pending_merge_resolver(inst.id, None)
     if externally_handled and not timed_out:
+        return
+
+    if resolver_inst.cut_off:
+        # The bot is stopping. Nothing is merged or undone on the way out: the
+        # next start carries the resolver on over what is in its worktree.
+        if not resolver_inst.goes_on_by_itself:
+            await _post_resolver_failure(
+                ctx, inst, source_msg_id,
+                f"{cut_off.STOPPED_TEXT} Tap **Resolve with Claude** to retry, "
+                "**Try Merge Again**, or **Discard**.",
+            )
         return
 
     if timed_out:

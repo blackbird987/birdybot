@@ -302,9 +302,9 @@ class StartupMixin:
     async def _surface_release_recovery_events(self, events) -> None:
         """Post a notice when a release session crashed mid-tag.
 
-        Each event represents a non-terminal RELEASE/DONE instance that
-        committed a vX.Y.Z bump but has no matching git tag — the runner
-        has already marked it FAILED. Surface so the user can decide
+        Each event represents a cut-off RELEASE/DONE instance that committed a
+        vX.Y.Z bump but has no matching git tag, and that nothing carries on.
+        Surface so the user can decide
         whether to retry the release or clean up the bumped commit.
         """
         for ev in events:

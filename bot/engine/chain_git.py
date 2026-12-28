@@ -232,6 +232,21 @@ def _find_mergeable_instance(store, session_id: str | None) -> Instance | None:
     )
 
 
+def _find_half_merged_instance(store, session_id: str | None) -> Instance | None:
+    """The session's newest run that still names a branch, worktree or not.
+
+    For a merge step that a restart cut off: the merge deletes the worktree
+    before the state is saved, so ``_find_mergeable_instance``, which wants a
+    live one, finds nothing exactly when the merge has landed. The merge itself
+    tells a landed branch from a lost one (``MergeMixin._landed_merge``).
+    """
+    if not session_id:
+        return None
+    return next((i for i in store.list_instances(all_=True)
+                 if i.session_id == session_id and i.branch and i.original_branch
+                 and i.repo_path), None)
+
+
 def _find_recoverable_session_predecessor(
     store, session_id: str | None, repo_path: str | None,
 ) -> Instance | None:

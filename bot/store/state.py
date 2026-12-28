@@ -17,6 +17,7 @@ from bot.textutil import parse_iso_utc
 from bot import paths, replay_queue
 from bot.claude import sandbox
 from bot.claude.types import (
+    ORPHANED_MESSAGE,
     Instance,
     InstanceStatus,
     InstanceType,
@@ -822,7 +823,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         for inst in self._instances.values():
             if inst.status in (InstanceStatus.RUNNING, InstanceStatus.QUEUED):
                 inst.status = InstanceStatus.FAILED
-                inst.error = "Bot restarted, instance interrupted"
+                inst.error = ORPHANED_MESSAGE
                 inst.finished_at = datetime.now(timezone.utc).isoformat()
                 # No result came, so the session the CLI named is all there is.
                 inst.session_id = inst.live_session_id or inst.session_id
