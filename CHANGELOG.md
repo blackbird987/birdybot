@@ -16,6 +16,14 @@
 - A chain that went on after a restart no longer ends in silence: whoever started it is mentioned again when it stops or finishes.
 - The check for a release that stopped between its commit and its tag never found one at a start. It does now.
 - The clean-up at a start could merge the branch of a chain that was about to go on. It now leaves that branch to the chain.
+## v0.102.67, A session can no longer close the whole PC by accident (2026-12-28)
+
+### Added
+- **A Claude session can no longer close the whole PC by accident.** On 2026-12-28 a session cleaned up leftover test processes by killing their parent. What had started them was gone, so the parent was `systemd --user`, and the desktop, every app, the bot and all sessions stopped. The guard on shell commands now refuses to kill a looked-up parent process or `$PPID`, `kill -1`, `pkill` and `killall` that would hit systemd or everything of this user, `systemctl --user exit`, and `loginctl terminate-user` and `kill-user`. The refusal says why, and what to do instead. Ordinary cleanup passes: of 3150 past commands that mention a kill or a parent process it stops 2, and both really killed a looked-up parent.
+- **Sessions in a main checkout get this check too**, on Linux and only this one. Until now only build worktrees had a guard. This half works from the bot's next restart on.
+- **Not covered:** a kill inside a script file, in text fed to a shell, or in Python and other code, a parent pid kept in a file or an array, killing the children of a looked-up parent (`pkill -P`), commands given to the Monitor tool, runs on the API key fallback, and Claude sessions started outside the bot.
+
+Harnesses: `scripts/test_worktree_guard.py`, `scripts/test_worktree_hook_install.py`. Finding: `study/findings/2026-12-28-a-guard-on-killing-systemd-hardly-stops-ordinary.md`.
 
 ## v0.102.66, One list, a sidebar and a Waiting group in the own app, and no more ways out to Discord (2026-12-28)
 

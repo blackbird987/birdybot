@@ -234,7 +234,10 @@ class WorktreeMixin:
 
         Guard hook (worktree_guard.py, PreToolUse) covers:
           - Bash: git -C <repo> that can write, --git-dir/--work-tree <repo>,
-            rm -r <repo>, git worktree remove <self>
+            rm -r <repo>, git worktree remove <self>, and commands that can
+            kill the user's systemd manager (a looked-up parent pid, $PPID,
+            pkill systemd; the full list is in the script). Sessions with no
+            worktree get only this last check, from the Claude provider
           - Edit/Write/MultiEdit/NotebookEdit: any file_path/notebook_path
             under the main repo but not under the worktree (path-poisoning
             from a resumed planning session)
