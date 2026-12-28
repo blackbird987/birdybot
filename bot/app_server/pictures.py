@@ -68,6 +68,10 @@ class Pictures:
 
     async def _from_discord(self, thread_id: str, ref: PictureRef) -> tuple[bytes, Kind]:
         async with self._few:
+            # Somebody else may have fetched it and gone between this one's look for a
+            # copy and now. From here on it is the only one that asks for this place.
+            if found := await self._source.run(self._read, ref):
+                return found
             try:
                 data = await asyncio.wait_for(self._fetch(thread_id, ref), FETCH_SECS)
             except Exception as exc:

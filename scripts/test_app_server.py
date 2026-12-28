@@ -68,6 +68,7 @@ from _app_world import (  # noqa: E402
 )
 
 from bot.app_server import builds as builds_mod  # noqa: E402
+from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import service, tailnet, web  # noqa: E402
 from bot.app_server.access import (  # noqa: E402
     CODE_LENGTH,
@@ -1266,6 +1267,36 @@ async def test_pictures_out() -> None:
             for copy in s.folder.glob("pictures/*"):
                 copy.unlink()
             check((await ask(new, 0))[0] == 410 and len(inbox.asked) == 5, "Discord is asked, and then it is gone")
+
+
+async def test_a_late_look_for_a_picture() -> None:
+    print("\nTwo that ask for the same old picture, and one hears late that there is no copy")
+    ref = pictures_mod.PictureRef(7, 0, NOW, ("e7-0",), ("1",), False)
+    kept, asked, first_done, looks = {}, [], asyncio.Event(), 0
+
+    async def run(ask, *args):
+        nonlocal looks
+        got = ask(*args)
+        if ask == pictures._read:
+            looks += 1
+            if looks == 2:
+                await first_done.wait()
+        await asyncio.sleep(0)
+        return got
+
+    async def fetch(_tid: str, _ref: object) -> bytes:
+        asked.append(1)
+        return png(4, 3)
+
+    store = SimpleNamespace(read=kept.get, keep=lambda data, *, id_, ts: kept.update({id_: (data, "png")}))
+    source = SimpleNamespace(run=run, pictures=store, events=SimpleNamespace(picture=lambda *_: ref))
+    pictures = pictures_mod.Pictures(source, fetch)
+    first, late = (asyncio.create_task(pictures.get("5", 7, 0)) for _ in range(2))
+    got = await first
+    await asyncio.sleep(0)
+    first_done.set()
+    check(got == await late == (png(4, 3), "png"), "both get it")
+    check(len(asked) == 1, "and Discord is asked once", len(asked))
 
 
 def rows(s: Stage, question: str) -> list[tuple]:
@@ -2521,7 +2552,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_headers, test_questions, test_states, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
