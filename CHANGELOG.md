@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.69, A usage limit only pauses a build, and finished means finished (2026-12-29)
+
 ### Changed
 - **A session you spawned counts as finished only when nothing of its own is still coming.** Its build, its timer or watch, a usage limit it waits for and a restart it asked for all count. Until now a session that ended its first answer with "I'm building this now" was reported as done at that moment: 22 of 51 sessions between 22 and 28 December, half of them more than 86 minutes too early.
 - **The session that started it hears once, with how it all ended.** Merged, discarded, the branch waits for you, or stopped and at which step, with the text of the end card and the reports that matter: the first answer, the build and the final check. No more line per step in between.
