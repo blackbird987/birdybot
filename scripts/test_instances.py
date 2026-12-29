@@ -279,6 +279,141 @@ check("find resolves a thread id", run(mod.cmd_find, key=T_REUSED) == 0)
 check("find on nothing exits non-zero", run(mod.cmd_find, key="zzz") == 1)
 
 
+# --- what is still to come -------------------------------------------------
+#
+# "Did my children finish?" has the same trap here as in the bot: the newest run
+# of a child says "completed" while its build, its timer or its retry is ahead.
+
+print("What is still to come")
+
+COMING = {
+    "chain": "Chain (ship) at review loop (running)",
+    "limit": "Chain (ship) at verify (waits for a usage limit until 29 Dec 21:00 UTC)",
+    "paused": "Chain (hold) at merge (paused: needs input)",
+    "retry": "t-retry runs again after a usage limit, 29 Dec 21:00 UTC",
+    "brake": "a turn that waits for the weekly brake",
+    "drain": "a turn that waits for the restart of the bot",
+    "cooldown": "a turn that waits for a usage limit",
+    "choice": "a turn that waits for an answer to its buttons",
+    "reboot": "its work after the restart of the bot that it asked for",
+    "put_off": "its work after the restart of the bot that it asked for",
+    "watch": "watch w-1: the long run",
+    "pid": "watch w-2: pid 4711",
+    "timer": "timer sch-1 for 29 Dec 21:00 UTC: the nightly export",
+    "asked": "its question to the other machine",
+    "answered": "its question to the other machine",
+}
+AT = "2026-12-29T21:00:00+00:00"
+
+
+def wake(wid: str, thread: str, **kw) -> dict:
+    return {"id": wid, "prompt": "go on", "repo_name": "aiagent", "repo_path": "/repo/aiagent",
+            "is_recurring": False, "enabled": True, "resume_thread": True,
+            "channel_id": thread, "next_run_at": AT, **kw}
+
+
+def newest(name: str, **kw) -> dict:
+    return inst(f"t-{name}", session_id=f"s-{name}", **kw)
+
+
+ahead = {
+    "instances": [
+        inst("q-300", spawn_dispatched_thread_ids=[*COMING, "plain", "asks", "going"],
+             spawn_wave_sealed=True),
+        *(newest(name) for name in COMING if name not in ("limit", "retry")),
+        newest("limit", status="failed", cooldown_retry_at=AT, cooldown_channel_id="limit"),
+        newest("retry", status="failed", cooldown_retry_at=AT, cooldown_channel_id="retry"),
+        newest("plain"),
+        newest("asks", needs_input=True),
+        newest("going", status="running"),
+    ],
+    "autopilot_chains": {
+        "s-chain": ["review_loop", "commit"], "s-limit": ["verify"], "s-paused": ["merge"],
+        "s-asks": ["build"], "s-going": ["build"],
+    },
+    "autopilot_chain_meta": {
+        "s-chain": {"status": "running"},
+        "s-limit": {"status": "paused", "reason": "usage_limit", "stopped_run": "t-limit"},
+        "s-paused": {"status": "paused", "reason": "needs_input"},
+        "s-asks": {"status": "paused", "reason": "needs_input"},
+        "s-going": {"status": "running"},
+    },
+    "chain_kwargs": {"s-chain": {"label": "Chain (ship)"}, "s-limit": {"label": "Chain (ship)"},
+                     "s-paused": {"label": "Chain (hold)"}},
+    "schedules": [
+        wake("sch-1", "timer", reason="the nightly export"),
+        # None of these three is something the thread waits for.
+        wake("sch-2", "plain", is_recurring=True), wake("sch-3", "plain", enabled=False),
+        wake("sch-4", "plain", resume_thread=False),
+    ],
+    "watches": [{"id": "w-1", "channel_id": "watch", "label": "the long run", "pid": 1},
+                {"id": "w-2", "channel_id": "pid", "label": "", "pid": 4711}],
+    "peer_asked": {"a": {"thread_id": "asked", "status": "asked"},
+                   "b": {"thread_id": "answered", "status": "answered_received"},
+                   "c": {"thread_id": "plain", "status": "delivered"}},
+    "platform_state": {"discord": {"forum_projects": {"aiagent": {
+        "repo_name": "aiagent",
+        "threads": {name: {"thread_id": name, "session_id": f"s-{name}", "topic": name}
+                    for name in (*COMING, "plain", "asks", "going")},
+    }}}},
+}
+(DATA / "ahead.json").write_text(json.dumps(ahead), encoding="utf-8")
+(DATA / "usage_queue.json").write_text(json.dumps([
+    {"channel_id": "brake", "lane": "brake"}, {"channel_id": "drain", "lane": "drain"},
+    {"channel_id": "cooldown", "run_at": AT},
+    {"channel_id": "choice", "status": "awaiting_choice"},
+]), encoding="utf-8")
+(DATA / "going.json").write_text(json.dumps(
+    {"channel_id": "reboot", "resume_prompt": "check it"}), encoding="utf-8")
+(DATA / "put_off.json").write_text(json.dumps(
+    {"channel_id": "put_off", "resume_prompt": "check it"}), encoding="utf-8")
+mod.STATE_FILE = DATA / "ahead.json"
+mod.QUEUE_FILE = DATA / "usage_queue.json"
+mod.REBOOT_FILES = (DATA / "going.json", DATA / "put_off.json")
+later = mod.Registry()
+wave = {ref.thread_id: ref for ref in later.wave_children(later.get("q-300"))}
+for name, words in COMING.items():
+    check(f"{name}: it says what is still to come", wave[name].coming == [words],
+          str(wave[name].coming))
+    check(f"{name}: and does not call the child finished", wave[name].state == "unfinished",
+          wave[name].state)
+check("a child with nothing ahead of it is completed",
+      (wave["plain"].state, wave["plain"].coming) == ("completed", []), str(wave["plain"].coming))
+check("one that asks something is blocked, whatever its chain says",
+      wave["asks"].state == "blocked", wave["asks"].state)
+check("one with a run at work is running", wave["going"].state == "running", wave["going"].state)
+
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    mod.cmd_children(later, _Args(id="q-300"))
+check("the command prints it under the child",
+      f"still to come: {COMING['limit']}" in out.getvalue(), out.getvalue()[:300])
+check("and counts such a child as unfinished in its first line",
+      f"{len(COMING)} unfinished" in out.getvalue(), out.getvalue()[:300])
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    mod.cmd_children(later, _Args(id="q-300", json=True))
+as_json = {c["thread_id"]: c for c in json.loads(out.getvalue())["wave_children"]}
+check("--json has it too", as_json["timer"]["still_to_come"] == [COMING["timer"]],
+      str(as_json["timer"]["still_to_come"]))
+
+for path in (mod.QUEUE_FILE, *mod.REBOOT_FILES):
+    path.write_text("not json", encoding="utf-8")
+check("a file it cannot read costs only what is in it",
+      mod.Registry().still_to_come("brake", "s-brake") == [])
+mod.REBOOT_FILES[0].write_text(json.dumps({"channel_id": "reboot"}), encoding="utf-8")
+check("a restart with nothing to do after it is not still to come",
+      mod.Registry().still_to_come("reboot", "s-reboot") == [])
+
+from bot import replay_queue  # noqa: E402
+from bot.engine import peer_questions  # noqa: E402
+check("the words for the queue are the ones the bot writes",
+      set(mod.LANES) == {replay_queue.BRAKE_LANE, replay_queue.DRAIN_LANE}, str(mod.LANES))
+check("and so are those of a question to the other machine",
+      mod.OPEN_QUESTION == (peer_questions.ASKED, peer_questions.ANSWER_RECEIVED),
+      str(mod.OPEN_QUESTION))
+
+
 # --- read-only by omission -------------------------------------------------
 
 print("Read-only by omission")

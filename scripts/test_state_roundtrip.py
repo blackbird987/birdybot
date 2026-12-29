@@ -281,6 +281,8 @@ def full_instance() -> Instance:
         spawn_blocked_resumes=2,
         spawn_wave_unresolved_thread_ids=["th-2"],
         spawn_late_reported_thread_ids=["th-2"],
+        spawn_wave_left={"th-2": "paused"},
+        limit_gave_up=True,
         cut_off="waiting",
         live_session_id="sess-live-2222",
         continues="t-498",

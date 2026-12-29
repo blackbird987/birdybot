@@ -1696,6 +1696,24 @@ async def _run_autopilot_chain(
     finally:
         recap.end_card_follows(card_token)
         ctx.runner.end_task(chain_task_id)
+        await _look_at_the_wave(ctx)
+
+
+async def _look_at_the_wave(ctx: RequestContext) -> None:
+    """The chain ended or stands still: a parent that waits for it looks again.
+
+    One call for every way out, without a word about which one it was: that is
+    read from what the chain left behind (``bot/engine/how_it_ended.py``). The
+    look itself waits until this thread is let go of. Not while the bot stops,
+    then the chain is only cut off and goes on after the restart.
+    """
+    if ctx.notify_parent_on_finalize is None or ctx.runner.is_stopping:
+        return
+    try:
+        await ctx.notify_parent_on_finalize("CHAIN", "")
+    except Exception:
+        log.exception("The parent of thread %s was not told that a chain is over",
+                      ctx.channel_id)
 
 
 async def resume_autopilot_chain(

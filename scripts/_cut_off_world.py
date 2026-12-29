@@ -21,6 +21,7 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import ast
 import asyncio
+import fcntl
 import json
 import logging
 import os
@@ -499,7 +500,7 @@ class World:
             vars(app), store=self.store, runner=self.runner, discord_bot=self.bot,
             asyncio=SimpleNamespace(sleep=sleep, create_task=asyncio.create_task),
             _cooldown_retrying=set(), _cooldown_last_release=[float("-inf")],
-            _cooldown_pull_logged=set(), _cooldown_braked=set())
+            _cooldown_pull_logged=set())
         exec(compile(ast.Module([loop], []), app.__file__, "exec"), scope)
         try:
             await scope["cooldown_loop"]()
@@ -545,12 +546,17 @@ class World:
     def cli(self, *runs: list) -> None:
         """What the next CLI runs do, in order."""
         with open(self.dir / "todo", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
             for run in runs:
                 f.write(json.dumps(run) + "\n")
 
     def journal(self, event: str = "start") -> list[dict]:
         path = self.dir / "journal"
-        rows = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+        if not path.exists():
+            return []
+        with path.open() as f:
+            fcntl.flock(f, fcntl.LOCK_SH)  # a long line is written in pieces
+            rows = [json.loads(line) for line in f]
         return [r for r in rows if r["event"] == event]
 
     async def hanging(self, count: int = 1) -> None:

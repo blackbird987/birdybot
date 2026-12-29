@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 
@@ -500,6 +501,26 @@ async def notify_parent(
         log.exception("notify_parent_on_finalize failed for inst %s", inst.id)
 
 
+@asynccontextmanager
+async def parent_told_last(
+    ctx: RequestContext, inst: Instance, result: RunResult, display_text: str,
+    *, skip_blocked: bool = False,
+):
+    """Tell the parent once what this turn asked for is in hand, also when that fails.
+
+    A chain, a timer or a restart of the bot that the answer asks for is work still
+    to come. Told before those are read, the parent hears "finished" from a child
+    that has only just begun. A turn that a stop of the bot cancels tells nobody:
+    the wave sweep looks at the child after the restart.
+    """
+    try:
+        yield
+    except Exception:
+        await notify_parent(ctx, inst, result, display_text, skip_blocked=skip_blocked)
+        raise
+    await notify_parent(ctx, inst, result, display_text, skip_blocked=skip_blocked)
+
+
 def _owner_detail(ctx: RequestContext, inst: Instance) -> bool:
     """May the final reply name a hidden key (``[hidden:NAME@repo/file]``)?
 
@@ -728,49 +749,47 @@ async def run_instance(
         # this child just landed so it can re-evaluate its wave.
         #
         # needs_input gets its OWN label rather than being suppressed. It is
-        # not a completion — `finalize_run` flips status to COMPLETED whenever
-        # the model paused with a question (lifecycle.py:480-484), so calling
-        # it done would tell the parent the child finished when it is actually
-        # parked. But staying silent (the old behaviour) meant a child could
-        # sit on a question indefinitely with nobody told: the parent's wave
-        # stalled until its timeout, and the user only found out by noticing.
-        # BLOCKED lets the parent — which wrote this child's brief — answer it.
+        # not a completion: `finalize_run` flips status to COMPLETED whenever
+        # the model paused with a question, so calling it done would tell the
+        # parent the child finished when it is actually parked. But staying
+        # silent (the old behaviour) meant a child could sit on a question
+        # indefinitely with nobody told: the parent's wave stalled until its
+        # timeout, and the user only found out by noticing. BLOCKED lets the
+        # parent, which wrote this child's brief, answer it.
         #
         # KILLED still doesn't call back: an intentional kill already returned
         # above, and a user-cancelled child is reported by the wave join as a
-        # settled non-result. Wrapped so a post failure (parent archived or
-        # deleted, Discord error) never aborts child finalize.
-        await notify_parent(ctx, inst, result, display_text)
+        # settled non-result.
+        async with parent_told_last(ctx, inst, result, display_text):
+            secret_scan.schedule(inst.session_id, ctx.channel_id, ctx.messenger)
 
-        secret_scan.schedule(inst.session_id, ctx.channel_id, ctx.messenger)
+            # Track API fallback spending for daily budget cap
+            if result.api_fallback_used and result.cost_usd:
+                ctx.store.add_fallback_cost(result.cost_usd)
 
-        # Track API fallback spending for daily budget cap
-        if result.api_fallback_used and result.cost_usd:
-            ctx.store.add_fallback_cost(result.cost_usd)
+            # Tier 2: scan for [BOT_CMD: /repo|/spawn] directives, the same surface
+            # the chat path exposes (commands.py on_query tail). Chain/background
+            # turns get the same system prompt documenting these directives, so
+            # without this scan a directive emitted mid-chain was swallowed
+            # silently instead of dispatched or explicitly refused by the
+            # handler's gates (autopilot, depth, wave cap, budget). Local import:
+            # commands imports lifecycle at module level.
+            if result.result_text and not result.is_error and dispatch_directives:
+                from bot.engine.directives.dispatch import _execute_bot_commands
+                await _execute_bot_commands(ctx, result.result_text, source_inst=inst)
 
-        # Tier 2: scan for [BOT_CMD: /repo|/spawn] directives — same surface
-        # the chat path exposes (commands.py on_query tail). Chain/background
-        # turns get the same system prompt documenting these directives, so
-        # without this scan a directive emitted mid-chain was swallowed
-        # silently instead of dispatched or explicitly refused by the
-        # handler's gates (autopilot, depth, wave cap, budget). Local import:
-        # commands imports lifecycle at module level.
-        if result.result_text and not result.is_error and dispatch_directives:
-            from bot.engine.directives.dispatch import _execute_bot_commands
-            await _execute_bot_commands(ctx, result.result_text, source_inst=inst)
-
-        # Check reboot request BEFORE end_task so it's queued when end_task
-        # checks for pending reboots on idle.  Safe because check_reboot_request
-        # just queues (no waiting) — the actual reboot fires from end_task.
-        await check_reboot_request(ctx)
-        # Self-wake: convert a [BOT_CMD: /wake] directive in this turn's output
-        # (or the legacy wake file) into a thread-bound one-shot schedule, else
-        # reset the runaway counter. Pass the raw result text so the directive
-        # can be parsed and a turn that CLAIMED a self-wake but scheduled
-        # nothing gets a notice-only heads-up instead of a silent dead-end.
-        if dispatch_directives:
-            await check_wake_request(ctx, inst, final_text=result.result_text,
-                                     image_failures=image_failures)
+            # Check reboot request BEFORE end_task so it's queued when end_task
+            # checks for pending reboots on idle.  Safe because check_reboot_request
+            # just queues (no waiting): the actual reboot fires from end_task.
+            await check_reboot_request(ctx)
+            # Self-wake: convert a [BOT_CMD: /wake] directive in this turn's output
+            # (or the legacy wake file) into a thread-bound one-shot schedule, else
+            # reset the runaway counter. Pass the raw result text so the directive
+            # can be parsed and a turn that CLAIMED a self-wake but scheduled
+            # nothing gets a notice-only heads-up instead of a silent dead-end.
+            if dispatch_directives:
+                await check_wake_request(ctx, inst, final_text=result.result_text,
+                                         image_failures=image_failures)
 
     except asyncio.CancelledError:
         # Shutdown cancelled this task. The 30s drain in app.py keeps the

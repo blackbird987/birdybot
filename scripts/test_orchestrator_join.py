@@ -27,6 +27,12 @@ Covers, driving the real code over fake bot/store/forums seams:
   mistaken for a straggler
 - an archived parent gets an Ark notice instead of a silent log line
 - /reply pairing + the "only your own children" guard
+- a child whose answer is there but who still has a chain, a timer, a watch, a
+  restart it asked for or a turn behind a usage limit ahead of it is not done,
+  and one that waits for the owner is told as such
+- what that does to the wave's clocks, and the one report of a child that was
+  still at it when its wave was released, also when nothing called for it
+- the runs that report names outlive the clean-up for as long as it is owed
 
 Run: python scripts/test_orchestrator_join.py
 Exit 0 = all pass, exit 1 = failures.
@@ -44,15 +50,30 @@ _ROOT = os.path.dirname(_HERE)
 sys.path.insert(0, _ROOT)
 
 import asyncio
+import atexit
+import json
+import logging
+import shutil
+import subprocess
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from bot import config
-from bot.claude.types import Instance, InstanceStatus, InstanceType
+from bot import config, replay_queue
+from bot.claude.types import (
+    LATE_REPORT_OWED_FOR,
+    NOT_A_TURN,
+    Instance,
+    InstanceOrigin,
+    InstanceStatus,
+    InstanceType,
+    Watch,
+)
 from bot.discord import orchestrator as orch
 from bot.platform.base import HUMAN_SOURCES
+from bot.engine import cmd_state, how_it_ended, lifecycle, still_to_come, usage_brake
+from bot.engine.directives import chain as chain_directive
 from bot.store.state import StateStore
 from bot.engine.commands import (
     _MAX_REPLIES_PER_RESPONSE,
@@ -61,8 +82,12 @@ from bot.engine.commands import (
     _pair_reply_directives,
 )
 
-# A wave asks it what the weekly brake holds. Never the bot's own.
-config.USAGE_QUEUE_FILE = Path(tempfile.mkdtemp(prefix="orch-join-test-")) / "usage_queue.json"
+# A wave asks these what is held and which restart is on its way. Never the bot's own.
+_DIR = Path(tempfile.mkdtemp(prefix="orch-join-test-"))
+atexit.register(shutil.rmtree, _DIR, ignore_errors=True)
+config.USAGE_QUEUE_FILE = _DIR / "usage_queue.json"
+config.REBOOT_MSG_FILE = _DIR / "reboot_message.json"
+config.REBOOT_REQUEST_DEFERRED_FILE = _DIR / "reboot_request.deferred.json"
 
 _failures: list[str] = []
 
@@ -106,39 +131,18 @@ class FakeForums:
         return self.forum_projects["bot"], info
 
 
-class FakeStore:
+class FakeStore(StateStore):
+    """The real store, in a folder of its own. A wave asks it about chains, timers
+    and planned retries too, and a double with rules of its own drifts away from them."""
+
     def __init__(self, instances):
-        self._instances = instances
-        self._platform = {}
-        self.saved = 0
+        folder = Path(tempfile.mkdtemp(dir=_DIR))
+        super().__init__(folder / "state.json", folder / "results")
+        self.put(*instances)
 
-    def list_instances(self, all_=False):
-        return list(self._instances)
-
-    def latest_instance_for_session(self, session_id):
-        # Borrowed from the real store rather than reimplemented. A double
-        # that carries its own copy of "newest wins" is how the fake and the
-        # thing it stands in for drift apart; the real scan only iterates
-        # _instances.values(), so a dict view of this list satisfies it.
-        return StateStore.latest_instance_for_session(
-            SimpleNamespace(_instances={i.id: i for i in self._instances}),
-            session_id,
-        )
-
-    def update_instance(self, inst, critical=False):
-        self.saved += 1
-
-    def get_platform_state(self, key):
-        return self._platform.setdefault(key, {})
-
-    def set_platform_state(self, key, val, persist=True):
-        self._platform[key] = val
-
-    def save(self):
-        self.saved += 1
-
-    def mark_dirty(self):
-        self.dirty = True
+    def put(self, *instances):
+        for inst in instances:
+            self.update_instance(inst)
 
 
 class FakeMessenger:
@@ -163,12 +167,16 @@ class FakeRunner:
     def __init__(self, sessions=(), channels=()):
         self._sessions = set(sessions)
         self._channels = {str(c) for c in channels}
+        self.reboots = []
 
     def is_session_active(self, session_id):
         return bool(session_id) and session_id in self._sessions
 
     def active_instance_for_channel(self, channel_id):
         return "q-live" if str(channel_id) in self._channels else None
+
+    def pending_reboots(self):
+        return list(self.reboots)
 
 
 class FakeBot:
@@ -254,8 +262,8 @@ def test_child_states() -> None:
            "pending/running children do NOT settle")
 
     # Newest instance wins when a session has several turns.
-    insts.append(_inst("q-7", "s1", InstanceStatus.RUNNING,
-                       created="2026-08-18T12:00:00+00:00"))
+    bot._store.put(_inst("q-7", "s1", InstanceStatus.RUNNING,
+                         created="2026-08-18T12:00:00+00:00"))
     _check(orch._child_state(bot, "101").state == "running",
            "newest instance for a session wins over an older one")
 
@@ -287,10 +295,7 @@ def test_wave_join() -> None:
         _check(not parent.spawn_wave_released, "wave stays open")
 
         # Second child finishes -> wave closes.
-        bot._store._instances = [
-            parent, child1,
-            _inst("q-2", "s2", InstanceStatus.COMPLETED, result_file=str(r2)),
-        ]
+        bot._store.put(_inst("q-2", "s2", InstanceStatus.COMPLETED, result_file=str(r2)))
         asyncio.run(_run_and_drain(orch.post_parent_callback(bot, "102", "COMPLETED", "done")))
         _check(parent.spawn_wave_released, "wave marked released")
         _check(len(bot.messenger.posts) == 2, "wave closes with exactly one more post")
@@ -371,7 +376,7 @@ def test_timeout_sweep() -> None:
            "partial release offers a Resume button instead of auto-resuming")
     _check(not bot.resumes,
            "partial release does NOT auto-resume — proceeding without a child is a human call")
-    resume_prompt = list(bot._store._platform["discord"]["orch_resume_payloads"].values())[0]["prompt"]
+    resume_prompt = list(orch._get_payloads(bot).values())[0]["prompt"]
     _check("never reported back" in resume_prompt,
            "the parent is told which children contributed nothing")
 
@@ -503,7 +508,7 @@ def test_wave_seal() -> None:
     # children are already terminal, so nothing else would trigger the join.
     parent.spawn_dispatched_thread_ids.append("102")
     parent.spawn_wave_sealed = True
-    bot._store._instances.append(_inst("q-2", "s2", InstanceStatus.COMPLETED))
+    bot._store.put(_inst("q-2", "s2", InstanceStatus.COMPLETED))
     asyncio.run(_run_and_drain(orch.evaluate_wave_now(bot, "100")))
     _check(parent.spawn_wave_released, "sealing closes a wave whose children all finished during dispatch")
     _check(len(bot.resumes) == 1, "sealed wave resumes the parent exactly once")
@@ -550,7 +555,7 @@ def test_two_waves_on_one_parent() -> None:
            "neither wave closes while each still has an outstanding child")
 
     # Wave A's last child lands: A closes, B is untouched.
-    bot._store._instances[3] = _inst("q-2", "s2", InstanceStatus.COMPLETED)
+    bot._store.put(_inst("q-2", "s2", InstanceStatus.COMPLETED))
     asyncio.run(_run_and_drain(orch.post_parent_callback(bot, "102", "COMPLETED", "a2")))
     _check(wave_a.spawn_wave_released, "wave A closes on its own last child")
     _check(not wave_b.spawn_wave_released, "wave B is left open by wave A closing")
@@ -799,18 +804,953 @@ def test_late_child_report() -> None:
            "nobody is woken days later for a wave everyone has forgotten")
 
 
+# --- A child with more to come ----------------------------------------------
+
+
+def _ago(minutes: float) -> str:
+    return (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+
+
+def _ahead(minutes: float) -> str:
+    return _ago(-minutes)
+
+
+def _wave(children: int = 1, *, minutes: float = 5, **kw):
+    """A wave of a parent in thread 100, with its children in 101 and up. Each has
+    given its first answer. Returns the bot and the parent's run, which is the wave."""
+    cmd_state._channel_locks.clear()  # a lock belongs to the event loop it was waited on in
+    created = _ago(minutes)
+    threads = {"100": FakeThreadInfo("100", "sp", "Parent")}
+    runs = [_inst("q-p", "sp", InstanceStatus.COMPLETED, created=created,
+                  children=[str(101 + n) for n in range(children)])]
+    for n in range(1, children + 1):
+        tid = str(100 + n)
+        threads[tid] = FakeThreadInfo(tid, f"s{n}", f"Child {n}", parent="100")
+        runs.append(_inst(f"q-{n}", f"s{n}", InstanceStatus.COMPLETED, created=created))
+    return FakeBot(threads, runs, **kw), runs[0]
+
+
+def _lands(bot, child: str = "101") -> None:
+    """A turn or a chain of this child is over."""
+    asyncio.run(_run_and_drain(orch.post_parent_callback(bot, child, "COMPLETED", "")))
+
+
+def _sweeps(bot) -> int:
+    return asyncio.run(_sweep_and_drain(bot))
+
+
+def _forget(bot) -> None:
+    bot.messenger.posts.clear()
+    bot.resumes.clear()
+
+
+class _Complaints(logging.Handler):
+    """A look at a wave never raises. It logs, so a check after one that went wrong
+    could pass only because nothing was posted."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.ERROR)
+        self.lines: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.lines.append(f"{record.getMessage()} ({record.exc_info and record.exc_info[1]})")
+
+
+_COMPLAINTS = _Complaints()
+logging.getLogger("bot").addHandler(_COMPLAINTS)
+
+
+def _chain(bot, *steps: str, paused: str = "", stopped_run: str | None = None,
+           in_hand: bool = False, session: str = "s1") -> None:
+    """A stored chain at the first of these steps."""
+    store = bot._store
+    store.set_chain_kwargs(session, label="Chain (ship)", silent_close=True)
+    store.set_autopilot_chain(session, list(steps or ("verify", "merge")))
+    if paused:
+        store.set_autopilot_chain_status(session, "paused", reason=paused,
+                                         stopped_run=stopped_run)
+    if in_hand:
+        chain_directive._chain_drainers.add(session)
+
+
+def _all_over(bot, child: str = "101", session: str = "s1") -> None:
+    """Nothing of this child is still to come."""
+    store = bot._store
+    chain_directive._chain_drainers.discard(session)
+    chain_directive._pending_chains.pop(session, None)
+    store.clear_autopilot_chain(session)
+    for wake in store.one_shot_wakes(child):
+        store.delete_schedule(wake.id)
+    for watch in store.list_watches():
+        store.delete_watch(watch.id)
+    for record in store.peer_asked_all():
+        store.peer_drop_asked(record["id"])
+    bot._runner.reboots.clear()
+    for path in (config.USAGE_QUEUE_FILE, config.REBOOT_MSG_FILE,
+                 config.REBOOT_REQUEST_DEFERRED_FILE):
+        path.unlink(missing_ok=True)
+    run = store.latest_instance_for_session(session)
+    run.status, run.cooldown_retry_at, run.cooldown_channel_id = (
+        InstanceStatus.COMPLETED, None, None)
+
+
+def _limited(bot, run_id: str = "q-1", child: str = "101") -> None:
+    """This run stopped on a usage limit, and its retry is planned."""
+    run = bot._store.get_instance(run_id)
+    run.status = InstanceStatus.FAILED
+    run.cooldown_retry_at, run.cooldown_channel_id = _ahead(90), child
+
+
+def _limited_chain(bot) -> None:
+    _limited(bot)
+    _chain(bot, paused="usage_limit", stopped_run="q-1")
+
+
+def _limited_turn_in_queue(bot) -> None:
+    replay_queue.write_queue([{"qid": "1", "channel_id": "101", "status": "scheduled",
+                               "prompt": "x", "run_at": _ahead(90)}])
+
+
+def _timer(bot, minutes: float, **kw) -> None:
+    bot._store.add_wake("look again", "101", _ahead(minutes), reason="the deploy", **kw)
+
+
+def _watch(bot, minutes: float = 60, **kw) -> None:
+    bot._store.add_watch(Watch(id="w-1", channel_id="101", prompt="p", label="the bench",
+                               pid=1, timeout_at=_ahead(minutes), **kw))
+
+
+_RESTART = {"channel_id": "101", "resume_prompt": "check that it works"}
+
+# What it is, how it begins, the child's state, what is said of it, and what it does to
+# the clocks: "live" while it is at work or has a time to go on, "stand still" while it
+# waits for room, "run" when nobody can say that it ever goes on.
+_STILL_TO_COME = [
+    ("a chain it asked for", lambda bot: chain_directive._pending_chains.update(s1=None),
+     "running", "its chain, which is starting", "live"),
+    ("a chain that is being put together",
+     lambda bot: chain_directive._chain_drainers.add("s1"),
+     "running", "its chain, which is starting", "live"),
+    ("a chain at work, also between two steps", lambda bot: _chain(bot, in_hand=True),
+     "running", "Chain (ship) at verify", "live"),
+    ("a chain that a crash left stored as running", lambda bot: _chain(bot),
+     "running", "Chain (ship) at verify", "run"),
+    ("a chain that waits for a usage limit", _limited_chain,
+     "running", "Chain (ship) at verify, waiting for a usage limit (until ", "stand still"),
+    ("a run that waits for a usage limit", _limited,
+     "running", "its last run, waiting for a usage limit (until ", "stand still"),
+    ("a turn in the queue for a usage limit", _limited_turn_in_queue,
+     "running", "a turn, waiting for a usage limit (until ", "stand still"),
+    ("a turn that a restart left in the queue",
+     lambda bot: replay_queue.write_queue([{"qid": "1", "channel_id": "101", "prompt": "x",
+                                            "lane": "drain", "source": "chat"}]),
+     "running", "a turn that goes on after the restart", "live"),
+    ("a timer", lambda bot: _timer(bot, 30),
+     "running", "its timer for the deploy (until ", "live"),
+    ("a timer that is due and does not go off", lambda bot: _timer(bot, -30),
+     "running", "its timer for the deploy", "run"),
+    ("a timer for the owner that they started themselves",
+     lambda bot: _timer(bot, 30, asks_owner=True, owner_started=True),
+     "running", "its timer for the deploy", "live"),
+    ("a watch", _watch, "running", "it watches the bench", "live"),
+    ("a watch past its time limit", lambda bot: _watch(bot, -5),
+     "running", "it watches the bench", "run"),
+    ("a restart it asked for", lambda bot: bot._runner.reboots.append(_RESTART),
+     "running", "its work after the restart of the bot", "live"),
+    ("a restart it asked for that was put off",
+     lambda bot: config.REBOOT_REQUEST_DEFERRED_FILE.write_text(
+         json.dumps({**_RESTART, "blocked_at": _ago(1)}), encoding="utf-8"),
+     "running", "its work after the restart of the bot", "live"),
+    ("a restart that is under way",
+     lambda bot: config.REBOOT_MSG_FILE.write_text(json.dumps(_RESTART), encoding="utf-8"),
+     "running", "its work after the restart of the bot", "live"),
+    ("a chain that waits for the owner's answer",
+     lambda bot: _chain(bot, "review_code", "verify", paused="needs_input"),
+     "paused", "Chain (ship) at review code (needs the owner's answer)", "run"),
+    ("a chain whose release check found something",
+     lambda bot: _chain(bot, "merge", paused="phantom_detected"),
+     "paused", "Chain (ship) at merge (release check flagged claims)", "run"),
+    ("a chain whose retries are used up", lambda bot: _chain(bot, paused="retry_max"),
+     "paused", "no account could take it, no retry left", "run"),
+    ("a chain paused before reasons were kept", lambda bot: (
+        _chain(bot), bot._store.set_autopilot_chain_status("s1", "paused")),
+     "paused", "Chain (ship) at verify (it is paused)", "run"),
+    ("a timer that only the owner ends", lambda bot: _timer(bot, 30, asks_owner=True),
+     "paused", "its timer for the deploy", "run"),
+    ("a watch that only the owner ends", lambda bot: _watch(bot, asks_owner=True),
+     "paused", "it watches the bench", "run"),
+    ("a message with a choice to make",
+     lambda bot: replay_queue.write_queue([{"qid": "1", "channel_id": "101", "prompt": "x",
+                                            "status": "awaiting_choice"}]),
+     "paused", "a message with a choice still to make", "run"),
+    ("a question to the other machine",
+     lambda bot: bot._store.peer_put_asked({"id": "a", "thread_id": "101", "status": "asked"}),
+     "paused", "its question to the other machine", "run"),
+]
+
+
+def test_still_to_come() -> None:
+    print("\n[a child whose answer is there and whose work is not]")
+    timeout, ceiling = config.ORCH_WAVE_TIMEOUT_MIN, config.ORCH_WAVE_MAX_MIN
+    for what, begin, state, words, clocks in _STILL_TO_COME:
+        bot, parent = _wave()
+        begin(bot)
+        child = orch._child_state(bot, "101")
+        _check(child.state == state and not child.settled and words in child.note,
+               f"{what}: {state}, and it says so ({child.state}: {child.note})")
+        _lands(bot)
+        _check(not parent.spawn_wave_released and not bot.messenger.posts and not bot.resumes,
+               f"{what}: the answer before it tells the parent nothing")
+        _all_over(bot)
+        _check(orch._child_state(bot, "101").state == "completed", f"{what}: then it is done")
+        _lands(bot)
+        _check(parent.spawn_wave_released and len(bot.resumes) == 1
+               and "1/1 children back" in bot.messenger.posts[-1].text,
+               f"{what}: the parent hears once, at the end")
+
+        for minutes, waits in ((timeout + 5, ("live", "stand still")),
+                               (ceiling + 5, ("stand still",))):
+            bot, parent = _wave(minutes=minutes)
+            begin(bot)
+            _sweeps(bot)
+            _check(parent.spawn_wave_released == (clocks not in waits),
+                   f"{what}: after {minutes} minutes the wave "
+                   f"{'waits on' if clocks in waits else 'is released'}")
+            if parent.spawn_wave_released:
+                said = bot.messenger.posts[-1].text + str(orch._get_payloads(bot))
+                _check("released early" in said and words in said
+                       and "never reported back" not in said,
+                       f"{what}: the parent hears what it is, not that it is gone")
+                _check(parent.spawn_wave_left == {"101": state},
+                       f"{what}: the release writes down that it was not done")
+            _all_over(bot)
+
+        bot, parent = _wave(minutes=13 * 60)
+        begin(bot)
+        _sweeps(bot)
+        _check(parent.spawn_wave_released == (clocks != "stand still"),
+               f"{what}: after 13 hours nobody waits on, unless the clocks stand still")
+        _all_over(bot)
+
+
+def test_other_threads_are_not_mine() -> None:
+    print("\n[what is ahead of another thread]")
+    bot, _ = _wave(2)
+    for _what, begin, *_ in _STILL_TO_COME:
+        begin(bot)
+        if orch._child_state(bot, "102").state != "completed":
+            _check(False, f"{_what}: only its own child has it")
+        _all_over(bot)
+    _check(True, "what one child has ahead of it says nothing about the other")
+    parent_only, _ = _wave()
+    parent_only._store.add_wake("p", "100", _ahead(30))
+    _check(orch._child_state(parent_only, "101").state == "completed",
+           "a timer of the parent does not hold its child")
+
+
+
+
+def _limited_nudge(bot) -> None:
+    _limited(bot)
+    bot._store.get_instance("q-1").prompt = f"{lifecycle._NUDGE_PREFIX} go on"
+
+
+def _limited_plan_check(bot) -> None:
+    run = _inst("q-9", "s9", InstanceStatus.COMPLETED, created=_ago(1))
+    run.origin = InstanceOrigin.PLAN_CHECK
+    bot._store.put(run)
+    _limited(bot, "q-9")
+
+
+def _limited_and_went_on(bot) -> None:
+    _limited(bot)
+    bot._store.put(_inst("q-9", "s1", InstanceStatus.COMPLETED, created=_ahead(1)))
+
+
+def _timer_going_off(bot) -> None:
+    _timer(bot, -1)
+    bot._store.firing_wakes.update(w.id for w in bot._store.one_shot_wakes("101"))
+
+
+# Things that are stored for a child and that never happen, or are told elsewhere.
+_NOT_TO_COME = [
+    ("the retry of a nudge", _limited_nudge),
+    ("the retry of a plan check without its chain", _limited_plan_check),
+    ("a retry that the session has gone on without", _limited_and_went_on),
+    ("a turn that the weekly brake holds, which is a state of its own",
+     lambda bot: replay_queue.write_queue([{"qid": "1", "channel_id": "101", "prompt": "x",
+                                            "lane": "brake", "status": "queued"}])),
+    ("a restart with nothing to do after it",
+     lambda bot: bot._runner.reboots.append({**_RESTART, "resume_prompt": ""})),
+    ("a restart that was put off for too long",
+     lambda bot: config.REBOOT_REQUEST_DEFERRED_FILE.write_text(json.dumps(
+         {**_RESTART, "blocked_at": _ago(config.REBOOT_DEFERRED_TTL_SECS / 60 + 1)}),
+         encoding="utf-8")),
+    ("the timer whose turn this is", _timer_going_off),
+]
+
+
+def test_what_is_not_still_to_come() -> None:
+    print("\n[what only looks as if it were still to come]")
+    for what, begin in _NOT_TO_COME:
+        bot, _ = _wave()
+        begin(bot)
+        coming = orch._still_to_come(bot, "101")
+        _check(not coming, f"{what} ({len(coming)})")
+        _all_over(bot)
+
+    bot, _ = _wave()
+    _limited_chain(bot)
+    coming = orch._still_to_come(bot, "101")
+    _check(len(coming) == 1, f"a chain and the run it waits for are one thing ({len(coming)})")
+    _all_over(bot)
+    _timer(bot, -30)
+    note = orch._child_state(bot, "101").note
+    _check("until" not in note, f"a time that is over is no time to wait for ({note})")
+    _all_over(bot)
+    _chain(bot, paused="needs_input")
+    _timer(bot, 30)
+    child = orch._child_state(bot, "101")
+    _check(child.state == "running" and child.note.startswith("its timer"),
+           f"what goes on by itself is told before what waits for the owner ({child.note})")
+    _all_over(bot)
+
+    _check(not still_to_come.at_work("101", "s1"), "nobody is at work in it now")
+    chain_directive._chain_drainers.add("s1")
+    _check(still_to_come.at_work("101", "s1"),
+           "a chain is at work from the moment it is put together")
+    chain_directive._chain_drainers.discard("s1")
+
+
+def test_clocks_stand_still_for_a_braked_timer() -> None:
+    print("\n[a timer that the weekly brake holds]")
+    real = usage_brake.holding_now
+    usage_brake.holding_now = lambda store: usage_brake.Decision(True, "a test")
+    try:
+        for started, held in ((False, True), (True, False)):
+            bot, parent = _wave(minutes=config.ORCH_WAVE_TIMEOUT_MIN + 5)
+            _timer(bot, -30, owner_started=started)
+            _sweeps(bot)
+            _check(parent.spawn_wave_released != held,
+                   "a due timer that the brake holds stops the clocks" if held else
+                   "one that the owner started is not held, so it stops nothing")
+            _all_over(bot)
+        bot, parent = _wave(minutes=config.ORCH_WAVE_MAX_MIN + 5)
+        _timer(bot, 30)
+        _sweeps(bot)
+        _check(parent.spawn_wave_released, "nor is one that is not due yet")
+        _all_over(bot)
+    finally:
+        usage_brake.holding_now = real
+
+
+def test_clocks_count_again_after_a_hold() -> None:
+    print("\n[the clocks after a wait for room]")
+    bot, parent = _wave(minutes=config.ORCH_WAVE_TIMEOUT_MIN + 300)
+    _limited(bot)
+    _sweeps(bot)
+    _check(not parent.spawn_wave_released, "nothing is late while a usage limit holds it")
+    # The retry goes: the bot stamps the thread, and the run is at work.
+    run = bot._store.get_instance("q-1")
+    run.status, run.cooldown_retry_at, run.cooldown_channel_id = InstanceStatus.RUNNING, None, None
+    info = bot._forums.thread_to_project("101")[1]
+    info.brake_released_at = (datetime.now(timezone.utc) - timedelta(minutes=5)).timestamp()
+    _sweeps(bot)
+    _check(not parent.spawn_wave_released, "the 45 minutes begin again when it goes on")
+    info.brake_released_at -= config.ORCH_WAVE_TIMEOUT_MIN * 60
+    _sweeps(bot)
+    _check(parent.spawn_wave_released, "and end again")
+
+
+def test_the_turn_itself_still_has_the_thread() -> None:
+    print("\n[a look waits until the thread is let go of]")
+
+    async def turn(bot, inside=None, times=1) -> None:
+        async with cmd_state._get_channel_lock("101"):
+            for _ in range(times):
+                await orch.post_parent_callback(bot, "101", "COMPLETED", "")
+            await _drain()
+            _check(not bot.messenger.posts and not bot.resumes,
+                   "nothing is said while the turn still has its thread")
+            _check(orch._child_state(bot, "101").state == "running",
+                   "and until then the child counts as at work")
+            if inside:
+                inside()
+        for _ in range(4):
+            await _drain()
+
+    bot, parent = _wave()
+    asyncio.run(turn(bot, times=3))
+    _check(parent.spawn_wave_released and len(bot.resumes) == 1,
+           "the parent hears once, right after")
+    bot, parent = _wave()
+    asyncio.run(turn(bot, inside=lambda: chain_directive._pending_chains.update(s1=None)))
+    _check(not parent.spawn_wave_released and not bot.messenger.posts,
+           "a chain that the turn asked for on its way out is seen")
+    _all_over(bot)
+    bot, parent = _wave(2)
+    _chain(bot, "build", in_hand=True, session="s2")
+    asyncio.run(turn(bot, times=3))
+    _check(len(bot.messenger.posts) == 1 and "1/2 children back" in bot.messenger.posts[0].text,
+           f"three calls in one turn are one look, and one line ({len(bot.messenger.posts)})")
+    _all_over(bot, "102", "s2")
+    _check(not orch._WAITING_LOOKS, "no look stays behind")
+
+    async def swept_during_a_turn(bot) -> None:
+        async with cmd_state._get_channel_lock("101"):
+            await _sweep_and_drain(bot)
+
+    bot, parent = _wave(minutes=config.ORCH_WAVE_TIMEOUT_MIN + 5)
+    asyncio.run(swept_during_a_turn(bot))
+    _check(not parent.spawn_wave_released, "a sweep during a turn does not give up on its child")
+
+
+def test_two_children_one_with_a_chain() -> None:
+    print("\n[two children, one of them builds]")
+    bot, parent = _wave(2)
+    _chain(bot, "build", "review_code", in_hand=True, session="s2")
+    _lands(bot, "101")
+    _check([p.text for p in bot.messenger.posts] == [
+        "Spawn wave: 1/2 children back. Still waiting on Child 2 "
+        "(not finished yet: Chain (ship) at build)."],
+           "the one that is done gives one line, which says what the other is at")
+    for step in ("build", "review_code", "verify"):
+        bot._store.set_autopilot_chain("s2", [step, "merge"])
+        _lands(bot, "102")
+    _check(len(bot.messenger.posts) == 1 and not bot.resumes,
+           "the steps of the other one give no line of their own")
+    _all_over(bot, "102", "s2")
+    _lands(bot, "102")
+    _check(parent.spawn_wave_released and len(bot.resumes) == 1
+           and "2/2 children back" in bot.messenger.posts[-1].text,
+           "the end of its chain closes the wave")
+
+    # Another one that is done gives its line, also when one is still to start.
+    bot, parent = _wave(3)
+    _chain(bot, paused="needs_input", session="s2")
+    bot._store.add_wake("p", "103", _ahead(30))
+    bot._forums.thread_to_project("103")[1].session_id = None
+    _lands(bot, "101")
+    line = bot.messenger.posts[-1].text
+    _check("WAITING FOR THE OWNER: Chain (ship) at verify (needs the owner's answer)" in line,
+           "a child that waits for the owner is named as one")
+    _check("Child 3 (not started yet: its timer (until " in line,
+           "a child without a run can have a timer already")
+    _all_over(bot, "102", "s2")
+    for wake in bot._store.one_shot_wakes("103"):
+        bot._store.delete_schedule(wake.id)
+
+
+def _released_early(**kw):
+    """A wave that was released while its only child waited for the owner."""
+    bot, parent = _wave(minutes=config.ORCH_WAVE_TIMEOUT_MIN + 5, **kw)
+    _chain(bot, "review_loop", "build", paused="review_did_not_converge")
+    _sweeps(bot)
+    assert parent.spawn_wave_released
+    return bot, parent
+
+
+def test_released_while_it_waits_for_the_owner() -> None:
+    print("\n[released while a child waits for the owner]")
+    bot, parent = _released_early()
+    post, prompt = bot.messenger.posts[-1].text, next(iter(orch._get_payloads(bot).values()))["prompt"]
+    label = ("WAITING FOR THE OWNER: Chain (ship) at review loop "
+             "(plan review did not converge)")
+    _check(label in post and label in prompt, "both say which step waits, and why")
+    _check("0/1 children back" in post and "never reported back" not in prompt,
+           "it does not count as back, and not as lost either")
+    _check("do not answer it for them" in prompt, "the parent leaves the answer to the owner")
+    _forget(bot)
+
+    _chain(bot, "build", "review_code", in_hand=True)
+    _lands(bot)
+    _sweeps(bot)
+    _check(not bot.messenger.posts and not parent.spawn_late_reported_thread_ids,
+           "a step after that does not use up the one late report")
+    _all_over(bot)
+    _lands(bot)
+    _check(len(bot.resumes) == 1 and "Late report" in bot.messenger.posts[-1].text,
+           "the end of the work does")
+    _lands(bot)
+    _sweeps(bot)
+    _check(len(bot.messenger.posts) == 1, "and there is only one")
+
+    # The owner starts another build in a child the parent has heard about.
+    _chain(bot, "build", in_hand=True)
+    _lands(bot)
+    _all_over(bot)
+    _lands(bot)
+    _sweeps(bot)
+    _check(len(bot.messenger.posts) == 1, "work begun after the late report starts no new one")
+    bot, parent = _wave()
+    _lands(bot)
+    _forget(bot)
+    _chain(bot, "build", in_hand=True)
+    _lands(bot)
+    _all_over(bot)
+    _lands(bot)
+    _sweeps(bot)
+    _check(not bot.messenger.posts, "nor does work begun in a child that was back in time")
+
+
+def test_ended_without_a_word() -> None:
+    print("\n[a chain that ends without a run: Merge, Discard, given up at a restart]")
+    bot, parent = _released_early()
+    _forget(bot)
+    _sweeps(bot)
+    _check(not bot.messenger.posts, "a sweep says nothing while the child still waits")
+    _all_over(bot)
+    _sweeps(bot)
+    _check(len(bot.messenger.posts) == 1 and len(bot.resumes) == 1
+           and "Late report" in bot.messenger.posts[-1].text, "one sweep later the parent knows")
+    _sweeps(bot)
+    _check(len(bot.messenger.posts) == 1, "the next sweep has nothing to add")
+
+    bot, parent = _wave()
+    _chain(bot, paused="needs_input")
+    _lands(bot)
+    _all_over(bot)
+    _check(_sweeps(bot) == 1 and parent.spawn_wave_released and len(bot.resumes) == 1,
+           "in an open wave one sweep closes it")
+
+    # The bot reads its state again after a restart.
+    bot, parent = _released_early()
+    _forget(bot)
+    bot._store.save()
+    again = StateStore(bot._store._file, bot._store._results_dir)
+    again.clear_autopilot_chain("s1")
+    bot._store = again
+    _sweeps(bot)
+    _check(len(bot.messenger.posts) == 1, "a restart in between loses nothing")
+
+    bot, parent = _released_early()
+    _forget(bot)
+    _all_over(bot)
+    del bot._forums._threads["101"]
+    _sweeps(bot)
+    _check(not bot.messenger.posts and not parent.spawn_late_reported_thread_ids,
+           "a child whose thread is gone is not reported, and not marked as reported either")
+
+
+def test_what_the_sweep_leaves_alone() -> None:
+    print("\n[released waves that owe nothing]")
+    bot, parent = _wave(2, minutes=config.ORCH_WAVE_TIMEOUT_MIN + 5)
+    bot._store.get_instance("q-1").status = InstanceStatus.FAILED
+    _chain(bot, paused="needs_input", session="s2")
+    _sweeps(bot)
+    _check(parent.spawn_wave_left == {"102": "paused"}
+           and parent.spawn_wave_unresolved_thread_ids == ["101", "102"],
+           "the release tells a child that failed from one that was not done")
+    _forget(bot)
+    _sweeps(bot)
+    _lands(bot, "101")
+    _check(not bot.messenger.posts, "a child that had failed is not told again")
+    bot._store.put(_inst("q-9", "s1", InstanceStatus.COMPLETED, created=_ahead(1)))
+    _sweeps(bot)
+    _check(not bot.messenger.posts, "the sweep does not follow it either")
+    _lands(bot, "101")
+    _check(len(bot.messenger.posts) == 1 and "Late report" in bot.messenger.posts[-1].text,
+           "a retry that does work is still told when it is done")
+    _all_over(bot, "102", "s2")
+
+    bot, parent = _released_early()
+    parent.spawn_wave_left = None  # as the bot wrote it before this was kept
+    _forget(bot)
+    _all_over(bot)
+    _sweeps(bot)
+    _check(not bot.messenger.posts and not bot.resumes,
+           "a wave released before the update starts nothing after it")
+
+    bot, parent = _released_early()
+    parent.created_at = _ago((LATE_REPORT_OWED_FOR + timedelta(hours=1)).total_seconds() / 60)
+    _forget(bot)
+    _all_over(bot)
+    _sweeps(bot)
+    _check(not bot.messenger.posts and parent.late_reports_owed() == [],
+           "two weeks later nothing is owed any more")
+
+    bot, parent = _released_early()
+    parent.created_at = _ago(13 * 60)
+    _forget(bot)
+    _all_over(bot)
+    _sweeps(bot)
+    _check(len(bot.messenger.posts) == 1 and not bot.resumes
+           and bot.messenger.posts[-1].buttons is not None,
+           "after 12 hours the report comes with a button and wakes nobody")
+
+    # The parent's thread is not there for now, for example right after a start.
+    bot, parent = _released_early()
+    _forget(bot)
+    _all_over(bot)
+    threads = bot._forums._threads
+    held = threads.pop("100")
+    _sweeps(bot)
+    _check(not parent.spawn_late_reported_thread_ids, "without its thread nothing is used up")
+    threads["100"] = held
+    _sweeps(bot)
+    _check(len(bot.messenger.posts) == 1, "the report comes once the thread is there again")
+
+
+def test_a_helper_run_is_no_result() -> None:
+    print("\n[a helper run in the child's session]")
+    for origin in sorted(NOT_A_TURN, key=lambda o: o.value):
+        bot, parent = _wave()
+        bot._store.get_instance("q-1").summary = "THE RESULT"
+        helper = _inst("q-h", "s1", InstanceStatus.FAILED, created=_ahead(1), summary="HELPER")
+        helper.origin = origin
+        bot._store.put(helper)
+        child = orch._child_state(bot, "101")
+        _lands(bot)
+        _check(child.state == "completed" and child.inst.id == "q-1"
+               and bot.resumes and "THE RESULT" in bot.resumes[0][1]
+               and "HELPER" not in bot.resumes[0][1],
+               f"a failed {origin.value} run is not taken for how the child ended")
+
+
+# --- How it ended, read from what is there ----------------------------------
+
+
+_CARD_TEXT = """Done.
+```recap
+HEADLINE: Login no longer drops the session
+NOW:
+- Sessions survive a deploy
+- The token is refreshed before it expires
+DECIDED:
+- A failed refresh logs the user out. Rejected: retrying forever.
+```
+"""
+
+
+class _Built:
+    """A child that built something in a repository of its own, up to its commit step.
+    Its first answer is run q-1, its steps are t-2 (which gave the branch its name) to
+    t-5, and none of them is merged or discarded yet."""
+
+    BRANCH = f"{config.BRANCH_PREFIX}/t-2"
+
+    def __init__(self, main: str = "master") -> None:
+        self.bot, self.parent = _wave(minutes=30)
+        self.store, self.main = self.bot._store, main
+        self.repo = Path(tempfile.mkdtemp(dir=_DIR, prefix="repo-"))
+        self.git("init", "-q", "-b", main)
+        self.git("config", "user.name", "T")
+        self.git("config", "user.email", "t@example.com")
+        self.git("commit", "-q", "--allow-empty", "-m", "begin")
+        self.git("checkout", "-q", "-b", self.BRANCH)
+        self.git("commit", "-q", "--allow-empty", "-m", "the work")
+        self.git("checkout", "-q", main)
+        self.write(self.store.get_instance("q-1"), "The plan.")
+        for number, origin in enumerate(("build", "review_code", "verify", "commit"), start=2):
+            self.step(f"t-{number}", origin, minutes_ago=20 - number)
+
+    def git(self, *args: str, at: datetime | None = None) -> str:
+        env = {**os.environ, **({"GIT_COMMITTER_DATE": at.isoformat()} if at else {})}
+        return subprocess.run(["git", *args], cwd=self.repo, check=True, env=env,
+                              capture_output=True, text=True).stdout.strip()
+
+    def step(self, iid: str, origin: str, *, minutes_ago: float,
+             status=InstanceStatus.COMPLETED, **fields) -> Instance:
+        run = _inst(iid, "s1", status, created=_ago(minutes_ago))
+        run.origin, run.channel_id, run.repo_path = InstanceOrigin(origin), "101", str(self.repo)
+        run.branch, run.original_branch = self.BRANCH, self.main
+        for name, value in fields.items():
+            setattr(run, name, value)
+        self.store.put(run)
+        self.write(run, f"What {iid} said.")
+        return run
+
+    def write(self, run: Instance, text: str) -> None:
+        path = _DIR / f"{self.repo.name}-{run.id}.md"
+        path.write_text(text, encoding="utf-8")
+        run.result_file = str(path)
+
+    def drop_branch(self) -> None:
+        """What a merge and a discard both do to it."""
+        self.git("branch", "-q", "-D", self.BRANCH)
+        for run in self.store.list_instances(all_=True):
+            run.branch = run.worktree_path = None
+
+    def merge(self, subject: str, *, minutes_ago: float = 0) -> None:
+        at = datetime.now(timezone.utc) - timedelta(minutes=minutes_ago)
+        self.git("merge", "-q", "--no-ff", "-m", subject, self.BRANCH, at=at)
+        self.drop_branch()
+
+    def card(self, *, by: str = "t-5", **fields) -> None:
+        """The end card, and the run that wrote its words."""
+        self.store.put_recap("101", {
+            "msg_id": "m", "posted_at": datetime.now(timezone.utc).timestamp(),
+            "headline": "Login no longer drops the session", "open_items": [],
+            "instance_id": "t-5", **fields})
+        run = self.step("t-6", "recap", minutes_ago=1, parent_id=by)
+        self.write(run, _CARD_TEXT)
+
+    def ending(self, *, ended: bool = True):
+        return asyncio.run(how_it_ended.of_thread(self.store, "101", "s1", ended=ended))
+
+
+def _forget_the_build(work: _Built) -> None:
+    for iid in ("t-2", "t-3"):
+        del work.store._instances[iid]
+
+
+_MERGED = "merged into {main} as {sha}"
+_DISCARDED = "discarded: its branch is gone and {main} has no merge of it"
+# What happened to the branch, and how the parent is told.
+_BRANCH_ENDINGS = [
+    ("merged by the bot", lambda w: w.merge("Merge claude-bot/t-2 ([t-5])"), _MERGED),
+    ("merged by hand", lambda w: w.merge("Merge claude-bot/t-2"), _MERGED),
+    ("merged on a run of its own under another branch name",
+     lambda w: w.merge("Merge claude-bot/t-0 ([t-5])"), _MERGED),
+    ("merged, and the build's own run is cleaned up",
+     lambda w: (w.merge("Merge claude-bot/t-2 ([t-5])"), _forget_the_build(w)), _MERGED),
+    ("discarded", _Built.drop_branch, _DISCARDED),
+    ("discarded, next to the merge of another thread",
+     lambda w: w.merge("Merge claude-bot/t-25 ([t-51])"), _DISCARDED),
+    ("discarded, after the merge of an earlier build of its own",
+     lambda w: w.merge("Merge claude-bot/t-2 ([t-5])", minutes_ago=600), _DISCARDED),
+    ("still there", lambda w: None,
+     "its branch claude-bot/t-2 waits for the owner's Merge or Discard"),
+    ("still there without a commit",
+     lambda w: w.git("branch", "-q", "-f", w.BRANCH, w.main),
+     "its branch claude-bot/t-2 has nothing that {main} does not have"),
+    ("to be merged at a set time",
+     lambda w: w.store.set_scheduled_merge(
+         "t-5", session_id="s1", channel_id="101", repo_name="r", branch=w.BRANCH,
+         merge_at=_ahead(60)),
+     "its branch claude-bot/t-2 is merged soon, unless the owner holds it"),
+    ("a merge that failed",
+     lambda w: w.store.set_pending_merge(
+         "t-5", session_id="s1", channel_id="101", repo_name="r", message="conflict",
+         branch=w.BRANCH, target=w.main),
+     "its merge into {main} failed and waits for the owner"),
+    ("a second build with a branch of its own",
+     lambda w: (w.git("branch", f"{config.BRANCH_PREFIX}/t-7", w.BRANCH),
+                w.step("t-7", "build", minutes_ago=3, branch=f"{config.BRANCH_PREFIX}/t-7"),
+                w.step("t-8", "commit", minutes_ago=2, branch=f"{config.BRANCH_PREFIX}/t-7")),
+     f"its branch {config.BRANCH_PREFIX}/t-7 waits for the owner's Merge or Discard"),
+    ("a target that git does not know",
+     lambda w: (w.drop_branch(), w.git("branch", "-q", "-m", "trunk")),
+     "git could not say whether its branch was merged into {main}"),
+    ("a repository that is gone", lambda w: (w.drop_branch(), shutil.rmtree(w.repo)),
+     "git could not say whether its branch was merged into {main}"),
+]
+
+
+def test_how_the_branch_ended() -> None:
+    print("\n[what became of a child's branch]")
+    for what, happens, told in _BRANCH_ENDINGS:
+        for main in ("master", "main") if told == _MERGED else ("master",):
+            work = _Built(main)
+            happens(work)
+            sha = work.git("rev-parse", "--short", "HEAD") if work.repo.exists() else ""
+            how = work.ending().how
+            _check(how == told.format(main=main, sha=sha), f"{what} ({main}): {how}")
+
+    bot, _ = _wave()
+    ending = asyncio.run(how_it_ended.of_thread(bot._store, "101", "s1", ended=True))
+    _check(ending == how_it_ended.Ending(), "a child that built nothing has no ending to tell")
+    ending = asyncio.run(how_it_ended.of_thread(bot._store, "555", None, ended=True))
+    _check(ending == how_it_ended.Ending(), "nor has one that never ran")
+
+
+def test_how_the_chain_ended() -> None:
+    print("\n[where a child's chain stopped, and its end card]")
+    waits = "; its branch claude-bot/t-2 waits for the owner's Merge or Discard"
+    failed, killed = InstanceStatus.FAILED, InstanceStatus.KILLED
+    for origin, status, told in (
+        ("verify", failed, "stopped at verify"),
+        ("review_code", InstanceStatus.COMPLETED, "stopped after review code"),
+        ("sensor_fix", killed, "stopped at sensor fix"),
+        ("plan_check_apply", failed, "stopped at plan check"),
+        ("commit", failed, "stopped at commit"),
+        ("commit", InstanceStatus.COMPLETED, ""),
+        ("direct", InstanceStatus.COMPLETED, ""),
+    ):
+        work = _Built()
+        work.step("t-9", origin, minutes_ago=2, status=status)
+        _check(work.ending().how == (told + waits).removeprefix("; "),
+               f"last came {origin} ({status.value}): {told or 'nothing about a step'}")
+        helper = work.step("t-10", "tldr", minutes_ago=1, status=failed)
+        _check(work.ending().how == (told + waits).removeprefix("; "),
+               f"last came {origin}: a {helper.origin.value} run after it changes nothing")
+
+    work = _Built()
+    work.merge("Merge claude-bot/t-2 ([t-5])")
+    work.card(open_items=["Tick the box on the site"])
+    ending = work.ending()
+    _check(ending.how == f"merged into master as {work.git('rev-parse', '--short', 'HEAD')}",
+           "with an end card nothing has stopped anywhere")
+    _check(ending.card.splitlines() == [
+        "Login no longer drops the session", "Sessions survive a deploy",
+        "The token is refreshed before it expires",
+        "Decided: A failed refresh logs the user out. Rejected: retrying forever.",
+        "Still open, for the owner: Tick the box on the site"],
+           f"the card's own words come along ({ending.card!r})")
+    _check(work.ending(ended=False) == how_it_ended.Ending(files=ending.files),
+           "while it is still at work only its reports are named")
+    work = _Built()
+    work.step("t-9", "verify", minutes_ago=2)
+    work.card(by="t-9", instance_id="t-9")
+    _check(work.ending().how == waits.removeprefix("; "),
+           f"also when its last step is not a closing one ({work.ending().how})")
+
+    work = _Built()
+    work.card(by="t-3")
+    _check(work.ending().card == "Login no longer drops the session",
+           "the words of an earlier card do not go under a newer one")
+    work.step("t-9", "build", minutes_ago=-1, status=failed)
+    _check(work.ending().card == "" and work.ending().how.startswith("stopped at build"),
+           "a card from before the last step says nothing about it")
+    work = _Built()
+    work.card()
+    work.step("t-9", "direct", minutes_ago=-1)
+    _check(work.ending().card.startswith("Login"), "a question after the card leaves it standing")
+
+
+def test_the_reports_it_names() -> None:
+    print("\n[the reports a parent is pointed at]")
+
+    def names(work: _Built) -> list[tuple[str, str]]:
+        return [(what, Path(path).name.removeprefix(f"{work.repo.name}-"))
+                for what, path in work.ending().files]
+
+    work = _Built()
+    usual = [("First answer", "q-1.md"), ("Build", "t-2.md"), ("Final check", "t-4.md")]
+    _check(names(work) == usual, f"the first answer, the build and its check ({names(work)})")
+    work.card()
+    _check(names(work) == usual, "the run that wrote the card is not one of them")
+    work.step("t-7", "commit", minutes_ago=0.5, status=InstanceStatus.FAILED)
+    _check(names(work) == [*usual, ("Last run", "t-7.md")],
+           "a last step that went wrong is named too")
+    work.step("t-8", "build", minutes_ago=0.4)
+    _check(names(work) == [("First answer", "q-1.md"), ("Build", "t-8.md")],
+           "the check of an earlier build is not that of the newest")
+    Path(work.store.get_instance("t-8").result_file).unlink()
+    _check(names(work) == [("First answer", "q-1.md")], "a report that is gone is not named")
+
+    bot, _ = _wave()
+    paths = {}
+    for iid, minutes in (("q-1", 5), ("q-2", 4), ("q-3", 3)):
+        run = bot._store.get_instance(iid) or _inst(iid, "s1", InstanceStatus.COMPLETED)
+        run.created_at, paths[iid] = _ago(minutes), _DIR / f"chat-{iid}.md"
+        paths[iid].write_text("x", encoding="utf-8")
+        run.result_file = str(paths[iid])
+        bot._store.put(run)
+        ending = asyncio.run(how_it_ended.of_thread(bot._store, "101", "s1", ended=True))
+        wanted = (("Full report", str(paths[iid])),)
+        if iid != "q-1":
+            wanted = (("First answer", str(paths["q-1"])), *wanted)
+        _check(ending.files == wanted, f"without a build: the first and the last ({iid})")
+    # The thread went on in a fresh session. Its first answer is still its first.
+    first = bot._store.get_instance("q-1")
+    first.session_id, first.channel_id = "s0", "101"
+    ending = asyncio.run(how_it_ended.of_thread(bot._store, "101", "s1", ended=True))
+    _check(ending.files == wanted, f"also when that was in an older session ({ending.files})")
+
+
+def test_the_parent_hears_how_it_ended() -> None:
+    print("\n[one message, with how the whole chain ended]")
+    work = _Built()
+    work.merge("Merge claude-bot/t-2 ([t-5])")
+    work.card(open_items=["Tick the box"])
+    _lands(work.bot)
+    sha = work.git("rev-parse", "--short", "HEAD")
+    post, prompt = work.bot.messenger.posts[-1].text, work.bot.resumes[0][1]
+    _check(f"Merged into master as {sha}." in post and "Login no longer drops" in post,
+           "the thread shows how it ended, in the words of the end card")
+    lines = prompt.splitlines()
+    _check(f"  How it ended: merged into master as {sha}" in lines
+           and "  Its end card says: Login no longer drops the session" in lines
+           and "  Still open, for the owner: Tick the box" in lines,
+           "the parent reads the same, each line under its child")
+    for what, iid in (("First answer", "q-1"), ("Build", "t-2"), ("Final check", "t-4")):
+        path = work.store.get_instance(iid).result_file
+        _check(f"  {what}: {path}" in lines, f"and is pointed at the report: {what}")
+    _check("What t-5 said" not in prompt, "the commit step's own answer is not passed off as it")
+
+    # The same words in a late report, and a wave with two endings.
+    work = _Built()
+    _chain(work.bot, "verify", paused="needs_input")
+    work.parent.created_at = _ago(config.ORCH_WAVE_TIMEOUT_MIN + 5)
+    _sweeps(work.bot)
+    said = work.bot.messenger.posts[-1].text
+    _check(work.parent.spawn_wave_released and "Merge or Discard" not in said,
+           "how it ended is not told of a child that is still at it")
+    _forget(work.bot)
+    work.drop_branch()
+    _all_over(work.bot)
+    _sweeps(work.bot)
+    _check("Late report" in work.bot.messenger.posts[-1].text
+           and "Discarded: its branch is gone" in work.bot.messenger.posts[-1].text,
+           "a late report says it as well")
+
+
+def _threads_as_stored(work: _Built) -> None:
+    """The clean-up reads the children's sessions from what the bot keeps on disk."""
+    work.store.set_platform_state("discord", {"forum_projects": {"r": {"threads": {
+        "100": {"session_id": "sp"}, "101": {"session_id": "s1"}}}}})
+
+
+def test_what_the_message_names_is_kept() -> None:
+    print("\n[the clean-up leaves what a report will name]")
+    named = {"q-p", "q-1", "t-2", "t-4", "t-5", "t-6"}
+
+    def cleaned(work: _Built) -> set[str]:
+        """250 newer runs come in, and the bot cleans up. What is left of this wave?"""
+        for number in range(260):
+            work.store.put(_inst(f"n-{number}", f"other-{number}", InstanceStatus.COMPLETED,
+                                 created=_ahead(10)))
+        work.store.archive_old()
+        left = {iid for iid in named | {"t-3"} if work.store.get_instance(iid)}
+        files = {iid for iid in left - {"q-p"}
+                 if Path(work.store.get_instance(iid).result_file).exists()}
+        _check(files == left - {"q-p"}, "a run that is kept keeps its report")
+        return left
+
+    for what, minutes in (("open", 30), ("released, with a late report still owed",
+                                         config.ORCH_WAVE_TIMEOUT_MIN + 5)):
+        work = _Built()
+        _threads_as_stored(work)
+        work.card()
+        work.parent.created_at = _ago(minutes)
+        _chain(work.bot, "merge", paused="phantom_detected")
+        _sweeps(work.bot)
+        _check(work.parent.spawn_wave_released == (minutes > 30), f"the wave is {what}")
+        left = cleaned(work)
+        _check(left == named, f"{what}: the wave and all it will name stay ({sorted(left)})")
+        _forget(work.bot)
+        _all_over(work.bot)
+        _sweeps(work.bot)
+        _check(len(work.bot.resumes) == 1 and all(
+            f"{iid}.md" in work.bot.resumes[0][1] for iid in ("q-1", "t-2", "t-4")),
+               f"{what}: so the report can name them")
+        _check(cleaned(work) == set(), f"{what}: once it is out they go like any other run")
+
+    # Owed for two weeks, not for ever.
+    work = _Built()
+    _threads_as_stored(work)
+    work.parent.created_at = _ago(config.ORCH_WAVE_TIMEOUT_MIN + 5)
+    _chain(work.bot, "merge", paused="phantom_detected")
+    _sweeps(work.bot)
+    work.parent.finished_at = _ago((LATE_REPORT_OWED_FOR + timedelta(hours=1)).total_seconds() / 60)
+    work.store.clear_autopilot_chain("s1")
+    _check("t-2" not in cleaned(work), "after two weeks nothing is kept for it any more")
+
+
 def test_resume_payload_retention() -> None:
     """Parked resume prompts expire by age instead of piling up forever (S2)."""
     print("\n-- resume payload retention --")
     now = datetime.now(timezone.utc)
     bot = FakeBot({}, [])
     fresh = orch.store_resume_payload(bot, "fresh prompt")
-    payloads = bot._store._platform["discord"]["orch_resume_payloads"]
+    payloads = orch._get_payloads(bot)
     payloads["old"] = {"prompt": "old prompt",
                        "at": (now - timedelta(days=orch._PAYLOAD_RETENTION_DAYS, hours=1)).isoformat()}
     payloads["legacy"] = "legacy prompt"  # written before entries had a timestamp
     payloads["naive"] = {"prompt": "naive prompt", "at": "2026-01-01T00:00:00"}
 
+    bot._store.save()
     dropped = orch.prune_resume_payloads(bot, now=now)
     _check(dropped == 1, "prune drops exactly the entry past the retention")
     _check("old" not in payloads, "the expired entry is gone")
@@ -819,7 +1759,7 @@ def test_resume_payload_retention() -> None:
            "a legacy string entry is stamped now, not dropped")
     _check(payloads.get("naive", {}).get("at") == now.isoformat(),
            "an entry with an unreadable timestamp is restamped, not dropped")
-    _check(getattr(bot._store, "dirty", False), "a prune defers its write to the auto-save")
+    _check(bot._store._dirty, "a prune defers its write to the auto-save")
 
     _check(orch.pop_resume_payload(bot, "legacy") == "legacy prompt",
            "a stamped legacy entry still pops its prompt")
@@ -840,6 +1780,22 @@ def main() -> int:
     print("Orchestrator spawn-wave join regression test")
     test_live_child_holds_wave_open()
     test_late_child_report()
+    test_still_to_come()
+    test_other_threads_are_not_mine()
+    test_what_is_not_still_to_come()
+    test_clocks_stand_still_for_a_braked_timer()
+    test_clocks_count_again_after_a_hold()
+    test_the_turn_itself_still_has_the_thread()
+    test_two_children_one_with_a_chain()
+    test_released_while_it_waits_for_the_owner()
+    test_ended_without_a_word()
+    test_what_the_sweep_leaves_alone()
+    test_a_helper_run_is_no_result()
+    test_how_the_branch_ended()
+    test_how_the_chain_ended()
+    test_the_reports_it_names()
+    test_the_parent_hears_how_it_ended()
+    test_what_the_message_names_is_kept()
     test_child_states()
     test_wave_seal()
     test_two_waves_on_one_parent()
@@ -854,6 +1810,7 @@ def main() -> int:
     test_reply_directive()
     test_resume_payload_retention()
     print()
+    _check(not _COMPLAINTS.lines, f"no look at a wave went wrong {_COMPLAINTS.lines}")
     if _failures:
         print(f"{len(_failures)} FAILURE(S):")
         for f in _failures:

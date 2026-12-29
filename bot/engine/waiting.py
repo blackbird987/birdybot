@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from bot.claude.types import (
-    LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, InstanceOrigin, InstanceStatus,
+    LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, NOT_A_TURN, InstanceOrigin,
+    InstanceStatus,
 )
 from bot.engine.snooze import Snoozes
 from bot.platform.redact import redact_secrets
@@ -104,17 +105,11 @@ _RANK |= {
     "owner_wait": _RANK["open_items"] - 0.5,
 }
 
-# Runs that are not a turn of their own: they do not shadow the thread's last
-# real turn, and their failures are never shown.
-_NOT_A_TURN = frozenset({
-    InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK, InstanceOrigin.TLDR,
-    InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.PEER_ANSWER,
-    InstanceOrigin.PEER_DELIVERY, InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
-})
+_NOT_A_TURN = NOT_A_TURN
 # A failed plan-check decision pauses its chain, which is the item that shows.
 _FAILURE_NOT_SHOWN = _NOT_A_TURN | {InstanceOrigin.PLAN_CHECK_APPLY}
 
-_CHAIN_REASONS = {
+CHAIN_REASONS = {
     "needs_input": "needs your answer",
     "failed": "a step failed",
     "phantom_detected": "release check flagged claims",
@@ -561,7 +556,7 @@ def _paused_chains(c: _Ctx) -> Iterable[WaitingItem]:
         inst = c.latest_any.get(sid)
         if inst is None:
             continue  # its instances are pruned: nothing to resume from
-        reason = _CHAIN_REASONS.get(meta.get("reason") or "", "")
+        reason = CHAIN_REASONS.get(meta.get("reason") or "", "")
         yield c.item("chain_paused", f"chain:{sid}", repo=inst.repo_name or ref.repo,
                      thread_id=ref.thread_id, title=_title(ref, inst),
                      detail=f"paused: {reason}" if reason else "paused", since=at)

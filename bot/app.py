@@ -500,9 +500,14 @@ async def run() -> int | None:
             return None
         return discord_bot.messenger
 
+    def _timer_released(channel_id: str) -> None:
+        # A spawn wave that waits for this thread counts its clocks from here.
+        if discord_bot is not None:
+            discord_bot._stamp_brake_time(channel_id, "brake_released_at")
+
     scheduler = Scheduler(
         store, runner, on_result=on_schedule_result, on_wake=on_self_wake,
-        messenger_getter=_watch_messenger,
+        messenger_getter=_watch_messenger, on_released=_timer_released,
     )
     scheduler.recalculate_next_runs()
 
@@ -577,8 +582,6 @@ async def run() -> int | None:
     # Monotonic time of the last release, boxed so the nested loop can rebind it.
     _cooldown_last_release: list[float] = [float("-inf")]
     _cooldown_pull_logged: set[str] = set()
-    # Retries the weekly brake kept back on an earlier pass.
-    _cooldown_braked: set[str] = set()
 
     async def cooldown_loop():
         from datetime import datetime as dt, timezone as tz_mod
@@ -661,14 +664,12 @@ async def run() -> int | None:
                         # Before the pick, so a held retry never stands in
                         # front of one the owner is waiting for.
                         if await _brake_holds_retry(store, inst):
-                            _cooldown_braked.add(inst.id)
                             continue
                         due.append((rank, inst.created_at or "", inst))
 
                 # Forget retries that left the queue some other way (dropped,
                 # stale, killed, answered by hand).
                 _cooldown_pull_logged.intersection_update(parked)
-                _cooldown_braked.intersection_update(parked)
                 due.sort(key=lambda d: (d[0], d[1]))
                 if due and (
                     time.monotonic() - _cooldown_last_release[0]
@@ -688,8 +689,9 @@ async def run() -> int | None:
                     _cooldown_last_release[0] = time.monotonic()
                     _cooldown_retrying.add(inst.id)
                     _cooldown_pull_logged.discard(inst.id)
-                    if inst.id in _cooldown_braked and discord_bot:
-                        # A child's report is not late for the days it was held.
+                    if discord_bot:
+                        # A child's report is not late for the hours or days it
+                        # waited for the limit (or for the weekly brake after it).
                         discord_bot._stamp_brake_time(
                             inst.cooldown_channel_id, "brake_released_at")
                     asyncio.create_task(

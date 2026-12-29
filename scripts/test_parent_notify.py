@@ -25,7 +25,10 @@ What this pins, driving the real ``run_instance`` with the runner stubbed:
   * an intentional kill (Kill/Steer) does NOT call it;
   * a hook that raises never aborts the finalize;
   * no hook on the ctx (every platform but Discord) is a quiet no-op;
-  * the hook is awaited after the result card is posted, not before;
+  * the hook is awaited after the result card is posted, not before, and after
+    what the answer asks for is in hand: a chain, a timer or a restart of the bot
+    is work still to come, and the parent may not hear "finished" before it is
+    known. Also when one of these raises, but not when a stop cancels the turn;
   * the chat path awaits it the same way, except that a BLOCKED turn a human
     typed (``source == "user_message"``) does not ping the parent.
 
@@ -47,6 +50,7 @@ import logging
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -56,7 +60,8 @@ from bot.claude.types import (  # noqa: E402
     InstanceType,
     RunResult,
 )
-from bot.engine import lifecycle  # noqa: E402
+from bot.engine import chain_runner, lifecycle  # noqa: E402
+from bot.engine.directives import dispatch  # noqa: E402
 from bot.platform.base import MessageHandle, RequestContext  # noqa: E402
 
 _failures: list[str] = []
@@ -148,13 +153,29 @@ class _Case:
         self.inst: Instance | None = None
 
 
+def _after_the_answer(case: _Case, breaks: str = "", error: type[BaseException] = RuntimeError):
+    """Recorders for the three things a turn does with its answer. ``breaks`` raises."""
+    def step(name: str):  # noqa: ANN202
+        async def run(*a, **kw):  # noqa: ANN002, ANN003
+            case.events.append(name)
+            if name == breaks:
+                raise error(name)
+        return run
+    return step("directives"), step("reboot"), step("wake")
+
+
 async def _drive(
     result: RunResult,
     *,
     hook: bool = True,
     hook_raises: bool = False,
+    after: dict | None = None,
 ) -> _Case:
-    """Run lifecycle.run_instance once with the runner stubbed to ``result``."""
+    """Run lifecycle.run_instance once with the runner stubbed to ``result``.
+
+    ``after`` (the arguments of ``_after_the_answer``) records what the turn does
+    with its answer instead of doing it.
+    """
     case = _Case()
     inst = _make_instance()
     case.inst = inst
@@ -182,14 +203,22 @@ async def _drive(
     # Patched names: lifecycle.send_result (the Discord card post, needs a real
     # messenger) is replaced by a recorder. Everything else in run_instance's
     # finalize path runs for real against the stubs above.
-    saved_send_result = lifecycle.send_result
-    lifecycle.send_result = _send_result
+    patches = [(lifecycle, "send_result", _send_result)]
+    if after is not None:
+        directives, reboot, wake = _after_the_answer(case, **after)
+        patches += [(dispatch, "_execute_bot_commands", directives),
+                    (lifecycle, "check_reboot_request", reboot),
+                    (lifecycle, "check_wake_request", wake)]
+    saved = [(mod, name, getattr(mod, name)) for mod, name, _ in patches]
+    for mod, name, value in patches:
+        setattr(mod, name, value)
     try:
         await lifecycle.run_instance(ctx, inst, MessageHandle(platform="test"))
     except BaseException as e:  # noqa: BLE001
         case.raised = e
     finally:
-        lifecycle.send_result = saved_send_result
+        for mod, name, value in saved:
+            setattr(mod, name, value)
         # run_instance fires a fire-and-forget near-limit tag clear; let it land.
         await asyncio.sleep(0)
     return case
@@ -328,7 +357,7 @@ class _ChatMessenger(_Messenger):
         return MessageHandle(platform="test")
 
 
-async def _drive_chat(result: RunResult, *, source: str) -> _Case:
+async def _drive_chat(result: RunResult, *, source: str, after: dict | None = None) -> _Case:
     """Run commands._execute_query once, the path a /spawn child's turns take.
 
     Everything after the run that talks to Discord or schedules follow-up work
@@ -373,16 +402,18 @@ async def _drive_chat(result: RunResult, *, source: str) -> _Case:
     ctx.runner.check_spawn_allowed = lambda: None  # type: ignore[attr-defined]
     ctx.notify_parent_on_finalize = _notify
 
+    directives, reboot, wake = (
+        _after_the_answer(case, **after) if after is not None else (_anoop, _anoop, _anoop))
     patches = [
         (lifecycle, "send_result", _send_result),
         (lifecycle, "make_progress_callbacks", _callbacks),
         (lifecycle, "bind_thread_session", _anoop),
         (lifecycle, "schedule_cooldown_retry", _no_cooldown),
-        (lifecycle, "check_reboot_request", _anoop),
-        (lifecycle, "check_wake_request", _anoop),
+        (lifecycle, "check_reboot_request", reboot),
+        (lifecycle, "check_wake_request", wake),
         (cmd_state, "check_budget", lambda ctx: True),
         (query, "budget_warning", _anoop),
-        (query, "_execute_bot_commands", _anoop),
+        (query, "_execute_bot_commands", directives),
     ]
     saved = [(mod, name, getattr(mod, name)) for mod, name, _ in patches]
     for mod, name, value in patches:
@@ -464,6 +495,66 @@ async def _check_chat_path_notifies() -> None:
     _check("chat kill: hook not awaited", killed.hook_calls == [], str(killed.hook_calls))
 
 
+async def _check_told_last() -> None:
+    """Both paths: the parent hears of the child once the answer is worked through."""
+    async def chat(result: RunResult, after: dict) -> _Case:
+        return await _drive_chat(result, source="spawn_dispatch", after=after)
+
+    async def step(result: RunResult, after: dict) -> _Case:
+        return await _drive(result, after=after)
+
+    logging.disable(logging.CRITICAL)
+    try:
+        for path, drive in (("chat", chat), ("run_instance", step)):
+            def answer() -> RunResult:
+                return RunResult(session_id="s-o", result_text="Plan is ready.\n[BOT_CMD: /chain]")
+
+            case = await drive(answer(), {})
+            _check(f"{path}: told after the directives, the restart and the timer",
+                   case.events == ["card", "directives", "reboot", "wake", "notify"],
+                   str(case.events))
+            for part, seen in (("directives", ["directives"]), ("reboot", ["directives", "reboot"]),
+                               ("wake", ["directives", "reboot", "wake"])):
+                case = await drive(answer(), {"breaks": part})
+                # Crashing on the way writes a card of its own. The order of the rest counts.
+                events = [e for e in case.events if e != "card"]
+                _check(f"{path}: the {part} raise, and the parent is told once all the same",
+                       events == [*seen, "notify"], str(case.events))
+                case = await drive(answer(), {"breaks": part, "error": asyncio.CancelledError})
+                _check(f"{path}: a stop of the bot at the {part} tells nobody",
+                       case.hook_calls == [] and part in case.events, str(case.events))
+    finally:
+        logging.disable(logging.NOTSET)
+
+
+async def _check_end_of_a_chain() -> None:
+    """What the chain runner says when a chain is over or stands still."""
+    async def look(*, stopping: bool = False, error: Exception | None = None,
+                   hook: bool = True) -> list[tuple[str, str]]:
+        calls: list[tuple[str, str]] = []
+
+        async def notify(status: str, summary: str) -> None:
+            calls.append((status, summary))
+            if error is not None:
+                raise error
+
+        await chain_runner._look_at_the_wave(SimpleNamespace(
+            channel_id="c1", runner=SimpleNamespace(is_stopping=stopping),
+            notify_parent_on_finalize=notify if hook else None))
+        return calls
+
+    said = [("CHAIN", "")]
+    _check("a chain's end: the parent's wave is looked at once", await look() == said)
+    _check("a chain's end: a bot that stops starts nothing", await look(stopping=True) == [])
+    _check("a chain's end: a thread without a parent is fine", await look(hook=False) == [])
+    logging.disable(logging.CRITICAL)
+    try:
+        _check("a chain's end: a parent that cannot be told does not hurt the chain",
+               await look(error=RuntimeError("no such thread")) == said)
+    finally:
+        logging.disable(logging.NOTSET)
+
+
 async def _amain() -> int:
     await _check_success_notifies_once()
     await _check_failure_notifies_once()
@@ -472,6 +563,8 @@ async def _amain() -> int:
     await _check_hook_failure_does_not_abort_finalize()
     await _check_no_hook_is_noop()
     await _check_chat_path_notifies()
+    await _check_told_last()
+    await _check_end_of_a_chain()
 
     print()
     if _failures:

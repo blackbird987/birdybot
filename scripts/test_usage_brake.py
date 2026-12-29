@@ -436,6 +436,7 @@ async def case_scheduler() -> None:
     ran: list[Instance] = []
     woken: list[tuple] = []
     taps: list[str] = []
+    freed: list[str] = []
 
     async def run(instance, context=None, **_kw):
         ran.append(instance)
@@ -451,7 +452,7 @@ async def case_scheduler() -> None:
         pass
 
     scheduler = Scheduler(store, SimpleNamespace(is_draining=False, run=run),
-                          on_result=on_result, on_wake=on_wake)
+                          on_result=on_result, on_wake=on_wake, on_released=freed.append)
     for _ in range(3):
         await scheduler._check_schedules()
         await settle()
@@ -466,6 +467,7 @@ async def case_scheduler() -> None:
     await settle()
     check(taps == ["200"] and not ran, "a wake the owner starts now is a tap, and is not held", (taps, ran))
     check(not store.one_shot_wakes("200"), "and it is gone once it ran")
+    check(not freed, "nobody is told that the brake let go of something", freed)
     woken.clear()
     roomy()
     await scheduler._check_schedules()
@@ -474,6 +476,15 @@ async def case_scheduler() -> None:
           "both run on the first check after the brake lifts", (ran, woken))
     check(ran and ran[0].unattended, "the scheduled run is marked unattended")
     check(LOGS.count("Usage brake: releasing schedule") == 2, "and each release is logged")
+    check(freed == ["100"], "the thread whose wake waited is told once, from there its wave counts",
+          freed)
+    check(not scheduler._braked, "and the brake is forgotten, or the next one would be told of too",
+          scheduler._braked)
+    store.add_wake("look at the docs", "300", past)
+    await scheduler._check_schedules()
+    await settle()
+    check(woken[-1][0] == "300" and freed == ["100"], "a wake the brake never held releases nothing",
+          (woken, freed))
 
 
 async def case_cooldown_retry() -> None:
@@ -1023,7 +1034,8 @@ async def case_never_held() -> None:
         "engine/commands.py", "engine/query.py", "engine/settings_cmds.py",
         "engine/directives/chain.py", "discord/fleet.py", "discord/idle.py",
         "discord/prompt_review.py", "discord/usage_gate.py",
-        "app_server/capture.py",  # only shows that it holds, and never decides a start
+        # These two only tell that it holds, and never decide a start.
+        "app_server/capture.py", "engine/still_to_come.py",
     }
     users = {str(p.relative_to(ROOT / "bot")) for p in (ROOT / "bot").rglob("*.py")
              if re.search(r"\busage_brake\b", p.read_text(encoding="utf-8"))
@@ -1111,6 +1123,19 @@ async def case_waves() -> None:
     stamp = qbot._forums.threads["12"].brake_released_at
     check(stamp and abs(real_time.time() - stamp) < 60, "the queue notes when it let the child go", stamp)
 
+    # A usage limit made its message wait, which is no lateness either. A restart is over
+    # in minutes, and a stamp for one would begin every wave's clocks again.
+    due = {"qid": "q1", "type": "text", "status": "queued", "channel_id": "12", "prompt": "brief",
+           "run_at": datetime.now(timezone.utc).isoformat()}
+    for lane, stamped in (({}, True), ({"lane": "drain"}, False)):
+        qbot = Bot("10", "12", folder=folder)
+        replay_queue.write_queue([{**due, **lane}])
+        await qbot.later(STAGGER)
+        stamp = qbot._forums.threads["12"].brake_released_at
+        check(not on_disk() and bool(stamp) == stamped,
+              f"a message that waited for {'a limit' if stamped else 'a restart'}: "
+              f"{'noted' if stamped else 'not noted'}", (on_disk(), stamp))
+
     # Through the real forum map and the real state file, as a restart reads them.
     forums = ForumManager(None, qbot._store, 1)
     forums._forum_projects["Repo"] = ForumProject(
@@ -1151,7 +1176,7 @@ async def case_waves() -> None:
     check(not insts[0].spawn_wave_released, "the other child's report does not close the wave")
     replay_queue.write_queue([])
     threads["12"].session_id, threads["12"].brake_released_at = "s-late", real_time.time() - 60
-    bot._store._instances.append(oj._inst("q-3", "s-late", InstanceStatus.COMPLETED, created=_ago(minutes=1)))
+    bot._store.put(oj._inst("q-3", "s-late", InstanceStatus.COMPLETED, created=_ago(minutes=1)))
     await orch.post_parent_callback(bot, "12", "COMPLETED", "done")
     await oj._drain()
     check(insts[0].spawn_wave_released and len(bot.resumes) == 1 and bot.resumes[0][2] == "wave_resume",

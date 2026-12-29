@@ -420,11 +420,11 @@ class RequestContext:
     # The bot put something behind their words that others can have written
     # (``inbound.Said.note``), so the text is never read as a command.
     has_note: bool = False
-    # Orchestrator seam — invoked by engine.lifecycle after a child session
-    # finalizes terminally (COMPLETED/FAILED). The platform closure posts a
-    # summary back into the recorded parent thread with a Resume button so
-    # the orchestrator loop can continue. None is a no-op.
-    # Signature: (status, summary_text) -> None.
+    # Orchestrator seam: called after a turn of a child session is over and its
+    # directives are in hand (``lifecycle.parent_told_last``), and once more when
+    # a chain ends or stands still (``chain_runner``). The platform closure looks
+    # whether the wave this child belongs to is complete, and tells the parent
+    # when it is. None is a no-op. Signature: (status, summary_text) -> None.
     notify_parent_on_finalize: Callable[[str, str], Awaitable[None]] | None = None
     # [BOT_CMD: /reply] — platform-supplied callback that delivers a message
     # into an ALREADY-EXISTING thread this session spawned, so a parent can
