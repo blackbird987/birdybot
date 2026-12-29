@@ -80,6 +80,7 @@ def new_bot(deploy: dict | None = None, instance=None):
         get_instance=lambda _id: instance, update_instance=lambda _inst: None,
         get_platform_state=lambda _name: {}, set_platform_state=lambda _name, _value: None,
         mark_dirty=lambda: None,
+        chain_waiting_for=lambda _id: None,  # with a chain: scripts/test_limit_chains.py
     )
     return SimpleNamespace(
         _store=store, _runner=Runner(), _usage_gate_bypass={},
@@ -112,7 +113,7 @@ async def test_held_start() -> None:
 
 def test_parked_run() -> None:
     print("parked run")
-    inst = SimpleNamespace(cooldown_retry_at="2099-01-01T00:00:00+00:00",
+    inst = SimpleNamespace(id="q-1", cooldown_retry_at="2099-01-01T00:00:00+00:00",
                            cooldown_channel_id="90000000", unattended=True)
     bot = new_bot(instance=inst)
     _check(taps.parked_run(bot, "q-1", start=True).state, "done", "now is taken")

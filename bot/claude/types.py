@@ -73,6 +73,21 @@ CUT_OFF_TWICE_MESSAGE = (
 )
 ORPHANED_MESSAGE = "Bot restarted, instance interrupted"
 
+# Steps that exist only inside a chain. Without that chain nothing reads what
+# they come back with, so nobody runs their prompt again on its own.
+CHAIN_ONLY_ORIGINS = frozenset({InstanceOrigin.PLAN_CHECK, InstanceOrigin.PLAN_CHECK_APPLY})
+
+# Why a chain is paused that a usage limit stopped, as the pause reason in its
+# meta (bot/engine/limit_wait.py). LIMIT_WAIT: the stopped run has a planned
+# retry and the chain goes on by itself. The others: no retry comes any more, so
+# the chain waits for the owner at that same step.
+LIMIT_WAIT = "usage_limit"
+LIMIT_CANCELLED = "retry_cancelled"
+LIMIT_MAX = "retry_max"
+LIMIT_FAILED = "retry_failed"
+LIMIT_OVER = frozenset({LIMIT_CANCELLED, LIMIT_MAX, LIMIT_FAILED})
+LIMIT_REASONS = LIMIT_OVER | {LIMIT_WAIT}
+
 # Runs that are not started again when a restart cut them off. They only read,
 # to say something about work that is somewhere else, and whoever asked for them
 # asks again: a tap, the next pass of a loop, the next end card.
@@ -271,6 +286,7 @@ class Instance:
     cooldown_retry_at: str | None = None   # ISO datetime — auto-retry after usage limit
     cooldown_retries: int = 0              # Count of cooldown retries attempted (capped at 3)
     cooldown_channel_id: str | None = None # Channel to retry in (for cooldown loop)
+    limit_gave_up: bool = False            # A usage limit ended this run and it was refused another retry (lifecycle.schedule_cooldown_retry). Written where that is decided, because no reader can tell it from the error text
     # A run that ended because the bot itself was stopping, or that a dead bot
     # left behind. "" = not cut off, "waiting" = goes on at the next start (or
     # its queue entry waits), "went_on" = another run carries it on,
@@ -400,6 +416,15 @@ class Instance:
         """
         return self.cut_off in ("waiting", "went_on")
 
+    @property
+    def stopped_by_limit(self) -> bool:
+        """A usage limit ended this run, whether or not a retry is planned.
+
+        Its answer is no answer: a step that reads one must hand the run back
+        as it is, and the chain keeps its steps (bot/engine/limit_wait.py).
+        """
+        return bool(self.cooldown_retry_at) or self.limit_gave_up
+
     def mark_cut_off(self) -> None:
         """A stop or a crash of the bot ended this run. Decide if it goes on.
 
@@ -501,6 +526,7 @@ class Instance:
             "cooldown_retry_at": self.cooldown_retry_at,
             "cooldown_retries": self.cooldown_retries,
             "cooldown_channel_id": self.cooldown_channel_id,
+            "limit_gave_up": self.limit_gave_up,
             "cut_off": self.cut_off,
             "live_session_id": self.live_session_id,
             "continues": self.continues,
@@ -597,6 +623,7 @@ class Instance:
             cooldown_retry_at=d.get("cooldown_retry_at"),
             cooldown_retries=d.get("cooldown_retries", 0),
             cooldown_channel_id=d.get("cooldown_channel_id"),
+            limit_gave_up=d.get("limit_gave_up", False),
             cut_off=d.get("cut_off", ""),
             live_session_id=d.get("live_session_id"),
             continues=d.get("continues"),

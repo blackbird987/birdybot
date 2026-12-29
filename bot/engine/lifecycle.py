@@ -23,8 +23,8 @@ from bot.claude.parser import is_context_overflow_error, looks_like_fatal_auth_e
 from bot.claude.provider import get_provider
 from bot.claude.runner import RebootResult
 from bot.claude.types import (
-    CODE_CHANGE_TOOLS, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus,
-    RunResult,
+    CHAIN_ONLY_ORIGINS, CODE_CHANGE_TOOLS, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS, Instance,
+    InstanceOrigin, InstanceStatus, RunResult,
 )
 from bot.platform.base import ButtonSpec, MessageHandle, Messenger, RequestContext
 from bot.platform.formatting import (
@@ -186,7 +186,13 @@ async def schedule_cooldown_retry(
     # wanted to stop this run, not schedule it to come back later.
     if result.killed_intentionally:
         return False
-    if not result.usage_limit_reset or inst.cooldown_retries >= MAX_COOLDOWN_RETRIES:
+    if not result.usage_limit_reset:
+        return False
+    if inst.cooldown_retries >= MAX_COOLDOWN_RETRIES:
+        # Written on the run, because a chain keeps its steps after a limit
+        # (bot/engine/limit_wait.py) and the error text does not say it was one.
+        inst.limit_gave_up = True
+        ctx.store.update_instance(inst, critical=True)
         return False
 
     # Record limit observation for smart usage bar.
@@ -222,8 +228,10 @@ async def schedule_cooldown_retry(
     msg = f"{headline} (attempt {inst.cooldown_retries}/{MAX_COOLDOWN_RETRIES})"
     buttons = []
     # Offer pay-per-use opt-in if API key configured, budget not exhausted,
-    # and this isn't an unattended autopilot chain.
-    has_chain = bool(ctx.store.get_autopilot_chain(inst.session_id))
+    # and this isn't an unattended autopilot chain. A plan check's reviewer has
+    # a session of its own, so its kind says it.
+    has_chain = (inst.origin in CHAIN_ONLY_ORIGINS
+                 or bool(ctx.store.get_autopilot_chain(inst.session_id)))
     if config.API_FALLBACK_ENABLED and not has_chain:
         daily_spend = ctx.store.get_fallback_spend_today()
         if daily_spend < config.API_FALLBACK_DAILY_MAX_USD:
@@ -400,10 +408,13 @@ def _end_card_follows(inst: Instance) -> bool:
     return recap.card_replaced(inst) and recap.card_will_follow()
 
 
-# These runs are read by their caller. They do not retry on a timer (a usage limit
-# means it could not check), post no result card, and are not a child landing. The
-# plan check's author run is here too but not above, since it resumes the thread's
-# own session and has to hold the channel while it does, and a machine-link delivery
+# These runs are read by their caller. They post no result card and are not a child
+# landing, and a usage limit means they could not check, so they do not retry on a
+# timer: the retry runs the bare prompt, and nobody would read the answer. The two
+# runs of a plan check are the exception (CHAIN_ONLY_ORIGINS). They only ever run
+# inside a chain, which runs that step again when the limit is over. The plan
+# check's author run is here too but not above, since it resumes the thread's own
+# session and has to hold the channel while it does, and a machine-link delivery
 # for the same reason.
 _CALLER_READS_ORIGINS = _NOT_A_TURN_ORIGINS | {
     InstanceOrigin.PLAN_CHECK_APPLY, InstanceOrigin.PEER_DELIVERY,
@@ -675,6 +686,8 @@ async def run_instance(
         if inst.origin in _CALLER_READS_ORIGINS:
             if result.api_fallback_used and result.cost_usd:
                 ctx.store.add_fallback_cost(result.cost_usd)
+            if inst.origin in CHAIN_ONLY_ORIGINS:
+                await schedule_cooldown_retry(ctx, inst, result, silent=silent)
             return
 
         # Usage limit: schedule auto-retry instead of showing normal failure

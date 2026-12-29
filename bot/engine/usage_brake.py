@@ -374,7 +374,7 @@ def waiting_lines(store) -> list[str]:
     retries = [
         i for i in store.list_instances(all_=True)
         if i.unattended and i.cooldown_channel_id and due(i.cooldown_retry_at)
-        and not store.get_autopilot_chain(i.session_id)
+        and not store.chain_waiting_for(i.id)
     ]
     if retries:
         lines.append(f"{len(retries)} automatic {'retry' if len(retries) == 1 else 'retries'}"

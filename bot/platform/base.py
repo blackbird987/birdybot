@@ -404,12 +404,16 @@ class RequestContext:
     source: str = "system"
     # The owner tapped Run now on held work: attended, whatever ``source`` says.
     owner_started: bool = False
-    # The run a restart cut off that this request carries on, and whether a
-    # session was told so already. Every run started from here until the work is
-    # done gets the id, so it is not carried on a second time in a row
-    # (bot/engine/cut_off.py).
+    # The run a restart cut off, or a usage limit stopped, that this request
+    # carries on, and whether a session was told so already. Every run started
+    # from here until the work is done gets the id, so it is not carried on a
+    # second time in a row (bot/engine/cut_off.py).
     cut_off_id: str | None = None
     cut_off_told: bool = False
+    # How often a usage limit has stopped the step of a chain that this request
+    # runs again. Put on every run of that step, because a step can be two runs,
+    # and zero again for the next one (bot/engine/limit_wait.py).
+    step_tries: int = 0
     # True once the event log holds what started this turn, so ``on_text`` does
     # not log it again (bot/platform/recording.py).
     inbound_logged: bool = False

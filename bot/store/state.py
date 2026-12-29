@@ -839,12 +839,14 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         The weekly brake can hold a start for days. A chain it holds needs its
         source. An open spawn wave needs its parent, which lists the children,
         and the latest record of each child, which says how that child ended.
-        A run that goes on after a restart is read when its turn comes.
+        A run that goes on after a restart is read when its turn comes. A planned
+        retry lives only on its run, and after a weekly limit it can be days away.
+        A stored chain names the runs its steps go on from.
         """
-        keep = replay_queue.held_chain_sources()
+        keep = replay_queue.held_chain_sources() | self.runs_chains_go_on_from()
         children: set[str] = set()
         for inst in self._instances.values():
-            if inst.cut_off == "waiting":
+            if inst.cut_off == "waiting" or inst.cooldown_retry_at:
                 keep.add(inst.id)
             if inst.spawn_dispatched_thread_ids and not inst.spawn_wave_released:
                 keep.add(inst.id)

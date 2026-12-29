@@ -544,7 +544,8 @@ def real_run_instance(origin):
 for origin in (InstanceOrigin.PLAN_CHECK, InstanceOrigin.PLAN_CHECK_APPLY):
     ctx, tag, retry, sent = real_run_instance(origin)
     check(f"{origin.value}: a /chain in its answer reaches no dispatcher", sent.await_count == 0)
-    check(f"{origin.value}: no timer retry", retry.await_count == 0)
+    check(f"{origin.value}: a limit plans a retry, for the chain that waits for it",
+          retry.await_count == 1)
 ctx, tag, _, _ = real_run_instance(InstanceOrigin.PLAN_CHECK)
 check("reviewer takes no channel", ctx.runner.begin_task.call_args.kwargs["channel_id"] is None)
 check("reviewer leaves the thread's tag alone", tag.call_count == 0)

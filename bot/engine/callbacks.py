@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 from bot import config
-from bot.claude.types import Instance, InstanceOrigin
+from bot.claude.types import Instance, InstanceOrigin, InstanceStatus
 from bot.engine import missed, recap
 from bot.engine import (
     lifecycle,
@@ -79,7 +79,22 @@ async def _on_kill(ctx: RequestContext, inst: Instance, source_msg_id: str | Non
     await perform_kill(ctx, inst, source_msg_id)
 
 
+async def _chain_goes_on(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> bool:
+    """Does a chain stand still at this run? Then its step runs again, now.
+
+    A retry of the bare prompt would do the work beside the chain, which would
+    still stand there and read nothing of it.
+    """
+    session_id = ctx.store.chain_stopped_at(inst.id)
+    if session_id is None:
+        return False
+    await workflows.resume_autopilot_chain(ctx, inst.id, source_msg_id, session_id)
+    return True
+
+
 async def _on_retry(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
+    if await _chain_goes_on(ctx, inst, source_msg_id):
+        return
     started = await _start_retry(ctx, inst, source_msg_id)
     if not started:
         return
@@ -246,6 +261,14 @@ async def _on_collapse(ctx: RequestContext, inst: Instance, source_msg_id: str |
 async def _on_continue_autopilot(
     ctx: RequestContext, inst: Instance, source_msg_id: str | None,
 ) -> None:
+    if await _chain_goes_on(ctx, inst, source_msg_id):
+        return
+    if inst.status == InstanceStatus.FAILED and not inst.cut_off:
+        # The button of a run a limit stopped, and its chain stands there no more.
+        # It may stand at a later step by now, with a question this tap does not
+        # answer.
+        await ctx.messenger.send_text(ctx.channel_id, "That step already went on, or its chain has ended.")
+        return
     # Resume the stored chain verbatim. Do NOT re-slice from a default step
     # list, which would re-inject "merge" into Hold chains.
     resumed = await workflows.resume_autopilot_chain(
@@ -258,6 +281,9 @@ async def _on_continue_autopilot(
 async def _on_continue_ppu(
     ctx: RequestContext, inst: Instance, source_msg_id: str | None,
 ) -> None:
+    # Pay-per-use is for single runs. A chain goes on with the accounts it has.
+    if await _chain_goes_on(ctx, inst, source_msg_id):
+        return
     if not config.API_FALLBACK_ENABLED:
         await ctx.messenger.send_text(ctx.channel_id, "API fallback not configured.")
         return

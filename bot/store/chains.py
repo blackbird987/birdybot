@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timezone
 
-from bot.claude.types import ChainPhaseState
+from bot.claude.types import LIMIT_WAIT, ChainPhaseState
 
 log = logging.getLogger(__name__)
 
@@ -28,15 +28,35 @@ class ChainsMixin:
             return None
         return self._autopilot_chains.get(session_id)
 
-    def set_autopilot_chain(self, session_id: str | None, steps: list[str]) -> None:
-        """Store remaining autopilot steps for a session."""
+    def set_autopilot_chain(
+        self, session_id: str | None, steps: list[str], *,
+        source: str | None = None, tries: int = 0, stopped_run: str | None = None,
+    ) -> None:
+        """Store remaining autopilot steps for a session: a step starts.
+
+        ``source`` is the run the step starts from. Whoever runs the step again
+        after a restart or a usage limit takes that one: later steps copy its
+        branch and folder, and the newest run of the session can be a message
+        the owner typed in between, which has neither. ``tries`` is how often a
+        usage limit has stopped this step, over all its runs, and
+        ``stopped_run`` the run it stopped last, when this step goes on after it.
+        """
         if not session_id:
             return
+        # A chain that is overwritten without being cleared ends here too.
+        self._drop_planned_retry(session_id)
         self._autopilot_chains[session_id] = steps
-        self._autopilot_chain_meta[session_id] = {
+        meta: dict = {
             "status": "running",
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
+        if source:
+            meta["source"] = source
+        if tries:
+            meta["tries"] = tries
+        if stopped_run:
+            meta["stopped_run"] = stopped_run
+        self._autopilot_chain_meta[session_id] = meta
         self.mark_dirty()
 
     def clear_autopilot_chain(self, session_id: str | None) -> None:
@@ -47,9 +67,13 @@ class ChainsMixin:
         can't leave a stale override behind for a later chain to inject. The
         override's lifetime is exactly the chain's; clear points are terminal
         only (steps use set_autopilot_chain to update the queue).
+
+        The planned retry of a run the chain waits for goes with it: later it
+        would run its bare prompt in a branch that is gone by then.
         """
         if not session_id:
             return
+        self._drop_planned_retry(session_id)
         self._autopilot_chains.pop(session_id, None)
         self._autopilot_chain_meta.pop(session_id, None)
         self._chain_kwargs.pop(session_id, None)
@@ -123,13 +147,97 @@ class ChainsMixin:
         return {sid: dict(m) for sid, m in list(self._autopilot_chain_meta.items())
                 if isinstance(m, dict)}
 
+    # --- A chain a usage limit stopped (bot/engine/limit_wait.py) ---
+
+    def chain_stopped_at(self, run_id: str | None) -> str | None:
+        """The session whose chain stands still at this run, or None.
+
+        By the run and never by its session: a plan check's reviewer has a
+        session of its own, and a message typed in the build's session can hit
+        the same limit without the chain waiting for it. True as well when no
+        retry is planned any more and the chain waits for the owner.
+        """
+        if not run_id:
+            return None
+        for sid, meta in self._autopilot_chain_meta.items():
+            if (isinstance(meta, dict) and meta.get("stopped_run") == run_id
+                    and meta.get("status") == "paused"
+                    and sid in self._autopilot_chains):
+                return sid
+        return None
+
+    def chain_waiting_for(self, run_id: str | None) -> str | None:
+        """The session whose chain waits for this run's planned retry, or None.
+
+        The one question every reader asks that treats such a retry apart: the
+        retry loop, the weekly brake, the lists and the app.
+        """
+        sid = self.chain_stopped_at(run_id)
+        if sid and self._autopilot_chain_meta[sid].get("reason") == LIMIT_WAIT:
+            return sid
+        return None
+
+    def waits_for_limit(self, session_id: str | None) -> bool:
+        """This session's chain goes on by itself once a usage limit is over.
+
+        Only with the retry still planned: a chain that lost it stays where it
+        is, and has to show up as one that waits for the owner.
+        """
+        meta = self.get_autopilot_chain_meta(session_id) or {}
+        run = self.get_instance(meta.get("stopped_run") or "")
+        return (run is not None and bool(run.cooldown_retry_at)
+                and self.chain_waiting_for(run.id) == session_id)
+
+    def runs_chains_go_on_from(self) -> set[str]:
+        """The runs that stored chains name, however old: the clean-up keeps them.
+
+        A step that runs again takes its branch and folder from its source, and
+        the later phases of a build take theirs from the first one.
+        """
+        named = {run_id for meta in self._autopilot_chain_meta.values()
+                 if isinstance(meta, dict)
+                 for run_id in (meta.get("source"), meta.get("stopped_run"))}
+        for session_id in self._chain_phases:
+            phases = self.get_chain_phases(session_id)
+            if phases is not None:
+                named.add(phases.first_build_id)
+        return {run_id for run_id in named if run_id}
+
+    def _drop_planned_retry(self, session_id: str) -> None:
+        """Take away the retry of the run this session's chain waits for."""
+        meta = self._autopilot_chain_meta.get(session_id)
+        if not isinstance(meta, dict) or meta.get("reason") != LIMIT_WAIT:
+            return
+        inst = self.get_instance(meta.get("stopped_run") or "")
+        if inst is None or not inst.cooldown_retry_at:
+            return
+        log.info("The chain on %s ended or moved on, so the planned retry of %s goes",
+                 session_id[:12], inst.id)
+        inst.cooldown_retry_at = None
+        inst.cooldown_channel_id = None
+        self.update_instance(inst)
+
+    def reset_chain_tries(self, session_id: str | None) -> None:
+        """A phase of the build came through: the next one has tries of its own,
+        and carries no stopped run on."""
+        meta = self._autopilot_chain_meta.get(session_id or "")
+        if not isinstance(meta, dict):
+            return
+        had = [meta.pop("tries", None), meta.pop("stopped_run", None)]
+        if any(had):
+            self.mark_dirty()
+
     def set_autopilot_chain_status(
         self, session_id: str | None, status: str, *, reason: str | None = None,
+        stopped_run: str | None = None, tries: int | None = None,
     ) -> None:
         """Update chain status to 'running' or 'paused' with a timestamp.
 
         ``reason`` is the chain's exit outcome on a pause (``needs_input``,
         ``failed``, ...), kept so the paused chain can say why.
+        ``stopped_run`` is the run a usage limit stopped. The step's source and
+        its tries stay through a pause and a restart, so a step that runs again
+        starts from the same run (``set_autopilot_chain`` writes both).
         """
         if not session_id or status not in ("running", "paused"):
             return
@@ -137,12 +245,21 @@ class ChainsMixin:
         # already drops meta, and we don't want zombie meta with no queue.
         if session_id not in self._autopilot_chains:
             return
+        old = self._autopilot_chain_meta.get(session_id)
+        old = old if isinstance(old, dict) else {}
         meta = {
             "status": status,
             "updated_at": datetime.now(timezone.utc).isoformat(),
         }
+        if old.get("source"):
+            meta["source"] = old["source"]
+        kept_tries = old.get("tries") if tries is None else tries
+        if kept_tries:
+            meta["tries"] = kept_tries
         if reason:
             meta["reason"] = reason
+        if stopped_run:
+            meta["stopped_run"] = stopped_run
         self._autopilot_chain_meta[session_id] = meta
         self.mark_dirty()
 

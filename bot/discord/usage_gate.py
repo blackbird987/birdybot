@@ -62,12 +62,14 @@ def stale_retry_reason(entry: dict, store) -> str | None:
       ``cooldown_loop`` applies to a parked cooldown retry.
 
     Anything that is not a Retry, and a Retry whose original is gone, is left
-    alone: the latter answers "Instance not found" on its own path.
+    alone: the latter answers "Instance not found" on its own path. So is a
+    Retry of the run a chain still stands at: finished work after it, such as an
+    answer to a question typed in between, does not make up for that step.
     """
     if entry.get("type") != "callback" or entry.get("action") != "retry":
         return None
     original = store.get_instance(entry.get("instance_id") or "")
-    if original is None:
+    if original is None or store.chain_stopped_at(original.id):
         return None
     queued_at = parse_iso_utc(entry.get("created_at"))
     original_at = parse_iso_utc(original.created_at)

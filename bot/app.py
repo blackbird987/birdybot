@@ -636,11 +636,15 @@ async def run() -> int | None:
                         # Skip if session already has completed work after this instance
                         # (e.g. user switched accounts and finished the task manually)
                         # O(1) lookup via pre-built dict instead of O(n) scan per instance
+                        # Not for a run a chain waits for: what came after it
+                        # is a message the owner typed, and the chain still
+                        # stands at its step.
                         completed_after = (
                             inst.session_id
                             and inst.session_id in completed_by_session
                             and completed_by_session[inst.session_id]
                             and (completed_by_session[inst.session_id][0].created_at or "") > (inst.created_at or "")
+                            and not store.chain_waiting_for(inst.id)
                         )
                         if completed_after:
                             log.info("Skipping stale cooldown retry for %s — session %s already completed",
@@ -874,10 +878,10 @@ async def _drop_cooldown_retry(store, inst, discord_bot):
 async def _brake_holds_retry(store, inst) -> bool:
     """Does the weekly brake keep this due retry parked? The next pass asks again.
 
-    Only the retry of a turn nobody waited for. One in the middle of a chain goes
-    on, because a chain that started is never stopped.
+    Only the retry of a turn nobody waited for. One a chain waits for goes on,
+    because a chain that started is never stopped.
     """
-    if not inst.unattended or store.get_autopilot_chain(inst.session_id):
+    if not inst.unattended or store.chain_waiting_for(inst.id):
         return False
     return not await usage_brake.may_start_unattended(store, f"retry {inst.id}")
 
@@ -885,19 +889,19 @@ async def _brake_holds_retry(store, inst) -> bool:
 async def _do_cooldown_retry(store, runner, inst, discord_bot, retrying_set):
     """Auto-retry an instance after usage-limit cooldown expires.
 
-    Holds the per-channel lock for the entire retry + chain-resume so a
-    concurrent text/button on the same thread can't double-spawn against the
-    same session (root cause of the t-3501 duplicate-build incident).
+    Holds the per-channel lock for the entire retry, and for the rest of the
+    chain that waits for it, so a concurrent text/button on the same thread
+    can't double-spawn against the same session (root cause of the t-3501
+    duplicate-build incident).
     """
+    from bot import chain_again
     from bot.engine.commands import _get_channel_lock
 
     try:
         channel_id = inst.cooldown_channel_id
         if not channel_id or not discord_bot:
             log.warning("No channel/bot for cooldown retry %s — clearing", inst.id)
-            inst.cooldown_retry_at = None
-            inst.cooldown_channel_id = None
-            store.update_instance(inst)
+            await chain_again.retry_failed(discord_bot, store, inst)
             return
 
         lock = _get_channel_lock(str(channel_id))
@@ -908,18 +912,40 @@ async def _do_cooldown_retry(store, runner, inst, discord_bot, retrying_set):
 
     except Exception:
         log.exception("Cooldown retry failed for %s", inst.id)
-        # Clear cooldown to prevent infinite retry attempts
-        inst.cooldown_retry_at = None
-        inst.cooldown_channel_id = None
-        store.update_instance(inst)
+        await chain_again.retry_failed(discord_bot, store, inst)
     finally:
         retrying_set.discard(inst.id)
 
 
 async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id):
     """Inner cooldown retry body, run while holding the channel lock."""
-    from bot.engine import lifecycle
+    from bot import chain_again
+    from bot.engine import lifecycle, limit_wait
     from bot.platform.formatting import running_button_specs
+
+    if not inst.cooldown_retry_at:
+        log.info("Retry of %s was taken away while it waited for its thread", inst.id)
+        return
+    if limit_wait.drop_orphan(store, inst):
+        return
+
+    # Wake the thread (cancel sleep, set active tag)
+    discord_bot._cancel_sleep(channel_id)
+    try:
+        ch = discord_bot.get_channel(int(channel_id))
+        if ch:
+            asyncio.create_task(discord_bot._clear_thread_sleeping(ch))
+            asyncio.create_task(discord_bot._set_thread_active_tag(ch, True))
+    except Exception:
+        pass
+
+    if store.chain_waiting_for(inst.id):
+        # The step itself again and not its prompt, so its answer is read. Only
+        # this run moves the chain: a message typed in the same session that hit
+        # the same limit is an ordinary retry. No release lock around it, the
+        # release step takes that one itself.
+        await chain_again.after_limit(discord_bot, store, inst, channel_id)
+        return
 
     # Build RequestContext from discord bot (like scheduler does)
     lookup = discord_bot._forums.thread_to_project(channel_id)
@@ -937,16 +963,6 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
     # end-of-turn protocol applies (finish with [TURN_COMPLETE] or schedule a
     # wake, else get auto-nudged rather than silently stranding the thread).
     ctx.source = "cooldown"
-
-    # Wake the thread (cancel sleep, set active tag)
-    discord_bot._cancel_sleep(channel_id)
-    try:
-        ch = discord_bot.get_channel(int(channel_id))
-        if ch:
-            asyncio.create_task(discord_bot._clear_thread_sleeping(ch))
-            asyncio.create_task(discord_bot._set_thread_active_tag(ch, True))
-    except Exception:
-        pass
 
     # Create new instance from original
     new_inst = store.clone_instance_for_rerun(
@@ -1004,8 +1020,7 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
 
     log.info("Cooldown retry: %s → %s in channel %s", inst.id, new_inst.id, channel_id)
     try:
-        # A retried release takes the release lock a fresh one holds, and
-        # lets go of it before the chain resume below takes it again.
+        # A retried release takes the release lock a fresh one holds.
         async with ctx.runner.rerun_lock_scope(new_inst):
             await lifecycle.run_instance(ctx, new_inst, handle=handle)
 
@@ -1016,31 +1031,6 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
         # worktree-excluded — the rule lives in backfill_thread_session, shared
         # with /retry, the Retry button and continue-on-pay-per-use.
         await lifecycle.backfill_thread_session(ctx, new_inst)
-
-        # Resume autopilot chain if this retry was mid-chain
-        if (new_inst.status == InstanceStatus.COMPLETED
-                and not new_inst.needs_input
-                and not new_inst.cooldown_retry_at
-                and new_inst.session_id):
-            chain = store.get_autopilot_chain(new_inst.session_id)
-            if chain and len(chain) > 1:
-                last_msgs = new_inst.message_ids.get("discord", [])
-                last_msg = last_msgs[-1] if last_msgs else None
-                log.info("Cooldown retry resuming autopilot chain: %s → step %s",
-                         new_inst.id, chain[1])
-                try:
-                    await ctx.messenger.send_text(
-                        channel_id,
-                        "⏳ Autopilot resuming after cooldown...",
-                        silent=True,
-                    )
-                    from bot.engine import workflows
-                    await workflows.resume_autopilot_chain(
-                        ctx, new_inst.id, last_msg, new_inst.session_id,
-                    )
-                except Exception:
-                    log.exception("Autopilot chain resume failed after cooldown retry %s",
-                                  new_inst.id)
     finally:
         await discord_bot._after_turn(ctx, channel_id)
 

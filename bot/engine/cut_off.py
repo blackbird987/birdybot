@@ -23,7 +23,8 @@ from datetime import datetime, timedelta, timezone
 from bot import config, replay_queue
 from bot.claude.runner.session_files import last_line_at
 from bot.claude.types import (
-    CUT_OFF_ENDS_ORIGINS, CUT_OFF_TWICE_MESSAGE, Instance, InstanceOrigin, InstanceStatus,
+    CHAIN_ONLY_ORIGINS, CUT_OFF_ENDS_ORIGINS, CUT_OFF_TWICE_MESSAGE, Instance, InstanceOrigin,
+    InstanceStatus,
 )
 from bot.platform.base import RequestContext
 from bot.textutil import parse_iso_utc
@@ -37,10 +38,6 @@ MAX_AGE = timedelta(hours=48)
 GOES_ON_TEXT = "Cut off by a restart of the bot. It goes on by itself."
 STOPPED_TEXT = CUT_OFF_TWICE_MESSAGE
 CANCELLED_TEXT = "Cut off by a restart of the bot. Going on by itself was cancelled."
-
-# Steps that exist only inside a chain. Without that chain nothing reads what
-# they come back with.
-_CHAIN_ONLY_ORIGINS = frozenset({InstanceOrigin.PLAN_CHECK, InstanceOrigin.PLAN_CHECK_APPLY})
 
 # What stands in front of a newer message that takes "carry on" along.
 _WITH_NEWER = f"{config.CUT_OFF_NOTE}\n\n{config.CUT_OFF_NEW_MESSAGE}\n\n"
@@ -90,12 +87,19 @@ def carry(ctx: RequestContext, new_inst: Instance) -> None:
 
     Called where a run is created, before it starts. The old run is done with
     from here on, also when the new one fails.
+
+    A run that a usage limit stopped is handed over the same way, but
+    ``continues`` stays empty for it: a run that has it set does not go on again
+    after a restart, and nothing was cut off here yet.
     """
     new_inst.channel_id = ctx.channel_id
+    if ctx.step_tries:
+        new_inst.cooldown_retries = ctx.step_tries
     old = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
     if old is None:
         return
-    new_inst.continues = old.id
+    if old.cut_off:
+        new_inst.continues = old.id
     # Who waits for it did not change. The request that replays a step has no
     # source that says so.
     new_inst.unattended = new_inst.unattended or old.unattended
@@ -141,7 +145,18 @@ def note(ctx: RequestContext) -> str:
     if not ctx.cut_off_id or ctx.cut_off_told:
         return ""
     ctx.cut_off_told = True
-    return f"{config.CUT_OFF_NOTE}\n\n"
+    text = config.LIMIT_STOPPED_NOTE if by_limit(ctx) else config.CUT_OFF_NOTE
+    return f"{text}\n\n"
+
+
+def by_limit(ctx: RequestContext) -> bool:
+    """Is the run this request carries on one that a usage limit stopped?
+
+    Every text that tells why the work stopped asks this, so nobody reads of a
+    restart that never was.
+    """
+    run = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
+    return run is not None and not run.cut_off
 
 
 def goes_on(ctx: RequestContext, result: Instance | None) -> bool:
@@ -157,6 +172,7 @@ def forget(ctx: RequestContext) -> None:
     """The work that was cut off is done. What follows is new work."""
     ctx.cut_off_id = None
     ctx.cut_off_told = False
+    ctx.step_tries = 0
 
 
 def _settle(inst: Instance, state: str) -> None:
@@ -400,7 +416,7 @@ def _plan(store, waiting: list[Instance]) -> list[Instance]:
             ended.append((inst, "it is too long ago"))
         elif thread_id is None:
             ended.append((inst, "its thread is not known"))
-        elif inst.origin in _CHAIN_ONLY_ORIGINS:
+        elif inst.origin in CHAIN_ONLY_ORIGINS:
             ended.append((inst, "its chain is gone"))
         else:
             entry = _entry_for(inst, thread_id, threads[thread_id])

@@ -46,7 +46,7 @@ import test_usage_gate as gate  # noqa: E402
 import verify_fleet_sim as fs  # noqa: E402
 from bot import app, autonomy, replay_queue  # noqa: E402
 from bot.claude.types import (  # noqa: E402
-    Instance, InstanceOrigin, InstanceStatus, InstanceType, RunResult,
+    LIMIT_WAIT, Instance, InstanceOrigin, InstanceStatus, InstanceType, RunResult,
 )
 from bot.discord import (  # noqa: E402
     fleet, idle, interactions, orchestrator as orch, prompt_review, thread_ctx, usage_gate,
@@ -489,11 +489,18 @@ async def case_cooldown_retry() -> None:
         store.update_instance(inst)
         return inst
 
-    wake, typed, step = parked(True, "s1"), parked(False, "s2"), parked(True, "s3")
-    store.set_autopilot_chain("s3", ["verify"])
+    wake, typed, step = parked(True, "s1"), parked(False, "s2"), parked(True, "s-reviewer")
+    store.set_autopilot_chain("s3", ["plan_check", "build"])
+    check(await app._brake_holds_retry(store, step), "no chain waits for the run yet, so it is held")
+    store.set_autopilot_chain_status("s3", "paused", reason=LIMIT_WAIT, stopped_run=step.id)
     check(await app._brake_holds_retry(store, wake), "the retry of a wake waits")
     check(not await app._brake_holds_retry(store, typed), "the retry of a typed message goes")
-    check(not await app._brake_holds_retry(store, step), "a retry in the middle of a chain goes")
+    check(not await app._brake_holds_retry(store, step),
+          "the retry a chain waits for goes, also when the run has a session of its own")
+    other = parked(True, "s3")
+    check(await app._brake_holds_retry(store, other),
+          "another unattended run in the chain's session waits, the chain does not wait for it")
+    store._instances.pop(other.id)
     old = Instance.from_dict({k: v for k, v in wake.to_dict().items() if k != "unattended"})
     check(old.unattended is False and not await app._brake_holds_retry(store, old),
           "a record from before this field counts as attended")

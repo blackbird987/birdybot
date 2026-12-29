@@ -252,24 +252,32 @@ async def cut_off_release(ctx: RequestContext) -> CutOffRelease | None:
 
 def cut_off_release_text(
     found: CutOffRelease, *, in_chain: bool, merge_follows: bool = True,
+    by_limit: bool = False,
 ) -> str:
-    """Why a cut-off release does not run again, and what a person does next."""
+    """Why a cut-off release does not run again, and what a person does next.
+
+    ``by_limit``: a usage limit stopped it, or an account that could not be used,
+    and no restart. The limit card said which of the two.
+    """
     commit = f"{found.version} (`{found.commit[:7]}`)"
     if found.state == "tagged":
-        return f"The release of {commit} was finished before the restart. It has its tag."
+        before = "its run was stopped" if by_limit else "the restart"
+        return f"The release of {commit} was finished before {before}. It has its tag."
     if found.state == "untagged":
         after = ("Continue goes on with the merge, which sets the tag."
                  if in_chain and merge_follows else
                  "The merge sets the tag." if in_chain else
                  f"If it is right, set the tag: `git tag {found.version} {found.commit[:7]}`.")
-        return (f"The restart came after the release commit of {commit} and before its tag, "
+        came = "The release was stopped" if by_limit else "The restart came"
+        return (f"{came} after the release commit of {commit} and before its tag, "
                 f"so the release is not run again. Look at that commit first. {after}")
     again = ("then tap Continue to run the release step again." if in_chain
              else "then start `/release` again.")
+    cut = "The release was stopped" if by_limit else "The restart cut the release off"
     if found.state == "dirty":
-        return ("The restart cut the release off halfway: files were changed and not committed. "
+        return (f"{cut} halfway: files were changed and not committed. "
                 f"It is not run again over them. Commit or undo them, {again}")
-    return ("The restart cut the release off, and git could not say how far it got. "
+    return (f"{cut}, and git could not say how far it got. "
             f"It is not run again blindly. Look at the branch, {again}")
 
 
@@ -283,8 +291,9 @@ async def on_release_chain(
     Reuses RELEASE_PROMPT (the same prompt /release uses) so behavior matches
     the manual command. Defaults to `patch` bump.
 
-    A ``CutOffRelease`` means that nothing ran: a restart had cut this step off,
-    and git says that it is done, or that a person has to look first.
+    A ``CutOffRelease`` means that nothing ran: a restart had cut this step off, or
+    a usage limit had stopped it, and git says that it is done, or that a person
+    has to look first.
     """
     prompt = config.RELEASE_PROMPT.format(version_hint="patch")
     cfg = SpawnConfig(

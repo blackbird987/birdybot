@@ -11,11 +11,11 @@ import asyncio
 import logging
 from pathlib import Path
 
-from bot import config, paths, replay_queue
+from bot import chain_again, config, paths, replay_queue
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
-from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import cut_off
+from bot.claude.types import InstanceOrigin
+from bot.engine import cut_off, limit_wait
 from bot.engine.pending import PendingPrompt
 from bot.platform.base import ButtonSpec, NotificationService
 from bot.store.state import StateStore
@@ -180,19 +180,6 @@ async def cleanup_orphan_messages(
                 log.debug("Orphan message cleanup failed for %s", inst.id, exc_info=True)
 
 
-def _find_last_completed_instance(store, session_id: str):
-    """Find the most recent COMPLETED instance for a session.
-
-    Returns the last successfully completed step — the one whose output
-    the next chain step should build upon.  Skips FAILED instances
-    (which include the interrupted step marked by mark_orphans).
-    """
-    for inst in store.list_instances(all_=True):
-        if inst.session_id == session_id and inst.status == InstanceStatus.COMPLETED:
-            return inst
-    return None
-
-
 async def resume_interrupted_chains(
     store, discord_bot, drain_callback_channel_ids: set[str],
 ) -> None:
@@ -212,7 +199,6 @@ async def resume_interrupted_chains(
     """
     from datetime import datetime, timedelta, timezone
 
-    from bot.engine import chain_runner
     from bot.engine.chain_git import read_cut_off_release
     from bot.engine.cmd_state import _get_channel_lock
     from bot.engine.release_steps import cut_off_release_text
@@ -297,6 +283,11 @@ async def resume_interrupted_chains(
 
         thread_id, info = lookup
 
+        # The bot stopped between a limit and the pause it asks for. The planned
+        # retry is stored on the run, and the retry loop takes it up from there.
+        if limit_wait.stopped_meanwhile(store, session_id, thread_id):
+            continue
+
         # Skip sessions whose thread has a callback in the drain queue
         if thread_id in drain_callback_channel_ids:
             log.info(
@@ -310,8 +301,7 @@ async def resume_interrupted_chains(
             twice.append((session_id, steps, thread_id, info, run))
             continue
 
-        # Find the last COMPLETED instance to use as source
-        source = _find_last_completed_instance(store, session_id)
+        source = chain_again.step_source(store, session_id)
         if not source:
             log.warning(
                 "No completed instance for interrupted chain session %s — clearing",
@@ -321,6 +311,10 @@ async def resume_interrupted_chains(
             cut_off.stop(store, run, "its chain has no completed step")
             continue
 
+        if run is None:
+            # It was going on after a usage limit, and the bot stopped before a
+            # new run was there to carry the stopped one on.
+            run = store.get_instance(meta.get("stopped_run") or "")
         ready.append((session_id, steps, thread_id, info, source, run))
 
     async def _stop_one(session_id, steps, thread_id, info, run) -> None:
@@ -372,11 +366,7 @@ async def resume_interrupted_chains(
             session_id, thread_id, steps,
         )
 
-        ctx = discord_bot._ctx(thread_id, session_id=session_id, thread_info=info)
-        # Whoever started it. Without this a resumed chain mentions nobody when
-        # it stops or finishes, and the restart would cost the owner the news.
-        ctx.user_id = source.user_id
-        discord_bot._forums.attach_session_callbacks(ctx, info, thread_id)
+        ctx = chain_again.step_ctx(discord_bot, thread_id, info, session_id, source)
 
         # Notify user that chain is resuming
         try:
@@ -391,8 +381,7 @@ async def resume_interrupted_chains(
         async with lock:
             # A /chain sent while this waited for the lock supersedes the
             # interrupted chain and clears its queue (directives/chain.py).
-            # Re-running the steps read above would resurrect it. A limit retry
-            # that held the lock may also have paused it on the same step.
+            # Re-running the steps read above would resurrect it.
             meta = store.get_autopilot_chain_meta(session_id) or {}
             if (store.get_autopilot_chain(session_id) != steps
                     or meta.get("status") == "paused"):
@@ -402,27 +391,8 @@ async def resume_interrupted_chains(
                 )
                 cut_off.stop(store, run, "its chain changed before its turn came")
                 return
-            if run is not None and run.cut_off == "waiting":
-                ctx.cut_off_id = run.id
-            try:
-                # Re-run from chain[0], the interrupted step that never
-                # completed. This differs from resume_autopilot_chain(),
-                # which skips [0] (designed for needs_input pauses where
-                # [0] DID complete).
-                label, silent_close = store.get_chain_kwargs(session_id)
-                await chain_runner._run_autopilot_chain(
-                    ctx, source.id, None, steps, session_id,
-                    silent_close=silent_close,
-                    chain_label=label,
-                )
-            except Exception:
-                log.exception(
-                    "Failed to resume autopilot chain for session %s", session_id,
-                )
-            finally:
-                if run is not None and session_id not in cut_off.running_chains(store):
-                    cut_off.settle_released(store, run.id)
-                await discord_bot._after_turn(ctx, thread_id, dashboard=False)
+            await chain_again.run_step_again(
+                discord_bot, ctx, session_id, source, run, dashboard=False)
 
     outcomes = await asyncio.gather(
         *(_stop_one(*entry) for entry in twice),

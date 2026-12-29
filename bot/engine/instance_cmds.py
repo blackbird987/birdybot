@@ -12,7 +12,9 @@ from pathlib import Path
 
 from bot import config
 from bot.claude import sandbox
-from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, KillOutcome
+from bot.claude.types import (
+    CHAIN_ONLY_ORIGINS, Instance, InstanceOrigin, InstanceStatus, InstanceType, KillOutcome,
+)
 from bot.engine import (
     cut_off,
     lifecycle,
@@ -445,6 +447,18 @@ async def _start_retry(
     run_instance never binds, and that pairing is checked at every call site
     by scripts/test_cooldown_session_bind.py.
     """
+    if ctx.store.chain_stopped_at(inst.id):
+        # Beside its chain the bare prompt helps nobody, and the chain can only go
+        # on in its own thread. A retry there never gets here.
+        await ctx.messenger.send_text(
+            ctx.channel_id,
+            f"That is a step of a chain that waits in <#{inst.channel_id}>. Retry it there.")
+        return None
+    if inst.origin in CHAIN_ONLY_ORIGINS:
+        await ctx.messenger.send_text(
+            ctx.channel_id, "Only a chain can run that step, and its chain went on or has ended.")
+        return None
+
     if not pay_per_use and await refuse_if_over_budget(ctx):
         return None
 

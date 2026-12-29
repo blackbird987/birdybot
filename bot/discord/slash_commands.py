@@ -15,6 +15,7 @@ from bot import vault
 from bot.app_server.service import AppProblem
 from bot.discord import access as access_mod
 from bot.discord import channels
+from bot.discord import inbound
 from bot.discord import secret_door
 from bot.discord.access import (
     load_access_config, check_user_access, has_any_access,
@@ -187,6 +188,23 @@ def setup(bot: ClaudeBot) -> None:
     @app_commands.describe(target="Instance ID or name")
     async def cmd_retry(interaction: discord.Interaction, target: str):
         if await _refused(interaction):
+            return
+        channel_id = str(interaction.channel_id)
+        run = bot._store.get_instance(target.strip())
+        if run and run.channel_id == channel_id and bot._store.chain_stopped_at(run.id):
+            # Its chain goes on, under the thread's lock and with its callbacks:
+            # that is the button's way, and this command has neither.
+            await interaction.response.defer(ephemeral=True)
+            try:
+                await interaction.delete_original_response()  # it can run for hours
+            except discord.HTTPException:
+                pass
+            await inbound.run_starting_action(bot, inbound.Pressed(
+                channel_id=channel_id, user_id=interaction.user.id,
+                user_name=interaction.user.display_name,
+                access=bot._check_access(interaction.user.id, channel_id=channel_id),
+                action="retry", instance_id=run.id, source_msg_id=None,
+            ), interaction.channel)
             return
         await bot._run_slash(interaction, lambda ctx: commands.on_retry(ctx, target))
 

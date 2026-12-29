@@ -208,10 +208,14 @@ def _inst(iid, *, parent_id=None, session_id=None, status=InstanceStatus.FAILED,
 
 
 class _Store:
-    """The two store reads the stale-retry check makes."""
+    """The store reads the stale-retry check makes."""
 
     def __init__(self, instances=()) -> None:
         self.instances = {i.id: i for i in instances}
+        self.chains_stand_at: dict[str, str] = {}  # run id -> session of the chain
+
+    def chain_stopped_at(self, run_id):
+        return self.chains_stand_at.get(run_id)
 
     def get_instance(self, id_or_name):
         return self.instances.get(id_or_name)
@@ -951,6 +955,10 @@ async def case_stale_retry() -> None:
     _check("a text entry is never stale", stale_retry_reason(_entry("x"), store) is None)
     _check("a button step spawned off the original is not a re-run",
            stale_retry_reason(retry("x", "orig-f"), store) is None)
+    store.chains_stand_at = {"orig-b": "sb"}
+    _check("a chain still stands at the original: an answer typed in between does not count",
+           stale_retry_reason(retry("x", "orig-b"), store) is None)
+    store.chains_stand_at = {}
 
     bot = _Bot().use_recorders()
     bot._store = store

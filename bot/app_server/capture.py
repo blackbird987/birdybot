@@ -207,7 +207,7 @@ def _parked(store: Any, instances: list[Any], now: float, brake: Brake) -> list[
         why, until = "usage", _epoch(i.cooldown_retry_at)
         # As the retry loop decides it: only a turn nobody waited for, and never
         # one in the middle of a chain.
-        if brake.holding and (until or 0) <= now and i.unattended and not store.get_autopilot_chain(i.session_id):
+        if brake.holding and (until or 0) <= now and i.unattended and not store.chain_waiting_for(i.id):
             why, until = "brake", brake.lifts_at
         return Held(id=i.id, thread_id=str(i.cooldown_channel_id), why=why, prompt="",
                     asked_at=_epoch(i.finished_at) or _epoch(i.created_at) or now, until=until)
@@ -281,8 +281,9 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         chained=frozenset(store.get_all_autopilot_chains()),
         pending_merges=frozenset(store.list_pending_merges()),
         in_flight=branches_in_flight(),
+        # One that waits for a usage limit goes on by itself: nothing to tap.
         paused=frozenset(sid for sid, meta in store.list_autopilot_chain_meta().items()
-                         if meta.get("status") == "paused"),
+                         if meta.get("status") == "paused" and not store.waits_for_limit(sid)),
         key_requests=_key_requests(), deploys=_deploys(store, repos), questions=_questions(store),
         update=Update(carded, tuple(auto_update.carded_subjects(store))) if carded else None,
         desk=desk,

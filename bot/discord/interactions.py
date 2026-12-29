@@ -579,6 +579,8 @@ async def _handle_cancel_cooldown(
         await interaction.message.edit(content=tap.text, view=None)
     except Exception:
         await interaction.followup.send(tap.text)
+    if tap.after:
+        await tap.after()  # a chain waited for it: say where that stands now
 
 
 async def _handle_hold_merge(

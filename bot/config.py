@@ -1110,6 +1110,17 @@ CUT_OFF_NOTE = (
 )
 CUT_OFF_NEW_MESSAGE = "A newer message is waiting for you too. Take it into account:"
 
+# The same place in the prompt for a step of a chain that a usage limit stopped,
+# or an account that could not be used for a while (bot/engine/limit_wait.py).
+# It says nothing of a restart, because none of its files or commands were cut.
+LIMIT_STOPPED_NOTE = (
+    "[The previous run of this work was stopped before it was finished, because "
+    "the account had no usage left or could not be used for a while. That is over "
+    "now. Nothing was wrong with the work itself. Carry on where it stopped, do not "
+    "start over. First look at what is already there: `git status`, "
+    "`git log --oneline -10`, and the files you were changing.]"
+)
+
 # Same slot, same reasoning, different wall: prepended to the prompt of an
 # attempt auto-resumed after the memory guard reaped the previous one. Carries
 # the actual numbers because they are the whole content of the advice — "use
