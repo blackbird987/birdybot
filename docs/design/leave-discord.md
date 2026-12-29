@@ -22,15 +22,29 @@ Common to every build
 - Never test against the live bot, its ports or the real user manager.
 - Screens are checked at phone size and desktop size, 44 px targets, screen reader, reduced motion.
 
-Before this run: two bot faults are being fixed in a thread of their own. A usage limit makes a chain lose its remaining
-steps, and a session is called finished while its build still runs. Not repeated here. Build 1 starts once that fix is
-live, because both change the start of the bot and a limit during the run would lose steps. Build 0 touches none of that
-and starts at the go.
+Before this run, done in a thread of its own: v0.102.69 of 2026-12-29. A usage limit only pauses a chain, and a session is
+called finished only when nothing of its own is still coming. It has to be live before build 0 starts (one restart),
+because the run leans on both.
 
-## Build 0. Can the phone be pinged and shared to? (small)
+This run is also round 2 of the plan that came out of the video about goals (notifications, and a way in without Discord).
+It is done here and not a second time there. Round 3 of that plan (picking inside an answer, deciding by itself, a page
+with goals, a Play button) changes the same screens and comes after this run.
 
-Two answers only the owner's phone can give, and build 3 depends on them, so they come first. No public page that
-sends a real test push could be found.
+## Build 0. Saves that survive a power cut, and: can the phone be pinged and shared to? (small)
+
+**First the saving.** On 2026-12-29 at 22:22 the whole PC froze, and three small state files of another project came back
+empty. They were saved the way the bot saves its own: write a new file, put it in the place of the old one, and never ask
+the disk to finish. The bot was lucky.
+- Force the new file to disk before it takes the old one's place, in both writers (`state._write_payload` and
+  `fsutil.atomic_write_text`: waiting messages, paired devices). `fsutil`'s own text says `state.json` has this already; it
+  does not. Measure what it costs per save, since the bot saves on its own loop, and move it off the loop if it is felt.
+- A `state.json` that is empty or cannot be read never means "starting fresh" (`_load`). Today the bot comes up with no
+  projects and no sessions, and its next save writes that over the real file. One unknown status value is enough. It
+  has to keep the bad file next to it, take the last copy that does read (`state.bak`, written today and read by
+  nothing) and tell the owner how old it is. When no copy reads either: do not start, and leave the files alone.
+
+**Then the phone.** Two answers only the owner's phone can give, and build 3 depends on them, so they come early. No
+public page that sends a real test push could be found.
 1. The road for a ping, complete, without any rule about when: keys and encryption with the library that is already there
    (`cryptography`; RFC 8291 and 8292), sent with httpx. The browser's push service (Google's for Chrome) only sees an
    encrypted block, its size and the time. One key pair for the bot, stored 0600 next to the device list.
@@ -43,16 +57,14 @@ sends a real test push could be found.
    (finding `2026-12-28-the-own-app-installs-from-chrome-on-a-phone-that`), so the owner looks: take the app off the phone,
    install it again, tap "Send a test", and see whether the app is in the phone's share menu. What arrives there is
    only shown back, not sent.
-Done when: a scripted push service receives and decrypts the test ping. Then the owner's two answers.
+Done when: an empty, a cut-off and an unknown `state.json` each start with the last good copy, in a scratch folder; a
+scripted push service receives and decrypts the test ping. Then the owner's two answers.
 
 ## Build 1. A run that cannot get stuck (bot only, no screens)
 
 1. **A way back.** Nothing goes back today when a new version does not start: systemd starts the same broken code again
    every 10 seconds without end, and the bot, Discord, the app and the session that would repair it are all gone. No
    release since 12 November failed that way, but this run does twelve, unattended.
-   - First of all: a `state.json` that cannot be read must stop the start. Today the bot logs "starting fresh", comes up
-     with no projects and no sessions, and its next save writes that over the real file (`bot/store/state.py`, `_load`).
-     One unknown status value is enough. It has to refuse to start and leave the file alone.
    - Before a restart, in `_execute_pending_reboots` because every kind of planned restart ends there: the merged version
      is started once against a copy of `state.json`, without network, and has to read as many projects, sessions and
      threads as the live bot holds. If it fails there is no restart, and the owner is told.
@@ -343,17 +355,18 @@ shortcuts, other colours or a light look (the app is dark only), home-screen wid
   message the owner types there waits for it. This way the owner can talk, correct and stop all the time, and each build
   starts with a clean head.
 - A remark of the owner goes to the running build with `/reply` when it asks something, otherwise into the next build.
-- The bot's own "your child is done" is not enough: it comes after the child's first turn, before its chain has even started,
-  and a wave ends by itself after 45 minutes without a live child or after six hours, with only a button. So every
-  `/spawn` goes with a `/wake` in the same reply: after 4h, then every 90 minutes, looking whether the build is in master
-  and released. At most 25 wakes in a row are allowed: about two per build, so build 1 raises that limit for this run or
-  one turn halfway goes without a wake.
-- A child that asks something after its first turn only posts a button: each look also reads its thread's last answer and
-  answers with `/reply`.
+- Since v0.102.69 the bot itself wakes the app's thread once, when the whole chain of a build is over, with how it ended
+  (`spawn-wave-join.md`). That is the signal to go on. A build longer than six hours still reports, only later.
+- What that does not cover: a build that waits for the owner is only named after 45 minutes and wakes nobody. So every
+  `/spawn` still goes with a `/wake` in the same reply, after 5h and then every 5h, as a safety net: it reads the thread's
+  last answer, answers with `/reply` what is not the owner's to decide, and looks whether the build is in master and
+  released. The bot allows 25 wakes in a row. A turn without one starts that count again, best the turn that asks for a
+  restart, because the restart note brings the thread back by itself.
 - A refused `/spawn` wakes nobody, and restart notes of several sessions go to the last one that asked: the `/wake` in the
   same reply catches both.
-- Then: preflight, start test, the restart note AND a fallback `/wake` of 2h in the same reply. After the restart: logs, smoke
-  test, this build's own live check, a report of at most five lines with a picture of what is new, the next `/spawn`.
+- Then: preflight, start test, the restart note and, except where the count above needs it, a fallback `/wake` of 2h in the
+  same reply. After the restart: logs, smoke test, this build's own live check, a report of at most five lines with a
+  picture of what is new, the next `/spawn`.
 - Not merged: first look whether a run waits on the usage limit; that is not a failure, wait on. Otherwise read why and fix
   it with a new chain, once. A second failure of the same thing stops the run and says so.
 - The bot went back to an older version by itself: the run stops there and says so.
