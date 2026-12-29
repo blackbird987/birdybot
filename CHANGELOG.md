@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.68, What a restart cuts off goes on by itself (2026-12-29)
+
 ### Added
 - **What a restart or a crash cuts off goes on by itself.** On 2026-12-28 everything on the computer was stopped at once, and not one session went on afterwards: the bot had noted them all as failed. Now a session that is cut off carries on after the start, in its own conversation and with its half-finished files, and is told to look first at what was already done. That holds for a message, a build, a review, a phase of a larger build, a button step and every step of a chain, and for the first message of a new thread. A session that had not begun yet gets its message again.
 - **At most once in a row.** Work that is cut off again while it carries on stays stopped and says so, because it may be what stops the bot.
