@@ -132,7 +132,10 @@ also absorbs waves from before the join existed.
   merged and as which commit, discarded, the branch waits for the owner's Merge or Discard, the
   merge failed, stopped at which step. With it the text of the end card and the reports that
   matter: first answer, build, final check. Read from the runs, the end cards, open merges and
-  git. When git gives no answer it says that, and guesses nothing.
+  git. When git gives no answer it says that, and guesses nothing. The branch name on a run can
+  be out of date, because a session can merge or delete a branch by hand, so git is asked first
+  whether the branch is still there. A branch that is gone never "waits for the owner". On
+  2026-12-29 one that a session had deleted was still named on four runs of a real thread.
 - **Helper runs are nobody's turn.** `types.NOT_A_TURN` (reviewers, the end card, the judge and
   so on) keeps them out of a child's state and result. `lifecycle._NOT_A_TURN_ORIGINS` is
   shorter on purpose: those also run without holding the thread.

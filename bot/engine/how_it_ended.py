@@ -62,7 +62,7 @@ async def of_thread(
     if not ended:
         return Ending(files=files)
     record = _end_card(store, thread_id, runs)
-    how = ["" if record else _stopped_at(runs.newest), await _branch(store, thread_id, runs)]
+    how = ["" if record else _stopped_at(runs.newest), await _branch(store, runs)]
     return Ending("; ".join(h for h in how if h), _card_words(record, runs.card), files)
 
 
@@ -131,35 +131,50 @@ def _stopped_at(last: Instance) -> str:
     return f"stopped {'after' if done else 'at'} {step}"
 
 
-async def _branch(store, thread_id: str, runs: WorkRuns) -> str:
+async def _branch(store, runs: WorkRuns) -> str:
     """What became of its branch, or "" when it never had one."""
-    failed = store.get_pending_merge_by_channel(thread_id)
-    if failed is not None:
-        target = failed[1].get("target") or "the main branch"
-        return f"its merge into {target} failed and waits for the owner"
-
-    # A merge and a discard both take the name off every run that had it.
-    live = next((run for run in reversed(runs.turns) if run.branch), None)
-    if live is not None:
-        target = live.original_branch or "HEAD"
-        if await asyncio.to_thread(_GIT.ahead, live.repo_path, target, live.branch) == 0:
-            return f"its branch {live.branch} has nothing that {target} does not have"
-        if store.get_scheduled_merge_by_session(live.session_id):
-            return f"its branch {live.branch} is merged soon, unless the owner holds it"
-        return f"its branch {live.branch} waits for the owner's Merge or Discard"
-
+    told: list[str] = []
+    not_gone: set[str] = set()
+    # A merge and a discard by the bot take the name off every run that had it. A name
+    # that is left can still be out of date: a session can merge or delete by hand.
+    for name, run in reversed({run.branch: run for run in runs.turns if run.branch}.items()):
+        there = await asyncio.to_thread(_GIT.branch_exists, run.repo_path, name)
+        if there is False:
+            continue
+        not_gone.add(name)
+        told.append(await _open_branch(store, run) if there
+                    else f"git could not say what became of its branch {name}")
     built = runs.build or next((run for run in runs.turns if run.original_branch), None)
-    if built is None or not built.original_branch:
-        return ""
+    if built is not None and built.original_branch and built.branch not in not_gone:
+        ids = {run.id for run in runs.turns}
+        told.insert(0, await asyncio.to_thread(_gone_branch, built, ids))
+    return "; ".join(told)
+
+
+async def _open_branch(store, run: Instance) -> str:
+    """What a branch that git still has is waiting for."""
+    name, target = run.branch, run.original_branch or "HEAD"
+    # By its name: a failed merge that was put right by hand stays on record.
+    if any(failed.get("branch") == name for failed in store.list_pending_merges().values()):
+        return f"its merge into {target} failed and waits for the owner"
+    if await asyncio.to_thread(_GIT.ahead, run.repo_path, target, name) == 0:
+        return f"its branch {name} has nothing that {target} does not have"
+    if store.get_scheduled_merge_by_session(run.session_id):
+        return f"its branch {name} is merged soon, unless the owner holds it"
+    return f"its branch {name} waits for the owner's Merge or Discard"
+
+
+def _gone_branch(built: Instance, run_ids: set[str]) -> str:
+    """What became of the branch of a build that git does not have any more."""
     target = built.original_branch
-    merge = await asyncio.to_thread(
-        _merge_of, built.repo_path, target, {run.id for run in runs.turns},
-        since=parse_iso_utc(built.created_at))
+    merge = _merge_of(built.repo_path, target, run_ids, since=parse_iso_utc(built.created_at))
     if merge is None:
         return f"git could not say whether its branch was merged into {target}"
-    if not merge:
-        return f"discarded: its branch is gone and {target} has no merge of it"
-    return f"merged into {target} as {merge}"
+    if merge:
+        return f"merged into {target} as {merge}"
+    if built.branch:    # not taken away by the bot: nothing says that it was a discard
+        return f"its branch {built.branch} is gone and {target} has no merge commit of it"
+    return f"discarded: its branch is gone and {target} has no merge of it"
 
 
 def _merge_of(repo: str, target: str, run_ids: set[str], *, since) -> str | None:
@@ -167,13 +182,15 @@ def _merge_of(repo: str, target: str, run_ids: set[str], *, since) -> str | None
 
     "" when there is none, None when git could not say. A branch is called after the
     run that began it, and the bot adds the run it merged on, so either one will do.
+    A session that merges by hand writes its own words after the name, or none.
     ``since`` keeps out the merge of an earlier build of the same thread.
     """
-    prefix = f"Merge {config.BRANCH_PREFIX}/"
+    prefix = f"{config.BRANCH_PREFIX}/"
     try:
         found = run_capture(
             ["git", "log", "--first-parent", "--merges", "-n", "500", "-F",
-             f"--grep={prefix}", "--format=%h %ct %s", f"refs/heads/{target}", "--"],
+             f"--grep=Merge {prefix}", f"--grep=Merge branch '{prefix}",
+             "--format=%h %ct %s", f"refs/heads/{target}", "--"],
             cwd=repo, timeout=10)
     except (OSError, subprocess.SubprocessError) as exc:
         log.warning("Could not look for a merge in %s: %s", repo, exc)
@@ -181,7 +198,8 @@ def _merge_of(repo: str, target: str, run_ids: set[str], *, since) -> str | None
     if found.returncode != 0:
         return None
     subject = re.compile(
-        rf"(?P<sha>\w+) (?P<at>\d+) {re.escape(prefix)}(?P<branch>\S+)(?: \(\[(?P<by>[^\]:]+))?")
+        rf"(?P<sha>\w+) (?P<at>\d+) Merge (?:branch ')?{re.escape(prefix)}(?P<branch>[^\s:']+)"
+        r"(?: \(\[(?P<by>[^\]:]+))?")
     for line in found.stdout.splitlines():
         merge = subject.match(line)
         if (merge and {merge["branch"], merge["by"]} & run_ids

@@ -1476,6 +1476,30 @@ class _Built:
         self.git("merge", "-q", "--no-ff", "-m", subject, self.BRANCH, at=at)
         self.drop_branch()
 
+    def by_hand(self, subject: str = "") -> None:
+        """The branch goes without the bot, so its runs still carry the name."""
+        if subject:
+            self.git("merge", "-q", "--no-ff", "-m", subject, self.BRANCH)
+        self.git("branch", "-q", "-D", self.BRANCH)
+
+    def second_build(self, *, merged: bool = True) -> None:
+        """A build after it with a branch of its own, t-7, merged by the bot or not yet."""
+        branch = f"{config.BRANCH_PREFIX}/t-7"
+        self.git("checkout", "-q", "-b", branch, self.main)
+        self.git("commit", "-q", "--allow-empty", "-m", "more work")
+        self.git("checkout", "-q", self.main)
+        if merged:
+            self.git("merge", "-q", "--no-ff", "-m", f"Merge {branch} ([t-8])", branch)
+            self.git("branch", "-q", "-D", branch)
+        left = None if merged else branch
+        self.step("t-7", "build", minutes_ago=3, branch=left)
+        self.step("t-8", "commit", minutes_ago=2, branch=left)
+
+    def failed_merge(self, run: str = "t-5", branch: str = BRANCH) -> None:
+        self.store.set_pending_merge(
+            run, session_id="s1", channel_id="101", repo_name="r", message="conflict",
+            branch=branch, target=self.main)
+
     def card(self, *, by: str = "t-5", **fields) -> None:
         """The end card, and the run that wrote its words."""
         self.store.put_recap("101", {
@@ -1496,6 +1520,8 @@ def _forget_the_build(work: _Built) -> None:
 
 _MERGED = "merged into {main} as {sha}"
 _DISCARDED = "discarded: its branch is gone and {main} has no merge of it"
+_GONE = "its branch claude-bot/t-2 is gone and {main} has no merge commit of it"
+_WAITS = "its branch claude-bot/t-2 waits for the owner's Merge or Discard"
 # What happened to the branch, and how the parent is told.
 _BRANCH_ENDINGS = [
     ("merged by the bot", lambda w: w.merge("Merge claude-bot/t-2 ([t-5])"), _MERGED),
@@ -1509,8 +1535,7 @@ _BRANCH_ENDINGS = [
      lambda w: w.merge("Merge claude-bot/t-25 ([t-51])"), _DISCARDED),
     ("discarded, after the merge of an earlier build of its own",
      lambda w: w.merge("Merge claude-bot/t-2 ([t-5])", minutes_ago=600), _DISCARDED),
-    ("still there", lambda w: None,
-     "its branch claude-bot/t-2 waits for the owner's Merge or Discard"),
+    ("still there", lambda w: None, _WAITS),
     ("still there without a commit",
      lambda w: w.git("branch", "-q", "-f", w.BRANCH, w.main),
      "its branch claude-bot/t-2 has nothing that {main} does not have"),
@@ -1519,28 +1544,58 @@ _BRANCH_ENDINGS = [
          "t-5", session_id="s1", channel_id="101", repo_name="r", branch=w.BRANCH,
          merge_at=_ahead(60)),
      "its branch claude-bot/t-2 is merged soon, unless the owner holds it"),
-    ("a merge that failed",
-     lambda w: w.store.set_pending_merge(
-         "t-5", session_id="s1", channel_id="101", repo_name="r", message="conflict",
-         branch=w.BRANCH, target=w.main),
+    ("a merge that failed", _Built.failed_merge,
      "its merge into {main} failed and waits for the owner"),
-    ("a second build with a branch of its own",
-     lambda w: (w.git("branch", f"{config.BRANCH_PREFIX}/t-7", w.BRANCH),
-                w.step("t-7", "build", minutes_ago=3, branch=f"{config.BRANCH_PREFIX}/t-7"),
-                w.step("t-8", "commit", minutes_ago=2, branch=f"{config.BRANCH_PREFIX}/t-7")),
-     f"its branch {config.BRANCH_PREFIX}/t-7 waits for the owner's Merge or Discard"),
+    ("a merge that failed and was then done by hand",
+     lambda w: (w.failed_merge(), w.by_hand("Merge claude-bot/t-2")), _MERGED),
+    ("merged and deleted by hand", lambda w: w.by_hand("Merge claude-bot/t-2"), _MERGED),
+    ("merged by hand, with words of its own",
+     lambda w: w.by_hand("Merge claude-bot/t-2: the login keeps its session"), _MERGED),
+    ("merged by hand, with the words git gives it",
+     lambda w: w.by_hand("Merge branch 'claude-bot/t-2'"), _MERGED),
+    ("merged by hand, with git's words on another branch than master",
+     lambda w: w.by_hand("Merge branch 'claude-bot/t-2' into main"), _MERGED),
+    ("deleted by hand", _Built.by_hand, _GONE),
+    ("deleted by hand, next to a merge of another thread by hand",
+     lambda w: w.by_hand("Merge branch 'claude-bot/t-25'"), _GONE),
+    ("a second build with a branch of its own", lambda w: w.second_build(merged=False),
+     f"{_WAITS.replace('t-2', 't-7')}; {_WAITS}"),
+    ("a second build with a branch of its own, after a failed merge that was done by hand",
+     lambda w: (w.second_build(merged=False), w.failed_merge(),
+                w.by_hand("Merge claude-bot/t-2")),
+     _WAITS.replace("t-2", "t-7")),
+    ("a second build whose merge failed too, after one that was done by hand",
+     lambda w: (w.second_build(merged=False), w.failed_merge(),
+                w.by_hand("Merge claude-bot/t-2"), w.failed_merge("t-8", "claude-bot/t-7")),
+     "its merge into {main} failed and waits for the owner"),
+    ("a second build that is merged, while the branch of the first still waits",
+     _Built.second_build, f"{_MERGED}; {_WAITS}"),
+    ("a second build that is merged, after one whose branch was deleted by hand",
+     lambda w: (w.by_hand(), w.second_build()), _MERGED),
+    ("a second build that failed before it had a branch, after one that still waits",
+     lambda w: w.step("t-7", "build", minutes_ago=3, status=InstanceStatus.FAILED,
+                      branch=None, original_branch=None),
+     f"stopped at build; {_WAITS}"),
+    ("a second build that failed before it had a branch, after one that was merged",
+     lambda w: (w.merge("Merge claude-bot/t-2 ([t-5])"),
+                w.step("t-7", "build", minutes_ago=3, status=InstanceStatus.FAILED,
+                       branch=None, original_branch=None)),
+     "stopped at build"),
     ("a target that git does not know",
      lambda w: (w.drop_branch(), w.git("branch", "-q", "-m", "trunk")),
      "git could not say whether its branch was merged into {main}"),
     ("a repository that is gone", lambda w: (w.drop_branch(), shutil.rmtree(w.repo)),
      "git could not say whether its branch was merged into {main}"),
+    ("a repository that is gone, with the branch still on its runs",
+     lambda w: shutil.rmtree(w.repo),
+     "git could not say what became of its branch claude-bot/t-2"),
 ]
 
 
 def test_how_the_branch_ended() -> None:
     print("\n[what became of a child's branch]")
     for what, happens, told in _BRANCH_ENDINGS:
-        for main in ("master", "main") if told == _MERGED else ("master",):
+        for main in ("master", "main") if _MERGED in told else ("master",):
             work = _Built(main)
             happens(work)
             sha = work.git("rev-parse", "--short", "HEAD") if work.repo.exists() else ""
