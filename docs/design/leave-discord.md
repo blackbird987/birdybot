@@ -1,6 +1,7 @@
 # Plan: the own app does everything the owner does in Discord today
 
-Written 2026-12-29, revised the same day after a critical read and again after a look at T3 Code (last section).
+Written 2026-12-29, revised the same day after a critical read, after a look at T3 Code (last section), and after reading
+its videos and release notes once more next to the finished plan.
 Status: waiting for the owner's go. **Discord stays on during the whole run and after it**, until the owner says they
 have worked from the app for a while. Nothing here switches Discord off.
 
@@ -19,7 +20,7 @@ Common to every build
 - State shape changes: `scripts/test_state_roundtrip.py`. Answer shape changes: `npm run schema` and
   `scripts/test_app_server.py --write`. Sample ids start with 90000000. The repo is public: nothing private.
 - Never test against the live bot, its ports or the real user manager.
-- Screens are checked at phone size and desktop size, light and dark, 44 px targets, screen reader, reduced motion.
+- Screens are checked at phone size and desktop size, 44 px targets, screen reader, reduced motion.
 
 Before this run: two bot faults are being fixed in a thread of their own. A usage limit makes a chain lose its remaining
 steps, and a session is called finished while its build still runs. Not repeated here. Build 1 starts once that fix is
@@ -97,7 +98,10 @@ Cause of "closed sessions stay": the list shows any thread whose last answer is 
 4. **On to the next one.** After sending, closing or putting off, the note that says so gets "Next: <title>", the
    first of the Inbox. Going back to the list stays what it is.
 5. **Later** gets an own time, at most 14 days away as now. "Until something new happens" is what Close does from this build
-   on, so it is not a second choice there.
+   on, so it is not a second choice there. And **"when my list is short"**: such a session comes back when three or fewer
+   stand in the Inbox, one at a time, the longest away first, and after 14 days in any case. It pings nobody, since
+   nothing happened in it. Today a put-off session only knows a time (`bot/engine/snooze.py`), so this is a second kind
+   of record there, decided by the bot and not by each device.
 6. **Nothing new is not news.** A check that runs by itself and finds nothing says so with a mark of its own at the end of its
    answer. Such an answer folds to one line and does not count as an answer: today every finished turn stamps
    `last_turn_at`, and that puts the session in the Inbox, ends a Later and brings a closed session back. So the
@@ -114,7 +118,11 @@ Cause of "closed sessions stay": the list shows any thread whose last answer is 
    remembered on the device. Quiet and hidden projects behind one line at the bottom. No polling per project. The desktop
    sidebar stays as it is.
 9. **Pins.** Pin or unpin any session from its menu; pinned ones stand on top of Projects and in the group the app already
-   draws. Stored by the bot, same on every device, never in Discord's pin slot.
+   draws. Stored by the bot, same on every device, never in Discord's pin slot. A pinned session stays in that group
+   while it works or waits, with its state on the row: today the group only holds pinned sessions in which nothing goes
+   on (`lib/sessions.ts`), so one that starts working drops into the folded line.
+10. **Several at once.** Hold a row to pick it, tap others, then Close or Later for all of them, with one Undo. What cannot be
+    closed just like that (an unmerged branch, work that runs) stays and is named.
 
 Tests: `test_waiting`, `test_app_server`, `test_app_actions`, `test_session_recap`, `test_state_roundtrip`, app tests.
 Done when: closing a session with and without an end card, on a copy of real state, removes it and a new answer brings it
@@ -129,7 +137,8 @@ survive a restart.
 2. **What pings:** exactly what lands in the Inbox, through the same rule (`waitingGroup` / `asks_for_owner`), once per item
    key. Not what works or waits by itself, not a check that found nothing new, not the session that is open on that device
    at that moment. Each ping: project, session, first line. A tap opens that session. Reading or answering it anywhere
-   takes the ping away.
+   takes the ping away. A setting per device: everything in the Inbox (the start), or only what asks for an answer or a
+   decision, without finished turns.
 3. **Quiet hours** hold pings; at the end of them one ping says how many came in.
 4. **Share to the app** from another app on the phone: a link, text or pictures. It opens a small screen: which project or
    session, and a line to add. (19 of the owner's messages in a week carried a link, 15 began with one.) Only after a yes
@@ -174,7 +183,7 @@ no way around the policy.
 
 Done when: scripted runs show interrupt, wait, change, cancel and both orders of a race (the run ends as the owner taps).
 
-## Build 5. Answering in fewer taps
+## Build 5. Answers written for the app, and answering in fewer taps
 
 Why: of 614 typed messages in a week 142 were five words or fewer, 49 of them a plain "go" or "yes".
 1. **A suggested reply**, grey in the empty message field. One tap puts it in, it can be changed, and it is never sent by
@@ -200,9 +209,23 @@ Why: of 614 typed messages in a week 142 were five words or fewer, 49 of them a 
    it arrived, never when the bot refused it; one at a time, in order. The bot knows the id of a message it already has,
    so nothing goes out twice. After an hour it asks first: the conversation may have moved on.
 6. **Links between sessions** in an answer open that session in the app. Today they are a bare number (20 answers in a week).
+7. **Answers written for the app.** Every session is still told to write for Discord: no tables, no lists inside lists, under
+   1,200 characters (`WORKING_CONTEXT` and the communication rules in `bot/config.py`). So the app, which draws tables
+   already, never gets one: of 1,551 answers since 22 December none has a table, and 942 were longer than 1,200
+   characters anyway.
+   - The new rule: the first lines stand on their own, the detail follows under headings. Tables and lists inside lists are
+     allowed. As short as the subject allows, without a number.
+   - The app folds what stands under a heading in a long answer, and shows the first lines and the headings.
+   - Marked blocks for a result, a warning and a decision, in the notation GitHub uses (`> [!WARNING]`), drawn in the colours
+     of `own-app.md` section 11: amber only for what needs the owner. Code gets colours too (approved in section 8, never
+     built).
+   - Discord's copy stays readable: tables are rewritten there when they are sent (`apply_discord_safety`). Lists inside
+     lists and marked blocks get the same, in that one place.
+   - The rule about text that is meant to be copied stays as it is.
 
 Done when: each works in a browser at phone size against a scripted bot; a suggested reply is gone after any later turn;
-a message written offline arrives exactly once, also when the answer to the first try was lost.
+a message written offline arrives exactly once, also when the answer to the first try was lost; one answer with a table, a
+list inside a list and each marked block reads well in the app and in Discord's copy.
 
 **After this build: look at real use.** Count what the owner still does in Discord and why, and put the rest in that
 order. A build that would not move that number can wait.
@@ -309,8 +332,9 @@ message and no run that hangs; the existing Discord tests still pass unchanged.
 - Trigger: the owner says so. The event log can count messages sent from the app against Discord, to help them see it.
 
 Still on the approved list (`own-app.md`, section 8) and not in this run: changes line by line with remarks, catch-up screen,
-swiping through what waits, timeline, machine panel, side by side, redo with another model, buttons on a ping, reading
-answers aloud, keyboard shortcuts, home-screen widget.
+swiping through what waits, timeline, machine panel, side by side, redo with another model, model and effort per message
+(they can be set per session), a project's findings on its page, buttons on a ping, reading answers aloud, keyboard
+shortcuts, other colours or a light look (the app is dark only), home-screen widget.
 
 ## How it runs by itself
 
@@ -354,25 +378,31 @@ answers aloud, keyboard shortcuts, home-screen widget.
 
 ## What came from T3 Code, and what did not
 
-Looked at on 2026-12-29: two videos from start to end, words and pictures (a review after 30 days,
-https://youtu.be/zTQ3ChkfFI8, and the maker's own, https://youtu.be/vndWIXZtD1A), its user docs and the highlights of
-three releases. Both videos are about T3 Code, the app around Claude Code and Codex. T3 Chat is another product; its own
-pages could only partly be read. The code (`pingdotgg/t3code`) is MIT, so small pieces may be used with its notice, not
-the name or logo. Nothing of it was run.
+Looked at on 2026-12-29: two videos from start to end, all words and a series of stills (a user's follow-up after
+two weeks, https://youtu.be/zTQ3ChkfFI8, and the maker's own, https://youtu.be/vndWIXZtD1A), its user docs, and the
+release notes of v0.1.3 to v0.1.18 for new features. GitHub cuts off the longest of those lists (v0.1.10, .12, .14, .16,
+.17 and .18), so a small feature can still be missing. Both videos are about T3 Code, the app around Claude Code
+and Codex. T3 Chat is another product; its own pages could only partly be read. The code (`pingdotgg/t3code`) is MIT, so
+small pieces may be used with its notice, not the name or logo. Nothing of it was run.
 
 The app already had: finished steps folded to one line, older turns as one line with the own prompt as title, branching
 from any answer, putting off with undo, steps and time of a working session, families of sessions, drafts, pictures and
 voice, going on at a limit's reset.
 
-**Taken:** next one after an answer, undo, own time for Later, quiet checks, rename (build 2); share to the app (3); waiting
-messages that can be changed, the current step in sight (4); suggested reply, reply to a piece, where are we, how full,
-sending by itself after a lost connection, links between sessions (5); forecast (7); pages (10).
+**Taken:** next one after an answer, undo, own time for Later, "when my list is short" (its maker wants that one and does not
+have it yet), quiet checks, rename, pins that stay in sight, several at once (build 2); share to the app, pings only for
+what asks something (3); waiting messages that can be changed, the current step in sight (4); suggested reply, reply to a
+piece, where are we, how full, sending by itself after a lost connection, links between sessions (5); forecast (7);
+pages (10).
 
 **Later:** changes line by line with remarks (no tap on a diff in eight days), reading aloud, a question on the side (a
 branch does it), everything a session made in one list, keyboard shortcuts and a command field (nobody works from the PC
-app yet), another session as context for a message, one door for other tools.
+app yet), another session as context for a message, one door for other tools, drawing on a picture before sending it (the
+phone's own screenshot editor does it), own groups of sessions across projects (first see what pins and families do), a
+line in the conversation where the model changed, and work that only runs on usage that would be left over before the
+weekly reset (an idea from the video, not a feature there; the forecast of build 7 comes first).
 
-**Not taken:** a live progress notification on Android (needs a native app, which the phone does not allow), themes, guest
+**Not taken:** a live progress notification on Android (needs a native app, which the phone does not allow), guest
 links, other model providers, issue trackers, a terminal, a yearly overview, moving a session to another machine
 (`peer-link.md` leaves that undone), a standing "chief" session (a pinned session can already start and follow others),
 putting a session away by itself after a merge (its maker says in the video that things got lost that way).
