@@ -5,6 +5,9 @@ own. Section 5 says what is built. This is the reference a later session reads
 before starting on the next part, so the reasons stay with the plan. Section 11
 holds the design rules the screens follow.
 
+What is still missing before the owner can leave Discord, build by build, is in
+`leave-discord.md` (2026-12-29).
+
 ## 1. Goal
 
 The owner's words (2026-12-11): "I wanna do everything that I am currently

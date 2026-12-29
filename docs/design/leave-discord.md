@@ -1,0 +1,378 @@
+# Plan: the own app does everything the owner does in Discord today
+
+Written 2026-12-29, revised the same day after a critical read and again after a look at T3 Code (last section).
+Status: waiting for the owner's go. **Discord stays on during the whole run and after it**, until the owner says they
+have worked from the app for a while. Nothing here switches Discord off.
+
+This file is the plan and the only copy of it. Thread ids, usage figures and other private notes for the run are in
+`data/mockups/leave-discord/run-notes.md` (not in git). When a build is live, write its date behind its title here.
+
+A small build first and then eleven, one after the other. Each runs in a thread of its own, spawned from the app's
+thread, as `/chain preset=ship` (plan check, build, review, final check, release, merge). Then, from the app's thread: one
+restart, a check on the live bot, a report, the next build.
+
+Common to every build
+- Read first: `CLAUDE.md`, `app-server.md`, `own-app.md` section 11, `app/README.md` and the design note of whatever is
+  touched. Update those in the same commit, plus CHANGELOG under [Unreleased].
+- Every new power for a paired device is written down in `app-server.md` under "What a lost phone can do".
+- Every offer comes from live state, by the function that is asked again at the tap, with the id of what was shown.
+- State shape changes: `scripts/test_state_roundtrip.py`. Answer shape changes: `npm run schema` and
+  `scripts/test_app_server.py --write`. Sample ids start with 90000000. The repo is public: nothing private.
+- Never test against the live bot, its ports or the real user manager.
+- Screens are checked at phone size and desktop size, light and dark, 44 px targets, screen reader, reduced motion.
+
+Before this run: two bot faults are being fixed in a thread of their own. A usage limit makes a chain lose its remaining
+steps, and a session is called finished while its build still runs. Not repeated here. Build 1 starts once that fix is
+live, because both change the start of the bot and a limit during the run would lose steps. Build 0 touches none of that
+and starts at the go.
+
+## Build 0. Can the phone be pinged and shared to? (small)
+
+Two answers only the owner's phone can give, and build 3 depends on them, so they come first. No public page that
+sends a real test push could be found.
+1. The road for a ping, complete, without any rule about when: keys and encryption with the library that is already there
+   (`cryptography`; RFC 8291 and 8292), sent with httpx. The browser's push service (Google's for Chrome) only sees an
+   encrypted block, its size and the time. One key pair for the bot, stored 0600 next to the device list.
+2. The subscription belongs to the paired device and dies with it on every path (forget, replaced, gone at the push
+   service: 404 or 410). Never logged, never in the devices answer.
+3. A service worker with push, click and the one address of point 5, nothing else, so it cannot serve an old version of the
+   app.
+4. In the app: "Turn on notifications" and "Send a test".
+5. The manifest gets a share target with one address. The app cannot read whether Chrome made a real app or a shortcut
+   (finding `2026-12-28-the-own-app-installs-from-chrome-on-a-phone-that`), so the owner looks: take the app off the phone,
+   install it again, tap "Send a test", and see whether the app is in the phone's share menu. What arrives there is
+   only shown back, not sent.
+Done when: a scripted push service receives and decrypts the test ping. Then the owner's two answers.
+
+## Build 1. A run that cannot get stuck (bot only, no screens)
+
+1. **A way back.** Nothing goes back today when a new version does not start: systemd starts the same broken code again
+   every 10 seconds without end, and the bot, Discord, the app and the session that would repair it are all gone. No
+   release since 12 November failed that way, but this run does twelve, unattended.
+   - First of all: a `state.json` that cannot be read must stop the start. Today the bot logs "starting fresh", comes up
+     with no projects and no sessions, and its next save writes that over the real file (`bot/store/state.py`, `_load`).
+     One unknown status value is enough. It has to refuse to start and leave the file alone.
+   - Before a restart, in `_execute_pending_reboots` because every kind of planned restart ends there: the merged version
+     is started once against a copy of `state.json`, without network, and has to read as many projects, sessions and
+     threads as the live bot holds. If it fails there is no restart, and the owner is told.
+   - The last version known to be good is remembered, with a copy of `state.json` from before the restart. A version is
+     good after ten minutes up. A planned restart inside those ten minutes and an outage of Discord do not count as a
+     failed start.
+   - Going back is done from outside the bot's own code. First choice: systemd's own limit (`StartLimitBurst` and
+     `OnFailure=`, switched off today with `StartLimitIntervalSec=0`) that starts a small rescue unit. A hang counts too,
+     through the watchdog. If a wrapper is used after all it has to exec the bot (the watchdog looks at the pid) and
+     pass exit code 3 through.
+   - The old version needs the real data folder: `DATA_DIR=data` in `.env` is taken from the working directory and `.env`
+     wins over the environment, so a copy in another folder would come up empty.
+   - It never throws away a commit or an uncommitted change in the main checkout, and master stays checked out.
+   - The bot that comes up tells the owner, and the run stops there.
+2. **A wake that comes due between two steps of a chain** holds up every schedule, wake and watch of all threads until that
+   chain ends (`app.on_self_wake` only looks at a running instance, then `_replay_to_thread` waits on the channel lock,
+   and `scheduler._execute_schedule` awaits it inline). It has to answer "busy" when the lock is held, like
+   `app_actions._on_offer` does.
+3. **A first post to Discord that fails** leaves the run marked as working for ever (`query.py` around 466,
+   `step_spawn.py` around 322 and 420). The run goes on, or ends as failed, but never stays.
+
+Done when: a version that crashes, one that hangs and one that cannot read the state each end with the old version up and
+the state file whole, in a scratch folder with a stand-in for systemd's part. Then once by hand on the live unit, only
+its settings read back, no crash provoked.
+
+## Build 2. A list that's right, and quick to work through
+
+Cause of "closed sessions stay": the list shows any thread whose last answer is newer than the owner's last message
+(`waiting._your_turn`). Close changes neither, and only marks the thread when it has an end card.
+1. **Close.** Store the moment the OWNER closed a thread, also without an end card (`recap.on_close_tap` and the app's
+   close; never `recap.close_thread`, which the bot itself calls). `collect()` drops every item of that thread that is not
+   newer than the close, in the same place as a snooze (`_put_off`). In `model._what_was_said` "closed" wins over
+   `your_turn`, failed and killed when it is newer. Something new brings the session back. Merge and Discard count as the
+   owner's answer unless something else is open. An unmerged branch is still warned about before closing and still listed
+   on the project's page (finding `2026-11-20-held-branches-were-never-discarded`).
+2. **Undo after closing**, in the same note where Later has it. A close empties the end card's open items, takes its buttons
+   away and archives the thread (`recap.py`), and none of that can be put back. So the session
+   leaves the list at once and the rest happens when the time for Undo is over. A restart in between carries the close
+   out, it does not lose it.
+3. **Closing the head of a family** offers "and the 4 sessions it started that are finished", by name and project. Only
+   sessions it spawned, never what the owner branched off (`_find_families` counts those too), and none with an unmerged
+   branch, or that works, waits, failed or was stopped.
+4. **On to the next one.** After sending, closing or putting off, the note that says so gets "Next: <title>", the
+   first of the Inbox. Going back to the list stays what it is.
+5. **Later** gets an own time, at most 14 days away as now. "Until something new happens" is what Close does from this build
+   on, so it is not a second choice there.
+6. **Nothing new is not news.** A check that runs by itself and finds nothing says so with a mark of its own at the end of its
+   answer. Such an answer folds to one line and does not count as an answer: today every finished turn stamps
+   `last_turn_at`, and that puts the session in the Inbox, ends a Later and brings a closed session back. So the
+   decision "is this news" comes once, before that stamp. Half of it exists: a turn that says only `[TURN_COMPLETE]`
+   posts no card, but is stamped. The mark counts only on turns the bot started itself, never the wording, and no mark
+   means news. A failed check is always news. (135 answers of this kind in a week, after 35 of them the owner did
+   something.)
+7. **Rename a session.** The app has no way to do it, and a rename in Discord never reaches the app. The bot's own name comes
+   first (`topic`) and is kept from the automatic title; then Discord's, in the background and through the code that
+   keeps the family mark and the sleep mark, because Discord allows two renames in ten minutes and none on an archived
+   thread.
+8. **Projects.** Home gets a switch: Inbox | Projects. Projects lists every project; a row folds open in place and shows its
+   five latest sessions plus whatever is active, with "All sessions" below. Order frozen while a row is open. Open rows
+   remembered on the device. Quiet and hidden projects behind one line at the bottom. No polling per project. The desktop
+   sidebar stays as it is.
+9. **Pins.** Pin or unpin any session from its menu; pinned ones stand on top of Projects and in the group the app already
+   draws. Stored by the bot, same on every device, never in Discord's pin slot.
+
+Tests: `test_waiting`, `test_app_server`, `test_app_actions`, `test_session_recap`, `test_state_roundtrip`, app tests.
+Done when: closing a session with and without an end card, on a copy of real state, removes it and a new answer brings it
+back; undo within its time leaves everything as it was; a check with the mark changes nothing in any list and one without it
+does; five random projects open with the right sessions; a pin and a name
+survive a restart.
+
+## Build 3. Pings, and sharing to the app
+
+1. The phone said no to the test of build 0: this build becomes a count on the app's icon and a sound while the app is open,
+   if the phone allows those, and pings stay with Discord until there is another road. No answer yet: go on.
+2. **What pings:** exactly what lands in the Inbox, through the same rule (`waitingGroup` / `asks_for_owner`), once per item
+   key. Not what works or waits by itself, not a check that found nothing new, not the session that is open on that device
+   at that moment. Each ping: project, session, first line. A tap opens that session. Reading or answering it anywhere
+   takes the ping away.
+3. **Quiet hours** hold pings; at the end of them one ping says how many came in.
+4. **Share to the app** from another app on the phone: a link, text or pictures. It opens a small screen: which project or
+   session, and a line to add. (19 of the owner's messages in a week carried a link, 15 began with one.) Only after a yes
+   from the phone. No answer: it moves to the first build after the answer.
+   - The service worker takes the shared thing in on its one address (a POST), so it never stands in an address or a log.
+     It keeps it in a store of its own, because a worker cannot reach where drafts live and the app clears unknown
+     pictures at its start (`outbox.ts`, sweep). It answers with a redirect.
+   - When the worker is not there yet the request reaches the server: that keeps nothing and sends the phone to the app,
+     which says to share it again.
+   - Android often puts a link in the text field and leaves the link field empty: look in both.
+5. Long-press on the icon: "New session" and "Speak". Same condition as 4.
+6. The desktop app (Electron) is left out: it has no push service of its own. Chrome on the PC works like the phone.
+7. A tap only opens the session when Tailscale is on on the phone. The ping itself says enough to know what it is about.
+   Discord's notifications stay on until the owner mutes them there, so both ping at first: say so in the report.
+
+Design: `waiting.set_listener` holds one listener and it is taken; finished turns bypass it. So the push looks at the list
+itself, in the server's own loop, with a compare against the keys already sent (stored, so a restart does not ping
+everything again), and at most one look per few seconds.
+Done when: a scripted push service receives and decrypts every kind of ping and none for a check with nothing new; a shared
+text arrives in the message field in a test browser. The phone itself is the owner's tap. If its policy blocks something:
+no way around the policy.
+
+## Build 4. Steering a session that is at work
+
+1. While a session works, the message field offers two ways: "Send after this" (today's behaviour) and "Interrupt now" (what
+   Steer does in Discord, 35 times since 12 November). Steer's code moves out of the Discord layer into one function both
+   call.
+2. Messages that wait are shown under the conversation as waiting. Each can be changed, sent now after all, or cancelled.
+   Today the app only says "Sent". `bot/engine/pending.py` holds them, with these limits: what it holds can have a tweet's
+   text or a note of the bot added, so the owner's own words are kept next to it and only those are shown and changed; a
+   change goes through the secret door again and into the event log as a new event, since that log is never rewritten;
+   and after a restart a waiting message goes out by itself (`drain-queue.md`), so then there is nothing left to change.
+3. The headline, step and time of a working session are at the bottom now. They stay in sight at the top while reading
+   back.
+4. Build & ship, and a short version (TL;DR) of a long answer, as offers on an answer.
+5. Continue anyway, and "this got past everything" (`/missed`), in the same menu.
+6. Files other than pictures, both ways. The app sends pictures and voice only; Discord also takes PDF, Word, text and code
+   files, and a session's own file shows as a name that cannot be opened. Use `attachments.py`'s families and limits, one
+   road for both. A file a session shows opens or downloads by thread, event and place, never by a path.
+7. The test `own-app.md` section 6 asks for: it fails when Discord has a button or directive the app has no answer to, with
+   a written list of what is left out on purpose.
+
+Done when: scripted runs show interrupt, wait, change, cancel and both orders of a race (the run ends as the owner taps).
+
+## Build 5. Answering in fewer taps
+
+Why: of 614 typed messages in a week 142 were five words or fewer, 49 of them a plain "go" or "yes".
+1. **A suggested reply**, grey in the empty message field. One tap puts it in, it can be changed, and it is never sent by
+   itself. The answering session writes it, in a directive parsed like `/choices` (masked before scanning, not next to
+   `/chain` or `/spawn`, `origin_is_sandboxed` asked), gone after any later turn. No extra model call. Stored apart from the
+   `/choices` offers: each of those counts as something that waits and a thread has only one, so sharing the place would
+   put every answer in the Inbox and wipe the end card's Next row. The same labels are refused as in `/choices`. Sent
+   unchanged it goes with a source of its own, so text a session wrote never works as one of the quick repo commands. Not
+   for anything that deletes, publishes, pays or sends: those are asked in words and answered in words.
+2. **Reply to a piece.** Tap a paragraph or a numbered point of an answer and write or speak a remark on it. Several remarks go
+   out as one message, each with the piece it belongs to. Text only. Picking between pictures and versions is step 3 of the
+   plan about results and goals. That plan put it right after notifications; it changes the same screens, so it now comes
+   after this run and builds on this.
+3. **"Where are we?"** next to the short version: what is done, what runs, what waits for the owner. Same road as the TL;DR:
+   read-only, its own card, nothing in the session changes.
+4. **How full the conversation is**, only when it starts to matter, with "Start fresh with a summary". The server knows the
+   figure only while a session works; a resting one needs it from the last run. `/reset` is not enough for this: it cuts
+   the session loose and hands over recent messages, not a summary, and Retry and "ready to merge" look the session up
+   by the id that is then gone. So: a function of its own that first asks the old session for a summary (read-only, the
+   TL;DR's road), and says no while something runs or a branch is not merged.
+5. **A message without a connection goes by itself** when the connection is back and the app is open (the login lives in the
+   page, so not while it is closed; the app says that). Today it stays with "Try again". Only when it is not known whether
+   it arrived, never when the bot refused it; one at a time, in order. The bot knows the id of a message it already has,
+   so nothing goes out twice. After an hour it asks first: the conversation may have moved on.
+6. **Links between sessions** in an answer open that session in the app. Today they are a bare number (20 answers in a week).
+
+Done when: each works in a browser at phone size against a scripted bot; a suggested reply is gone after any later turn;
+a message written offline arrives exactly once, also when the answer to the first try was lost.
+
+**After this build: look at real use.** Count what the owner still does in Discord and why, and put the rest in that
+order. A build that would not move that number can wait.
+
+## Build 6. What only Discord tells the owner, or lets them fix
+
+1. Alerts that only exist in Discord become notices in the app and ping: failed or changed schedule, update failed, back
+   after out-of-memory, monitor alert, protection missing, weekly brake, auto-fix held, undeliverable report, log finding,
+   login of an account, new device, guest joined. They do not share one way out today (`NotificationService` covers a part;
+   `account_alerts`, `resource_alerts` and `autonomy` post by themselves), so: list every sender, one function they all
+   call. Stored briefly, "Got it" clears one.
+2. Sign in to a Claude account again from the app (the Auth panel).
+3. Deploy or restart a project whenever the owner wants, not only when one waits for approval.
+4. A pairing code from the PC, without Discord. A paired device can already make one (`web.add_device`); only the PC road is
+   new. Every paired device is told.
+
+Done when: every sender in the list reaches the app in a test; a login is walked through with a scripted CLI.
+
+## Build 7. Projects and settings
+
+1. Add a project: from a folder that is already there or new, with name check, the similar-name warning, and GitHub repo off
+   by default. Hide and bring back a project; edit its line of description. All of it exists in
+   `bot/engine/repo_cmds.py`: call it, do not copy it.
+2. A settings page: schedules (see, pause, run now, delete, add in plain words), quiet hours, the weekly brake, version with
+   restart when idle.
+3. Usage per account with a forecast in words: "at this pace the week is full on Thursday". The bot keeps only its latest
+   reading, so this is a straight line from the week's start to now. In the first day of a week it says "too early to
+   tell".
+
+Done when: each works against a throwaway repo folder and a scripted bot; nothing outside the workspace folders can be
+picked.
+
+## Build 8. The old conversations
+
+1. A copier reads all threads from before the event log (22 December, about 4,000) out of Discord once, slowly (at most 2
+   requests a second, steps aside when the bot itself is limited), and can stop and go on. State per thread: complete,
+   gone, failed. Pictures (about 7 GB) are not copied now: the app shows them from Discord as it does today, and the copier
+   fetches them in the step before Discord goes.
+2. Own file (`data/older.db`). Never into the event log (finding
+   `2026-12-28-older-conversations-are-read-from-discord-and`). Keys are filtered before writing and again on reading. The
+   purge by secret name reaches it.
+3. The app reads old messages from this copy first, and from Discord only for a thread that is not complete.
+4. Run once live after the merge, in the background, with a count at the end: complete, gone, failed, and 20 random threads
+   compared message by message with Discord.
+
+Done when: that count is reported and the comparison has no differences that are not explained.
+
+## Build 9. Search
+
+1. One search over everything: names of sessions, messages from both stores, all projects or one. SQLite's own full-text
+   search, in its own file that can be thrown away and rebuilt; a purge rebuilds it.
+2. A result shows project, session, date and the line, and opens the session at that place. Opening at a place does not exist
+   yet: a route with an event or message id, a page of messages around it, and the way back to the newest.
+3. Accents and half words work, for Dutch and English.
+
+Done when: 20 known sentences are found and open at the right place, and a purged one is not found.
+
+## Build 10. Pages a session makes
+
+A session can put a page in its answer that Discord could never show: designs side by side, a chart that can be tapped, a
+report with folds.
+1. One self-contained HTML file, handed over like a picture (`/image`'s rules for where it may lie, a size limit, a copy
+   kept by the bot). It opens full screen from a card in the answer.
+2. **Picking stays outside the page:** "Pick this one" are the app's own buttons (`/choices`) under it. The page itself can send
+   nothing back.
+3. `live-page.md` turned down pages of a project inside the app: foreign code next to the owner's login, a different look
+   per project, a web server per project. The last two do not count for one file in one answer (nothing runs on the PC for
+   it). The first one does, and is the condition for this build:
+   - The page's address works with a short-lived ticket instead of the login, and answers with a policy of its own:
+     `sandbox allow-scripts; default-src 'none'`, inline script and style, `data:` pictures, `frame-ancestors 'self'`. The
+     `sandbox` stands in the answer and not only on the frame, so the page has no access to the app's storage either when
+     somebody opens that address in a tab.
+   - `_add_headers` in `web.py` puts one policy on every answer today: this one address is the exception, and the app's own
+     policy gets a `frame-src` for exactly that path.
+4. Discord gets the page's name and the picture the session hands over with it. The bot never opens the page itself: that
+   would run a session's code outside its confinement.
+
+First commit: a page that tries to read the login, the app's storage and the network (WebRTC and a link that navigates
+away included), and to leave its frame, in a real browser, framed and opened directly in a tab. If one of those
+works, this build stops there and that is written down as a finding.
+Done when: that page gets nowhere, on the phone's browser engine and on the desktop, and three real examples look right.
+
+## Build 11. The app goes on when Discord is down
+
+Discord stays a full copy. This makes the app independent of it at run time. Last, because it touches the start and the send
+path, and nothing else waits for it.
+1. What the owner said is read from the bot's own log first and from Discord as a fallback.
+2. The app and the session map come up before Discord does, and the bot keeps trying Discord in the background instead of
+   leaving the app empty. Today nothing tries again after a failed login.
+3. Sending from the app works while Discord is away. The copy in Discord is made up later, in order, once.
+
+Done when: a scripted Discord that is away at the start, drops halfway and comes back shows no lost message, no double
+message and no run that hangs; the existing Discord tests still pass unchanged.
+
+## After this run, on the owner's word only: leaving Discord
+
+- Sessions get an id of their own (today it is the Discord thread's id). Riskiest change, a migration of live state, and
+  it gains nothing while Discord still makes a thread per session.
+- The link with the other machine and the login sync, which run over Discord today, get another road or stop.
+- Starting without a Discord token. What happens with guests.
+- The pictures of the old conversations, before anything is switched off.
+- A copy outside this PC. Today Discord is, in effect, the second copy of every conversation.
+- A way in when the bot itself is down: today the owner sees in Discord that it is offline.
+- Trigger: the owner says so. The event log can count messages sent from the app against Discord, to help them see it.
+
+Still on the approved list (`own-app.md`, section 8) and not in this run: changes line by line with remarks, catch-up screen,
+swiping through what waits, timeline, machine panel, side by side, redo with another model, buttons on a ping, reading
+answers aloud, keyboard shortcuts, home-screen widget.
+
+## How it runs by itself
+
+- Each build is a `/spawn` from the app's thread with a complete brief; that thread writes its plan and starts its own
+  `/chain`. Not one chain after the other in the app's thread: a chain holds its thread for four to six hours and every
+  message the owner types there waits for it. This way the owner can talk, correct and stop all the time, and each build
+  starts with a clean head.
+- A remark of the owner goes to the running build with `/reply` when it asks something, otherwise into the next build.
+- The bot's own "your child is done" is not enough: it comes after the child's first turn, before its chain has even started,
+  and a wave ends by itself after 45 minutes without a live child or after six hours, with only a button. So every
+  `/spawn` goes with a `/wake` in the same reply: after 4h, then every 90 minutes, looking whether the build is in master
+  and released. At most 25 wakes in a row are allowed: about two per build, so build 1 raises that limit for this run or
+  one turn halfway goes without a wake.
+- A child that asks something after its first turn only posts a button: each look also reads its thread's last answer and
+  answers with `/reply`.
+- A refused `/spawn` wakes nobody, and restart notes of several sessions go to the last one that asked: the `/wake` in the
+  same reply catches both.
+- Then: preflight, start test, the restart note AND a fallback `/wake` of 2h in the same reply. After the restart: logs, smoke
+  test, this build's own live check, a report of at most five lines with a picture of what is new, the next `/spawn`.
+- Not merged: first look whether a run waits on the usage limit; that is not a failure, wait on. Otherwise read why and fix
+  it with a new chain, once. A second failure of the same thing stops the run and says so.
+- The bot went back to an older version by itself: the run stops there and says so.
+- New screens: sketches in the app's thread right after the go. The run does not wait for an answer; what the owner says goes
+  into the build that makes that screen.
+- Other sessions finish first or go on by themselves after a restart (v0.102.68).
+- From 90% of the week the brake holds the wakes. Then the rest waits for the reset, or for "Run now".
+
+## Decisions, with the recommendation that a "go" accepts
+
+1. Pings go through the browser's push service (Google for Chrome), encrypted. Yes.
+2. Everything that lands in the Inbox pings, nothing in quiet hours, and nothing when a check by itself found nothing new.
+   Yes, can be changed in the app.
+3. Pictures from the old conversations stay in Discord until the leaving step. Yes.
+4. A paired phone can do more: interrupt, rename, add a project, change schedules, quiet hours and the brake, restart a
+   project, sign in to a Claude account. Yes, it can already give any session any order, so a lost unlocked phone gains
+   little; forgetting it works from Discord and the PC.
+5. Leaving Discord is not in this run.
+6. The systemd unit of the bot changes once (the starter that can go back). Yes.
+7. A session may show a page of its own inside the app, without network and without the login. Yes, if the first commit of
+   build 10 holds.
+
+## What came from T3 Code, and what did not
+
+Looked at on 2026-12-29: two videos from start to end, words and pictures (a review after 30 days,
+https://youtu.be/zTQ3ChkfFI8, and the maker's own, https://youtu.be/vndWIXZtD1A), its user docs and the highlights of
+three releases. Both videos are about T3 Code, the app around Claude Code and Codex. T3 Chat is another product; its own
+pages could only partly be read. The code (`pingdotgg/t3code`) is MIT, so small pieces may be used with its notice, not
+the name or logo. Nothing of it was run.
+
+The app already had: finished steps folded to one line, older turns as one line with the own prompt as title, branching
+from any answer, putting off with undo, steps and time of a working session, families of sessions, drafts, pictures and
+voice, going on at a limit's reset.
+
+**Taken:** next one after an answer, undo, own time for Later, quiet checks, rename (build 2); share to the app (3); waiting
+messages that can be changed, the current step in sight (4); suggested reply, reply to a piece, where are we, how full,
+sending by itself after a lost connection, links between sessions (5); forecast (7); pages (10).
+
+**Later:** changes line by line with remarks (no tap on a diff in eight days), reading aloud, a question on the side (a
+branch does it), everything a session made in one list, keyboard shortcuts and a command field (nobody works from the PC
+app yet), another session as context for a message, one door for other tools.
+
+**Not taken:** a live progress notification on Android (needs a native app, which the phone does not allow), themes, guest
+links, other model providers, issue trackers, a terminal, a yearly overview, moving a session to another machine
+(`peer-link.md` leaves that undone), a standing "chief" session (a pinned session can already start and follow others),
+putting a session away by itself after a merge (its maker says in the video that things got lost that way).
