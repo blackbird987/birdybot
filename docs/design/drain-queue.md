@@ -212,7 +212,10 @@ A Done on its own runs again in every state: committing what is there is its fir
 and after a finished release commit [Unreleased] is empty, so it cuts no second version.
 
 **Merge.** The clean-up at a start merges finished Done runs of the last day by itself. It
-leaves a branch alone whose chain still runs, or both would take it. A merge that had
+leaves a branch alone whose chain still runs, or both would take it. Discord dropping the
+line runs that clean-up again, so this holds in the middle of a chain too: on 2026-12-29 it
+took the branch between a chain's last two steps, and the release had no folder left
+(`reconnect_leaves_a_running_chain_its_branch`). A merge that had
 landed when the bot died is recognised by its merge commit and finished (tag, push,
 clean-up) instead of merged twice. A cut-off conflict resolver goes on over the open merge
 in its worktree.
