@@ -44,7 +44,7 @@ class ChainsMixin:
         if not session_id:
             return
         # A chain that is overwritten without being cleared ends here too.
-        self._drop_planned_retry(session_id)
+        self._drop_retry_waited_for(session_id)
         self._autopilot_chains[session_id] = steps
         meta: dict = {
             "status": "running",
@@ -73,7 +73,7 @@ class ChainsMixin:
         """
         if not session_id:
             return
-        self._drop_planned_retry(session_id)
+        self._drop_retry_waited_for(session_id)
         self._autopilot_chains.pop(session_id, None)
         self._autopilot_chain_meta.pop(session_id, None)
         self._chain_kwargs.pop(session_id, None)
@@ -203,7 +203,7 @@ class ChainsMixin:
                 named.add(phases.first_build_id)
         return {run_id for run_id in named if run_id}
 
-    def _drop_planned_retry(self, session_id: str) -> None:
+    def _drop_retry_waited_for(self, session_id: str) -> None:
         """Take away the retry of the run this session's chain waits for."""
         meta = self._autopilot_chain_meta.get(session_id)
         if not isinstance(meta, dict) or meta.get("reason") != LIMIT_WAIT:
@@ -213,9 +213,7 @@ class ChainsMixin:
             return
         log.info("The chain on %s ended or moved on, so the planned retry of %s goes",
                  session_id[:12], inst.id)
-        inst.cooldown_retry_at = None
-        inst.cooldown_channel_id = None
-        self.update_instance(inst)
+        self.drop_planned_retry(inst)
 
     def reset_chain_tries(self, session_id: str | None) -> None:
         """A phase of the build came through: the next one has tries of its own,

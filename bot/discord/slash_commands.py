@@ -828,9 +828,7 @@ def setup(bot: ClaudeBot) -> None:
 
         # Cancel any pending cooldown auto-retry for this instance
         if source_inst.cooldown_retry_at:
-            source_inst.cooldown_retry_at = None
-            source_inst.cooldown_channel_id = None
-            bot._store.update_instance(source_inst)
+            bot._store.drop_planned_retry(source_inst)
 
         # Acquire channel lock to prevent concurrent spawns
         from bot.engine.commands import _clear_chain_on_manual_finalize, _get_channel_lock

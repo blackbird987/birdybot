@@ -51,18 +51,20 @@ async def hold(
         return False
     store = ctx.store
     planned = bool(result.cooldown_retry_at)
-    log.info("Chain on %s waits at %s for %s", session_id[:12], step,
-             f"the retry of {result.id}" if planned else "the owner, no retry is left")
     store.set_autopilot_chain_status(
         session_id, "paused", reason=LIMIT_WAIT if planned else LIMIT_MAX,
         stopped_run=result.id, tries=result.cooldown_retries)
-    if not store.chain_stopped_at(result.id):
-        # Somebody ended the chain while this step ran. Its retry goes with it.
-        result.cooldown_retry_at = None
-        result.cooldown_channel_id = None
+    kept = store.chain_stopped_at(result.id) is not None
+    if kept:
+        log.info("Chain on %s waits at %s for %s", session_id[:12], step,
+                 f"the retry of {result.id}" if planned else "the owner, no retry is left")
+    else:
+        # Somebody ended the chain while this step ran. Its retry goes with it,
+        # and there is nothing left to tap Continue for.
+        store.drop_planned_retry(result)
     store.update_instance(result, critical=True)
     waiting.notify_changed()
-    if not planned:
+    if kept and not planned:
         await _say_and_ping(ctx, session_id)
     return True
 
@@ -72,9 +74,7 @@ def park(store, session_id: str, reason: str) -> None:
     meta = store.get_autopilot_chain_meta(session_id) or {}
     run = store.get_instance(meta.get("stopped_run") or "")
     if run is not None:
-        run.cooldown_retry_at = None
-        run.cooldown_channel_id = None
-        store.update_instance(run)
+        store.drop_planned_retry(run)
     store.set_autopilot_chain_status(
         session_id, "paused", reason=reason, stopped_run=meta.get("stopped_run"))
     store.save()
@@ -130,9 +130,7 @@ def take_up(ctx: RequestContext, session_id: str, *, by_hand: bool = False) -> I
     store.set_autopilot_chain_status(
         session_id, "running", stopped_run=run.id if run else None, tries=tries)
     if run is not None:
-        run.cooldown_retry_at = None
-        run.cooldown_channel_id = None
-        store.update_instance(run)
+        store.drop_planned_retry(run)
     store.save()
     waiting.notify_changed()
     ctx.cut_off_id = run.id if run else None
@@ -174,7 +172,5 @@ def drop_orphan(store, inst: Instance) -> bool:
     if inst.origin not in CHAIN_ONLY_ORIGINS or store.chain_waiting_for(inst.id):
         return False
     log.info("No chain waits for %s any more, so its planned retry is dropped", inst.id)
-    inst.cooldown_retry_at = None
-    inst.cooldown_channel_id = None
-    store.update_instance(inst)
+    store.drop_planned_retry(inst)
     return True

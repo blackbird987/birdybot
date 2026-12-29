@@ -652,9 +652,7 @@ async def run() -> int | None:
                         if completed_after:
                             log.info("Skipping stale cooldown retry for %s — session %s already completed",
                                      inst.id, inst.session_id)
-                            inst.cooldown_retry_at = None
-                            inst.cooldown_channel_id = None
-                            store.update_instance(inst)
+                            store.drop_planned_retry(inst)
                             continue
 
                         rank = lifecycle.cooldown_retry_rank(inst)
@@ -857,9 +855,7 @@ async def _drop_cooldown_retry(store, inst, discord_bot):
     The thread is told, in one line, so it does not just sit there asleep.
     """
     channel_id = inst.cooldown_channel_id
-    inst.cooldown_retry_at = None
-    inst.cooldown_channel_id = None
-    store.update_instance(inst)
+    store.drop_planned_retry(inst)
     log.info("Dropped cooldown retry %s (automatic nudge, not worth a resume)", inst.id)
     if not channel_id or not discord_bot:
         return
@@ -1007,9 +1003,7 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
     store.update_instance(new_inst)
 
     # Clear cooldown on the original instance
-    inst.cooldown_retry_at = None
-    inst.cooldown_channel_id = None
-    store.update_instance(inst)
+    store.drop_planned_retry(inst)
 
     escaped = ctx.messenger.escape(new_inst.display_id())
     handle = await ctx.messenger.send_thinking(

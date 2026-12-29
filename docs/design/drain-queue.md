@@ -275,7 +275,7 @@ a retry that is still planned, so nothing runs twice. A retry by hand goes the s
 
 **What happens during the wait.** A typed message is an ordinary turn and the chain stays at
 its step. Done, Merge, Discard and a new chain end it. The planned retry goes with it, in the
-store's own clearing of a chain and where a new one overwrites it (`_drop_planned_retry`), so
+store's own clearing of a chain and where a new one overwrites it (`_drop_retry_waited_for`), so
 no path can forget it: its prompt would run later in a branch that is gone. A planned retry of
 a run only a chain can read is dropped when none waits for it (`limit_wait.drop_orphan`).
 

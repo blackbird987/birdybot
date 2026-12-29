@@ -20,6 +20,7 @@ import asyncio
 import os
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -28,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bot import config, replay_queue  # noqa: E402
 from bot.discord import deploy_flow, taps  # noqa: E402
+from bot.store.state import StateStore  # noqa: E402
 
 _failures: list[str] = []
 
@@ -82,6 +84,7 @@ def new_bot(deploy: dict | None = None, instance=None):
         mark_dirty=lambda: None,
         chain_waiting_for=lambda _id: None,  # with a chain: scripts/test_limit_chains.py
     )
+    store.drop_planned_retry = partial(StateStore.drop_planned_retry, store)
     return SimpleNamespace(
         _store=store, _runner=Runner(), _usage_gate_bypass={},
         _forums=SimpleNamespace(refresh_control_room=nothing), _refresh_dashboard=nothing,

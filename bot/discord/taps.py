@@ -162,10 +162,8 @@ def parked_run(bot: ClaudeBot, instance_id: str, *, start: bool) -> Tap:
         return Tap("done", "Starting within a minute.")
     channel_id = str(inst.cooldown_channel_id or inst.channel_id)
     chain = store.chain_waiting_for(inst.id)
-    inst.cooldown_retry_at = None
-    inst.cooldown_channel_id = None
-    store.update_instance(inst)
     if chain is None:
+        store.drop_planned_retry(inst)
         return Tap("done", "Auto-retry cancelled.")
     limit_wait.park(store, chain, LIMIT_CANCELLED)
     return Tap("done", "Auto-retry cancelled.", partial(

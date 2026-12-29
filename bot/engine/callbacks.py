@@ -298,9 +298,7 @@ async def _on_continue_ppu(
         )
         return
     # Cancel pending cooldown auto-retry
-    inst.cooldown_retry_at = None
-    inst.cooldown_channel_id = None
-    ctx.store.update_instance(inst)
+    ctx.store.drop_planned_retry(inst)
     started = await _start_retry(ctx, inst, source_msg_id, pay_per_use=True)
     if not started:
         return

@@ -881,20 +881,36 @@ async def _taken_away(what: str, w: World) -> None:
 many(_taken_away, ("a_typed_message",), ("a_step",))
 
 
-@case
-async def a_chain_ended_while_its_step_ran(w: World) -> None:
-    """Then nothing waits for the limit that step ran into, so it leaves no retry."""
-    w.cli(plan(), *upto("verify"), [["gate"], *LIMIT])
-    w.say("100", "ship it")
+async def _ended_while_its_step_ran(which: str, w: World) -> None:
+    """Then nothing waits for the limit that step ran into: it leaves no retry, and
+    nobody is told to tap Continue for a chain that is gone."""
+    hangs = [["gate"], *LIMIT]
+    if which == "at_the_first_try":
+        w.cli(plan(), *upto("verify"), hangs)
+        w.say("100", "ship it")
+    else:
+        await limited(w, *upto("verify"))
+        for _ in (2, 3):
+            await over(w, LIMIT)
+        w.cli(hangs)
+        w.limit_over()
+        await w.retry_pass(wait=False)
     await w.hanging(1)
     [sid] = chains(w)
     w.store.clear_chain_state(sid)
     w.open_gate()
     await w.idle()
     run = w.runs()[-1]
+    check("no try is left, or there would be", run.limit_gave_up == (which == "at_the_last_try"))
     check("no chain came back", not chains(w), chains(w))
     check("no retry is planned", not run.cooldown_retry_at and not run.cooldown_channel_id)
+    check("no word of steps that are kept", not w.messenger.says("tap Continue"),
+          list(w.messenger.shown.values())[-2:])
+    check("and nobody is called for it", not called(w))
     await quiet(w)
+
+
+many(_ended_while_its_step_ran, ("at_the_first_try",), ("at_the_last_try",))
 
 
 async def in_another_thread(w: World) -> None:
@@ -956,6 +972,20 @@ async def _broken(where: str, w: World) -> None:
 
 
 many(_broken, ("before_the_step",), ("in_the_step",), ("without_a_bot",))
+
+
+@case
+async def a_typed_message_whose_retry_breaks(w: World) -> None:
+    """No chain waits for it. Its planned retry goes, or it is tried every minute."""
+    w.cli(LIMIT)
+    w.say("100", "a question")
+    await w.idle()
+    [run] = w.runs()
+    with patch.object(w.store, "clone_instance_for_rerun", side_effect=RuntimeError("a stand-in")):
+        await over(w)
+    check("no retry is planned any more", not run.cooldown_retry_at and not run.cooldown_channel_id)
+    await quiet(w)
+    check("no run came of it", len(w.runs()) == 1, len(w.runs()))
 
 
 @case

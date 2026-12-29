@@ -798,6 +798,12 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         else:
             self.mark_dirty()
 
+    def drop_planned_retry(self, inst: Instance) -> None:
+        """The retry a usage limit planned for this run goes: it runs now, or never."""
+        inst.cooldown_retry_at = None
+        inst.cooldown_channel_id = None
+        self.update_instance(inst)
+
     def find_by_name(self, name: str) -> Instance | None:
         name_lower = name.lower()
         for inst in self._instances.values():

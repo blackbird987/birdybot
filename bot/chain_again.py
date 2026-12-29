@@ -87,9 +87,7 @@ async def retry_failed(bot, store, inst: Instance) -> None:
     """
     session_id = store.chain_waiting_for(inst.id)
     channel_id = inst.cooldown_channel_id or inst.channel_id
-    inst.cooldown_retry_at = None
-    inst.cooldown_channel_id = None
-    store.update_instance(inst)
+    store.drop_planned_retry(inst)
     if session_id is None:
         return
     if bot is None or not channel_id:
