@@ -722,7 +722,7 @@ def _print_children(reg: Registry, inst: Instance) -> None:
                 print(f"      still to come: {thing}")
             if cur is None:
                 print("      no instance recorded for this thread's session "
-                      "(never started, or pruned)")
+                      "(still in its first turn, never started, or pruned)")
                 continue
             if cur.branch or cur.worktree_path:
                 print(f"      branch: {cur.branch or '-'}   worktree: "

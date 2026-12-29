@@ -334,6 +334,10 @@ def _child_state(bot: ClaudeBot, child_thread_id: str) -> ChildState:
             if child.state != "pending":
                 child = child._replace(state="running" if by_itself else "paused")
             return child
+    if child.state == "pending" and _child_is_live(bot, child):
+        # A thread learns its session when its first turn ends. Until then only
+        # the turn itself says that the child has begun.
+        return child._replace(state="running")
     if child.settled:
         # A turn's answer is saved before its directives are read, so it is only
         # over once it lets go of the thread.

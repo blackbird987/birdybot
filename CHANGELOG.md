@@ -16,6 +16,7 @@
 - **A planned retry is not forgotten any more.** The bot keeps its last 250 runs, which was 23 hours' worth, so a retry after a longer limit would have been gone. Runs with a planned retry, and the ones a stored chain needs, stay.
 - A message you type while a chain waits is an ordinary message, also when it runs into the limit itself. Its retry no longer makes the chain skip a step or go on in the main folder of the project.
 - "Needs you" does not list a chain that waits for a limit or the run it stopped at, and the own app shows it as a wait with its time.
+- A spawned session that is at work on its first answer is called "still running". The line in the thread of the session that started it said "never started".
 
 ## v0.102.68, What a restart cuts off goes on by itself (2026-12-29)
 

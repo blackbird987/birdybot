@@ -1239,6 +1239,38 @@ def test_two_children_one_with_a_chain() -> None:
         bot._store.delete_schedule(wake.id)
 
 
+def test_a_first_turn_is_a_start() -> None:
+    print("\n[a child in its first turn]")
+
+    def state(bot, tid):
+        return orch._child_state(bot, tid).state
+
+    # A thread learns its session when its first turn ends, so its records are empty.
+    bot, parent = _wave(3, live_channels=["102"])
+    for tid in ("102", "103"):
+        bot._forums.thread_to_project(tid)[1].session_id = None
+    _lands(bot, "101")
+    _check([p.text for p in bot.messenger.posts] == [
+        "Spawn wave: 1/3 children back. Still waiting on Child 2 (still running), "
+        "Child 3 (never started)."],
+           f"only a child that nobody works on is called never started "
+           f"({[p.text for p in bot.messenger.posts]})")
+    _check(not parent.spawn_wave_released, "neither of them is back")
+
+    async def on_its_way(bot) -> None:
+        async with cmd_state._get_channel_lock("103"):
+            _check(state(bot, "103") == "running",
+                   "from the message on it has begun, before there is a run")
+
+    asyncio.run(on_its_way(bot))
+    _check(state(bot, "103") == "pending", "and without a turn it has not")
+    cancelled = (datetime.now(timezone.utc) - timedelta(minutes=10)).timestamp()
+    for tid in ("102", "103"):
+        bot._forums.thread_to_project(tid)[1].held_cancelled_at = cancelled
+    _check(state(bot, "102") == "running" and state(bot, "103") == "killed",
+           "a cancelled start that got another message after all is at work")
+
+
 def _released_early(**kw):
     """A wave that was released while its only child waited for the owner."""
     bot, parent = _wave(minutes=config.ORCH_WAVE_TIMEOUT_MIN + 5, **kw)
@@ -1840,6 +1872,7 @@ def main() -> int:
     test_clocks_count_again_after_a_hold()
     test_the_turn_itself_still_has_the_thread()
     test_two_children_one_with_a_chain()
+    test_a_first_turn_is_a_start()
     test_released_while_it_waits_for_the_owner()
     test_ended_without_a_word()
     test_what_the_sweep_leaves_alone()

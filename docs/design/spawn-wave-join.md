@@ -34,7 +34,9 @@ Derived on every look, never stored. `_child_state` asks in this order:
    question to the other machine) it is `paused`, "WAITING FOR THE OWNER". A child without a
    turn stays `pending` and gets the same note.
 4. A turn or a chain of its thread is in hand in this process: `running`. An answer is saved
-   before its directives are read, so a turn is only over once it lets go of the thread.
+   before its directives are read, so a turn is only over once it lets go of the thread. A
+   thread learns its session when its first turn ends, so until then nothing else says that
+   the child has begun.
 5. What its records say: `completed`, `failed`, `killed`, `blocked` (it asked a question),
    `running`, `pending`. A cut-off run that goes on after the restart is `running`
    (`docs/design/drain-queue.md`): the queue or its chain always ends that, it runs again or it
