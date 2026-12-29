@@ -30,6 +30,9 @@ What is pinned:
   * verify_release skip rules (no entry SHA, entry == HEAD);
   * multi-phase builds (spawn sequence, design gate, risk gate);
   * resume (`resume_autopilot_chain` skips the answered step, restores kwargs);
+  * the rule that a run with a planned retry never clears the chain, for every
+    step named in the runner's own code (the limit itself, end to end:
+    ``scripts/test_limit_chains.py``);
   * the picture a verify makes of the change: what is read from its report, that
     only a pass or a manual keeps it, and that the chain's end card shows it.
 
@@ -51,6 +54,7 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
+import ast
 import asyncio
 import copy
 import shutil
@@ -63,10 +67,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from bot import config  # noqa: E402
 from bot.claude.types import (  # noqa: E402
-    ChainPhaseState, Instance, InstanceOrigin, InstanceStatus, InstanceType,
-    Phase,
+    LIMIT_WAIT, ChainPhaseState, Instance, InstanceOrigin, InstanceStatus,
+    InstanceType, Phase,
 )
-from bot.engine import chain_runner, steps, workflows  # noqa: E402
+from bot.engine import chain_runner, step_policy, steps, workflows  # noqa: E402
 from bot.engine.plan_check import CheckOutcome  # noqa: E402
 from bot.platform.base import RequestContext  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
@@ -270,7 +274,15 @@ class Scenario:
         if kind == "none":
             return None
         inst = self._make(step)
-        if kind == "failed":
+        if kind.startswith("limit"):
+            # What a full account leaves on a run, plus what a step may read from it.
+            inst.status = InstanceStatus.FAILED
+            inst.cooldown_retry_at = "2999-01-01T00:00:00+00:00"
+            inst.cooldown_channel_id = "chan-1"
+            inst.needs_input = "asks" in kind
+            if "unread" in kind:
+                inst._verifier_parse_failed = True
+        elif kind == "failed":
             inst.status = InstanceStatus.FAILED
         elif kind in ("needs_input", "parse_failed"):
             inst.needs_input = True
@@ -323,6 +335,9 @@ class Scenario:
 
         async def plan_check(ctx, current_id, current_msg, session_id, chain_instances):
             sc._record("plan_check", current_id, current_msg)
+            if "plan_check" in sc.behaviour:
+                run = sc._result_for("plan_check")
+                return CheckOutcome(instances=[run], halted=True, halt_run=run)
             sc.produced["plan_check"] = current_id  # a clean check moves nothing on
             return CheckOutcome()
 
@@ -371,7 +386,7 @@ class Scenario:
             return sc.plan_text
 
         async def finishup_nudge(ctx, parent, baseline, source_msg_id, phase_label=None):
-            return None, False
+            return (sc._result_for("nudge") if "nudge" in sc.behaviour else None), False
 
         def eval_chain(store, root_id, expected, completed, instances, outcome, intervention=False):
             sc.evals.append({
@@ -1333,6 +1348,63 @@ s, _card = _chain_with_picture("ship", *SHOWN, picture=None)
 check("a picture that was named but never made: a card without one",
       _card["picture"] is None and "Look at" not in dict(_card["fields"]), repr(_card))
 s.close()
+
+
+# --------------------------------------------------------------------------
+# 8. the rule: a run with a planned retry never clears the chain
+# --------------------------------------------------------------------------
+#
+# In March 2026 a chain went on after a usage limit. In April the runner's exits were
+# folded into one that clears the chain, nothing failed, and until December every build
+# a limit cut off lost its checks and its merge. So the steps are read from the runner's
+# own code: a new one, or an exit that forgets the rule, fails here.
+
+print()
+print("a run with a planned retry keeps the chain, whatever the step")
+
+RUNNER = next(n for n in ast.walk(ast.parse(Path(chain_runner.__file__).read_text(encoding="utf-8")))
+              if isinstance(n, ast.AsyncFunctionDef) and n.name == "_run_autopilot_chain")
+IN_THE_CODE = {word.value for n in ast.walk(RUNNER) if isinstance(n, ast.Compare)
+               and isinstance(n.left, ast.Name) and n.left.id == "step"
+               for word in ast.walk(n.comparators[0])
+               if isinstance(word, ast.Constant) and isinstance(word.value, str)}
+check_eq("the steps are read from the code, and every preset is made of them",
+         {step for preset in workflows._CHAIN_PRESETS.values() for step in preset}
+         | set(step_policy._AUTOPILOT_STEPS), IN_THE_CODE)
+
+
+def _keeps(label: str, step: str, rest: list[str], *, at: str | None = None, **sc_kw) -> None:
+    sc = scenario(**sc_kw)
+    # The check of the release notes only runs when the step before it wrote some.
+    before = ["done"] if step == "verify_release" else []
+    run(chain_runner._run_autopilot_chain(
+        sc.ctx, SOURCE_ID, SOURCE_MSG, [*before, step, *rest], SESSION))
+    made = [iid for name, iid in sc.minted if name == (at or step)]
+    check(f"{label}: this test has a run for it", bool(made), repr(sc.order))
+    meta = sc.store.get_autopilot_chain_meta(SESSION) or {}
+    check_eq(f"{label}: the chain waits for that run, with this step and the rest",
+             (sc.queue, meta.get("status"), meta.get("reason"), meta.get("stopped_run")),
+             ([step, *rest], "paused", LIMIT_WAIT, (made or [None])[-1]))
+    check_eq(f"{label}: nobody is called, nothing is merged or called a failure",
+             (sc.messenger.mentions(), sc.finalized, sc.evals), ([], [], []))
+    sc.close()
+
+
+# A merge starts no run whose end the chain reads.
+for _step in sorted(IN_THE_CODE - {"merge"}):
+    for _kind in ("limit", "limit asks", "limit unread"):
+        for _rest in (["merge"], []):
+            _keeps(f"{_step}, {_kind}{'' if _rest else ', last step'}", _step, _rest,
+                   behaviour={_step: _kind})
+for _kind in ("limit", "limit asks"):
+    _keeps(f"the nudge, {_kind}", "build", ["merge"], at="nudge", head_mode="parked",
+           behaviour={"nudge": _kind})
+    for _gate in ("mechanical", "risk"):
+        _phases = [Phase(id="one", title="One", gate=_gate), Phase(id="two", title="Two", gate=_gate)]
+        _keeps(f"a phase with a {_gate} gate, {_kind}", "build", ["merge"], phases=_phases,
+               behaviour={"build": _kind})
+        _keeps(f"the nudge in a phase with a {_gate} gate, {_kind}", "build", ["merge"], at="nudge",
+               phases=_phases, head_mode="parked", behaviour={"nudge": _kind})
 
 
 # One preset table: the directive parser and the chip's flow text must name

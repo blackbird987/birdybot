@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
+
+from bot.textutil import parse_iso_utc
 
 
 # Tools that indicate code was modified (used for button context detection).
@@ -72,6 +75,35 @@ CUT_OFF_TWICE_MESSAGE = (
     "started again by itself, because this work may be what stops the bot."
 )
 ORPHANED_MESSAGE = "Bot restarted, instance interrupted"
+
+# Steps that exist only inside a chain. Without that chain nothing reads what
+# they come back with, so nobody runs their prompt again on its own.
+CHAIN_ONLY_ORIGINS = frozenset({InstanceOrigin.PLAN_CHECK, InstanceOrigin.PLAN_CHECK_APPLY})
+
+# Runs that are not a turn of the thread they ran for. They read work that is
+# there already, so they never stand for what the thread did last, and their
+# failures are never shown. The list of the same name in bot/engine/lifecycle.py
+# is shorter on purpose: those also run without holding the thread.
+NOT_A_TURN = frozenset({
+    InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK, InstanceOrigin.TLDR,
+    InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.PEER_ANSWER,
+    InstanceOrigin.PEER_DELIVERY, InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
+})
+
+# How long a released spawn wave is followed for a child that was still at work
+# then. A child that never started never settles, so this has to end some day.
+LATE_REPORT_OWED_FOR = timedelta(days=14)
+
+# Why a chain is paused that a usage limit stopped, as the pause reason in its
+# meta (bot/engine/limit_wait.py). LIMIT_WAIT: the stopped run has a planned
+# retry and the chain goes on by itself. The others: no retry comes any more, so
+# the chain waits for the owner at that same step.
+LIMIT_WAIT = "usage_limit"
+LIMIT_CANCELLED = "retry_cancelled"
+LIMIT_MAX = "retry_max"
+LIMIT_FAILED = "retry_failed"
+LIMIT_OVER = frozenset({LIMIT_CANCELLED, LIMIT_MAX, LIMIT_FAILED})
+LIMIT_REASONS = LIMIT_OVER | {LIMIT_WAIT}
 
 # Runs that are not started again when a restart cut them off. They only read,
 # to say something about work that is somewhere else, and whoever asked for them
@@ -271,6 +303,7 @@ class Instance:
     cooldown_retry_at: str | None = None   # ISO datetime — auto-retry after usage limit
     cooldown_retries: int = 0              # Count of cooldown retries attempted (capped at 3)
     cooldown_channel_id: str | None = None # Channel to retry in (for cooldown loop)
+    limit_gave_up: bool = False            # A usage limit ended this run and it was refused another retry (lifecycle.schedule_cooldown_retry). Written where that is decided, because no reader can tell it from the error text
     # A run that ended because the bot itself was stopping, or that a dead bot
     # left behind. "" = not cut off, "waiting" = goes on at the next start (or
     # its queue entry waits), "went_on" = another run carries it on,
@@ -355,6 +388,13 @@ class Instance:
     # finished, wrote a full report, and told nobody. Recorded per child so a
     # re-finalize (retry, replay) cannot post the same report twice.
     spawn_late_reported_thread_ids: list[str] = field(default_factory=list)
+    # Orchestrator join: the children that had not settled when the wave was
+    # released, each with its state then ({thread_id: "running"}). The sweep
+    # follows these and no others until it has sent the one late report of each: a
+    # chain that ends by a button or at a restart starts no run, so nothing calls
+    # for it. A child that had already failed is not followed. None: not released,
+    # or released before this was written down, and then nothing is followed.
+    spawn_wave_left: dict[str, str] | None = None
     _accounts_tried: set[str] = field(default_factory=set)  # Ephemeral: tracks accounts tried this run (not persisted)
     # Ephemeral: True when on_verify_release fail-closed because the verifier
     # output was unparseable (vs real phantom_bullets in the verdict). Read by
@@ -399,6 +439,30 @@ class Instance:
         it is no failure to show or to report: its work goes on.
         """
         return self.cut_off in ("waiting", "went_on")
+
+    @property
+    def stopped_by_limit(self) -> bool:
+        """A usage limit ended this run, whether or not a retry is planned.
+
+        Its answer is no answer: a step that reads one must hand the run back
+        as it is, and the chain keeps its steps (bot/engine/limit_wait.py).
+        """
+        return bool(self.cooldown_retry_at) or self.limit_gave_up
+
+    def late_reports_owed(self) -> list[str]:
+        """The children of this run's released wave that still get a late report.
+
+        Those that had not settled at the release and have not been reported since.
+        Empty for an open wave, because only a release writes them down, and for
+        one past ``LATE_REPORT_OWED_FOR``.
+        """
+        if not self.spawn_wave_left:
+            return []
+        since = parse_iso_utc(self.finished_at or self.created_at)
+        if since is None or since < datetime.now(timezone.utc) - LATE_REPORT_OWED_FOR:
+            return []
+        return [tid for tid in self.spawn_wave_left
+                if tid not in self.spawn_late_reported_thread_ids]
 
     def mark_cut_off(self) -> None:
         """A stop or a crash of the bot ended this run. Decide if it goes on.
@@ -501,6 +565,7 @@ class Instance:
             "cooldown_retry_at": self.cooldown_retry_at,
             "cooldown_retries": self.cooldown_retries,
             "cooldown_channel_id": self.cooldown_channel_id,
+            "limit_gave_up": self.limit_gave_up,
             "cut_off": self.cut_off,
             "live_session_id": self.live_session_id,
             "continues": self.continues,
@@ -521,6 +586,7 @@ class Instance:
             "spawn_blocked_resumes": self.spawn_blocked_resumes,
             "spawn_late_reported_thread_ids": self.spawn_late_reported_thread_ids,
             "spawn_wave_unresolved_thread_ids": self.spawn_wave_unresolved_thread_ids,
+            "spawn_wave_left": self.spawn_wave_left,
         }
 
     @classmethod
@@ -597,6 +663,7 @@ class Instance:
             cooldown_retry_at=d.get("cooldown_retry_at"),
             cooldown_retries=d.get("cooldown_retries", 0),
             cooldown_channel_id=d.get("cooldown_channel_id"),
+            limit_gave_up=d.get("limit_gave_up", False),
             cut_off=d.get("cut_off", ""),
             live_session_id=d.get("live_session_id"),
             continues=d.get("continues"),
@@ -626,6 +693,7 @@ class Instance:
             spawn_wave_unresolved_thread_ids=(
                 d.get("spawn_wave_unresolved_thread_ids") or []
             ),
+            spawn_wave_left=d.get("spawn_wave_left"),
         )
 
 

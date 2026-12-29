@@ -331,7 +331,7 @@ def _find_cut_off_build(
     store, session_id: str | None, repo_path: str | None, runner=None,
     *, run_id: str | None = None,
 ) -> tuple[Instance | None, bool]:
-    """The build of this session that a restart cut off, and if it can go on.
+    """The build of this session that was cut off, and if it can go on.
 
     ``(run, True)``: its branch and worktree are still there, to go on in.
     ``(run, False)``: it had a worktree, and that is gone. ``(None, False)``: there
@@ -339,13 +339,19 @@ def _find_cut_off_build(
 
     Only the newest build of the session counts: an older one that was cut off
     has been followed up since. *run_id* names the run a resumed chain is about,
-    whose session can have changed while it ran. A build that is still running
-    does not count (two builds never write one worktree at the same time).
+    whose session can have changed while it ran. That one counts whatever ended
+    it: a usage limit leaves no mark of a restart, and without this the step
+    would start a second branch. A build that is still running does not count
+    (two builds never write one worktree at the same time).
     """
-    run = store.get_instance(run_id) if run_id else None
+    named = store.get_instance(run_id) if run_id else None
+    run = named
     if run is None or run.origin != InstanceOrigin.BUILD or run.repo_path != repo_path:
-        run = _newest_build(store, session_id, repo_path)
-    if run is None or run.cut_off not in ("waiting", "stopped") or not run.worktree_path:
+        named, run = None, _newest_build(store, session_id, repo_path)
+    if run is None or not run.worktree_path:
+        return None, False
+    stopped_by_limit = run is named and not run.cut_off
+    if not stopped_by_limit and run.cut_off not in ("waiting", "stopped"):
         return None, False
     if runner is not None and run.id in set(runner.active_ids):
         return None, False

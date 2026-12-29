@@ -145,7 +145,9 @@ class Capture:
     chained: frozenset[str] = frozenset()         # sessions with a stored chain
     pending_merges: frozenset[str] = frozenset()  # runs whose merge failed
     in_flight: frozenset[tuple[str, str]] = frozenset()  # (repo, branch) being merged or discarded
-    paused: frozenset[str] = frozenset()          # sessions whose chain stopped and can go on
+    # Sessions whose chain stopped and can go on. With the run it stands still at,
+    # when that one hit a usage limit.
+    paused: dict[str, str | None] = field(default_factory=dict)
     key_requests: dict[str, KeyRequest] = field(default_factory=dict)   # by token
     deploys: dict[str, Deploy] = field(default_factory=dict)            # by repo
     update: Update | None = None
@@ -207,7 +209,7 @@ def _parked(store: Any, instances: list[Any], now: float, brake: Brake) -> list[
         why, until = "usage", _epoch(i.cooldown_retry_at)
         # As the retry loop decides it: only a turn nobody waited for, and never
         # one in the middle of a chain.
-        if brake.holding and (until or 0) <= now and i.unattended and not store.get_autopilot_chain(i.session_id):
+        if brake.holding and (until or 0) <= now and i.unattended and not store.chain_waiting_for(i.id):
             why, until = "brake", brake.lifts_at
         return Held(id=i.id, thread_id=str(i.cooldown_channel_id), why=why, prompt="",
                     asked_at=_epoch(i.finished_at) or _epoch(i.created_at) or now, until=until)
@@ -281,8 +283,9 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         chained=frozenset(store.get_all_autopilot_chains()),
         pending_merges=frozenset(store.list_pending_merges()),
         in_flight=branches_in_flight(),
-        paused=frozenset(sid for sid, meta in store.list_autopilot_chain_meta().items()
-                         if meta.get("status") == "paused"),
+        # One that waits for a usage limit goes on by itself: nothing to tap.
+        paused={sid: meta.get("stopped_run") for sid, meta in store.list_autopilot_chain_meta().items()
+                if meta.get("status") == "paused" and not store.waits_for_limit(sid)},
         key_requests=_key_requests(), deploys=_deploys(store, repos), questions=_questions(store),
         update=Update(carded, tuple(auto_update.carded_subjects(store))) if carded else None,
         desk=desk,

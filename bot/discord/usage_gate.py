@@ -62,12 +62,14 @@ def stale_retry_reason(entry: dict, store) -> str | None:
       ``cooldown_loop`` applies to a parked cooldown retry.
 
     Anything that is not a Retry, and a Retry whose original is gone, is left
-    alone: the latter answers "Instance not found" on its own path.
+    alone: the latter answers "Instance not found" on its own path. So is a
+    Retry of the run a chain still stands at: finished work after it, such as an
+    answer to a question typed in between, does not make up for that step.
     """
     if entry.get("type") != "callback" or entry.get("action") != "retry":
         return None
     original = store.get_instance(entry.get("instance_id") or "")
-    if original is None:
+    if original is None or store.chain_stopped_at(original.id):
         return None
     queued_at = parse_iso_utc(entry.get("created_at"))
     original_at = parse_iso_utc(original.created_at)
@@ -300,7 +302,8 @@ class UsageGateMixin:
         return True
 
     def _stamp_brake_time(self, channel_id: str, field: str) -> str | None:
-        """Note on the thread when its held start went or was cancelled.
+        """Note on the thread when its held start went or was cancelled. Held by
+        the weekly brake, or by a usage limit.
 
         Returns the thread's spawn parent, whose wave counts on it.
         """
@@ -519,9 +522,9 @@ class UsageGateMixin:
         """
         refresh_image_retention(entry.get("image_paths", []))
         self._usage_queue_last_release = time.monotonic()
-        if replay_queue.waits_for_brake(entry):
-            self._stamp_brake_time(entry.get("channel_id"), "brake_released_at")
         drain = replay_queue.is_drain(entry)
+        if not drain or replay_queue.waits_for_brake(entry):
+            self._stamp_brake_time(entry.get("channel_id"), "brake_released_at")
         log.info(
             "%s queue: releasing %s in %s; %d more waiting, one every %ds",
             "Restart" if drain else "Brake" if replay_queue.is_brake(entry) else "Usage",

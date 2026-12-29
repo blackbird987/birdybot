@@ -60,8 +60,9 @@ unattended even inside a wave the owner approved.
   for a wake or a watch that is not due yet: it is saved on the wake
   (`Schedule.owner_started`), because the scheduler starts it on its next tick. For a held
   start the card in Discord and the app call one function (`taps.held_start`).
-- Chain steps do not carry the mark. A chain step parked by a usage limit is recognised
-  by its open chain (`_brake_holds_retry`), and goes on.
+- Chain steps do not carry the mark. A run that a chain waits for after a usage limit is
+  recognised by that chain (`store.chain_waiting_for`, asked by run, because a reviewer has
+  a session of its own), and goes on.
 
 ## Start points, and what brings each one back
 
@@ -139,5 +140,3 @@ Record: `study/findings/`, "Unattended starts wait for the last part of the week
   first held start renews the token, and the brake can hold again from the next reading.
 - An idle second account with an expired token can open the brake for a short time.
 - A chain the owner approved can use the whole reserve.
-- A cooldown retry of a spawned child is recorded as failed while it is parked, held or
-  not. Its wave closes without it and the late report brings its result.

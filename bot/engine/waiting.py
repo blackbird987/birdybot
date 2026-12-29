@@ -28,7 +28,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, Iterable
 
-from bot.claude.types import InstanceOrigin, InstanceStatus
+from bot.claude.types import (
+    LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, NOT_A_TURN, InstanceOrigin,
+    InstanceStatus,
+)
 from bot.engine.snooze import Snoozes
 from bot.platform.redact import redact_secrets
 from bot.procutil import run_capture
@@ -102,17 +105,11 @@ _RANK |= {
     "owner_wait": _RANK["open_items"] - 0.5,
 }
 
-# Runs that are not a turn of their own: they do not shadow the thread's last
-# real turn, and their failures are never shown.
-_NOT_A_TURN = frozenset({
-    InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK, InstanceOrigin.TLDR,
-    InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.PEER_ANSWER,
-    InstanceOrigin.PEER_DELIVERY, InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
-})
+_NOT_A_TURN = NOT_A_TURN  # the app's server and chain_git read it here
 # A failed plan-check decision pauses its chain, which is the item that shows.
 _FAILURE_NOT_SHOWN = _NOT_A_TURN | {InstanceOrigin.PLAN_CHECK_APPLY}
 
-_CHAIN_REASONS = {
+CHAIN_REASONS = {
     "needs_input": "needs your answer",
     "failed": "a step failed",
     "phantom_detected": "release check flagged claims",
@@ -120,8 +117,14 @@ _CHAIN_REASONS = {
     "merge_failed": "merge conflict",
     "merge_stopped": "stopped before deploy",
     "review_did_not_converge": "plan review did not converge",
-    "release_cut_off": "a restart cut the release off",
+    "release_cut_off": "the release stopped halfway",
     "release_untagged": "the release commit has no tag yet",
+    # No account could take its step, and no retry is planned any more. With one
+    # planned it goes on by itself and is no item.
+    LIMIT_WAIT: "its automatic retry is gone",
+    LIMIT_CANCELLED: "its automatic retry was cancelled",
+    LIMIT_MAX: "no account could take it, no retry left",
+    LIMIT_FAILED: "its automatic retry did not work",
 }
 
 
@@ -524,7 +527,8 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
             yield c.item("question", f"question:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst), since=at)
         elif (inst.status == InstanceStatus.FAILED and c.fresh(at, FAILURE_MAX_AGE, ref.thread_id)
-              and inst.origin not in _FAILURE_NOT_SHOWN and not inst.goes_on_by_itself):
+              and inst.origin not in _FAILURE_NOT_SHOWN and not inst.goes_on_by_itself
+              and not c.store.chain_stopped_at(inst.id)):
             yield c.item("failed_run", f"failed:{inst.id}", repo=repo,
                          thread_id=ref.thread_id, title=_title(ref, inst),
                          detail=one_line((inst.error or "").splitlines()[0] if inst.error else "",
@@ -543,7 +547,7 @@ def _session_items(c: _Ctx) -> Iterable[WaitingItem]:
 
 def _paused_chains(c: _Ctx) -> Iterable[WaitingItem]:
     for sid, meta in (c.store.list_autopilot_chain_meta() or {}).items():
-        if (meta or {}).get("status") != "paused":
+        if (meta or {}).get("status") != "paused" or c.store.waits_for_limit(sid):
             continue
         at = _epoch(meta.get("updated_at"))
         ref = c.idx.by_session.get(sid)
@@ -552,7 +556,7 @@ def _paused_chains(c: _Ctx) -> Iterable[WaitingItem]:
         inst = c.latest_any.get(sid)
         if inst is None:
             continue  # its instances are pruned: nothing to resume from
-        reason = _CHAIN_REASONS.get(meta.get("reason") or "", "")
+        reason = CHAIN_REASONS.get(meta.get("reason") or "", "")
         yield c.item("chain_paused", f"chain:{sid}", repo=inst.repo_name or ref.repo,
                      thread_id=ref.thread_id, title=_title(ref, inst),
                      detail=f"paused: {reason}" if reason else "paused", since=at)

@@ -11,9 +11,17 @@ removes all three jobs.
 status from records that already exist and are already authoritative: the
 child's ThreadInfo gives its session, the session's newest Instance gives its
 terminal status and whether it parked on a question. Nothing is written down
-that a reboot mid-wave could desynchronise, and a child that is killed — or
-that dies without ever invoking the finalize callback — still reads as settled
+that a reboot mid-wave could desynchronise, and a child that is killed, or
+that dies without ever invoking the finalize callback, still reads as settled
 (or as never-arriving, which the timeout sweep handles).
+
+**Finished means that nothing of its own is still coming.** A child that ends its
+first answer with a chain has a run that says "completed" while its build has not
+begun. So ``_child_state`` also asks ``bot/engine/still_to_come.py`` for the
+child's chain, timers, watches, planned retries and queued turns. One of those
+that goes on by itself makes it ``running``, one that only the owner can end makes
+it ``paused``. The parent hears of it once, when all of that is over, with how the
+work ended (``bot/engine/how_it_ended.py``).
 
 **Reports travel as file paths, not text.** Every run already writes its full
 final output to ``data/results/<id>.md`` and persists the path on the instance
@@ -21,32 +29,38 @@ final output to ``data/results/<id>.md`` and persists the path on the instance
 excerpt, so it reads the reports it cares about with its own file tools. No
 truncation ceiling, and no multi-KB blobs accumulating in ``state.json``.
 
-Five fields are persisted on the parent instance, and each exists because a
+Six fields are persisted on the parent instance, and each exists because a
 purely derived join has one blind spot the records cannot answer:
-``spawn_wave_released`` (the release is a one-shot side effect — a post plus an
-auto-resume — and the per-child callbacks, the seal and the timeout sweep all
+``spawn_wave_released`` (the release is a one-shot side effect, a post plus an
+auto-resume, and the per-child callbacks, the seal and the timeout sweep all
 race for it), ``spawn_wave_sealed`` (whether the dispatch loop has finished
 writing the roster; nothing else can tell a two-child wave from a four-child
 wave still being built), ``spawn_blocked_resumes`` (the budget for the
 parent↔child question exchange, which is a loop and therefore bounded),
 ``spawn_wave_unresolved_thread_ids`` (which children the release could not
 account for, snapshotting a derived state at the one instant it stops being
-recomputable — afterwards the records only say what the child is doing *now*,
-not what the parent was told), and ``spawn_late_reported_thread_ids`` (which of
-those stragglers have since been reported on their own).
+recomputable: afterwards the records only say what the child is doing *now*,
+not what the parent was told), ``spawn_wave_left`` (which of those had not ended
+at all, so the sweep can follow them: a chain that ends by a button or at a
+restart starts no run that would call back), and
+``spawn_late_reported_thread_ids`` (which of those stragglers have since been
+reported on their own).
 
 **The timeout is for children that are gone, not children that are slow.** A
-wave past ``ORCH_WAVE_TIMEOUT_MIN`` is held open while any outstanding child
-still has a live CLI process (``_child_is_live``, asked of the runner rather
-than of a status field a crash could freeze), up to ``ORCH_WAVE_MAX_MIN``. And
-because no deadline can be right for every child, a report that lands after its
-wave closed is delivered on its own instead of dropped (``_deliver_late_child``)
-— that is what makes a wrong release recoverable rather than lossy.
+wave past ``ORCH_WAVE_TIMEOUT_MIN`` is held open while any outstanding child is
+at work, also between two steps of its chain, or goes on by itself at a known
+time (``_child_is_live``, asked of this process rather than of a status field a
+crash could freeze), up to ``ORCH_WAVE_MAX_MIN``. And because no deadline can be
+right for every child, a report that lands after its wave closed is delivered on
+its own instead of dropped (``_deliver_late_child``). That is what makes a wrong
+release recoverable rather than lossy.
 
 **A held child is not a missing child.** Near the weekly limit a child's start
 can wait in the queue for days (``docs/design/weekly-brake.md``). It reads as
 ``held``, no clock closes its wave while it waits, and once it is let go the
-clocks count from that moment.
+clocks count from that moment. A child that waits for a usage limit is treated
+the same way. One that waits for the owner stops no clock: at the timeout the
+parent is told which child that is and at which step, and the late report follows.
 
 Blocked children (parked on a question) do not settle. They are reported to the
 parent immediately, because the parent wrote the child's brief and is the right
@@ -59,7 +73,6 @@ import asyncio
 import logging
 import secrets
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 import discord
@@ -67,6 +80,10 @@ import discord
 from bot.textutil import parse_iso_utc
 from bot import config, replay_queue
 from bot.claude.types import Instance, InstanceStatus
+from bot.engine import how_it_ended, still_to_come
+from bot.engine.cmd_state import _get_channel_lock
+from bot.engine.how_it_ended import Ending
+from bot.engine.still_to_come import Coming
 from bot.platform.base import ButtonSpec
 
 if TYPE_CHECKING:
@@ -107,6 +124,8 @@ _MAX_BLOCKED_RESUMES = 4
 # so without this a resume could be garbage-collected mid-flight — silently,
 # and this is the task that spends money.
 _BG_TASKS: set[asyncio.Task] = set()
+# Child threads with a look at their wave that waits until the thread is let go of.
+_WAITING_LOOKS: set[str] = set()
 
 
 def _spawn_detached(coro) -> None:
@@ -119,19 +138,24 @@ class ChildState(NamedTuple):
     """Derived view of one spawned child.
 
     ``state`` is one of:
-      ``completed`` / ``failed`` / ``killed`` — settled, wave may close
-      ``blocked``  — finished a turn parked on a question; NOT settled, the
-                     parent (or the user) has to answer before it moves
-      ``running``  — a turn is in flight
+      ``completed`` / ``failed`` / ``killed``: settled, wave may close
+      ``blocked``: finished a turn parked on a question; NOT settled, the
+                   parent (or the user) has to answer before it moves
+      ``running``: a turn is in flight, or something of its own is still to
+                   come, such as its build (``note`` says what); NOT settled
+      ``paused``: what is still to come waits for the owner (``note`` says
+                  which step); NOT settled, and nothing the parent can answer
       ``held``: its next turn waits for the weekly brake; NOT settled
-      ``pending``  — dispatched but no session recorded yet (still starting,
-                     or it died before its first turn produced one)
-      ``gone``     — the thread is no longer in the forum map
+      ``pending``: dispatched but no session recorded yet (still starting,
+                   or it died before its first turn produced one)
+      ``gone``: the thread is no longer in the forum map
     """
     thread_id: str
     state: str
     title: str
     inst: Instance | None
+    note: str = ""
+    coming: tuple[Coming, ...] = ()
 
     @property
     def settled(self) -> bool:
@@ -284,14 +308,41 @@ def _latest_instance_for_session(bot: ClaudeBot, session_id: str) -> Instance | 
     return bot._store.latest_instance_for_session(session_id)
 
 
+def _still_to_come(bot: ClaudeBot, thread_id: str) -> tuple[Coming, ...]:
+    """What a thread's session still has ahead of it, although its last turn is over."""
+    lookup = bot._forums.thread_to_project(thread_id)
+    if lookup is None:
+        return ()
+    return tuple(still_to_come.of_session(
+        bot._store, getattr(bot, "_runner", None), thread_id, lookup[1].session_id))
+
+
 def _child_state(bot: ClaudeBot, child_thread_id: str) -> ChildState:
-    """One child's state, from its records and from what the weekly brake holds."""
+    """One child's state: from its records, from what the weekly brake holds, and
+    from what it still has to come. Its last answer alone is not the end of it: a
+    child that ends a turn with a chain has only just begun."""
     child = _recorded_child_state(bot, child_thread_id)
     if child.state == "gone":
         return child
     if child_thread_id in replay_queue.held_channels():
         return child._replace(state="held")
+    if child.settled or child.state == "pending":
+        coming = _still_to_come(bot, child_thread_id)
+        if coming:
+            by_itself = next((c for c in coming if not c.owner), None)
+            child = child._replace(note=(by_itself or coming[0]).words, coming=coming)
+            if child.state != "pending":
+                child = child._replace(state="running" if by_itself else "paused")
+            return child
+    if child.state == "pending" and _child_is_live(bot, child):
+        # A thread learns its session when its first turn ends. Until then only
+        # the turn itself says that the child has begun.
+        return child._replace(state="running")
     if child.settled:
+        # A turn's answer is saved before its directives are read, so it is only
+        # over once it lets go of the thread.
+        if still_to_come.at_work(child_thread_id, child.inst.session_id):
+            return child._replace(state="running")
         return child
     # A start cancelled while it was held leaves no record of its own, so the
     # child would never settle. A turn begun after the cancel counts again.
@@ -402,8 +453,12 @@ def _wave_threads(bot: ClaudeBot, inst: Instance) -> list[str]:
 
 
 def _wave_held(bot: ClaudeBot, inst: Instance) -> bool:
-    """Is a turn this wave waits for held by the weekly brake?"""
-    return not replay_queue.held_channels().isdisjoint(_wave_threads(bot, inst))
+    """Does a turn this wave waits for wait for room itself: for the weekly brake
+    or for a usage limit?"""
+    threads = _wave_threads(bot, inst)
+    if not replay_queue.held_channels().isdisjoint(threads):
+        return True
+    return any(c.holds for tid in threads for c in _still_to_come(bot, tid))
 
 
 def _wave_started(bot: ClaudeBot, inst: Instance) -> datetime | None:
@@ -466,8 +521,8 @@ def _wave_ceiling_passed(bot: ClaudeBot, inst: Instance) -> bool:
 
 
 def _child_is_live(bot: ClaudeBot, child: ChildState) -> bool:
-    """True iff this child has a CLI process running RIGHT NOW in this bot, or
-    is a cut-off run whose turn to go on is still to come.
+    """True iff this child is at work RIGHT NOW in this bot, or goes on by itself:
+    a cut-off run whose turn is still to come, a timer or a watch that is not due.
 
     The timeout exists for children that are *gone* — killed during a reboot,
     dead before recording a session. It was firing on children that were merely
@@ -479,13 +534,18 @@ def _child_is_live(bot: ClaudeBot, child: ChildState) -> bool:
     RUNNING by a crash or a reboot keeps that status forever, and trusting it
     would turn the timeout off permanently for exactly the case it was written
     for. The channel lookup covers a child too young to have recorded a session
-    yet ("pending"), which is the shape a wave sees seconds after dispatch.
+    yet ("pending"), which is the shape a wave sees seconds after dispatch. A
+    chain has no process between two of its steps, so it is asked from the memory
+    of this process as well.
 
     ``cut_off == "waiting"`` is the one stored state that is trusted. It cannot
     last: the queue or the chain that picks the run up also ends it when nothing
     started (``cut_off.settle_released``).
     """
     if child.inst is not None and child.inst.cut_off == "waiting":
+        return True
+    session_id = child.inst.session_id if child.inst else None
+    if any(c.live for c in child.coming) or still_to_come.at_work(child.thread_id, session_id):
         return True
     runner = getattr(bot, "_runner", None)
     if runner is None:
@@ -512,10 +572,15 @@ _STATE_LABEL = {
     "killed": "KILLED (cancelled)",
     "blocked": "WAITING ON A QUESTION",
     "running": "still running",
+    "paused": "WAITING FOR THE OWNER",
     "pending": "never started",
     "held": "on hold",
     "gone": "thread gone",
 }
+
+
+def _clip(text: str) -> str:
+    return text if len(text) <= _EXCERPT else text[:_EXCERPT].rstrip() + "…"
 
 
 def _excerpt_of(child: ChildState) -> str:
@@ -523,35 +588,71 @@ def _excerpt_of(child: ChildState) -> str:
     if child.inst is None:
         return ""
     text = (child.inst.read_result_text() or "").strip()
-    if not text:
-        text = (child.inst.summary or "").strip()
-    if not text:
-        return ""
-    if len(text) > _EXCERPT:
-        text = text[:_EXCERPT].rstrip() + "…"
-    return text
+    return _clip(text or (child.inst.summary or "").strip())
 
 
-def _report_path(child: ChildState) -> str | None:
-    """Absolute path to the child's full report file, if it still exists."""
-    if child.inst is None or not child.inst.result_file:
-        return None
-    try:
-        p = Path(child.inst.result_file)
-        return str(p) if p.exists() else None
-    except Exception:
-        return None
+def _label(child: ChildState) -> str:
+    """The child's state in words, with what it still has ahead of it."""
+    words = _STATE_LABEL.get(child.state, child.state)
+    if not child.note:
+        return words
+    if child.state == "running":
+        words = "not finished yet"
+    elif child.state == "pending":
+        words = "not started yet"
+    return f"{words}: {child.note}"
+
+
+async def _endings(bot: ClaudeBot, children: list[ChildState]) -> dict[str, Ending]:
+    """How each child's work ended and which reports tell of it, by thread."""
+    endings = {}
+    for child in children:
+        if child.inst is None:
+            continue
+        try:
+            endings[child.thread_id] = await how_it_ended.of_thread(
+                bot._store, child.thread_id, child.inst.session_id, ended=child.settled)
+        except Exception:
+            # A wave is released once, so its message goes out without this too.
+            log.exception("orchestrator: could not read how child %s ended", child.thread_id)
+    return endings
+
+
+def _child_lines(child: ChildState, ending: Ending | None) -> tuple[list[str], list[str]]:
+    """What the post and the parent's prompt say of one child."""
+    label = _label(child)
+    post = [f"**{child.title}**: {label} · <#{child.thread_id}>"]
+    prompt = [f'- "{child.title}": {label} (thread <#{child.thread_id}>)']
+    how, card, files = ending or Ending()
+    if how:
+        post.append(f"{how[0].upper()}{how[1:]}.")
+        prompt.append(f"  How it ended: {how}")
+    prompt += [f"  {what}: {path}" for what, path in files]
+    words = card or _excerpt_of(child)
+    if words:
+        post.append(_clip(words))
+        # Indent every line, not just the first: an unindented continuation line
+        # reads as a new list item and makes a two-child wave look like a
+        # six-child one.
+        body = words.replace("\n", "\n  ")
+        prompt.append(f"  {'Its end card says' if card else 'Opens with'}: {body}")
+    elif child.note:
+        prompt.append("  No report yet.")
+    elif child.state in ("pending", "running", "held", "gone"):
+        prompt.append("  No report: this child never reported back.")
+    return post, prompt
 
 
 def _render_wave(
     children: list[ChildState], *, partial: bool, waited_min: int | None = None,
+    endings: dict[str, Ending] | None = None,
 ) -> tuple[str, str]:
     """Build (human-facing post, parent resume prompt) for a closing wave.
 
-    The human copy stays short — statuses plus a short excerpt each. The
-    parent's copy carries the same statuses but points at the full report
-    FILES, which it can open itself. That asymmetry is the whole point: the
-    parent is no longer limited to what fits in a chat message.
+    The human copy stays short: statuses, how each ended and a short excerpt.
+    The parent's copy carries the same but points at the full report FILES, which
+    it can open itself. That asymmetry is the whole point: the parent is no longer
+    limited to what fits in a chat message.
     """
     done = sum(1 for c in children if c.settled)
     total = len(children)
@@ -561,10 +662,10 @@ def _render_wave(
     # had in fact waited six hours.
     waited = config.ORCH_WAVE_TIMEOUT_MIN if waited_min is None else waited_min
     head = (
-        f"Spawn wave released early — {done}/{total} children back "
+        f"Spawn wave released early: {done}/{total} children back "
         f"(waited {waited}m)"
         if partial
-        else f"Spawn wave complete — {total}/{total} children back"
+        else f"Spawn wave complete: {total}/{total} children back"
     )
 
     post_lines = [f"**{head}**"]
@@ -574,30 +675,14 @@ def _render_wave(
         "Children you dispatched, and where their full reports are:",
     ]
     for c in children:
-        label = _STATE_LABEL.get(c.state, c.state)
-        post_lines.append("")
-        post_lines.append(f"**{c.title}** — {label} · <#{c.thread_id}>")
-        prompt_lines.append("")
-        prompt_lines.append(f'- "{c.title}" — {label} (thread <#{c.thread_id}>)')
-
-        path = _report_path(c)
-        if path:
-            prompt_lines.append(f"  Full report: {path}")
-        excerpt = _excerpt_of(c)
-        if excerpt:
-            post_lines.append(excerpt)
-            # Indent every line of the excerpt, not just the first — an
-            # unindented continuation line reads as a new list item and makes
-            # a two-child wave look like a six-child one.
-            body = excerpt.replace("\n", "\n  ")
-            prompt_lines.append(f"  Opens with: {body}")
-        elif c.state in ("pending", "running", "held", "gone"):
-            prompt_lines.append("  No report — this child never reported back.")
+        post, prompt = _child_lines(c, (endings or {}).get(c.thread_id))
+        post_lines += ["", *post]
+        prompt_lines += ["", *prompt]
 
     prompt_lines += [
         "",
         "Read the report files above with your file tools before drawing any "
-        "conclusion — the excerpts are openings, not summaries. Then continue "
+        "conclusion: the excerpts are openings, not summaries. Then continue "
         "the work you spawned these children for.",
     ]
     if partial:
@@ -606,32 +691,26 @@ def _render_wave(
             "marked still running / never started contributed nothing, so say "
             "plainly what is missing rather than filling the gap by guessing.",
         )
+    if any(c.note for c in children):
+        prompt_lines.append(
+            "A child marked not finished yet / not started yet / waiting for the "
+            "owner has work ahead of it: what it told so far is not its result, and "
+            "its report follows by itself. What waits for the owner is theirs to "
+            "decide, so do not answer it for them.",
+        )
     return "\n".join(post_lines), "\n".join(prompt_lines)
 
 
 def _render_late(
-    child: ChildState, outstanding: list[ChildState],
+    child: ChildState, outstanding: list[ChildState], ending: Ending | None = None,
 ) -> tuple[str, str]:
     """Build (post, resume prompt) for a child that finished after its wave closed."""
-    label = _STATE_LABEL.get(child.state, child.state)
-    head = f'Late report — child "{child.title}" finished after its wave closed'
-    post_lines = [f"**{head}** · {label} · <#{child.thread_id}>"]
-    prompt_lines = [
-        f'{head}.',
-        "",
-        f'- "{child.title}" — {label} (thread <#{child.thread_id}>)',
-    ]
-    path = _report_path(child)
-    if path:
-        prompt_lines.append(f"  Full report: {path}")
-    excerpt = _excerpt_of(child)
-    if excerpt:
-        post_lines += ["", excerpt]
-        prompt_lines.append("  Opens with: " + excerpt.replace("\n", "\n  "))
+    head = f'Late report: child "{child.title}" finished after its wave closed'
+    post, prompt = _child_lines(child, ending)
+    post_lines = [f"**{head}**", "", *post]
+    prompt_lines = [f"{head}.", "", *prompt]
     if outstanding:
-        names = ", ".join(
-            f"{c.title} ({_STATE_LABEL.get(c.state, c.state)})" for c in outstanding[:4]
-        )
+        names = ", ".join(f"{c.title} ({_label(c)})" for c in outstanding[:4])
         if len(outstanding) > 4:
             names += f", +{len(outstanding) - 4} more"
         post_lines += ["", f"Still out from that wave: {names}."]
@@ -639,10 +718,10 @@ def _render_late(
     prompt_lines += [
         "",
         "This wave was closed without a final result from this child, so "
-        "whatever you were told about it then — still running, failed, "
-        "contributed nothing — is now out of date. Read the report file above "
-        "with your file tools — the excerpt is an opening, not a summary — "
-        "and fold the result into the work.",
+        "whatever you were told about it then (still running, waiting for the "
+        "owner, failed, contributed nothing) is now out of date. Read the report "
+        "files above with your file tools, the excerpt is an opening and not a "
+        "summary, and fold the result into the work.",
     ]
     return "\n".join(post_lines), "\n".join(prompt_lines)
 
@@ -661,7 +740,7 @@ def _render_blocked(child: ChildState) -> tuple[str, str]:
         "waiting for an answer before it can continue.",
         f"Child thread id: {child.thread_id}",
     ]
-    path = _report_path(child)
+    path = how_it_ended.report_path(child.inst)
     if path:
         prompt_lines.append(f"Its full message: {path}")
     if excerpt:
@@ -777,10 +856,14 @@ async def release_wave(
     wave_inst.spawn_wave_unresolved_thread_ids = [
         c.thread_id for c in children if c.state != "completed"
     ]
+    wave_inst.spawn_wave_left = {
+        c.thread_id: c.state for c in children if not c.settled
+    }
     bot._store.update_instance(wave_inst, critical=True)
 
     post_body, resume_prompt = _render_wave(
         children, partial=partial, waited_min=_wave_age_min(bot, wave_inst),
+        endings=await _endings(bot, children),
     )
 
     if not await _parent_reachable(bot, parent_id):
@@ -803,15 +886,16 @@ async def post_parent_callback(
     status: str,
     summary: str,
 ) -> None:
-    """A child finalized — re-evaluate its parent's wave.
+    """A turn or a chain of a child is over: re-evaluate its parent's wave.
 
     Called from ``engine.lifecycle`` for every terminal child outcome,
-    including one that parked on a question (``status == "BLOCKED"``). The
-    status/summary arguments describe the child that just landed; everything
-    the parent is told is re-derived, so a callback that never fires (crash,
-    kill) only costs the wave its timeout, not its correctness.
+    including one that parked on a question (``status == "BLOCKED"``), and from
+    the chain runner when a chain ends. The status/summary arguments describe
+    the child that just landed; everything the parent is told is re-derived, so
+    a callback that never fires (crash, kill) only costs the wave the time to
+    the next sweep, not its correctness.
 
-    Errors are logged but never raised — child finalize must complete.
+    Errors are logged but never raised, child finalize must complete.
     """
     child_lookup = bot._forums.thread_to_project(child_thread_id)
     if child_lookup is None:
@@ -855,62 +939,89 @@ async def post_parent_callback(
         await _deliver(bot, parent_id, post_body, resume_prompt, auto_resume=auto)
         return
 
+    # Whoever calls this still has the child's thread in hand, and a chain that
+    # was just asked for has not begun. So look once the thread is let go of.
+    lock = _get_channel_lock(child_thread_id)
+    if not lock.locked():
+        await _look_at_wave(bot, parent_id, child_thread_id)
+    elif child_thread_id not in _WAITING_LOOKS:
+        _WAITING_LOOKS.add(child_thread_id)
+        _spawn_detached(_look_when_free(bot, parent_id, child_thread_id, lock))
+
+
+async def _look_when_free(
+    bot: ClaudeBot, parent_id: str, child_thread_id: str, lock: asyncio.Lock,
+) -> None:
+    try:
+        try:
+            async with lock:
+                pass
+        finally:
+            _WAITING_LOOKS.discard(child_thread_id)
+        await _look_at_wave(bot, parent_id, child_thread_id)
+    except Exception:
+        log.exception("orchestrator: look at the wave of child %s failed", child_thread_id)
+
+
+async def _look_at_wave(bot: ClaudeBot, parent_id: str, child_thread_id: str) -> None:
+    """Something of this child is over. Close its wave when that was the last of it."""
     wave_inst = find_wave_instance(bot, parent_id, containing=child_thread_id)
     if wave_inst is None:
         # No *joinable* wave for this child. Either its wave already closed
-        # (this is a straggler the timeout wrote off — deliver it on its own,
-        # see below), or the dispatch loop has not sealed the roster yet, in
-        # which case evaluate_wave_now picks it up the moment it does.
+        # (this is a straggler the release could not account for: deliver it on
+        # its own, see below), or the dispatch loop has not sealed the roster
+        # yet, in which case evaluate_wave_now picks it up the moment it does.
         await _deliver_late_child(bot, parent_id, child_thread_id)
         return
 
     children = [_child_state(bot, tid) for tid in wave_inst.spawn_dispatched_thread_ids]
     outstanding = [c for c in children if not c.settled]
-    if outstanding:
-        # Progress line only — no button, no resume. The user still sees the
-        # wave filling up; the parent isn't woken on partial information.
-        done = len(children) - len(outstanding)
-        waiting = ", ".join(f"{c.title} ({_STATE_LABEL.get(c.state, c.state)})"
-                            for c in outstanding[:4])
-        if len(outstanding) > 4:
-            waiting += f", +{len(outstanding) - 4} more"
-        try:
-            await bot.messenger.send_text(
-                parent_id,
-                f"Spawn wave: {done}/{len(children)} children back. "
-                f"Still waiting on {waiting}.",
-                silent=True,
-            )
-        except Exception:
-            log.debug("failed to post wave progress to %s", parent_id, exc_info=True)
+    if not outstanding:
+        await release_wave(bot, parent_id, wave_inst, partial=False)
         return
-
-    await release_wave(bot, parent_id, wave_inst, partial=False)
+    if any(c.thread_id == child_thread_id for c in outstanding):
+        # Only a step of its work is over. A line for each would say nothing new.
+        return
+    # Progress line only: no button, no resume. The user still sees the wave
+    # filling up; the parent isn't woken on partial information.
+    done = len(children) - len(outstanding)
+    waiting = ", ".join(f"{c.title} ({_label(c)})" for c in outstanding[:4])
+    if len(outstanding) > 4:
+        waiting += f", +{len(outstanding) - 4} more"
+    try:
+        await bot.messenger.send_text(
+            parent_id,
+            f"Spawn wave: {done}/{len(children)} children back. "
+            f"Still waiting on {waiting}.",
+            silent=True,
+        )
+    except Exception:
+        log.debug("failed to post wave progress to %s", parent_id, exc_info=True)
 
 
 async def _deliver_late_child(
     bot: ClaudeBot, parent_id: str, child_thread_id: str,
 ) -> None:
-    """Report a child whose wave had already closed when it finished.
+    """Report a child whose wave had already closed when its work ended.
 
     The premature-release safety net. A partial release names a straggler as
     "still running / contributed nothing" and shuts the wave; when that child
     then finished, its finalize found no open wave and was dropped on a debug
-    line — the parent never learned the work existed, let alone where the
+    line, so the parent never learned the work existed, let alone where the
     report was. Now the report arrives late instead of not at all, which makes
     every wrong release recoverable rather than lossy.
 
     Gated on the release's own record of what it could not account for
     (``spawn_wave_unresolved_thread_ids``). Gating on "the release was partial"
-    instead would be wrong in both directions: a child that hit a usage limit
-    is written down as failed and *settled*, so its wave closes as complete and
-    its retry's report — the thing the parent is actually waiting for — would
-    be dropped; while a wave every child completed cleanly would treat the
-    user's next chat message in a child thread as a straggler and wake the
-    parent for it.
+    instead would be wrong in both directions: a child that had failed closes its
+    wave as complete, and the report of a retry that does work would be dropped;
+    while a wave every child completed cleanly would treat the user's next chat
+    message in a child thread as a straggler and wake the parent for it.
 
     Bounded: recorded per child on the wave instance, so at most one late post
-    per dispatched child no matter how often finalize re-fires.
+    per dispatched child no matter how often finalize re-fires. That one is not
+    spent on a step: a child with more to come is looked at again when that ends,
+    here by its chain or by the sweep.
     """
     wave = _newest_wave(bot, parent_id, child_thread_id, include_released=True)
     if wave is None:
@@ -932,16 +1043,24 @@ async def _deliver_late_child(
     if child_thread_id in wave.spawn_late_reported_thread_ids:
         return
 
+    child = _child_state(bot, child_thread_id)
+    if not child.settled or child.state == "gone":
+        return
+    left = wave.spawn_wave_left
+    if left is not None and child_thread_id not in left and child.state != "completed":
+        # The release already said that it had failed or was cancelled.
+        return
+    # No await since the look above, so two callers cannot both report it.
     wave.spawn_late_reported_thread_ids.append(child_thread_id)
     bot._store.update_instance(wave, critical=True)
 
-    child = _child_state(bot, child_thread_id)
     siblings = [
         _child_state(bot, tid) for tid in wave.spawn_dispatched_thread_ids
         if tid != child_thread_id
     ]
     outstanding = [c for c in siblings if not c.settled]
-    post_body, resume_prompt = _render_late(child, outstanding)
+    ending = (await _endings(bot, [child])).get(child_thread_id)
+    post_body, resume_prompt = _render_late(child, outstanding, ending)
 
     if not await _parent_reachable(bot, parent_id):
         log.info("orchestrator late-child report skipped — parent %s archived", parent_id)
@@ -999,9 +1118,10 @@ async def sweep_stale_waves(bot: ClaudeBot) -> int:
     """Release waves whose children never all came back. Returns count released.
 
     Driven by the autonomy loop's tick. Without it, a child that is killed
-    during a reboot — or that dies before recording a session — would hold its
+    during a reboot, or that dies before recording a session, would hold its
     parent open forever, which is strictly worse than the per-child callbacks
-    this replaced.
+    this replaced. It also reports the children that a release left behind and
+    whose work has ended since.
     """
     dropped = prune_resume_payloads(bot)
     if dropped:
@@ -1011,7 +1131,10 @@ async def sweep_stale_waves(bot: ClaudeBot) -> int:
     # leaves a roster that will never be sealed, and skipping those here would
     # strand the parent permanently instead of merely late.
     for inst in bot._store.list_instances(all_=True):
-        if not inst.spawn_dispatched_thread_ids or inst.spawn_wave_released:
+        if not inst.spawn_dispatched_thread_ids:
+            continue
+        if inst.spawn_wave_released:
+            await _report_left_behind(bot, inst)
             continue
 
         # Before any clock: a hold can last days, and none of that is a child
@@ -1062,6 +1185,23 @@ async def sweep_stale_waves(bot: ClaudeBot) -> int:
         except Exception:
             log.exception("stale wave release failed for instance %s", inst.id)
     return released
+
+
+async def _report_left_behind(bot: ClaudeBot, inst: Instance) -> None:
+    """The late reports a released wave still owes.
+
+    A chain that ends by Merge, by Discard or at a restart starts no run, so
+    nothing calls back for it: this is what notices.
+    """
+    owed = inst.late_reports_owed()
+    parent_id = _thread_for_instance(bot, inst) if owed else None
+    if parent_id is None:
+        return
+    for child_thread_id in owed:
+        try:
+            await _deliver_late_child(bot, parent_id, child_thread_id)
+        except Exception:
+            log.exception("late report of child %s failed", child_thread_id)
 
 
 def _thread_for_instance(bot: ClaudeBot, inst: Instance) -> str | None:

@@ -166,7 +166,8 @@ def test_chains_resume_in_parallel() -> None:
             return "m"
 
     class FakeBot:
-        def __init__(self) -> None:
+        def __init__(self, store) -> None:
+            self.store = store
             self._forums = SimpleNamespace(
                 session_to_thread=lambda sid: (f"thread-{sid}", object()),
                 attach_session_callbacks=lambda *a, **k: None,
@@ -176,7 +177,8 @@ def test_chains_resume_in_parallel() -> None:
             return None
 
         def _ctx(self, thread_id, session_id=None, thread_info=None):
-            return SimpleNamespace(messenger=FakeMessenger(), channel_id=thread_id)
+            return SimpleNamespace(
+                messenger=FakeMessenger(), channel_id=thread_id, store=self.store)
 
         async def _after_turn(self, ctx, thread_id, dashboard=True):
             after_turn.append(thread_id)
@@ -211,7 +213,7 @@ def test_chains_resume_in_parallel() -> None:
                     status=InstanceStatus.COMPLETED, session_id=sid,
                 ))
             await asyncio.wait_for(
-                boot_recovery.resume_interrupted_chains(store, FakeBot(), set()), 5,
+                boot_recovery.resume_interrupted_chains(store, FakeBot(store), set()), 5,
             )
 
     try:
@@ -255,7 +257,7 @@ class _Notifier:
         self.sent.append(text)
 
 
-def _slow_bot():
+def _slow_bot(store=None):
     """The real wait and the real resume, on a bot whose Discord is not up yet."""
     from bot.discord.thread_ctx import ThreadContextMixin
 
@@ -277,7 +279,8 @@ def _slow_bot():
             async def send_text(*_a, **_k):
                 return "m"
             return SimpleNamespace(
-                messenger=SimpleNamespace(send_text=send_text), channel_id=thread_id)
+                messenger=SimpleNamespace(send_text=send_text), channel_id=thread_id,
+                store=store)
 
         async def _after_turn(self, ctx, thread_id, dashboard=True):
             return None
@@ -342,7 +345,7 @@ def test_slow_start_still_resumes() -> None:
             ))
         store.set_autopilot_chain_status("sess-paused", "paused")
         config.REBOOT_MSG_FILE.write_text(json.dumps(NOTE), encoding="utf-8")
-        bot = _slow_bot()
+        bot = _slow_bot(store)
         with mock.patch.object(asyncio, "sleep", clock.sleep):
             await boot_recovery.announce_reboot(_Notifier(), bot)
             asyncio.create_task(boot_recovery.resume_interrupted_chains(store, bot, set()))

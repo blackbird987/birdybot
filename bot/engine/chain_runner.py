@@ -8,11 +8,11 @@ from typing import Literal
 
 from bot import config
 from bot.claude.types import (
-    ChainPhaseState, Instance, InstanceOrigin,
+    LIMIT_REASONS, ChainPhaseState, Instance, InstanceOrigin,
     InstanceStatus, InstanceType,
 )
 from bot.platform.base import ButtonSpec, RequestContext
-from bot.engine import cut_off, judge
+from bot.engine import cut_off, judge, limit_wait
 from bot.engine.cmd_state import within_dollar_budget
 from bot.engine.plan_check import run_plan_check
 
@@ -225,7 +225,8 @@ async def _stop_at_cut_off_release(
     found: CutOffRelease,
     chain_label: str,
 ) -> None:
-    """A restart cut the release step off and git says not to run it again.
+    """A restart cut the release step off, or a usage limit stopped it, and git
+    says not to run it again.
 
     The chain is paused with the reason in the thread. Continue takes it from
     there: past the release when its commit is there, else through it once more
@@ -233,7 +234,9 @@ async def _stop_at_cut_off_release(
     commit there is nothing to continue, and the branch waits for its merge.
     """
     merge_follows = "merge" in steps
-    text = cut_off_release_text(found, in_chain=True, merge_follows=merge_follows)
+    by_limit = cut_off.by_limit(ctx)
+    text = cut_off_release_text(
+        found, in_chain=True, merge_follows=merge_follows, by_limit=by_limit)
     run = ctx.store.get_instance(ctx.cut_off_id) if ctx.cut_off_id else None
     cut_off.stop(ctx.store, run, f"its release is {found.state}", told=text)
     over = found.state == "untagged" and not merge_follows
@@ -247,7 +250,8 @@ async def _stop_at_cut_off_release(
     await _exit_chain(
         ctx, source_id, session_id, steps, completed_steps, chain_instances, None,
         "release_untagged" if found.state == "untagged" else "release_cut_off",
-        f"{chain_label} stopped at release after a restart. Read the message above.",
+        f"{chain_label} stopped at release{'' if by_limit else ' after a restart'}. "
+        f"Read the message above.",
         clear_state=over, intervention=True,
     )
 
@@ -545,7 +549,10 @@ async def _review_plan_loop(
                     permission_mode="explore",
                 ), source_msg_id=pre_triage_msg)
 
-                if triage_result and triage_result.cut_off:
+                # Stopped from outside: the runner sorts it out, not the
+                # fallback below.
+                if triage_result and (
+                        triage_result.cut_off or triage_result.stopped_by_limit):
                     return triage_result, False
                 if (triage_result
                         and triage_result.status == InstanceStatus.COMPLETED
@@ -556,10 +563,6 @@ async def _review_plan_loop(
 
                 # Triage needs user input — pause chain as normal
                 if triage_result and triage_result.needs_input:
-                    return triage_result, False
-
-                # Triage hit usage limit — pause chain, let cooldown retry handle it
-                if triage_result and triage_result.cooldown_retry_at:
                     return triage_result, False
 
                 # Triage failed — log, notify, fall back to pre-triage review
@@ -838,9 +841,13 @@ async def _run_autopilot_chain(
                 # The step that was cut off is behind us. The rest is new work.
                 cut_off.forget(ctx)
 
-            # Update remaining steps in session state for resume
+            # Update remaining steps in session state for resume, with the run
+            # this one starts from: whoever runs it again needs that one.
             remaining = steps[steps.index(step):]
-            ctx.store.set_autopilot_chain(session_id, remaining)
+            ctx.store.set_autopilot_chain(
+                session_id, remaining, source=current_id, tries=ctx.step_tries,
+                stopped_run=ctx.cut_off_id if cut_off.by_limit(ctx) else None,
+            )
 
             # Cost budget guard (used by auto-fix sessions)
             if cost_budget_usd is not None and chain_instances:
@@ -1096,6 +1103,8 @@ async def _run_autopilot_chain(
 
                         if _cut_off_here(ctx, f"phase {phase.id}", phase_result):
                             return phase_result
+                        if await limit_wait.hold(ctx, session_id, step, phase_result):
+                            return phase_result
 
                         # Mid-phase failure / needs_input: pause at "pre" so
                         # resume re-runs this same phase after the user replies.
@@ -1141,6 +1150,8 @@ async def _run_autopilot_chain(
                                 phase_result = nudged
                                 result = nudged
                                 if _cut_off_here(ctx, f"phase {phase.id}", nudged):
+                                    return nudged
+                                if await limit_wait.hold(ctx, session_id, step, nudged):
                                     return nudged
                                 if (nudged.status != InstanceStatus.COMPLETED
                                         or nudged.needs_input):
@@ -1237,6 +1248,7 @@ async def _run_autopilot_chain(
                         current_msg = _last_msg_id(phase_result, ctx.platform)
 
                         cut_off.forget(ctx)
+                        ctx.store.reset_chain_tries(session_id)
 
                         # Advance — atomic clear of paused_at + pre_phase_head.
                         phase_state = ctx.store.advance_chain_phase(session_id)
@@ -1371,7 +1383,9 @@ async def _run_autopilot_chain(
                     # Finished before the restart, tag and all: the next step.
                     await ctx.messenger.send_text(
                         ctx.channel_id,
-                        cut_off_release_text(released, in_chain=True), silent=True,
+                        cut_off_release_text(
+                            released, in_chain=True, by_limit=cut_off.by_limit(ctx)),
+                        silent=True,
                     )
                     cut_off.was_finished(
                         ctx.store, ctx.store.get_instance(ctx.cut_off_id))
@@ -1465,6 +1479,8 @@ async def _run_autopilot_chain(
 
             if _cut_off_here(ctx, step, result):
                 return result
+            if await limit_wait.hold(ctx, session_id, step, result):
+                return result
 
             if not result or result.status != InstanceStatus.COMPLETED or result.needs_input:
                 # Chain paused/failed/question — notify user, state saved for resume
@@ -1554,6 +1570,8 @@ async def _run_autopilot_chain(
                         result = nudged
                         current_msg = _last_msg_id(result, ctx.platform)
                         if _cut_off_here(ctx, step, result):
+                            return result
+                        if await limit_wait.hold(ctx, session_id, step, result):
                             return result
                         if (result.status != InstanceStatus.COMPLETED
                                 or result.needs_input):
@@ -1678,6 +1696,24 @@ async def _run_autopilot_chain(
     finally:
         recap.end_card_follows(card_token)
         ctx.runner.end_task(chain_task_id)
+        await _look_at_the_wave(ctx)
+
+
+async def _look_at_the_wave(ctx: RequestContext) -> None:
+    """The chain ended or stands still: a parent that waits for it looks again.
+
+    One call for every way out, without a word about which one it was: that is
+    read from what the chain left behind (``bot/engine/how_it_ended.py``). The
+    look itself waits until this thread is let go of. Not while the bot stops,
+    then the chain is only cut off and goes on after the restart.
+    """
+    if ctx.notify_parent_on_finalize is None or ctx.runner.is_stopping:
+        return
+    try:
+        await ctx.notify_parent_on_finalize("CHAIN", "")
+    except Exception:
+        log.exception("The parent of thread %s was not told that a chain is over",
+                      ctx.channel_id)
 
 
 async def resume_autopilot_chain(
@@ -1700,6 +1736,11 @@ async def resume_autopilot_chain(
     Release exception: a release step that a restart cut off without a release
     commit is not an answered step, so it runs again.
 
+    Limit exception: a step that a usage limit stopped was never answered either.
+    It runs again whatever its retry came to, from the run it was started from
+    and not from ``source_id``: the button can sit on another run's card. A retry
+    that is still planned is taken away first, so nothing runs twice.
+
     LOCK CONTRACT: callers MUST hold ``commands._get_channel_lock(channel_id)``
     while invoking this function and for the duration of the returned
     awaitable.  Without the lock, a concurrent text/button on the same
@@ -1709,18 +1750,26 @@ async def resume_autopilot_chain(
         ``interactions.handle`` for query-class actions.
       - ``on_amend_done``, ``on_continue_anyway`` (both below):
         invoked via the "amend" / "continue_anyway" buttons, same lock path.
-      - ``app._do_cooldown_retry_locked`` — wraps the full retry in the lock.
+      - ``callbacks._chain_goes_on``, for the Retry, Continue and pay-per-use
+        buttons of the run the chain stands at: same lock path. A typed
+        ``/retry`` of that run is sent the button's way (``slash_commands``).
     The companion ``_run_autopilot_chain`` is also called directly by
-    ``boot_recovery.resume_interrupted_chains`` under its own lock acquisition.
+    ``chain_again.run_step_again``, for a restart and for a limit that is over,
+    whose callers hold the lock.
 
     Returns None only when no chain exists.
     """
     chain = ctx.store.get_autopilot_chain(session_id)
     if not chain:
         return None
-    paused_for = (ctx.store.get_autopilot_chain_meta(session_id) or {}).get("reason")
+    meta = ctx.store.get_autopilot_chain_meta(session_id) or {}
+    paused_for = meta.get("reason")
     phase_state = ctx.store.get_chain_phases(session_id) if session_id else None
-    if phase_state and phase_state.phases and chain and chain[0] == "build":
+    if paused_for in LIMIT_REASONS:
+        remaining = chain
+        source_id = meta.get("source") or source_id
+        limit_wait.take_up(ctx, session_id, by_hand=True)
+    elif phase_state and phase_state.phases and chain and chain[0] == "build":
         remaining = chain
     elif paused_for == "release_cut_off":
         # Nothing was released, and a person has looked at what was left behind.

@@ -605,28 +605,27 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         # this is where most children land. The BLOCKED notice is skipped for
         # a turn a human typed: they are already in the child's thread, and a
         # question asked back to them is not the child stuck on its brief.
-        await lifecycle.notify_parent(
+        async with lifecycle.parent_told_last(
             ctx, inst, result, display_text,
             skip_blocked=ctx.source in HUMAN_SOURCES,
-        )
+        ):
+            # Tier 2: scan Claude's response for [BOT_CMD: /repo ...] directives
+            if result.result_text and not result.is_error:
+                await _execute_bot_commands(ctx, result.result_text, source_inst=inst)
 
-        # Tier 2: scan Claude's response for [BOT_CMD: /repo ...] directives
-        if result.result_text and not result.is_error:
-            await _execute_bot_commands(ctx, result.result_text, source_inst=inst)
+            await budget_warning(ctx)
 
-        await budget_warning(ctx)
-
-        # Check reboot request BEFORE end_task so it's queued when end_task
-        # checks for pending reboots on idle.  Safe because check_reboot_request
-        # just queues (no waiting) — the actual reboot fires from end_task.
-        await lifecycle.check_reboot_request(ctx)
-        # Self-wake: schedule a thread-bound resume if this turn emitted a
-        # [BOT_CMD: /wake] or /watch directive; else reset the runaway counter.
-        # The raw result text is passed so the directive can be parsed, and so
-        # a promise to report back with nothing armed can be nudged once.
-        # Images that failed to post ride along so the session finds out.
-        await lifecycle.check_wake_request(ctx, inst, final_text=result.result_text,
-                                           image_failures=image_failures)
+            # Check reboot request BEFORE end_task so it's queued when end_task
+            # checks for pending reboots on idle.  Safe because check_reboot_request
+            # just queues (no waiting): the actual reboot fires from end_task.
+            await lifecycle.check_reboot_request(ctx)
+            # Self-wake: schedule a thread-bound resume if this turn emitted a
+            # [BOT_CMD: /wake] or /watch directive; else reset the runaway counter.
+            # The raw result text is passed so the directive can be parsed, and so
+            # a promise to report back with nothing armed can be nudged once.
+            # Images that failed to post ride along so the session finds out.
+            await lifecycle.check_wake_request(ctx, inst, final_text=result.result_text,
+                                               image_failures=image_failures)
     except asyncio.CancelledError:
         # Shutdown cancelled the turn. A finished run is recorded with its real
         # outcome; one still running is marked interrupted, as run_instance does.

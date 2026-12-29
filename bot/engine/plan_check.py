@@ -8,8 +8,10 @@ accepted revision goes into the chain's plan override, the one thing the build r
 first. See docs/design/plan-check.md.
 
 It fails open. A check that cannot run leaves the plan as it was, says so in one quiet
-line, and the build goes ahead. Two things stop the chain: a Kill, which is the owner
-saying stop, and a reboot drain, which resumes here afterwards.
+line, and the build goes ahead. Three things stop the chain: a Kill, which is the owner
+saying stop, a reboot drain, which resumes here afterwards, and a usage limit, after
+which the chain runs this step again from its beginning. Only when the limit is there
+at the last try as well does the check fail open like anything else.
 
 Whether it is worth its cost is an open question with a kill bar written down before
 the first run: study/findings, and `data/plan_checks.jsonl` is what it reads.
@@ -47,6 +49,9 @@ REVISED = "revised"
 KEPT = "kept"
 COULD_NOT_CHECK = "could_not_check"
 SKIPPED = "skipped"
+
+# Why the check halted when a usage limit stopped one of its runs.
+_WAITS = "waits for a usage limit"
 
 # Plans reviewed already, on a card posted before the old buttons went.
 _ALREADY_REVIEWED = (InstanceOrigin.REVIEW_PLAN, InstanceOrigin.APPLY_REVISIONS)
@@ -266,6 +271,10 @@ async def _check(
         return
     row["reviewer"] = review.id
     row["reviewer_cost"] = review.cost_usd
+    if review.cooldown_retry_at:
+        # The limit's own card is in the thread already, and says when.
+        _halt(out, row, review, _WAITS)
+        return
     if review.status == InstanceStatus.KILLED or review.cut_off:
         await _say_stopped(ctx, review)
         _halt(out, row, review, "cut off by a restart" if review.cut_off else "killed")
@@ -329,6 +338,9 @@ async def _apply(
         await _note(ctx, "Plan check raised revisions, but they could not be weighed. Building the plan as written.")
         return
     row["author_cost"] = author.cost_usd
+    if author.cooldown_retry_at:
+        _halt(out, row, author, _WAITS)
+        return
     if author.status == InstanceStatus.KILLED or author.cut_off:
         await _say_stopped(ctx, author)
         _halt(out, row, author, "cut off by a restart" if author.cut_off else "killed")

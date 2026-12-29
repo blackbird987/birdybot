@@ -52,7 +52,7 @@ sys.path.insert(0, str(_SCRIPT_ROOT))
 # the state file against that repo. It also seeds the path map, which writes a
 # marker file and can rewrite roots.json -- both disqualifying for a read-only
 # tool. Everything imported below is dependency-free and side-effect-free.
-from bot.claude.types import Instance, InstanceStatus  # noqa: E402
+from bot.claude.types import LIMIT_WAIT, Instance, InstanceStatus  # noqa: E402
 from bot.procutil import install_data_dir, install_root  # noqa: E402
 
 # The bot's real installation, even when this script is run from a build
@@ -69,6 +69,14 @@ DATA_DIR = _resolve_data_dir(ROOT)
 STATE_FILE = DATA_DIR / "state.json"
 HISTORY_FILE = DATA_DIR / "history.jsonl"
 RESULTS_DIR = DATA_DIR / "results"
+QUEUE_FILE = DATA_DIR / "usage_queue.json"
+# A restart of the bot that a session asked for: on its way, and put off.
+REBOOT_FILES = (DATA_DIR / "reboot_message.json", DATA_DIR / "reboot_request.deferred.json")
+
+# As bot/replay_queue.py and bot/engine/peer_questions.py write them, which both
+# need bot.config. scripts/test_instances.py holds them against each other.
+LANES = {"brake": "the weekly brake", "drain": "the restart of the bot"}
+OPEN_QUESTION = ("asked", "answered_received")
 
 
 # --- formatting helpers ----------------------------------------------------
@@ -82,6 +90,20 @@ def _parse_iso(value: str | None) -> datetime | None:
     except (ValueError, TypeError):
         return None
     return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _when(value: str | None) -> str:
+    dt = _parse_iso(value)
+    return f"{dt.astimezone(timezone.utc):%d %b %H:%M} UTC" if dt else "a time that is not noted"
+
+
+def _read_json(path: Path, empty):
+    """What a small file of the bot holds. ``empty`` when it is not there or is not that."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return empty
+    return data if isinstance(data, type(empty)) else empty
 
 
 def _age(value: str | None, suffix: str = " ago") -> str:
@@ -137,12 +159,14 @@ class ChildRef:
     """One entry of a spawn wave: a thread, and whatever ran in it."""
 
     def __init__(self, thread_id: str, repo: str | None, topic: str | None,
-                 session_id: str | None, instances: list[Instance]):
+                 session_id: str | None, instances: list[Instance],
+                 coming: list[str]):
         self.thread_id = thread_id
         self.repo = repo
         self.topic = topic
         self.session_id = session_id
         self.instances = instances          # oldest first
+        self.coming = coming                # what it still has ahead of it
 
     @property
     def current(self) -> Instance | None:
@@ -155,6 +179,9 @@ class ChildRef:
             return "unresolved"
         if inst.status == InstanceStatus.COMPLETED and inst.needs_input:
             return "blocked"
+        if self.coming and inst.status not in (InstanceStatus.QUEUED, InstanceStatus.RUNNING):
+            # Its newest run is over and its work is not: a chain, a timer.
+            return "unfinished"
         return inst.status.value
 
 
@@ -200,6 +227,9 @@ class Registry:
 
         self._history_by_id: dict[str, dict] | None = None
         self._history_by_thread: dict[str, list[str]] | None = None
+        self._raw = raw
+        self._queue = _read_json(QUEUE_FILE, [])
+        self._reboots = [_read_json(path, {}) for path in REBOOT_FILES]
 
     # -- history (lazy: 13 MB of JSONL, only some commands need it) ---------
 
@@ -307,8 +337,59 @@ class Registry:
                 topic=info.get("topic"),
                 session_id=info.get("session_id"),
                 instances=self.instances_in_thread(tid),
+                coming=self.still_to_come(str(tid), info.get("session_id")),
             ))
         return out
+
+    def still_to_come(self, thread_id: str, session_id: str | None) -> list[str]:
+        """What a thread still has ahead of it although its newest run is over.
+
+        The bot itself asks ``bot/engine/still_to_come.py``, which also knows
+        what is only in memory. This is the part of it that is written down: a
+        chain that is just being put together is missing for a moment.
+        """
+        raw, coming = self._raw, []
+        steps = (raw.get("autopilot_chains") or {}).get(session_id or "")
+        meta = (raw.get("autopilot_chain_meta") or {}).get(session_id or "") or {}
+        stopped = self.instances.get(meta.get("stopped_run") or "")
+        if steps:
+            kwargs = (raw.get("chain_kwargs") or {}).get(session_id) or {}
+            if meta.get("status") == "running":
+                how = "running"
+            elif (meta.get("reason") == LIMIT_WAIT and stopped is not None
+                    and stopped.cooldown_retry_at):
+                how = f"waits for a usage limit until {_when(stopped.cooldown_retry_at)}"
+            else:
+                how = f"paused: {(meta.get('reason') or 'no reason noted').replace('_', ' ')}"
+            coming.append(f"{kwargs.get('label') or 'chain'} at {steps[0].replace('_', ' ')} ({how})")
+        for inst in self.instances.values():
+            if (inst.cooldown_retry_at and str(inst.cooldown_channel_id) == thread_id
+                    and not (steps and inst is stopped)):
+                coming.append(f"{inst.id} runs again after a usage limit, "
+                              f"{_when(inst.cooldown_retry_at)}")
+        for entry in self._queue:
+            if isinstance(entry, dict) and str(entry.get("channel_id")) == thread_id:
+                why = LANES.get(entry.get("lane"), "a usage limit")
+                if entry.get("status") == "awaiting_choice":
+                    why = "an answer to its buttons"
+                coming.append(f"a turn that waits for {why}")
+        if any(r.get("resume_prompt") and str(r.get("channel_id")) == thread_id
+               for r in self._reboots):
+            coming.append("its work after the restart of the bot that it asked for")
+        for watch in raw.get("watches") or []:
+            if str(watch.get("channel_id")) == thread_id:
+                name = watch.get("label") or f"pid {watch.get('pid')}"
+                coming.append(f"watch {watch.get('id')}: {_clip(name, 60)}")
+        for wake in raw.get("schedules") or []:
+            if (wake.get("resume_thread") and wake.get("enabled", True)
+                    and not wake.get("is_recurring", True)
+                    and str(wake.get("channel_id")) == thread_id):
+                reason = f": {_clip(wake.get('reason'), 60)}" if wake.get("reason") else ""
+                coming.append(f"timer {wake.get('id')} for {_when(wake.get('next_run_at'))}{reason}")
+        if any(q.get("thread_id") == thread_id and q.get("status") in OPEN_QUESTION
+               for q in (raw.get("peer_asked") or {}).values()):
+            coming.append("its question to the other machine")
+        return coming
 
     def step_children(self, inst: Instance) -> list[Instance]:
         """Children spawned by a button or chain step (parent_id is set)."""
@@ -482,6 +563,7 @@ def _child_json(reg: Registry, ref: ChildRef) -> dict:
         "topic": ref.topic,
         "session_id": ref.session_id,
         "state": ref.state,
+        "still_to_come": ref.coming,
         "instances": [_inst_json(reg, i) for i in ref.instances],
     }
 
@@ -636,9 +718,11 @@ def _print_children(reg: Registry, inst: Instance) -> None:
             print(head)
             if ref.topic:
                 print(f"      topic:  {_clip(ref.topic, 90)}")
+            for thing in ref.coming:
+                print(f"      still to come: {thing}")
             if cur is None:
                 print("      no instance recorded for this thread's session "
-                      "(never started, or pruned)")
+                      "(still in its first turn, never started, or pruned)")
                 continue
             if cur.branch or cur.worktree_path:
                 print(f"      branch: {cur.branch or '-'}   worktree: "

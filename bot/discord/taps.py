@@ -23,7 +23,8 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from bot import auto_update, replay_queue, vault
-from bot.engine import cut_off, waiting
+from bot.claude.types import LIMIT_CANCELLED
+from bot.engine import cut_off, limit_wait, waiting
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -144,22 +145,29 @@ async def _replay(bot: ClaudeBot, entry: dict, held: bool) -> None:
 
 
 def parked_run(bot: ClaudeBot, instance_id: str, *, start: bool) -> Tap:
-    """Start it now, or never. ``cooldown_loop`` in ``app.py`` is what starts one,
-    here only its time moves, so a chain goes on as after any other limit."""
-    inst = bot._store.get_instance(instance_id)
+    """Start it now, or cancel it. ``cooldown_loop`` in ``app.py`` is what starts
+    one, here only its time moves, so a chain goes on as after any other limit.
+
+    After a cancel, a chain that waited for it stays at its step with its steps
+    kept, and the thread says so."""
+    store = bot._store
+    inst = store.get_instance(instance_id)
     if not (inst and inst.cooldown_retry_at):
         return Tap("stale", "No pending auto-retry.")
     if start:
         inst.cooldown_retry_at = datetime.now(timezone.utc).isoformat()
         inst.unattended = False   # asked for by the owner, so the brake is not about it
         _quiet_the_gate(bot, str(inst.cooldown_channel_id))
-        text = "Starting within a minute."
-    else:
-        inst.cooldown_retry_at = None
-        inst.cooldown_channel_id = None
-        text = "Auto-retry cancelled."
-    bot._store.update_instance(inst)
-    return Tap("done", text)
+        store.update_instance(inst)
+        return Tap("done", "Starting within a minute.")
+    channel_id = str(inst.cooldown_channel_id or inst.channel_id)
+    chain = store.chain_waiting_for(inst.id)
+    if chain is None:
+        store.drop_planned_retry(inst)
+        return Tap("done", "Auto-retry cancelled.")
+    limit_wait.park(store, chain, LIMIT_CANCELLED)
+    return Tap("done", "Auto-retry cancelled.", partial(
+        limit_wait.tell, bot.messenger, store, channel_id, chain))
 
 
 # --- A session that waits for the ones it started ------------------------------

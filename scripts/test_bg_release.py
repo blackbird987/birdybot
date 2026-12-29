@@ -213,7 +213,10 @@ async def _retry_held_lock(entry, inst: Instance) -> bool:
     async def fake_backfill(ctx, run_inst):  # noqa: ANN001
         return False
 
-    ctx = SimpleNamespace(store=SimpleNamespace(get_instance=lambda _id: inst),
+    # No chain waits for these runs: one that does runs its step again instead
+    # (scripts/test_limit_chains.py).
+    ctx = SimpleNamespace(store=SimpleNamespace(get_instance=lambda _id: inst,
+                                                chain_stopped_at=lambda _id: None),
                           runner=runner, channel_id="c")
     saved = (instance_cmds._start_retry, callbacks._start_retry,
              lifecycle.run_instance, lifecycle.backfill_thread_session)

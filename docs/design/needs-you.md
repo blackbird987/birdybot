@@ -37,7 +37,9 @@ thread wins. A thread whose session is running shows nothing.
    `choices.open_offers`, which applies `OFFER_TTL_SECONDS` via `offer_live`.
 7. `question`: the thread's last real turn asked (`needs_input`), 3 days.
 8. `chain_paused`: a paused chain, with the reason the runner stored, 7 days,
-   only when its session still has an instance to resume from.
+   only when its session still has an instance to resume from. Not while it
+   waits for a usage limit with its retry planned (`store.waits_for_limit`):
+   then it goes on by itself, and the run it waits for is no failure either.
 9. `resume_parent`: a parent waiting on a "Resume parent" tap, until the tap
    or the owner speaks in that thread. Only payloads that carry `thread_id`.
 10. `merge_failed`: a failed merge, while git says its branch exists and is

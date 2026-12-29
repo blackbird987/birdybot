@@ -12,13 +12,16 @@ import shutil
 import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import NamedTuple
 
 from bot.textutil import parse_iso_utc
 from bot import paths, replay_queue
 from bot.claude import sandbox
 from bot.claude.types import (
+    NOT_A_TURN,
     ORPHANED_MESSAGE,
     Instance,
+    InstanceOrigin,
     InstanceStatus,
     InstanceType,
     Schedule,
@@ -121,6 +124,27 @@ def _localise_paths(data: dict) -> None:
         data[key] = merged
 
 
+class WorkRuns(NamedTuple):
+    """The runs of one thread, for whoever tells how its work ended.
+
+    ``turns`` is oldest first and has no helper runs (``NOT_A_TURN``). ``check`` is
+    the newest final check of the newest ``build``, never one of a build before it.
+    ``card`` is the run that wrote the words of its newest end card.
+    """
+    turns: tuple[Instance, ...] = ()
+    first: Instance | None = None
+    build: Instance | None = None
+    check: Instance | None = None
+    newest: Instance | None = None
+    card: Instance | None = None
+
+    @property
+    def named(self) -> list[Instance]:
+        """The runs a message about this work can name or quote."""
+        return [run for run in (self.first, self.build, self.check, self.newest, self.card)
+                if run is not None]
+
+
 class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMixin):
     """In-memory state with atomic JSON persistence."""
 
@@ -154,6 +178,10 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         self._context: str | None = None
         self._aliases: dict[str, str] = {}      # name -> prompt
         self._schedules: dict[str, Schedule] = {}
+        # Ids of the timers whose turn is going on right now. Their row goes only
+        # after that turn, so in between it says nothing about what is to come.
+        # Never saved, and apart from the rows, which a reload replaces.
+        self.firing_wakes: set[str] = set()
         # Event-triggered self-wakes (see bot/engine/watches.py). Kept apart
         # from _schedules because they are polled on a condition, not a
         # clock — a watch only becomes a Schedule at the moment it trips.
@@ -770,6 +798,12 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         else:
             self.mark_dirty()
 
+    def drop_planned_retry(self, inst: Instance) -> None:
+        """The retry a usage limit planned for this run goes: it runs now, or never."""
+        inst.cooldown_retry_at = None
+        inst.cooldown_channel_id = None
+        self.update_instance(inst)
+
     def find_by_name(self, name: str) -> Instance | None:
         name_lower = name.lower()
         for inst in self._instances.values():
@@ -793,21 +827,51 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         return result
 
     def latest_instance_for_session(self, session_id: str | None) -> Instance | None:
-        """Newest instance belonging to a session, or None.
+        """Newest turn belonging to a session, or None.
 
         Scanning by session_id is how the codebase resolves thread -> instance
         (tags.py, forums.py, eval.py, the spawn-wave join): there is no index,
         and this is the one implementation of that scan so a caller cannot
-        drift onto "first match" and pick a stale turn.
+        drift onto "first match" and pick a stale turn. A helper run in the same
+        session (``NOT_A_TURN``: an end card's words, a TL;DR) is never the
+        answer: it says nothing about how the work ended.
         """
         if not session_id:
             return None
         best: Instance | None = None
         for inst in self._instances.values():
-            if inst.session_id and inst.session_id == session_id:
+            if (inst.session_id and inst.session_id == session_id
+                    and inst.origin not in NOT_A_TURN):
                 if best is None or (inst.created_at or "") > (best.created_at or ""):
                     best = inst
         return best
+
+    def work_runs(self, thread_id: str, session_id: str | None) -> WorkRuns:
+        """The runs of one thread, and those that tell how its work ended.
+
+        By thread as well as by session: the reviewer in a chain has a session of
+        its own, and a run from before runs carried their thread has only the session.
+        """
+        runs = sorted(
+            (i for i in self._instances.values()
+             if i.channel_id == thread_id or (session_id and i.session_id == session_id)),
+            key=lambda i: i.created_at or "")
+        turns = [i for i in runs if i.origin not in NOT_A_TURN]
+
+        def newest(origin: InstanceOrigin, among: list[Instance]) -> Instance | None:
+            return next((i for i in reversed(among) if i.origin == origin), None)
+
+        build = newest(InstanceOrigin.BUILD, turns)
+        after_build = [i for i in turns
+                       if build is None or (i.created_at or "") >= (build.created_at or "")]
+        return WorkRuns(
+            turns=tuple(turns),
+            first=turns[0] if turns else None,
+            build=build,
+            check=newest(InstanceOrigin.VERIFY, after_build),
+            newest=turns[-1] if turns else None,
+            card=newest(InstanceOrigin.RECAP, runs),
+        )
 
     def instance_count(self) -> int:
         """Total number of instances (all time)."""
@@ -838,25 +902,28 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
 
         The weekly brake can hold a start for days. A chain it holds needs its
         source. An open spawn wave needs its parent, which lists the children,
-        and the latest record of each child, which says how that child ended.
-        A run that goes on after a restart is read when its turn comes.
+        and the runs of each child that its message will name. So does a released
+        one, for the children it still owes a late report.
+        A run that goes on after a restart is read when its turn comes. A planned
+        retry lives only on its run, and after a weekly limit it can be days away.
+        A stored chain names the runs its steps go on from.
         """
-        keep = replay_queue.held_chain_sources()
+        keep = replay_queue.held_chain_sources() | self.runs_chains_go_on_from()
         children: set[str] = set()
         for inst in self._instances.values():
-            if inst.cut_off == "waiting":
+            if inst.cut_off == "waiting" or inst.cooldown_retry_at:
                 keep.add(inst.id)
-            if inst.spawn_dispatched_thread_ids and not inst.spawn_wave_released:
+            awaited = (inst.late_reports_owed() if inst.spawn_wave_released
+                       else inst.spawn_dispatched_thread_ids)
+            if awaited:
                 keep.add(inst.id)
-                children.update(inst.spawn_dispatched_thread_ids)
+                children.update(awaited)
         if children:
             projects = self.get_platform_state("discord").get("forum_projects") or {}
             for proj in projects.values():
                 for tid in children & set(proj.get("threads") or {}):
-                    newest = self.latest_instance_for_session(
-                        proj["threads"][tid].get("session_id"))
-                    if newest is not None:
-                        keep.add(newest.id)
+                    runs = self.work_runs(tid, proj["threads"][tid].get("session_id"))
+                    keep.update(run.id for run in runs.named)
         return keep
 
     def archive_old(self) -> int:

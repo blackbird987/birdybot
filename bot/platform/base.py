@@ -404,23 +404,27 @@ class RequestContext:
     source: str = "system"
     # The owner tapped Run now on held work: attended, whatever ``source`` says.
     owner_started: bool = False
-    # The run a restart cut off that this request carries on, and whether a
-    # session was told so already. Every run started from here until the work is
-    # done gets the id, so it is not carried on a second time in a row
-    # (bot/engine/cut_off.py).
+    # The run a restart cut off, or a usage limit stopped, that this request
+    # carries on, and whether a session was told so already. Every run started
+    # from here until the work is done gets the id, so it is not carried on a
+    # second time in a row (bot/engine/cut_off.py).
     cut_off_id: str | None = None
     cut_off_told: bool = False
+    # How often a usage limit has stopped the step of a chain that this request
+    # runs again. Put on every run of that step, because a step can be two runs,
+    # and zero again for the next one (bot/engine/limit_wait.py).
+    step_tries: int = 0
     # True once the event log holds what started this turn, so ``on_text`` does
     # not log it again (bot/platform/recording.py).
     inbound_logged: bool = False
     # The bot put something behind their words that others can have written
     # (``inbound.Said.note``), so the text is never read as a command.
     has_note: bool = False
-    # Orchestrator seam — invoked by engine.lifecycle after a child session
-    # finalizes terminally (COMPLETED/FAILED). The platform closure posts a
-    # summary back into the recorded parent thread with a Resume button so
-    # the orchestrator loop can continue. None is a no-op.
-    # Signature: (status, summary_text) -> None.
+    # Orchestrator seam: called after a turn of a child session is over and its
+    # directives are in hand (``lifecycle.parent_told_last``), and once more when
+    # a chain ends or stands still (``chain_runner``). The platform closure looks
+    # whether the wave this child belongs to is complete, and tells the parent
+    # when it is. None is a no-op. Signature: (status, summary_text) -> None.
     notify_parent_on_finalize: Callable[[str, str], Awaitable[None]] | None = None
     # [BOT_CMD: /reply] — platform-supplied callback that delivers a message
     # into an ALREADY-EXISTING thread this session spawned, so a parent can

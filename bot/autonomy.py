@@ -47,7 +47,8 @@ async def autonomy_loop(store, runner, discord_bot) -> None:
             # for everything EXCEPT a child that never reaches a terminal
             # state at all; without this sweep such a wave would hold its
             # parent open forever, which is worse than the per-child
-            # callbacks it replaced. Deliberately outside the ship-sweep
+            # callbacks it replaced. It also sends the late report of a child
+            # a release left behind. Deliberately outside the ship-sweep
             # overlap guard: this is a cheap scan and must not be starved
             # by a fleet ship that runs for minutes.
             if ticks % 5 == 0:

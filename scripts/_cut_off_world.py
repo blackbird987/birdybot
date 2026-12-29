@@ -1,4 +1,5 @@
-"""A small bot that can be stopped, killed and started again, for test_cut_off*.py.
+"""A small bot that can be stopped, killed and started again, for test_cut_off*.py,
+test_limit_chains.py and test_wave_chains.py.
 
 Real: the store and its file, the runner and its processes, the forum map, the
 restart queue and its releaser, the channel locks, the chain loop, git. Stand-ins:
@@ -7,7 +8,8 @@ that keeps what it was sent) and systemd scopes (off).
 
 ``World.stop`` does what ``bot/app.py`` does at a shutdown and ``World.boot`` what it
 does at a start, in the same order. ``World.crash`` is a bot that is gone without
-either: what is on disk at that moment is all the next one gets.
+either: what is on disk at that moment is all the next one gets. ``World.retry_pass``
+is a minute of the loop that releases what waits for a usage limit.
 
 No process outside this world is ever signalled: the only pids used are those of
 the stand-in CLIs the world's own runner started.
@@ -17,7 +19,9 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
+import ast
 import asyncio
+import fcntl
 import json
 import logging
 import os
@@ -34,7 +38,7 @@ from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from bot import boot_recovery, config, replay_queue  # noqa: E402
+from bot import app, boot_recovery, config, replay_queue  # noqa: E402
 from bot.claude import cgroups  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.runner import core as runner_core  # noqa: E402
@@ -45,7 +49,9 @@ from bot.discord.thread_ctx import ThreadContextMixin  # noqa: E402
 from bot.discord.usage_gate import UsageGateMixin  # noqa: E402
 from bot.engine import cmd_state, commands, cut_off, pending  # noqa: E402
 from bot.engine import eval as eval_mod  # noqa: E402
+from bot.engine import usage  # noqa: E402
 from bot.engine.callbacks import handle_callback  # noqa: E402
+from bot.store import history  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 OWNER = "u1"
@@ -117,6 +123,12 @@ for step, *rest in todo:
         sys.exit(rest[0])
     elif step == "fail":
         print(rest[0], file=sys.stderr); sys.exit(1)
+    elif step == "limit":  # what the real one says and does when the account is full
+        full = "You've hit your limit \\u00b7 resets in 2 hours"
+        speak(full)
+        out(type="result", subtype="success", is_error=True, result=full, session_id=sid, num_turns=1, total_cost_usd=0)
+        note(event="limit")
+        sys.exit(1)
     elif step == "hang":
         note(event="hang")
         while True: time.sleep(60)
@@ -279,7 +291,10 @@ _PATCHED = (
     (config, "CLAUDE_BINARY"), (config, "USAGE_QUEUE_FILE"), (config, "DRAIN_QUEUE_FILE"),
     (config, "PENDING_PROMPTS_FILE"), (config, "DATA_DIR"), (config, "MEM_ADMISSION_ENABLED"),
     (cgroups, "ensure_scope_support"), (runner_core, "STOP_SIGNAL_GRACE_SECS"),
-    (eval_mod, "EVALS_DIR"),  # from DATA_DIR, but only once, at its import
+    # From DATA_DIR, but only once, at their import. Two harnesses at the same time
+    # number their runs alike, so with one folder each reads the other's results.
+    (eval_mod, "EVALS_DIR"), (config, "RESULTS_DIR"), (history, "HISTORY_FILE"),
+    (usage, "get_current_block"),  # starts ccusage over this machine's own sessions
 )
 
 
@@ -314,12 +329,19 @@ class World:
         config.PENDING_PROMPTS_FILE = self.dir / "pending_prompts.json"
         config.DATA_DIR = self.dir
         eval_mod.EVALS_DIR = self.dir / "evals"
+        config.RESULTS_DIR = self.dir / "results"
+        config.RESULTS_DIR.mkdir()
+        history.HISTORY_FILE = self.dir / "history.jsonl"
         config.MEM_ADMISSION_ENABLED = False
         runner_core.STOP_SIGNAL_GRACE_SECS = grace
 
         async def no_scopes() -> bool:
             return False
         cgroups.ensure_scope_support = no_scopes
+
+        async def no_block(**_kw) -> None:
+            return None
+        usage.get_current_block = no_block
 
         self.repo = self.dir / "proj"
         self.repo.mkdir()
@@ -449,6 +471,44 @@ class World:
         finally:
             boot_recovery.asyncio = asyncio
 
+    def limit_over(self) -> None:
+        """The accounts have room again."""
+        for account in list(self.runner._account_cooldowns):
+            del self.runner._account_cooldowns[account]
+            self.store.set_account_cooldown(account, None)
+
+    async def retry_pass(self, *, wait: bool = True) -> None:
+        """One minute of the retry loop in bot/app.py, and all it started to its end.
+        Without *wait* what it started is left to go on, as for a run that hangs.
+
+        The loop is a closure inside ``run()``. This is its own code with this bot
+        around it, on a clock that lets one pass through. Every pass is a first
+        one, so it does not wait out the time between two releases.
+        """
+        class OnePass(BaseException):
+            pass
+        beats = iter((None,))
+
+        async def sleep(_secs) -> None:
+            for _ in beats:
+                return
+            raise OnePass
+        source = Path(app.__file__).read_text(encoding="utf-8")
+        loop = next(n for n in ast.walk(ast.parse(source))
+                    if isinstance(n, ast.AsyncFunctionDef) and n.name == "cooldown_loop")
+        scope = dict(
+            vars(app), store=self.store, runner=self.runner, discord_bot=self.bot,
+            asyncio=SimpleNamespace(sleep=sleep, create_task=asyncio.create_task),
+            _cooldown_retrying=set(), _cooldown_last_release=[float("-inf")],
+            _cooldown_pull_logged=set())
+        exec(compile(ast.Module([loop], []), app.__file__, "exec"), scope)
+        try:
+            await scope["cooldown_loop"]()
+        except OnePass:
+            pass
+        if wait:
+            await self._tasks_end()
+
     def close(self) -> None:
         for mod, name, value in self._saved:
             setattr(mod, name, value)
@@ -486,12 +546,17 @@ class World:
     def cli(self, *runs: list) -> None:
         """What the next CLI runs do, in order."""
         with open(self.dir / "todo", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
             for run in runs:
                 f.write(json.dumps(run) + "\n")
 
     def journal(self, event: str = "start") -> list[dict]:
         path = self.dir / "journal"
-        rows = [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
+        if not path.exists():
+            return []
+        with path.open() as f:
+            fcntl.flock(f, fcntl.LOCK_SH)  # a long line is written in pieces
+            rows = [json.loads(line) for line in f]
         return [r for r in rows if r["event"] == event]
 
     async def hanging(self, count: int = 1) -> None:

@@ -134,9 +134,9 @@ class ThreadInfo:
     # A turn newer than the last human message is the owner's turn.
     last_turn_at: float | None = None
     last_human_at: float | None = None
-    # Weekly brake (docs/design/weekly-brake.md), epoch seconds: when a held
-    # start in this thread was let go, from which its spawn wave's clocks count,
-    # and when one was cancelled, which settles a held child as killed.
+    # Epoch seconds. When a start that the weekly brake or a usage limit kept back
+    # in this thread was let go, from which its spawn wave's clocks count, and when
+    # one the brake held was cancelled, which settles a held child as killed.
     brake_released_at: float | None = None
     held_cancelled_at: float | None = None
 

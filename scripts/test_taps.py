@@ -20,6 +20,7 @@ import asyncio
 import os
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -28,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bot import config, replay_queue  # noqa: E402
 from bot.discord import deploy_flow, taps  # noqa: E402
+from bot.store.state import StateStore  # noqa: E402
 
 _failures: list[str] = []
 
@@ -80,7 +82,9 @@ def new_bot(deploy: dict | None = None, instance=None):
         get_instance=lambda _id: instance, update_instance=lambda _inst: None,
         get_platform_state=lambda _name: {}, set_platform_state=lambda _name, _value: None,
         mark_dirty=lambda: None,
+        chain_waiting_for=lambda _id: None,  # with a chain: scripts/test_limit_chains.py
     )
+    store.drop_planned_retry = partial(StateStore.drop_planned_retry, store)
     return SimpleNamespace(
         _store=store, _runner=Runner(), _usage_gate_bypass={},
         _forums=SimpleNamespace(refresh_control_room=nothing), _refresh_dashboard=nothing,
@@ -112,7 +116,7 @@ async def test_held_start() -> None:
 
 def test_parked_run() -> None:
     print("parked run")
-    inst = SimpleNamespace(cooldown_retry_at="2099-01-01T00:00:00+00:00",
+    inst = SimpleNamespace(id="q-1", cooldown_retry_at="2099-01-01T00:00:00+00:00",
                            cooldown_channel_id="90000000", unattended=True)
     bot = new_bot(instance=inst)
     _check(taps.parked_run(bot, "q-1", start=True).state, "done", "now is taken")

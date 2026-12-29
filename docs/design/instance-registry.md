@@ -19,7 +19,7 @@ absolute path — it resolves the *installed* bot's `data/` via
 `procutil.install_root`, so it reads the same registry from anywhere, including
 from inside a build worktree.
 
-Four things worth knowing before you quote it:
+Five things worth knowing before you quote it:
 
 - **It is read-only by omission**, like the mail and telegram readers in The
   Citadel: no kill, no retry, no write path exists in the file. It also does
@@ -31,6 +31,13 @@ Four things worth knowing before you quote it:
   `history.jsonl` first, the live session→thread map only as a fallback,
   because a thread moves on to a newer session and resolving by session alone
   would report a finished child under whatever is running there now.
+- **`children` says what a child still has to come.** Its last run can be
+  completed while its build has not begun. Such a child is `unfinished`, with a
+  line per thing ("still to come: Chain (ship) at build (running)"), and
+  `still_to_come` in `--json`. Read from the files on disk, so a chain that is
+  only in the bot's memory, just queued or between two steps, shows a little
+  later. The bot itself asks `bot/engine/still_to_come.py`
+  (`docs/design/spawn-wave-join.md`).
 - **An instance that died before the CLI reported a session id and never
   finalized has neither link**, so it reports as unlinkable rather than being
   guessed at from timing. That is the shape of a bot restart mid-run.

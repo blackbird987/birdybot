@@ -140,6 +140,30 @@ class FakeStore:
     def list_autopilot_chain_meta(self):  # noqa: ANN201
         return dict(self.chain_meta)
 
+    # The real rules for a chain a usage limit stopped, on this store's records.
+    @property
+    def _autopilot_chain_meta(self):  # noqa: ANN202
+        return self.chain_meta
+
+    @property
+    def _autopilot_chains(self):  # noqa: ANN202
+        return self.chains
+
+    def get_autopilot_chain_meta(self, sid):  # noqa: ANN001, ANN201
+        return self.chain_meta.get(sid)
+
+    def chain_stopped_at(self, run_id):  # noqa: ANN001, ANN201
+        from bot.store.chains import ChainsMixin
+        return ChainsMixin.chain_stopped_at(self, run_id)
+
+    def chain_waiting_for(self, run_id):  # noqa: ANN001, ANN201
+        from bot.store.chains import ChainsMixin
+        return ChainsMixin.chain_waiting_for(self, run_id)
+
+    def waits_for_limit(self, sid):  # noqa: ANN001, ANN201
+        from bot.store.chains import ChainsMixin
+        return ChainsMixin.waits_for_limit(self, sid)
+
     def get_all_autopilot_chains(self):  # noqa: ANN201
         return dict(self.chains)
 
@@ -743,6 +767,38 @@ def live() -> int:
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def arm_limit_wait() -> None:
+    print("a chain a usage limit stopped")
+    from bot.claude.types import LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT
+    s = FakeStore()
+    stopped = inst("r1", "s1", status="failed", error="You've hit your limit")
+    stopped.cooldown_retry_at = iso(NOW + 3600)
+    s.instances = [stopped, inst("b1", "s1", ago=7200)]
+    s.chains = {"s1": ["verify", "done"]}
+    s.chain_meta = {"s1": {"status": "paused", "updated_at": iso(NOW - 3600),
+                           "reason": LIMIT_WAIT, "stopped_run": "r1", "source": "b1"}}
+    th = forum({"t1": {"session_id": "s1", "topic": "Build thing"}})
+    check(run(s, th) == [], "with its retry planned neither the chain nor its run is an item")
+
+    stopped.cooldown_retry_at = None
+    items = run(s, th)
+    check(kinds(items) == ["chain_paused"] and "retry is gone" in items[0].detail,
+          f"a chain that lost its retry shows, once ({[(i.kind, i.detail) for i in items]})")
+    for reason, words in ((LIMIT_CANCELLED, "cancelled"), (LIMIT_MAX, "no retry left"),
+                          (LIMIT_FAILED, "did not work")):
+        s.chain_meta["s1"]["reason"] = reason
+        items = run(s, th)
+        check(kinds(items) == ["chain_paused"] and words in items[0].detail,
+              f"{reason}: the chain shows with its reason and its run does not "
+              f"({[(i.kind, i.detail) for i in items]})")
+
+    # A message typed meanwhile is a turn of its own, and so is its failure.
+    s.chain_meta["s1"]["reason"] = LIMIT_WAIT
+    stopped.cooldown_retry_at = iso(NOW + 3600)
+    s.instances.insert(0, inst("q1", "s1", status="failed", error="boom", ago=60))
+    check(kinds(run(s, th)) == ["failed_run"], "a failed message typed meanwhile still shows")
+
+
 def main() -> int:
     if "--live" in sys.argv:
         return live()  # bot.config finds the main checkout's .env itself
@@ -750,6 +806,7 @@ def main() -> int:
     arm_dedup_running_hidden()
     arm_choices_reader()
     arm_records()
+    arm_limit_wait()
     arm_snooze()
     arm_snooze_store()
     arm_own_app()

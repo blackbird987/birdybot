@@ -64,13 +64,12 @@ never cut. The old 8000 dropped half of the accepted revisions in the first 30 d
 ## Why it fails open
 
 The check is an extra look and must not become a new way for a chain to die. A
-reviewer crash, a usage limit, a missing `review-status` block or an unusable revised
-plan leaves the plan unchanged, posts one quiet line, writes a record row, and the
-build goes on. It never calls `_exit_chain_needs_input`. `_needs_revision` reads a
-missing block as "no revision", so the check reads the block itself and treats a
-missing one as could not check.
+reviewer crash, a missing `review-status` block or an unusable revised plan leaves the
+plan unchanged, posts one quiet line, writes a record row, and the build goes on. It
+never calls `_exit_chain_needs_input`. `_needs_revision` reads a missing block as "no
+revision", so the check reads the block itself and treats a missing one as could not check.
 
-Two things do stop the chain:
+What does stop the chain:
 
 - **A Kill** of the reviewer or the author. Kill means stop. The reviewer holds no
   channel, so stopping it takes the Kill button on its card or its id.
@@ -82,6 +81,10 @@ Two things do stop the chain:
 - **A stop that ends the check.** The same: the state stays, and the next start checks the
   plan again from the beginning, because nothing of it was half done. The second time in a
   row the chain ends, and says why, because the check itself runs silently.
+- **A usage limit.** The chain waits at this step and runs it again from its beginning when
+  the limit is over (`docs/design/drain-queue.md`). The limit card is the only sign of it in
+  the thread, since neither run posts a card. Only when the third try meets a limit as well
+  does the check fail open like anything else, and the build has tries of its own.
 
 That drain case exposed a bug in every step. A spawn refused during a drain returned
 None, the chain called it a failure, and the chain state was cleared. The chain now
@@ -97,7 +100,11 @@ the same, with its phase state left for boot recovery to pick up.
 - Both stay behind the read-only floor, with no result card and no workflow buttons.
 - The reviewer is not a turn: it takes no channel and leaves the thread's tag alone.
   The author resumes the thread's session, so it holds the channel.
-- Neither retries on a timer. A usage limit means the check could not run.
+- After a limit the step runs again, never the prompt of one of its runs. Until 2026-12-29
+  neither run got a planned retry, because a timer would have run the bare prompt and nobody
+  reads that answer. So the build went ahead unchecked. The chain now runs the whole step
+  again and reads it. A planned retry that no chain waits for is dropped, for the old reason
+  (`CHAIN_ONLY_ORIGINS`, `limit_wait.drop_orphan`).
 - Both spawn with `copy_branch=True`, so they read the tree the build will start from.
 - The reviewer's spawn strips the tapped card's buttons, since a second tap during
   the check would otherwise queue a second chain.

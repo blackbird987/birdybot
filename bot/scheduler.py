@@ -53,6 +53,7 @@ class Scheduler:
         on_result: Callable | None = None,
         on_wake: Callable | None = None,
         messenger_getter: Callable | None = None,
+        on_released: Callable | None = None,
     ) -> None:
         self._store = store
         self._runner = runner
@@ -64,6 +65,10 @@ class Scheduler:
         # async callback(channel_id, prompt, owner_started=) -> str for self-wakes;
         # returns "busy" (re-arm), "drop"/"done" (consume). See _execute_schedule.
         self._on_wake = on_wake
+        # callback(channel_id): the weekly brake held this thread's timer and lets
+        # it go now. A spawn wave counts its clocks again from here.
+        self._on_released = on_released
+        self._braked: set[str] = set()
         self._task: asyncio.Task | None = None
         self._running = False
 
@@ -116,7 +121,12 @@ class Scheduler:
                 # The owner's "Start now" is a tap, and a tap is never held.
                 if not sched.owner_started and not await usage_brake.may_start_unattended(
                         self._store, f"schedule {sched.id}"):
+                    self._braked.add(sched.id)
                     continue
+                if sched.id in self._braked:
+                    self._braked.discard(sched.id)
+                    if self._on_released is not None and sched.channel_id:
+                        self._on_released(sched.channel_id)
                 await self._execute_schedule(sched)
 
     async def _check_watches(self) -> None:
@@ -246,6 +256,7 @@ class Scheduler:
         """
         log.info("Firing self-wake %s -> thread %s", sched.id, sched.channel_id)
         rearm_secs: int | None = None
+        self._store.firing_wakes.add(sched.id)
         try:
             if self._on_wake is not None:
                 outcome = await self._on_wake(
@@ -259,6 +270,7 @@ class Scheduler:
             if sched.is_recurring and sched.interval_secs:
                 rearm_secs = sched.interval_secs
         finally:
+            self._store.firing_wakes.discard(sched.id)
             if rearm_secs is not None:
                 now = datetime.now(timezone.utc)
                 sched.last_run_at = now.isoformat()

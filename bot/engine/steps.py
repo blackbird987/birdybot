@@ -64,7 +64,7 @@ async def on_plan(ctx: RequestContext, source_id: str, source_msg_id: str | None
 def find_cut_off_build(
     ctx: RequestContext, source: Instance | None,
 ) -> tuple[Instance | None, bool]:
-    """The build a restart cut off, and if its worktree is there to go on in."""
+    """The build a restart or a limit stopped, and if its worktree is there to go on in."""
     if source is None:
         return None, False
     return _find_cut_off_build(
@@ -74,7 +74,7 @@ def find_cut_off_build(
 
 
 async def cut_off_build(ctx: RequestContext, source: Instance | None) -> Instance | None:
-    """The build a restart cut off, for this build to go on in its worktree.
+    """The build a restart or a limit stopped, for this build to go on in its worktree.
 
     None means a fresh build. The thread hears it when there was one.
     """
@@ -88,11 +88,12 @@ async def cut_off_build(ctx: RequestContext, source: Instance | None) -> Instanc
 async def cut_off_build_is_gone(ctx: RequestContext, run: Instance) -> None:
     """Say in the thread that what this build had done is not coming back."""
     log.warning("Cut-off build %s: branch %s or its worktree is gone", run.id, run.branch)
+    what = "was stopped by a limit" if not run.cut_off else "a restart cut off"
     cut_off.taken_over(ctx.store, run)
     try:
         await ctx.messenger.send_text(
             ctx.channel_id,
-            "The branch of the build that a restart cut off is gone, "
+            f"The branch of the build that {what} is gone, "
             "so this build starts fresh from the main branch.",
             silent=True,
         )
@@ -632,7 +633,8 @@ async def on_verify(ctx: RequestContext, source_id: str, source_msg_id: str | No
 
         # A restart cut it off. That says nothing about the feature or about the
         # environment, so it is not an outcome: the caller leaves the step as it is.
-        if not result or result.cut_off:
+        # The same for a usage limit, which would read as a crash here.
+        if not result or result.cut_off or result.stopped_by_limit:
             break
 
         # Claude paused mid-verify to ask a question. `needs_input` rides on a
