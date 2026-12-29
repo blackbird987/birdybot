@@ -85,7 +85,9 @@ Two pieces fix it:
   per `COOLDOWN_RETRY_STAGGER_SECS`, only when the runner has a usage slot
   free, ranked by `lifecycle.cooldown_retry_rank`: typed messages, then
   workflow steps, then late child reports. A SYSTEM NUDGE is dropped with a
-  one-line note in the thread rather than resumed from a cold cache.
+  one-line note in the thread rather than resumed from a cold cache. When a
+  chain waits for the run, its turn lets the chain run that step again and
+  not the bare prompt: `docs/design/drain-queue.md`, "What a usage limit stops".
 - **The usage queue releases the same way** (`UsageGateMixin._fire_due_entries`
   in `bot/discord/usage_gate.py`): at most one due entry per
   `COOLDOWN_RETRY_STAGGER_SECS`, only while `usage_slot_free()` says yes,

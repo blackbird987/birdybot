@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Changed
+- **A session you spawned counts as finished only when nothing of its own is still coming.** Its build, its timer or watch, a usage limit it waits for and a restart it asked for all count. Until now a session that ended its first answer with "I'm building this now" was reported as done at that moment: 22 of 51 sessions between 22 and 28 December, half of them more than 86 minutes too early.
+- **The session that started it hears once, with how it all ended.** Merged, discarded, the branch waits for you, or stopped and at which step, with the text of the end card and the reports that matter: the first answer, the build and the final check. No more line per step in between.
+- **A spawned session that waits for you is named after 45 minutes**, with the step it waits at, and is no longer called "never reported back". When it ends later, also by Merge, Discard or a restart that gives it up, one late report follows. Waiting for a usage limit or the weekly brake does not use up those 45 minutes.
+- **The plan check waits for a usage limit too.** It used to give up and build the plan without the check.
+- `scripts/instances.py children` says per child what is still to come, and calls such a child unfinished.
+
+### Fixed
+- **A usage limit only pauses a chain.** The step it stopped runs again when the limit is over, somebody reads what it comes back with, and the rest of the chain follows: review, final check, release and merge. All five builds a limit stopped between 8 and 28 December had lost those steps. This worked once, and a later change took it away unseen, so there is a test now that holds the rule for every step.
+- A limit in the final check is no longer taken for a crash of the test setup, and one in the release step no longer for a release that stopped halfway.
+- When the third try, a cancel or an error ends the waiting, the chain keeps its steps and its thread says where it stands, with a Continue button.
+- **A planned retry is not forgotten any more.** The bot keeps its last 250 runs, which was 23 hours' worth, so a retry after a longer limit would have been gone. Runs with a planned retry, and the ones a stored chain needs, stay.
+- A message you type while a chain waits for a limit is an ordinary message. It no longer lets the chain skip the step that waits, or go on in the main folder of the project.
+- "Needs you" does not list a chain that waits for a limit or the run it stopped at, and the own app shows it as a wait with its time.
+
 ## v0.102.68, What a restart cuts off goes on by itself (2026-12-29)
 
 ### Added

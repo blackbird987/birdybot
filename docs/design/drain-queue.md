@@ -226,6 +226,75 @@ lists of failures. A parent of a spawn wave does not hear of it (`waiting` and `
 count as running). A resumed chain mentions whoever started it when it ends, like any
 other.
 
+## What a usage limit stops
+
+Nothing is wrong with the work then, there was only no room for it. Until 2026-12-29 a chain
+took it for a failed step and cleared its stored steps. When the limit was over the run came
+back as a bare prompt whose answer nobody read, and the review, the final check and the merge
+were gone. That happened to all five builds a limit stopped between 2026-12-08 and 2026-12-28.
+It had worked before: `e337cf6` made a chain go on after a limit, and a later change that
+folded all exits of the runner into one helper took that away without a word about it. So the
+rule has a test of its own now, for whatever step the runner knows
+(`scripts/test_autopilot_chain.py`): **a run with a planned retry never clears the chain.**
+
+**The chain is only paused** (`limit_wait.hold`), at every place that asks for a cut-off run
+and before anything reads the run as an answer. The steps that are left are stored already,
+the one it stopped at included. The chain's meta (`bot/store/chains.py`) says the rest:
+`source`, the run the step was started from, written when a step starts; `stopped_run`, the
+run whose planned retry it waits for; `tries`, how often this step was tried; and `reason`. A
+pause and a restart keep them, the next step starts with its own source and no tries. Nothing
+is posted, because the limit card already names the time. An account that is signed out for a
+while plans the same retry, so no text here says "usage limit" where it can be either.
+
+**The step runs again, not its prompt.** The retry loop asks `store.chain_waiting_for(run)`
+and lets the chain runner run the step (`bot/chain_again.py`), which reads what it comes back
+with and goes on with the rest, also when it was the last step. A restart uses the same
+function. Two things it must keep:
+
+- **By run, never by session.** A reviewer has a session of its own. And a message typed in
+  the build's session can hit the same limit, and is released first: it must not take over
+  the chain and skip the step that waits.
+- **From the source the meta names.** The newest finished run of the session, which a restart
+  used to take, can be a message the owner typed during the wait. It has no branch and no
+  folder, later steps copy theirs from the source, and all of them would run in the main
+  checkout. Only a chain stored before 2026-12-29 still falls back to it.
+
+**The stopped run is handed over as after a restart** (`ctx.cut_off_id`, `cut_off.carry`, the
+branch and folder of the stopped build, git asked before a release runs again), with words of
+its own (`config.LIMIT_STOPPED_NOTE`). `continues` stays empty. It means "was cut off before",
+and a run that goes on after a limit must still go on after a later restart.
+
+**Three tries for a step** (`MAX_COOLDOWN_RETRIES`), not for a run, because the plan check is
+two runs. After the third the chain waits for the owner. Only the plan check fails open then,
+see `docs/design/plan-check.md`.
+
+**A planned retry that ends without a run leaves no silent chain.** Cancelled, no tries left,
+an error on the way, no thread (`LIMIT_OVER`): the chain stays paused, and its thread says at
+which step it waits, with a Continue button. Continue runs the step again and first takes away
+a retry that is still planned, so nothing runs twice. A retry by hand goes the same way.
+
+**What happens during the wait.** A typed message is an ordinary turn and the chain stays at
+its step. Done, Merge, Discard and a new chain end it. The planned retry goes with it, in the
+store's own clearing of a chain and where a new one overwrites it (`_drop_planned_retry`), so
+no path can forget it: its prompt would run later in a branch that is gone. A planned retry of
+a run only a chain can read is dropped when none waits for it (`limit_wait.drop_orphan`).
+
+**A planned retry outlives the clean-up**, with a chain or without. It lives only on its run,
+and of the finished runs only the newest 250 are kept, which was 23 hours' worth on
+2026-12-29. After a weekly limit it is days away. `state._needed_by_open_work` keeps every run
+with a planned retry, the runs a stored chain names, and the first build of a build in phases,
+whose branch and folder the later phases take.
+
+**A restart in between changes nothing.** Boot recovery leaves a paused chain alone, and the
+retry is on the run. When the bot stops right after the limit, before the chain was paused,
+the next start does that (`limit_wait.stopped_meanwhile`).
+
+**What the owner sees.** While the retry is planned "Needs you" shows neither the chain nor
+its run, and the own app shows a wait for a limit with its time and no Continue. Without one
+the chain is listed with its reason (`waiting.CHAIN_REASONS`). The parent of a spawn wave
+hears of it when it is over, and its clocks stand still until then
+(`docs/design/spawn-wave-join.md`).
+
 ## Known limits
 
 - A message sent in the seconds when no bot process is connected is not seen at all.
@@ -243,6 +312,8 @@ other.
 - An automatic fix goes on, but the deploy that would follow it is lost with the process.
   Its thread says so.
 - A judge that is cut off makes the whole verify step run again.
+- The run that finds the only account signed out (a 401) plans no retry, so a chain it
+  stops still loses its steps.
 - A later phase whose worktree is gone stops the chain. It does not start over.
 - What a merge set aside in the stash before a hard crash stays in the stash list.
 - A logout is seen only as far as systemd does its part, see the stop order in
@@ -257,7 +328,9 @@ other.
 Harness: `python scripts/test_drain_queue.py`. Work that was cut off is in
 `python scripts/test_cut_off.py` (single turns and steps) and
 `python scripts/test_cut_off_chains.py` (chains), which end a bot in every way with a
-stand-in CLI (`scripts/_cut_off_world.py`) and look at what the next one starts. The usage lane is covered by
+stand-in CLI (`scripts/_cut_off_world.py`) and look at what the next one starts. A limit at
+every step of a chain is in `python scripts/test_limit_chains.py`, on the same small bot.
+The usage lane is covered by
 `python scripts/test_usage_gate.py`, the brake lane by `python scripts/test_usage_brake.py`,
 the wait and the reboot note by `python scripts/test_boot_modules.py`, following threads
 after ready by `python scripts/test_reconcile_forums.py`.
