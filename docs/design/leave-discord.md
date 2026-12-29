@@ -26,9 +26,12 @@ Before this run, done in a thread of its own: v0.102.69 of 2026-12-29. A usage l
 called finished only when nothing of its own is still coming. It has to be live before build 0 starts (one restart),
 because the run leans on both.
 
-This run is also round 2 of the plan that came out of the video about goals (notifications, and a way in without Discord).
-It is done here and not a second time there. Round 3 of that plan (picking inside an answer, deciding by itself, a page
-with goals, a Play button) changes the same screens and comes after this run.
+Round 2 of the plan that came out of the video about goals (notifications, and a way in without Discord) covers the same
+ground. It has started in a thread of its own, with the phone half of build 0, since 2026-12-30. The owner knows and wants it
+left there. So this run builds around it: that half is not started again, that thread puts it live and asks the owner for
+the two answers from the phone, and build 3 here starts from those. The rest of round 2 is builds 3, 6 (point 4) and 11
+here. Round 3 (picking inside an answer, deciding by itself, a page with goals, a Play button) changes the same screens
+and comes after this run.
 
 ## Build 0. Saves that survive a power cut, and: can the phone be pinged and shared to? (small)
 
@@ -354,6 +357,11 @@ shortcuts, other colours or a light look (the app is dark only), home-screen wid
   `/chain`. Not one chain after the other in the app's thread: a chain holds its thread for four to six hours and every
   message the owner types there waits for it. This way the owner can talk, correct and stop all the time, and each build
   starts with a clean head.
+- Next to the phone half of build 0, which runs in another thread, go the saving half and then build 1: they share no code
+  with it. Build 2 changes `app/`, so it waits until that half is merged. A release takes its number from its own branch
+  and nothing brings master in first, so two builds that end close together would both take the same number. So a build
+  that runs next to another one takes master in and tests again as the last thing before its release, and when both are
+  at that point the second waits. One restart for both when they land close together, asked for by one thread.
 - A remark of the owner goes to the running build with `/reply` when it asks something, otherwise into the next build.
 - Since v0.102.69 the bot itself wakes the app's thread once, when the whole chain of a build is over, with how it ended
   (`spawn-wave-join.md`). That is the signal to go on. A build longer than six hours still reports, only later.
