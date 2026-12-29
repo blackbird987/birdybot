@@ -2,7 +2,7 @@
 
 Written 2026-12-29, revised the same day after a critical read, after a look at T3 Code (last section), and after reading
 its videos and release notes once more next to the finished plan.
-Status: waiting for the owner's go. **Discord stays on during the whole run and after it**, until the owner says they
+Status: running since 2026-12-30, on the owner's go for the whole plan. **Discord stays on during the whole run and after it**, until the owner says they
 have worked from the app for a while. Nothing here switches Discord off.
 
 This file is the plan and the only copy of it. Thread ids, usage figures and other private notes for the run are in
