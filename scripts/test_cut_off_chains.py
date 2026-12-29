@@ -633,5 +633,19 @@ async def clean_up_leaves_a_chain_its_branch(w: World) -> None:
     merged_once(w)
 
 
+@case
+async def reconnect_leaves_a_running_chain_its_branch(w: World) -> None:
+    """Discord dropping the line runs the same clean-up again, in the middle of a chain."""
+    await ship(w, *upto("release"), [["gate"], *RELEASE], RECAP)
+    await w.clean_up()
+    check("nothing is merged behind the chain's back",
+          not git(w.repo, "log", "--merges", "--format=%s"))
+    folder = Path(w.journal("start")[-1]["cwd"])
+    check("the release still has its folder", folder.parent.name == ".worktrees" and folder.is_dir(), folder)
+    w.open_gate()
+    await w.idle()
+    merged_once(w)
+
+
 if __name__ == "__main__":
     sys.exit(run_cases(CASES, sys.argv[1:]))

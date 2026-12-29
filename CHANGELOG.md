@@ -15,7 +15,7 @@
 ### Fixed
 - A chain that went on after a restart no longer ends in silence: whoever started it is mentioned again when it stops or finishes.
 - The check for a release that stopped between its commit and its tag never found one at a start. It does now.
-- The clean-up at a start could merge the branch of a chain that was about to go on. It now leaves that branch to the chain.
+- The clean-up of finished builds could merge the branch of a chain that was not done yet, and remove its folder. It runs at a start, and again each time Discord drops the connection, so it could also hit a chain in the middle of its work: on 2026-12-29 the release of this version lost its folder that way. It now leaves that branch to the chain.
 
 ## v0.102.67, A session can no longer close the whole PC by accident (2026-12-28)
 
