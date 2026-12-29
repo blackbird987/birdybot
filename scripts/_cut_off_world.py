@@ -1,5 +1,5 @@
-"""A small bot that can be stopped, killed and started again, for test_cut_off*.py
-and test_limit_chains.py.
+"""A small bot that can be stopped, killed and started again, for test_cut_off*.py,
+test_limit_chains.py and test_wave_chains.py.
 
 Real: the store and its file, the runner and its processes, the forum map, the
 restart queue and its releaser, the channel locks, the chain loop, git. Stand-ins:

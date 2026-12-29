@@ -1048,8 +1048,6 @@ def test_other_threads_are_not_mine() -> None:
            "a timer of the parent does not hold its child")
 
 
-
-
 def _limited_nudge(bot) -> None:
     _limited(bot)
     bot._store.get_instance("q-1").prompt = f"{lifecycle._NUDGE_PREFIX} go on"

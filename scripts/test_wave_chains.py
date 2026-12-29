@@ -360,7 +360,6 @@ async def _given_up(how: str, w: World) -> None:
 many(_given_up, ("kill_all",), ("crash",))
 
 
-
 async def _limit(where: str, w: World) -> None:
     """The account is full. The child waits for that, for however long it takes."""
     if where == "in_its_build":
