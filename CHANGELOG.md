@@ -11,10 +11,10 @@
 
 ### Fixed
 - **A usage limit only pauses a chain.** The step it stopped runs again when the limit is over, somebody reads what it comes back with, and the rest of the chain follows: review, final check, release and merge. All five builds a limit stopped between 8 and 28 December had lost those steps. This worked once, and a later change took it away unseen, so there is a test now that holds the rule for every step.
-- A limit in the final check is no longer taken for a crash of the test setup, and one in the release step no longer for a release that stopped halfway.
+- A limit in the final check is no longer taken for a crash of the test setup. After one in the release step git is asked first how far the release got, so no second version is cut.
 - When the third try, a cancel or an error ends the waiting, the chain keeps its steps and its thread says where it stands, with a Continue button.
 - **A planned retry is not forgotten any more.** The bot keeps its last 250 runs, which was 23 hours' worth, so a retry after a longer limit would have been gone. Runs with a planned retry, and the ones a stored chain needs, stay.
-- A message you type while a chain waits for a limit is an ordinary message. It no longer lets the chain skip the step that waits, or go on in the main folder of the project.
+- A message you type while a chain waits is an ordinary message, also when it runs into the limit itself. Its retry no longer makes the chain skip a step or go on in the main folder of the project.
 - "Needs you" does not list a chain that waits for a limit or the run it stopped at, and the own app shows it as a wait with its time.
 
 ## v0.102.68, What a restart cuts off goes on by itself (2026-12-29)

@@ -1500,9 +1500,9 @@ async def test_direct_lines() -> None:
         return prompts == []
 
     async def dropped_retry(send):
-        inst = SimpleNamespace(id="q-1", cooldown_channel_id=T, cooldown_retry_at="soon")
+        inst = new_inst(cooldown_channel_id=T, cooldown_retry_at="soon")
         client = SimpleNamespace(get_channel=lambda _cid: new_thread(send))
-        await app._drop_cooldown_retry(MagicMock(), inst, client)
+        await app._drop_cooldown_retry(new_store(), inst, client)
         return inst.cooldown_retry_at is None
 
     async def unhidden(send):

@@ -381,7 +381,8 @@ async def resume_interrupted_chains(
         async with lock:
             # A /chain sent while this waited for the lock supersedes the
             # interrupted chain and clears its queue (directives/chain.py).
-            # Re-running the steps read above would resurrect it.
+            # Re-running the steps read above would resurrect it. The new one can
+            # have the same steps, and stand paused by now.
             meta = store.get_autopilot_chain_meta(session_id) or {}
             if (store.get_autopilot_chain(session_id) != steps
                     or meta.get("status") == "paused"):

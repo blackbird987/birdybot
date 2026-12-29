@@ -105,7 +105,7 @@ _RANK |= {
     "owner_wait": _RANK["open_items"] - 0.5,
 }
 
-_NOT_A_TURN = NOT_A_TURN
+_NOT_A_TURN = NOT_A_TURN  # the app's server and chain_git read it here
 # A failed plan-check decision pauses its chain, which is the item that shows.
 _FAILURE_NOT_SHOWN = _NOT_A_TURN | {InstanceOrigin.PLAN_CHECK_APPLY}
 
