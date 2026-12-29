@@ -241,10 +241,11 @@ rule has a test of its own now, for whatever step the runner knows
 and before anything reads the run as an answer. The steps that are left are stored already,
 the one it stopped at included. The chain's meta (`bot/store/chains.py`) says the rest:
 `source`, the run the step was started from, written when a step starts; `stopped_run`, the
-run whose planned retry it waits for; `tries`, how often this step was tried; and `reason`. A
-pause and a restart keep them, the next step starts with its own source and no tries. Nothing
-is posted, because the limit card already names the time. An account that is signed out for a
-while plans the same retry, so no text here says "usage limit" where it can be either.
+run whose planned retry it waits for; `tries`, how many of the three automatic retries this
+step has used, the planned one included; and `reason`. A pause and a restart keep them, the
+next step starts with its own source and no tries. Nothing is posted, because the limit card
+already names the time. An account that is signed out for a while plans the same retry, so no
+text here says "usage limit" where it can be either.
 
 **The step runs again, not its prompt.** The retry loop asks `store.chain_waiting_for(run)`
 and lets the chain runner run the step (`bot/chain_again.py`), which reads what it comes back
