@@ -32,7 +32,7 @@ from test_cut_off_chains import (  # noqa: E402
 )
 
 from bot import app, chain_again, config  # noqa: E402
-from bot.app_server import capture  # noqa: E402
+from bot.app_server import capture, offers, resting  # noqa: E402
 from bot.claude.types import (  # noqa: E402
     LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, Instance, InstanceStatus, InstanceType,
 )
@@ -1091,7 +1091,10 @@ async def what_the_app_is_given(w: World) -> None:
     run.unattended, run.cooldown_retry_at = False, due
     await taps.parked_run(w.bot, run.id, start=False).after()
     now = seen()
-    check("after a cancel it is, and nothing is held", now.paused == {sid} and not now.held, now.held)
+    check("after a cancel it is, and nothing is held", now.paused == {sid: run.id} and not now.held, now.held)
+    can = offers.for_thread(now, resting.sort_out(now), "100", None).can
+    check("the app offers Continue, as the thread says, and no retry beside the chain",
+          can.get("continue") == run.id and "retry" not in can, can)
     w.limit_over()
     await tap(w, "continue_autopilot", VERIFY, *after("verify"))
     now = seen()

@@ -230,6 +230,18 @@ async def test_next_step() -> None:
         got = [await refused(AppInbox(bot).act(T, new_id(), a, "q-1")) for a in ("retry", "continue", "resolve", "resume")]
         check(got == ["stale"] * 4, "nothing of this after a turn that went well", got)
 
+    print("\nA chain that stands still at a step a usage limit stopped")
+    async with running():
+        bot = bot_with()
+        step = ran(bot, status=InstanceStatus.FAILED)
+        bot._store.set_autopilot_chain(f"sess-{T}", ["verify", "merge"])
+        bot._store.set_autopilot_chain_status(f"sess-{T}", "paused", reason="retry_max", stopped_run=step.id)
+        can = offered(AppInbox(bot))
+        check(can.get("continue") == step.id and "retry" not in can, "its step failed, and what is offered is Continue, as its thread says", can)
+        typed = ran(bot, status=InstanceStatus.FAILED, branch=None)
+        can = offered(AppInbox(bot))
+        check(can.get("retry") == typed.id and "continue" not in can, "a message that failed after it is tried again itself", can)
+
     print("\nA parent whose helpers are done")
     async with running():
         bot = bot_with()

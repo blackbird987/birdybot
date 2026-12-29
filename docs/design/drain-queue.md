@@ -292,9 +292,10 @@ the next start does that (`limit_wait.stopped_meanwhile`).
 
 **What the owner sees.** While the retry is planned "Needs you" shows neither the chain nor
 its run, and the own app shows a wait for a limit with its time and no Continue. Without one
-the chain is listed with its reason (`waiting.CHAIN_REASONS`). The parent of a spawn wave
-hears of it when it is over, and its clocks stand still until then
-(`docs/design/spawn-wave-join.md`).
+the chain is listed with its reason (`waiting.CHAIN_REASONS`), and the app offers Continue. The
+run it stands still at has failed as well, but a "Try again" there is not what the thread says
+(`offers._next_step`). The parent of a spawn wave hears of it when it is over, and its clocks
+stand still until then (`docs/design/spawn-wave-join.md`).
 
 ## Known limits
 

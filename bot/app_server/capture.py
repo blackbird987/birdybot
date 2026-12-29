@@ -145,7 +145,9 @@ class Capture:
     chained: frozenset[str] = frozenset()         # sessions with a stored chain
     pending_merges: frozenset[str] = frozenset()  # runs whose merge failed
     in_flight: frozenset[tuple[str, str]] = frozenset()  # (repo, branch) being merged or discarded
-    paused: frozenset[str] = frozenset()          # sessions whose chain stopped and can go on
+    # Sessions whose chain stopped and can go on. With the run it stands still at,
+    # when that one hit a usage limit.
+    paused: dict[str, str | None] = field(default_factory=dict)
     key_requests: dict[str, KeyRequest] = field(default_factory=dict)   # by token
     deploys: dict[str, Deploy] = field(default_factory=dict)            # by repo
     update: Update | None = None
@@ -282,8 +284,8 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         pending_merges=frozenset(store.list_pending_merges()),
         in_flight=branches_in_flight(),
         # One that waits for a usage limit goes on by itself: nothing to tap.
-        paused=frozenset(sid for sid, meta in store.list_autopilot_chain_meta().items()
-                         if meta.get("status") == "paused" and not store.waits_for_limit(sid)),
+        paused={sid: meta.get("stopped_run") for sid, meta in store.list_autopilot_chain_meta().items()
+                if meta.get("status") == "paused" and not store.waits_for_limit(sid)},
         key_requests=_key_requests(), deploys=_deploys(store, repos), questions=_questions(store),
         update=Update(carded, tuple(auto_update.carded_subjects(store))) if carded else None,
         desk=desk,

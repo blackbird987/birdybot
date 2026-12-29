@@ -93,9 +93,14 @@ def _next_step(cap: Capture, runs: Iterable[Run]) -> dict[More, str]:
     if merge := next((r.id for r in runs if r.id in cap.pending_merges), None):
         found["resolve"] = merge
     last = next((r for r in runs if r.origin not in _NOT_A_TURN), None)
-    if last and last.status in _FAILED:
+    if last is None:
+        return found
+    # A step that hit a usage limit failed as well, but what goes on is its chain,
+    # and the thread says "Continue".
+    stands_here = cap.paused.get(last.session_id or "") == last.id
+    if last.status in _FAILED and not stands_here:
         found["retry"] = last.id
-    elif last and last.session_id in cap.paused:
+    elif last.session_id in cap.paused:
         found["continue"] = last.id
     return found
 
