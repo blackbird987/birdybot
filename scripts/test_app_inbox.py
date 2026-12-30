@@ -50,6 +50,7 @@ TMP = Path(tempfile.mkdtemp(prefix="app_inbox_"))
 config.VAULT_DIR = TMP / "vault"
 config.PENDING_IMAGES_DIR = TMP / "pending_images"
 config.PENDING_IMAGES_DIR.mkdir()
+config.PENDING_PROMPTS_FILE = TMP / "pending_prompts.json"
 
 import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only script
 from _app_world import png  # noqa: E402
@@ -67,7 +68,8 @@ from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
 from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, snooze, waiting  # noqa: E402
-from bot.engine import images  # noqa: E402
+from bot.engine import images, pending, steering  # noqa: E402
+from bot.engine.cmd_state import _channel_locks  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform import redact  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
@@ -121,6 +123,11 @@ class Message:
             raise RuntimeError(f"no {self.content}")
         self.channel.messages.remove(self)
 
+    async def edit(self, *, content: str, **_kw: object) -> None:
+        if self.channel.stuck or self.author.id != BOT_ID:
+            raise RuntimeError(f"no {self.content}")
+        self.content = content
+
 
 class Thread(discord.Thread):
     """A Discord thread that keeps what is posted. ``refuse_from`` is the first
@@ -163,6 +170,9 @@ class Thread(discord.Thread):
         self.messages.append(Message(self, content, by=OWNER_ID))
         self.messages[-1].attachments = list(attached)
         return self.messages[-1]
+
+    def get_partial_message(self, id_: int) -> Message:
+        return next(m for m in self.messages if m.id == id_)
 
     async def fetch_message(self, id_: int) -> Message:
         self.fetched = [*getattr(self, "fetched", []), id_]
@@ -1693,6 +1703,196 @@ async def test_action_for_real() -> None:
         live_state._entries.clear()
 
 
+# --- A message that waits ----------------------------------------------------
+
+
+@contextlib.asynccontextmanager
+async def at_work(bot: ClaudeBot | None = None):
+    """A session that is at work until ``.done`` is set, with ``.ran`` for what it
+    got so far. Behind it the real line, and nothing is ever really stopped."""
+    s = SimpleNamespace(bot=bot or new_bot(), ran=[], done=asyncio.Event(), stops=0)
+    s.bot._runner.active_instance_for_session = s.bot._runner.active_instance_for_channel = lambda _id: None
+    s.bot._runner.provider = SimpleNamespace(supports_steer=True)
+    s.bot.posts.delete_message = AsyncMock()
+
+    async def turn(ctx, prompt: str) -> None:  # noqa: ANN001
+        async with steering.turn(ctx, prompt) as mine:
+            if mine.runs:
+                s.ran.append(mine.prompt)
+                await s.done.wait()
+
+    async def stop(_bot, _entry, lock, holder) -> None:  # noqa: ANN001
+        s.stops += 1
+
+    s.inbox = AppInbox(s.bot)
+    async with running(turn) as s.log:
+        with patched(steering, _stop=stop):
+            try:
+                await s.inbox.say(T, new_id(), "the first")
+                await asyncio.sleep(0.01)
+                yield s
+            finally:
+                s.done.set()
+                await settle()
+                for entry in pending.everything():
+                    pending.clear(entry.id)
+                _channel_locks.clear()
+
+
+async def waits(s, text: str = WORDS, *pictures: Picture, **how: bool) -> pending.PendingPrompt:  # noqa: ANN001
+    before = {e.id for e in pending.everything()}
+    assert await s.inbox.say(T, new_id(), text, (), pictures, **how) == SENT
+    await asyncio.sleep(0.02)
+    return next(e for e in pending.everything() if e.id not in before)
+
+
+async def test_waiting() -> None:
+    print("\nA message that waits: sent now")
+    async with at_work() as s:
+        one, two, tap = await waits(s, "one"), await waits(s, "two"), new_id()
+        check(s.ran == ["the first"], "both wait", s.ran)
+        got = [await s.inbox.act(T, tap, "send_now", two.id) for _ in range(3)]
+        await asyncio.sleep(0)
+        check(got == [(SENT, T)] * 3 and s.stops == 1 and two.steered, "a tap that arrives again stops nothing a second time", (got, s.stops))
+        check(await refused(s.inbox.act(T, new_id(), "send_now", two.id)) == "stale", "and it is not offered twice")
+        check(await refused(s.inbox.act(OTHER, new_id(), "cancel_waiting", one.id)) == "stale", "nor in another session")
+        s.done.set()
+        await settle()
+        check([p.rpartition("\n")[2] for p in s.ran] == ["the first", "two", "one"], "it goes first, and the other one after it", s.ran)
+        try:
+            await s.inbox.act(T, new_id(), "cancel_waiting", two.id)
+        except NotSent as exc:
+            check("started already" in exc.message, "too late, it says what became of it", exc.message)
+    taps_ = [e["data"]["callback"] for e in s.log.events if e["kind"] == "tap" and not e["data"].get("stale")]
+    check(taps_ == [f"send_now:{two.id}"], "the tap is in the log", taps_)
+
+    print("\nCancelled")
+    async with at_work() as s:
+        thread = s.bot.threads[T]
+        theirs = await waits(s, "with a picture", *TWO)
+        kept = list(theirs.image_paths)
+        check(len(kept) == 2 and all(Path(p).exists() for p in kept), "its pictures are parked", kept)
+        await s.inbox.act(T, new_id(), "cancel_waiting", theirs.id)
+        await asyncio.sleep(0.05)
+        check(not any(Path(p).exists() for p in kept), "cancelled, they are gone")
+        check(len(thread.messages) == 1 and "the first" in thread.said()[0], "and so are its posts in Discord", thread.said())
+        stuck = await waits(s, "stays in Discord")
+        thread.stuck = True
+        await s.inbox.act(T, new_id(), "cancel_waiting", stuck.id)
+        await asyncio.sleep(0.05)
+        check("could not remove it" in s.bot.posts.sent[-1][1], "when Discord refuses, the thread says so", s.bot.posts.sent[-1])
+        s.done.set()
+        await settle()
+        check(s.ran == ["the first"], "neither ran", s.ran)
+    gone = [e for e in s.log.events if e["kind"] == "cancelled"]
+    check([e["message_id"] for e in gone] == [theirs.own.post_ids[0], stuck.own.post_ids[0]] and not any(e["body"] for e in gone), "both are in the log, by the message", gone)
+    posts = {*theirs.own.post_ids, *stuck.own.post_ids}
+    check(not [e for e in s.log.events if e["kind"] == "delete" and e["message_id"] in posts], "and its posts going is not one more event")
+
+    print("\nChanged")
+    async with at_work() as s:
+        thread = s.bot.threads[T]
+        entry, one = await waits(s, "old words", *TWO), new_id()
+        before = entry.revision
+        check([await s.inbox.change(T, one, entry.id, before, "new words") for _ in range(2)] == [SENT] * 2, "a change that arrives twice is one")
+        await asyncio.sleep(0.05)
+        check(entry.revision == before + 1 and thread.said()[-1] == f"{mirror.MARKER}\nnew words", "the post in Discord says it", thread.said())
+        check(await refused(s.inbox.change(T, new_id(), entry.id, before, "newer")) == "stale" and entry.state == "waiting", "over words that are not there any more it is refused")
+        long = "\n".join(f"{WORDS} {n:03}" for n in range(200))
+        await s.inbox.change(T, new_id(), entry.id, entry.revision, long)
+        await asyncio.sleep(0.05)
+        check(len(thread.messages) == 3 and set(entry.own.post_ids) == {str(m.id) for m in thread.messages[1:]}, "a longer one takes more posts", (entry.own.post_ids, [(m.id, m.content[:30]) for m in thread.messages]))
+        await s.inbox.change(T, new_id(), entry.id, entry.revision, "short again")
+        await asyncio.sleep(0.05)
+        check(sum(bool(m) for m in thread.said()) == 2, "and a short one fewer", thread.said())
+        thread.stuck = True
+        await s.inbox.change(T, new_id(), entry.id, entry.revision, "the last words")
+        await asyncio.sleep(0.05)
+        check("still shows the old words" in s.bot.posts.sent[-1][1], "when Discord refuses, the thread says so", s.bot.posts.sent[-1])
+        s.done.set()
+        await settle()
+        check(len(s.ran) == 2 and s.ran[1].startswith("the last words") and s.ran[1].count(str(config.PENDING_IMAGES_DIR)) == 2, "the session gets the last words, once, with the pictures", s.ran)
+        check(await refused(s.inbox.change(T, new_id(), entry.id, entry.revision, "too late")) == "stale", "after that it can't be changed")
+    said = [e["body"] for e in s.log.events if e["kind"] == "changed"]
+    check(said == ["new words", long, "short again", "the last words"], "every change is in the log", [w[:20] for w in said])
+
+    async with at_work() as s:
+        thread = s.bot.threads[T]
+        typed = thread.typed("typed in Discord")
+        info = s.bot._forums.infos[T]
+        turn = asyncio.create_task(inbound.run_typed(s.bot, inbound.Said(
+            channel=thread, user_id=OWNER_ID, user_name="Skipper", access=OWNER, text=typed.content,
+            typed=typed.content, message_id=str(typed.id)), s.bot._forums.project, info))
+        await asyncio.sleep(0.05)
+        entry = pending.everything()[0]
+        one = new_id()
+        await s.inbox.change(T, one, entry.id, entry.revision, "from the app")
+        await asyncio.sleep(0.05)
+        check(thread.said()[-2:] == ["typed in Discord", f"{mirror.CHANGED}\nfrom the app"], "what was typed in Discord stays, with the new words under it", thread.said())
+        check(mirror.sent_from_app(s.bot._store, T).get(str(thread.messages[-1].id)) == one, "and those are the owner's")
+        s.done.set()
+        await turn
+        check(s.ran[-1] == "from the app", "the session gets the new ones", s.ran)
+
+    print("\nChanged into something that may be a key")
+    for choice in ("no", "yes", "nobody", "cancelled first"):
+        async with at_work() as s:
+            entry, one, text = await waits(s, "the old words"), new_id(), f"use {UNSURE}"
+            check(await s.inbox.change(T, one, entry.id, entry.revision, text) == HELD and entry.state == "held", f"{choice}: the door asks, and neither goes")
+            check(UNSURE not in str(s.bot.threads[T].said()) and "the old words" in s.bot.threads[T].said()[-1], "Discord still has the old words")
+            if choice == "cancelled first":
+                await s.inbox.act(T, new_id(), "cancel_waiting", entry.id)
+            if choice == "nobody":
+                await secret_door.expire_hold(s.bot, hold_id())
+            else:
+                await secret_door.resolve_hold(s.bot, hold_id(), "no" if choice == "cancelled first" else choice)
+            await asyncio.sleep(0.05)
+            s.done.set()
+            await settle()
+            if choice in ("no", "yes"):
+                check(len(s.ran) == 2 and s.ran[1].startswith("use ") and (UNSURE in s.ran[1]) is (choice == "no"), "answered, the new words go", s.ran)
+            else:
+                check(s.ran == ["the first"] and len(s.bot.threads[T].messages) == 1, "neither the old nor the new words go", (s.ran, s.bot.threads[T].said()))
+                check(any(("Nobody answered" if choice == "nobody" else "not waiting any more") in t for _, t in s.bot.posts.sent), "and the thread says so", s.bot.posts.sent)
+            check(not s.inbox._open, "and nothing is left open", s.inbox._open)
+        check((UNSURE in str(s.log.events)) is (choice == "no"), "the log has it only when it is not one")
+
+    async with at_work() as s:
+        entry = await waits(s, "the old words")
+        await s.inbox.change(T, new_id(), entry.id, entry.revision, f"use {KEY}")
+        await asyncio.sleep(0.05)
+        s.done.set()
+        await settle()
+        check(KEY not in str(s.ran) + str(s.bot.threads[T].said()) and s.ran[1].startswith("use "), "a certain key is taken out of a change", s.ran)
+    check(KEY not in str(s.log.events), "and out of the log")
+
+    async with at_work() as s:
+        entry = await waits(s, "the old words")
+        with patched(secret_door.secret_detect, scan=MagicMock(side_effect=RuntimeError(WORDS))):
+            got = await refused(s.inbox.change(T, new_id(), entry.id, entry.revision, "new"))
+        check(got == "unavailable" and entry.state == "waiting" and not s.inbox._open, "a door that breaks leaves it as it was", (got, entry.state))
+
+    print("\nA message that interrupts")
+    async with at_work() as s:
+        one = new_id()
+        check([await s.inbox.say(T, one, "stop, this first", interrupt=True) for _ in range(3)] == [SENT] * 3, "is sent")
+        await asyncio.sleep(0.05)
+        check(s.stops == 1 and pending.everything()[0].steered, "and stops what runs once, however often it arrives", s.stops)
+        held_ = new_id()
+        check(await s.inbox.say(T, held_, f"{WORDS} {UNSURE}", interrupt=True) == HELD and s.stops == 1, "held by the door it stops nothing yet")
+    async with at_work() as s:
+        with patched(steering, may_interrupt=lambda *_: steering.Interrupt(False, "It is merging.")):
+            entry = await waits(s, "now", interrupt=True)
+            check(not entry.steered and s.stops == 0 and s.bot.posts.sent[-1][1] == "It is merging.", "where it may not, it waits and the thread says why", s.bot.posts.sent)
+            check(await refused(s.inbox.act(T, new_id(), "send_now", entry.id)) == "unavailable", "and a tap gets that as its answer")
+            await s.inbox.act(T, new_id(), "cancel_waiting", entry.id)
+    async with running() as log:
+        bot = new_bot()
+        await AppInbox(bot).say(T, new_id(), "hello", interrupt=True)
+        await settle()
+        check([p for _, p in log.turns] == ["hello"], "with nothing at work it is a plain message", log.turns)
+
+
 # --- Who said it -----------------------------------------------------------
 
 
@@ -2025,7 +2225,7 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_kept_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_kept_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_waiting, test_who_said_it,
          test_start, test_start_anywhere, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

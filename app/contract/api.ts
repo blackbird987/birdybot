@@ -813,6 +813,27 @@ export interface SayRequest {
    */
   id: string;
   text: string;
+  /**
+   * Stop what the session does now and go next. Not when `InterruptOffer` says it
+   * may not: then the message waits, and the thread says why. In a form this is
+   * the first part, `how`, as `{"interrupt": true}`.
+   */
+  interrupt?: boolean;
+}
+
+/** New words for a `WaitingMessage`. They go through everything a new message goes through. */
+export interface ChangeRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  text: string;
+  /**
+   * `WaitingMessage.revision`.
+   * @asType integer
+   */
+  revision: number;
 }
 
 /** A tap on one of the answers of an open question. */
@@ -827,7 +848,10 @@ export interface PickRequest {
 }
 
 /** Everything that can be done to a session from here, besides talking to it. */
-export type SessionAction = "merge" | "discard" | "stop" | MoreAction;
+export type SessionAction = "merge" | "discard" | "stop" | MoreAction | WaitingAction;
+
+/** What `WaitingMessage.can` offers besides a change, with its `id` as the target. */
+export type WaitingAction = "send_now" | "cancel_waiting";
 
 /** What `ThreadActions` offers. Answered with a `StartResponse`: `branch` gives the new session. */
 export interface ActionRequest {

@@ -77,6 +77,8 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
     works: true,
   },
   close: { label: "Close this session", asking: "Asking to close", going: "Closing" },
+  send_now: { label: "Send now", asking: "Asking to send it now", going: "Making room for it" },
+  cancel_waiting: { label: "Cancel", asking: "Asking to cancel", going: "Cancelled" },
   branch: { label: "New session from here", asking: "Asking for a new session", going: "Making a new session" },
 };
 
@@ -107,6 +109,8 @@ const OTHER_NAMES: { readonly [name: string]: SessionAction } = {
   continue_autopilot: "continue",
   resolve_merge: "resolve",
   recap_close: "close",
+  steer: "send_now",
+  cancel_pending: "cancel_waiting",
 };
 
 /** What was tapped, for a tap in the log that has no button on the page: "Stop waiting". */

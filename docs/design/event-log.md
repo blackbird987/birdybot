@@ -74,6 +74,11 @@ that do not block the writer, and full-text search within reach for phase 2.
   `.env` file: its own account of it, names and no values) and `test_webhook` (an
   armed test webhook passes as the owner and is not them). Anything else is the
   prompt as the session got it, with `prompt: true`, by `system` or `peer`.
+- `changed`, `cancelled`: a message that waited got other words, or was taken back
+  before its session got it. They point at the `inbound` by `message_id`, and by
+  `client_id` when it came from the app, and that event stays as it was: the log is
+  append-only. The body of `changed` is the new words, whole. The copy in Discord is edited
+  or deleted inside `covered()`, so this is the only event of it.
 - `tap`: a button or menu pick: `callback`, `label`, `values`, `stale`. The body
   is empty, because the words on a button are not the person's.
 - `result`: an answer, whole. From `lifecycle.send_result` it carries `status`,

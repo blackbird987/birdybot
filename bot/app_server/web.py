@@ -272,6 +272,13 @@ def _typed(text: str) -> str:
     return text
 
 
+def _interrupts(asked: dict) -> bool:
+    """Whether a message is to stop what its session does now."""
+    if not isinstance(asked.get("interrupt", False), bool):
+        raise Refused(400, "bad_request", "Say whether it interrupts with true or false.")
+    return asked.get("interrupt", False)
+
+
 async def _sent_text(request: web.Request) -> tuple[dict, str]:
     """The body of a request that sends something the owner typed, and those words."""
     asked = await _sent_json(request, SAY_BYTES, too_long=_TOO_LONG)
@@ -297,6 +304,7 @@ class Form:
     clips: list[Clip]
     pictures: list[Picture]
     opening: Opening | None   # only of a new session
+    interrupt: bool = False   # stop what the session does now
 
 
 async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
@@ -304,7 +312,7 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
     then every clip and every picture in the order they were added. One that
     ``opens`` a session starts with what it is about, so a wrong one is refused
     before the rest is read, and so is a clip when the bot can't listen to it."""
-    left, opening = FORM_BYTES, None
+    left, opening, interrupt = FORM_BYTES, None, False
 
     async def whole(part: BodyPartReader, limit: int, too_long: str) -> bytes:
         nonlocal left
@@ -326,6 +334,8 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
                 if part.name != "start":
                     raise Refused(400, "bad_request", _NO_FORM)
                 opening = _opening(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
+            elif part.name == "how" and not (opens or text or clips or pictures):
+                interrupt = _interrupts(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
             elif part.name == "text" and not (text or clips or pictures):
                 text = _typed((await whole(part, SAY_BYTES, _TOO_LONG)).decode("utf-8", "replace"))
             elif part.name == "picture":
@@ -352,7 +362,7 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
         raise Refused(400, "bad_request", _NO_FORM) from None
     if not (clips or pictures) or not all(clip.audio for clip in clips):
         raise Refused(400, "bad_request", _NOTHING_IN_IT)
-    return Form(text, clips, pictures, opening)
+    return Form(text, clips, pictures, opening, interrupt)
 
 
 def _opening(asked: dict) -> Opening:
@@ -558,6 +568,7 @@ class Api:
         app.router.add_post("/api/v1/repos/{name}/sessions/{send}/voice", self.start_with)
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
         app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_with)
+        app.router.add_post("/api/v1/threads/{id}/waiting/{message}", self.change)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_post("/api/v1/sessions/close", self.close)
@@ -739,9 +750,10 @@ class Api:
     async def say(self, request: web.Request) -> web.Response:
         asked, text = await _sent_text(request)
         tid = request.match_info["id"]
+        interrupt = _interrupts(asked)
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.say(tid, client_id, text))
+            return self._sent(client_id, await self._inbox.say(tid, client_id, text, interrupt=interrupt))
 
         return await self._send(request, asked, send)
 
@@ -756,10 +768,23 @@ class Api:
             state = await self._inbox.earlier(tid, client_id)
             if state is None:
                 sent = await self._upload(request, client_id)
-                state = await self._inbox.say(tid, client_id, sent.text, sent.clips, sent.pictures)
+                state = await self._inbox.say(tid, client_id, sent.text, sent.clips, sent.pictures,
+                                              interrupt=sent.interrupt)
             return self._sent(client_id, state)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)
+
+    async def change(self, request: web.Request) -> web.Response:
+        """New words for a message that waits."""
+        asked, text = await _sent_text(request)
+        tid, message, revision = request.match_info["id"], request.match_info["message"], asked.get("revision")
+        if type(revision) is not int:
+            raise Refused(400, "bad_request", "Send which words this changes.")
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.change(tid, client_id, message, revision, text))
+
+        return await self._send(request, asked, send)
 
     async def _upload(self, request: web.Request, client_id: str, *, opens: bool = False) -> Form:
         """What is in the form, one message at a time for each device. When the

@@ -203,6 +203,25 @@ new one may stop what runs.
 - **`interrupt` and Discord's Steer ask the same function**
   (`steering.may_interrupt`). It is null when nothing has the thread. Then a
   message simply goes.
+- **Interrupting is a flag on the message** (`interrupt` in the JSON, or a part `how` in
+  front of a form), and it is carried to the moment the message is in line
+  (`RequestContext`, `steering.turn`). So whatever can still hold it back, the door, a usage
+  limit or the brake, does so before anything is stopped. A request that comes again finds
+  its id and stops nothing. One that may not interrupt waits, and the thread says why.
+- **Sending one now and cancelling one are taps** (`send_now`, `cancel_waiting`, with the
+  message as target), through `steering.put_first` and `take_back`, which Discord's Steer
+  and Cancel use too. Whichever of started, changed and cancelled comes first wins with no
+  await, and a later tap is `stale` and says which it was. After a restart a message has
+  another id, so an old page gets `stale` and never a second run.
+- **A change** (`POST /api/v1/threads/{id}/waiting/{message}` with `{id, text, revision}`)
+  is for the words on the screen: another `revision` is `stale`. The message is held first,
+  then its new words go through the door (`secret-intake.md`), and then the prompt is made
+  again from them and what came with it. A guest's words are not the owner's to change, a
+  button has none.
+- **Discord follows after the answer** (`bot/discord/copies.py`): the bot's own posts are
+  edited or deleted, and what somebody typed in Discord stays, with the new words in a post
+  under it. When Discord refuses, a line in the thread says so. What the session gets does
+  not depend on any of it.
 
 ## Mode, effort and model: rules that must hold
 
@@ -378,6 +397,13 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Rename** (2026-12-30): they could call sessions something else, in the app and in Discord,
   80 characters at most. That can mislead, but nothing in the session changes and it starts
   no turn. The name before it is not kept: the owner gives it a new one.
+- **Interrupt what runs** (2026-12-30): Stop could do that already. What is new is that a
+  chain ends with it, which costs the step it was at. The work so far is on its branch, and a
+  release or a merge is never cut off halfway.
+- **Change or cancel a message that waits** (2026-12-30): they could turn what the owner
+  asked into something else before the session reads it. They could send the session anything
+  already, so this adds no reach. It is not hidden: the log keeps the first words, the
+  conversation says "Edited" or "Cancelled", and a guest's words cannot be changed.
 
 ## Closing with Undo: rules that must hold
 

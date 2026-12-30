@@ -92,6 +92,20 @@ before anything is posted or logged.
 - There is no Discord message to delete, and the bot does not keep the audio. OpenAI has
   had it by then, like with a voice note.
 
+### New words for a message that waits
+
+A change from the app (`AppInbox.change`) is screened like a new message, before the words
+are shown, logged or given to the session.
+
+- **The old words do not go out meanwhile.** The message is held from the moment the
+  change comes in, before the door looks, with no await in between.
+- **A certain key** is stored and taken out, and the rest goes. **A likely one** is asked
+  about as always, and Discord keeps showing the old words until the answer.
+- **Nobody answers: the message is cancelled**, with neither the old nor the new words. The
+  owner meant to replace the old ones, so sending them after all is not the bot's to decide.
+- **A door that breaks** leaves the message waiting with its old words, and the app says the
+  change failed.
+
 Rules that must not drift:
 
 - **A spoken value is never stored**, not even after "Secret". A transcribed key is

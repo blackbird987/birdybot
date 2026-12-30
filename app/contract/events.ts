@@ -278,6 +278,14 @@ export type NothingNewEvent = EventBase<
   }
 >;
 
+interface WaitedData {
+  client_id?: string;
+}
+/** Words that waited and were changed before the session got them. The body is what it gets instead. */
+export type ChangedEvent = EventBase<"changed", WaitedData>;
+/** A message that waited and was taken back, so the session never got it. */
+export type CancelledEvent = EventBase<"cancelled", WaitedData>;
+
 /** Every kind this version of the app draws. */
 export type KnownEvent =
   | InboundEvent
@@ -297,7 +305,9 @@ export type KnownEvent =
   | HistoryLoadedEvent
   | GapEvent
   | RemovedEvent
-  | NothingNewEvent;
+  | NothingNewEvent
+  | ChangedEvent
+  | CancelledEvent;
 
 export type KnownKind = KnownEvent["kind"];
 
@@ -330,6 +340,8 @@ const KNOWN_KINDS = {
   gap: true,
   removed: true,
   nothing_new: true,
+  changed: true,
+  cancelled: true,
 } satisfies Record<KnownKind, true>;
 
 export const isKnownEvent = (event: ThreadEvent): event is KnownEvent =>

@@ -91,7 +91,7 @@ class Said:
         return "\n\n".join(filter(None, [self.typed, *(f"[Voice message] {w}" for w in self.spoken)]))
 
 
-def own_words(said: Said, prompt: str) -> pending.Own:
+def own_words(said: Said, prompt: str, tweets: str = "") -> pending.Own:
     """Their words apart from the rest of ``prompt``, for a message that waits."""
     # What the bot adds stands around the whole text, so look for that first.
     at, inside = prompt.rfind(said.text), said.text.find(said.marked)
@@ -100,6 +100,7 @@ def own_words(said: Said, prompt: str) -> pending.Own:
         words=said.words,
         marked=said.marked if said.spoken else "",
         before=prompt[:start] if found else "",
+        tweets=tweets if found else "",
         after=prompt[start + len(said.marked):] if found else "",
         fixed=not found,
         attachments=list(said.files) or [{"name": name} for name in said.attachments],
@@ -216,10 +217,11 @@ async def run_typed(bot: ClaudeBot, said: Said, proj: ForumProject, info: Thread
     if said.message_gone:
         bot._forums.current_message_gone.add(channel_id)
     try:
-        text = await with_tweets(text)
+        plain, text = text, await with_tweets(text)
+        tweets = text.removesuffix(plain)
         if said.note:
             text = f"{text}\n\n{said.note}"
-        ctx.own, ctx.interrupt_now = own_words(said, text), said.interrupt
+        ctx.own, ctx.interrupt_now = own_words(said, text, tweets), said.interrupt
         await commands.on_text(ctx, text)
     finally:
         bot._forums.current_message_gone.discard(channel_id)

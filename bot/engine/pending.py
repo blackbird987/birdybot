@@ -47,6 +47,8 @@ class Own:
     # is marked there.
     marked: str = ""
     before: str = ""   # tweets, a reference, the note on a merge that failed
+    # The part of ``before`` that comes from links in the words, so it goes with them.
+    tweets: str = ""
     after: str = ""    # what an upload became, the note of the door
     # Name, size and kind of what came with it, never a path.
     attachments: list[dict] = field(default_factory=list)
@@ -138,6 +140,9 @@ class PendingPrompt:
 
 _by_id: dict[str, PendingPrompt] = {}
 _by_channel: dict[str, list[str]] = {}  # channel_id -> [pending_id, ...]
+# How the last ones ended, for a tap that comes just too late.
+_ended: dict[str, str] = {}
+_ENDED_KEPT = 100
 
 
 def _gen_id() -> str:
@@ -180,6 +185,9 @@ def clear(pending_id: str) -> None:
     p = _by_id.pop(pending_id, None)
     if not p:
         return
+    _ended[pending_id] = p.state
+    while len(_ended) > _ENDED_KEPT:
+        _ended.pop(next(iter(_ended)))
     ids = _by_channel.get(p.channel_id)
     if ids:
         try:
@@ -189,6 +197,11 @@ def clear(pending_id: str) -> None:
         if not ids:
             _by_channel.pop(p.channel_id, None)
     _persist()
+
+
+def how_it_ended(pending_id: str) -> str | None:
+    """"started" or "cancelled", for one that waited until a while ago."""
+    return _ended.get(pending_id)
 
 
 def of_channel(channel_id: str) -> list[PendingPrompt]:

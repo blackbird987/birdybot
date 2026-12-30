@@ -54,6 +54,46 @@ describe("messages", () => {
     expect(item).toMatchObject({ type: "said", body: "all of it", clientId: "sent-here" });
   });
 
+  it("has the last words of one that was changed while it waited", () => {
+    const write = (message: Record<string, string>, known: { msg?: number }) => fold((add) => {
+      add(3, "inbound", "old words", { client_id: "sent-here", voice: true, attachments: ["a.png"] }, { actor: "owner", msg: 1 });
+      add(2, "changed", "newer", message, { actor: "owner", ...known });
+      add(1, "changed", "the last ones", message, { actor: "owner", ...known });
+    });
+    const want = { type: "said", body: "the last ones", edited: true, cancelled: false, voice: false, attachments: ["a.png"], clientId: "sent-here" };
+    expect(only(write({}, { msg: 1 }))).toMatchObject(want);
+    expect(only(write({ client_id: "sent-here" }, {}))).toMatchObject(want);
+  });
+
+  it("keeps one that was cancelled, and says that it was", () => {
+    const item = only(fold((add) => {
+      add(2, "inbound", "never mind", {}, { actor: "owner", msg: 1 });
+      add(1, "cancelled", "", {}, { actor: "owner", msg: 1 });
+    }));
+    expect(item).toMatchObject({ type: "said", body: "never mind", cancelled: true, edited: false });
+  });
+
+  it("never shows the old words as what holds when those of a change were taken out", () => {
+    const [said, line] = fold((add) => {
+      add(2, "inbound", "old words", {}, { actor: "owner", msg: 1 });
+      add(1, "changed", "", { purged: true }, { actor: "owner", msg: 1 });
+    });
+    expect(said).toMatchObject({ type: "said", body: PURGED_TEXT, edited: true });
+    expect(line).toMatchObject({ type: "line", text: PURGED_TEXT });
+    const [gone] = fold((add) => {
+      add(2, "inbound", "never mind", {}, { actor: "owner", msg: 1 });
+      add(1, "cancelled", "", { purged: true }, { actor: "owner", msg: 1 });
+    });
+    expect(gone).toMatchObject({ type: "said", cancelled: true });
+  });
+
+  it("draws nothing for a change of a message that is not loaded", () => {
+    expect(fold((add) => {
+      add(2, "changed", "new words", { client_id: "elsewhere" }, { actor: "owner", msg: 5 });
+      add(1, "cancelled", "", {}, { actor: "owner", msg: 6 });
+    })).toEqual([]);
+  });
+
   it("marks everything from the other machine, flag or not", () => {
     const [flag, actor] = fold((add) => {
       add(2, "inbound", "a", { prompt: true, untrusted: true }, { actor: "system" });

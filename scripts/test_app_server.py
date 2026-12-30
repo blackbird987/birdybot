@@ -1295,7 +1295,7 @@ async def test_sending() -> None:
             count = len(inbox.got)
             for exc, status, code in ((NotSent("unavailable"), 503, "unavailable"), (NotSent("bad_request", "Said so."), 400, "bad_request"),
                                       (RuntimeError(words), 500, "internal")):
-                async def refuse(*_args: str, exc: Exception = exc) -> str:
+                async def refuse(*_args: str, exc: Exception = exc, **_how: bool) -> str:
                     raise exc
 
                 with patched(inbox, say=refuse):
@@ -2853,6 +2853,72 @@ async def test_waiting_messages() -> None:
         check("change" not in got["can"], "one that does not fit is not changed, its end would be lost", got["can"])
 
 
+async def test_steering() -> None:
+    print("\nChanging, cancelling and sending now what waits")
+    with stage() as (s, t):
+        with_messages(s, t)
+        clock, inbox = Clock(), Postbox(s)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone = await paired(server)
+            two, ids = t["msg_two"], iter(range(1, 1000))
+
+            async def waiting_() -> dict[str, dict]:
+                return {m["id"]: m for m in (await phone.get(f"threads/{two}"))[1]["waiting"]}
+
+            def body(**more: object) -> dict:
+                clock.now += SENDS_SECS
+                return {"id": f"steer-{next(ids):011}", **more}
+
+            to = f"{two}/waiting/1a"
+            new = "Leave out the ones that moved."
+            check((await Phone(server).send(to, body(text=new, revision=0)))[0] == 401, "not without a token")
+            check((await phone.send(to, body(text=new, revision=0), Origin="http://evil.example"))[0] == 403, "not from another site's page")
+            for label, asked in (("no revision", {"text": new}), ("one that is a word", {"text": new, "revision": "0"}),
+                                 ("one that is a yes", {"text": new, "revision": True}), ("no words", {"text": "  ", "revision": 0}),
+                                 ("words that are a number", {"text": 5, "revision": 0})):
+                got = await phone.send(to, body(**asked))
+                check(got[0] == 400, f"refused: {label}", got)
+            check(not inbox.got, "and none of that reached the bot", inbox.got)
+            was = (await waiting_())["1a"]
+            asked = body(text=new, revision=was["revision"])
+            got = [await phone.send(to, asked) for _ in range(2)]
+            check([g[0] for g in got] == [200, 200] and inbox.got == [(two, new)], "changed, and once when it is sent again", (got, inbox.got))
+            now = (await waiting_())["1a"]
+            check(now["text"] == new and now["revision"] == was["revision"] + 1 and now["attachments"] == was["attachments"], "the page has the new words, with the files as they were", now)
+            got = await phone.send(to, body(text="Again", revision=was["revision"]))
+            check(got[0] == 409 and got[1]["error"]["code"] == "stale", "over words that changed meanwhile it is refused", got)
+
+            tap = body(action="send_now", target="1b")
+            check([(await phone.send(f"{two}/action", tap))[0] for _ in range(2)] == [200, 200] and list(await waiting_()) == ["1b", "1a"], "one is sent now, and goes first")
+            check((await phone.send(f"{two}/action", body(action="send_now", target="1b")))[0] == 409, "which can be done once")
+            check((await phone.send(f"{two}/action", body(action="cancel_waiting", target="1a")))[0] == 200 and list(await waiting_()) == ["1b"], "the other one is cancelled")
+            got = await phone.send(to, body(text="Too late", revision=1))
+            check(got[0] == 409 and "cancelled" in got[1]["error"]["message"], "and a change of it says so", got)
+
+            print("\n  A message that interrupts")
+            for wrong in ("yes", 1, None):
+                got = await phone.send(f"{two}/messages", body(text=new, interrupt=wrong))
+                check(got[0] == 400, f"refused: {wrong!r}", got)
+            first = body(text="This first", interrupt=True)
+            check((await phone.send(f"{two}/messages", first))[0] == 200 and inbox.interrupting == {first["id"]}, "it is asked for with the message")
+            check((await phone.send(f"{two}/messages", body(text="This after")))[0] == 200 and len(inbox.interrupting) == 1, "and only then")
+            check([m["text"] for m in (await waiting_()).values()][0] == "This first", "it goes first", await waiting_())
+            photo = picture(png(2, 2))
+            clock.now += SENDS_SECS
+            check((await phone.say_with(two, "steer-with-photo1", how({"interrupt": True}), photo))[0] == 200 and "steer-with-photo1" in inbox.interrupting, "a form asks for it too")
+            for label, parts in (("behind the rest", (photo, how({"interrupt": True}))), ("with a word", (how({"interrupt": "yes"}), photo)),
+                                 ("alone", (how({"interrupt": True}),))):
+                clock.now += SENDS_SECS
+                check((await phone.say_with(two, "steer-with-photo2", *parts))[0] == 400, f"refused: {label}")
+            check((await phone.say_with(f"repos/{s.info(two)[0]}", "steer-with-photo3", how({"interrupt": True}), photo))[0] == 400,
+                  "a session that is only starting has nothing to interrupt")
+
+
+def how(asked: dict) -> tuple[str, str, bytes]:
+    return "how", "application/json", json.dumps(asked).encode()
+
+
 async def test_families() -> None:
     print("\nFamilies")
     with stage() as (s, t):
@@ -3658,7 +3724,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

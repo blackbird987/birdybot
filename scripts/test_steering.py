@@ -150,7 +150,7 @@ async def cancelled_it_never_runs(w: World) -> None:
     w.open_gate()
     await w.idle()
     check("only the first ran", ran(w) == ["the first"], ran(w))
-    check("a second tap is too late", (await steering.cancel(tapper(w), one.id)).state == "gone")
+    check("a second tap is too late", (await steering.cancel(tapper(w), one.id)).state == "cancelled")
     quiet(w)
 
 
@@ -161,16 +161,16 @@ async def changed_it_runs_with_the_new_words(w: World) -> None:
     await w.hanging()
     say(w, "the second")
     [one] = await queued()
-    one.own.before, one.own.after = "(before)\n", "\n(after)"
+    one.own.tweets, one.own.before, one.own.after = "(old tweet)\n", "(old tweet)\n(before)\n", "\n(after)"
     check("it is held", steering.hold(one.id, 0).done)
     check("and not twice", steering.hold(one.id, 0).state == HELD)
-    check("the new words are in", steering.change(one.id, "the third").done)
+    check("the new words are in", steering.change(one.id, "the third", "(new tweet)\n").done)
     check("a tap on the old words is told so", steering.hold(one.id, 0).state == "changed")
     w.open_gate()
     await w.idle()
     check("the new words ran, with what stood around them",
-          w.journal()[1]["prompt"].endswith("(before)\nthe third\n(after)"), w.journal()[1]["prompt"][-80:])
-    check("and the old ones did not", len(w.journal()) == 2 and "the second" not in w.journal()[1]["prompt"])
+          w.journal()[1]["prompt"].endswith("(new tweet)\n(before)\nthe third\n(after)"), w.journal()[1]["prompt"][-80:])
+    check("and the old ones did not", len(w.journal()) == 2 and "the second" not in w.journal()[1]["prompt"] and "old tweet" not in w.journal()[1]["prompt"])
     quiet(w)
 
 

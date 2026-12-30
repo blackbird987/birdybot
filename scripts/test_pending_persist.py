@@ -81,13 +81,13 @@ def main() -> int:
             # A version of the bot from before the words were kept apart.
             pending.register(
                 "c1", "s1", "tweet\nwords", "m1", "q-1", source="user_message", steered=True, first=2,
-                own=pending.Own("words", before="tweet\n", client_id="abc"), image_paths=["/x/a.png"])
+                own=pending.Own("words", before="tweet\n", tweets="tweet\n", client_id="abc"), image_paths=["/x/a.png"])
             [row] = json.loads(config.PENDING_PROMPTS_FILE.read_text())
             check(OLDER_KEYS <= set(row), f"an older version finds every key it reads ({OLDER_KEYS - set(row)})")
             check(row["prompt_text"] == "tweet\nwords", "and the whole prompt in the place it had")
             [back] = pending.load_from_disk()
-            check((back.own.words, back.own.before, back.image_paths, back.first, back.steered)
-                  == ("words", "tweet\n", ["/x/a.png"], 2, True), "the new fields come back")
+            check((back.own.words, back.own.before, back.own.tweets, back.image_paths, back.first, back.steered)
+                  == ("words", "tweet\n", "tweet\n", ["/x/a.png"], 2, True), "the new fields come back")
             older = {k: v for k, v in row.items() if k in OLDER_KEYS}
             config.PENDING_PROMPTS_FILE.write_text(json.dumps([older]))
             [back] = pending.load_from_disk()

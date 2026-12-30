@@ -39,9 +39,9 @@ from bot.app_server import capture, offers, resting
 from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Picture, State
 from bot.app_server.model import INBOX_FOR
 from bot.app_server.offers import ItemAction
-from bot.discord import deploy_flow, inbound, peer_turns, taps
+from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
 from bot.discord.access import AccessResult
-from bot.engine import live_state, peer_questions, quiet, recap, waiting, watches
+from bot.engine import live_state, peer_questions, pending, quiet, recap, steering, waiting, watches
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.cmd_state import _get_channel_lock
@@ -65,6 +65,7 @@ _RESTART_SECS = 5 * 60
 _ON_BRANCH: dict[Action, str] = {"merge": "merge", "discard": "discard", "stop": "kill"}
 _STARTS: dict[Action, str] = {"retry": "retry", "continue": "continue_autopilot", "resolve": "resolve_merge"}
 _HELD: dict[Action, str] = {"start_now": "usage_run", "queue": "usage_queue", "stop_waiting": "usage_cancel"}
+_ON_MESSAGE: tuple[Action, ...] = ("send_now", "cancel_waiting")
 _STALE_BRANCH = "This branch can't be merged or discarded right now. Nothing was done."
 _STALE_RUN = "That run is already over. Nothing was stopped."
 _STALE = "That changed in the meantime. Nothing was done."
@@ -98,6 +99,7 @@ class _Send:
     thread_id: str   # empty while the thread of a new session is being made
     repo: str | None = None   # only for a new session
     note: str = ""
+    interrupt: bool = False   # stop what runs, once the door let it through
     # Here and not on disk: a message on hold that is dropped takes them along.
     pictures: Sequence[Picture] = field(default=(), repr=False)
     task: asyncio.Task | None = None
@@ -139,6 +141,8 @@ class AppActions:
         with self._stored(client_id, thread_id):
             if action in _ON_BRANCH:
                 work, claim = self._on_branch(thread_id, action, target)
+            elif action in _ON_MESSAGE:
+                work = self._on_message(thread_id, action, target)
             else:
                 work = self._on_offer(thread_id, action, target)
                 if action in _STARTS:
@@ -178,6 +182,48 @@ class AppActions:
                         _STALE_RUN if action == "stop" else _STALE_BRANCH)
         return (self._press(thread_id, action, _ON_BRANCH[action], target, message_id),
                 partial(announce_branch_action, inst) if inst else None)
+
+    def _on_message(self, thread_id: str, action: Action, target: str) -> _Work:
+        """Send a waiting message now, or cancel it."""
+        self._message(thread_id, action, target)
+        if action == "send_now":
+            answer = steering.put_first(self._steer(), target)
+        else:
+            answer = steering.take_back(target)
+        entry = self._steered(thread_id, action, target, answer)
+        self._log_tap(thread_id, f"{action}:{target}")
+        return self._settle_message(answer) if action == "send_now" else self._cancelled(entry)
+
+    def _message(self, thread_id: str, what: offers.OnMessage, target: str) -> None:
+        """Is this offered for a message that waits here?"""
+        cap = self._look(time.time())
+        found = next((m for m in cap.messages if m.id == target and m.thread_id == thread_id), None)
+        if found is None:
+            became = pending.how_it_ended(target) or "gone"
+            self._stale(thread_id, f"{what}:{target}", steering.too_late(steering.Answer(False, became)))
+        if what not in offers.for_message(cap, found):
+            refused = cap.interrupts.get(thread_id) if what == "send_now" and not found.changing else None
+            if refused and not refused.allowed:
+                raise NotSent("unavailable", refused.why)
+            self._stale(thread_id, f"{what}:{target}")
+
+    def _steer(self) -> steering.Bot:
+        return steering.Bot(self._bot._store, self._bot._runner, self._bot.messenger)
+
+    def _steered(self, thread_id: str, what: str, target: str, answer: steering.Answer) -> pending.PendingPrompt:
+        if not answer.done or answer.entry is None:
+            if answer.state == "refused":
+                raise NotSent("unavailable", answer.why)
+            self._stale(thread_id, f"{what}:{target}", steering.too_late(answer))
+        return answer.entry
+
+    async def _settle_message(self, answer: steering.Answer) -> None:
+        if answer.stopping is not None:
+            await asyncio.shield(answer.stopping)
+
+    async def _cancelled(self, entry: pending.PendingPrompt) -> None:
+        await steering.drop_card(self._bot.messenger, entry)
+        await copies.cancelled(self._bot, entry)
 
     def _on_offer(self, thread_id: str, action: Action, target: str) -> _Work:
         """Everything ``offers.for_thread`` has. Takes it, and gives what is left to do."""

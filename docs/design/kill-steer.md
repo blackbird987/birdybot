@@ -67,6 +67,12 @@ model (`ctx.catch_up`).
   is first. It is handed over directly: `locked()` is never false between two turns,
   because `inbound.py` and `still_to_come.py` read it to decide whether a thread works.
 - **An entry whose words are being changed is `held`.** It keeps its place and others go by.
+  It is `held` from before the door reads the new words until they are in, so neither the
+  old nor the new ones can start meanwhile. A `held` entry is saved as one: after a restart
+  nothing of it runs, and the thread gives the words back.
+- **The copies in Discord follow afterwards** (`bot/discord/copies.py`), and only those the
+  bot posted itself. What was typed in Discord cannot be edited, so one line gives the new
+  words. A copy that could not be edited or deleted is named in the thread.
 - **The interrupt mark belongs to the turn that has the lock** and is gone with it, so it
   can never hit the next one. It is there for the moments in which a chain has no process:
   the step loop, the phase loop, `spawn_from` and right after `begin_task` look at it.

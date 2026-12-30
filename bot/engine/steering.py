@@ -34,9 +34,10 @@ from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.pending import STEER_HEADER, PendingPrompt
 from bot.engine.resolver import _resolver_in_flight
-from bot.engine.turn_lock import CANCELLED, HELD, WAITING, TurnLock
+from bot.engine.turn_lock import CANCELLED, HELD, WAITING, Holder, TurnLock
 from bot.platform.base import HUMAN_SOURCES, RequestContext
 from bot.platform.formatting import queued_button_specs
+from bot.store import event_log
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +47,14 @@ STILL_BUSY_TEXT = (
     "Your message goes as soon as it does."
 )
 NO_STEER_TEXT = "Steer isn't supported by the current provider."
+# What a tap that comes too late is told, by what became of the message.
+_TOO_LATE = {
+    "started": "That message has started already, so nothing was done.",
+    "cancelled": "That message was cancelled already.",
+    "held": "Its words are being changed right now.",
+    "changed": "That message was changed in the meantime. Look at it again.",
+}
+GONE_TEXT = "That message is not waiting any more. Nothing was done."
 
 # How long a run that had to be cleared by force gets to let go of the thread.
 _LET_GO_SECS = 2.0
@@ -79,6 +88,8 @@ class Answer(NamedTuple):
     state: str = ""
     why: str = ""
     entry: PendingPrompt | None = None
+    # What stops the run it waited for, when that takes a while.
+    stopping: asyncio.Future | None = None
 
 
 class Interrupt(NamedTuple):
@@ -121,7 +132,7 @@ async def turn(
     if lock.locked():
         entry = _join(ctx, prompt, callback_action, callback_instance_id, callback_source_msg_id)
         if ctx.interrupt_now:
-            _in_background(send_now(Bot(ctx.store, ctx.runner, ctx.messenger), entry.id))
+            _in_background(_make_room(Bot(ctx.store, ctx.runner, ctx.messenger), entry))
     await lock.acquire(entry)
     try:
         if lock.holder is not None:
@@ -158,6 +169,14 @@ def _join(ctx: RequestContext, prompt: str, callback_action: str | None,
     return entry
 
 
+async def _make_room(bot: Bot, entry: PendingPrompt) -> None:
+    """For a message that was sent to interrupt. When it may not, it waits like any
+    other, and the thread says why."""
+    answer = await send_now(bot, entry.id)
+    if answer.why:
+        await bot.messenger.send_text(entry.channel_id, answer.why, silent=True)
+
+
 async def _post_card(ctx: RequestContext, entry: PendingPrompt) -> None:
     """The "Queued" card in Discord. The message waits with or without it."""
     try:
@@ -175,10 +194,10 @@ async def _post_card(ctx: RequestContext, entry: PendingPrompt) -> None:
     if pending.get(entry.id) is entry and entry.state in (WAITING, HELD):
         pending.changed()
     else:  # it started or was cancelled while the card was on its way
-        await _drop_card(ctx.messenger, entry)
+        await drop_card(ctx.messenger, entry)
 
 
-async def _drop_card(messenger: Any, entry: PendingPrompt) -> None:
+async def drop_card(messenger: Any, entry: PendingPrompt) -> None:
     card, entry.message_id = entry.message_id, ""
     if not card:
         return
@@ -194,7 +213,7 @@ async def _begin(ctx: RequestContext, lock: TurnLock, entry: PendingPrompt | Non
     if entry is not None:
         if entry.state == CANCELLED:
             return Turn(False, "")
-        await _drop_card(ctx.messenger, entry)
+        await drop_card(ctx.messenger, entry)
         pending.clear(entry.id)
         if ctx.catch_up is not None:
             ctx.catch_up()
@@ -217,14 +236,28 @@ async def _begin(ctx: RequestContext, lock: TurnLock, entry: PendingPrompt | Non
 def _waiting(entry_id: str, *states: str) -> tuple[PendingPrompt | None, Answer]:
     entry = pending.get(entry_id)
     if entry is None:
-        return None, Answer(False, "gone")
+        return None, Answer(False, pending.how_it_ended(entry_id) or "gone")
     if entry.state not in states:
         return None, Answer(False, entry.state, entry=entry)
     return entry, Answer(True, entry=entry)
 
 
+def too_late(answer: Answer) -> str:
+    """Why a tap did nothing, for a person."""
+    return answer.why or _TOO_LATE.get(answer.state, GONE_TEXT)
+
+
 async def send_now(bot: Bot, entry_id: str) -> Answer:
     """Put a waiting message in front and stop what it waits for."""
+    answer = put_first(bot, entry_id)
+    if answer.stopping is not None:
+        # Not cancelled along with one of the taps that wait for it.
+        await asyncio.shield(answer.stopping)
+    return answer
+
+
+def put_first(bot: Bot, entry_id: str) -> Answer:
+    """``send_now`` up to where something has to be waited for."""
     entry, answer = _waiting(entry_id, WAITING)
     if entry is None or entry.steered:
         return answer  # gone, or a second tap
@@ -240,23 +273,40 @@ async def send_now(bot: Bot, entry_id: str) -> Answer:
     if holder is None:
         return answer
     if holder.stopping is None:
-        holder.stopping = asyncio.ensure_future(_stop(bot, entry, lock))
-    # Not cancelled along with one of the taps that wait for it.
-    await asyncio.shield(holder.stopping)
+        holder.stopping = asyncio.ensure_future(_stop(bot, entry, lock, holder))
+    return answer._replace(stopping=holder.stopping)
+
+
+async def cancel(bot: Bot, entry_id: str, *, actor: str = "owner") -> Answer:
+    """Take a waiting message out of the line. What came with it is the caller's
+    to clean up (``bot/discord/copies.py``)."""
+    answer = take_back(entry_id, actor=actor)
+    if answer.done and answer.entry is not None:
+        await drop_card(bot.messenger, answer.entry)
     return answer
 
 
-async def cancel(bot: Bot, entry_id: str) -> Answer:
-    """Take a waiting message out of the line. What came with it is the caller's
-    to clean up (``Answer.entry.image_paths``)."""
+def take_back(entry_id: str, *, actor: str = "owner") -> Answer:
+    """``cancel`` up to where something has to be waited for."""
     entry, answer = _waiting(entry_id, WAITING, HELD)
     if entry is None:
         return answer
     entry.state = CANCELLED
     pending.clear(entry.id)
     _get_channel_lock(entry.channel_id).poke()  # it may be all that was in line
-    await _drop_card(bot.messenger, entry)
+    _log("cancelled", entry, "", actor)
     return answer
+
+
+def _log(kind: str, entry: PendingPrompt, words: str, actor: str) -> None:
+    """What became of words that are in the log as they were sent."""
+    own = entry.own
+    if own is None or not (own.post_ids or own.client_id):
+        return  # a button, or the bot's own: there are no words to be wrong
+    event_log.record(
+        kind, entry.channel_id, words, actor=actor, source="user_message",
+        message_id=own.post_ids[0] if own.post_ids else None,
+        data={"client_id": own.client_id} if own.client_id else {})
 
 
 def can_change(entry: PendingPrompt) -> bool:
@@ -279,15 +329,24 @@ def hold(entry_id: str, revision: int) -> Answer:
     return answer
 
 
-def change(entry_id: str, words: str | None) -> Answer:
-    """End a ``hold``: with these words, or with the old ones for None."""
+def change(entry_id: str, words: str | None, tweets: str = "") -> Answer:
+    """End a ``hold``: with these words, or with the old ones for None. ``tweets``
+    is what the links in the new words stand for."""
     entry, answer = _waiting(entry_id, HELD)
     if entry is None:
         return answer
     if words is not None and entry.own is not None:
-        entry.own.words, entry.own.marked = words, ""
-        entry.prompt_text = entry.own.prompt
+        own = entry.own
+        # The tweets of the old words are first in ``before`` or behind a note on a
+        # merge. The new ones take their place.
+        rest = own.before.replace(own.tweets, "", 1) if own.tweets else own.before
+        own.before, own.tweets = tweets + rest, tweets
+        if not own.words and own.after and not own.after.startswith("\n"):
+            own.after = f"\n\n{own.after}"  # there were only files until now
+        own.words, own.marked = words, ""
+        entry.prompt_text = own.prompt
         entry.revision += 1
+        _log("changed", entry, words, "owner")
     entry.state = WAITING
     pending.changed()
     _get_channel_lock(entry.channel_id).poke()
@@ -359,10 +418,11 @@ def _merges(bot: Bot, thread_id: str, sessions: set[str]) -> bool:
         for inst in bot.store.list_instances(all_=True))
 
 
-async def _stop(bot: Bot, entry: PendingPrompt, lock: TurnLock) -> None:
+async def _stop(bot: Bot, entry: PendingPrompt, lock: TurnLock, holder: Holder) -> None:
     """Stop what has the thread. Always as a steer: it is what keeps the run from
     being started again on the other account, and its card quiet."""
-    holder = lock.holder
+    if lock.holder is not holder:
+        return  # it ended by itself, and what has the thread now is not to blame
     forced = False
     for instance_id in runs_in(bot, entry.channel_id, entry.session_id):
         try:

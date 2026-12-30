@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- **The app's server can change, cancel and send now what waits, and interrupt what runs with a new message.** The same steps as Steer and Cancel in Discord, and the first answer wins: a message is changed, cancelled or started, never two of them.
+- **New words for a waiting message go past the same check for keys as a new one.** While the bot asks about them the old words do not go out either. After a restart neither starts by itself, and the thread gives you the words back.
+- The conversation shows what holds now, with "Edited" or "Cancelled", and the copy in Discord follows.
+
 ### Changed
 - **A message you send now goes first.** Steer used to stop what ran and then put your message behind everything else that waited. Of two waiting messages the one you tap now goes next, and the other one after it.
 - **A chain that makes room for your message ends quietly.** One line says at which step, without the "Chain blocked" alert. A release or a merge is not stopped halfway: your message waits and the bot says why.

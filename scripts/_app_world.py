@@ -40,7 +40,7 @@ from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, owner_marks, peer_questions, pending, snooze, waiting
+from bot.engine import live_state, owner_marks, peer_questions, pending, snooze, steering, waiting
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.directives import choices
@@ -369,6 +369,7 @@ class Postbox:
         self.old: dict[str, list[OldMessage]] = {}
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.old_secs = 0.0                                  # how long one page takes
+        self.interrupting: set[str] = set()                  # client ids that asked to go first
         self.closings: dict[str, tuple[Closed, dict[str, float | None]]] = {}   # and closed_at before
 
     def _check(self, tid: str, client_id: str) -> None:
@@ -392,9 +393,11 @@ class Postbox:
         return SENT if client_id in self.taken else HELD if client_id in self._held else None
 
     async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = ()) -> State:
+                  pictures: Sequence[Picture] = (), *, interrupt: bool = False) -> State:
         if (earlier := await self.earlier(tid, client_id)) is not None:
             return earlier
+        if interrupt:
+            self.interrupting.add(client_id)
         task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures))
         task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
         return await asyncio.shield(task)
@@ -456,6 +459,31 @@ class Postbox:
             more["pictures"] = self._stage.keep(*((at, p.data) for at, p in enumerate(pictures)))
         self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
                         message_id=mid, client_id=client_id, message_ids=[mid], **more)
+        if _get_channel_lock(tid).locked():
+            entry = self._stage.waits(tid, said, self._stage.ago(), own={
+                "client_id": client_id, "post_ids": [mid], "posted_by_bot": True,
+                "attachments": [{"name": f"picture-{n}.{p.kind}", "size": len(p.data), "kind": "picture"}
+                                for n, p in enumerate(pictures, 1)]})
+            if client_id in self.interrupting:
+                self._now(entry.id)
+        return SENT
+
+    def _now(self, entry_id: str) -> steering.Answer:
+        """It goes first. What runs is not stopped: nothing runs here."""
+        return steering.put_first(steering.Bot(self._stage.store, self._stage.runner, None), entry_id)
+
+    async def change(self, tid: str, client_id: str, message: str, revision: int, text: str) -> State:
+        self._check(tid, client_id)
+        if client_id in self.taken:
+            return SENT
+        answer = steering.hold(message, revision)
+        if not answer.done:
+            raise NotSent("stale", steering.too_late(answer))
+        if self.LIKELY_KEY in text:
+            self._held[client_id] = _OnHold(tid, text, [], ())
+            return HELD
+        self._take(tid, client_id, text)
+        steering.change(message, text)
         return SENT
 
     async def picture(self, tid: str, ref: PictureRef) -> bytes | None:
@@ -620,6 +648,15 @@ class Postbox:
 
     async def _act(self, tid: str, client_id: str, action: Action, instance_id: str, message_id: str | None) -> None:
         s = self._stage
+        if action in ("send_now", "cancel_waiting"):
+            entry = pending.get(instance_id)
+            if action == "send_now" and entry is not None and entry.steered:
+                raise NotSent("stale", "Something changed in this session just now.")
+            answer = self._now(instance_id) if action == "send_now" else steering.take_back(instance_id)
+            if not answer.done:
+                raise NotSent("stale", steering.too_late(answer))
+            self._take(tid, client_id, f"{action}:{instance_id}")
+            return
         source = s.source()
         try:
             now = (await source.ask(lambda w: w.thread(tid, Page([], 0, False, False, 0))))["actions"]

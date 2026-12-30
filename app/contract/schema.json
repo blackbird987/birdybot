@@ -1902,6 +1902,12 @@
         },
         {
           "$ref": "#/definitions/NothingNewEvent"
+        },
+        {
+          "$ref": "#/definitions/ChangedEvent"
+        },
+        {
+          "$ref": "#/definitions/CancelledEvent"
         }
       ],
       "description": "Every kind this version of the app draws."
@@ -3839,6 +3845,152 @@
       "additionalProperties": false,
       "description": "A check, such as a timer that went off, found nothing new. Everything its runs put in the thread is one quiet line, and no list changed for it."
     },
+    "ChangedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "changed"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "client_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Words that waited and were changed before the session got them. The body is what it gets instead."
+    },
+    "CancelledEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "cancelled"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "client_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A message that waited and was taken back, so the session never got it."
+    },
     "UnknownEvent": {
       "type": "object",
       "properties": {
@@ -4858,6 +5010,10 @@
         },
         "text": {
           "type": "string"
+        },
+        "interrupt": {
+          "type": "boolean",
+          "description": "Stop what the session does now and go next. Not when `InterruptOffer` says it may not: then the message waits, and the thread says why. In a form this is the first part, `how`, as `{\"interrupt\": true}`."
         }
       },
       "required": [
@@ -4866,6 +5022,30 @@
       ],
       "additionalProperties": false,
       "description": "Something the owner says to a session, the same as typing it in Discord."
+    },
+    "ChangeRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "text": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "`WaitingMessage.revision`."
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "description": "New words for a `WaitingMessage`. They go through everything a new message goes through."
     },
     "PickRequest": {
       "type": "object",
@@ -4903,9 +5083,20 @@
         },
         {
           "$ref": "#/definitions/MoreAction"
+        },
+        {
+          "$ref": "#/definitions/WaitingAction"
         }
       ],
       "description": "Everything that can be done to a session from here, besides talking to it."
+    },
+    "WaitingAction": {
+      "type": "string",
+      "enum": [
+        "send_now",
+        "cancel_waiting"
+      ],
+      "description": "What `WaitingMessage.can` offers besides a change, with its `id` as the target."
     },
     "ActionRequest": {
       "type": "object",
@@ -5787,7 +5978,9 @@
         "history_loaded",
         "gap",
         "removed",
-        "nothing_new"
+        "nothing_new",
+        "changed",
+        "cancelled"
       ]
     },
     "isKnownEvent": {

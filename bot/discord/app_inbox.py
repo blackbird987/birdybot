@@ -47,10 +47,10 @@ from bot.app_server.inbox import (
     HEAR_SECS, HELD, NO_VOICE, SENT, Clip, HoldChoice, NotSent, OldPage, Picture, Question, Settings, Start,
     State,
 )
-from bot.discord import attachments, inbound, mirror, older, secret_door
+from bot.discord import attachments, copies, inbound, mirror, older, secret_door
 from bot.discord.app_actions import OWNER, _seen, _Send
 from bot.discord.app_closing import AppClosing
-from bot.engine import quiet
+from bot.engine import pending, quiet, steering
 from bot.engine.directives import choices
 from bot.engine.images import pack_messages
 from bot.platform.recording import person, send_line
@@ -127,12 +127,12 @@ class AppInbox(AppClosing):
         return await asyncio.shield(send.task) if send else None
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = ()) -> State:
+                  pictures: Sequence[Picture] = (), *, interrupt: bool = False) -> State:
         # No suspension when that is None, so nobody else can take the id.
         if (earlier := await self.earlier(thread_id, client_id)) is not None:
             return earlier
         quiet.note_owner_seen(self._bot._store)
-        send = self._open[client_id] = _Send(thread_id, pictures=pictures)
+        send = self._open[client_id] = _Send(thread_id, pictures=pictures, interrupt=interrupt)
         send.task = asyncio.create_task(self._say(send, client_id, text, clips))
         send.task.add_done_callback(_seen)
         # Shielded: a phone that hangs up must not stop a message half way.
@@ -515,7 +515,7 @@ class AppInbox(AppClosing):
                 channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
                 access=OWNER, text=prompt, note=send.note, image_paths=paths,
                 typed=words.typed, spoken=words.spoken, message_id=message_ids[0], logged=True,
-                client_id=client_id, post_ids=message_ids,
+                client_id=client_id, post_ids=message_ids, interrupt=send.interrupt,
                 files=[{"name": name, "size": len(p.data), "kind": "picture"}
                        for name, p in zip(names, send.pictures, strict=True)],
             ), *lookup)
@@ -523,6 +523,71 @@ class AppInbox(AppClosing):
             # Not deleted here: a steered or later turn may still read them.
             if paths:
                 self._bot._schedule_pending_image_sweep()
+
+    # --- new words for one that waits ---
+
+    async def change(self, thread_id: str, client_id: str, message: str, revision: int, text: str) -> State:
+        """The message is kept back in the same step in which it is looked at, so it
+        can't start with the old words while the door reads the new ones."""
+        if (earlier := await self.earlier(thread_id, client_id)) is not None:
+            return earlier
+        quiet.note_owner_seen(self._bot._store)
+        self._message(thread_id, "change", message)
+        self._steered(thread_id, "change", message, steering.hold(message, revision))
+        send = self._open[client_id] = _Send(thread_id)
+        send.task = asyncio.create_task(self._change(send, client_id, message, text))
+        send.task.add_done_callback(_seen)
+        return await asyncio.shield(send.task)
+
+    async def _change(self, send: _Send, client_id: str, message: str, text: str) -> State:
+        async def resume(door: secret_door.DoorResult) -> None:
+            send.held, send.resumed = False, True
+            send.task = asyncio.create_task(self._freeing(
+                client_id, self._change_to(send, client_id, message, _after(door).typed)))
+            await asyncio.wait({send.task})
+            if send.task.cancelled() or send.task.exception():
+                await self._tell(send.thread_id, "The new words did not get in: that message was "
+                                 "not waiting any more. Look at the session before you send it again.")
+
+        def dropped() -> None:
+            # Nobody said whether the new words may go, and the old ones are not what
+            # they wanted any more. Neither goes.
+            self._open.pop(client_id, None)
+            answer = steering.take_back(message)
+            if answer.done and answer.entry is not None:
+                self._start_turn(self._never_changed(answer.entry))
+
+        async def screen() -> State:
+            try:
+                door = await secret_door.screen_app(
+                    self._bot, await self._channel(send.thread_id), OWNER, text, [],
+                    resume=resume, on_drop=dropped, app_id=client_id)
+                if door is None:
+                    send.held = not send.resumed
+                    return HELD
+                return await self._change_to(send, client_id, message, _after(door).typed)
+            except Exception:
+                steering.change(message, None)  # as it was, when it still waits for this
+                raise
+
+        return await self._freeing(client_id, screen())
+
+    async def _change_to(self, send: _Send, client_id: str, message: str, words: str) -> State:
+        plain = await inbound.with_tweets(words)
+        tweets = plain.removesuffix(words)
+        if self._stopping:
+            raise NotSent("unavailable")
+        entry = pending.get(message)
+        before = entry.own and (entry.own.marked or entry.own.words) if entry else None
+        with self._stored(client_id, send.thread_id):
+            entry = self._steered(send.thread_id, "change", message, steering.change(message, words, tweets))
+        self._start_turn(copies.changed(self._bot, entry, before or "", words, client_id))
+        return SENT
+
+    async def _never_changed(self, entry: pending.PendingPrompt) -> None:
+        await self._cancelled(entry)
+        await self._tell(entry.channel_id, "Nobody answered the question about the new words, "
+                         "so that message is cancelled. Neither the old words nor the new ones were sent.")
 
     async def _say_it_failed(self, thread_id: str) -> None:
         await self._tell(

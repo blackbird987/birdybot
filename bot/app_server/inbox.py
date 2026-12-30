@@ -23,7 +23,7 @@ State = Literal["sent", "held"]
 # Everything a device can have done to a session, and nothing gets added by
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop", "start_now", "stop_waiting", "queue", "retry", "continue",
-                 "resume", "resolve", "close", "branch"]
+                 "resume", "resolve", "close", "branch", "send_now", "cancel_waiting"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
 
 # The answers to a message on hold. The last one only where it can be one.
@@ -169,9 +169,14 @@ class Inbox(Protocol):
         """Whether the bot can write out what somebody says."""
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = ()) -> State:
+                  pictures: Sequence[Picture] = (), *, interrupt: bool = False) -> State:
         """Send ``text`` and then what is said in ``clips`` to a session as the
-        owner's words, with ``pictures``, all of it or nothing. Raises ``NotSent``."""
+        owner's words, with ``pictures``, all of it or nothing. Raises ``NotSent``.
+        ``interrupt``: stop what the session does now, instead of waiting for it."""
+
+    async def change(self, thread_id: str, client_id: str, message: str, revision: int, text: str) -> State:
+        """New words for a ``message`` that waits. ``revision`` is of the words the
+        owner had in front of them. Raises ``NotSent``."""
 
     async def earlier(self, thread_id: str, client_id: str) -> State | None:
         """What came of a message with this id that is here already. Waits for one

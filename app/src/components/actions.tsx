@@ -44,6 +44,10 @@ export const sessionOffer = (actions: ThreadActions): Offer<SessionAction> => ({
         return actions.branch?.instance_id ?? null;
       case "branch":
         return (from === undefined ? actions.can.branch : actions.answers[from]) ?? null;
+      // About one message, which has its own offer.
+      case "send_now":
+      case "cancel_waiting":
+        return null;
       default:
         return actions.can[action] ?? null;
     }

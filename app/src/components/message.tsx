@@ -20,6 +20,7 @@ function flagsOf(item: ContentItem): { label: string; bad?: boolean }[] {
     if (item.testWebhook) flags.push({ label: "Test message" });
     if (item.voice) flags.push({ label: "Voice note" });
     if (item.ref) flags.push({ label: "With a quoted message" });
+    if (item.cancelled) flags.push({ label: "Cancelled before the session got it" });
   }
   if (item.type === "answer") {
     if (item.untrusted) flags.push({ label: "To the other machine" });

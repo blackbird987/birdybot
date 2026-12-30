@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from bot import auto_update
-from bot.discord import channels, inbound, taps
+from bot.discord import channels, copies, inbound, taps
 from bot.discord.peer_turns import handle_tap as _handle_peer_tap
 from bot.discord.deploy_flow import _handle_approve_deploy, _handle_reboot_repo
 from bot.discord.access import AccessResult, load_access_config
@@ -629,7 +629,10 @@ async def _handle_pending_action(
                 log.debug("Could not edit the queued card", exc_info=True)
         answer = await steering.send_now(steer_bot, pending_id)
     else:
-        answer = await steering.cancel(steer_bot, pending_id)
+        answer = await steering.cancel(
+            steer_bot, pending_id, actor=person(bot._is_owner(interaction.user.id)))
+        if answer.done and answer.entry is not None:
+            await copies.cancelled(bot, answer.entry)
     if answer.done:
         if can and can.lost:
             await interaction.followup.send("\n".join(can.lost), ephemeral=True)

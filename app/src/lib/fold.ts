@@ -48,6 +48,8 @@ export interface SaidItem extends MessageItem {
   pictures: PictureInfo[];
   /** What the app called it, when it was sent from there. */
   clientId: string | null;
+  /** Taken back while it waited: the session never got it. */
+  cancelled: boolean;
 }
 export interface AnswerItem extends MessageItem {
   type: "answer";
@@ -194,6 +196,10 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
     // A run and a delete need none of those, and must still have their effect.
     if (event.data.purged && event.kind !== "progress" && event.kind !== "delete") {
       const known = event.message_id !== null && byMessage.has(event.message_id);
+      // Or what it said before would stand there as what holds.
+      const was = target(event.message_id);
+      if (was?.type === "said" && event.kind === "cancelled") was.cancelled = true;
+      if (was?.type === "said" && event.kind === "changed") Object.assign(was, { edited: true, voice: false, body: PURGED_TEXT });
       add({ ...base, type: "line", text: PURGED_TEXT }, known ? null : event.message_id);
       continue;
     }
@@ -230,6 +236,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
             attachments: d.attachments ?? [],
             pictures: d.pictures ?? [],
             clientId: d.client_id ?? null,
+            cancelled: false,
           },
           event.message_id,
           d.message_ids,
@@ -354,6 +361,24 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         // The new text is one Discord message. On an answer cut into several
         // it stands for a piece, and must not replace the whole.
         if (!split.has(item.key)) item.body = event.body;
+        break;
+      }
+
+      // While it waited for its turn. What it said before is nobody's words now.
+      case "changed":
+      case "cancelled": {
+        const { client_id } = event.data;
+        const item =
+          target(event.message_id) ??
+          (client_id ? [...items.values()].find((i) => i.type === "said" && i.clientId === client_id) : undefined);
+        if (item?.type !== "said") break;
+        if (event.kind === "cancelled") {
+          item.cancelled = true;
+        } else {
+          item.edited = true;
+          item.voice = false;
+          item.body = event.body;
+        }
         break;
       }
 
