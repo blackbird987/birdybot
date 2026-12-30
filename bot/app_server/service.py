@@ -23,6 +23,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.builds import Builds
 from bot.app_server.inbox import Inbox
+from bot.app_server.pings import Pings
 from bot.app_server.push import Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import LOOPBACK, Tailnet, TailnetDown
@@ -46,13 +47,14 @@ class AppServer:
     def __init__(self, *, access: Access, source: Source, inbox: Inbox, builds: Builds,
                  files: Files, port: int, host: str = "",
                  tell_owner: Callable[[str], Awaitable[None]] | None = None,
-                 push: Pusher | None = None) -> None:
+                 push: Pusher | None = None, pings: Pings | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
         self._builds = builds
         self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired,
-                        push=push)
+                        push=push, pings=pings)
+        self._pings = pings
         self._tell_owner = tell_owner
         self._telling: set[asyncio.Task] = set()
         self._port = port
@@ -77,6 +79,9 @@ class AppServer:
         """Keeps the port as it should be until ``stop``. Never raises."""
         if not self._port:
             return
+        # Not tied to the port: a push service is reached without the tailnet.
+        if self._pings is not None and not self._stopping:
+            self._pings.start()
         while not self._stopping:
             self._wake.clear()
             wanted = True
@@ -168,7 +173,10 @@ class AppServer:
         """Takes seconds at most, and never raises."""
         self._stopping = True
         self._wake.set()
-        # First: a message that is half way has to reach the session or the
+        # They ask the source like a page does. What they were sending stays due.
+        if self._pings is not None:
+            await self._pings.stop()
+        # Then: a message that is half way has to reach the session or the
         # restart queue, and the bot drains right after this.
         try:
             await self._inbox.stop()
@@ -295,13 +303,14 @@ class AppServer:
 
 
 def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
-            tell_owner: Callable[[str], Awaitable[None]]) -> AppServer:
+            tell_owner: Callable[[str], Awaitable[None]], *,
+            resumed: Callable[[], bool] = lambda: True) -> AppServer:
     """The server of the running bot. Reads its settings and opens nothing.
     ``inbox`` and ``tell_owner`` come from the Discord layer, which this package
-    never imports."""
+    never imports. ``resumed``: what a restart cut off was started again."""
     from bot import config
     from bot.app_server import capture
-    from bot.engine import plan_usage
+    from bot.engine import plan_usage, quiet
     from bot.store import history, picture_store
 
     def look() -> capture.Capture:
@@ -309,14 +318,19 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
             store=store, runner=runner, forum_projects=bot._forums.forum_projects, now=time.time(),
             desk=inbox.desk())
 
+    access = Access(config.APP_DEVICES_FILE)
+    source = Source(capture=look, store=store, history_file=history.HISTORY_FILE,
+                    events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage,
+                    # The one the bot writes to, because reading has to know when
+                    # it puts a small one in the place of an old one.
+                    pictures=picture_store.current() or picture_store.PictureStore(config.PICTURES_DIR))
+    push = Pusher(config.APP_PUSH_KEY_FILE)
     return AppServer(
-        access=Access(config.APP_DEVICES_FILE),
-        source=Source(capture=look, store=store, history_file=history.HISTORY_FILE,
-                      events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage,
-                      # The one the bot writes to, because reading has to know when
-                      # it puts a small one in the place of an old one.
-                      pictures=picture_store.current() or picture_store.PictureStore(config.PICTURES_DIR)),
-        inbox=inbox,
+        access=access, source=source, inbox=inbox,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
         port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner,
-        push=Pusher(config.APP_PUSH_KEY_FILE))
+        push=push, pings=Pings(
+            access, source, push, config.APP_PINGS_FILE,
+            # Before that every session looks as if it were gone, or at rest.
+            ready=lambda: bot._ready_event.is_set() and bot.is_ready() and resumed(),
+            quiet=lambda: quiet.quiet_until(store) is not None))

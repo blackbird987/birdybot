@@ -39,7 +39,7 @@ from aiohttp.http_exceptions import BadHttpMessage
 from bot import config
 from bot.app_server import live_page
 from bot.app_server.access import (
-    Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
+    PINGS, Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
     TooManyTries, with_added,
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
@@ -50,6 +50,7 @@ from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
 from bot.app_server.older import Older, Unreachable
 from bot.app_server.pictures import Gone, NotNow, Pictures
+from bot.app_server.pings import Pings
 from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
@@ -513,7 +514,8 @@ class Files:
 class Api:
     def __init__(self, access: Access, source: Source, inbox: Inbox, files: Files,
                  hosts: Callable[[], frozenset[str]], *, offer: Callable[[str], Awaitable[Offer]],
-                 paired: Callable[[Paired], None], push: Pusher | None = None) -> None:
+                 paired: Callable[[Paired], None], push: Pusher | None = None,
+                 pings: Pings | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
@@ -522,6 +524,7 @@ class Api:
         self._offer = offer     # a code for one more device, asked for by this one
         self._paired = paired   # told of each device that came in
         self._push = push       # None: this bot sends no pings
+        self._pings = pings     # told what a device has seen, and that it wants no more
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
         self._pictures = Pictures(source, inbox)
@@ -569,6 +572,7 @@ class Api:
         app.router.add_post("/api/v1/devices", self.add_device)
         app.router.add_post("/api/v1/devices/{id}/forget", self.forget_device)
         app.router.add_post("/api/v1/push", self.set_push)
+        app.router.add_post("/api/v1/push/off", self.end_push)
         app.router.add_post("/api/v1/push/test", self.test_push)
         app.router.add_post("/share", self.shared)
         app.router.add_get("/shells/own-app.apk", self.apk, allow_head=False)
@@ -663,8 +667,11 @@ class Api:
         if after is not None and before is not None:
             raise Refused(400, "bad_request", "Ask for after or before, not both.")
         limit = _whole(query, "limit", low=1, high=MAX_LIMIT) or DEFAULT_LIMIT
+        at = 0.0
 
         def question(world: World) -> dict | None:
+            nonlocal at
+            at = world.now
             if not world.has_thread(tid):
                 return None
             if not world.log_on:
@@ -673,7 +680,10 @@ class Api:
             return found | {"live_page": _live_page(world, world.repo_of(tid)) is not None,
                             "voice": self._inbox.hears}
 
-        return await self._ask(request, question)
+        answer = await self._ask(request, question)
+        if self._pings is not None and before is None:
+            self._pings.seen(request["device"], tid, at)
+        return answer
 
     async def picture(self, request: web.Request) -> web.Response:
         """One picture, by its place in the conversation and never by a name."""
@@ -1040,7 +1050,7 @@ class Api:
                     "added_by": d.added_by_name or None,
                     "added": [other.id for other in with_added(d, known)[1:]],
                     # Only whether. Where to is a secret.
-                    "push": d.push is not None,
+                    "push": d.push is not None, "pings": d.pings,
                 } for d in known],
                 "android": self._files.android(),
             }
@@ -1112,11 +1122,14 @@ class Api:
         parts = [asked.get(name) for name in ("endpoint", "p256dh", "auth")]
         if not all(isinstance(part, str) for part in parts):
             raise Refused(400, "bad_request", "Send an address and its keys.")
+        about = asked.get("pings")      # an older page does not say
+        if about is not None and about not in PINGS:
+            raise Refused(400, "bad_request", "That is not something to be told about.")
         push = Push(*parts)
         try:
             self._access.count_send(request["device"])
             self._pusher().check(push)
-            await self._source.run(self._access.set_push, request["device"], push)
+            await self._source.run(self._access.set_push, request["device"], push, about)
         except TooManyTries as exc:
             raise Refused(429, "rate_limited", "That is a lot at once. Wait a moment.", exc.retry_after) from None
         except BadAddress as exc:
@@ -1128,6 +1141,31 @@ class Api:
         except OSError:
             raise Refused(503, "unavailable", "The bot could not save this, so notifications are not on.") from None
         return web.json_response({"push": True}, headers={"Cache-Control": "no-store"})
+
+    async def end_push(self, request: web.Request) -> web.Response:
+        """No more pings for the device that asks, and for no other one."""
+        await _sent_json(request, PAIR_BYTES)
+        device = request["device"]
+        try:
+            self._access.count_send(device)
+            ids = [d.id for d in self._access.devices() if d.hash == device]
+            await self._source.run(self._access.turn_off, device)
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot at once. Wait a moment.", exc.retry_after) from None
+        except NotPaired:
+            raise _not_paired() from None
+        except DevicesUnreadable:
+            raise Refused(503, "unavailable", _NO_LIST) from None
+        except OSError:
+            raise Refused(503, "unavailable", "The bot could not save this, so notifications are still on.") from None
+        if self._pings is not None:
+            for id_ in ids:
+                try:
+                    await self._pings.off(id_)
+                except OSError as exc:
+                    # They are off. The next look takes this away as well.
+                    log.warning("App: what a device was told could not be dropped (%s)", type(exc).__name__)
+        return web.json_response({"push": False}, headers={"Cache-Control": "no-store"})
 
     async def _push_at(self, device: str, endpoint: str) -> Push:
         """Where this device has its pings now, as long as that is the address

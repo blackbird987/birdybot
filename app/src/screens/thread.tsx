@@ -31,6 +31,7 @@ import { usePageMemory } from "../lib/pages";
 import { projectColor } from "../lib/project";
 import { familyHref, type PicturePlace, threadHref } from "../lib/router";
 import { familySize } from "../lib/sessions";
+import { useSeen } from "../lib/shown";
 import { asksOwner, loneNote, promptKind, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
 import { cn } from "../lib/utils";
 
@@ -568,6 +569,7 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
   const page = usePageMemory();
   const root = useRef<HTMLDivElement>(null);
   const loaded = useThread(id);
+  useSeen(id, loaded);
   const view = loaded.state === "ready" ? loaded.value : null;
   const heading = view?.thread ?? page.heading;
   const login = use(LoginContext);

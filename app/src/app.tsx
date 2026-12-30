@@ -9,6 +9,7 @@ import { HomeContext, useAskHome } from "./lib/data";
 import { LoginContext, usePaired } from "./lib/login";
 import { emptyPage, PageContext, type Pages, PagesContext, usePages, visit } from "./lib/pages";
 import { homeHref, pageAddress, parseRoute, type Route, useAddress } from "./lib/router";
+import { useDealtWith } from "./lib/shown";
 import { NewVersionContext, useNewVersion } from "./lib/version";
 import { SidebarContext, useSidebar, useWide } from "./lib/wide";
 import { AskScreen, NewScreen } from "./screens/ask";
@@ -97,6 +98,7 @@ function Frame({ route, children }: { route: Route; children: ReactNode }) {
   const sidebar = useSidebar();
   const address = pageAddress(route) ?? "unknown";
   const home = useAskHome(route.page === "home" ? route.sample : "busy", sidebar || route.page === "home");
+  useDealtWith(home, sidebar || (route.page === "home" && route.view === "inbox"));
   const { column, toPage } = useToPage(address);
   const list = sidebar && (
     <>

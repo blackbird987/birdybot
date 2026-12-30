@@ -765,6 +765,8 @@ async def run() -> int | None:
                 run_peer_reader(discord_bot, stop_event),
             ))
     app_server = None
+    # What the restart cut off was started again, or will not be.
+    resumed = asyncio.Event()
     if discord_bot:
         # Opens no port before the owner pairs a device (docs/design/app-server.md).
         try:
@@ -772,7 +774,7 @@ async def run() -> int | None:
             from bot.discord.app_inbox import AppInbox
             app_inbox = AppInbox(discord_bot)
             app_server = discord_bot._app_server = app_service.for_bot(
-                discord_bot, store, runner, app_inbox, discord_bot._alert_owner)
+                discord_bot, store, runner, app_inbox, discord_bot._alert_owner, resumed=resumed.is_set)
             app_inbox.source = app_server.source
             _bg_tasks.append(asyncio.create_task(app_server.run()))
         except Exception as exc:
@@ -824,8 +826,9 @@ async def run() -> int | None:
     # Resume autopilot chains that were interrupted by the restart
     if discord_bot:
         asyncio.create_task(
-            boot_recovery.resume_interrupted_chains(store, discord_bot, drain_callback_channel_ids)
-        )
+            boot_recovery.resume_interrupted_chains(
+                store, discord_bot, drain_callback_channel_ids, started=resumed.set)
+        ).add_done_callback(lambda _: resumed.set())
 
     # Update thinking messages for orphaned instances (interrupted by restart).
     # Skips instances that will be auto-resumed to avoid confusing

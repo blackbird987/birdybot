@@ -279,6 +279,12 @@ export interface ActiveSessions {
 export interface HomeResponse extends ActiveSessions {
   /** How many entries its inbox has, a family once. The bot counts them itself for `when_short`. */
   inbox: number;
+  /**
+   * All that stands in the inbox, session by session, and the notices. The id of a thread, the key of
+   * a notice, or `deploy:` with its project, which has one that waits whatever was merged since. It is
+   * the tag of a ping, so what is not in here is dealt with. A bot from before the pings has no list.
+   */
+  inbox_places: string[];
   /** Every session the owner pinned, whatever goes on in it, the one pinned first on top. */
   pinned: ThreadSummary[];
   usage: Usage[];
@@ -653,6 +659,9 @@ export interface PairResponse {
   name: string;
 }
 
+/** What a device wants notifications about: everything that comes into the Inbox, or only what asks something. */
+export type Pings = "all" | "asks";
+
 /** A device that is let in. Nothing in here can let another one in. */
 export interface KnownDevice {
   /** @pattern ^[0-9a-f]{16}$ */
@@ -668,6 +677,8 @@ export interface KnownDevice {
   added: string[];
   /** Whether the bot knows where to send its notifications. Not where: that is a secret. */
   push: boolean;
+  /** What about, now or the next time they are on. */
+  pings: Pings;
 }
 
 /** The Android app the bot has to give away, at `shells/own-app.apk`. */
@@ -713,10 +724,17 @@ export interface PushRequest {
   endpoint: string;
   p256dh: string;
   auth: string;
+  /** Without it the device goes on getting what it got. */
+  pings?: Pings;
 }
 
 export interface PushResponse {
   push: true;
+}
+
+/** `POST push/off`: no more notifications to the device that asks. */
+export interface PushOffResponse {
+  push: false;
 }
 
 /** One notification to the device that asks. */

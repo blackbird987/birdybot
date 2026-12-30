@@ -124,6 +124,8 @@ run that outlasts the wait goes on after the start without a word from the owner
 
 ## Build 2. A list that's right, and quick to work through
 
+Status: built 2026-12-30 (v0.102.73), live the same day.
+
 Cause of "closed sessions stay": the list shows any thread whose last answer is newer than the owner's last message
 (`waiting._your_turn`). Close changes neither, and only marks the thread when it has an end card.
 1. **Close.** Store the moment the OWNER closed a thread, also without an end card (`recap.on_close_tap` and the app's
@@ -191,6 +193,9 @@ survive a restart.
 
 ## Build 3. Pings, and sharing to the app
 
+Status: points 2, 3, 6 and 7 built 2026-12-30. Points 4 and 5 moved to the first build after the answer from the phone, and
+point 1 is only for when the phone says no.
+
 1. The phone said no to the test of build 0: this build becomes a count on the app's icon and a sound while the app is open,
    if the phone allows those, and pings stay with Discord until there is another road. No answer yet: go on.
 2. **What pings:** exactly what lands in the Inbox, through the same rule (`waitingGroup` / `asks_for_owner`), once per item
@@ -224,6 +229,20 @@ everything again), and at most one look per few seconds.
 Done when: a scripted push service receives and decrypts every kind of ping and none for a check with nothing new; a shared
 text arrives in the message field in a test browser. The phone itself is the owner's tap. If its policy blocks something:
 no way around the policy.
+
+**As built (30 December), where it differs from the above** (`app-server.md`, "Which pings, and when" and "On the device"):
+- **New goes by a moment and not by the item's key.** The key of a finished turn is the same for every turn, so a second
+  answer would never ping. And the list shows one item per session, so a new answer behind an older merge that waits would
+  not either. The bot looks at all of them and keeps one moment per session and device.
+- **Reading it on another device does not take a ping away**, only answering, closing or putting it off does. The bot sees which
+  session a device last asked for, not whether somebody reads it: a tab left open on the PC would silence the phone.
+- **An answered one leaves the phone at the next ping or when the app opens there.** A push that only cleans up is not
+  possible: Chrome shows a line of its own for a push that shows nothing.
+- Notices ping too (a signed-out account, an update, a deploy that waits), also with "only what asks something".
+- More than three at once are one ping with how many. After quiet hours there is one that says how many of what
+  came in are still in the Inbox, and when that is exactly one it comes as itself.
+- Something put off pings when its time is over, not when it comes back because the list is short or by the owner's hand.
+- **No `Topic`** (finding `2026-12-30-google-keeps-four-pings-with-a-topic-and-a-push`), and the push service keeps a ping 12 hours.
 
 ## Build 4. Steering a session that is at work
 

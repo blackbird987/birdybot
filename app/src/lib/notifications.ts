@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { PushRequest, PushTestResponse } from "../../contract";
+import type { Pings, PushRequest, PushTestResponse } from "../../contract";
 import { askAgain } from "./data";
 import type { Device, Login } from "./login";
 import { Refused, Unsendable } from "./refused";
-import { shellOf } from "./shell";
-import { type Arrival, arrivalOf, dropKept } from "./worker";
+import { takeAllAway } from "./shown";
+import { type Arrival, arrivalOf, dropKept, mayHaveWorker } from "./worker";
 
 /*
  * Notifications on this device. Whether they are on is read from the browser
@@ -19,8 +19,6 @@ export const LATE = 30;
 
 /** Unix seconds by the clock of this device, the one the worker uses too. */
 const clock = () => Date.now() / 1000;
-
-const mayHaveWorker = () => window.isSecureContext && "serviceWorker" in navigator && !shellOf(navigator.userAgent);
 
 /** The same one again when it is there already, and a newer one when the bot has that. */
 const register = () =>
@@ -51,7 +49,7 @@ export function startWorker(device: Device): void {
   device.subscribe(() => {
     if (device.token() !== null) return;
     keepTest(null);
-    void Promise.allSettled([dropAddress(), dropKept()]);
+    void Promise.allSettled([dropAddress(), dropKept(), takeAllAway()]);
   });
   // Without it only this part does not work, and turning it on says so.
   register().catch(() => {});
@@ -82,6 +80,11 @@ function keptTest(): Test | null {
 const asText = (bytes: ArrayBuffer): string =>
   btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
+function asRequest(address: PushSubscription): PushRequest {
+  const { endpoint, keys } = address.toJSON();
+  return { endpoint: endpoint!, p256dh: keys!.p256dh!, auth: keys!.auth! };
+}
+
 /** A new address for this device. Right after a tap, and it can take half a minute. */
 async function makeAddress(key: string): Promise<PushRequest> {
   let worker: ServiceWorkerRegistration;
@@ -94,8 +97,7 @@ async function makeAddress(key: string): Promise<PushRequest> {
   try {
     // One that was made for another key, or that the bot does not know.
     await dropAddress();
-    const { endpoint, keys } = (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })).toJSON();
-    return { endpoint: endpoint!, p256dh: keys!.p256dh!, auth: keys!.auth! };
+    return asRequest(await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
   } catch (error) {
     const why = (error as Error | null)?.message;
     throw new Unsendable(`This browser could not turn them on.${why ? ` It said: ${why}` : ""}`);
@@ -134,17 +136,21 @@ export interface Notifications {
   standing: Standing;
   /** The key of the bot is there. Without it a tap can't lead to the question of the browser. */
   ready: boolean;
-  busy: "on" | "test" | null;
+  /** What they are about, with what you just chose already in it. */
+  pings: Pings;
+  busy: "on" | "off" | "pings" | "test" | null;
   /** Why the last thing did not work. */
   problem: unknown;
   test: Test | null;
   arrival: Arrival | null;
   turnOn(): Promise<void>;
+  turnOff(): Promise<void>;
+  choose(pings: Pings): Promise<void>;
   sendTest(): Promise<void>;
 }
 
-/** `botSays`: whether the bot has an address of this device. */
-export function useNotifications(login: Login, botSays: boolean): Notifications {
+/** `botSays`: whether the bot has an address of this device, and what it sends there. */
+export function useNotifications(login: Login, { push: botSays, pings }: { push: boolean; pings: Pings }): Notifications {
   const [phone, setPhone] = useState<Phone | null>(null);
   const [key, setKey] = useState<string | null>(null);
   const [busy, setBusy] = useState<Notifications["busy"]>(null);
@@ -153,6 +159,8 @@ export function useNotifications(login: Login, botSays: boolean): Notifications 
   // The bot took the address, and the list of devices does not say so yet.
   const [saved, setSaved] = useState(false);
   if (saved && botSays) setSaved(false);
+  const [chosen, setChosen] = useState<Pings | null>(null);
+  if (chosen !== null && chosen === pings && busy === null) setChosen(null);
 
   const standing = standingOf(phone, key, botSays || saved);
   const able = standing !== "plain" && standing !== "unable";
@@ -205,12 +213,14 @@ export function useNotifications(login: Login, botSays: boolean): Notifications 
     return () => window.clearTimeout(timer);
   }, [waits]);
 
-  const doing = async (what: "on" | "test", work: () => Promise<void>) => {
+  const doing = async (what: NonNullable<Notifications["busy"]>, work: () => Promise<void>) => {
     if (busy !== null) return;
     setBusy(what);
     setProblem(null);
-    keepTest(null);
-    setTest({ test: null, arrival: null });
+    if (what !== "pings") {
+      keepTest(null);
+      setTest({ test: null, arrival: null });
+    }
     try {
       await work();
     } catch (error) {
@@ -228,6 +238,7 @@ export function useNotifications(login: Login, botSays: boolean): Notifications 
   return {
     standing,
     ready: key !== null,
+    pings: chosen ?? pings,
     busy,
     problem: problem instanceof NoKey ? problem.cause : problem,
     test,
@@ -246,6 +257,25 @@ export function useNotifications(login: Login, botSays: boolean): Notifications 
           throw error;
         }
         setSaved(true);
+        askAgain();
+      }),
+    turnOff: () =>
+      doing("off", async () => {
+        // The bot first: without an address here it would go on sending for a while.
+        await login.endPush();
+        await isOver();
+      }),
+    choose: (next) =>
+      doing("pings", async () => {
+        const address = await addressHere();
+        if (!address) return;
+        setChosen(next);
+        try {
+          await login.setPush({ ...asRequest(address), pings: next });
+        } catch (error) {
+          setChosen(null);
+          throw error;
+        }
         askAgain();
       }),
     sendTest: () =>

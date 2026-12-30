@@ -64,6 +64,10 @@ TESTS_SECS = 300.0
 SETTLE_SECS = 5.0
 NEW_SECS = 60.0
 
+# What a device wants pings about.
+EVERYTHING, ONLY_ASKS = "all", "asks"
+PINGS = (EVERYTHING, ONLY_ASKS)
+
 MAX_DEVICES = 10
 UNUSED_SECS = 90 * 86400.0
 # How often "last seen" is written. The clock of a device moves in memory.
@@ -130,6 +134,7 @@ class Device:
     added_by: str = ""
     added_by_name: str = ""
     push: Push | None = field(default=None, repr=False)
+    pings: str = EVERYTHING     # one of PINGS
 
     @property
     def id(self) -> str:
@@ -256,7 +261,8 @@ class Access:
                 Device(name=str(d["name"]), hash=_checked_hash(d["hash"]),
                        created_at=float(d["created_at"]), last_seen_at=float(d["last_seen_at"]),
                        added_by=_checked_hash(d["added_by"]) if d.get("added_by") else "",
-                       added_by_name=str(d.get("added_by_name", "")), push=_push_in(d))
+                       added_by_name=str(d.get("added_by_name", "")), push=_push_in(d),
+                       pings=d["pings"] if d.get("pings") in PINGS else EVERYTHING)
                 for d in raw["devices"]
             ]
         except (KeyError, TypeError, ValueError) as exc:
@@ -402,9 +408,10 @@ class Access:
         with self._lock:
             return next((d.push for d in self._load() if d.hash == device), None)
 
-    def set_push(self, device: str, push: Push) -> None:
+    def set_push(self, device: str, push: Push, pings: str | None = None) -> None:
         """This device can be pinged there from now on, and no other one is: a phone
         that is paired again keeps its address, and would get everything twice.
+        Without ``pings`` it goes on getting what it got.
 
         Raises ``NotPaired`` when it was forgotten since its request came in,
         ``DevicesUnreadable``, and ``OSError`` when it could not be saved."""
@@ -413,9 +420,25 @@ class Access:
             if not any(d.hash == device for d in devices):
                 raise NotPaired
             self._save([
-                replace(d, push=replace(push, since=self._clock())) if d.hash == device
+                replace(d, push=replace(push, since=self._since(d, push)), pings=pings or d.pings)
+                if d.hash == device
                 else replace(d, push=None) if d.push is not None and d.push.endpoint == push.endpoint
                 else d for d in devices])
+
+    def _since(self, device: Device, push: Push) -> float:
+        """The same address does not get young again by another setting."""
+        known = device.push
+        return known.since if known is not None and known.endpoint == push.endpoint else self._clock()
+
+    def turn_off(self, device: str) -> None:
+        """The device itself wants no more pings, however new its address is. What it
+        wanted them about is kept for the next time. Raises like ``set_push``."""
+        with self._lock:
+            devices = self._load()
+            if not any(d.hash == device for d in devices):
+                raise NotPaired
+            if any(d.hash == device and d.push is not None for d in devices):
+                self._save([replace(d, push=None) if d.hash == device else d for d in devices])
 
     def settles_in(self, push: Push) -> float:
         """How many seconds to wait before a ping to this address."""

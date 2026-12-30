@@ -81,7 +81,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   back for, `gallery.ts` which pictures go together and what each one is called, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
   `notifications.ts` starts the worker, turns pings on
-  and says what is true about them on this device, `worker.ts` reads what the worker wrote
+  and off, chooses which ones and says what is true about them on this device, `shown.ts` takes a
+  notification away once it is dealt with, `worker.ts` reads what the worker wrote
   down, `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
   going back instant, `router.ts` the addresses, and the one step back that ends the picking. `live.ts` says how old a result is and
   `chart.ts` works out where the bars and lines of a chart go.

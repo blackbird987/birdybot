@@ -51,6 +51,7 @@ class Source:
         self._world: World | None = None
         self._made_at = 0.0
         self._making: asyncio.Task[World] | None = None
+        self._has_usage = self._gets_usage = False      # the world, and the one being made
         self._usage: list[dict] = []
         self._usage_task: asyncio.Task | None = None
         self.events = EventReader(events_file)
@@ -60,9 +61,11 @@ class Source:
     def run(self, fn: Callable[..., T], *args: Any) -> asyncio.Future[T]:
         return asyncio.get_running_loop().run_in_executor(self._pool, fn, *args)
 
-    async def ask(self, question: Callable[[World], T]) -> T:
-        """Run ``question`` in a worker, on a world of a few seconds old at most."""
-        world = await self._current()
+    async def ask(self, question: Callable[[World], T], *, usage: bool = True) -> T:
+        """Run ``question`` in a worker, on a world of a few seconds old at most.
+        ``usage``: with figures of now. The pings ask day and night without a page
+        that is open, and must not fetch those from outside all the time."""
+        world = await self._current(usage)
         return await self.run(question, world)
 
     def drop(self) -> None:
@@ -77,20 +80,22 @@ class Source:
                 task.cancel()
         self._pool.shutdown(wait=False, cancel_futures=True)
 
-    async def _current(self) -> World:
-        if self._world is not None and time.monotonic() - self._made_at < self._world_secs:
+    async def _current(self, usage: bool) -> World:
+        if (self._world is not None and time.monotonic() - self._made_at < self._world_secs
+                and (self._has_usage or not usage)):
             return self._world
-        if self._making is None or self._making.done():
-            self._making = asyncio.create_task(self._make())
+        if self._making is None or self._making.done() or (usage and not self._gets_usage):
+            self._making, self._gets_usage = asyncio.create_task(self._make(usage)), usage
         # Shielded: one phone that goes away must not end it for the other.
         return await asyncio.shield(self._making)
 
-    async def _make(self) -> World:
-        await self._refresh_usage()
+    async def _make(self, usage: bool) -> World:
+        if usage:
+            await self._refresh_usage()
         cap = self._capture()
         world = await self.run(self._build, cap, self._usage)
         if self._making is asyncio.current_task():
-            self._world, self._made_at = world, time.monotonic()
+            self._world, self._made_at, self._has_usage = world, time.monotonic(), usage
         return world
 
     async def _refresh_usage(self) -> None:
@@ -118,10 +123,11 @@ class Source:
             except LogUnavailable as exc:
                 log.warning("App: the event log could not be read (%s)", exc)
         snoozed: list[waiting.WaitingItem] = []
+        every: list[waiting.WaitingItem] = []
         rests = sort_out(cap)
         items = waiting.collect(self._store, cap.threads, now=cap.now, git=self._git, snoozed=snoozed,
-                                also=rests.asks, inbox_for=INBOX_FOR)
-        return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, rests=rests,
+                                every=every, also=rests.asks, inbox_for=INBOX_FOR)
+        return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, every=every, rests=rests,
                      git=self._git, bodies=self._read_bodies, usage=usage)
 
     def _read_bodies(self, ids: list[int]) -> dict[int, str]:

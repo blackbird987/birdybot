@@ -29,6 +29,7 @@ that shows these pages has a note of its own (`shells.md`).
 - `builds.py`: keeps the served app as new as the bot.
 - `push.py`: one ping to a device: the key pair, which addresses are allowed, encrypting,
   signing, sending. `app/public/worker.js` is what receives it in the browser.
+- `pings.py`: which pings there are and when, one table of marks per device, and the loop.
 - `inbox.py`: what the server needs from whoever takes a message in. The real one
   is `bot/discord/app_inbox.py`, so this package imports no Discord code.
 - `bot/discord/mirror.py`: the copy in the Discord thread, and whose words it is.
@@ -341,9 +342,11 @@ Whoever holds the owner's phone unlocked can do everything above: read all sessi
 them to do anything, merge, approve a deploy command and start it, give a project a key
 the bot has stored, and update the bot. The app asks to confirm the ones that cannot be
 taken back, and that is there against a slip, not against a person. They cannot see
-the value of a key, or log in a Claude account. They can turn on pings for that phone and
-send it a test, five times in five minutes. That makes the bot call a push service, but
-only one it knows, and never an address in the house. **The answer is to forget the device in
+the value of a key, or log in a Claude account. They can turn on pings for that phone, choose
+which ones, and send it a test, five times in five minutes. That makes the bot call a push
+service, but only one it knows, and never an address in the house. **A phone that is locked can
+show something too**: a ping has the project, the title of the session and its first line, and
+whether the lock screen shows those is a setting of the phone. **The answer is to forget the device in
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
 Each new button is a decision about this paragraph, so it changes with it:
 
@@ -480,15 +483,17 @@ merged or discarded, with the instance to name and whether that is already going
    days unused. Two more are its own. The push service says the address is gone (404 or
    410), or another device hands in the same address: a phone that is paired again keeps
    its address and would get everything twice. A damaged one is left out when the file is
-   read, and locks nobody out.
+   read, and locks nobody out. Which pings it gets (`Device.pings`) stands next to it and
+   not in it, so a fresh address does not reset the choice.
 
 ## Pings: rules that must hold
 
 `GET /api/v1/push` gives the bot's public key, `POST /api/v1/push` stores where the pings of
-this device go, `POST /api/v1/push/test` sends it one. There is no other ping yet: which ones
-there will be, and when, is build 3 of `leave-discord.md`.
+this device go and, when it says so, which ones it gets. `POST /api/v1/push/off` ends them and
+`POST /api/v1/push/test` sends one. Which pings there are is in the next section.
 
-1. **A device can only do this for itself.** No request names a device. The test sends
+1. **A device can only do this for itself.** No request names a device, so none can turn on,
+   change, test or end the pings of another one. The test sends
    the address the page has along, and when the bot has another one or none it is `stale`,
    so the page offers "Turn on notifications" again.
 2. **The bot only calls push services it knows** (`push.HOSTS`): https, the normal port, no
@@ -521,7 +526,7 @@ there will be, and when, is build 3 of `leave-discord.md`.
    a subscription, made with the bot's key of now, and the bot having it. When one of them is
    missing it offers "Turn on notifications".
 7. **"Not sent" and "sent and not shown" are two things.** The push service's answer comes
-   from the bot. That one arrived comes from the worker, which writes down each ping and
+   from the bot. That one arrived comes from the worker, which writes down each test and
    whether the browser took the notification. What the phone then does with it nobody can
    read, so the page says "if you saw nothing, your phone hid it". And "taken" proves little:
    Google still took pings for an address that had just been given up.
@@ -530,11 +535,72 @@ there will be, and when, is build 3 of `leave-discord.md`.
    touches the login. A tap only opens an address that starts with `#/`, in the app itself.
    It needs https, so on the plain address the page says where to go instead.
 
+### Which pings, and when
+
+`bot/app_server/pings.py`, a task of the server that looks every 10 seconds while a device has
+pings on. `scripts/test_app_pings.py` holds these.
+
+1. **What pings is what stands in the Inbox**, plus the notices, through one function
+   (`World.places`). There is no second rule for it anywhere. Since when something is new is in
+   `needs-you.md`, "What is new".
+2. **Nothing is queued.** Per device and place there is one mark: the moment of the newest that
+   was dealt with. A ping is due while its place stands in the Inbox with a later moment, or
+   asks something now and did not before. The mark moves when the push service took the ping. So
+   what could not go out, at night, without internet or during a restart, is simply still due,
+   and what was answered meanwhile is not sent.
+3. **Turning it on starts at nothing.** A device without marks, or a file that cannot be read,
+   counts everything that stands there as told. Off, forgotten and "gone" delete the marks.
+4. **The mark of a place that stands in the Inbox never goes**, however old its moment is. An
+   account that is signed out keeps its first moment for weeks and would ping again and again.
+   A mark goes by how long its place is away: the days of the Inbox plus one, or an hour for a
+   place without a time (a deploy). Items do come back with the same moment, after a run, an
+   Undo or a git that could not answer. The first hour after a start or a gap drops nothing.
+5. **It settles first.** 10 seconds in the list, or 60 when it was already older than two minutes
+   as it appeared: the last answer of a session shows for a moment before its next turn, and
+   after a restart or a night of sleep everything appears at once.
+6. **What this device has on its screen does not ping there.** The bot goes by which session it
+   last sent that device. A locked phone stops asking. Another device that is open on it does
+   not count: a tab left open on the PC would keep the phone silent.
+7. **More than three sessions at once are one ping** with how many, and a session with what it
+   started counts as one. During quiet hours nothing goes out, and the first look after them
+   tells how many of what came in are still in the Inbox: none is no ping, and exactly one
+   comes as itself.
+8. **A second change within the same turn makes no sound.** It replaces the one that is there.
+9. **A push service that does not answer** is tried again after 30 seconds, 2, 10 and 30 minutes
+   and then every hour while something is due. One that refuses gets those four and then
+   nothing until there is something new. "Gone" is believed as in rule 5 above.
+10. **It holds nothing up.** A look asks no usage figures, copies the state on the loop (13 ms on
+    the live data) and does the rest in a worker (60 ms). It stops before anything else of the
+    server and what is on its way is dropped, which rule 2 makes up for. No look before
+    Discord is there and what a restart cut off was started again.
+11. **`data/app_pings.json` has ids and times only**, and is readable by the bot's user only. An
+    older version does not know the file and leaves it alone.
+
+### On the device: `app/public/worker.js` and `app/src/lib/shown.ts`
+
+1. **One notification per session.** Its `tag` is the place, so a newer one replaces the one that
+   is there. A ping that comes late never takes the place of a newer one: the worker compares
+   `at`, the time of the look, and shows the newer one again without sound.
+2. **What was dealt with goes away**, in two ways. Each ping has the places that are in the Inbox
+   at that moment (`open`), and the worker closes the older ones that are not. And the page closes
+   them when a new answer of Home comes in, by `inbox_places` in it, and the one of the session that
+   is open. Without a list neither closes anything. How many there are has the tag `inbox` and
+   goes when none of its sessions is left, or when the Inbox itself is on the screen.
+3. **Never a ping only to clean up.** Chrome shows a text of its own when a ping shows nothing
+   (the finding below). So what is dealt with elsewhere stays on a locked phone until the next
+   ping, or until the app opens there.
+4. **Only a real login takes notifications away.** The page with sample data closes none. A logout,
+   or being forgotten, closes all of them.
+5. **Off goes to the bot first and then to the browser.** The other way around the bot would go on
+   sending to an address that is gone. Turning them on again keeps what was chosen, all or only
+   what asks.
+
 ### What leaves the house
 
 The push service of the browser (Google for Chrome) sees the address it made itself, the
-time, this machine's internet address, the bot's public key, that a ping may wait 10 minutes
-and that it is urgent. It does not see the text, and not how long that is: every body is 2151
+time, this machine's internet address, the bot's public key, that a ping may wait 12 hours (the
+test 10 minutes) and that it is urgent. No `Topic`: Google keeps only four pings with one for a
+phone that is off (finding `2026-12-30-google-keeps-four-pings-with-a-topic-and-a-push`). It does not see the text, and not how long that is: every body is 2151
 bytes, whatever is in it. A text that does not fit is an error and never a larger ping.
 
 RFC 8292 has a field for a contact, `sub`. The bot leaves it out, so no name, mail, project
@@ -774,7 +840,10 @@ Pings go to a push service of its own on this machine: it prints a made-up `Subs
 to hand to the page and a line `Pushed:` with the text of each ping. Never call the
 browser's real `subscribe()` in a test, that contacts Google.
 It prints a pairing link. `--grow` lets one
-thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
+thread get new events, and gives two others a new answer in turn, every 30 seconds: with
+notifications on, that one is `Pushed:` within about two minutes. To see it on a screen,
+hand its text to the worker with `ServiceWorker.deliverPushMessage` in the DevTools
+protocol. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
 there too: the invented session takes them and never answers. A text with "a likely
 key" in it is held. The projects `magpie` and `driftwood` have a Live page, with a file
 that is broken and one of a kind this version does not know. The threads `act_*`, whose
@@ -792,8 +861,14 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 ## Known limits
 
 - The plain address has no microphone and no pings, and no address works offline.
-- The only ping is the test. Whether one shows on the owner's phone, and whether the app is
-  in its share menu, only that phone can say. A phone's policy may let a ping in and hide it.
+- Whether a ping shows on the owner's phone, and whether the app is in its share menu, only
+  that phone can say. A phone's policy may let a ping in and hide it.
+- A ping comes 10 to 20 seconds after an answer, and up to a minute later right after a restart.
+- A notification of something that was answered on another device stays until the next ping
+  or until the app opens. Only reading it on another device does not take it away at all,
+  because the bot cannot tell reading from a tab that was left open.
+- As long as Discord's own notifications are on, both tell the owner.
+- A bot that dies between sending a ping and writing that down sends it once more.
 - Forgetting a device ends its pings on the bot's side at once. The phone gives up its
   address when the app is opened there again.
 - Without any paired device and without Discord nobody can get in: codes live in the
@@ -816,8 +891,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   Discord. Tapping them there only says that it is merged already.
 - A chain that is paused keeps its branch out of the app, because merging past it skips
   what it was still going to check. The app offers to continue the chain or to close.
-- Not in the app: Steer (Stop does it, and the message that waits is next), slash commands,
-  search, and notifications other than the test.
+- Not in the app: Steer (Stop does it, and the message that waits is next), slash commands
+  and search.
 - Only in Discord: logging in a Claude account (`/auth`), the first device, and getting
   back in after the last one is lost (`/app pair`).
 - The card of an update and the one of a parked run stay as they are in Discord after a tap

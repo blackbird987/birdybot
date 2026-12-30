@@ -213,9 +213,11 @@ def test_chains_resume_in_parallel() -> None:
                     status=InstanceStatus.COMPLETED, session_id=sid,
                 ))
             await asyncio.wait_for(
-                boot_recovery.resume_interrupted_chains(store, FakeBot(store), set()), 5,
+                boot_recovery.resume_interrupted_chains(
+                    store, FakeBot(store), set(), started=lambda: under_way.append(list(finished))), 5,
             )
 
+    under_way: list = []
     try:
         asyncio.run(scenario())
         timed_out = False
@@ -224,6 +226,7 @@ def test_chains_resume_in_parallel() -> None:
     check("a chain blocked on another thread's chain does not hold it up",
           not timed_out and sorted(finished) == ["sess-a", "sess-b"],
           f"timed out={timed_out}, started={started}, finished={finished}")
+    check("and it says once that all are on their way, before any of them ended", under_way == [[]], str(under_way))
     check("each resumed chain gets its after-turn",
           sorted(after_turn) == ["thread-sess-a", "thread-sess-b"], str(after_turn))
 

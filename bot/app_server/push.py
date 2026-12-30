@@ -61,7 +61,7 @@ RECORD_BYTES = 4096
 TEXT_BYTES = 2048
 
 SEND_SECS = 8.0
-# How long the push service keeps a ping for a phone that is off.
+# How long the push service keeps a test for a phone that is off.
 TTL_SECS = 600
 SIGNED_SECS = 12 * 3600     # 24 hours is the most (RFC 8292)
 
@@ -90,6 +90,14 @@ def b64(data: bytes) -> str:
 def unb64(text: str) -> bytes:
     """Raises ``ValueError`` for anything else."""
     return base64.b64decode(text.rstrip("=") + "=" * (-len(text.rstrip("=")) % 4), altchars=b"-_", validate=True)
+
+
+def _text(message: dict) -> bytes:
+    return json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode()
+
+
+def fits(message: dict) -> bool:
+    return len(_text(message)) <= TEXT_BYTES
 
 
 def _hmac(key: bytes, data: bytes) -> bytes:
@@ -220,9 +228,13 @@ class Pusher:
 
     # --- Sending ---
 
-    async def send(self, push: Push, message: dict) -> Sent:
-        """One ping. Raises ``BadAddress`` and ``NoKey``, and ``ValueError`` when
-        the text does not fit. Takes ``SEND_SECS`` at most."""
+    async def send(self, push: Push, message: dict, *, ttl: int = TTL_SECS) -> Sent:
+        """One ping. ``ttl``: how many seconds the push service keeps it for a phone
+        that is off. Raises ``BadAddress`` and ``NoKey``, and ``ValueError`` when
+        the text does not fit. Takes ``SEND_SECS`` at most.
+
+        It has no ``Topic``: Google keeps four messages with one for a phone that is
+        off, and says nothing about which four (study/findings, 2026-12-30)."""
         url = self.check(push)
         body, signed, tls = await asyncio.to_thread(self._pack, push, url, message)
         quiet = _sending.set(True)
@@ -231,7 +243,7 @@ class Pusher:
             async with (asyncio.timeout(SEND_SECS),
                         httpx.AsyncClient(follow_redirects=False, trust_env=False, verify=tls, timeout=None) as client,
                         client.stream("POST", url, content=body, headers={
-                            "Authorization": signed, "TTL": str(TTL_SECS), "Urgency": "high",
+                            "Authorization": signed, "TTL": str(ttl), "Urgency": "high",
                             "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream",
                         }) as answer):
                 status = answer.status_code
@@ -253,7 +265,7 @@ class Pusher:
         """Runs in a worker: the key can come from the disk, and so do the
         certificates."""
         body = encrypt(
-            json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode(),
+            _text(message),
             device=unb64(push.p256dh), auth=unb64(push.auth),
             once=ec.generate_private_key(ec.SECP256R1()), salt=os.urandom(16), size=TEXT_BYTES)
         if self._tls is None:
