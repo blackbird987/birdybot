@@ -191,6 +191,30 @@ to start with it set. Two locks stand behind it:
 
 What either one stops is "could not run" and never "this version is bad".
 
+## Bringing it in, and undoing it
+
+A merge brings the code and changes nothing about how the bot is started. In the main
+checkout, after the merge:
+
+1. Try the version by hand, on a copy of the state. `exit 0` and the counts are good:
+
+   ```bash
+   repo=$PWD; d=$(mktemp -d); cp data/state.json "$d/"
+   (cd "$d" && BOT_SCRATCH_DATA_DIR=$d PYTHONPATH=$repo "$repo/.venv/bin/python3" -B -P -m bot.start_check; echo "exit $?")
+   rm -r "$d"
+   ```
+
+2. `python3 scripts/install_unit.py` shows the difference, `--install` writes it.
+3. `systemctl --user daemon-reload`. The bot keeps running.
+4. A planned restart, the usual way. The code that runs until then does this one, so it has
+   neither a check nor a way back.
+5. `systemctl --user show claude-bot -p ExecStart,ExecStopPost,Restart,StartLimitIntervalUSec,WatchdogUSec,NeedDaemonReload`
+   and `python3 scripts/way_back.py status "$PWD"`: the attempt says `started`, then `ready`,
+   and after ten minutes `good` with a last good version.
+
+Undo: `python3 scripts/install_unit.py --undo`, `systemctl --user daemon-reload`, a planned
+restart.
+
 ## What it cannot do
 
 - **The installed packages are shared.** Both versions run in the one `.venv`. A version that
