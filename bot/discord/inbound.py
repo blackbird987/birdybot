@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 import discord
 
-from bot.engine import commands
+from bot.engine import commands, pending, steering
+from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.directives import choices as choices_mod
 from bot.platform.base import RequestContext
 from bot.platform.recording import person, record_inbound, send_line
@@ -67,9 +68,45 @@ class Said:
     # Whoever calls has logged it already, so the turn must not log it again.
     logged: bool = False
 
+    # For a message that has to wait: what the app calls it, where it stands in the
+    # thread when the bot posted it, and its files (name, size, kind).
+    client_id: str | None = None
+    post_ids: list[str] = field(default_factory=list)
+    files: list[dict] = field(default_factory=list)
+    # Stop what runs instead of waiting for it.
+    interrupt: bool = False
+
     @property
     def channel_id(self) -> str:
         return str(self.channel.id)
+
+    @property
+    def words(self) -> str:
+        """What they typed and spoke, and nothing else."""
+        return "\n\n".join(filter(None, [self.typed, *self.spoken]))
+
+    @property
+    def marked(self) -> str:
+        """The same as it stands in ``text``: what was spoken is marked there."""
+        return "\n\n".join(filter(None, [self.typed, *(f"[Voice message] {w}" for w in self.spoken)]))
+
+
+def own_words(said: Said, prompt: str) -> pending.Own:
+    """Their words apart from the rest of ``prompt``, for a message that waits."""
+    # What the bot adds stands around the whole text, so look for that first.
+    at, inside = prompt.rfind(said.text), said.text.find(said.marked)
+    found, start = at >= 0 and inside >= 0, at + inside
+    return pending.Own(
+        words=said.words,
+        marked=said.marked if said.spoken else "",
+        before=prompt[:start] if found else "",
+        after=prompt[start + len(said.marked):] if found else "",
+        fixed=not found,
+        attachments=list(said.files) or [{"name": name} for name in said.attachments],
+        client_id=said.client_id,
+        post_ids=list(said.post_ids) or [m for m in [said.message_id] if m],
+        posted_by_bot=bool(said.post_ids),
+    )
 
 
 def log_said(ctx: RequestContext, said: Said, *, ref: bool = False) -> None:
@@ -92,7 +129,7 @@ def log_said(ctx: RequestContext, said: Said, *, ref: bool = False) -> None:
         if said.test_webhook:
             # An armed test webhook passes as the owner and is not them.
             data["test_webhook"] = True
-        record_inbound(ctx, "\n\n".join(filter(None, [said.typed, *said.spoken])),
+        record_inbound(ctx, said.words,
                        actor=person(ctx.is_owner), message_id=said.message_id, data=data)
     except Exception:
         event_log.warn("inbound", "could not record a message", exc_info=True)
@@ -180,7 +217,10 @@ async def run_typed(bot: ClaudeBot, said: Said, proj: ForumProject, info: Thread
         bot._forums.current_message_gone.add(channel_id)
     try:
         text = await with_tweets(text)
-        await commands.on_text(ctx, f"{text}\n\n{said.note}" if said.note else text)
+        if said.note:
+            text = f"{text}\n\n{said.note}"
+        ctx.own, ctx.interrupt_now = own_words(said, text), said.interrupt
+        await commands.on_text(ctx, text)
     finally:
         bot._forums.current_message_gone.discard(channel_id)
         if was_pending:
@@ -250,6 +290,7 @@ async def run_choice(bot: ClaudeBot, picked: Picked) -> None:
     asyncio.create_task(bot._clear_thread_sleeping(channel))
     asyncio.create_task(bot._set_thread_active_tag(channel, True))
     asyncio.create_task(bot._refresh_dashboard())
+    ctx.own = pending.Own(words=label)
     try:
         await commands.on_text(ctx, choices_mod.tap_text(offer, idx, label))
     finally:
@@ -314,11 +355,7 @@ async def run_starting_action(bot: ClaudeBot, pressed: Pressed, channel: Any) ->
 
     # The gate is skipped while something runs in the channel: the queued card
     # (Steer, Cancel) owns that case, and the gate would hide it.
-    from bot.engine.commands import (
-        _enqueue_with_pending_ui, _finish_pending_on_acquire, _get_channel_lock,
-    )
-    lock = _get_channel_lock(channel_id)
-    if not lock.locked() and await bot._offer_usage_limit_choice_for_callback(
+    if not _get_channel_lock(channel_id).locked() and await bot._offer_usage_limit_choice_for_callback(
         ctx, action, instance_id, source_msg_id,
     ):
         return
@@ -332,15 +369,13 @@ async def run_starting_action(bot: ClaudeBot, pressed: Pressed, channel: Any) ->
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
 
     # The lock keeps two starts in one thread apart, as ``_run_query`` does for
-    # typed text. A tap during a run gets a queued card with Steer and Cancel. It
-    # carries the callback's own arguments, so Steer can send it again. Nothing is
-    # posted when the lock is free.
-    pending = await _enqueue_with_pending_ui(
-        ctx, "", callback_action=action, callback_instance_id=instance_id,
+    # typed text. A tap during a run gets a queued card with Steer and Cancel, and
+    # carries the callback's own arguments. Nothing is posted when the lock is free.
+    async with steering.turn(
+        ctx, callback_action=action, callback_instance_id=instance_id,
         callback_source_msg_id=source_msg_id,
-    )
-    async with lock:
-        if await _finish_pending_on_acquire(ctx, pending):
+    ) as turn:
+        if not turn.runs:
             return
         try:
             await commands.handle_callback(ctx, action, instance_id, source_msg_id)

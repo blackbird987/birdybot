@@ -13,7 +13,7 @@ from bot.claude.types import (
 )
 from bot.platform.base import ButtonSpec, RequestContext
 from bot.engine import cut_off, judge, limit_wait
-from bot.engine.cmd_state import within_dollar_budget
+from bot.engine.cmd_state import interrupted, within_dollar_budget
 from bot.engine.plan_check import run_plan_check
 
 from bot.engine.chain_git import (
@@ -199,6 +199,48 @@ def _cut_off_here(ctx: RequestContext, step: str, result: Instance | None) -> bo
     if cut:
         log.info("Chain stopped at %s for a restart of the bot", step)
     return cut
+
+
+async def _makes_room(
+    ctx: RequestContext,
+    source_id: str,
+    session_id: str | None,
+    steps: list[str],
+    completed_steps: list[str],
+    chain_instances: list[Instance],
+    result: Instance | None,
+    where: str,
+    chain_label: str,
+) -> bool:
+    """End the chain when a message was sent to interrupt it (``steering.py``).
+
+    An end of its own: nothing is blocked and nobody has to be called, because
+    the person who did it is typing. A step that came to its own end just before
+    the stop keeps its result, but the chain does not take the next one.
+
+    Callers MUST return immediately when this is True.
+    """
+    if not interrupted(ctx.channel_id):
+        return False
+    if result and all(i.id != result.id for i in chain_instances):
+        chain_instances.append(result)
+    _eval_chain_safe(ctx.store, source_id, steps, completed_steps,
+                     chain_instances, "interrupted", intervention=True)
+    if result and result.stopped_by_limit:
+        ctx.store.drop_planned_retry(result)
+    ctx.store.clear_chain_state(session_id)
+    from bot.engine import waiting
+    waiting.notify_changed()
+    log.info("Chain in %s ended at %s for a message", ctx.channel_id, where)
+    try:
+        await ctx.messenger.send_text(
+            ctx.channel_id,
+            f"{chain_label} ended at {where.replace('_', ' ')}: your message goes first.",
+            silent=True,
+        )
+    except Exception:
+        log.exception("Could not say in %s that the chain ended", ctx.channel_id)
+    return True
 
 
 def _blocked_text(chain_label: str, step: str, result: Instance | None) -> str:
@@ -552,8 +594,11 @@ async def _review_plan_loop(
                 # Stopped from outside: the runner sorts it out, not the
                 # fallback below.
                 if triage_result and (
-                        triage_result.cut_off or triage_result.stopped_by_limit):
+                        triage_result.cut_off or triage_result.stopped_by_limit
+                        or triage_result.status == InstanceStatus.KILLED):
                     return triage_result, False
+                if interrupted(ctx.channel_id):
+                    return review, False
                 if (triage_result
                         and triage_result.status == InstanceStatus.COMPLETED
                         and not triage_result.needs_input):
@@ -837,6 +882,11 @@ async def _run_autopilot_chain(
     card_token = recap.begin_card_follows()
     try:
         for step in steps:
+            if await _makes_room(
+                ctx, source_id, session_id, steps, completed_steps,
+                chain_instances, None, step, chain_label,
+            ):
+                return result
             if completed_steps:
                 # The step that was cut off is behind us. The rest is new work.
                 cut_off.forget(ctx)
@@ -936,6 +986,11 @@ async def _run_autopilot_chain(
                     # --- Multi-phase build loop ---
                     multi_phase_ran = True
                     while not phase_state.is_done():
+                        if await _makes_room(
+                            ctx, source_id, session_id, steps, completed_steps,
+                            chain_instances, None, step, chain_label,
+                        ):
+                            return result
                         # Resume after a post-phase risk gate: just advance.
                         if phase_state.paused_at == "post":
                             phase_state = ctx.store.advance_chain_phase(session_id)
@@ -1105,6 +1160,11 @@ async def _run_autopilot_chain(
 
                         if _cut_off_here(ctx, f"phase {phase.id}", phase_result):
                             return phase_result
+                        if await _makes_room(
+                            ctx, source_id, session_id, steps, completed_steps,
+                            chain_instances, phase_result, f"phase {phase.id}", chain_label,
+                        ):
+                            return phase_result
                         if await limit_wait.hold(ctx, session_id, step, phase_result):
                             return phase_result
 
@@ -1152,6 +1212,11 @@ async def _run_autopilot_chain(
                                 phase_result = nudged
                                 result = nudged
                                 if _cut_off_here(ctx, f"phase {phase.id}", nudged):
+                                    return nudged
+                                if await _makes_room(
+                                    ctx, source_id, session_id, steps, completed_steps,
+                                    chain_instances, nudged, f"phase {phase.id}", chain_label,
+                                ):
                                     return nudged
                                 if await limit_wait.hold(ctx, session_id, step, nudged):
                                     return nudged
@@ -1481,6 +1546,11 @@ async def _run_autopilot_chain(
 
             if _cut_off_here(ctx, step, result):
                 return result
+            if await _makes_room(
+                ctx, source_id, session_id, steps, completed_steps,
+                chain_instances, result, step, chain_label,
+            ):
+                return result
             if await limit_wait.hold(ctx, session_id, step, result):
                 return result
 
@@ -1572,6 +1642,11 @@ async def _run_autopilot_chain(
                         result = nudged
                         current_msg = _last_msg_id(result, ctx.platform)
                         if _cut_off_here(ctx, step, result):
+                            return result
+                        if await _makes_room(
+                            ctx, source_id, session_id, steps, completed_steps,
+                            chain_instances, result, step, chain_label,
+                        ):
                             return result
                         if await limit_wait.hold(ctx, session_id, step, result):
                             return result

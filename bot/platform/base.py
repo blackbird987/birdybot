@@ -441,6 +441,15 @@ class RequestContext:
     # The bot put something behind their words that others can have written
     # (``inbound.Said.note``), so the text is never read as a command.
     has_note: bool = False
+    # The person's own words apart from what the bot put around them
+    # (``bot.engine.pending.Own``), so that they can still be changed while the
+    # message waits. None: nothing here to change.
+    own: Any | None = None
+    # Stop what runs in the thread instead of waiting for it (bot/engine/steering.py).
+    interrupt_now: bool = False
+    # A message that waited runs with what the thread is set to when its turn comes:
+    # called with the lock held. None: it keeps what it was sent with.
+    catch_up: Callable[[], None] | None = None
     # Orchestrator seam: called after a turn of a child session is over and its
     # directives are in hand (``lifecycle.parent_told_last``), and once more when
     # a chain ends or stands still (``chain_runner``). The platform closure looks

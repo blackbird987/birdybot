@@ -32,6 +32,7 @@ import sys
 import tempfile
 import time
 import traceback
+from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import MethodType, SimpleNamespace
@@ -395,8 +396,16 @@ def hold_id() -> str:
 
 def as_facts(ctx) -> dict:  # noqa: ANN001
     """What the engine decides by. The callbacks are other objects every time."""
-    return {k: v for k, v in vars(ctx).items()
-            if k not in ("messenger", "store", "runner") and not callable(v)}
+    facts = {k: v for k, v in vars(ctx).items()
+             if k not in ("messenger", "store", "runner") and not callable(v)}
+    # Whose copy stands in the thread, and what the files are called there, is the
+    # only thing about a message that waits which the two sides do not share.
+    own = asdict(facts["own"]) if facts.get("own") else {}
+    for where in ("client_id", "post_ids", "posted_by_bot", "attachments"):
+        own.pop(where, None)
+    # Every upload is parked under a name of its own.
+    own["after"] = PARKED.sub("(parked)", own.get("after", ""))
+    return facts | {"own": own}
 
 
 async def test_same_turn() -> None:

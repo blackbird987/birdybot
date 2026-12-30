@@ -24,6 +24,7 @@ from typing import Awaitable, Callable
 import discord
 
 from bot import config
+from bot.engine import pending
 from bot.platform.recording import send_line
 
 log = logging.getLogger(__name__)
@@ -672,6 +673,9 @@ class PendingImagesMixin:
                             referenced.add(str(Path(p).resolve()))
                         except OSError:
                             pass
+            # A message behind a long turn can wait longer than the TTL.
+            for entry in pending.everything():
+                referenced.update(str(Path(p).resolve()) for p in entry.image_paths)
             await asyncio.to_thread(
                 reap_pending_images, referenced, _time.time(),
             )

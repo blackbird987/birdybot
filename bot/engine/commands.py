@@ -107,9 +107,7 @@ from bot.engine.instance_cmds import (  # noqa: F401
     stop_instances,
 )
 from bot.engine.query import (  # noqa: F401
-    _enqueue_with_pending_ui,
     _execute_query,
-    _finish_pending_on_acquire,
     _run_query,
     on_text,
 )

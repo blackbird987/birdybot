@@ -50,6 +50,7 @@ from bot.platform.formatting import (
     strip_verify_blocks,
 )
 from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
+from bot.engine.cmd_state import interrupted
 from bot.engine import cut_off, live_state, nothing_new, secret_scan, waiting, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
@@ -368,6 +369,12 @@ _NOT_A_TURN_ORIGINS = frozenset({
     InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK, InstanceOrigin.PEER_ANSWER,
 })
 
+# Runs in a thread that do not have its lock, so stopping one makes no room for a
+# message that waits (bot/engine/steering.py).
+BESIDE_THE_LOCK = frozenset({
+    InstanceOrigin.RECAP, InstanceOrigin.RESOLVE_MERGE, InstanceOrigin.PEER_ANSWER,
+})
+
 # Runs that leave the thread's open /choices offer alone: the not-a-turn runs,
 # and a TL;DR, which leaves the card it was tapped on intact
 # (docs/design/tldr.md), choice row included.
@@ -631,7 +638,7 @@ async def run_instance(
     live_state.begin(ctx.runner, inst, ctx.channel_id)
     try:
         try:
-            result = await ctx.runner.run(
+            result = stopped_before_start(ctx, inst) or await ctx.runner.run(
                 inst, on_progress=on_progress, on_stall=on_stall,
                 context=ctx.effective_context,
                 sibling_context=sibling_ctx,
@@ -662,12 +669,7 @@ async def run_instance(
             )
             escaped = ctx.messenger.escape(inst.display_id())
             if result.killed_intentionally:
-                # "steered" only when a replacement run is already starting;
-                # a plain stop is a stop.
-                if result.kill_reason == "steer":
-                    icon, status, state = "", "steered", "steered"
-                else:
-                    icon, status, state = "⏹", "stopped", "killed"
+                icon, status, state = killed_words(result)
             elif result.needs_input:
                 icon, status, state = "❓", "asking a question", "asking"
             elif result.is_error:
@@ -677,7 +679,7 @@ async def run_instance(
                 if inst.origin in _FINALIZE_ORIGINS:
                     status = finalize_status(result.result_text) or status
             origin_label = _origin_label(inst.origin)
-            prefix = f"{icon} " if icon else ""
+            prefix = f"{icon.strip()} " if icon else ""
             try:
                 await edit_progress(
                     ctx.messenger, handle,
@@ -843,6 +845,28 @@ def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
     inst.error = ORPHANED_MESSAGE
     inst.finished_at = datetime.now(timezone.utc).isoformat()
     ctx.store.update_instance(inst, critical=True)
+
+
+def stopped_before_start(ctx: RequestContext, inst: Instance) -> RunResult | None:
+    """The end of a run that was interrupted before it had a process, or None.
+
+    Asked right before ``runner.run``, which forgets every earlier kill: without
+    this, an interrupt while a turn is being prepared would stop nothing.
+    """
+    if inst.origin in BESIDE_THE_LOCK or not interrupted(ctx.channel_id):
+        return None
+    return RunResult(
+        is_error=True, error_message="Stopped before it started",
+        session_id=inst.session_id, killed_intentionally=True, kill_reason="steer",
+    )
+
+
+def killed_words(result: RunResult) -> tuple[str, str, str]:
+    """Icon, word and state for the card of a run somebody stopped. "Steered" only
+    when another message takes its place: a plain stop is a stop."""
+    if result.kill_reason == "steer":
+        return "", "steered", "steered"
+    return "⏹ ", "stopped", "killed"
 
 
 async def edit_progress(

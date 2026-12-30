@@ -30,6 +30,7 @@ from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
 from bot.engine import cut_off, judge, prior_art
 from bot.engine.chain_git import _resolve_chain_repo_path
+from bot.engine.cmd_state import interrupted
 from bot.engine.step_parse import (
     _BUILD_PLAN_INJECT_MAX,
     _HIGH_PRIO_RE,
@@ -263,6 +264,9 @@ async def _check(
     ), source_msg_id=source_msg_id)
 
     if review is None:
+        if interrupted(ctx.channel_id):
+            _halt(out, row, None, "a message went first")
+            return
         if ctx.runner.holds(ctx.started_by_person):
             _halt(out, row, None, "reboot drain")
             return
@@ -331,6 +335,9 @@ async def _apply(
     ))
 
     if author is None:
+        if interrupted(ctx.channel_id):
+            _halt(out, row, None, "a message went first")
+            return
         if ctx.runner.holds(ctx.started_by_person):
             _halt(out, row, None, "reboot drain")
             return

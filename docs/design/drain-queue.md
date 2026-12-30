@@ -63,6 +63,12 @@ can be released, and the first new message to wait behind a busy thread overwrit
 1. `data/drain_queue.json`, which only a version before this one writes.
 2. Messages that were waiting behind a busy thread. They are newer than what the same
    thread had already queued, because the thread's lock is first come first served.
+   One that was sent now (`docs/design/kill-steer.md`, "Steering") goes before the others
+   of its thread. An entry carries its pictures and the person's own words along.
+   One whose words were being changed is not brought in: neither the old nor the new text
+   is known to be wanted, so its thread says so and offers the words back
+   (`boot_recovery._give_back`). On disk its prompt is empty, so an older version of the
+   bot does not send it either.
 
 The queue is written before the two files are removed. A crash in between leaves
 duplicates, which the next boot drops by id, and never a loss.

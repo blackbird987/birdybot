@@ -28,12 +28,14 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from bot import config  # noqa: E402
 from bot.discord.attachments import prepare_replayed_prompt, reap_pending_images  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
+from bot.engine import pending  # noqa: E402
 
 PASS, FAIL = 0, 0
 # Real clock, not a made-up one: the handoff case touches files through
@@ -208,10 +210,32 @@ def run_cases() -> int:
     check("the picture that came with the steer is intact", second.exists())
 
     clear_dir()
+    asyncio.run(waiting_case())
     asyncio.run(scheduling_cases())
 
     print(f"\n{PASS} passed, {FAIL} failed")
     return 1 if FAIL else 0
+
+
+async def waiting_case() -> None:
+    """A message behind a long turn can wait longer than an upload is kept."""
+    print("\n== What comes with a waiting message stays ==")
+    clear_dir()
+    waits, loose = put("waits.png", age_hours=500), put("loose.png", age_hours=500)
+    real_file = config.PENDING_PROMPTS_FILE
+    config.PENDING_PROMPTS_FILE = config.PENDING_IMAGES_DIR.parent / f"waiting-{os.getpid()}.json"
+    entry = pending.register("9000000001", None, "look at this", image_paths=[str(waits)])
+    bot = SimpleNamespace(_usage_queue_lock=asyncio.Lock(), _read_usage_queue=lambda: [])
+    try:
+        await ClaudeBot._sweep_pending_images(bot)
+        check("the picture of a waiting message is kept", waits.exists())
+        check("the one beside it goes", not loose.exists())
+        pending.clear(entry.id)
+        await ClaudeBot._sweep_pending_images(bot)
+        check("and it goes once the message had its turn", not waits.exists())
+    finally:
+        pending.clear_persisted_file()
+        config.PENDING_PROMPTS_FILE = real_file
 
 
 class _Counter:

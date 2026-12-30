@@ -2,7 +2,16 @@
 
 ## [Unreleased]
 
+### Changed
+- **A message you send now goes first.** Steer used to stop what ran and then put your message behind everything else that waited. Of two waiting messages the one you tap now goes next, and the other one after it.
+- **A chain that makes room for your message ends quietly.** One line says at which step, without the "Chain blocked" alert. A release or a merge is not stopped halfway: your message waits and the bot says why.
+
 ### Fixed
+- **Interrupting between two steps of a chain works.** There was nothing to stop at that moment, so the chain went on and your message waited until its end.
+- **A message is not lost when the turn it belonged to is interrupted before the session heard it.** It goes along with the one that interrupts.
+- **Stopping a chain while it sorts its review or while it is judged stops the chain.** It went on to build with the older review, or kept a hold nobody had decided.
+- A session whose first answer you stop keeps its memory of it, and a stopped session is no longer reminded of what it had promised.
+- Pictures with a message that waits are kept until it had its turn, also over a restart.
 - **The check after a restart no longer calls a healthy bot down when its log just rolled over.** It reads the previous log file as well, and a start that did not come up is no longer judged by the one before it.
 
 ## v0.102.74, The app tells you what is new in your Inbox (2026-12-30)

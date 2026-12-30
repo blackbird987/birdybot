@@ -377,6 +377,11 @@ async def gate_after_verify(
             # Not a verdict. None during a stop leaves the chain at this step,
             # and the next start verifies and judges again.
             return None
+        if run is not None and run.status == InstanceStatus.KILLED:
+            # Somebody stopped it, which says nothing about the work.
+            return run
+        if cmd_state.interrupted(ctx.channel_id):
+            return current
         _record_verdict(
             ctx, verdict, run=run, session_id=current.session_id,
             repo=current.repo_name, commits=commits, path="chain", round=round_no,

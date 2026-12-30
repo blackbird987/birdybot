@@ -1617,8 +1617,10 @@ async def test_guest_routes() -> None:
     check((root / "engine/step_spawn.py").read_text().count(guarded.format("source.vault_eligible")) == 2, "chain steps and resolvers re-check for a guest")
     check(guarded.format("inst.vault_eligible") in (root / "engine/instance_cmds.py").read_text(), "/retry re-checks for a guest")
     check(guarded.format("inst.vault_eligible") in (root / "app.py").read_text(), "a cooldown retry re-checks for a guest")
-    interactions_src = (root / "discord/interactions.py").read_text()
-    check("bot._guest_access(pending.user_id, channel_id)" in interactions_src, "Steer on a guest's prompt keeps the guest's access")
+    # What Steer runs is the turn that already waits, with the rights it came with
+    # (scripts/test_steering.py shows it). It must never build a new one.
+    check("RequestContext(" not in (root / "engine/steering.py").read_text()
+          and "_ctx(" not in (root / "engine/steering.py").read_text(), "Steer on a guest's prompt keeps the guest's access")
     usage = (root / "discord/usage_gate.py").read_text()
     check('"is_owner": ctx.is_owner' in usage, "the usage queue stores who asked")
     base = (root / "platform/base.py").read_text()

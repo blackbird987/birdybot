@@ -470,7 +470,7 @@ class AppInbox(AppClosing):
             | ({"attachments": names} if names else {})
             | ({"pictures": kept} if kept else {}),
         )
-        self._start_turn(self._run(thread_id, channel, words, send.note, message_ids[0], prompt, paths))
+        self._start_turn(self._run(send, client_id, channel, words, message_ids, prompt, paths, names))
         return SENT
 
     async def _post(self, channel: Any, text: str, names: Sequence[str],
@@ -505,16 +505,19 @@ class AppInbox(AppClosing):
             raise
         return [str(message.id) for message in posted]
 
-    async def _run(self, thread_id: str, channel: Any, words: _Words, note: str, message_id: str,
-                   prompt: str, paths: list[str]) -> None:
-        lookup = self._bot._forums.thread_to_project(thread_id)
+    async def _run(self, send: _Send, client_id: str, channel: Any, words: _Words,
+                   message_ids: list[str], prompt: str, paths: list[str], names: Sequence[str]) -> None:
+        lookup = self._bot._forums.thread_to_project(send.thread_id)
         if lookup is None:  # deleted while this was on its way
             raise LookupError("the thread is gone")
         try:
             await inbound.run_typed(self._bot, inbound.Said(
                 channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
-                access=OWNER, text=prompt, note=note, image_paths=paths,
-                typed=words.typed, spoken=words.spoken, message_id=message_id, logged=True,
+                access=OWNER, text=prompt, note=send.note, image_paths=paths,
+                typed=words.typed, spoken=words.spoken, message_id=message_ids[0], logged=True,
+                client_id=client_id, post_ids=message_ids,
+                files=[{"name": name, "size": len(p.data), "kind": "picture"}
+                       for name, p in zip(names, send.pictures, strict=True)],
             ), *lookup)
         finally:
             # Not deleted here: a steered or later turn may still read them.

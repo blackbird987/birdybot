@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 
 from bot import config
+from bot.engine.turn_lock import TurnLock
 from bot.platform.base import RequestContext
 
 log = logging.getLogger(__name__)
@@ -18,14 +18,23 @@ _shutdown_fn = None
 
 # --- Per-channel query queue (prevents concurrent queries in same session) ---
 
-_channel_locks: dict[str, asyncio.Lock] = {}
+_channel_locks: dict[str, TurnLock] = {}
 
 
-def _get_channel_lock(channel_id: str) -> asyncio.Lock:
+def _get_channel_lock(channel_id: str) -> TurnLock:
     """Get or create a per-channel lock for serializing queries."""
     if channel_id not in _channel_locks:
-        _channel_locks[channel_id] = asyncio.Lock()
+        _channel_locks[channel_id] = TurnLock()
     return _channel_locks[channel_id]
+
+
+def interrupted(channel_id: str) -> bool:
+    """Whether the turn that has this thread was told to make room for a message.
+
+    A chain and a helper look here between two runs, when there is nothing to kill.
+    """
+    lock = _channel_locks.get(str(channel_id))
+    return lock is not None and lock.interrupted()
 
 
 def init(start_time: float, cli_version: str, shutdown_fn=None) -> None:

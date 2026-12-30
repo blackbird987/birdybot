@@ -109,6 +109,11 @@ def _can_start_session(bot: ClaudeBot, channel: Any) -> bool:
     )
 
 
+def _file_kind(attachment: discord.Attachment) -> str:
+    family = (attachment.content_type or "").partition("/")[0]
+    return {"image": "picture", "audio": "voice"}.get(family, "file")
+
+
 async def _said(
     message: discord.Message, access: AccessResult, door: secret_door.DoorResult,
     text: str, image_paths: list[str], shown: list[tuple[int, Path]],
@@ -128,6 +133,8 @@ async def _said(
         spoken=list(spoken),
         message_id=str(message.id),
         attachments=[a.filename for a in message.attachments if a.filename],
+        files=[{"name": a.filename, "size": a.size, "kind": _file_kind(a)}
+               for a in message.attachments if a.filename],
         pictures=await picture_store.copies(shown),
         env_summary=door.env_summary,
         test_webhook=bool(getattr(message, "webhook_id", None)),
