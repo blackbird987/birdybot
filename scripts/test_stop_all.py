@@ -70,7 +70,7 @@ class _Store:
     def list_instances(self, all_=False):
         return list(self.instances.values())
 
-    def update_instance(self, inst, critical=False):
+    def update_instance(self, inst, critical=False, wait=False):
         self.updates.append(inst.id)
 
     def get_instance(self, inst_id):

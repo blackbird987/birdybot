@@ -84,7 +84,7 @@ class _Store:
     def get_instance(self, _id: str) -> Instance:
         return self.inst
 
-    def update_instance(self, inst: Instance, critical: bool = False) -> None:
+    def update_instance(self, inst: Instance, critical: bool = False, wait: bool = False) -> None:
         pass
 
     def list_instances(self, *a, **kw):  # noqa: ANN002, ANN003

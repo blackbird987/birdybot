@@ -121,7 +121,7 @@ class _Store:
     def create_instance(self, **kw):  # noqa: ANN003, ANN201
         return self.inst
 
-    def update_instance(self, inst, critical=False):  # noqa: ANN001
+    def update_instance(self, inst, critical=False, wait=False):  # noqa: ANN001
         pass
 
 
