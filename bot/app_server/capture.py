@@ -75,6 +75,7 @@ class Message:
     button: str | None            # the action behind it
     attachments: tuple[dict, ...]  # name, size and kind
     client_id: str | None         # when it came from the app
+    post_id: str | None           # its message in Discord, as the log names it
     by: str | None                # the name of somebody else than the owner
     changing: bool
     sent_now: bool                # it goes as soon as what runs has stopped
@@ -261,6 +262,7 @@ def _messages() -> list[Message]:
             words=own.words if own else "", button=e.callback_action,
             attachments=tuple(map(dict, own.attachments)) if own else (),
             client_id=own.client_id if own else None,
+            post_id=own.post_ids[0] if own and own.post_ids else None,
             by=None if e.is_owner else e.user_name or "Somebody else",
             changing=e.state == pending.HELD, sent_now=e.steered,
             can_change=steering.can_change(e))

@@ -487,6 +487,8 @@ export interface WaitingMessage {
   by: string | null;
   /** The id this app sent it under. */
   client_id: string | null;
+  /** Its event in the log is about this message. Left out by a bot from before this field. */
+  message_id?: string | null;
   /** `next`: it was sent now and goes when what runs has stopped. `changing`: it stays until its new words are in. */
   state: "waiting" | "next" | "changing";
   can: ("send_now" | "cancel_waiting" | "change")[];

@@ -1,11 +1,13 @@
 import { ArrowUp, LoaderCircle, Mic, Square } from "lucide-react";
-import { type ReactNode, type RefObject, use, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import type { InterruptOffer } from "../../contract";
 import { bytesOf, MAX_BYTES } from "../lib/clips";
 import type { ThreadView } from "../lib/data";
 import { LoginContext, useOutbox } from "../lib/login";
 import { useHere, useLeave, useSentNote } from "../lib/note";
 import { type About, type Delivered, MAX_CHARS, type Unsent } from "../lib/outbox";
 import { projectColor } from "../lib/project";
+import { lossOf } from "../lib/queue";
 import { UNKNOWN } from "../lib/refused";
 import { parseRoute, placeHref, replaceAddress } from "../lib/router";
 import { cn } from "../lib/utils";
@@ -68,8 +70,11 @@ function useAboveKeyboard(bar: RefObject<HTMLElement | null>) {
   }, [bar]);
 }
 
+/** The keyboard stays when it was there, and does not come when it was not. */
+const keepKeyboard = (event: MouseEvent) => event.preventDefault();
+
 /** The bar at the bottom of a page where you write. `to`: see `Outbox`, and `useSent` for where sending leads. */
-export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, outdated }: {
+export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, busy = null, outdated }: {
   to: string;
   about: About;
   placeholder: string;
@@ -83,6 +88,8 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   before?: ReactNode;
   /** Whether the bot can write out voice. Left out as long as that is not known. */
   hears?: boolean;
+  /** The session does something now, so what you send waits, or stops that. */
+  busy?: InterruptOffer | null;
   outdated: boolean;
 }) {
   const outbox = use(LoginContext)?.outbox;
@@ -92,11 +99,25 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   const picker = usePicker(add);
   const dropping = useDropped(add);
   const [text, setText] = useState(() => (outbox && (outbox.draft(to) || start)) ?? "");
+  // Words you had sent can come back into it from the page above.
+  const back = useOutbox((from) => from.timesPutBack(to), 0);
+  const [known, setKnown] = useState(back);
+  if (outbox && known !== back) {
+    setKnown(back);
+    setText(outbox.draft(to));
+  }
   const bar = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const costs = useId();
   /** Send was tapped, and the clip you were saying is not there yet. */
   const ending = useRef(false);
   useAboveKeyboard(bar);
+  const first = useRef(back);
+  useEffect(() => {
+    if (first.current === back) return;
+    first.current = back;
+    field.current?.focus();
+  }, [back]);
   // As high as the text, up to what the class allows.
   useLayoutEffect(() => {
     if (!field.current) return;
@@ -110,11 +131,12 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   const tooMuch = bytesOf(voice.clips) + bytesOf(pictures) > MAX_BYTES;
   const nothing = words === "" && voice.clips.length + pictures.length === 0 && voice.state !== "recording";
   const cannotSend = !outbox || nothing || tooLong || tooMuch || adding > 0 || voice.state === "asking";
+  const choose = busy !== null && !nothing;
   const write = (next: string) => {
     setText(next);
     outbox?.keepDraft(to, next);
   };
-  const send = async () => {
+  const send = async (interrupt = false) => {
     if (cannotSend || ending.current) return;
     // What you are saying goes along. When there is nothing to keep of it, you decide again.
     if (voice.state === "recording") {
@@ -124,7 +146,7 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
     }
     // Either may have changed while you were still talking.
     if (outbox.adding(to).count > 0 || bytesOf(outbox.draftClips(to)) + bytesOf(outbox.draftPictures(to)) > MAX_BYTES) return;
-    sent(outbox.send(to, about, words));
+    sent(outbox.send(to, about, words, interrupt));
     write("");
   };
   return (
@@ -213,18 +235,41 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
               )}
             </Button>
           )}
-          <Button
-            variant="icon"
-            aria-label="Send"
-            disabled={cannotSend}
-            // The keyboard stays when it was there, and does not come when it was not.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => void send()}
-            className="rounded-full bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:bg-white/8 disabled:text-muted-foreground disabled:opacity-100 [&>svg]:size-5"
-          >
-            <ArrowUp aria-hidden strokeWidth={2.4} />
-          </Button>
+          {!choose && (
+            <Button
+              variant="icon"
+              aria-label="Send"
+              disabled={cannotSend}
+              onMouseDown={keepKeyboard}
+              onClick={() => void send()}
+              className="rounded-full bg-foreground text-background hover:bg-foreground/90 hover:text-background disabled:bg-white/8 disabled:text-muted-foreground disabled:opacity-100 [&>svg]:size-5"
+            >
+              <ArrowUp aria-hidden strokeWidth={2.4} />
+            </Button>
+          )}
         </div>
+        {choose && (
+          <div className="space-y-2.5 px-2.5 pt-1.5 pb-2.5">
+            <p id={costs} className="px-1.5 text-sm text-medium wrap-anywhere empty:hidden">
+              {busy.allowed ? lossOf(busy) && `If you interrupt: ${lossOf(busy)}` : busy.why}
+            </p>
+            <div className="flex flex-wrap gap-[0.5625rem] *:min-w-fit *:flex-1">
+              <Button variant="primary" disabled={cannotSend} onMouseDown={keepKeyboard} onClick={() => void send()}>
+                Send after this
+              </Button>
+              {busy.allowed && (
+                <Button
+                  aria-describedby={costs}
+                  disabled={cannotSend}
+                  onMouseDown={keepKeyboard}
+                  onClick={() => void send(true)}
+                >
+                  Interrupt now
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </footer>
   );
@@ -237,6 +282,7 @@ export const Composer = ({ view, outdated, floating }: { view: ThreadView; outda
     about={view.thread}
     placeholder="Message"
     hears={view.voice}
+    busy={view.interrupt ?? null}
     outdated={outdated}
     floating={floating}
     before={<SessionSettings view={view} />}
@@ -246,11 +292,15 @@ export const Composer = ({ view, outdated, floating }: { view: ThreadView; outda
 const NOTHING: readonly Unsent[] = [];
 const NONE: ReadonlySet<string> = new Set();
 
-/** What you sent from here, until the thread itself has it. `arrived` is what it has. */
-export function OnTheWay({ to, about, arrived = NONE }: {
+/**
+ * What you sent from here, until the thread itself has it. `arrived` is what it
+ * has, and `waiting` what still waits there: new words for one of those are with it.
+ */
+export function OnTheWay({ to, about, arrived = NONE, waiting = NONE }: {
   to: string;
   about: About;
   arrived?: ReadonlySet<string>;
+  waiting?: ReadonlySet<string>;
 }) {
   const outbox = use(LoginContext)?.outbox;
   const sent = useSent(to, about);
@@ -259,19 +309,23 @@ export function OnTheWay({ to, about, arrived = NONE }: {
     const over = all.filter((message) => arrived.has(message.id));
     if (over.length > 0) outbox?.remove(to, over.map((message) => message.id));
   }, [outbox, to, arrived, all]);
-  const waiting = all.filter((message) => !arrived.has(message.id));
-  if (!outbox || waiting.length === 0) return null;
+  const left = all.filter(({ id, rewords }) => !arrived.has(id) && !(rewords && waiting.has(rewords.message)));
+  if (!outbox || left.length === 0) return null;
   return (
     <section aria-label="Sent from here" className="space-y-[1.125rem] pt-5">
-      {waiting.some(({ state }) => state === "held" || state === "failed") && <Checking />}
-      {waiting.map((message) => (
-        <Waiting
+      {left.some(({ state }) => state === "held" || state === "failed") && <Checking />}
+      {left.map((message) => (
+        <Sending
           key={message.id}
           to={to}
           message={message}
           repo={about.repo}
           retry={() => sent(outbox.retry(to, message.id))}
           remove={() => outbox.remove(to, [message.id])}
+          putBack={() => {
+            outbox.putBack(to, message.text);
+            outbox.remove(to, [message.id]);
+          }}
           leaveOut={(partId) => outbox.leaveOut(to, message.id, partId)}
         />
       ))}
@@ -285,15 +339,17 @@ function Checking() {
   return null;
 }
 
-function Waiting({ to, message, repo, retry, remove, leaveOut }: {
+function Sending({ to, message, repo, retry, remove, putBack, leaveOut }: {
   to: string;
   message: Unsent;
   repo: string;
   retry: () => void;
   remove: () => void;
+  /** For new words that came too late for the message they were for. */
+  putBack: () => void;
   leaveOut: (partId: string) => void;
 }) {
-  const { text, clips, pictures, state, problem } = message;
+  const { text, clips, pictures, state, rewords } = message;
   const root = useRef<HTMLDivElement>(null);
   // You just sent it, so that is where you want to be. Not when you come back to an old one.
   const [fresh] = useState(state === "sending");
@@ -323,33 +379,45 @@ function Waiting({ to, message, repo, retry, remove, leaveOut }: {
           <Previews label="Pictures" pictures={pictures} remove={state === "failed" ? leaveOut : undefined} />
         )}
       </div>
-      <div role="status" className="max-w-full text-[0.8125rem] text-muted-foreground">
-        {state === "sending" && (clips.length > 0 ? "Sending, and the bot writes out your voice" : "Sending")}
-        {state === "sent" && "Sent"}
-        {state === "failed" && (
-          <p className="flex items-start gap-1.5 text-medium">
-            <StatusIcon status={statusOf("failed")} hidden className="mt-px size-4" />
-            <span className="min-w-0 wrap-anywhere">
-              {problem !== UNKNOWN && <span className="font-semibold text-foreground">Not sent. </span>}
-              {problem}
-            </span>
-          </p>
-        )}
-        {state === "held" && (
-          <p className="flex items-start gap-1.5 text-medium">
-            <StatusIcon status={statusOf("waiting")} hidden className="mt-px size-4" />
-            <span className="min-w-0 wrap-anywhere">{heldText(message)}</span>
-          </p>
-        )}
-      </div>
+      <SendState message={message} />
       {state === "held" && <HeldChoices to={to} message={message} className="items-end" />}
       {(state === "failed" || state === "held") && (
         <div className="flex flex-wrap justify-end gap-2">
-          <Button onClick={retry}>Try again</Button>
+          {rewords ? (
+            <Button onClick={putBack}>Put it back in the field</Button>
+          ) : (
+            <Button onClick={retry}>Try again</Button>
+          )}
           <Button variant="ghost" onClick={remove}>
             Remove
           </Button>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** How far it is, or why it did not get there. */
+export function SendState({ message }: { message: Unsent }) {
+  const { clips, state, problem } = message;
+  return (
+    <div role="status" className="max-w-full text-[0.8125rem] text-muted-foreground">
+      {state === "sending" && (clips.length > 0 ? "Sending, and the bot writes out your voice" : "Sending")}
+      {state === "sent" && "Sent"}
+      {state === "failed" && (
+        <p className="flex items-start gap-1.5 text-medium">
+          <StatusIcon status={statusOf("failed")} hidden className="mt-px size-4" />
+          <span className="min-w-0 wrap-anywhere">
+            {problem !== UNKNOWN && <span className="font-semibold text-foreground">Not sent. </span>}
+            {problem}
+          </span>
+        </p>
+      )}
+      {state === "held" && (
+        <p className="flex items-start gap-1.5 text-medium">
+          <StatusIcon status={statusOf("waiting")} hidden className="mt-px size-4" />
+          <span className="min-w-0 wrap-anywhere">{heldText(message)}</span>
+        </p>
       )}
     </div>
   );

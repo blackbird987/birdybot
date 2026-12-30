@@ -1619,6 +1619,13 @@
           ],
           "description": "The id this app sent it under."
         },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its event in the log is about this message. Left out by a bot from before this field."
+        },
         "state": {
           "type": "string",
           "enum": [

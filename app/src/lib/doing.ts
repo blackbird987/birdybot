@@ -85,6 +85,9 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
 /** Opens a field for it, so nothing is said while it is done. */
 export const RENAME: Words = { label: "Rename", asking: "", going: "" };
 
+/** Opens a field too, for a message that waits. */
+export const CHANGE: Words = { label: "Change", asking: "", going: "" };
+
 /** Only for the owner's own lists. The bot does not offer them one by one, they can always be done. */
 export const MARK = {
   pin: { label: "Pin", asking: "Pinning", going: "Pinned" },

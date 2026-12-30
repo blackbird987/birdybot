@@ -696,7 +696,7 @@ class World:
                 {"name": plain_line(str(a.get("name") or ""), LINE_CHARS), "size": a.get("size"),
                  "kind": a.get("kind") or "file"} for a in message.attachments],
             "by": plain_line(message.by, LINE_CHARS) if message.by else None,
-            "client_id": message.client_id,
+            "client_id": message.client_id, "message_id": message.post_id,
             "state": "changing" if message.changing else "next" if message.sent_now else "waiting",
             "can": list(offers.for_message(self._cap, message)),
         }

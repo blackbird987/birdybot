@@ -6,6 +6,7 @@ import type {
 import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { olderItems } from "./older";
 import { useKept, usePageMemory } from "./pages";
+import { withoutWaiting } from "./queue";
 import type { PicturePlace, RowPlace, Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
@@ -288,7 +289,11 @@ export function useThread(id: string): Loaded<ThreadView | null> {
 
   const events = page?.events;
   const live = page?.live ?? null;
-  const logged = useMemo(() => settleRuns(foldThread(events ?? []), live), [events, live]);
+  const waiting = page?.waiting;
+  const logged = useMemo(
+    () => withoutWaiting(settleRuns(foldThread(events ?? []), live), waiting ?? []),
+    [events, live, waiting],
+  );
   const items = useMemo(() => {
     if (inLog || !old) return logged;
     // What came in while the first page was read can be in both.

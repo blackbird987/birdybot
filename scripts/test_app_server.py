@@ -2889,6 +2889,11 @@ async def test_steering() -> None:
             got = await phone.send(to, body(text="Again", revision=was["revision"]))
             check(got[0] == 409 and got[1]["error"]["code"] == "stale", "over words that changed meanwhile it is refused", got)
 
+            s.waits(two, f"Not a secret: {KEY}", 1, pending_id="1k")
+            masked = (await waiting_())["1k"]
+            check(KEY not in masked["text"] and masked["can"] == ["send_now", "cancel_waiting"], "words that are not shown whole can't be changed: what would come back is not what they say", masked)
+            check((await phone.send(f"{two}/action", body(action="cancel_waiting", target="1k")))[0] == 200, "but cancelled")
+
             tap = body(action="send_now", target="1b")
             check([(await phone.send(f"{two}/action", tap))[0] for _ in range(2)] == [200, 200] and list(await waiting_()) == ["1b", "1a"], "one is sent now, and goes first")
             check((await phone.send(f"{two}/action", body(action="send_now", target="1b")))[0] == 409, "which can be done once")

@@ -160,6 +160,14 @@ Addresses:
   states by `message_id`.
 - An `inbound` event with a `client_id` was sent from the app. Its bubble goes
   away when that event arrives, and not before.
+- A message in `waiting` has its event in the log already. It is shown where it can still
+  be changed, so `src/lib/queue.ts` leaves it out of the conversation, and what this
+  device has on its way goes by the `client_id` in either. One message is on the page once.
+- New words for a waiting message go through the outbox like a message of their own
+  (`rewords`), so they survive a reload and a second try is the same request. When they
+  come too late they are offered back in the field, never dropped.
+- `interrupt` in a page decides between one Send button and two. Without that field, from
+  an older bot, there is one, and nothing is ever asked to stop what runs.
 - `edit`, `delete` and `buttons_removed` mean the bot tried, not that Discord
   did it.
 - A crash leaves a run without an end, so only a page's `live` says what runs

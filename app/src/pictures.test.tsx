@@ -1,6 +1,6 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ThreadResponse } from "../contract";
+import type { InterruptOffer, ThreadResponse } from "../contract";
 import { fakeId, NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { busyHome, summaries } from "../fixtures/home";
@@ -34,6 +34,7 @@ let uploads: Upload[];
 let texts: unknown[];
 let reply: () => Answer | Promise<Answer>;
 let hears: boolean;
+let busy: InterruptOffer | null;
 let database: ReturnType<typeof fakeIndexedDB>;
 /** The addresses of pictures that are shown. */
 let urls: Map<string, Blob>;
@@ -82,6 +83,7 @@ beforeEach(() => {
   urls = new Map();
   reply = () => sent;
   hears = true;
+  busy = null;
   gate = Promise.resolve();
   sizes = [[JPEG, 4000, 3000], [PNG, 1080, 2340], [GIF, 320, 200], [WEBP, 800, 600]];
   weigh = () => 100;
@@ -135,7 +137,7 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
   if (path === "home") return { body: busyHome };
   if (path === `repos/${RESULTS_REPO}`) return { body: { ...(await fixtureData.repo(RESULTS_REPO)), voice: hears } };
   if (path.startsWith(`threads/${TALK.id}?`)) {
-    return { body: { ...((await fixtureData.thread(TALK.id, { limit: 300 })) as ThreadResponse), voice: hears } };
+    return { body: { ...((await fixtureData.thread(TALK.id, { limit: 300 })) as ThreadResponse), voice: hears, interrupt: busy } };
   }
   return refuse(404, "not_found", "The bot has nothing with this id.");
 }
@@ -503,5 +505,18 @@ it("keeps the voice clips of a browser from before there were pictures", async (
   await waitFor(() => expect(uploads).toHaveLength(1));
   expect(uploads[0]!.parts.map(([name, , says]) => [name, says])).toEqual([
     ["clip", "from before"], ["picture", "2560x1920 one at 0,0 2560x1920"],
+  ]);
+});
+
+it("says in front of the pictures that they interrupt what runs", async () => {
+  busy = { allowed: true, why: null, lost: [] };
+  await enter();
+  pick(file(`${JPEG}|one`));
+  await ready(1);
+  press("Interrupt now");
+  await waitFor(() => expect(uploads).toHaveLength(1));
+  expect(uploads[0]!.path).toBe(`threads/${TALK.id}/voice/ID`);
+  expect(uploads[0]!.parts.map(([name, , says]) => [name, says])).toEqual([
+    ["how", '{"interrupt":true}'], ["picture", "2560x1920 one at 0,0 2560x1920"],
   ]);
 });

@@ -3,7 +3,8 @@
 ## [Unreleased]
 
 ### Added
-- **The app's server can change, cancel and send now what waits, and interrupt what runs with a new message.** The same steps as Steer and Cancel in Discord, and the first answer wins: a message is changed, cancelled or started, never two of them.
+- **While a session works, the app has two ways to send: "Send after this" and "Interrupt now".** When interrupting breaks more than what runs (a chain, a helper of another session), the app says so above the button. During a release or a merge there is only the first, with the reason. Ctrl+Enter always waits.
+- **What waits stands under the conversation, with Change, Send now and Cancel.** The same steps as Steer and Cancel in Discord, and the first answer wins: a message is changed, cancelled or started, never two of them. Cancel offers the words back in the field, and new words that come too late are kept.
 - **New words for a waiting message go past the same check for keys as a new one.** While the bot asks about them the old words do not go out either. After a restart neither starts by itself, and the thread gives you the words back.
 - The conversation shows what holds now, with "Edited" or "Cancelled", and the copy in Discord follows.
 

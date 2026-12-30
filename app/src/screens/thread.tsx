@@ -17,6 +17,7 @@ import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
 import { Viewer } from "../components/viewer";
+import { Waiting } from "../components/waiting";
 import { type Before, type ThreadView, useData, useThread } from "../lib/data";
 import { costOf, dollars, threadFacts } from "../lib/facts";
 import {
@@ -503,10 +504,17 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
   const { thread, live, items, actions } = view;
   const acting = useActing(act, sessionOffer(actions));
   const turns = groupTurns(items);
+  const { waiting } = view;
+  /** What the bot has of what was sent from here, and what of all of that still waits. */
   const arrived = useMemo(
-    () => new Set(items.flatMap((item) => (item.type === "said" && item.clientId !== null ? [item.clientId] : []))),
-    [items],
+    () =>
+      new Set([
+        ...items.flatMap((item) => (item.type === "said" && item.clientId !== null ? [item.clientId] : [])),
+        ...(waiting ?? []).flatMap((message) => message.client_id ?? []),
+      ]),
+    [items, waiting],
   );
+  const queued = useMemo(() => new Set(waiting?.map((message) => message.id)), [waiting]);
   const whole = useFirstWhole(turns);
   const last = turns.at(-1);
   // It can have started on an earlier page, and then there is no run to put it with.
@@ -536,7 +544,8 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
           <StopRun />
         </section>
       )}
-      <OnTheWay to={thread.id} about={thread} arrived={arrived} />
+      <Waiting view={view} />
+      <OnTheWay to={thread.id} about={thread} arrived={arrived} waiting={queued} />
       <ThreadEnd view={view} />
       <Facts view={view} />
     </main>

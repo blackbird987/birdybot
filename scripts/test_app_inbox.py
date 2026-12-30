@@ -1805,6 +1805,11 @@ async def test_waiting() -> None:
         await s.inbox.change(T, new_id(), entry.id, entry.revision, "short again")
         await asyncio.sleep(0.05)
         check(sum(bool(m) for m in thread.said()) == 2, "and a short one fewer", thread.said())
+        masked = await waits(s, "never shown whole")
+        masked.own.words = f"use {KEY}"
+        check(await refused(s.inbox.change(T, new_id(), masked.id, masked.revision, "new words")) == "stale" and masked.state == "waiting", "words the app can't show whole can't be changed there either")
+        await s.inbox.act(T, new_id(), "cancel_waiting", masked.id)
+        await asyncio.sleep(0.05)
         thread.stuck = True
         await s.inbox.change(T, new_id(), entry.id, entry.revision, "the last words")
         await asyncio.sleep(0.05)

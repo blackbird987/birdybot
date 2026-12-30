@@ -38,6 +38,10 @@ export interface Unsent extends About {
   pictures: readonly Picture[];
   /** What the session it starts gets. They belong to the message, so another try asks for the same. */
   settings: ChosenSettings;
+  /** It stops what the session does then. Another try asks for the same. */
+  interrupt: boolean;
+  /** These are other words for a message that waits, and nothing new to the session. */
+  rewords: Reworded | null;
   /** Milliseconds, on this device's clock. */
   at: number;
   /** `held`: it may hold a secret, and the bot asks about it first. */
@@ -46,6 +50,12 @@ export interface Unsent extends About {
   problem: string | null;
   /** What the bot asks while it is held. Null when it can't say that yet. */
   question: HoldQuestion | null;
+}
+
+/** A message that waits, as it was when its words were changed here. */
+export interface Reworded {
+  message: string;
+  revision: number;
 }
 
 /** One of them, with where it goes. */
@@ -71,7 +81,9 @@ export interface Outbox {
   /** The same list again as long as nothing changed. */
   of(to: string): readonly Unsent[];
   /** With the clips, pictures and settings of the draft, which has none after that. Never rejects: why it failed is in `of`. */
-  send(to: string, about: About, text: string): Promise<Delivered>;
+  send(to: string, about: About, text: string, interrupt?: boolean): Promise<Delivered>;
+  /** Other words for one that waits, sent like a message of their own. Gone from here once the bot has them. */
+  reword(to: string, about: About, what: Reworded, text: string): Promise<Delivered>;
   /** The same message once more. */
   retry(to: string, id: string): Promise<Delivered>;
   remove(to: string, ids: readonly string[]): void;
@@ -94,6 +106,10 @@ export interface Outbox {
   /** What is in the text box and was not sent. */
   draft(to: string): string;
   keepDraft(to: string, text: string): void;
+  /** Puts words you had sent back in the text box, after what is in it. */
+  putBack(to: string, text: string): void;
+  /** How often that was done: another number says that the draft changed under the text box. */
+  timesPutBack(to: string): number;
   /** The clips that go with it. The same list like with `of`. */
   draftClips(to: string): readonly Clip[];
   /** One more of them, just recorded. */
@@ -160,7 +176,13 @@ const settingsIn = (value: unknown): ChosenSettings => {
   return Object.fromEntries(SETTINGS.flatMap(({ name }) => (typeof all[name] === "string" ? [[name, all[name]]] : [])));
 };
 
-/** Those from before this app kept a title, clips, pictures or settings still go where they were going. */
+const rewordsIn = (value: unknown): Reworded | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const { message, revision } = value as Partial<Record<keyof Reworded, unknown>>;
+  return typeof message === "string" && typeof revision === "number" ? { message, revision } : null;
+};
+
+/** Those from before this app kept all of it still go where they were going. */
 const whole = (message: Unsent): Unsent => ({
   ...message,
   title: message.title ?? "",
@@ -168,6 +190,8 @@ const whole = (message: Unsent): Unsent => ({
   clips: clipsIn(message.clips),
   pictures: picturesIn(message.pictures),
   settings: settingsIn(message.settings),
+  interrupt: message.interrupt === true,
+  rewords: rewordsIn(message.rewords),
   question: message.question ?? null,
 });
 
@@ -202,7 +226,7 @@ type Answer = SentResponse & { thread_id?: string };
 const same = (a: HoldQuestion | null, b: HoldQuestion | null): boolean => a?.hold === b?.hold;
 
 /** What the bot gets to see of a message, next to what goes with it. */
-export type Outgoing = Pick<Unsent, "id" | "text" | "settings">;
+export type Outgoing = Pick<Unsent, "id" | "text" | "settings" | "interrupt" | "rewords">;
 
 /** What goes with a message, in the order it was added in. */
 export interface Parts {
@@ -229,6 +253,7 @@ export function createOutbox(
   const adding = new Map<string, Adding>();
   /** And for `draftSettings`. */
   const chosen = new Map<string, ChosenSettings>();
+  const backs = new Map<string, number>();
   /** Messages this page is waiting for an answer about. */
   const inFlight = new Set<string>();
   /** By thread, what the bot took from this page a moment ago. */
@@ -337,6 +362,11 @@ export function createOutbox(
   function arrived(to: string, message: Unsent, { state, at, question, thread_id: thread = to }: Answer): string {
     const { id, title, repo } = message;
     const now: Unsent = { ...message, state, problem: null, question };
+    if (state === "sent" && message.rewords) {
+      // The message they are for is in the thread already, and says them now.
+      change(to, (list) => list.filter((m) => m.id !== id));
+      return to;
+    }
     if (state === "sent") {
       went({ threadId: thread, title, repo, at });
       void sounds.drop(message.clips.map((clip) => clip.id));
@@ -405,6 +435,17 @@ export function createOutbox(
   const everything = (): Addressed[] =>
     storage.under(UNSENT).flatMap((to) => of(to).map((m) => ({ ...m, to }))).sort((a, b) => a.at - b.at);
 
+  /** Puts it on the list and sends it. */
+  function start(to: string, message: Pick<Unsent, "title" | "repo" | "text"> & Partial<Unsent>): Promise<Delivered> {
+    const whole: Unsent = {
+      clips: [], pictures: [], settings: {}, interrupt: false, rewords: null, ...message, id: newId(), at: Date.now(),
+      state: "sending", problem: null, question: null,
+    };
+    inFlight.add(whole.id);
+    change(to, (list) => [...list, whole]);
+    return deliver(to, whole);
+  }
+
   const isStuck = ({ state }: Unsent) => state === "failed" || state === "held";
 
   return {
@@ -438,25 +479,26 @@ export function createOutbox(
           ...taken,
           // From an ask screen there is no thread yet, so there is nothing to show as working.
           ...everything()
-            .filter((m) => m.state === "sending" && /^\d+$/.test(m.to))
+            .filter((m) => m.state === "sending" && m.rewords === null && /^\d+$/.test(m.to))
             .map(({ to, title, repo }) => [to, { threadId: to, title, repo, at: null }] as const),
         ]).values(),
       ]),
     went,
-    async send(to, { title, repo }, text) {
-      const [clips, pictures] = [loadClips(to), loadPictures(to)];
-      const message: Unsent = {
-        title, repo, id: newId(), text, clips, pictures, settings: loadSettings(to), at: Date.now(), state: "sending",
-        problem: null, question: null,
-      };
+    async send(to, { title, repo }, text, interrupt = false) {
+      const [clips, pictures, settings] = [loadClips(to), loadPictures(to), loadSettings(to)];
       sweep();
-      inFlight.add(message.id);
-      change(to, (list) => [...list, message]);
+      const sent = start(to, { title, repo, text, clips, pictures, settings, interrupt });
       if (clips.length > 0) changeClips(to, () => []);
       if (pictures.length > 0) changePictures(to, () => []);
       changeAdding(to, { notice: null });
-      if (Object.keys(message.settings).length > 0) keepSettings(to, {});
-      return deliver(to, message);
+      if (Object.keys(settings).length > 0) keepSettings(to, {});
+      return sent;
+    },
+    async reword(to, { title, repo }, rewords, text) {
+      // Those that did not get through are for the same message, so these come in their place.
+      const before = load(to).filter((m) => m.rewords?.message === rewords.message && !inFlight.has(m.id));
+      if (before.length > 0) change(to, (list) => list.filter((m) => !before.some(({ id }) => id === m.id)));
+      return start(to, { title, repo, text, rewords });
     },
     async retry(to, id) {
       const message = load(to).find((m) => m.id === id);
@@ -481,6 +523,13 @@ export function createOutbox(
     },
     draft: (to) => storage.read(DRAFT + to) ?? "",
     keepDraft: (to, text) => storage.write(DRAFT + to, text === "" ? null : text),
+    putBack(to, text) {
+      const draft = storage.read(DRAFT + to) ?? "";
+      storage.write(DRAFT + to, draft.trim() === "" ? text : `${draft.trimEnd()}\n\n${text}`);
+      backs.set(to, (backs.get(to) ?? 0) + 1);
+      tell();
+    },
+    timesPutBack: (to) => backs.get(to) ?? 0,
     draftClips(to) {
       let clips = drafted.get(to);
       if (!clips) drafted.set(to, (clips = loadClips(to)));

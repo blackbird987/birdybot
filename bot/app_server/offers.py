@@ -21,6 +21,7 @@ from bot.app_server.capture import Capture, Message, Run
 from bot.app_server.resting import Rests
 from bot.claude.types import InstanceStatus
 from bot.engine.waiting import _NOT_A_TURN, WaitingItem
+from bot.platform.redact import redact_secrets
 
 More = Literal["start_now", "stop_waiting", "queue", "retry", "continue", "resume", "resolve", "close", "branch"]
 # What can be done about a message that waits for the thread to be free.
@@ -95,14 +96,17 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
 
 
 def for_message(cap: Capture, message: Message) -> tuple[OnMessage, ...]:
-    """``send_now`` only while there is something to interrupt that may be."""
+    """``send_now`` only while there is something to interrupt that may be. And
+    ``change`` only when the app shows the words as they are: what it does not
+    show would be gone from them after a change."""
     if message.changing:
         return ("cancel_waiting",)
     now = cap.interrupts.get(message.thread_id)
     found: list[OnMessage] = []
     if now and now.allowed and not message.sent_now:
         found.append("send_now")
-    if message.can_change and len(message.words) <= MESSAGE_CHARS:
+    if (message.can_change and len(message.words) <= MESSAGE_CHARS
+            and redact_secrets(message.words) == message.words):
         found.append("change")
     return (*found, "cancel_waiting")
 

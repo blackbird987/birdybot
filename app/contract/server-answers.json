@@ -9227,6 +9227,7 @@
      ],
      "by": null,
      "client_id": "message-0000000041",
+     "message_id": null,
      "state": "waiting",
      "can": [
       "send_now",
@@ -9243,6 +9244,7 @@
      "attachments": [],
      "by": null,
      "client_id": null,
+     "message_id": null,
      "state": "waiting",
      "can": [
       "send_now",
@@ -9388,6 +9390,7 @@
      "attachments": [],
      "by": null,
      "client_id": null,
+     "message_id": null,
      "state": "next",
      "can": [
       "change",
@@ -9403,6 +9406,7 @@
      "attachments": [],
      "by": "Robin",
      "client_id": null,
+     "message_id": null,
      "state": "waiting",
      "can": [
       "send_now",
@@ -9418,6 +9422,7 @@
      "attachments": [],
      "by": null,
      "client_id": null,
+     "message_id": null,
      "state": "changing",
      "can": [
       "cancel_waiting"
@@ -9432,6 +9437,7 @@
      "attachments": [],
      "by": null,
      "client_id": null,
+     "message_id": null,
      "state": "waiting",
      "can": [
       "send_now",
@@ -9578,6 +9584,7 @@
      "attachments": [],
      "by": null,
      "client_id": null,
+     "message_id": null,
      "state": "waiting",
      "can": [
       "change",

@@ -34,6 +34,7 @@ interface MessageItem extends Item {
 
 export interface SaidItem extends MessageItem {
   type: "said";
+  messageId: string | null;
   actor: Actor;
   source: string;
   automated: boolean;
@@ -224,6 +225,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
           {
             ...message(),
             type: "said",
+            messageId: event.message_id,
             actor: event.actor,
             source: event.source,
             automated: d.prompt === true,
@@ -549,8 +551,9 @@ export interface Turn {
   answer: AnswerItem | null;
 }
 
+/** Not what was taken back before the session got it: nothing came of that. */
 const opensTurn = (item: ViewItem): item is SaidItem | TapItem =>
-  item.type === "said" || (item.type === "tap" && item.choice && !item.stale);
+  (item.type === "said" && !item.cancelled) || (item.type === "tap" && item.choice && !item.stale);
 
 /**
  * Ends the runs that nobody ended. A crash or a hard restart leaves a run
