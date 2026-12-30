@@ -181,11 +181,13 @@ class Post(discord.Thread):
     def __init__(self, tid: str, name: str = "new-session", *, archived: bool = False) -> None:
         self.id, self.name, self.archived = int(tid), name, archived
         self.edits: list[dict] = []
-        self.gate: asyncio.Event | None = None
+        self.gate: asyncio.Event | None = None   # holds an edit of the name until it is set
+        self.held = asyncio.Event()              # an edit has come that far
 
     async def edit(self, **fields):  # noqa: ANN003, ANN201
         assert not self.archived or set(fields) == {"archived"}, "50083"
         if self.gate is not None and "name" in fields:
+            self.held.set()
             await self.gate.wait()
         self.edits.append(fields)
         self.name = fields.get("name", self.name)
@@ -268,7 +270,7 @@ async def test_name_given_up_on() -> None:
         in_discord(bot, second)
         second.gate = asyncio.Event()
         running_edit = asyncio.create_task(thread_names.settle(bot))
-        await settle()
+        await asyncio.wait_for(second.held.wait(), 10)
         await inbox.rename(T, new_id(), "Newer")
         second.gate.set()
         await running_edit
@@ -297,7 +299,7 @@ async def test_sleep_mark_survives_a_failed_edit() -> None:
         in_discord(bot, slow := Post(T, "Tides"))
         slow.gate = asyncio.Event()
         edit = asyncio.create_task(thread_names.write(bot, slow, sleeping=True))
-        await settle()
+        await asyncio.wait_for(slow.held.wait(), 10)
         await thread_names.write(bot, slow, sleeping=False)
         edit.cancel()
         await asyncio.gather(edit, return_exceptions=True)

@@ -25,7 +25,17 @@
 - **Stopping a chain while it sorts its review or while it is judged stops the chain.** It went on to build with the older review, or kept a hold nobody had decided.
 - A session whose first answer you stop keeps its memory of it, and a stopped session is no longer reminded of what it had promised.
 - Pictures with a message that waits are kept until it had its turn, also over a restart.
+
+## v0.102.75, Sessions send no usage statistics and no mail (2026-12-30)
+
+### Changed
+- **Claude Code no longer sends usage statistics or crash reports from the sessions the bot starts.** Nothing here needed them. To turn them back on, put the settings in `.env` with an empty value (see `.env.example`).
+- **A session cannot send mail through the Gmail connector.** Sending, replying and forwarding are closed in every mode, because a mail is always a draft first. Reading and drafting are left open.
+- **The Gmail, Calendar and Drive connectors now connect in the owner's own sessions.** This comes with turning the statistics off; before, they asked for a sign-in. Their other tools are not blocked, also not in Explore mode: those that trash mail, change appointments or share files are offered too. Guest and sandboxed sessions get no connectors.
+
+### Fixed
 - **The check after a restart no longer calls a healthy bot down when its log just rolled over.** It reads the previous log file as well, and a start that did not come up is no longer judged by the one before it.
+- **The bot's own test suite is quicker, so a busy machine is less likely to run it into its ten-minute limit.** The tests of chains that hit a usage limit had grown past it on their own. Their test world starts half as many processes now, the test of the check before a restart compiles its copy of the bot once instead of at every start, and one test no longer waits 80 seconds for something it was holding up itself. Every check still runs and the limit is the same. What a session is told about new work on master has a test of its own now.
 
 ## v0.102.74, The app tells you what is new in your Inbox (2026-12-30)
 

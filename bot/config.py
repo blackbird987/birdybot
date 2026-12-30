@@ -55,6 +55,16 @@ _OVERLAY = _ENV_ROOT / f".env.{_PLATFORM_ENV}"
 if _OVERLAY.is_file():
     load_dotenv(_OVERLAY, override=True)
 
+# Claude Code sends usage statistics and crash reports unless told not to, and
+# nothing here needs them. Set on the bot's own environment, once: every CLI it
+# starts gets a copy of that. The CLI only looks at whether a value is there, so
+# "0" and "false" opt out as well. An empty one in .env (`DISABLE_TELEMETRY=`) is
+# the way to turn them back on. Not CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: that
+# one stops the CLI's updates too.
+STATISTICS_OFF_VARS = ("DISABLE_TELEMETRY", "DISABLE_ERROR_REPORTING")
+for _name in STATISTICS_OFF_VARS:
+    os.environ.setdefault(_name, "1")
+
 # The start check and the state reader (bot/start_check.py) run this code beside a
 # live bot and may never touch its data. A working directory is not enough for that:
 # `.env` can name the data folder absolutely, is loaded with override=True, and an

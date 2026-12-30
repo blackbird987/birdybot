@@ -4,7 +4,8 @@ test_limit_chains.py and test_wave_chains.py.
 Real: the store and its file, the runner and its processes, the forum map, the
 restart queue and its releaser, the channel locks, the chain loop, git. Stand-ins:
 the Claude CLI (a script that does what the test tells it to), Discord (a messenger
-that keeps what it was sent) and systemd scopes (off).
+that keeps what it was sent), systemd scopes (off) and the news from master in a
+prompt (left out, scripts/test_master_news.py has it).
 
 ``World.stop`` does what ``bot/app.py`` does at a shutdown and ``World.boot`` what it
 does at a start, in the same order. ``World.crash`` is a bot that is gone without
@@ -21,7 +22,9 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import ast
 import asyncio
+import atexit
 import fcntl
+import functools
 import json
 import logging
 import os
@@ -304,6 +307,24 @@ _PATCHED = (
 )
 
 
+@functools.cache
+def _first_repo() -> Path:
+    """The repo every world starts with, made once and copied: five processes
+    less for each of the hundreds of cases."""
+    top = Path(tempfile.mkdtemp(prefix="cut-off-repo-"))
+    atexit.register(shutil.rmtree, top, ignore_errors=True)
+    repo = top / "proj"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "master")
+    git(repo, "config", "user.email", "test@example.com")
+    git(repo, "config", "user.name", "Test")
+    (repo / "file.txt").write_text("one\n")
+    (repo / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "first")
+    return repo
+
+
 def git(path: Path | str, *args: str) -> str:
     done = subprocess.run(["git", *args], cwd=path, capture_output=True, text=True)
     if done.returncode:
@@ -354,14 +375,7 @@ class World:
         usage.get_current_block = no_block
 
         self.repo = self.dir / "proj"
-        self.repo.mkdir()
-        git(self.repo, "init", "-q", "-b", "master")
-        git(self.repo, "config", "user.email", "test@example.com")
-        git(self.repo, "config", "user.name", "Test")
-        (self.repo / "file.txt").write_text("one\n")
-        (self.repo / "CHANGELOG.md").write_text("# Changelog\n\n## [Unreleased]\n")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "first")
+        shutil.copytree(_first_repo(), self.repo)
 
         self.messenger = Messenger()
         self.tasks: list[asyncio.Task] = []
@@ -384,6 +398,8 @@ class World:
         pending._by_channel.clear()
         cmd_state._channel_locks.clear()
         self.runner = ClaudeRunner(store=self.store)
+        # Almost half of all processes these tests started, and no case looks at it.
+        self.runner._build_master_context_block = lambda _instance: ""
         self.bot = Bot(self.store, self.runner, self.messenger)
 
     async def stop(self, *, wait: float = 0.3) -> None:
