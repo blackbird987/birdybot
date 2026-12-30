@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.76, Steer a working session from the app, and files both ways (2026-12-30)
+
 ### Added
 - **While a session works, the app has two ways to send: "Send after this" and "Interrupt now".** When interrupting breaks more than what runs (a chain, a helper of another session), the app says so above the button. During a release or a merge there is only the first, with the reason. Ctrl+Enter always waits.
 - **What waits stands under the conversation, with Change, Send now and Cancel.** The same steps as Steer and Cancel in Discord, and the first answer wins: a message is changed, cancelled or started, never two of them. Cancel offers the words back in the field, and new words that come too late are kept.
