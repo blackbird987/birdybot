@@ -771,6 +771,7 @@ class World:
             "can": {what: about for what, about in found.can.items()
                     if what != "close" or self._states[tid] != "closed"},
             "open": [plain_line(line, LINE_CHARS) for line in found.open], "answers": found.answers,
+            "missed": {run: mark and {"id": mark.id, "kind": mark.kind} for run, mark in found.missed.items()},
         }
 
     def _later(self, tid: str) -> dict | None:

@@ -84,6 +84,8 @@ class Stage:
         self._old_waiting = config.PENDING_PROMPTS_FILE
         config.PENDING_PROMPTS_FILE = folder / "waiting.json"
         self._nobody_waits()
+        self._old_data = config.DATA_DIR   # the list of what got past everything
+        config.DATA_DIR = folder
         self._old_vault = config.VAULT_DIR
         config.VAULT_DIR = folder / "vault"
         # Else the list has what this machine runs. Two of these are one model.
@@ -103,7 +105,7 @@ class Stage:
         live_state._entries.clear()
         self._nobody_waits()
         config.USAGE_QUEUE_FILE, config.VAULT_DIR = self._old_queue, self._old_vault
-        config.PENDING_PROMPTS_FILE = self._old_waiting
+        config.PENDING_PROMPTS_FILE, config.DATA_DIR = self._old_waiting, self._old_data
         config.MODEL_CHOICES, config.CHECKOUT_ROOT = self._old_models, self._old_root
 
     @staticmethod

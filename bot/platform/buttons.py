@@ -388,6 +388,15 @@ def action_button_specs(
     return rows
 
 
+def button_names(instance: Instance, *, paused_chain: bool = False) -> frozenset[str]:
+    """What the card of this run offers, by the names on its buttons. For whoever
+    offers the same somewhere else than on a card."""
+    rows = action_button_specs(
+        instance, show_expand=bool(instance.result_collapsed and instance.result_file),
+        has_autopilot_chain=paused_chain)
+    return frozenset(b.callback_data.partition(":")[0] for row in rows for b in row if b.callback_data)
+
+
 def expanded_button_specs(
     instance: Instance, choices: list[str] | None = None,
 ) -> list[list[ButtonSpec]]:

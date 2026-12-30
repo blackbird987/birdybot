@@ -47,6 +47,7 @@ import httpx  # noqa: E402
 from bot import config, vault  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="app_inbox_"))
+config.DATA_DIR = TMP
 config.VAULT_DIR = TMP / "vault"
 config.PENDING_IMAGES_DIR = TMP / "pending_images"
 config.PENDING_IMAGES_DIR.mkdir()

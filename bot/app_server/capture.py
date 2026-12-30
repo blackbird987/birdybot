@@ -10,12 +10,13 @@ nothing changes any more.
 from __future__ import annotations
 
 import logging
+from collections.abc import Container
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from bot import auto_update, replay_queue, vault
 from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import live_state, owner_marks, peer_questions, pending, steering, usage_brake
+from bot.engine import live_state, missed, owner_marks, peer_questions, pending, steering, usage_brake
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks
 from bot.engine.owner_marks import Marks
@@ -23,6 +24,7 @@ from bot.engine.steering import Interrupt
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
 from bot.engine.watches import label_of
 from bot.platform.base import HUMAN_SOURCES
+from bot.platform.buttons import button_names
 from bot.platform.modes import model_suggestions
 from bot.store import event_log
 
@@ -48,6 +50,9 @@ class Run:
     children: tuple[str, ...]     # the threads this turn started
     answers: tuple[str, ...]      # its messages in Discord that a new session can start from
     nothing_new: bool = False     # a check that found nothing, which no list counts
+    buttons: frozenset[str] = frozenset()   # what its card in Discord offers, by name
+    long: bool = False            # only the start of its answer is on that card
+    held: bool = False            # a check stopped its chain here, for the owner to decide
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,6 +180,8 @@ class Capture:
     # Sessions whose chain stopped and can go on. With the run it stands still at,
     # when that one hit a usage limit.
     paused: dict[str, str | None] = field(default_factory=dict)
+    next_step: dict[str, str] = field(default_factory=dict)     # of those with a stored chain
+    missed: dict[str, Miss] = field(default_factory=dict)       # by run
     key_requests: dict[str, KeyRequest] = field(default_factory=dict)   # by token
     deploys: dict[str, Deploy] = field(default_factory=dict)            # by repo
     update: Update | None = None
@@ -189,7 +196,14 @@ class Capture:
     models: tuple[str, ...] = ()  # those the bot can name, not a closed list
 
 
-def _run(inst: Any) -> Run:
+@dataclass(frozen=True, slots=True)
+class Miss:
+    """The owner's "this got past everything" on a run."""
+    id: str
+    kind: str | None              # None until they said what kind
+
+
+def _run(inst: Any, paused: Container[str]) -> Run:
     return Run(
         id=inst.id, session_id=inst.session_id, status=inst.status,
         origin=inst.origin or InstanceOrigin.DIRECT, repo_name=inst.repo_name or None,
@@ -199,6 +213,10 @@ def _run(inst: Any) -> Run:
         summary=inst.summary or "", children=tuple(map(str, inst.spawn_dispatched_thread_ids or ())),
         answers=tuple(map(str, inst.jsonl_uuid_by_msg_id or ())),
         nothing_new=inst.nothing_new,
+        buttons=button_names(inst, paused_chain=inst.session_id in paused),
+        long=bool(inst.result_collapsed and inst.result_file),
+        held=bool(inst.needs_input and (
+            inst.origin == InstanceOrigin.VERIFY_RELEASE or inst.needs_manual_verification)),
     )
 
 
@@ -323,6 +341,10 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
     brake = _brake(store)
     carded = auto_update.carded_sha(store)
     threads = thread_index(forum_projects)
+    # One that waits for a usage limit goes on by itself: nothing to tap.
+    paused = {sid: meta.get("stopped_run") for sid, meta in store.list_autopilot_chain_meta().items()
+              if meta.get("status") == "paused" and not store.waits_for_limit(sid)}
+    chains = store.get_all_autopilot_chains()
     return Capture(
         now=now,
         threads=threads,
@@ -333,15 +355,16 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         messages=_messages(),
         interrupts=_interrupts(store, runner, threads),
         brake=brake,
-        runs=[_run(i) for i in instances],
+        runs=[_run(i, paused) for i in instances],
         recaps={str(k): dict(v) for k, v in store.list_recaps().items() if isinstance(v, dict)},
         marks=owner_marks.read(store),
-        chained=frozenset(store.get_all_autopilot_chains()),
+        chained=frozenset(chains),
+        next_step={sid: steps[0] for sid, steps in chains.items() if steps},
+        missed={run: Miss(e.id, None if e.kind == missed.KIND_UNSPECIFIED else e.kind)
+                for run, e in missed.noted().items()},
         pending_merges=frozenset(store.list_pending_merges()),
         in_flight=branches_in_flight(),
-        # One that waits for a usage limit goes on by itself: nothing to tap.
-        paused={sid: meta.get("stopped_run") for sid, meta in store.list_autopilot_chain_meta().items()
-                if meta.get("status") == "paused" and not store.waits_for_limit(sid)},
+        paused=paused,
         key_requests=_key_requests(), deploys=_deploys(store, repos), questions=_questions(store),
         update=Update(carded, tuple(auto_update.carded_subjects(store))) if carded else None,
         desk=desk,

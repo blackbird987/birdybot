@@ -22,7 +22,8 @@ judge.
   the judge and `/stepback`. General on purpose. It includes the reverse failure,
   a framework built for a true one-off.
 - `bot/engine/missed.py`, `data/missed.jsonl`: append-only record of work that got
-  past everything. The Missed button on a finished card, or `/missed [note]`. This
+  past everything. The Missed button on a finished card, or `/missed [note]`,
+  or "This got past everything" at an answer in the own app. This
   is the defect-escape count every other number here is checked against.
 - `bot/engine/judge.py`, `data/judge.jsonl`: the judge and its record.
 - `bot/engine/stepback.py`, `/stepback <repo>`: proposes at most three items, by

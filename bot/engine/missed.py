@@ -17,6 +17,7 @@ import asyncio
 import json
 import logging
 import subprocess
+import threading
 import uuid
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
@@ -44,6 +45,8 @@ _KIND_LABELS = {
 _OWNER_ONLY = "Only the owner can mark work as missed."
 _MAX_NOTE_CHARS = 1000
 _GIT_TIMEOUT_SEC = 5
+# Two taps on the same work are one mark, wherever they come from.
+_marking = threading.Lock()
 
 
 @dataclass
@@ -125,6 +128,22 @@ def load_events(repo: str | None = None, days: int | None = None) -> list[Missed
     return result
 
 
+_noted: tuple[tuple[int, int] | None, dict[str, MissedEvent]] = (None, {})
+
+
+def noted() -> dict[str, MissedEvent]:
+    """The mark on each run that has one, by its id. Reads the file only after a change."""
+    global _noted
+    try:
+        stat = _path().stat()
+    except OSError:
+        return {}
+    at = (stat.st_mtime_ns, stat.st_size)
+    if _noted[0] != at:
+        _noted = at, {e.instance_id: e for e in reversed(load_events()) if e.instance_id}
+    return _noted[1]
+
+
 def head_sha(repo_path: str | None, branch: str | None = None) -> str:
     """The commit this work ended on: the build's branch, or the checkout's HEAD."""
     if not repo_path:
@@ -154,6 +173,16 @@ def kind_label(kind: str) -> str:
     return _KIND_LABELS.get(kind, "unspecified")
 
 
+def note(inst, thread: str, repo: str = "") -> tuple[MissedEvent, bool]:
+    """Mark this run, once whoever taps and however often. Also gives whether it
+    is a new mark. Asks git, so not on the event loop."""
+    with _marking:
+        if existing := next((e for e in load_events() if e.instance_id == inst.id), None):
+            return existing, False
+        sha = head_sha(inst.repo_path, inst.branch)
+        return record(inst.repo_name or repo, thread, inst.id, sha), True
+
+
 async def on_missed_tap(ctx: RequestContext, inst, source_msg_id: str | None = None) -> None:
     """The Missed button: record first, then offer the kind.
 
@@ -164,16 +193,9 @@ async def on_missed_tap(ctx: RequestContext, inst, source_msg_id: str | None = N
     if not ctx.is_owner:
         await ctx.messenger.send_text(ctx.channel_id, _OWNER_ONLY, silent=True)
         return
-    existing = next((e for e in await asyncio.to_thread(load_events) if e.instance_id == inst.id), None)
-    if existing is None:
-        sha = await asyncio.to_thread(head_sha, inst.repo_path, inst.branch)
-        existing = await asyncio.to_thread(
-            record, inst.repo_name or ctx.repo_name or "", ctx.channel_id, inst.id, sha,
-        )
-        text = "Recorded as missed. What kind? (Optional)"
-    else:
-        text = "Already recorded as missed. What kind? (Optional)"
-    await ctx.messenger.send_text(ctx.channel_id, text, buttons=kind_buttons(existing.id), silent=True)
+    event, is_new = await asyncio.to_thread(note, inst, ctx.channel_id, ctx.repo_name or "")
+    text = f"{'Recorded' if is_new else 'Already recorded'} as missed. What kind? (Optional)"
+    await ctx.messenger.send_text(ctx.channel_id, text, buttons=kind_buttons(event.id), silent=True)
 
 
 async def on_missed_kind(ctx: RequestContext, arg: str, source_msg_id: str | None = None) -> None:

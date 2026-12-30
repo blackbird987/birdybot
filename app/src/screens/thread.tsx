@@ -2,7 +2,9 @@ import { Bot, ChevronDown, ChevronRight, ChevronUp, Clock, Network } from "lucid
 import { Component, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react";
 import type { FamilySummary, LiveSession, SessionAction, ThreadSummary } from "../../contract";
 import { type Act, useActing } from "../components/acting";
-import { ActingContext, BranchFrom, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct } from "../components/actions";
+import {
+  ActingContext, AnswerOffers, BranchFrom, MissedContext, MissedMenu, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct,
+} from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
 import { GalleryContext } from "../components/gallery";
@@ -212,7 +214,9 @@ function Answer({ item, pictures }: { item: AnswerItem; pictures: readonly Files
           {cost !== null && `, ${dollars(cost)}`}
         </Time>
         {item.messageId !== null && <BranchFrom message={item.messageId} />}
+        {item.instanceId !== null && <MissedMenu run={item.instanceId} />}
       </div>
+      {item.instanceId !== null && <AnswerOffers run={item.instanceId} />}
       {asks && (
         <Ask item={item}>
           <p className="wrap-anywhere">{question ?? "Pick one"}</p>
@@ -584,7 +588,9 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
   );
   return (
     <ActingContext value={acting}>
-      <Steady items={items}>{page}</Steady>
+      <MissedContext value={actions.missed}>
+        <Steady items={items}>{page}</Steady>
+      </MissedContext>
     </ActingContext>
   );
 }

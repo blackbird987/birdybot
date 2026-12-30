@@ -437,6 +437,20 @@ export interface ThreadActions {
   started: StartedSession[];
   /** The answers a new session can go on from: `message_id` of the event to the target. */
   answers: { [message_id: string]: string };
+  /**
+   * The runs that can be marked as "this got past everything", by the
+   * `instance_id` of the answer. Null: not marked, and `missed` marks it, with
+   * the run as its target. A mark that has no `kind` can be given one, with the
+   * `id` of the mark as the target. A bot from before this leaves it out.
+   */
+  missed?: { [instance_id: string]: Miss | null };
+}
+
+/** The mark on work that got past everything. */
+export interface Miss {
+  id: string;
+  /** What kind of miss it was. Null when nobody said. */
+  kind: string | null;
 }
 
 /** One to close along with the session that started it. */
@@ -453,9 +467,17 @@ export interface StartedSession {
  * `queue`: such a start, after the limit. `continue`: a chain that paused.
  * `resume`: a parent whose helpers are done. `resolve`: a merge that failed.
  * `branch`: a new session that knows all of this one, and leaves it alone.
+ * The next three are about the run they name, the last answer: `build_and_ship`
+ * has its plan built and merged, `tldr` writes a short version of a long one,
+ * and `continue_anyway` has a chain go past the check that stopped it. That one
+ * comes in place of `continue`.
  */
 export type MoreAction =
-  | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch";
+  | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch"
+  | "build_and_ship" | "tldr" | "continue_anyway";
+
+/** What `ThreadActions.missed` offers about one answer. */
+export type AnswerAction = "missed" | "missed_meaning" | "missed_narrow" | "missed_bug";
 
 /** To put a session off, or to have it back. */
 export interface LaterAction {
@@ -850,7 +872,7 @@ export interface PickRequest {
 }
 
 /** Everything that can be done to a session from here, besides talking to it. */
-export type SessionAction = "merge" | "discard" | "stop" | MoreAction | WaitingAction;
+export type SessionAction = "merge" | "discard" | "stop" | MoreAction | AnswerAction | WaitingAction;
 
 /** What `WaitingMessage.can` offers besides a change, with its `id` as the target. */
 export type WaitingAction = "send_now" | "cancel_waiting";

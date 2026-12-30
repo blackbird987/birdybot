@@ -33,7 +33,7 @@ import time
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Sequence
 from dataclasses import dataclass, field
 from functools import partial
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 from bot.app_server import capture, offers, resting
 from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Picture, State
@@ -41,7 +41,7 @@ from bot.app_server.model import INBOX_FOR
 from bot.app_server.offers import ItemAction
 from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
 from bot.discord.access import AccessResult
-from bot.engine import live_state, peer_questions, pending, quiet, recap, steering, waiting, watches
+from bot.engine import live_state, missed, peer_questions, pending, quiet, recap, steering, waiting, watches
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.cmd_state import _get_channel_lock
@@ -63,9 +63,11 @@ _RESTART_SECS = 5 * 60
 
 # What each one is called on a button in Discord.
 _ON_BRANCH: dict[Action, str] = {"merge": "merge", "discard": "discard", "stop": "kill"}
-_STARTS: dict[Action, str] = {"retry": "retry", "continue": "continue_autopilot", "resolve": "resolve_merge"}
+_STARTS: dict[Action, str] = {"retry": "retry", "continue": "continue_autopilot", "resolve": "resolve_merge",
+                             "build_and_ship": "build_and_ship", "tldr": "tldr", "continue_anyway": "continue_anyway"}
 _HELD: dict[Action, str] = {"start_now": "usage_run", "queue": "usage_queue", "stop_waiting": "usage_cancel"}
 _ON_MESSAGE: tuple[Action, ...] = ("send_now", "cancel_waiting")
+_ON_ANSWER: tuple[Action, ...] = get_args(offers.OnAnswer)
 _STALE_BRANCH = "This branch can't be merged or discarded right now. Nothing was done."
 _STALE_RUN = "That run is already over. Nothing was stopped."
 _STALE = "That changed in the meantime. Nothing was done."
@@ -143,6 +145,8 @@ class AppActions:
                 work, claim = self._on_branch(thread_id, action, target)
             elif action in _ON_MESSAGE:
                 work = self._on_message(thread_id, action, target)
+            elif action in _ON_ANSWER:
+                work = self._on_answer(thread_id, action, target)
             else:
                 work = self._on_offer(thread_id, action, target)
                 if action in _STARTS:
@@ -224,6 +228,30 @@ class AppActions:
     async def _cancelled(self, entry: pending.PendingPrompt) -> None:
         await steering.drop_card(self._bot.messenger, entry)
         await copies.cancelled(self._bot, entry)
+
+    def _on_answer(self, thread_id: str, action: Action, target: str) -> _Work:
+        """Mark an answer as missed, or say what kind of miss it was. Starts nothing,
+        so it does not matter what the thread is doing."""
+        noted = self._offered(thread_id)[1].missed
+        if action == "missed":
+            inst = self._bot._store.get_instance(target)
+            if inst is None or target not in noted or noted[target]:
+                self._stale(thread_id, f"missed:{target}")
+            self._log_tap(thread_id, f"missed:{target}")
+            return self._noted(thread_id, missed.note, inst, thread_id)
+        kind = offers.KINDS[action]
+        if not any(mark and mark.id == target and mark.kind is None for mark in noted.values()):
+            self._stale(thread_id, f"missed_kind:{target}|{kind}")
+        self._log_tap(thread_id, f"missed_kind:{target}|{kind}")
+        return self._noted(thread_id, missed.amend_kind, target, kind)
+
+    async def _noted(self, thread_id: str, write: Callable[..., Any], *about: Any) -> None:
+        try:
+            await asyncio.to_thread(write, *about)
+        except Exception:
+            await self._tell(thread_id, "That could not be noted, so it does not count yet.")
+            raise
+        waiting.notify_changed()
 
     def _on_offer(self, thread_id: str, action: Action, target: str) -> _Work:
         """Everything ``offers.for_thread`` has. Takes it, and gives what is left to do."""

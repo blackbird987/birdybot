@@ -17,13 +17,21 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
-from bot.app_server.capture import Capture, Message, Run
+from bot.app_server.capture import Capture, Message, Miss, Run
 from bot.app_server.resting import Rests
-from bot.claude.types import InstanceStatus
+from bot.claude.types import InstanceOrigin, InstanceStatus
+from bot.engine import missed
 from bot.engine.waiting import _NOT_A_TURN, WaitingItem
 from bot.platform.redact import redact_secrets
 
-More = Literal["start_now", "stop_waiting", "queue", "retry", "continue", "resume", "resolve", "close", "branch"]
+More = Literal["start_now", "stop_waiting", "queue", "retry", "continue", "resume", "resolve", "close", "branch",
+               "build_and_ship", "tldr", "continue_anyway"]
+# About one answer: it got past everything, and then what kind of miss it was.
+OnAnswer = Literal["missed", "missed_meaning", "missed_narrow", "missed_bug"]
+KINDS: dict[OnAnswer, str] = {
+    "missed_meaning": missed.KIND_NOT_WHAT_I_MEANT, "missed_narrow": missed.KIND_TOO_NARROW,
+    "missed_bug": missed.KIND_BUG,
+}
 # What can be done about a message that waits for the thread to be free.
 OnMessage = Literal["send_now", "cancel_waiting", "change"]
 ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline"]
@@ -43,6 +51,8 @@ class ThreadOffers:
     open: tuple[str, ...] = ()                           # what closing would leave undone
     # From which answers a new session can start: its message in Discord -> the run.
     answers: dict[str, str] = field(default_factory=dict)
+    # The runs that can be marked as missed, or are.
+    missed: dict[str, Miss | None] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,18 +80,21 @@ def _runs(cap: Capture, tid: str) -> Iterable[Run]:
 def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -> ThreadOffers:
     """``item`` is what the thread waits for the owner with, snoozed or not."""
     runs = _runs(cap, tid)
-    answers = {msg: r.id for r in reversed(runs) for msg in r.answers}
+    on_answers = {
+        "answers": {msg: r.id for r in reversed(runs) for msg in r.answers},
+        "missed": {r.id: cap.missed.get(r.id) for r in runs if "missed" in r.buttons and not r.nothing_new},
+    }
     can: dict[More, str] = {}
     if forks := [r.id for r in runs if r.answers]:
         can["branch"] = forks[0]
     if is_busy(cap, tid):
-        return ThreadOffers(can, answers=answers)
+        return ThreadOffers(can, **on_answers)
 
     # A start that waits is all there is to decide: it changes the rest.
     if asked := next((h for h in cap.held if h.thread_id == tid and h.asks), None):
-        return ThreadOffers(can | {"start_now": asked.id, "queue": asked.id, "stop_waiting": asked.id}, answers=answers)
+        return ThreadOffers(can | {"start_now": asked.id, "queue": asked.id, "stop_waiting": asked.id}, **on_answers)
     if start := rests.starts.get(tid):
-        return ThreadOffers(can | dict.fromkeys(start.can, start.id), answers=answers)
+        return ThreadOffers(can | dict.fromkeys(start.can, start.id), **on_answers)
     if wait := rests.offers.get(tid):
         can |= dict.fromkeys(wait.can, wait.id)
     in_flight = any((r.repo_name or "", r.branch) in cap.in_flight for r in runs)
@@ -92,7 +105,7 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
         if not wait:
             can["close"] = close_target(runs, tid)
     left = (cap.recaps.get(tid) or {}).get("open_items") or ()
-    return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), answers)
+    return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), **on_answers)
 
 
 def for_message(cap: Capture, message: Message) -> tuple[OnMessage, ...]:
@@ -151,8 +164,25 @@ def _next_step(cap: Capture, runs: Iterable[Run]) -> dict[More, str]:
     if last.status in _FAILED and not stands_here:
         found["retry"] = last.id
     elif last.session_id in cap.paused:
-        found["continue"] = last.id
+        # One of the two: they both have the chain go on.
+        if check := _held_at(cap, runs, last):
+            found["continue_anyway"] = check.id
+        else:
+            found["continue"] = last.id
+    # About the last answer, as the buttons on its card.
+    if "build_and_ship" in last.buttons:
+        found["build_and_ship"] = last.id
+    if last.long and "tldr" in last.buttons:
+        found["tldr"] = last.id
     return found
+
+
+def _held_at(cap: Capture, runs: Iterable[Run], last: Run) -> Run | None:
+    """The check that stopped the chain, when the owner's word is what it waits for."""
+    if cap.next_step.get(last.session_id or "") == "verify_release":
+        # Not always the last turn: the notes can be written again after it.
+        last = next((r for r in runs if r.origin == InstanceOrigin.VERIFY_RELEASE), last)
+    return last if last.held else None
 
 
 # --- What waits for the owner next to the sessions ---

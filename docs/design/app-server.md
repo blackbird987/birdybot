@@ -353,6 +353,17 @@ What each one may do:
   `inbound.run_starting_action`, and only where the bot's own state offers them: the last
   turn failed or was stopped, a chain is paused, a parent has a card to pick its wave up, a
   merge is pending.
+- **Build & ship, Short version, Continue anyway** go the same way, and are about the last
+  answer. A short version is not a last answer, so what it is about keeps its offers.
+  Build & ship is there when that answer's card in Discord has the button
+  (`buttons.button_names`, so there is no second rule). Short version too, and then only when
+  the answer did not fit on that card (`tldr.md` holds what it may do). Continue anyway comes
+  in place of Continue when a check stopped the chain: the check before a release, or one that
+  the owner has to do by hand. It is about that check, also when something ran after it.
+- **This got past everything** marks a finished answer in `data/missed.jsonl` (`judge.md`),
+  whatever the session is doing, and then asks once what kind of miss it was. It starts
+  nothing and posts nothing. The app and Discord find the same mark (`missed.note`), so two
+  taps count once. A check that found nothing new cannot be marked.
 - **Close** closes a thread through the end card's own gate (`session-recap.md`). What it
   would leave undone is in `open`, and the app shows it before it asks. It has a request
   of its own, see "Closing with Undo". `action: close` is for a page from before that and
@@ -404,6 +415,11 @@ Each new button is a decision about this paragraph, so it changes with it:
   asked into something else before the session reads it. They could send the session anything
   already, so this adds no reach. It is not hidden: the log keeps the first words, the
   conversation says "Edited" or "Cancelled", and a guest's words cannot be changed.
+- **Build & ship, Short version, Continue anyway** (2026-12-30): they could have a plan built
+  and merged, or a chain go past a check that stopped it. Typing "ship it" did the same
+  already. There is no second question before them, as in Discord.
+- **This got past everything** (2026-12-30): they could spoil a count that only says how well
+  the checks work. Nothing acts on it by itself.
 
 ## Closing with Undo: rules that must hold
 

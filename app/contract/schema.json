@@ -1472,6 +1472,15 @@
             },
             "branch": {
               "type": "string"
+            },
+            "build_and_ship": {
+              "type": "string"
+            },
+            "tldr": {
+              "type": "string"
+            },
+            "continue_anyway": {
+              "type": "string"
             }
           },
           "additionalProperties": false,
@@ -1497,6 +1506,20 @@
             "type": "string"
           },
           "description": "The answers a new session can go on from: `message_id` of the event to the target."
+        },
+        "missed": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/Miss"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "The runs that can be marked as \"this got past everything\", by the `instance_id` of the answer. Null: not marked, and `missed` marks it, with the run as its target. A mark that has no `kind` can be given one, with the `id` of the mark as the target. A bot from before this leaves it out."
         }
       },
       "required": [
@@ -1559,6 +1582,27 @@
       "additionalProperties": false,
       "description": "One to close along with the session that started it."
     },
+    "Miss": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What kind of miss it was. Null when nobody said."
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "The mark on work that got past everything."
+    },
     "MoreAction": {
       "type": "string",
       "enum": [
@@ -1570,9 +1614,22 @@
         "resume",
         "resolve",
         "close",
-        "branch"
+        "branch",
+        "build_and_ship",
+        "tldr",
+        "continue_anyway"
       ],
-      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone."
+      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone. The next three are about the run they name, the last answer: `build_and_ship` has its plan built and merged, `tldr` writes a short version of a long one, and `continue_anyway` has a chain go past the check that stopped it. That one comes in place of `continue`."
+    },
+    "AnswerAction": {
+      "type": "string",
+      "enum": [
+        "missed",
+        "missed_meaning",
+        "missed_narrow",
+        "missed_bug"
+      ],
+      "description": "What `ThreadActions.missed` offers about one answer."
     },
     "WaitingMessage": {
       "type": "object",
@@ -5090,6 +5147,9 @@
         },
         {
           "$ref": "#/definitions/MoreAction"
+        },
+        {
+          "$ref": "#/definitions/AnswerAction"
         },
         {
           "$ref": "#/definitions/WaitingAction"

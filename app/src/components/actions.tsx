@@ -2,7 +2,7 @@ import { Ellipsis, GitMerge, Hourglass, Split, Square } from "lucide-react";
 import { createContext, type ReactNode, type Ref, use, useEffect, useRef, useState } from "react";
 import type { BranchAction, ItemAction, MoreAction, RestingItem, SessionAction, ThreadActions, WaitingItem } from "../../contract";
 import { askAgain, type ThreadView, useData } from "../lib/data";
-import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, MARK, RENAME, SESSION } from "../lib/doing";
+import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, MARK, MISS_KINDS, RENAME, SESSION } from "../lib/doing";
 import { LoginContext, onlySample } from "../lib/login";
 import { NoteContext, useHere, useLeave } from "../lib/note";
 import { expectRestart } from "../lib/restart";
@@ -31,6 +31,9 @@ const NOTHING: Acting<SessionAction> = { offer: { target: () => null, busy: () =
 /** Of the session that is open. */
 export const ActingContext = createContext<Acting<SessionAction>>(NOTHING);
 
+/** Its answers that got past everything, or can be marked as that. */
+export const MissedContext = createContext<ThreadActions["missed"]>(undefined);
+
 /** What the bot says that can be done to a session now. */
 export const sessionOffer = (actions: ThreadActions): Offer<SessionAction> => ({
   said: actions,
@@ -44,6 +47,14 @@ export const sessionOffer = (actions: ThreadActions): Offer<SessionAction> => ({
         return actions.branch?.instance_id ?? null;
       case "branch":
         return (from === undefined ? actions.can.branch : actions.answers[from]) ?? null;
+      case "missed":
+        return from !== undefined && actions.missed?.[from] === null ? from : null;
+      case "missed_meaning":
+      case "missed_narrow":
+      case "missed_bug": {
+        const mark = from === undefined ? null : actions.missed?.[from];
+        return mark && mark.kind === null ? mark.id : null;
+      }
       // About one message, which has its own offer.
       case "send_now":
       case "cancel_waiting":
@@ -80,7 +91,7 @@ export function useSessionAct(session: Heading | null, page?: OwnPage): Act<Sess
       if (page && closed.includes(id)) leave();
       return;
     }
-    const { thread_id: to, at } = await login.act(id, tap, { action, target, from: from ?? null }).finally(() => {
+    const { thread_id: to, at } = await login.act(id, tap, { action, target, from: action === "branch" ? (from ?? null) : null }).finally(() => {
       page?.refresh?.();
       askAgain();
     });
@@ -228,14 +239,15 @@ function Wait({ view: { resting, item, actions } }: { view: ThreadView }) {
 const STUCK = {
   resume: { kind: "resume_parent", title: "The sessions it started are done" },
   continue: { kind: "chain_paused", title: "The chain is paused" },
+  continue_anyway: { kind: "chain_paused", title: "A check stopped the chain" },
   resolve: { kind: "merge_failed", title: "This could not be merged" },
   retry: { kind: "failed_run", title: "The last run did not finish" },
 } as const;
 
 function GoOn({ view: { item, actions } }: { view: ThreadView }) {
   const acting = use(ActingContext);
-  const { resume, continue: goOn, resolve, retry } = SESSION;
-  const options = offered(actions.can, { resume, continue: goOn, resolve, retry });
+  const { resume, continue: goOn, continue_anyway, resolve, retry } = SESSION;
+  const options = offered(actions.can, { resume, continue: goOn, continue_anyway, resolve, retry });
   const [first] = options;
   if (!first) return null;
   const { kind, title } = STUCK[first.action as keyof typeof STUCK];
@@ -409,6 +421,55 @@ function MoreButton<A extends string>({ sheet, label, title, line, acting, optio
       </Sheet>
     </>
   );
+}
+
+const MISSES = Object.values(MISS_KINDS);
+
+/** At the end of its row: that this answer got past everything, and what kind of miss it was. `run`: that wrote it. */
+export function MissedMenu({ run }: { run: string }) {
+  const acting = use(ActingContext);
+  const noted = use(MissedContext)?.[run];
+  const sheet = useSheet();
+  if (noted === undefined) return null;
+  const about = (action: SessionAction): Option<SessionAction>[] => {
+    const target = acting.offer.target(action, run);
+    return target === null ? [] : [{ action, target, words: SESSION[action], from: run }];
+  };
+  const kind = noted?.kind ? MISS_KINDS[noted.kind] : undefined;
+  const [title, line] =
+    noted === null
+      ? ["This answer", "Marking it only counts what the checks let through. Nothing starts."]
+      : noted.kind === null
+        ? ["What kind of miss was it?", "It is noted. You can leave this open."]
+        : ["Noted", "This answer counts as one that got past everything."];
+  return (
+    <>
+      <MoreButton
+        sheet={sheet}
+        label="More about this answer"
+        title={title}
+        line={line}
+        acting={acting}
+        options={["missed" as const, ...MISSES].flatMap(about)}
+        className="-my-3 [&>svg]:size-[1.125rem]"
+      />
+      {noted && (
+        <p className="min-w-0 basis-full text-sm text-medium">
+          Noted: this got past everything{kind && ` (${SESSION[kind].label.toLowerCase()})`}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Under the answer they are about: what the bot can go on with from there. */
+export function AnswerOffers({ run }: { run: string }) {
+  const acting = use(ActingContext);
+  const options = (["build_and_ship", "tldr"] as const).flatMap((action): Option<SessionAction>[] =>
+    acting.offer.target(action) === run ? [{ action, target: run, words: SESSION[action] }] : [],
+  );
+  if (options.length === 0) return null;
+  return <Options acting={acting} options={options} />;
 }
 
 /** What closing leaves undone, one line each. */

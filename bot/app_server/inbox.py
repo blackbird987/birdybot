@@ -23,7 +23,9 @@ State = Literal["sent", "held"]
 # Everything a device can have done to a session, and nothing gets added by
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop", "start_now", "stop_waiting", "queue", "retry", "continue",
-                 "resume", "resolve", "close", "branch", "send_now", "cancel_waiting"]
+                 "resume", "resolve", "close", "branch", "send_now", "cancel_waiting",
+                 "build_and_ship", "tldr", "continue_anyway",
+                 "missed", "missed_meaning", "missed_narrow", "missed_bug"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
 
 # The answers to a message on hold. The last one only where it can be one.
