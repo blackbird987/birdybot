@@ -244,6 +244,8 @@ def check_nothing_readable() -> None:
         "missing and a bad copy": (None, b"[]"),
         "missing and a copy the bot did not write": (None, b"{}"),
         "a bad file and a copy the bot did not write": (b"", b"{}"),
+        "neither written by the bot": (b"{}", b"{}"),
+        "only {} and a bad copy": (b"{}", b"{nope"),
     }
     for what, (main, copy) in cases.items():
         with scratch() as tmp, logged():
@@ -331,6 +333,31 @@ def check_notice() -> None:
         check("it says what happened in one line",
               "could not be used" in text and "(10 min before this start)" in text and "<t:" in text
               and aside(tmp)[0].name in text and "\n" not in text, text)
+    with scratch() as tmp, logged():
+        good_pair(tmp)
+        (tmp / "state.json").write_bytes(b"")
+        store = open_store(tmp)
+
+        class Hangs(Ark):
+            async def send_text(self, channel_id: str, text: str) -> str:
+                self.sent.append((channel_id, text))
+                await asyncio.sleep(60)
+                return "1"
+
+        async def hang() -> tuple[float, float, int]:
+            ark, began = Hangs(), time.monotonic()
+            first = asyncio.create_task(boot_recovery.post_state_notice(store, ark))
+            await asyncio.sleep(0.05)
+            await boot_recovery.post_state_notice(store, ark)
+            second_took = time.monotonic() - began
+            await first
+            return second_took, time.monotonic() - began, len(ark.sent)
+
+        with mock.patch.object(boot_recovery, "_NOTICE_SEND_SECS", 0.5), \
+                mock.patch.object(boot_recovery, "log"):
+            second, both, sent = asyncio.run(hang())
+        check("a send that hangs holds up neither the loop that saves nor the next try",
+              second < 0.4 and both < 5 and sent == 1 and bool(store.state_notice), (second, both, sent))
     base = {"at": 1_000_000.0, "copy_at": 1_000_000.0 - 3 * 86400, "kept": [], "left_out": []}
     text = boot_recovery.state_notice_text({**base, "what": "missing"})
     check("wording: missing, days old", "was missing" in text and "3 days" in text
@@ -639,7 +666,7 @@ def check_who_waits() -> None:
     want = {"bot/app.py": 3, "bot/engine/cut_off.py": 2, "bot/engine/limit_wait.py": 1,
             "bot/engine/query.py": 1, "bot/engine/peer_questions.py": 1,
             "bot/discord/orchestrator.py": 2, "bot/claude/runner/core.py": 1}
-    got = {name: text.count("wait=True)") + text.count('wait=ctx.source == "replay")')
+    got = {name: text.count("wait=True)") + text.count("wait=ctx.source not in HUMAN_SOURCES)")
            for name, text in src.items()}
     check("the callers named in the design note wait", got == want, got)
     run_src = src["bot/app.py"]

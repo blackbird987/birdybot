@@ -4,7 +4,7 @@
 
 ### Changed
 - **What the bot remembers survives a power cut.** Sessions, threads, timers and waiting messages are now forced onto the disk at every save, not only handed to the system. A thread of its own does the slow part, so the bot does not stand still for a busy disk.
-- **Steps that must not happen twice wait until they are written down**: starting a cut-off run or a planned retry again, reporting spawned sessions back, answering the other machine, and a message sent from the own app.
+- **Steps that must not happen twice wait until they are written down**: starting a cut-off run or a planned retry again, starting a message that waited in a queue, reporting spawned sessions back, answering the other machine, and a message sent from the own app.
 
 ### Fixed
 - **A damaged state file no longer means starting with nothing.** The bot goes back to its last good copy, keeps the damaged file, and says in The Ark how old the copy is and what is missing. Until now it started empty and wrote that over the real one.

@@ -496,33 +496,25 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         if main.stamp is None and back.stamp is None:
             log.info("No state file found, starting fresh")
             return
+        # On its own such a file is a first start somebody prepared. With a copy next
+        # to it, something wrote over the state.
+        if main.foreign and back.stamp is not None:
+            main = main._replace(data=None, why=_NOT_OURS)
         if back.foreign:
             back = back._replace(data=None, why=_NOT_OURS)
-        elif main.foreign and back.stamp is not None:
-            main = main._replace(data=None, why=_NOT_OURS)
 
         why = {c.path.name: c.why for c in (main, back)}
-        used: _Copy | None = None
-        fields: dict[str, Any] = {}
-        left_out: list[dict] = []
-        for copy in (main, back):
-            if copy.data is None:
+        newest_first = sorted((main, back), key=lambda c: c.stamp or (0, 0), reverse=True)
+        for used, strict in [(main, True), (back, True), *((c, False) for c in newest_first)]:
+            if used.data is None:
                 continue
+            left_out: list[dict] = []
             try:
-                fields, used = _read_fields(copy.data), copy
+                fields = _read_fields(used.data, None if strict else left_out)
                 break
             except Exception as exc:
-                why[copy.path.name] = str(exc)
+                why[used.path.name] = str(exc)
         else:
-            for copy in sorted((c for c in (main, back) if c.data is not None),
-                               key=lambda c: c.stamp or (0, 0), reverse=True):
-                left_out = []
-                try:
-                    fields, used = _read_fields(copy.data or {}, left_out), copy
-                    break
-                except Exception as exc:
-                    why[copy.path.name] = str(exc)
-        if used is None:
             raise StateUnreadable("; ".join(f"{name}: {text}" for name, text in why.items()))
 
         if used is main and not left_out:
@@ -546,12 +538,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             if left_out:
                 # The next save, or the next refresh of the backup, would take the
                 # records that are left out with it.
-                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-                kept = used.path.with_name(f"{used.path.name}.corrupt-{stamp}")
-                try:
-                    os.link(used.path, kept)
-                except OSError:
-                    shutil.copy2(used.path, kept)
+                kept = set_aside_corrupt(used.path, keep=True)
             if used is not main and main.stamp is not None:
                 aside = set_aside_corrupt(self._file)
         except OSError as exc:
@@ -700,8 +687,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         Records older than 30 days are dropped on the way, so threads that
         never get another card do not keep one forever.
         """
-        import time as _time
-        cutoff = _time.time() - 30 * 86400
+        cutoff = time.time() - 30 * 86400
         for cid in [c for c, r in self._recaps.items()
                     if not isinstance(r, dict)
                     or float(r.get("posted_at") or 0) < cutoff]:
@@ -727,8 +713,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         reads as the bot's own message again, which only a thread nobody touched
         for months can notice.
         """
-        import time as _time
-        now = _time.time()
+        now = time.time()
         cutoff = now - self.APP_SENDS_DAYS * 86400
         kept = {cid: r for cid, r in self._app_sends.items()
                 if isinstance(r, dict) and float(r.get("at") or 0) >= cutoff}
@@ -921,10 +906,11 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         """Save everything. With the writer thread on, the disk part happens there.
 
         The caller then goes on before it is on disk, and a hard kill in that
-        moment loses it. ``wait=True`` is for a caller that next does something
-        which cannot be taken back and counts on this save
-        (docs/design/state-saves.md lists them). ``backup=True`` also refreshes the
-        .bak.
+        moment loses it. ``wait=True`` returns after the attempt, and is for a caller
+        that next does something which cannot be taken back and counts on this save
+        (docs/design/state-saves.md lists them). A write that fails never raises: it
+        is logged and tried again at the next tick. ``backup=True`` also refreshes
+        the .bak.
         """
         with self._queue:
             snapshot = _Snapshot(self._number + 1, self._serialize(), backup)
@@ -1114,7 +1100,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         return self.find_by_name(id_or_name)
 
     def update_instance(self, inst: Instance, *, critical: bool = False, wait: bool = False) -> None:
-        """``critical`` saves now and not at the next tick, ``wait`` returns once it is on disk."""
+        """``critical`` saves now and not at the next tick, ``wait`` returns after the disk part."""
         self._instances[inst.id] = inst
         if critical or wait:
             self.save(wait=wait)

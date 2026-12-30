@@ -31,7 +31,10 @@ comes up when both copies have a bad one, which is what going back a version
 looks like.
 
 No file at all, neither of the two, is a first start and gives an empty state.
-`state.json` missing with a `state.bak` next to it is not a first start.
+`state.json` missing with a `state.bak` next to it is not a first start. A file
+with no repos and no sessions key (`{}`) was not written by the bot: `state.json`
+like that counts as damaged as soon as there is a `state.bak`, and a `state.bak`
+like that is never used.
 
 - **All of it is read before anything in memory changes** (`_read_fields`, then
   `_adopt`). The same goes for `reload_if_changed`: an outside edit that does not
@@ -46,6 +49,8 @@ No file at all, neither of the two, is a first start and gives an empty state.
 - **The Ark is told once**: which copy, how old, what was left out, what the
   damaged file is called. The notice is in the state itself (`state_notice`) and
   goes only after the message landed, so a start without Discord does not lose it.
+  The 60 second loop tries again, and gives a send 30 seconds: it is also the loop
+  that saves.
 
 ### Not starting
 
@@ -77,21 +82,25 @@ shutdown. Its rules:
 - Snapshots are numbered, and an older one never lands on a newer one.
 - The locks can be taken again by the thread that holds them, because the
   Ctrl+Break handler saves on top of whatever the main thread was doing.
-- Nothing waits longer than 10 seconds for the disk. The shutdown waits for the
-  thread off the loop, and after a disk that did not answer nobody waits again.
+- A save that waits gives the one before it 10 seconds, then gives up and leaves the
+  store dirty. Its own write takes as long as the disk does. The shutdown waits
+  those 10 seconds off the loop, and if the thread is still busy then, later saves
+  give up at once.
 - Before the thread starts and after it ended, a save is written by its caller. So
   scripts and tests that make a store have no thread.
 
 ## Who waits
 
-`save()` returns before the disk has it. `wait=True` returns after. It is for a
-caller whose next step cannot be taken back and would happen twice, or be lost,
+`save()` returns before the disk has it. `wait=True` returns after the attempt: a
+write that failed is logged and tried again at the next tick, and the caller goes on,
+because a full disk must not stop the bot from answering. It is for a caller whose next step cannot be taken back and would happen twice, or be lost,
 without this save:
 
 - `put_app_send` and `put_snooze`: the app gets its answer after it
 - `cut_off.carry` and `taken_over`, `limit_wait.take_up`, the planned retry in
   `app.py`: a run would start a second time
-- the run of a replayed message in `query.py`: its queue entry is already gone
+- a run in `query.py` that no person started just now: a message that waited in a
+  queue file or a wake has left that file already
 - `orchestrator.release_wave` and `_deliver_late_child`: a parent would be told twice
 - `peer_questions.mark_running`: a question would run twice
 - the worktree path in `runner/core.py`: says where a cut-off build goes on

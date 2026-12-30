@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import stat
 import tempfile
 from datetime import datetime, timezone
@@ -103,16 +104,26 @@ def atomic_write_json(
     atomic_write_text(path, text)
 
 
-def set_aside_corrupt(path: Path | str) -> Path:
+def set_aside_corrupt(path: Path | str, *, keep: bool = False) -> Path:
     """Move an unreadable file to ``<name>.corrupt-<time>`` and return where.
 
     For a file whose content is lost if the next write replaces it. Raises
     ``OSError`` when it cannot be moved, so the caller does not go on to write.
+    With ``keep`` the file stays under its own name too. That is a second name for
+    the same bytes, so only for a file that is replaced and never written in place.
     """
     path = Path(path)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     target = path.with_name(f"{path.name}.corrupt-{stamp}")
-    os.replace(path, target)
+    if not keep:
+        os.replace(path, target)
+        return target
+    try:
+        os.link(path, target)
+    except OSError:  # no hard links here
+        shutil.copy2(path, target)
+        with target.open("rb+") as f:
+            fsync_file(f)
     return target
 
 

@@ -552,6 +552,8 @@ async def post_oom_notice(discord_bot, orphans: list, oom_reason: str | None) ->
 
 # The start and the 60 second loop both post it, and a send can take a while.
 _state_notice_lock = asyncio.Lock()
+# The loop that saves the state is one of the two, and must not hang with a send.
+_NOTICE_SEND_SECS = 30
 # Names in one notice. The log has all of them.
 _LEFT_OUT_NAMED = 10
 
@@ -588,7 +590,7 @@ async def post_state_notice(store: StateStore, discord_bot) -> None:
     so a start that cannot reach Discord leaves it to the 60 second loop or to the
     next start.
     """
-    if discord_bot is None or not store.state_notice:
+    if discord_bot is None or not store.state_notice or _state_notice_lock.locked():
         return
     async with _state_notice_lock:
         notice = store.state_notice
@@ -596,7 +598,9 @@ async def post_state_notice(store: StateStore, discord_bot) -> None:
         if not notice or not lobby_id:
             return
         try:
-            if await discord_bot.messenger.send_text(lobby_id, state_notice_text(notice)):
+            async with asyncio.timeout(_NOTICE_SEND_SECS):
+                sent = await discord_bot.messenger.send_text(lobby_id, state_notice_text(notice))
+            if sent:
                 store.clear_state_notice()
         except Exception:
             log.exception("Could not post the notice about the state to the Ark")
