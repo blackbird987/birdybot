@@ -5,6 +5,7 @@
 ### Changed
 - **Claude Code no longer sends usage statistics or crash reports from the sessions the bot starts.** Nothing here needed them. To turn them back on, put the settings in `.env` with an empty value (see `.env.example`).
 - **A session cannot send mail through the Gmail connector.** Sending, replying and forwarding are closed in every mode, because a mail is always a draft first. Reading and drafting are left open.
+- **The Gmail, Calendar and Drive connectors now connect in the owner's own sessions.** This comes with turning the statistics off; before, they asked for a sign-in. Their other tools are not blocked, also not in Explore mode: those that trash mail, change appointments or share files are offered too. Guest and sandboxed sessions get no connectors.
 
 ### Fixed
 - **The check after a restart no longer calls a healthy bot down when its log just rolled over.** It reads the previous log file as well, and a start that did not come up is no longer judged by the one before it.
