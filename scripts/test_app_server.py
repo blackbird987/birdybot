@@ -3882,6 +3882,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         s.ago = lambda: s.now - time.time()
         with_actions(s, t)
         with_waits(s, t)
+        with_messages(s, t)
         with_items(s, t)
         inbox = Postbox(s)
         inbox.act_secs = 4.0
@@ -3906,6 +3907,8 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
+        print(f"A thread with files: #/thread/{t['files']}", flush=True)
+        print(f"Threads with messages that wait: #/thread/{t['msg_two']} and #/thread/{t['msg_chain']}", flush=True)
         print(f"Threads from before the log: #/thread/{t['old_only']} and #/thread/{t['old_start']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)
         for name, tid in t.items():
