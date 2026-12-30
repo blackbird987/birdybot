@@ -42,7 +42,7 @@ export function useClose(): (those: readonly Closable[], tap: string) => Promise
             closed.length === 0 ? "Nothing was closed" : `${sessions(closed.length)} closed`,
             stayed.length > 0 && `${sessions(stayed.length)} ${stayed.length === 1 ? "stays" : "stay"} open`,
           ].filter(Boolean).join(", ");
-      const note: Note = { text, ...(more.length > 0 && { more }) };
+      const note: Note = { text, ...(more.length > 0 && { more }), ...(closed.length > 0 && { done: closed }) };
       if (until !== null) {
         note.undoFor = Math.max(0, (until - now()) * 1000);
         note.undo = () =>

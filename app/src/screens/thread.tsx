@@ -556,7 +556,7 @@ function useAnswered(about: Heading | null): (at: number | null) => void {
   return useCallback(
     (at) => {
       login?.outbox.went({ threadId: id, title, repo, at });
-      show({ text: `Sent to ${title}`, href: threadHref(id) });
+      show({ text: `Sent to ${title}`, href: threadHref(id), done: [id] });
       leave();
     },
     [login, show, leave, id, title, repo],

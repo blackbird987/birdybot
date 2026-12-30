@@ -75,8 +75,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   session you just wrote to as working before the bot does, `refused.ts` says why
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
-  `later.ts` when "tonight" is, `several.ts` names the sessions that stayed, `shell.ts` knows whether the page runs in an installed
-  app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
+  `later.ts` when "tonight" is, `next.ts` finds what comes next in the inbox, `several.ts`
+  names the sessions that stayed, `shell.ts` knows whether the page runs in an installed app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
   page until somebody taps the button, `newest.ts` says what in a session is worth coming
   back for, `gallery.ts` which pictures go together and what each one is called, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,

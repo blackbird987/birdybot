@@ -87,7 +87,9 @@ export function useSessionAct(session: Heading | null, page?: OwnPage): Act<Sess
     }
     if (words.works) login.outbox.went({ threadId: id, title, repo, at });
     const over = words.works === true || action === "queue";
-    if (words.done !== undefined && (over || !page)) show({ text: `${title || "This session"} ${words.done}`, href: threadHref(id) });
+    if (words.done !== undefined && (over || !page)) {
+      show({ text: `${title || "This session"} ${words.done}`, href: threadHref(id), ...(over && { done: [id] }) });
+    }
     if (over && page) leave();
   };
 }

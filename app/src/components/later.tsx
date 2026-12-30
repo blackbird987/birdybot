@@ -52,7 +52,7 @@ export function usePutOff(): (those: readonly PutOff[], to: Moment, tap?: string
           (undone) => show({ text: undone.text }),
           (error: unknown) => show({ text: whyNotSent(error) }),
         );
-      show({ text, ...(more.length > 0 && { more }), undo });
+      show({ text, ...(more.length > 0 && { more }), ...((to.until !== null || to.short) && { done: put }), undo });
       return put;
     },
     [login, show, now],

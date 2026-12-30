@@ -17,6 +17,7 @@ import { LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
 import { askHref, devicesHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
 import { computer } from "./test-media";
+import { groupSessions } from "./lib/sessions";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
 
@@ -881,7 +882,9 @@ describe("writing to a session", () => {
       expect(noteText()).toContain(`Sent to ${TALK.title}`);
       const link = () => screen.queryAllByRole("link", { name: "Open" });
       expect(link().map((a) => a.getAttribute("href"))).toEqual([threadHref(TALK.id)]);
-      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      // As long as one with Undo: there is something to tap on it that is only here.
+      expect(screen.getByRole("link", { name: /^Next: / })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(9_000));
       expect(link()).toHaveLength(1);
       await act(() => vi.advanceTimersByTimeAsync(1_500));
       expect(link()).toHaveLength(0);
@@ -1674,6 +1677,67 @@ describe("merge, discard and stop", () => {
     start(homeHref(), paired());
     const link = within((await home()).closest("section")!).getByRole("link", { name: waiting[0]!.title });
     expect(link.getAttribute("href")).toBe(threadHref(waiting[0]!.thread_id!));
+  });
+});
+
+describe("on to the next one", () => {
+  const next = () => screen.queryByRole("link", { name: /^Next: / });
+  const groups = groupSessions(busyHome).inbox.flatMap(({ waiting }) => waiting.slice(0, 1));
+  const [first, second] = groups;
+
+  it("leads from what you sent to what is first in the inbox, and asks the bot nothing for it", async () => {
+    session();
+    await enter();
+    say("Go on");
+    await home();
+    await waitFor(() => expect(next()!.textContent).toBe(`Next: ${first!.title}`));
+    expect(next()!.getAttribute("href")).toBe(threadHref(first!.thread_id!));
+    fireEvent.click(next()!);
+    await waitFor(() => expect(window.location.hash).toBe(threadHref(first!.thread_id!)));
+    expect(next()).toBeNull();
+  });
+
+  it("does not point to the page you are on already", async () => {
+    session();
+    await enter();
+    say("Go on");
+    await home();
+    await waitFor(() => expect(next()).toBeTruthy());
+    act(() => {
+      window.location.hash = threadHref(first!.thread_id!);
+    });
+    await waitFor(() => expect(next()).toBeNull());
+    expect(noteText().join(" ")).toContain(TALK.title);
+  });
+
+  it("is never the one that was just dealt with, and is it again after Undo", async () => {
+    const it = session((_path, { threads: put, until }) => ({ body: { put, until, stayed: [] } }));
+    start(homeHref(), paired());
+    await home();
+    const later = async (title: string) => {
+      fireEvent.click(screen.getAllByRole("button", { name: `Later: ${title}` })[0]!);
+      const [when] = laterOptions(NOW);
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: new RegExp(`^${when!.name}`) }));
+      await waitFor(() => expect(next()).toBeTruthy());
+    };
+    await later(first!.title);
+    expect(next()!.textContent).toBe(`Next: ${second!.title}`);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(it.told).toHaveLength(2));
+    expect(next()).toBeNull();
+    await later(second!.title);
+    expect(next()!.textContent).toBe(`Next: ${first!.title}`);
+  });
+
+  it("is not there when nothing else waits, and not on what did not work", async () => {
+    session(() => refuse(400, "bad_request", "No."));
+    const talk = handler;
+    handler = (path, init) => (path === "home" ? { body: { ...busyHome, waiting: [], families: [] } } : talk(path, init));
+    start(threadHref(TALK.id), paired());
+    await screen.findByRole("heading", { level: 1 });
+    say("Go on");
+    await waitFor(() => expect(noteText()).toContain(`Not sent to ${TALK.title}`));
+    expect(next()).toBeNull();
   });
 });
 

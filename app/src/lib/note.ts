@@ -12,6 +12,8 @@ export interface Note {
   more?: readonly string[];
   /** Takes it back. The note goes when it is used. */
   undo?: () => void;
+  /** What was dealt with, when something was: then the note leads on to the next one in the inbox. */
+  done?: readonly string[];
   /** For how long that can still be done, in milliseconds from now. */
   undoFor?: number;
 }
@@ -25,12 +27,16 @@ export function useSentNote(): (to: string, about: About, sent: Promise<Delivere
   return useCallback(
     (to, { title, repo }, sent) => {
       const starts = placeHref(to) === to;
-      const say = (thread: string, begins: string, goes: string) =>
-        show({ text: starts ? `${begins} a session in ${repo}` : `${goes} ${title || "this session"}`, href: placeHref(thread) });
-      say(to, "Starting", "Sent to");
+      const say = (thread: string, begins: string, goes: string, done?: readonly string[]) =>
+        show({
+          text: starts ? `${begins} a session in ${repo}` : `${goes} ${title || "this session"}`,
+          href: placeHref(thread),
+          ...(done && { done }),
+        });
+      say(to, "Starting", "Sent to", starts ? [] : [to]);
       void sent.then(({ to: thread, state }) => {
         if (state !== "sent") say(thread, "Not sent, for", "Not sent to");
-        else if (thread !== to) say(thread, "Started", "Sent to");
+        else if (thread !== to) say(thread, "Started", "Sent to", [thread]);
       });
     },
     [show],

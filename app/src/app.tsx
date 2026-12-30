@@ -117,7 +117,7 @@ function Frame({ route, children }: { route: Route; children: ReactNode }) {
   );
   return (
     <HomeContext value={home}>
-      <NoteScope>
+      <NoteScope at={route.page === "thread" ? route.id : null}>
         {(note) => (
           <div className={sidebar ? "flex" : undefined}>
             {list}

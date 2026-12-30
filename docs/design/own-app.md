@@ -435,6 +435,11 @@ strip was recorded.
   names what stayed open, with the reason. The question before it is only there when
   something would be left undone, or when it started sessions that are finished: those
   are named and go along, unless the box is cleared.
+- **On to the next one.** After sending, closing or putting off, the note also has a line
+  "Next: <title>", the first of the inbox that is not what you just dealt with. It comes
+  from what the device knows already, is chosen once and does not change under a finger,
+  and is not there when nothing waits. The app never goes there by itself. Such a note
+  stays 10 seconds.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
   (09:00), each with the time it means, in the time of the phone, a time of your own up to
   14 days ahead, and "When my list is short": then it comes back one at a time once 3 things
