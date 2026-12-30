@@ -26,6 +26,7 @@ import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import asyncio
 import contextlib
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -252,8 +253,9 @@ async def _arm_retry_lock() -> None:
     root = Path(__file__).resolve().parents[1]
     app_src = (root / "bot" / "app.py").read_text(encoding="utf-8")
     cb_src = (root / "bot" / "engine" / "callbacks.py").read_text(encoding="utf-8")
-    check("async with ctx.runner.rerun_lock_scope(new_inst):\n            await lifecycle.run_instance("
-          in app_src, "cooldown retry wraps its run in the lock")
+    # However deep it stands, the run is the first thing inside the lock.
+    check(re.search(r"^( *)async with ctx\.runner\.rerun_lock_scope\(new_inst\):\n"
+                    r"\1    await lifecycle\.run_instance\(", app_src, re.M), "cooldown retry wraps its run in the lock")
     check(cb_src.count("async with ctx.runner.rerun_lock_scope(new_inst):") == 2,
           "Retry button and pay-per-use both wrap their run in the lock")
 
