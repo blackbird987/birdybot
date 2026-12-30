@@ -8,6 +8,7 @@
 
 ### Fixed
 - **The check after a restart no longer calls a healthy bot down when its log just rolled over.** It reads the previous log file as well, and a start that did not come up is no longer judged by the one before it.
+- **The bot's own test suite fits its ten minutes again on a busy machine.** The chains with a usage limit in them had grown to more than ten minutes on their own. Their test world starts half as many processes now, the test of the check before a restart compiles its copy of the bot once instead of at every start, and one test no longer waits 80 seconds for something it was holding up itself. Every check still runs and the limit is the same.
 
 ## v0.102.74, The app tells you what is new in your Inbox (2026-12-30)
 

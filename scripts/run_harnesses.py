@@ -15,8 +15,8 @@ off it, two of which had quietly rotted because nothing ran them.
 Never more than two at a time. The machine is memory-bound and several
 harnesses spawn subprocesses of their own, so everything runs one after
 another, except the few in ``BESIDE``: those run one after another in a second
-lane next to it. They are the ones that spend minutes waiting or in Node.js,
-and in one lane they pushed the suite past the ten minutes the tests sensor
+lane next to it. They are the ones that spend long waiting, in git or in
+Node.js, and in one lane they pushed the suite past the ten minutes the tests sensor
 allows on a busy machine. A harness belongs there only when it shares no file
 with another one and is not itself measuring memory or processor use.
 
@@ -73,7 +73,9 @@ BESIDE: dict[str, str] = {
     "test_cut_off": "mostly waits: 22 s for 6 seconds of work, all in its own folders",
     "test_cut_off_chains": "a minute, half of it waiting, all in its own folders",
     "test_lifetime_cap": "almost only waits: 50 s for half a second of work",
+    "test_limit_chains": "the longest one: 168 chains with real git, all in its own folders",
     "test_runner_watchdog": "almost only waits: 40 s for half a second of work",
+    "test_start_check": "thirty real starts of a copy of the bot, all in its own folder",
 }
 
 # config attribute -> value forced for every harness. See the module docstring.
