@@ -1026,6 +1026,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - Voice needs the https address and a page that stays on the screen: a phone that locks
   or a call ends the clip, and what was said until then is kept.
 - Clips that were not sent are in the browser of that one device.
-- The app sends no slash commands. Text that starts with a slash is treated like the same text typed in Discord.
+- The app sends no slash commands. Text that starts with a slash is treated like the same
+  text typed in Discord.
 - The ids of a copy are kept for 90 days, 2,000 at most. After that a copy reads as
   the bot's own message.

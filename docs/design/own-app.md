@@ -247,7 +247,9 @@ The Telegram history (section 3) shows work following the front end the owner
 uses, and the other one going stale within days. Three guards:
 
 - **A parity test** that lists every callback action and directive and fails
-  when the app has no handler for it.
+  when the app has no handler for it. **Status: built 2026-12-30**
+  (`scripts/test_app_parity.py`), slash commands and forms included. What the app
+  does not have stands there with the reason, and with the build that takes it.
 - **A harness that fails on new direct discord.py sends** of session content
   outside the adapter.
 - **Switch to the app as daily driver as soon as phase 4 lands**, so the owner
