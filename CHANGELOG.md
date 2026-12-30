@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A session you close leaves the list.** Closing one, or merging or discarding its work with nothing else open, takes it out of "Needs you" everywhere: the app, The Ark, the Control Rooms and `/list attention`. That goes for a failure and a question too, and also without an end card. It comes back when something new happens in it.
+- A close right after an answer stays closed. The answer used to be dated a few seconds late, which brought the session back.
+
 ## v0.102.72, A run that cannot get stuck (2026-12-30)
 
 ### Added

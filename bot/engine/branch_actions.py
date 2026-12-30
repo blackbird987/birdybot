@@ -308,7 +308,7 @@ async def _show_outcome(
 async def _finish_branch_action(
     ctx: RequestContext, inst: Instance, escaped: str, source_msg_id: str | None,
     *, keep_open: bool = False, kept_buttons: list | None = None,
-    on_card: bool = False,
+    on_card: bool = False, at: float | None = None,
 ) -> None:
     """Post the outcome of a merge/discard and tidy up if the branch is gone.
 
@@ -325,6 +325,10 @@ async def _finish_branch_action(
     (the end card still has them). An instance whose result card was left to
     the end card (`card_left_out`) has only a status line to strip, which
     must not gain any.
+
+    `at`: when the owner tapped. With the branch gone and nothing else open,
+    that is them closing the session. On an end card ``recap.branch_resolved``
+    asks the same, because there the card decides whether it stays open.
     """
     from bot.engine import recap
     if inst.branch:
@@ -339,6 +343,8 @@ async def _finish_branch_action(
     # Also strip buttons from the result embed if it's a different message
     if not inst.branch and not inst.card_left_out:
         await _strip_post_merge_buttons(ctx, inst, skip_msg_id=source_msg_id)
+    if at is not None and not inst.branch and not keep_open:
+        recap.owner_finished(ctx, at)
     # Close thread if this was a post-Done merge/discard (branch resolved)
     if inst.origin == InstanceOrigin.DONE and not inst.branch and not keep_open:
         # Through the end card's gate: a card with open items keeps it open.

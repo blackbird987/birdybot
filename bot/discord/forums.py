@@ -28,11 +28,12 @@ from bot.discord import spawn_colors
 from bot.discord import access as access_mod
 from bot.discord.access import load_access_config
 from bot.discord.titles import is_limit_message_title, read_ai_title
-from bot.engine import repo_desc
+from bot.engine import owner_marks, repo_desc
 from bot.engine import sessions as sessions_mod
 from bot.platform.base import RequestContext
 from bot.platform.recording import one_event, send_line
 from bot.platform.redact import redact_secrets
+from bot.textutil import parse_iso_utc
 
 if TYPE_CHECKING:
     from bot.claude.types import Instance
@@ -431,6 +432,11 @@ class ForumManager:
     def note_turn_finished(self, thread_id: str, now: float | None = None) -> None:
         """Stamp a session thread's last finished turn, for "Your turn".
 
+        With the moment its run ended, not the moment we got here: the card is
+        up before this, and a Close tapped in between has to count as later
+        (docs/design/needs-you.md). Without a run since the last word of a person
+        (a typed command, a turn that broke before it had one) it is now.
+
         Marked dirty, not saved: the 60s auto-save covers it, and a stamp
         lost to a crash only drops one thread from that line.
         """
@@ -440,8 +446,21 @@ class ForumManager:
         proj, info = lookup
         if str(thread_id) in proj.post_ids:
             return
-        info.last_turn_at = round(time.time() if now is None else now, 3)
+        if now is None:
+            ended = self._last_run_ended(info)
+            if ended is None or ended < (info.last_human_at or 0):
+                now = time.time()
+            else:
+                now = max(ended, info.last_turn_at or 0)
+        info.last_turn_at = round(now, 3)
         self.save_forum_map(persist=False)
+
+    def _last_run_ended(self, info: ThreadInfo) -> float | None:
+        if not info.session_id:
+            return None
+        ends = (parse_iso_utc(i.finished_at) for i in self._store.list_instances(all_=True)
+                if i.session_id == info.session_id and i.finished_at)
+        return max((e.timestamp() for e in ends if e), default=None)
 
     def session_to_thread(self, session_id: str) -> tuple[str, ThreadInfo] | None:
         """Reverse lookup: find thread for a session_id. Returns (thread_id, info)."""
@@ -798,6 +817,7 @@ class ForumManager:
                 # Thread gone — remove stale mapping
                 for proj in self._forum_projects.values():
                     proj.threads.pop(tid, None)
+                owner_marks.forget(self._store, tid)
 
         # Resolve the target forum
         if forum_channel_id:
@@ -886,6 +906,7 @@ class ForumManager:
         Never raises: the caller is on its way out with the reason."""
         for proj in self._forum_projects.values():
             if proj.threads.pop(thread_id, None) is not None:
+                owner_marks.forget(self._store, thread_id)
                 self.save_forum_map()
         try:
             thread = await self._fetch_thread(int(thread_id))

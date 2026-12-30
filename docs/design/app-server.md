@@ -595,17 +595,23 @@ In this order, the first that fits (`World._find_state`):
    on after the next start, and nobody has to do anything: `resting`
 3. the owner put it off: `snoozed`
 4. something in it needs the owner (`waiting.collect`): `waiting`
-5. its newest run failed or was stopped: `failed`, `killed`
-6. it has a wake or a watch, or waits for sessions it started: `resting`
-7. it answered less than 48 hours ago: `your_turn`
-8. it has an end card, or its last word in the log is that it closed: `closed`
+5. the owner closed it, or it was closed by the bot or its end card, and nothing came
+   after that: `closed`
+6. its newest run failed or was stopped: `failed`, `killed`
+7. it has a wake or a watch, or waits for sessions it started: `resting`
+8. it answered less than 48 hours ago: `your_turn`
 9. it has a run on record: `completed`
 10. nothing is known: `unknown`, shown as "No record"
+
+A failure and a stop are below the close since 2026-12-30: the owner saw it and closed the
+session, so a row that says "Failed" for ever helps nobody. What waits in a session the
+owner closed leaves the list in `waiting.collect` (`needs-you.md`, "Closed by the owner"),
+so anything that still asks there came later and 5 does not fit.
 
 **`resting` is "Waiting" in the app: it goes on by itself and the owner has nothing to
 do.** What it waits for comes from the schedules, the queue and the runs, never from what
 a session wrote (finding `2026-07-02-scanning-reply-prose-to-arm-a-wake-misfired`). It
-sits below 4 and 5 on purpose: a question or a failure is not hidden by a wake in the same
+sits below 4 and 6 on purpose: a question or a failure is not hidden by a wake in the same
 thread. Two waits are the owner's all the same and stand in the list as `your_turn`: one
 that is more than 10 minutes past its time (`late_wait`: it did not start and is not going
 to), and one the session itself said only the owner can end (`owner_wait`, `watches.md`).

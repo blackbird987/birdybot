@@ -28,7 +28,7 @@ from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
 from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
-from bot.engine import recap, waiting
+from bot.engine import owner_marks, recap, waiting
 from bot.engine.chain_git import branch_offer
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
 from bot.platform.formatting import short_model_label
@@ -275,14 +275,14 @@ class World:
         record = self._records.get(ref.thread_id)
         if item and self._fits(item, "waiting"):
             return "waiting"
+        if not item and self._is_closed(ref, record):
+            return "closed"
         if (item and item.kind == "failed_run") or (record and record.status == "failed"):
             return "failed"
         if record and record.status == "killed":
             return "killed"
         if item:
             return "your_turn"
-        if self._is_closed(ref, record):
-            return "closed"
         return "completed" if record else "unknown"
 
     @staticmethod
@@ -304,6 +304,12 @@ class World:
         return self._rests.starts.get(tid) or self._rests.offers.get(tid) or self._others.get(tid)
 
     def _is_closed(self, ref: ThreadRef, record: _Record | None) -> bool:
+        """By the owner, or by the bot, whose own close may be written a moment
+        before the end of the turn that did it. Anything that still asks came
+        after the owner's close, so with an item it is not asked at all."""
+        news = (ref.last_human_at, ref.last_turn_at, record.at if record else None)
+        if owner_marks.is_closed(self._cap.marks.get(ref.thread_id, owner_marks.NONE).closed_at, *news):
+            return True
         recap = self._cap.recaps.get(ref.thread_id) or {}
         at = max(waiting._epoch(recap.get("closed_at")) or 0, self._log.closed_at.get(ref.thread_id, 0))
         if not at or (ref.last_human_at or 0) > at:

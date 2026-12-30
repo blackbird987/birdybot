@@ -375,7 +375,7 @@ def test_k_gates_run_before_the_irreversible_step() -> None:
     on_merge = inspect.getsource(callbacks._on_merge)
     _check("keep_open = workflows.merge_blocks_ship(msg)" in on_merge
            and "keep_open=keep_open" in on_merge
-           and "branch_resolved(ctx, keep_open=keep_open)" in on_merge,
+           and "branch_resolved(ctx, keep_open=keep_open, at=tapped_at)" in on_merge,
            True, "and the Merge button holds it open on a tree that must not ship")
 
     # Discard has two orderings to keep, in opposite directions: the scan has

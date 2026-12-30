@@ -51,6 +51,7 @@ from pathlib import Path
 
 from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
+from bot.engine import owner_marks
 from bot.platform.base import ButtonSpec, CardSpec
 from bot.platform.redact import redact_secrets
 from bot.textutil import mask_tilde_bodies, parse_iso_utc
@@ -1234,7 +1235,34 @@ async def move_branch_action_off_card(ctx, msg_id: str, progress: str) -> str | 
         return None
 
 
-async def branch_resolved(ctx, *, keep_open: bool = False) -> None:
+def owner_finished(ctx, at: float) -> None:
+    """The owner merged or discarded the session's branch, tapped at ``at``. With
+    nothing else open that is them closing the session: everything it had to say
+    was there. A question or choice that still stands keeps it in their list.
+    Never raises."""
+    if not ctx.is_owner or not ctx.channel_id:
+        return
+    try:
+        if (open_items_for(ctx.store, ctx.channel_id)
+                or _holds_branch(ctx.store, _record(ctx.store, ctx.channel_id))
+                or _still_asks(ctx.store, str(ctx.channel_id))):
+            return
+        owner_marks.put(ctx.store, ctx.channel_id, closed_at=round(at, 3))
+    except Exception:
+        log.warning("Could not note the owner's close in %s", ctx.channel_id, exc_info=True)
+
+
+def _still_asks(store, channel_id: str) -> bool:
+    from bot.engine import waiting
+    from bot.engine.directives import choices
+    if channel_id in choices.open_offers(store):
+        return True
+    ref = waiting.index_from_store(store).threads.get(channel_id)
+    last = waiting.last_turn_of(store, ref.session_id if ref else None)
+    return bool(last is not None and last.needs_input)
+
+
+async def branch_resolved(ctx, *, keep_open: bool = False, at: float | None = None) -> None:
     """A card's branch was merged or discarded: the thread closes when nothing
     else is open.
 
@@ -1242,13 +1270,18 @@ async def branch_resolved(ctx, *, keep_open: bool = False) -> None:
     instance (``_holds_branch``), whose branch the merge or discard cleared
     along with every build stacked on it. A flag cleared here could drop a
     different branch the newest card still holds.
+
+    ``at``: when the owner tapped, for ``owner_finished``.
     """
+    if at is not None and not keep_open:
+        owner_finished(ctx, at)
     _notify_waiting()
     if not keep_open:
         await close_thread(ctx.store, ctx.messenger, ctx.channel_id, skip_mention=True)
 
 
-async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None) -> None:
+async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
+                       at: float | None = None) -> None:
     """Close: the owner says what is open can wait. Acts on the thread, not
     one card (the newest card owns the only Close, ``post``): clears the
     record's open items and hold, closes the Next offer, takes the Close row
@@ -1259,10 +1292,20 @@ async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None) -> None
     still gets the card's handling (the card kept, the outcome posted below
     it) rather than the card being overwritten with a progress line. Missed
     keeps its row too.
+
+    ``at`` is when they tapped, now unless the close was held for Undo. Only the
+    owner's is kept as a mark (``owner_marks``), with or without an end card:
+    what waited in the thread by then leaves their lists.
     """
+    at = time.time() if at is None else at
+    if ctx.is_owner and ctx.channel_id:
+        try:
+            owner_marks.put(ctx.store, ctx.channel_id, closed_at=round(at, 3))
+        except Exception:
+            log.warning("Could not note the owner's close in %s", ctx.channel_id, exc_info=True)
     rec = _record(ctx.store, ctx.channel_id)
     if rec is not None:
-        rec = dict(rec, open_items=[], held=False, closed_at=time.time())
+        rec = dict(rec, open_items=[], held=False, closed_at=at)
         try:
             ctx.store.put_recap(ctx.channel_id, rec)
         except Exception:

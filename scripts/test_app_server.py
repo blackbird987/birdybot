@@ -112,7 +112,7 @@ from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, YOUR_TURN
 from bot.app_server.push import Pusher  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
-from bot.engine import lifecycle, live_state, snooze, usage_brake, waiting  # noqa: E402
+from bot.engine import lifecycle, live_state, owner_marks, snooze, usage_brake, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
 from bot.store import event_log  # noqa: E402
@@ -2433,6 +2433,16 @@ async def test_states() -> None:
         check((await world(s))._states[closed] == "closed", "closed by its end card")
         s.projects["harbor"].threads[closed].last_human_at = NOW - 3 * DAY
         check((await world(s))._states[closed] == "completed", "not closed any more after a word from a person")
+
+        for status, needs in (("failed", False), ("killed", False), ("completed", True)):
+            shut = s.thread("harbor", "Closed by the owner", 2 * HOUR, turn=2 * HOUR, human=3 * HOUR)
+            s.run(shut, status, ago=2 * HOUR, needs_input=needs)
+            owner_marks.put(s.store, shut, closed_at=NOW - HOUR)
+            w = await world(s)
+            check(w._states[shut] == "closed" and shut not in {i["thread_id"] for i in w.home()["waiting"]},
+                  f"the owner's close goes before what was there: {status}", w._states[shut])
+            s.run(shut, status, ago=MIN, needs_input=needs)
+            check((await world(s))._states[shut] != "closed", "and not before what came after it")
 
         tldr = s.thread("harbor", "With a summary at the end", 5 * DAY)
         s.past(tldr, 4 * DAY, "failed")

@@ -245,6 +245,11 @@ takes the picture the recap names, without a line.
   the card. Copies older than a week are deleted on the next keep
   (`prune_images`).
 
+- **Only the owner's close is a mark** (`owner_marks.closed_at`): Close, or a Merge or
+  Discard they tapped with nothing else open (`owner_finished`). It takes the session off
+  their list (`needs-you.md`, "Closed by the owner"). `close_thread`, the bot's own, never
+  writes it, and neither does a guest's Close.
+
 ## What this does not do
 
 It does not judge whether the work was good: that is review, verify and the

@@ -1990,6 +1990,7 @@ async def test_what_strangers_wrote() -> None:
 async def test_discard() -> None:
     print("\nTaking an empty thread away")
     manager = ForumManager.__new__(ForumManager)
+    manager._store = SimpleNamespace(get_platform_state=lambda _p: {})
     project = ForumProject("harbor", "700", threads={T: ThreadInfo(thread_id=T), OTHER: ThreadInfo(thread_id=OTHER)})
     manager._forum_projects = {"harbor": project}
     saved: list[int] = []

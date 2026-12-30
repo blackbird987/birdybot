@@ -32,6 +32,7 @@ from bot.claude.types import (
     LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, NOT_A_TURN, InstanceOrigin,
     InstanceStatus,
 )
+from bot.engine import owner_marks
 from bot.engine.snooze import Snoozes
 from bot.platform.redact import redact_secrets
 from bot.procutil import run_capture
@@ -370,6 +371,7 @@ class _Ctx:
     running: set
     repos: dict
     snoozes: Snoozes
+    closed: dict = field(default_factory=dict)  # thread_id -> when the owner closed it
     inbox_for: float | None = None  # see ``collect``
 
     def fresh(self, since: float, max_age: float, thread_id: str | None = None, *,
@@ -398,6 +400,14 @@ class _Ctx:
         return WaitingItem(kind=kind, key=key, repo=repo, thread_id=thread_id,
                            title=title, detail=detail, since=since,
                            hidden=self.dormant(repo))
+
+
+def last_turn_of(store, session_id: str | None):  # noqa: ANN001, ANN201
+    """The newest run of a session that is a turn, or None."""
+    if not session_id:
+        return None
+    return next((i for i in _snapshot(lambda: store.list_instances(all_=True))
+                 if i.session_id == session_id and i.origin not in _NOT_A_TURN), None)
 
 
 def _finished(inst) -> float | None:  # noqa: ANN001
@@ -726,9 +736,21 @@ def _context(store, idx: ThreadIndex, now: float, git: GitReader) -> _Ctx:  # no
         snoozes = Snoozes(store.list_snoozes(), idx.threads)
     except Exception:
         snoozes = Snoozes({}, {})  # rather everything than something kept back
+    try:
+        closed = {tid: m.closed_at for tid, m in owner_marks.read(store).items()
+                  if m.closed_at is not None}
+    except Exception:
+        closed = {}
     return _Ctx(store=store, idx=idx, now=now, git=git, insts=insts,
                 latest=latest, latest_any=latest_any, running=running, repos=repos,
-                snoozes=snoozes)
+                snoozes=snoozes, closed=closed)
+
+
+def _still_open(c: _Ctx, found: list[WaitingItem]) -> list[WaitingItem]:
+    """Without what the owner had in front of them when they closed the session.
+    An item that cannot say since when it waits was there too."""
+    return [it for it in found
+            if not owner_marks.is_closed(c.closed.get(it.thread_id or ""), it.since)]
 
 
 def _put_off(c: _Ctx, found: list[WaitingItem]) -> tuple[list[WaitingItem], list[WaitingItem]]:
@@ -795,7 +817,7 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
             stats[name] = len(got)
         found.extend(got)
 
-    now_, later = _put_off(c, found)
+    now_, later = _put_off(c, _still_open(c, found))
     if snoozed is not None:
         snoozed.extend(_one_each(c, later, repo))
     return _one_each(c, now_, repo)

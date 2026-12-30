@@ -127,6 +127,29 @@ leave out the same sessions.
   put off or not. Then the thread comes back as "your turn" and the answer has to
   be typed.
 
+## Closed by the owner: rules that must not drift
+
+The owner closing a session says that everything in it is dealt with, so it leaves the
+list at once, whatever kind it was: a question, a failure, an answer nobody replied to.
+
+- **The mark is the moment of the tap** (`closed_at`, `bot/engine/owner_marks.py`), with
+  or without an end card. `collect` drops every item of that thread with no `since`, or
+  one up to that moment, before it looks at snoozes. Anything later brings the session
+  back, and only that.
+- **Only the owner's**: Close, or a Merge or Discard they tapped when the branch is really
+  gone and nothing else is open (`recap.owner_finished`: open items, a held branch, a
+  question or a choice that stands). Never the bot's own close, a chain's merge or a
+  guest's tap.
+- **An unmerged branch does not get lost with it.** Close still warns about one first, and
+  the project page still lists it.
+- **A turn ends when its run ended** (`forums.note_turn_finished`), not when the thread is
+  tidied up a few seconds later. The card with Close is up before that, so a stamp of
+  "now" would bring a session back that was closed quickly.
+- **The marks are not fields of a thread.** They are a key of their own next to the forum
+  map, `platform_state["discord"]["owner_marks"]`, because the bot can go back to an
+  earlier version by itself and that version drops a thread field it does not know. A key
+  there it keeps (`scripts/test_owner_marks.py` runs the release before on such a state).
+
 ## What closes an item, and when the list hears about it
 
 Every finished turn redraws (`_after_turn` stamps the thread and requests a
