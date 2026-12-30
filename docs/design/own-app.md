@@ -392,7 +392,7 @@ strip was recorded.
   decision**. A failure is red, and an answer to read is a white ring.
 - Thin lines above the list, closed until you tap them: what waits outside a session (a
   deploy, an update, an account), what is working ("3 working, 1 stalled"), and what is
-  waiting. What was not sent stands above all of it. Under the list are what is pinned and
+  waiting. What was not sent stands above all of it. Under the list is
   a line for what is put off. A line that would be empty is not there.
 - **"Waiting" is a session that goes on by itself**: it wakes at a time, watches a job, or
   its start is held for usage, the brake or a restart. Asked for on 2026-12-28, because it
@@ -408,6 +408,11 @@ strip was recorded.
 - What runs is folded away, so an answer comes before it: a family is in the list
   when one member answered, also while another works. The exception is a session that
   waits for the ones it started itself. A branch does not count as that.
+- **Pinned** is a group on the page of a project: every pinned session that does not ask for
+  the owner, also while it works or waits, the first one pinned on top. One that does ask is
+  in the inbox group above it, so it is there once. Home's inbox and the sidebar have no such
+  group. Pin and Unpin are the first line of the menu of a session. A pin stays when the
+  session is closed or put off, until the owner takes it away.
 - After sending you are back where you came from, and the session is gone from the inbox
   until it answers. That holds for text, a tapped choice and a session started from a Live
   page. On a computer you go to home, with the list where it was. A choice leaves only once

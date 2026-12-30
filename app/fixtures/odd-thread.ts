@@ -89,6 +89,7 @@ export const oddThread: ThreadResponse = {
     last_line: "Pick a colour for the spring lantern.",
     last_activity_at: minutesAgo(530),
     pinned: false,
+    pinned_at: null,
     parent: null,
   },
   events: r.events,

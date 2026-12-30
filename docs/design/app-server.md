@@ -233,6 +233,19 @@ was still open, and goes the same way (`bot/discord/app_later.py`). When a sessi
    to the same answers. The bot goes by it to bring one back, and the app to leave the choice
    out when it would be back within a minute.
 
+## Pins: rules that must hold
+
+`POST /api/v1/threads/{id}/pin` with `{id, pinned}` keeps a session at hand
+(`bot/discord/app_marks.py`). `pinned_at` on a session gives the order, the first one
+pinned on top, and pinning it again leaves it in its place. Here:
+
+1. **A pin is the owner's mark and nothing else.** It is no word in the session, so one that
+   is put off or closed stays that way, no state changes and no list in Discord is redrawn.
+2. **It never touches a pin in Discord.** A forum has one slot and the control room owns it.
+3. **`home.pinned` has all of them**, whatever they do. On the page of its project a pinned
+   session is sent also when it is quiet, and it is not in the archive. A family whose head
+   is pinned is sent whole.
+
 ## The two doors for a button: rules that must hold
 
 `POST /api/v1/threads/{id}/action` with `{id, action, target, message_id?}` is for what
@@ -305,6 +318,8 @@ Each new button is a decision about this paragraph, so it changes with it:
   in it opens it again.
 - **Later, also many at once** (2026-12-30): the same list, emptied for at most 14 days. All of
   it comes back by itself, and what is new in a session brings it back sooner.
+- **Pin** (2026-12-30): they could move sessions to the top of the owner's own pages. Nobody
+  else sees it, and Unpin is in the same place.
 
 ## Closing with Undo: rules that must hold
 
@@ -755,7 +770,6 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - A run that a crash cut off has no end in the log. The app takes what runs from
   the live state alone and shows the rest as interrupted, or as done when an
   answer came after it.
-- Pinning is not there yet: `pinned` is always false.
 - A device may send 20 messages, taps, actions, settings and new sessions a minute.
 - When an earlier end card still holds the branch and a newer card took its place, a
   merge from the app goes through but leaves the buttons on that earlier card in

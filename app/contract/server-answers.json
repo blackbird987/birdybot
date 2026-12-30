@@ -137,6 +137,7 @@
      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
      "last_activity_at": 1799998800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "counts": {
@@ -157,6 +158,7 @@
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": {
        "thread_id": "9000000000000000142",
        "title": "A calendar that works on a phone",
@@ -173,6 +175,7 @@
       "last_line": "",
       "last_activity_at": 1799997000.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": {
        "thread_id": "9000000000000000142",
        "title": "A calendar that works on a phone",
@@ -207,6 +210,7 @@
    }
   ],
   "inbox": 4,
+  "pinned": [],
   "usage": [
    {
     "label": "Main",
@@ -446,6 +450,7 @@
       "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
       "last_activity_at": 1799998800.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -466,6 +471,7 @@
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -482,6 +488,7 @@
        "last_line": "",
        "last_activity_at": 1799997000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -532,6 +539,7 @@
      "last_line": "Built.",
      "last_activity_at": 1799999880.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -542,6 +550,7 @@
      "last_line": "The page is too wide for A4.",
      "last_activity_at": 1799999700.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -552,6 +561,7 @@
      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
      "last_activity_at": 1799998800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -562,6 +572,7 @@
      "last_line": "Start with the three nearest ones, or with all of them?",
      "last_activity_at": 1799994000.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -572,6 +583,7 @@
      "last_line": "Wait, show me the moon first.",
      "last_activity_at": 1799969400.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -582,6 +594,7 @@
      "last_line": "Ships can be sorted by length.",
      "last_activity_at": 1799935200.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     }
    ],
@@ -597,6 +610,7 @@
        "last_line": "Quay 24 is drawn.",
        "last_activity_at": 1799974800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -610,6 +624,7 @@
        "last_line": "",
        "last_activity_at": 1799568000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -623,6 +638,7 @@
        "last_line": "Every quay has its name.",
        "last_activity_at": 1799222400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -636,6 +652,7 @@
        "last_line": "",
        "last_activity_at": 1799049600.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -649,6 +666,7 @@
        "last_line": "Quay 1 is drawn.",
        "last_activity_at": 1798228800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -662,6 +680,7 @@
        "last_line": "Quay 2 is drawn.",
        "last_activity_at": 1798142400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -675,6 +694,7 @@
        "last_line": "Quay 3 is drawn.",
        "last_activity_at": 1798056000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -688,6 +708,7 @@
        "last_line": "Quay 4 is drawn.",
        "last_activity_at": 1797969600.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -701,6 +722,7 @@
        "last_line": "Quay 5 is drawn.",
        "last_activity_at": 1797883200.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -714,6 +736,7 @@
        "last_line": "Quay 6 is drawn.",
        "last_activity_at": 1797796800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -727,6 +750,7 @@
        "last_line": "Quay 7 is drawn.",
        "last_activity_at": 1797710400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -740,6 +764,7 @@
        "last_line": "Quay 8 is drawn.",
        "last_activity_at": 1797624000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -753,6 +778,7 @@
        "last_line": "Quay 9 is drawn.",
        "last_activity_at": 1797537600.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -766,6 +792,7 @@
        "last_line": "Quay 10 is drawn.",
        "last_activity_at": 1797451200.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -779,6 +806,7 @@
        "last_line": "Quay 11 is drawn.",
        "last_activity_at": 1797364800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -792,6 +820,7 @@
        "last_line": "Quay 12 is drawn.",
        "last_activity_at": 1797278400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -805,6 +834,7 @@
        "last_line": "Quay 13 is drawn.",
        "last_activity_at": 1797192000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -818,6 +848,7 @@
        "last_line": "Quay 14 is drawn.",
        "last_activity_at": 1797105600.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -831,6 +862,7 @@
        "last_line": "Quay 15 is drawn.",
        "last_activity_at": 1797019200.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -844,6 +876,7 @@
        "last_line": "Quay 16 is drawn.",
        "last_activity_at": 1796932800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -998,6 +1031,7 @@
      "last_line": "First half done: the picker is one component now.",
      "last_activity_at": 1799999760.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000142",
       "title": "A calendar that works on a phone",
@@ -1014,6 +1048,7 @@
      "last_line": "",
      "last_activity_at": 1799997600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -1024,6 +1059,7 @@
      "last_line": "",
      "last_activity_at": 1799902800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     }
    ],
@@ -1039,6 +1075,7 @@
        "last_line": "It uses the browser's own scrolling.",
        "last_activity_at": 1799972640.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -1058,6 +1095,7 @@
        "last_line": "The harvest page is live.",
        "last_activity_at": 1799823600.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1071,6 +1109,7 @@
        "last_line": "All rows are numbered.",
        "last_activity_at": 1798876800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": {
@@ -1082,6 +1121,7 @@
         "last_line": "All rows are numbered.",
         "last_activity_at": 1798876800.0,
         "pinned": false,
+        "pinned_at": null,
         "parent": null
        },
        "counts": {
@@ -1203,6 +1243,7 @@
        "last_line": "It works down to a sun of ten degrees.",
        "last_activity_at": 1797494400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1307,6 +1348,7 @@
        "last_line": "It sells at a loss of eight percent.",
        "last_activity_at": 1799395200.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1493,6 +1535,7 @@
        "last_line": "Quay 17 is drawn.",
        "last_activity_at": 1796846400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1506,6 +1549,7 @@
        "last_line": "Quay 18 is drawn.",
        "last_activity_at": 1796760000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1519,6 +1563,7 @@
        "last_line": "Quay 19 is drawn.",
        "last_activity_at": 1796673600.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1532,6 +1577,7 @@
        "last_line": "Quay 20 is drawn.",
        "last_activity_at": 1796587200.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1545,6 +1591,7 @@
        "last_line": "",
        "last_activity_at": 1796544000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1558,6 +1605,7 @@
        "last_line": "Quay 21 is drawn.",
        "last_activity_at": 1796500800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1571,6 +1619,7 @@
        "last_line": "Quay 22 is drawn.",
        "last_activity_at": 1796414400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1584,6 +1633,7 @@
        "last_line": "Quay 23 is drawn.",
        "last_activity_at": 1796328000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -1604,6 +1654,7 @@
      "last_line": "Should a swipe skip empty weeks?",
      "last_activity_at": 1799998200.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000142",
       "title": "A calendar that works on a phone",
@@ -1620,6 +1671,7 @@
      "last_line": "Four places assume Monday.",
      "last_activity_at": 1799995800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000142",
       "title": "A calendar that works on a phone",
@@ -1636,6 +1688,7 @@
      "last_line": "They need the length of the ship first.",
      "last_activity_at": 1799973000.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000142",
       "title": "A calendar that works on a phone",
@@ -1652,6 +1705,7 @@
      "last_line": "It uses the browser's own scrolling.",
      "last_activity_at": 1799972640.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000142",
       "title": "A calendar that works on a phone",
@@ -1673,6 +1727,7 @@
      "last_line": "Row 33 has its numbers.",
      "last_activity_at": 1798792380.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1689,6 +1744,7 @@
      "last_line": "Row 32 has its numbers.",
      "last_activity_at": 1798792320.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1705,6 +1761,7 @@
      "last_line": "Row 31 has its numbers.",
      "last_activity_at": 1798792260.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1721,6 +1778,7 @@
      "last_line": "Row 30 has its numbers.",
      "last_activity_at": 1798792200.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1737,6 +1795,7 @@
      "last_line": "Row 29 has its numbers.",
      "last_activity_at": 1798792140.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1753,6 +1812,7 @@
      "last_line": "Row 28 has its numbers.",
      "last_activity_at": 1798792080.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1769,6 +1829,7 @@
      "last_line": "Row 27 has its numbers.",
      "last_activity_at": 1798792020.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1785,6 +1846,7 @@
      "last_line": "Row 26 has its numbers.",
      "last_activity_at": 1798791960.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1801,6 +1863,7 @@
      "last_line": "Row 25 has its numbers.",
      "last_activity_at": 1798791900.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1817,6 +1880,7 @@
      "last_line": "Row 24 has its numbers.",
      "last_activity_at": 1798791840.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1833,6 +1897,7 @@
      "last_line": "Row 23 has its numbers.",
      "last_activity_at": 1798791780.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1849,6 +1914,7 @@
      "last_line": "Row 22 has its numbers.",
      "last_activity_at": 1798791720.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1865,6 +1931,7 @@
      "last_line": "Row 21 has its numbers.",
      "last_activity_at": 1798791660.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1881,6 +1948,7 @@
      "last_line": "Row 20 has its numbers.",
      "last_activity_at": 1798791600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1897,6 +1965,7 @@
      "last_line": "Row 19 has its numbers.",
      "last_activity_at": 1798791540.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1913,6 +1982,7 @@
      "last_line": "Row 18 has its numbers.",
      "last_activity_at": 1798791480.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1929,6 +1999,7 @@
      "last_line": "Row 17 has its numbers.",
      "last_activity_at": 1798791420.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1945,6 +2016,7 @@
      "last_line": "Row 16 has its numbers.",
      "last_activity_at": 1798791360.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1961,6 +2033,7 @@
      "last_line": "Row 15 has its numbers.",
      "last_activity_at": 1798791300.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1977,6 +2050,7 @@
      "last_line": "Row 14 has its numbers.",
      "last_activity_at": 1798791240.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -1993,6 +2067,7 @@
      "last_line": "Row 13 has its numbers.",
      "last_activity_at": 1798791180.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2009,6 +2084,7 @@
      "last_line": "Row 12 has its numbers.",
      "last_activity_at": 1798791120.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2025,6 +2101,7 @@
      "last_line": "Row 11 has its numbers.",
      "last_activity_at": 1798791060.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2041,6 +2118,7 @@
      "last_line": "Row 10 has its numbers.",
      "last_activity_at": 1798791000.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2057,6 +2135,7 @@
      "last_line": "Row 9 has its numbers.",
      "last_activity_at": 1798790940.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2073,6 +2152,7 @@
      "last_line": "Row 8 has its numbers.",
      "last_activity_at": 1798790880.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2089,6 +2169,7 @@
      "last_line": "Row 7 has its numbers.",
      "last_activity_at": 1798790820.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2105,6 +2186,7 @@
      "last_line": "Row 6 has its numbers.",
      "last_activity_at": 1798790760.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2121,6 +2203,7 @@
      "last_line": "Row 5 has its numbers.",
      "last_activity_at": 1798790700.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2137,6 +2220,7 @@
      "last_line": "Row 4 has its numbers.",
      "last_activity_at": 1798790640.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": {
       "thread_id": "9000000000000000027",
       "title": "Every tree gets a number",
@@ -2159,6 +2243,7 @@
     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
     "last_activity_at": 1799998800.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -2317,6 +2402,7 @@
      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
      "last_activity_at": 1799998800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "counts": {
@@ -2337,6 +2423,7 @@
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": {
        "thread_id": "9000000000000000142",
        "title": "A calendar that works on a phone",
@@ -2353,6 +2440,7 @@
       "last_line": "",
       "last_activity_at": 1799997000.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": {
        "thread_id": "9000000000000000142",
        "title": "A calendar that works on a phone",
@@ -2491,6 +2579,7 @@
     "last_line": "First half done: the picker is one component now.",
     "last_activity_at": 1799999760.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": {
      "thread_id": "9000000000000000142",
      "title": "A calendar that works on a phone",
@@ -2554,6 +2643,7 @@
      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
      "last_activity_at": 1799998800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "counts": {
@@ -2574,6 +2664,7 @@
       "last_line": "First half done: the picker is one component now.",
       "last_activity_at": 1799999760.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": {
        "thread_id": "9000000000000000142",
        "title": "A calendar that works on a phone",
@@ -2590,6 +2681,7 @@
       "last_line": "",
       "last_activity_at": 1799997000.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": {
        "thread_id": "9000000000000000142",
        "title": "A calendar that works on a phone",
@@ -2707,6 +2799,7 @@
     "last_line": "Every quay has its name.",
     "last_activity_at": 1799222400.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [],
@@ -2804,6 +2897,7 @@
     "last_line": "",
     "last_activity_at": 1796544000.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [],
@@ -2903,6 +2997,7 @@
     "last_line": "Wait, show me the moon first.",
     "last_activity_at": 1799969400.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -3044,6 +3139,7 @@
     "last_line": "Start with the three nearest ones, or with all of them?",
     "last_activity_at": 1799994000.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -3265,6 +3361,7 @@
     "last_line": "It sells at a loss of eight percent.",
     "last_activity_at": 1799395200.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [],
@@ -4159,6 +4256,7 @@
    "last_line": "The three nearest, please.",
    "last_activity_at": 1800000000.0,
    "pinned": false,
+   "pinned_at": null,
    "parent": null
   },
   "events": [
@@ -4398,6 +4496,7 @@
     "last_line": "Two strands can have a colour of their own.",
     "last_activity_at": 1799997000.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -4566,6 +4665,7 @@
     "last_line": "The merge did not go through: a check in the project said no.",
     "last_activity_at": 1799989560.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -4764,6 +4864,7 @@
     "last_line": "Orders by phone get a number.",
     "last_activity_at": 1799985600.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -4919,6 +5020,7 @@
     "last_line": "Every knot has a picture. The check did not pass.",
     "last_activity_at": 1799982000.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -5079,6 +5181,7 @@
     "last_line": "Ropes of up to 400 meters.",
     "last_activity_at": 1799980200.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -5246,6 +5349,7 @@
     "last_line": "A swing gets a thicker rope.",
     "last_activity_at": 1799974800.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -5409,6 +5513,7 @@
     "last_line": "",
     "last_activity_at": 1799999400.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [],
@@ -5696,6 +5801,7 @@
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -5716,6 +5822,7 @@
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000192",
         "title": "A new roof",
@@ -5751,6 +5858,7 @@
      "last_line": "The long test runs.",
      "last_activity_at": 1799999280.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5761,6 +5869,7 @@
      "last_line": "Two helpers look at it.",
      "last_activity_at": 1799998200.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5771,6 +5880,7 @@
      "last_line": "The first coat is on.",
      "last_activity_at": 1799997600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5781,6 +5891,7 @@
      "last_line": "It needs your login first.",
      "last_activity_at": 1799994600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5791,6 +5902,7 @@
      "last_line": "I look again in an hour.",
      "last_activity_at": 1799992800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5801,6 +5913,7 @@
      "last_line": "Say the word and I count them.",
      "last_activity_at": 1799989200.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5811,6 +5924,7 @@
      "last_line": "The lamp is fine.",
      "last_activity_at": 1799985600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5821,6 +5935,7 @@
      "last_line": "Two of them are on paper.",
      "last_activity_at": 1799982000.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     {
@@ -5831,6 +5946,7 @@
      "last_line": "Shall I?",
      "last_activity_at": 1799978400.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     }
    ],
@@ -5846,6 +5962,7 @@
        "last_line": "The tide table is gone.",
        "last_activity_at": 1799784000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -5859,6 +5976,7 @@
        "last_line": "Which name shall it have?",
        "last_activity_at": 1799740800.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -5872,6 +5990,7 @@
        "last_line": "Red or white?",
        "last_activity_at": 1799654400.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": null
       },
       "family": null
@@ -6332,6 +6451,7 @@
       "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
       "last_activity_at": 1799998800.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -6352,6 +6472,7 @@
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -6368,6 +6489,7 @@
        "last_line": "",
        "last_activity_at": 1799997000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -6409,6 +6531,7 @@
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -6429,6 +6552,7 @@
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000192",
         "title": "A new roof",
@@ -6448,6 +6572,7 @@
     }
    ],
    "inbox": 13,
+   "pinned": [],
    "usage": [
     {
      "label": "Main",
@@ -6601,6 +6726,7 @@
      "last_line": "The first coat is on.",
      "last_activity_at": 1799997600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -6759,6 +6885,7 @@
      "last_line": "The long test runs.",
      "last_activity_at": 1799999280.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -6917,6 +7044,7 @@
      "last_line": "Say the word and I count them.",
      "last_activity_at": 1799989200.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -7075,6 +7203,7 @@
      "last_line": "Two of them are on paper.",
      "last_activity_at": 1799982000.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -7233,6 +7362,7 @@
      "last_line": "Two helpers look at it.",
      "last_activity_at": 1799998200.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -7308,6 +7438,7 @@
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -7328,6 +7459,7 @@
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000192",
         "title": "A new roof",
@@ -7439,6 +7571,7 @@
      "last_line": "I look again in an hour.",
      "last_activity_at": 1799992800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -7600,6 +7733,7 @@
      "last_line": "It needs your login first.",
      "last_activity_at": 1799994600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -7761,6 +7895,7 @@
      "last_line": "The lamp is fine.",
      "last_activity_at": 1799985600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -7907,6 +8042,7 @@
      "last_line": "Shall I?",
      "last_activity_at": 1799978400.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -8055,6 +8191,7 @@
      "last_line": "Which name shall it have?",
      "last_activity_at": 1799740800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -8201,6 +8338,7 @@
      "last_line": "The tide table is gone.",
      "last_activity_at": 1799784000.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -8348,6 +8486,7 @@
      "last_line": "Red or white?",
      "last_activity_at": 1799654400.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [
@@ -9080,6 +9219,7 @@
       "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
       "last_activity_at": 1799998800.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -9100,6 +9240,7 @@
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -9116,6 +9257,7 @@
        "last_line": "",
        "last_activity_at": 1799997000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -9157,6 +9299,7 @@
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -9177,6 +9320,7 @@
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000192",
         "title": "A new roof",
@@ -9196,6 +9340,7 @@
     }
    ],
    "inbox": 15,
+   "pinned": [],
    "usage": [
     {
      "label": "Main",
@@ -9373,6 +9518,7 @@
      "last_line": "I need the key of the shop to look at the prices.",
      "last_activity_at": 1799998800.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [],
@@ -9511,6 +9657,7 @@
      "last_line": "Two helpers look at the size and at the tone.",
      "last_activity_at": 1799994600.0,
      "pinned": false,
+     "pinned_at": null,
      "parent": null
     },
     "events": [],
@@ -10220,6 +10367,7 @@
       "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
       "last_activity_at": 1799998800.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -10240,6 +10388,7 @@
        "last_line": "First half done: the picker is one component now.",
        "last_activity_at": 1799999760.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -10256,6 +10405,7 @@
        "last_line": "",
        "last_activity_at": 1799997000.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000142",
         "title": "A calendar that works on a phone",
@@ -10297,6 +10447,7 @@
       "last_line": "Two helpers look at it.",
       "last_activity_at": 1799998200.0,
       "pinned": false,
+      "pinned_at": null,
       "parent": null
      },
      "counts": {
@@ -10317,6 +10468,7 @@
        "last_line": "The shop opens at nine.",
        "last_activity_at": 1799998500.0,
        "pinned": false,
+       "pinned_at": null,
        "parent": {
         "thread_id": "9000000000000000192",
         "title": "A new roof",
@@ -10336,6 +10488,7 @@
     }
    ],
    "inbox": 12,
+   "pinned": [],
    "usage": [
     {
      "label": "Main",
@@ -10512,6 +10665,7 @@
     "last_line": "The three nearest, please.",
     "last_activity_at": 1800000000.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [
@@ -10772,6 +10926,7 @@
    "last_line": "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
    "last_activity_at": 1799998800.0,
    "pinned": false,
+   "pinned_at": null,
    "parent": null
   },
   "events": [
@@ -11053,6 +11208,7 @@
     "last_line": "",
     "last_activity_at": 1799308800.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [],
@@ -11152,6 +11308,7 @@
     "last_line": "The page is there, with the time the moon rises under each day.",
     "last_activity_at": 1799989200.0,
     "pinned": false,
+    "pinned_at": null,
     "parent": null
    },
    "events": [

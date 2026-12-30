@@ -514,6 +514,14 @@ class Postbox:
                 setattr(info, name, value)
         return SENT
 
+    async def pin(self, tid: str, client_id: str, pinned: bool) -> State:
+        self._check(tid, client_id)
+        if client_id not in self.taken:
+            self._take(tid, client_id, "pin" if pinned else "unpin")
+            now = self._stage.now - self._stage.ago()
+            owner_marks.put(self._stage.store, tid, pinned_at=now if pinned else None)
+        return SENT
+
     async def close(self, client_id: str, asked: Sequence[ToClose]) -> Closed:
         async with self._one_act:
             if self.stopped:

@@ -136,7 +136,7 @@ function BranchRow({ branch, repo }: { branch: BranchEntry; repo: string }) {
 
 /** Everything in a project that is not in its archive. */
 function activeIn(page: RepoResponse) {
-  const groups = groupSessions(page, page.threads);
+  const groups = groupSessions(page, page.threads, true);
   const { inbox, working, resting, pinned, snoozed } = groups;
   const shown = [...inbox, ...working, ...resting, ...pinned].map((entry) => entry.key);
   // The family of one that is put off has no row of its own when nothing else goes on in it.

@@ -111,6 +111,8 @@ export interface Login {
   putOff(id: string, threadIds: readonly string[], to: Moment): Promise<PutOffResponse>;
   /** For what comes next in a session, null for the default. `id` and rejecting like with `pick`. */
   set(threadId: string, id: string, settings: ChosenSettings): Promise<SentResponse>;
+  /** Keeps a session at hand in the app, or not any more. `id` and rejecting like with `pick`. */
+  pin(threadId: string, id: string, pinned: boolean): Promise<SentResponse>;
 }
 
 /** Null where there is nothing to log in to or to send to, like with sample data. */

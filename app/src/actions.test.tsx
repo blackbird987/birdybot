@@ -387,9 +387,42 @@ describe("closing a session", () => {
     expect(window.location.hash).toBe(threadHref(TALK.id));
   });
 
-  it("is not offered when it can't be done, and then there is no menu", async () => {
+  it("is not offered when it can't be done", async () => {
+    const sheet = await menu();
+    expect(sheet.queryByRole("button", { name: "Close this session" })).toBeNull();
+  });
+});
+
+describe("a pin", () => {
+  const menu = async () => {
     await enter();
-    noButton("More");
+    tap("More");
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("is set from the menu, and says so", async () => {
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Pin" }));
+    await says(`${TALK.title} is pinned`);
+    expect(told).toEqual([{ path: `threads/${TALK.id}/pin`, id: ID, pinned: true }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("can be taken away again", async () => {
+    page = { thread: { ...TALK, pinned: true, pinned_at: NOW } };
+    const sheet = await menu();
+    expect(sheet.queryByRole("button", { name: "Pin" })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "Unpin" }));
+    await says(`${TALK.title} is not pinned any more`);
+    expect(told).toEqual([{ path: `threads/${TALK.id}/pin`, id: ID, pinned: false }]);
+  });
+
+  it("is only a group on the page of a project, not on Home", async () => {
+    const kept = { ...TALK, pinned: true, pinned_at: NOW };
+    home = { ...home, pinned: [kept], families: [] } as ActiveSessions;
+    await start();
+    expect(screen.queryByText("Pinned")).toBeNull();
   });
 });
 

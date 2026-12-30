@@ -195,6 +195,8 @@ export interface ThreadSummary {
   last_activity_at: number;
   /** The owner keeps it at hand: it never moves to the archive. */
   pinned: boolean;
+  /** Since when. The one pinned first goes on top. */
+  pinned_at: number | null;
   parent: ParentLink | null;
 }
 
@@ -264,7 +266,7 @@ export interface ActiveSessions {
   resting: RestingItem[];
   /** The first to come back first. None of these is in `waiting`. */
   snoozed: SnoozedItem[];
-  /** Families with a member, or a parent, that is in one of the four above. */
+  /** Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned. */
   families: FamilySummary[];
   /** The last ones of a quarter of an hour, newest first. */
   outcomes: Outcome[];
@@ -273,6 +275,8 @@ export interface ActiveSessions {
 export interface HomeResponse extends ActiveSessions {
   /** How many entries its inbox has, a family once. The bot counts them itself for `when_short`. */
   inbox: number;
+  /** Every session the owner pinned, whatever goes on in it, the one pinned first on top. */
+  pinned: ThreadSummary[];
   usage: Usage[];
   repos: RepoSummary[];
   /** What a new session starts with, in any project. */
@@ -866,6 +870,16 @@ export interface SettingsRequest extends ChosenSettings {
    * @pattern ^[A-Za-z0-9_-]{16,64}$
    */
   id: string;
+}
+
+/** Keeps a session at hand, or not any more. Only the app shows it. */
+export interface PinRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  pinned: boolean;
 }
 
 export interface SentResponse {

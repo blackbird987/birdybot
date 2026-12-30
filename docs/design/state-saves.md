@@ -101,7 +101,8 @@ because a full disk must not stop the bot from answering. It is for a caller who
 without this save:
 
 - `put_app_send` and `put_snooze`: the app gets its answer after it. A close from the app
-  is in that same save, with all its marks, and so are several sessions put off at once
+  is in that same save, with all its marks, and so are several sessions put off at once,
+  a pin
 - `AppClosing.undo_close`: the app says it is undone, and without the save a restart would
   close it after all
 - `cut_off.carry` and `taken_over`, `limit_wait.take_up`, the planned retry in

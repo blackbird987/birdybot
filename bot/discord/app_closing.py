@@ -30,7 +30,8 @@ from bot.app_server import offers, resting
 from bot.app_server.inbox import SENT, Action, Closed, NotSent, State, Stayed, ToClose
 from bot.app_server.model import INBOX_FOR
 from bot.discord.app_actions import _ANY_BRANCH, _STALE
-from bot.discord.app_later import GONE, MANY_MAX, TAKEN, AppLater
+from bot.discord.app_later import GONE, MANY_MAX, TAKEN
+from bot.discord.app_marks import AppMarks
 from bot.engine import owner_marks, quiet, recap, waiting
 from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.snooze import UNDO_SECS
@@ -47,7 +48,7 @@ _BRANCH_OPEN = "Its branch is not merged yet"
 _TOO_LATE = "It is too late to undo that. Write to the session to open it again."
 
 
-class AppClosing(AppLater):
+class AppClosing(AppMarks):
     """Close with Undo, on top of the other taps."""
 
     def __init__(self, bot: ClaudeBot) -> None:

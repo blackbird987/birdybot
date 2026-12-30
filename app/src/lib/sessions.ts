@@ -52,7 +52,7 @@ export interface Groups {
   working: Entry[];
   /** Nothing works in it and nothing asks. It goes on by itself, the first to do so first. */
   resting: Entry[];
-  /** Pinned, and nothing else is going on. */
+  /** Pinned, and nothing else is going on. The one pinned first on top. */
   pinned: Entry[];
   /** Put off, session by session, the first to come back first. */
   snoozed: SnoozedItem[];
@@ -92,10 +92,14 @@ const goesOnAt = (resting: readonly RestingItem[]): number | null => {
  * group of any of its members. What works or rests is folded away, so an answer
  * comes before it: a member that still works must not hide that another one is
  * done.
+ *
+ * `pinsApart`: a pinned one that works or goes on by itself stays with the
+ * other pinned ones. On a project's page, where that group is drawn.
  */
 export function groupSessions(
   { generated_at: now, waiting, running, resting, snoozed, families, outcomes }: ActiveSessions,
   threads: readonly ThreadSummary[] = [],
+  pinsApart = false,
 ): Groups {
   const familyOf = new Map(families.flatMap((f) => [f.parent, ...f.active].map((t) => [t.id, f] as const)));
   const threadOf = new Map(threads.map((t) => [t.id, t]));
@@ -140,6 +144,7 @@ export function groupSessions(
     entry.waiting.push(...turns);
     const { running: work = 0, resting: rest = 0 } = entry.family?.counts ?? {};
     if (entry.waiting.length > 0) groups.inbox.push(entry);
+    else if (pinned && pinsApart && !asleep.has(entry.key)) groups.pinned.push(entry);
     else if (entry.live.length > 0 || work > 0) groups.working.push(entry);
     else if (entry.resting.length > 0 || rest > 0) groups.resting.push(entry);
     else if (pinned && !asleep.has(entry.key)) groups.pinned.push(entry);
@@ -152,6 +157,7 @@ export function groupSessions(
   groups.inbox.sort((a, b) => byTime(asked(b), asked(a)));
   groups.working.sort((a, b) => byTime(started(b), started(a)));
   groups.resting.sort((a, b) => byTime(goesOn(a), goesOn(b)));
+  groups.pinned.sort((a, b) => (a.thread?.pinned_at ?? 0) - (b.thread?.pinned_at ?? 0));
   return groups;
 }
 

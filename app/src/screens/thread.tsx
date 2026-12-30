@@ -610,7 +610,7 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
                     onDone={(until) => until !== null && leave()}
                   />
                 )}
-                <SessionMenu session={heading} actions={view.actions} refresh={refresh} />
+                <SessionMenu session={heading} pinned={view.thread.pinned} actions={view.actions} refresh={refresh} />
               </>
             )
           }

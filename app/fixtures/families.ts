@@ -13,10 +13,10 @@ export const branched = (parent: Parent): ParentLink => ({ ...parent, link: "bra
 
 export const thread = (
   n: number, repo: string, title: string, state: ThreadState, lastLine: string, last: number,
-  more: Partial<Pick<ThreadSummary, "pinned" | "parent">> = {},
+  more: Partial<Pick<ThreadSummary, "pinned" | "pinned_at" | "parent">> = {},
 ): ThreadSummary => ({
   id: fakeId(n), title, repo, state, last_line: lastLine, last_activity_at: last,
-  pinned: false, parent: null, ...more,
+  pinned: false, pinned_at: null, parent: null, ...more,
 });
 
 /** Its page holds an answer with everything an answer can hold. */
@@ -53,7 +53,7 @@ const booklet: ThreadSummary[] = [
   thread(421, "harbor", "Berth table for the booklet", "running", "Comparing 64 berths with the map", minutesAgo(2), { parent: spawned(BOOKLET, 2) }),
   thread(422, "paper-lantern", "Cover photo in print quality", "failed", "The photo is too small to print, and there is no larger one.", minutesAgo(38), { parent: spawned(BOOKLET, 2) }),
   thread(423, "tide-tables", "Page numbers in the booklet", "completed", "Every page has its number again.", minutesAgo(47), { parent: spawned(BOOKLET, 2) }),
-  thread(424, "tide-tables", PAGE_COLOUR.title, "completed", "Grey, at 70 percent.", minutesAgo(33), { pinned: true, parent: branched({ thread_id: ANSWER_THREAD, title: "Page numbers in the booklet", repo: "tide-tables" }) }),
+  thread(424, "tide-tables", PAGE_COLOUR.title, "completed", "Grey, at 70 percent.", minutesAgo(33), { pinned: true, pinned_at: daysAgo(3), parent: branched({ thread_id: ANSWER_THREAD, title: "Page numbers in the booklet", repo: "tide-tables" }) }),
   thread(425, "paper-lantern", "Test print in grey", "queued", "Waits for a free place", minutesAgo(1), { parent: spawned(PAGE_COLOUR, 2) }),
   ...bookletPages.map(([repo, title], n) =>
     thread(600 + n, repo, title, "completed", "Done, and in the booklet.", hoursAgo(n < 15 ? 26 + n / 3 : 2 + n / 5), {

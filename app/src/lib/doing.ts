@@ -80,6 +80,12 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
   branch: { label: "New session from here", asking: "Asking for a new session", going: "Making a new session" },
 };
 
+/** Only for the owner's own lists. The bot does not offer them one by one, they can always be done. */
+export const MARK = {
+  pin: { label: "Pin", asking: "Pinning", going: "Pinned" },
+  unpin: { label: "Unpin", asking: "Unpinning", going: "Not pinned any more" },
+} satisfies { [action: string]: Words };
+
 /** The same two for a start that is held: it has not begun, so there is nothing that would run on. */
 export const HELD_START = {
   start_now: { ...SESSION.start_now, label: "Run now" },

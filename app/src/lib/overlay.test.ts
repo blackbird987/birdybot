@@ -7,7 +7,7 @@ import { groupSessions } from "./sessions";
 
 const SENT = NOW - 10;
 const thread = (id: string, state: ThreadState, parent: ThreadSummary["parent"] = null): ThreadSummary => ({
-  id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, pinned: false, parent,
+  id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, pinned: false, pinned_at: null, parent,
 });
 const asks = (threadId: string, since: number | null = SENT - 60, kind = "your_turn"): WaitingItem => ({
   kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, hidden: false, actions: [], about: [], stamp: null, busy: false,

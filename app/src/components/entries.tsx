@@ -265,7 +265,8 @@ const Lines = ({ children }: { children: ReactNode }) => <div className="space-y
  * what goes on by itself and what waits and is not a session. Then the inbox:
  * what you can do something about, the newest first. Then what you keep at
  * hand, and last one line for what you put off.
- * `here`: the project whose page this is.
+ * `here`: the project whose page this is. Only there: all pinned ones together
+ * are in the list of projects.
  */
 export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }) {
   const { inbox, working, resting, pinned, snoozed, notices, outcomes } = groups;
@@ -305,7 +306,7 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
           </section>
         </Slide>
       )}
-      {pinned.length > 0 && (
+      {here !== undefined && pinned.length > 0 && (
         <Section title="Pinned" count={pinned.length}>
           <More name="pinned" items={pinned} first={ROWS}>
             {(shown) => <EntryRows entries={shown} here={here} />}

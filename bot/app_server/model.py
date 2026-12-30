@@ -160,6 +160,11 @@ class World:
         self._resting = {tid: rest for tid, state in self._states.items()
                          if state == "resting" and (rest := self._rest_of(tid))}
 
+        # Kept at hand by the owner, those pinned first on top.
+        self._pinned = {tid: marks.pinned_at for tid, marks in sorted(
+            cap.marks.items(), key=lambda m: (m[1].pinned_at or 0, _number(m[0])))
+            if marks.pinned_at is not None and self._known(tid)}
+
         self._up: dict[str, str] = {}          # thread -> where it came from
         self._round: dict[str, int] = {}
         self._root: dict[str, str] = {}
@@ -383,7 +388,7 @@ class World:
 
     def _is_active(self, root: str) -> bool:
         """``isFamilyActive`` in app/src/lib/sessions.ts."""
-        return any(t in self._asking for t in (root, *self._members[root]))
+        return root in self._pinned or any(t in self._asking for t in (root, *self._members[root]))
 
     # --- Text ---
 
@@ -410,7 +415,8 @@ class World:
         return {
             "id": tid, "title": self.title(tid), "repo": self._repo_of(tid),
             "state": self._states[tid], "last_line": self._lines[tid],
-            "last_activity_at": self._activity[tid], "pinned": False,
+            "last_activity_at": self._activity[tid],
+            "pinned": tid in self._pinned, "pinned_at": self._pinned.get(tid),
             "parent": None if up is None else {
                 "thread_id": up, "title": self.title(up), "repo": self._repo_of(up),
                 "link": "spawn" if self._threads[tid].parent_thread_id else "branch",
@@ -491,6 +497,7 @@ class World:
             **self._going_on(lambda repo, tid: True),
             "families": [self._family(root) for root in self._members if self._is_active(root)],
             "inbox": len(self._inbox()),
+            "pinned": self._summaries(list(self._pinned)),
             "usage": self._usage,
             "repos": [self._repo_summary(name) for name in self._cap.repos],
             "settings": self._settings(),
@@ -532,7 +539,7 @@ class World:
             "families": [self._family(r) for r in active],
             "repo": self._repo_summary(name),
             "threads": self._summaries([t for t in self._by_repo.get(name, ())
-                                        if t in self._asking and t not in in_active]),
+                                        if (t in self._asking or t in self._pinned) and t not in in_active]),
             "archive": {**self._archive_page(archive, None), "count": len(archive)},
             "branches": self._branches(name),
             # A project the bot no longer has can still have sessions.
@@ -658,7 +665,7 @@ class World:
                 root = self._root[tid]
                 if root != tid and self._repo_of(root) == name:
                     return False
-                return not (tid in self._asking or (tid in self._members and self._is_active(tid)))
+                return not (tid in self._asking or tid in self._pinned or (tid in self._members and self._is_active(tid)))
             self._archives[name] = [t for t in self._by_repo.get(name, ()) if is_listed(t)]
         return self._archives[name]
 

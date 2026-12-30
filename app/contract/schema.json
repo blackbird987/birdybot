@@ -622,6 +622,13 @@
           "type": "boolean",
           "description": "The owner keeps it at hand: it never moves to the archive."
         },
+        "pinned_at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when. The one pinned first goes on top."
+        },
         "parent": {
           "anyOf": [
             {
@@ -641,6 +648,7 @@
         "last_line",
         "last_activity_at",
         "pinned",
+        "pinned_at",
         "parent"
       ],
       "additionalProperties": false
@@ -828,7 +836,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the four above."
+          "description": "Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned."
         },
         "outcomes": {
           "type": "array",
@@ -889,7 +897,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the four above."
+          "description": "Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned."
         },
         "outcomes": {
           "type": "array",
@@ -901,6 +909,13 @@
         "inbox": {
           "type": "number",
           "description": "How many entries its inbox has, a family once. The bot counts them itself for `when_short`."
+        },
+        "pinned": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          },
+          "description": "Every session the owner pinned, whatever goes on in it, the one pinned first on top."
         },
         "usage": {
           "type": "array",
@@ -928,6 +943,7 @@
         "generated_at",
         "inbox",
         "outcomes",
+        "pinned",
         "repos",
         "resting",
         "running",
@@ -1133,7 +1149,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the four above."
+          "description": "Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned."
         },
         "outcomes": {
           "type": "array",
@@ -5038,6 +5054,25 @@
       ],
       "additionalProperties": false,
       "description": "Changes how a session works from its next turn on. Nothing is posted."
+    },
+    "PinRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "pinned"
+      ],
+      "additionalProperties": false,
+      "description": "Keeps a session at hand, or not any more. Only the app shows it."
     },
     "SentResponse": {
       "type": "object",

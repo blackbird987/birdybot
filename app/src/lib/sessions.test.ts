@@ -11,7 +11,7 @@ import {
 
 const thread = (id: string, state: ThreadState = "completed", more: Partial<ThreadSummary> = {}): ThreadSummary => ({
   id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW,
-  pinned: false, parent: null, ...more,
+  pinned: false, pinned_at: null, parent: null, ...more,
 });
 const child = (id: string, round: number | null, state?: ThreadState, repo = "harbor"): ThreadSummary => {
   const link: ParentLink["link"] = round === null ? "branch" : "spawn";
@@ -99,6 +99,14 @@ describe("which group a session is in", () => {
   });
   it("one that waits for its place counts as working", () => {
     expect(group({ running: [{ ...runs("7"), state: "queued" }] })).toEqual({ ...NONE, working: ["7"] });
+  });
+  it("a project's page keeps the pinned ones together, the one pinned first on top", () => {
+    const threads = ["7", "8", "9", "10"].map((id, n) => thread(id, "completed", { pinned: true, pinned_at: NOW - n }));
+    const page = { ...NOTHING, running: [runs("8")], waiting: [waits("9", "input")], resting: [] };
+    const groups = groupSessions(page, threads, true);
+    expect(groups.pinned.map(({ key }) => key)).toEqual(["10", "8", "7"]);
+    expect(groups.inbox.map(({ key }) => key)).toEqual(["9"]);
+    expect(groups.working).toEqual([]);
   });
   it("a pinned one has its own when nothing is going on", () => {
     const threads = [thread("7", "completed", { pinned: true }), thread("8", "running", { pinned: true }), thread("9")];

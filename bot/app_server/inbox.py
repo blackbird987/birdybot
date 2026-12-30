@@ -224,6 +224,10 @@ class Inbox(Protocol):
         """Set the mode, effort or model of a session, from its next turn on.
         Nothing is posted and no turn starts. Raises ``NotSent``."""
 
+    async def pin(self, thread_id: str, client_id: str, pinned: bool) -> State:
+        """Keep a session at hand, or not any more. Only the app shows it, nothing
+        is posted and no turn starts. Raises ``NotSent``."""
+
     async def start(self, repo: str, client_id: str,
                     find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
         """Open a session in a project and send it what ``find`` gives. That is

@@ -2099,6 +2099,53 @@ async def test_snoozing() -> None:
             check((await phone.get("home"))[1]["snoozed"][0]["when_short"] is True and got["until"] == snooze.latest(NOW), "until the list is short", got)
 
 
+async def test_pins() -> None:
+    print("\nKept at hand: what the pages say")
+    with stage() as (s, t):
+        quiet = s.thread("harbor", "Tide tables", 40 * DAY, turn=40 * DAY, human=40 * DAY)
+        head = s.thread("harbor", "Old crane", 50 * DAY, turn=50 * DAY, human=50 * DAY)
+        s.run(s.thread("harbor", "Old crane, part one", 49 * DAY, turn=49 * DAY, parent_thread_id=head), ago=49 * DAY)
+        before = await world(s)
+        check(before.home()["pinned"] == [] and head not in {f["parent"]["id"] for f in before.home()["families"]}, "nothing is, at first")
+        check({quiet, head} <= {e["thread"]["id"] for e in all_archive(before, "harbor")}, "both are in the archive")
+        for tid, ago in ((head, HOUR), (t["question"], 3 * HOUR), (quiet, 2 * HOUR)):
+            owner_marks.put(s.store, tid, pinned_at=NOW - ago)
+        w = await world(s)
+        got = w.home()["pinned"]
+        check([x["id"] for x in got] == [t["question"], quiet, head], "the first one pinned is on top", [x["title"] for x in got])
+        check(all(x["pinned"] and x["pinned_at"] for x in got) and w.thread(quiet, page())["thread"]["pinned"] is True, "each says so")
+        check([x["state"] for x in got] == [before._states[x["id"]] for x in got] and w._states == before._states, "a pin changes no state")
+        check([i["thread_id"] for i in w.home()["waiting"]] == [i["thread_id"] for i in before.home()["waiting"]] and w.home()["inbox"] == before.home()["inbox"],
+              "nor what waits for the owner")
+        harbor = w.repo("harbor")
+        check(quiet in {x["id"] for x in harbor["threads"]} and head in {f["parent"]["id"] for f in harbor["families"]}, "the page of the project has both, quiet or not")
+        check(not {quiet, head} & {e["thread"]["id"] for e in all_archive(w, "harbor")}, "and the archive none")
+        owner_marks.forget(s.store, quiet)
+        owner_marks.put(s.store, head, pinned_at=None)
+        w = await world(s)
+        check([x["id"] for x in w.home()["pinned"]] == [t["question"]], "one not pinned any more is not in it")
+        owner_marks.put(s.store, "5", pinned_at=NOW)
+        check([x["id"] for x in (await world(s)).home()["pinned"]] == [t["question"]], "nor one that is gone")
+
+    print("\nKept at hand: the request")
+    with stage() as (s, t):
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=Clock())
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, asked = f"{t['turn']}/pin", {"id": "pin-000000000001", "pinned": True}
+            check((await Phone(server).send(to, asked))[0] == 401, "not without a token")
+            check((await phone.send(to, asked, Origin="http://evil.example"))[0] == 403, "not from another site's page")
+            for bad in ({}, {"id": asked["id"]}, asked | {"id": "short"}, asked | {"pinned": 1}, asked | {"pinned": None}):
+                status, got = await phone.send(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {bad}", got)
+            check((await phone.send("5/pin", asked))[0] == 404 and inbox.got == [], "a session that is not there")
+            check((await phone.send(to, asked))[0] == 200 and (await phone.send(to, asked))[0] == 200 and len(inbox.got) == 1, "it is taken, and once")
+            check([x["id"] for x in (await phone.get("home"))[1]["pinned"]] == [t["turn"]], "the first page has it at once")
+            await phone.send(to, {"id": "pin-000000000002", "pinned": False})
+            check((await phone.get("home"))[1]["pinned"] == [], "and lets it go")
+
+
 async def test_closing() -> None:
     print("\nClosing with Undo: the request")
     with stage() as (s, t):
@@ -3412,7 +3459,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_closing_a_family, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_closing_a_family, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
