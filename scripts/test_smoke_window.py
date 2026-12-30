@@ -8,9 +8,11 @@ about that window:
   was reported as never having started;
 - it hunted for start markers ("Acquired PID lock", "Starting bot") that no
   version of the bot had ever written, so it ran back to the *previous* boot's
-  "Bot ready" and judged the current startup by ten hours of unrelated runtime.
+  "Bot ready" and judged the current startup by ten hours of unrelated runtime;
+- it read only the current file, so a log that rolled over two seconds after
+  "Bot ready" hid that boot until the next restart (2026-12-30).
 
-Both failures point the same way: `.claude/test.json` tells the verify step to
+All of them point the same way: `.claude/test.json` tells the verify step to
 run `start` when the log says the bot is down, and this project is a singleton.
 A false "down" is a second bot on one Discord token.
 
@@ -20,10 +22,12 @@ Usage: python scripts/test_smoke_window.py
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from smoke_test import (  # noqa: E402  (needs the path above)
+    _read_log_lines,
     _split_log,
     check_bot_ready,
     check_runtime_errors,
@@ -139,6 +143,42 @@ def case_never_came_up() -> None:
           not check_bot_ready(empty_startup).passed and empty_runtime == [])
 
 
+def case_rotated_right_after_ready() -> None:
+    """The log rolled over just after the boot: the older file still counts."""
+    boot = _log(
+        "16:56:59 INFO    bot.app: Acquired PID lock (PID 1234)",
+        "16:57:05 INFO    bot.app: Bot ready, platforms: discord",
+    )
+    later = _log("16:57:08 INFO    bot.x: chatter", "16:58:00 ERROR   bot.x: a push timed out")
+    with tempfile.TemporaryDirectory() as folder:
+        log = Path(folder) / "bot.log"
+        check("no log at all is no lines", _read_log_lines(str(log)) == [])
+        log.write_text("".join(later), encoding="utf-8")
+        check("without an older file the current one is read", _read_log_lines(str(log)) == later)
+        Path(f"{log}.1").write_text("".join(boot), encoding="utf-8")
+        lines = _read_log_lines(str(log))
+        check("the older file comes first", lines == boot + later)
+        startup, runtime = _split_log(lines)
+        check("a boot in the older file is found",
+              check_bot_ready(startup).passed and startup == boot and runtime == later)
+        short = _read_log_lines(str(log), max_bytes=len(boot[-1].encode()) + 5)
+        check("a file over the cap gives its last whole lines", short == boot[-1:] + later[-1:],
+              f"{len(short)} lines")
+
+
+def case_newer_start_is_not_up() -> None:
+    """A start that hangs or crashed is not judged by the healthy boot before it."""
+    startup, runtime = _split_log(_log(
+        "13:57:38 INFO    bot.app: Acquired PID lock (PID 1)",
+        "13:57:43 INFO    bot.app: Bot ready, platforms: discord",
+        "16:56:59 INFO    bot.app: Acquired PID lock (PID 2)",
+        "16:57:01 CRITICAL bot.app: could not connect to Discord",
+    ))
+    check("a newer start without 'Bot ready' is not ready", not check_bot_ready(startup).passed)
+    check("its own crash is what is reported",
+          len(startup) == 2 and not check_startup_errors(startup).passed and runtime == [])
+
+
 def case_sidelined_account_is_not_a_failure() -> None:
     """A signed-out backup account is handled, so it must not fail health.
 
@@ -170,6 +210,8 @@ def main() -> int:
         case_marker_wins_over_the_clock,
         case_ready_far_from_the_end,
         case_never_came_up,
+        case_rotated_right_after_ready,
+        case_newer_start_is_not_up,
         case_sidelined_account_is_not_a_failure,
     ):
         print(case.__name__)

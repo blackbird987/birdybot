@@ -58,8 +58,8 @@ LOBBY_ID = _env.get("DISCORD_LOBBY_CHANNEL_ID")
 # Helpers
 # ---------------------------------------------------------------------------
 
-def _read_log_lines(max_bytes: int = 12 * 1024 * 1024) -> list[str]:
-    """Read the log, from the whole file if it fits.
+def _read_log_lines(path: str = _LOG_FILE, max_bytes: int = 12 * 1024 * 1024) -> list[str]:
+    """Read the log and the one before it, whole if they fit.
 
     This used to take the last 200 lines, which made the check *less* reliable
     the better the bot was doing: after eleven hours of healthy uptime the
@@ -69,19 +69,24 @@ def _read_log_lines(max_bytes: int = 12 * 1024 * 1024) -> list[str]:
     log says the bot is down, a false negative here points at booting a second
     instance of a singleton.
 
-    The cap is a backstop, not a window: the log rotates at 10 MB, so this
-    reads the whole of a normal one.
+    The log rotates at 10 MB, and that can happen at any line: on 2026-12-30 it
+    did two seconds after "Bot ready", which hid that boot until the next one.
+    So the file that was rotated out last is read in front of it. The cap is a
+    backstop, not a window: it holds the whole of a normal file.
     """
-    try:
-        size = os.path.getsize(_LOG_FILE)
-        with open(_LOG_FILE, encoding="utf-8", errors="replace") as f:
-            if size > max_bytes:
-                f.seek(size - max_bytes)
-                f.readline()  # discard the partial line landed in
-            return f.readlines()
-    except OSError:
-        # FileNotFoundError (no log yet) or PermissionError (locked during rotation)
-        return []
+    lines: list[str] = []
+    for name in (f"{path}.1", path):
+        try:
+            size = os.path.getsize(name)
+            with open(name, encoding="utf-8", errors="replace") as f:
+                if size > max_bytes:
+                    f.seek(size - max_bytes)
+                    f.readline()  # discard the partial line landed in
+                lines += f.readlines()
+        except OSError:
+            # FileNotFoundError (no log yet) or PermissionError (locked during rotation)
+            continue
+    return lines
 
 
 _TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}) ")
@@ -123,6 +128,9 @@ def _split_log(lines: list[str]) -> tuple[list[str], list[str]]:
         if "Bot ready" in lines[i]:
             ready_idx = i
             break
+        if "Acquired PID lock" in lines[i]:
+            # A newer start that is not up. The boot before it says nothing.
+            return lines[i:], []
 
     if ready_idx is None:
         # Never came up, or is still coming up. Recent lines are the evidence.

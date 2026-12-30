@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **The check after a restart no longer calls a healthy bot down when its log just rolled over.** It reads the previous log file as well, and a start that did not come up is no longer judged by the one before it.
+
 ## v0.102.74, The app tells you what is new in your Inbox (2026-12-30)
 
 ### Added
