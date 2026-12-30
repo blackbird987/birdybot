@@ -16,7 +16,10 @@ const SCOPE = "https://bot.example.ts.net:8443/";
 type Handler = (event: Record<string, unknown>) => void;
 let on: Record<string, Handler>;
 let stores: Map<string, Map<string, Response>>;
-let shown: { title: string; options: { body: string; data: { to: string } } }[];
+interface Options { body: string; tag?: string; renotify?: boolean; silent?: boolean; data: { to: string } }
+let shown: { title: string; options: Options }[];
+/** What is on the screen of the device now, by its title. */
+let screen: Map<string, { title: string; options: Options }>;
 let pages: { url: string; focus: () => Promise<void>; postMessage: (said: unknown) => void }[];
 let said: unknown[];
 let opened: string[];
@@ -43,6 +46,7 @@ beforeEach(() => {
   on = {};
   stores = new Map();
   shown = [];
+  screen = new Map();
   pages = [];
   said = [];
   opened = [];
@@ -61,8 +65,17 @@ beforeEach(() => {
       scope: SCOPE,
       showNotification: async (title: string, options: (typeof shown)[number]["options"]) => {
         if (refuses) throw new TypeError("No permission");
+        if (options.renotify && !options.tag) throw new TypeError("renotify without a tag");
+        if (options.renotify && options.silent) throw new TypeError("renotify and silent");
         shown.push({ title, options });
+        screen.set(options.tag ?? `no tag ${shown.length}`, { title, options });
       },
+      getNotifications: async (which?: { tag?: string }) =>
+        [...screen]
+          .filter(([, { options }]) => which?.tag === undefined || options.tag === which.tag)
+          .map(([key, { title, options }]) => ({
+            title, body: options.body, tag: options.tag ?? "", data: options.data, close: () => void screen.delete(key),
+          })),
     },
     clients: { matchAll: async () => pages, openWindow: async (url: string) => void opened.push(url) },
   };
@@ -120,6 +133,61 @@ describe("a ping", () => {
     expect(names()).toHaveLength(10);
     expect(await arrivalOf("n2")).toBeNull();
     expect(await arrivalOf("n12")).not.toBeNull();
+  });
+});
+
+describe("a ping about the Inbox", () => {
+  const A = "900000000000000001";
+  const B = "900000000000000002";
+  const news = (tag: string, at: number, open?: string[], more: object = {}) =>
+    ping({ v: 1, id: `${tag}-${at}`, title: `${tag} at ${at}`, body: "Line", to: `#/thread/${tag}`, tag, sound: true, at, open, ...more });
+  const onScreen = () => [...screen.values()].map(({ title }) => title).sort();
+
+  it("replaces the one about the same session, with sound only when it says so", async () => {
+    await news(A, 100, [A]);
+    await news(A, 200, [A], { sound: false });
+    expect(onScreen()).toEqual([`${A} at 200`]);
+    expect(shown.map(({ options: { tag, renotify, silent } }) => [tag, renotify, silent])).toEqual([
+      [A, true, undefined], [A, undefined, true],
+    ]);
+  });
+
+  it("does not take the place of a newer one when it comes late", async () => {
+    await news(A, 200, [A]);
+    await news(B, 210, [A, B]);
+    await news(A, 100, []);
+    expect(onScreen()).toEqual([`${A} at 200`, `${B} at 210`]);
+    expect(shown[2]).toMatchObject({ title: `${A} at 200`, options: { silent: true, data: { to: `#/thread/${A}`, at: 200 } } });
+  });
+
+  it("takes away what is no longer in the Inbox, and nothing else", async () => {
+    await ping({ id: "test", title: "A test" });
+    await news(A, 100, [A]);
+    await news(B, 110, [A, B]);
+    await news("notice", 120, [B, "notice"]);
+    expect(onScreen()).toEqual(["A test", `${B} at 110`, "notice at 120"].sort());
+    // Without the list it knows nothing about the others.
+    await news(A, 130);
+    expect(onScreen()).toHaveLength(4);
+  });
+
+  it("keeps how many there are for as long as one of them is there", async () => {
+    await news("inbox", 100, [A, B], { places: [A, B] });
+    await news("notice", 110, [B, "notice"]);
+    expect(onScreen()).toEqual(["inbox at 100", "notice at 110"]);
+    await news("notice", 120, ["notice"]);
+    expect(onScreen()).toEqual(["notice at 120"]);
+    await news("inbox", 130, [A, "notice"]);
+    await news("notice", 140, ["notice"]);
+    expect(onScreen()).toEqual(["inbox at 130", "notice at 140"]);
+  });
+
+  it("is not noted down, so a test is not pushed out", async () => {
+    pages = [page()];
+    await ping({ id: "test" });
+    for (let n = 0; n < 13; n++) await news(A, 100 + n, [A]);
+    expect(names()).toEqual(["worker/arrived/test"]);
+    expect(said).toEqual([{ kind: "arrived", id: "test" }]);
   });
 });
 

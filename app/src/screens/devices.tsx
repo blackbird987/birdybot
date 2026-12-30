@@ -1,6 +1,6 @@
 import { Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
-import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice } from "../../contract";
+import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice, Pings } from "../../contract";
 import { CopyButton } from "../components/copy-button";
 import { BackLink, useHasBack } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
@@ -225,7 +225,12 @@ function resultOf({ test, arrival }: Notifications): string | null {
 
 const isApple = () => /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
-function notificationsLine({ standing }: Notifications): string {
+const ABOUT: Record<Pings, string> = {
+  all: "You get one for everything new in your Inbox.",
+  asks: "You get one when something in your Inbox needs an answer or a decision from you. Not when a session has only finished its turn.",
+};
+
+function notificationsLine({ standing, pings }: Notifications): string {
   switch (standing) {
     case "plain":
       return "They only work at an address with https, and this page was opened without. Open it there and come back here.";
@@ -238,22 +243,28 @@ function notificationsLine({ standing }: Notifications): string {
         ? "They are not allowed on this device. Allow them in its settings, under Apps, Own app, Notifications. Then come back here."
         : "They are not allowed for this page. Allow them in this browser's settings for the page. Then come back here.";
     case "on":
-      return "They are on for this device. For now the bot only sends a test.";
+      return ABOUT[pings];
     case "looking":
     case "off":
-      return "For now the bot only sends a test, to see if one arrives on this device.";
+      return "Get one when something new comes into your Inbox, with its title and first line. Those can be read on a locked screen too, unless your phone hides them.";
   }
 }
 
+const CHOICES: readonly [value: Pings | "off", name: string][] = [
+  ["all", "Everything in the Inbox"],
+  ["asks", "Only what asks something"],
+  ["off", "Off"],
+];
+
 /** For this device only. Each other one does it for itself. */
-function NotificationsHere({ login, botSays }: { login: Login; botSays: boolean }) {
-  const state = useNotifications(login, botSays);
+function NotificationsHere({ login, here }: { login: Login; here: KnownDevice }) {
+  const state = useNotifications(login, here);
   const box = useRef<HTMLDivElement>(null);
   const { standing, busy, problem, test } = state;
   const result = standing === "on" || (standing === "off" && test?.outcome === "gone") ? resultOf(state) : null;
-  const turnOn = async () => {
-    await state.turnOn();
-    // The button is gone, or it is another one now.
+  /** For a change after which the button is gone, or is another one. */
+  const change = async (work: () => Promise<void>) => {
+    await work();
     box.current?.focus({ preventScroll: true });
   };
   return (
@@ -270,7 +281,7 @@ function NotificationsHere({ login, botSays }: { login: Login; botSays: boolean 
                   </p>
                 )}
                 {standing === "off" && (
-                  <Button variant="primary" className="self-start" disabled={!state.ready || busy !== null} onClick={() => void turnOn()}>
+                  <Button variant="primary" className="self-start" disabled={!state.ready || busy !== null} onClick={() => void change(state.turnOn)}>
                     {busy === "on" ? "Turning on" : "Turn on notifications"}
                   </Button>
                 )}
@@ -278,6 +289,28 @@ function NotificationsHere({ login, botSays }: { login: Login; botSays: boolean 
                   <p role="status" className="late text-sm text-muted-foreground">
                     The first time this can take half a minute.
                   </p>
+                )}
+                {standing === "on" && (
+                  <div role="group" aria-label="What they are about" className="flex flex-wrap gap-2">
+                    {CHOICES.map(([value, name]) => {
+                      const chosen = value === state.pings;
+                      return (
+                        <Button
+                          key={value}
+                          aria-pressed={chosen}
+                          // Not while a choice is on its way: that would take the focus from it.
+                          disabled={busy !== null && busy !== "pings"}
+                          onClick={() => {
+                            if (value === "off") void change(state.turnOff);
+                            else if (!chosen) void state.choose(value);
+                          }}
+                          className={cn(chosen && "bg-foreground text-background hover:bg-foreground disabled:opacity-100")}
+                        >
+                          {name}
+                        </Button>
+                      );
+                    })}
+                  </div>
                 )}
                 {standing === "on" && (
                   <Button className="self-start" disabled={busy !== null} onClick={() => void state.sendTest()}>
@@ -543,6 +576,7 @@ function Devices({ devices, android }: DevicesResponse) {
   const codes = useCodes(devices);
   const sheet = useSheet();
   const [asked, setAsked] = useState<KnownDevice | null>(null);
+  const here = devices.find((device) => device.this);
   const sorted = [...devices].sort((a, b) => Number(b.this) - Number(a.this) || b.last_seen_at - a.last_seen_at);
   return (
     <>
@@ -566,9 +600,7 @@ function Devices({ devices, android }: DevicesResponse) {
           </ul>
         </Panel>
       </Section>
-      {login && !shellOf(navigator.userAgent) && (
-        <NotificationsHere login={login} botSays={devices.some((device) => device.this && device.push)} />
-      )}
+      {login && here && !shellOf(navigator.userAgent) && <NotificationsHere login={login} here={here} />}
       {mayChange && <AddDevice codes={codes} />}
       <Apps android={android} codes={codes} />
       <Sheet

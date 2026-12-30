@@ -1,22 +1,24 @@
 // @vitest-environment-options { "url": "https://bot.example.ts.net:8443/" }
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DevicesResponse } from "../contract";
+import type { DevicesResponse, HomeResponse, PushRequest, ThreadResponse } from "../contract";
 import { NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { devices as sample } from "../fixtures/devices";
 import { busyHome } from "../fixtures/home";
+import { mainThread } from "../fixtures/main-thread";
 import { App } from "./app";
 import { createClient } from "./lib/client";
 import { DataContext } from "./lib/data";
 import { createDevice, type Device, LoginContext } from "./lib/login";
 import { startWorker } from "./lib/notifications";
-import { devicesHref, pageAddress, parseRoute, shareHref } from "./lib/router";
+import { devicesHref, homeHref, pageAddress, parseRoute, projectsHref, shareHref, threadHref } from "./lib/router";
 import type { Shared } from "./lib/worker";
 
 /** Notifications on this device, and what another app shared, in a browser that is made up here. */
 
 window.scrollTo = vi.fn() as typeof window.scrollTo;
+Element.prototype.scrollIntoView = vi.fn();
 
 const ROOT = "https://bot.example.ts.net:8443/";
 const TOKEN = "a-token-of-an-invented-phone";
@@ -33,6 +35,9 @@ type Answer = { status?: number; body?: unknown };
 let bot: DevicesResponse;
 let botKey: Answer;
 let taking: Answer;
+let ending: Answer;
+let home: HomeResponse;
+let thread: ThreadResponse;
 let testing: () => Answer | Promise<Answer>;
 let posts: { path: string; body: unknown }[];
 let asked: string[];
@@ -45,6 +50,9 @@ let subscribe: (options: PushSubscriptionOptionsInit) => Promise<void>;
 let steps: string[];
 let tell: (data: unknown) => void;
 let stored: Map<string, Response>;
+/** The notifications that are on the screen of the device. */
+let onScreen: { tag: string; data: unknown; close: () => void }[];
+let hidden: boolean;
 let device: Device;
 
 const refuse = (status: number, code: string, message: string): Answer => ({ status, body: { error: { code, message } } });
@@ -73,19 +81,36 @@ const pushManager = {
 };
 const register = vi.fn(async (_url: URL, _options: RegistrationOptions) => ({ pushManager }));
 
+const getNotifications = async () => [...onScreen];
+const put = (tag: string, data: unknown) => {
+  const one = { tag, data, close: () => void (onScreen = onScreen.filter((other) => other !== one)) };
+  onScreen.push(one);
+};
+const tags = () => onScreen.map(({ tag }) => tag);
+
 async function answer(path: string, init: RequestInit): Promise<Answer> {
   asked.push(path);
   if (init.method === "POST") {
-    posts.push({ path, body: JSON.parse(String(init.body)) });
+    const body = JSON.parse(String(init.body)) as Partial<PushRequest>;
+    posts.push({ path, body });
     if (path === "push") {
-      if ((taking.status ?? 200) === 200) setPush(true);
+      if ((taking.status ?? 200) === 200) {
+        setPush(true);
+        bot = { ...bot, devices: bot.devices.map((one) => (one.this ? { ...one, pings: body.pings ?? one.pings } : one)) };
+      }
       return taking;
+    }
+    if (path === "push/off") {
+      steps.push("off");
+      if ((ending.status ?? 200) === 200) setPush(false);
+      return ending;
     }
     if (path === "push/test") return testing();
   }
   if (path === "push") return botKey;
   if (path === "devices") return { body: bot };
-  if (path === "home") return { body: busyHome };
+  if (path === "home") return { body: home };
+  if (path.startsWith("threads/")) return { body: thread };
   return refuse(404, "not_found", "There is no such thing.");
 }
 
@@ -95,6 +120,8 @@ beforeEach(() => {
   bot = sample;
   botKey = { body: { key: text(KEY) } };
   taking = { body: { push: true } };
+  ending = { body: { push: false } };
+  home = busyHome;
   testing = () => ({ body: { id: "one", outcome: "taken", status: 201 } });
   posts = [];
   asked = [];
@@ -105,6 +132,9 @@ beforeEach(() => {
   address = null;
   subscribe = async () => {};
   stored = new Map();
+  onScreen = [];
+  hidden = false;
+  vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
   register.mockClear();
   vi.spyOn(navigator, "userAgent", "get").mockImplementation(() => agent);
   vi.stubGlobal("isSecureContext", true);
@@ -115,7 +145,7 @@ beforeEach(() => {
     value: {
       register,
       ready: Promise.resolve({ pushManager }),
-      getRegistration: async () => ({ pushManager }),
+      getRegistration: async () => ({ pushManager, getNotifications }),
       addEventListener: (_name: string, one: (event: { data: unknown }) => void) => void listeners.add(one),
     },
   });
@@ -355,6 +385,133 @@ describe("what is true on the phone", () => {
   });
 });
 
+describe("what they are about", () => {
+  beforeEach(isOn);
+  const EVERYTHING = "Everything in the Inbox";
+  const ASKS = "Only what asks something";
+  const chosen = () => part().getAllByRole("button", { pressed: true }).map((one) => one.textContent);
+
+  it("is everything until you choose, and is kept by the bot", async () => {
+    await start();
+    await button(TEST);
+    expect(chosen()).toEqual([EVERYTHING]);
+    await press(ASKS);
+    await waitFor(() => expect(bot.devices.find((one) => one.this)!.pings).toBe("asks"));
+    expect(chosen()).toEqual([ASKS]);
+    expect(part().getByText(/Not when a session has only finished/)).toBeTruthy();
+    // The address it has already, so nothing starts over.
+    expect(posts).toEqual([{ path: "push", body: { endpoint: ENDPOINT, p256dh: "a-point", auth: "a-secret", pings: "asks" } }]);
+    expect(steps).toEqual([]);
+    await press(ASKS);
+    expect(posts).toHaveLength(1);
+  });
+
+  it("goes back when the bot did not take it, and says so", async () => {
+    taking = refuse(503, "unavailable", "Not now.");
+    await start();
+    await press(ASKS);
+    expect((await part().findByRole("alert")).textContent).toBe("Not now.");
+    expect(chosen()).toEqual([EVERYTHING]);
+  });
+
+  it("leaves the last test where it is", async () => {
+    await start();
+    await press(TEST);
+    await part().findByText(/^The push service took it/);
+    await press(ASKS);
+    await waitFor(() => expect(chosen()).toEqual([ASKS]));
+    expect(part().getByText(/^The push service took it/)).toBeTruthy();
+  });
+
+  it("can be nothing: first at the bot, then in the browser", async () => {
+    await start();
+    await press("Off");
+    await button(ON);
+    expect(steps).toEqual(["off", "unsubscribe"]);
+    expect(posts).toEqual([{ path: "push/off", body: {} }]);
+    expect(address).toBeNull();
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Notifications on this device");
+    // Turning them on again keeps what was chosen, so it says nothing about that.
+    await press(ON);
+    await button(TEST);
+    expect(posts[1]!.body).not.toHaveProperty("pings");
+  });
+
+  it("stays on when the bot could not be told", async () => {
+    ending = refuse(503, "unavailable", "Not now.");
+    await start();
+    await press("Off");
+    expect((await part().findByRole("alert")).textContent).toBe("Not now.");
+    await button(TEST);
+    expect(address).not.toBeNull();
+  });
+});
+
+describe("one that was dealt with", () => {
+  const OPEN = "900000000000000001";
+  const DONE = "900000000000000002";
+  const BEFORE = { to: "#/", at: NOW - 60 };
+  beforeEach(() => {
+    home = { ...busyHome, generated_at: NOW, inbox_places: [OPEN] };
+  });
+  const settled = () => act(async () => void (await new Promise((done) => setTimeout(done, 50))));
+
+  it("goes when Home comes in, and what is open or newer stays", async () => {
+    put(OPEN, BEFORE);
+    put(DONE, BEFORE);
+    put("900000000000000003", { to: "#/", at: NOW + 5 });
+    put("inbox", { ...BEFORE, places: [DONE, OPEN] });
+    put("", { to: "#/devices" });
+    await start(projectsHref(), "Home");
+    await waitFor(() => expect(tags()).not.toContain(DONE));
+    expect(tags()).toEqual([OPEN, "900000000000000003", "inbox", ""]);
+  });
+
+  it("goes for how many there are when none of them is left, or the Inbox is looked at", async () => {
+    put("inbox", { ...BEFORE, places: [DONE] });
+    const first = await start(projectsHref(), "Home");
+    await waitFor(() => expect(tags()).toEqual([]));
+    first.unmount();
+    put("inbox", { ...BEFORE, places: null });
+    hidden = true;
+    const second = await start(homeHref(), "Home");
+    await settled();
+    expect(tags()).toEqual(["inbox"]);
+    second.unmount();
+    hidden = false;
+    await start(homeHref(), "Home");
+    await waitFor(() => expect(tags()).toEqual([]));
+  });
+
+  it("stays when the bot has no list", async () => {
+    const { inbox_places: _, ...older } = home;
+    home = older as HomeResponse;
+    put(DONE, BEFORE);
+    await start(projectsHref(), "Home");
+    await settled();
+    expect(tags()).toEqual([DONE]);
+  });
+
+  it("goes for the session that is open here, and never with sample data", async () => {
+    thread = mainThread;
+    const { id, title } = thread.thread;
+    home = { ...home, inbox_places: [id, OPEN] };
+    put(id, BEFORE);
+    put(OPEN, BEFORE);
+    history.replaceState(null, "", threadHref(id));
+    const sampled = render(
+      <DataContext value={fixtureData}>
+        <App />
+      </DataContext>,
+    );
+    await settled();
+    expect(tags()).toEqual([id, OPEN]);
+    sampled.unmount();
+    await start(threadHref(id), title);
+    await waitFor(() => expect(tags()).toEqual([OPEN]));
+  });
+});
+
 describe("a test", () => {
   beforeEach(isOn);
 
@@ -437,8 +594,10 @@ it("leaves nothing on the device after a logout", async () => {
   await start();
   await button(TEST);
   await arrive("one");
+  put("900000000000000001", { to: "#/", at: NOW });
   await act(async () => device.drop(TOKEN));
   await waitFor(() => expect(address).toBeNull());
+  await waitFor(() => expect(onScreen).toEqual([]));
   expect(stored.size).toBe(0);
   expect(localStorage.getItem(KEPT)).toBeNull();
 });

@@ -252,6 +252,10 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const response = await post("push", address, askAsDevice);
         if (!response.ok) throw await refusal(response);
       },
+      async endPush() {
+        const response = await post("push/off", {}, askAsDevice);
+        if (!response.ok) throw await refusal(response);
+      },
       async testPush(endpoint) {
         const body: PushTestRequest = { endpoint };
         const response = await post("push/test", body, askAsDevice, PUSH_TIMEOUT);

@@ -93,6 +93,8 @@ export interface Login {
   pushKey(): Promise<string>;
   /** Has the bot send them to that address, for this device and no other one. Rejects like `pair`. */
   setPush(address: PushRequest): Promise<void>;
+  /** No more of them to this device. Rejects like `pair`. */
+  endPush(): Promise<void>;
   /** One to this device, at the address it has now. Rejects like `pair`, with `stale` when the bot has another one. */
   testPush(endpoint: string): Promise<PushTestResponse>;
   /** What you write to a session goes through here, and what starts one. */

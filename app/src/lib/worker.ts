@@ -4,6 +4,11 @@
  * but only as a place to keep things, under addresses that nothing is served at.
  */
 
+import { shellOf } from "./shell";
+
+/** Without https there is none, and the installed apps have no notifications of their own yet. */
+export const mayHaveWorker = () => window.isSecureContext && "serviceWorker" in navigator && !shellOf(navigator.userAgent);
+
 const STORE = "own-app-worker";
 const kept = (name: string) => new URL(`worker/${name}`, document.baseURI).href;
 

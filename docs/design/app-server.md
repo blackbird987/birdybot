@@ -29,6 +29,7 @@ that shows these pages has a note of its own (`shells.md`).
 - `builds.py`: keeps the served app as new as the bot.
 - `push.py`: one ping to a device: the key pair, which addresses are allowed, encrypting,
   signing, sending. `app/public/worker.js` is what receives it in the browser.
+- `pings.py`: which pings there are and when, one table of marks per device, and the loop.
 - `inbox.py`: what the server needs from whoever takes a message in. The real one
   is `bot/discord/app_inbox.py`, so this package imports no Discord code.
 - `bot/discord/mirror.py`: the copy in the Discord thread, and whose words it is.
@@ -525,7 +526,7 @@ this device go and, when it says so, which ones it gets. `POST /api/v1/push/off`
    a subscription, made with the bot's key of now, and the bot having it. When one of them is
    missing it offers "Turn on notifications".
 7. **"Not sent" and "sent and not shown" are two things.** The push service's answer comes
-   from the bot. That one arrived comes from the worker, which writes down each ping and
+   from the bot. That one arrived comes from the worker, which writes down each test and
    whether the browser took the notification. What the phone then does with it nobody can
    read, so the page says "if you saw nothing, your phone hid it". And "taken" proves little:
    Google still took pings for an address that had just been given up.
@@ -573,6 +574,25 @@ pings on. `scripts/test_app_pings.py` holds these.
     Discord is there and what a restart cut off was started again.
 11. **`data/app_pings.json` has ids and times only**, and is readable by the bot's user only. An
     older version does not know the file and leaves it alone.
+
+### On the device: `app/public/worker.js` and `app/src/lib/shown.ts`
+
+1. **One notification per session.** Its `tag` is the place, so a newer one replaces the one that
+   is there. A ping that comes late never takes the place of a newer one: the worker compares
+   `at`, the time of the look, and shows the newer one again without sound.
+2. **What was dealt with goes away**, in two ways. Each ping has the places that are in the Inbox
+   at that moment (`open`), and the worker closes the older ones that are not. And the page closes
+   them when a new answer of Home comes in, by `inbox_places` in it, and the one of the session that
+   is open. Without a list neither closes anything. How many there are has the tag `inbox` and
+   goes when none of its sessions is left, or when the Inbox itself is on the screen.
+3. **Never a ping only to clean up.** Chrome shows a text of its own when a ping shows nothing
+   (the finding below). So what is dealt with elsewhere stays on a locked phone until the next
+   ping, or until the app opens there.
+4. **Only a real login takes notifications away.** The page with sample data closes none. A logout,
+   or being forgotten, closes all of them.
+5. **Off goes to the bot first and then to the browser.** The other way around the bot would go on
+   sending to an address that is gone. Turning them on again keeps what was chosen, all or only
+   what asks.
 
 ### What leaves the house
 
@@ -840,6 +860,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - Whether a ping shows on the owner's phone, and whether the app is in its share menu, only
   that phone can say. A phone's policy may let a ping in and hide it.
 - A ping comes 10 to 20 seconds after an answer, and up to a minute later right after a restart.
+- A notification of something that was answered on another device stays until the next ping
+  or until the app opens. Only reading it on another device does not take it away at all,
+  because the bot cannot tell reading from a tab that was left open.
+- As long as Discord's own notifications are on, both tell the owner.
 - A bot that dies between sending a ping and writing that down sends it once more.
 - Forgetting a device ends its pings on the bot's side at once. The phone gives up its
   address when the app is opened there again.

@@ -145,8 +145,9 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   Still planned and not there: a local copy of threads on the phone that shows first and
   syncs after, and carrying on from a log cursor after a dropped connection.
 - **Push:** Web Push. It was the first plan, went with the PWA, and is back now that the
-  page can be installed. The road is there since 2026-12-30 with a test ping. Whether it
-  works on the owner's phone is still to be seen, see "What comes next" in section 5.
+  page can be installed. The road is there since 2026-12-30, first with a test ping and
+  the same day for what lands in the Inbox. Whether it works on the owner's phone is still
+  to be seen, see "What comes next" in section 5.
 - **Voice:** Chrome records webm/opus and stops on screen lock. Built 2026-12-25, with
   the real type and name of a clip. The language stays automatic, because the owner
   speaks Dutch and English.
@@ -208,8 +209,8 @@ Discord keeps working at every step.
    deploy, answer a key request or a held message, and read what was said before the log.
    Starting sessions and changing settings were the most used
    taps left in Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode,
-   12 for the effort, and nothing else reached 10. Not there yet: steer, search, slash
-   commands, and pings other than a test.
+   12 for the effort, and nothing else reached 10. Not there yet: steer, search and slash
+   commands.
 5. **Discord becomes one of two front ends**, and after that the owner leaves it
    (decided 2026-12-25). Guests stay on Discord. The app is owner-only, with no guest
    path.
@@ -227,10 +228,11 @@ Discord keeps working at every step.
   That is all for the APK, and a phone that refuses the APK gets nothing from it. The page
   installed from Chrome has a third way, Web Push: it needs a service worker, passes
   Google too, and takes no APK. **That is the one being tried, built 2026-12-30**
-  (`app-server.md`, "Pings"): "Turn on notifications" and "Send a test" in Devices and apps.
+  (`app-server.md`, "Pings"): "Turn on notifications" in Devices and apps, then everything in the
+  Inbox or only what asks something, and "Send a test".
   The owner's phone still has to show two things: that a ping arrives and is shown, and
-  that the app is in its share menu once it is installed again. What pings, and when, comes
-  after that (`leave-discord.md`, build 3).
+  that the app is in its share menu once it is installed again. Sending what was
+  shared waits for that answer (`leave-discord.md`, build 3).
 - **A copy of the older conversations.** What was said before 2026-12-22 is read from
   Discord each time (`app-server.md`, "Older messages"). It has to be copied before Discord
   goes, and not into the event log.
@@ -319,7 +321,8 @@ The same drift will hit Discord once the owner moves, and guests stay there
   dropped connection.
 - An app to install, on Android and on the PC. **Status: built 2026-12-25**
   (`shells.md`). The owner uses the page installed from Chrome since 2026-12-28.
-- Push notifications with action buttons, see "What comes next" in section 5.
+- Push notifications, **Status: built 2026-12-30**. Buttons on them are not there, see
+  "What comes next" in section 5.
 - Long-press app icon shortcuts ("new session in <repo>") and a home-screen widget.
   Both are possible now that there is an Android app.
 - PC: the same app with 2-3 sessions side by side, syntax highlighting, themes,

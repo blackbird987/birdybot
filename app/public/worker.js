@@ -10,7 +10,7 @@
 
 /** Used to keep a few things and never to answer a request. */
 const STORE = "own-app-worker";
-/** One entry per ping: `arrived/<id>`. */
+/** One entry per test: `arrived/<id>`. */
 const ARRIVED = "arrived/";
 /** The list, and next to it `shared/<id>/<number>` for each picture. */
 const SHARED = "shared";
@@ -48,9 +48,46 @@ async function noteArrival(id, shown) {
   for (const old of all.slice(0, -MAX_ARRIVED)) await store.delete(old);
 }
 
+/** The tag of the one that says how many there are. Any other tag is a place in the Inbox. */
+const COUNT = "inbox";
+
+async function showing(which) {
+  try {
+    return await self.registration.getNotifications(which);
+  } catch {
+    // Then nothing is taken away.
+    return [];
+  }
+}
+
+/**
+ * About something in the Inbox. A newer one replaces the one with its tag, and what
+ * is no longer in the Inbox goes. src/lib/shown.ts does that too, with the app open.
+ */
+async function showNews({ title, body, to, tag, sound, at, open, places }) {
+  const when = typeof at === "number" ? at : 0;
+  // Pings can overtake each other. The older one then only says the newer one again.
+  const later = (await showing({ tag })).find(({ data }) => data?.at > when);
+  await self.registration.showNotification(later ? later.title : words(title, "Own app"), {
+    body: later ? later.body : words(body, "Something is new."),
+    icon: here("icon-192.png"),
+    tag,
+    ...(sound === false || later ? { silent: true } : { renotify: true }),
+    data: later ? later.data : { to: words(to, "#/"), at: when, places: Array.isArray(places) ? places : null },
+  });
+  if (!Array.isArray(open)) return;
+  for (const one of await showing()) {
+    if (one.tag === tag || !(one.data?.at < when)) continue;
+    const about = one.tag === COUNT ? one.data.places : [one.tag];
+    if (about && !about.some((place) => open.includes(place))) one.close();
+  }
+}
+
 async function show(data) {
   // A browser wants one shown for every ping, also for one that can't be read.
-  const { id, title, body, to } = read(data);
+  const said = read(data);
+  const { id, title, body, to, tag } = said;
+  if (typeof tag === "string" && tag !== "") return showNews(said);
   let shown = true;
   try {
     await self.registration.showNotification(words(title, "Own app"), {
