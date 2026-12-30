@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
+import { placesOf } from "../fixtures/home";
 import { UPLOAD_TIMEOUT } from "../src/lib/client";
 import { MAX_BYTES, MAX_CLIPS } from "../src/lib/clips";
 import { foldThread } from "../src/lib/fold";
@@ -192,6 +193,14 @@ describe("the server's answers", () => {
       expect(home.inbox, name).toBe(groupSessions(home).inbox.length);
     }
     expect(homes.with_items.inbox).toBeGreaterThan(homes.snoozed.inbox);
+  });
+
+  it("name what stands in the inbox as it is drawn here, with the notices", () => {
+    const { home, snoozed, with_waits, with_items } = answers;
+    for (const page of [home, snoozed.home, with_waits.home, with_items.home]) {
+      expect([...page.inbox_places].sort()).toEqual([...new Set(placesOf(groupSessions(page)))].sort());
+    }
+    expect(with_items.home.inbox_places.filter((id) => id.startsWith("deploy:")).length).toBeGreaterThan(1);
   });
 
   it("have something of everything, so the rest of this file is about something", () => {

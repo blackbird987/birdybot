@@ -15,6 +15,10 @@ before this reads, and ``short``. The bot ends it sooner with ``come_back``, one
 session at a time. ``short`` stays on the record then: it says that this is the
 one that came back, and the next has to wait for it.
 
+``quiet`` is on a record that was ended by the owner's tap or by the short list,
+and not by its own time. What comes back like that is no news, so no device is
+pinged about it. A version from before that key keeps it and reads past it.
+
 Rules and reasons: ``docs/design/needs-you.md``. Harness:
 ``scripts/test_waiting.py``.
 """
@@ -39,13 +43,15 @@ class Snooze:
     at: float                   # when it was asked
     before: float | None = None  # when the snooze before this one ran out
     short: bool = False         # or sooner, when the owner's list is short
+    quiet: bool = False         # ended by a tap or the short list, not by its time
 
 
 def _read(record: Any) -> Snooze | None:
     try:
         before = record.get("before")
         return Snooze(float(record["until"]), float(record["at"]),
-                      float(before) if before is not None else None, record.get("short") is True)
+                      float(before) if before is not None else None, record.get("short") is True,
+                      record.get("quiet") is True)
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
 
@@ -109,8 +115,8 @@ def take_back(store: Any, thread_id: str, *, now: float, persist: bool = True) -
         store.put_snooze(thread_id, record["undo"], now=now, persist=persist)
     else:
         # Not removed: what is past its age limit by now would go with it.
-        store.put_snooze(thread_id, {"until": now, "at": held.at, "before": held.before}, now=now,
-                         persist=persist)
+        store.put_snooze(thread_id, {"until": now, "at": held.at, "before": held.before, "quiet": True},
+                         now=now, persist=persist)
 
 
 def waits_for_short(store: Any, *, now: float) -> dict[str, float]:
@@ -124,4 +130,5 @@ def come_back(store: Any, thread_id: str, *, now: float) -> None:
     """The list is short, and this one was away longest."""
     held = _read(store.get_snooze(thread_id))
     if held is not None and held.until > now:
-        store.put_snooze(thread_id, {"until": now, "at": held.at, "before": held.before, "short": True}, now=now)
+        store.put_snooze(thread_id, {"until": now, "at": held.at, "before": held.before, "short": True,
+                                     "quiet": True}, now=now)

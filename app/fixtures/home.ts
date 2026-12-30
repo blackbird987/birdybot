@@ -1,7 +1,7 @@
 import type {
   ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoResponse, RepoSummary, ThreadState, ThreadSummary, WaitingItem,
 } from "../contract";
-import { groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
+import { type Groups, groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW } from "./build";
 import { BOOKLET, branched, liveMembers, members, parents, thread } from "./families";
 import { livePageCount } from "./live";
@@ -162,12 +162,19 @@ const repos: RepoSummary[] = [
   repo("orchard-cam", "Counts apples on two cameras.", true),
 ];
 
+/** By the bot's own rule, `World.places`: held to it in contract/server.test.ts. */
+export const placesOf = ({ inbox, notices }: Groups): string[] => [
+  ...inbox.flatMap((entry) => entry.waiting.map((item) => item.thread_id!)),
+  ...notices.map((item) => (item.kind === "deploy" ? `deploy:${item.repo}` : item.key)),
+];
+
 const everything: ActiveSessions = { generated_at: NOW, waiting, running, resting, snoozed, families, outcomes };
 
 export const busyHome: HomeResponse = {
   ...everything,
   families: families.filter((f) => isFamilyActive(f, everything)),
   inbox: groupSessions(everything, []).inbox.length,
+  inbox_places: placesOf(groupSessions(everything, [])),
   pinned: summaries.filter((t) => t.pinned).sort((a, b) => a.pinned_at! - b.pinned_at!),
   usage: [
     {
@@ -198,6 +205,7 @@ export const emptyHome: HomeResponse = {
   families: [],
   outcomes: [],
   inbox: 0,
+  inbox_places: [],
   pinned: [],
   usage: [],
   repos: [],

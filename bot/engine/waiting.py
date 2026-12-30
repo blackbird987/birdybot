@@ -144,6 +144,8 @@ class WaitingItem:
     back_at: float | None = None
     # Put off until the owner's list is short, or back because it was.
     when_short: bool = False
+    # Back by a tap or the short list and not by its time: no news for anybody.
+    quiet_back: bool = False
 
 
 # --- Change notices ---------------------------------------------------------
@@ -383,6 +385,10 @@ class _Ctx:
         return (self.now - since <= max_age
                 or self.snoozes.keeps(since, max_age, thread_id, self.now)
                 or (self.inbox_for is not None and not answer and thread_id in self.idx.threads))
+
+    def runs_in(self, thread_id: str | None) -> bool:
+        ref = self.idx.threads.get(thread_id or "")
+        return ref is not None and ref.session_id in self.running
 
     def out_of_inbox(self, item: WaitingItem) -> bool:
         """Never for Discord, whose lists have no such limit."""
@@ -767,7 +773,8 @@ def _put_off(c: _Ctx, found: list[WaitingItem]) -> tuple[list[WaitingItem], list
         new = newest.get(it.thread_id or "", 0)
         back = min(new, snooze.until) if new > snooze.at else snooze.until
         short = snooze.short and new <= snooze.at   # else it is news that brings it back
-        (later if back > c.now else now).append(replace(it, back_at=back, when_short=short))
+        (later if back > c.now else now).append(replace(
+            it, back_at=back, when_short=short, quiet_back=snooze.quiet and new <= snooze.at))
     return now, later
 
 
@@ -775,6 +782,7 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
             now: float | None = None, git: GitReader | None = None,
             stats: dict | None = None,
             snoozed: list[WaitingItem] | None = None,
+            every: list[WaitingItem] | None = None,
             also: Iterable[WaitingItem] = (),
             inbox_for: float | None = None) -> list[WaitingItem]:
     """Every item waiting on the owner, most urgent first.
@@ -784,7 +792,10 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
     Synchronous and may run git: call it through ``asyncio.to_thread``.
     ``repo`` keeps one repo's items. ``stats``, when given, gets the number of
     items each reader produced before dedup, for the harness. ``snoozed``, when
-    given, gets what the owner put off, in the same shape and order.
+    given, gets what the owner put off, in the same shape and order. ``every``
+    gets all that is open now, also what a more urgent item in its thread keeps
+    out of the answer: whoever asks what is new has to see a fresh answer behind
+    an older merge.
 
     The last two are for the own app. ``also`` are items it found itself, which
     follow the same rules. With ``inbox_for`` seconds, what asks in a thread is
@@ -815,6 +826,8 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
     now_, later = _put_off(c, _still_open(c, found))
     if snoozed is not None:
         snoozed.extend(_one_each(c, later, repo))
+    if every is not None:
+        every.extend(it for it in now_ if not c.runs_in(it.thread_id) and (repo is None or it.repo == repo))
     return _one_each(c, now_, repo)
 
 
@@ -830,8 +843,7 @@ def _one_each(c: _Ctx, found: list[WaitingItem], repo: str | None) -> list[Waiti
         if it.key in seen_keys:
             continue
         if it.thread_id:
-            ref = c.idx.threads.get(it.thread_id)
-            if ref is not None and ref.session_id in c.running:
+            if c.runs_in(it.thread_id):
                 continue
             if it.thread_id in seen_threads:
                 continue

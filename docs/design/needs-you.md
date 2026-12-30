@@ -97,6 +97,20 @@ each. Three things differ, all in `bot/app_server/` and none of them here:
   has the commit, an update's the sha, a pick's the message. A new kind needs a key like
   that, or a late tap lands on something nobody was shown.
 
+### What is new
+
+The app pings about what is new in the inbox (`app-server.md`, "Pings"), and a key does not
+tell that: `turn:<thread>` is the same for every turn. `World.places` in
+`bot/app_server/model.py` is the one rule for what stands there, session by session, and since
+when.
+
+- **The time of a place is the newest `since` of everything open in it**, not only of the item
+  that is shown. `collect` hands those out in `every`. Else a new answer behind an older held
+  merge would be no news, and that merge would be when it is dealt with.
+- **Every item needs a `since` that stays the same while nothing happens**, and never the time
+  of the look. A new reader gets a case in `KINDS` of `scripts/test_app_pings.py`, which fails
+  without one. A deploy has none, and its key changes at every merge: its place is its project.
+
 ## Snooze: rules that must not drift
 
 The owner can put a session off until later, from the own app. One record per
@@ -124,8 +138,11 @@ leave out the same sessions.
   holds 3 units or fewer (`snooze.SHORT_LIST`), the one that waited longest first. One at a
   time: the next comes only when the last one that came back is dealt with. It goes one way,
   so it cannot flap and a restart brings nothing back twice. It pings nobody. How long the
-  inbox is comes from the app server's model (`World._inbox`), so without the app only the 14
+  inbox is comes from the app server's model (`World.places`), so without the app only the 14
   days count.
+- **`quiet` on the record** says that a tap or the short list ended it, and not its own time.
+  The app pings about what comes back on its own time and not about these two. Another extra
+  key, which a version from before it keeps and reads past.
 - **It is not a word of the owner.** It leaves `last_human_at` alone.
 - `/list attention` ends with one line that says how many are put off and when the
   first is back, or that some come back when the list is short and at the latest when. The

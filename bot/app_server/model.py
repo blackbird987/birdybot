@@ -60,6 +60,8 @@ NOTICES = frozenset({"deploy", "update_ready", "account", "peer_run_once"})
 _WAITS = frozenset({"late_wait", "owner_wait"})
 # There is an answer, and nothing that needs one.
 YOUR_TURN = _WAITS | {"open_items", "decided_away", "your_turn"}
+# What the session said last says more than what the list has about it.
+_SAID = frozenset({"your_turn", "question", "choice_pick", "decided_away"})
 
 
 class BadCursor(ValueError):
@@ -72,6 +74,31 @@ class _Record:
     at: float
     status: str
     summary: str
+
+
+@dataclass(frozen=True, slots=True)
+class News:
+    """The newest that a place has, and since when. No moment means that nobody
+    knows, so it is new only when the place itself is."""
+    item: WaitingItem
+    at: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """One session, or one notice, that stands in the inbox now. ``at`` in its news
+    is what tells a new answer from the one before it: the key of an item does
+    not, because every turn of a session has the same."""
+    id: str                       # its thread, or the key of a notice
+    root: str                     # its family. A notice is one by itself.
+    thread_id: str | None
+    group: str                    # needs_you, your_turn or notice
+    newest: News
+    asks: News | None             # the same without what only answers
+    turn_at: float | None         # the last turn of the session
+    # Back from Later by a tap or because the list was short: until here nothing
+    # in it is news.
+    dealt_until: float | None = None
 
 
 def created_at(thread_id: str) -> float:
@@ -118,7 +145,8 @@ class World:
     def __init__(
         self, cap: Capture, *, history: History, log: LogIndex, items: list[WaitingItem],
         git: Git, bodies: Callable[[list[int]], dict[int, str]], usage: list[dict] | None = None,
-        snoozed: list[WaitingItem] | None = None, rests: Rests | None = None,
+        snoozed: list[WaitingItem] | None = None, every: list[WaitingItem] | None = None,
+        rests: Rests | None = None,
     ) -> None:
         self.now = cap.now
         self.log_on = cap.log_on
@@ -138,12 +166,17 @@ class World:
         self._lines: dict[str, str] = {}
         self._families: dict[str, dict] = {}
         self._archives: dict[str, list[str]] = {}
+        self._places: list[Place] | None = None
 
         self._stoppable: dict[str, str] = {}   # thread -> the run in it that can be stopped
         self._records = self._find_records()
         self._live = self._find_live()
         self._items = [(i, None if i.kind in NOTICES else self._known(i.thread_id)) for i in items]
         self._item_of = {tid: item for item, tid in self._items if tid}
+        self._every: dict[str, list[WaitingItem]] = defaultdict(list)   # by thread
+        for i in every or ():
+            if i.kind not in NOTICES and (tid := self._known(i.thread_id)):
+                self._every[tid].append(i)
         # Put off by the owner. A thread is in one of the two lists, never in both.
         self._snoozed = {i.thread_id: i for i in snoozed or () if self._known(i.thread_id)}
         self._item_of.update(self._snoozed)
@@ -508,25 +541,75 @@ class World:
             **self._going_on(lambda repo, tid: True),
             "families": [self._family(root) for root in self._members if self._is_active(root)],
             "inbox": len(self._inbox()),
+            "inbox_places": [place.id for place in self.places()],
             "pinned": self._summaries(list(self._pinned)),
             "usage": self._usage,
             "repos": [self._repo_summary(name) for name in self._cap.repos],
             "settings": self._settings(),
         }
 
-    def _inbox(self) -> set[str]:
-        """What stands in the owner's inbox, a family once: the length of ``inbox``
-        out of ``groupSessions`` in app/src/lib/sessions.ts."""
+    def places(self) -> list[Place]:
+        """Everything that stands in the owner's inbox, session by session, and the
+        notices. The one rule for it: the count, the pings and what a page takes
+        away come from here. ``inbox`` and ``notices`` out of ``groupSessions`` in
+        app/src/lib/sessions.ts hold the same."""
+        if self._places is None:
+            self._places = self._find_places()
+        return self._places
+
+    def _find_places(self) -> list[Place]:
         waits_for_others = {self._up[tid] for tid, state in self._states.items()
                             if state in ("running", "queued", "resting") and self._threads[tid].parent_thread_id
                             and tid in self._up}
-        found: set[str] = set()
+        found: dict[str, Place] = {}
         for item, tid in self._items:
             group = asks_for_owner(item, tid, self.now)
-            if group == "needs_you" or (
-                    group == "your_turn" and tid not in self._live and tid not in waits_for_others):
-                found.add(self._root[tid])
-        return found
+            if tid is None:
+                # A project has one deploy that waits, whatever was merged since.
+                id_ = f"deploy:{item.repo}" if item.kind == "deploy" else item.key
+                news = News(item, max(item.since, item.back_at or 0) if item.since is not None else None)
+                found.setdefault(id_, Place(id_, id_, None, "notice", news, news, None))
+            elif group == "needs_you" or (tid not in self._live and tid not in waits_for_others):
+                found.setdefault(tid, self._place(item, tid, group or "", tid in waits_for_others))
+        return list(found.values())
+
+    def _place(self, item: WaitingItem, tid: str, group: str, waits: bool) -> Place:
+        """With what is newest in it. That can be behind ``item``, which is only the
+        most urgent."""
+        # Its answers are not the owner's yet while it goes on by itself.
+        rests = group != "your_turn" and (waits or tid in self._rests.waits or tid in self._others)
+        newest, asks = News(item, None), News(item, None) if group == "needs_you" else None
+        dealt: float | None = None
+        for one in (item, *self._every.get(tid, ())):
+            kind = asks_for_owner(one, tid, self.now)
+            if kind is None or one.since is None or (rests and kind == "your_turn"):
+                continue
+            if one.quiet_back:
+                dealt = max(dealt or 0, one.back_at or 0)
+            news = News(one, max(one.since, 0 if one.quiet_back else one.back_at or 0))
+            if newest.at is None or news.at > newest.at:
+                newest = news
+            if kind == "needs_you" and (asks is None or asks.at is None or news.at > asks.at):
+                asks = news
+        return Place(tid, self._root[tid], tid, group, newest, asks, self._threads[tid].last_turn_at, dealt)
+
+    def _inbox(self) -> set[str]:
+        """What stands in the inbox as the owner counts it: a family once, and no
+        notices."""
+        return {place.root for place in self.places() if place.thread_id}
+
+    def told(self, news: News) -> tuple[str, str]:
+        """What a ping says about it: where it is, and the start of what it asks or
+        said. Never the value of a key, because an item holds none."""
+        tid = None if news.item.kind in NOTICES else self._known(news.item.thread_id)
+        item = self._public_item(news.item, tid)
+        title = " \u00b7 ".join(filter(None, (item["repo"], item["title"])))
+        said = ""
+        if tid and (news.item.kind in _SAID or not item["detail"]):
+            self._load_lines([tid])
+            said = self._lines[tid]
+        header = waiting.KIND_BY_NAME.get(news.item.kind)
+        return title, said or item["detail"] or (header.header if header else "It waits for you")
 
     def back_when_short(self) -> list[str]:
         """The sessions that were put off until the inbox is short, when it is.

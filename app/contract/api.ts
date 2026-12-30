@@ -279,6 +279,12 @@ export interface ActiveSessions {
 export interface HomeResponse extends ActiveSessions {
   /** How many entries its inbox has, a family once. The bot counts them itself for `when_short`. */
   inbox: number;
+  /**
+   * All that stands in the inbox, session by session, and the notices. The id of a thread, the key of
+   * a notice, or `deploy:` with its project, which has one that waits whatever was merged since. It is
+   * the tag of a ping, so what is not in here is dealt with. A bot from before the pings has no list.
+   */
+  inbox_places: string[];
   /** Every session the owner pinned, whatever goes on in it, the one pinned first on top. */
   pinned: ThreadSummary[];
   usage: Usage[];

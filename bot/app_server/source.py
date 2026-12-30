@@ -118,10 +118,11 @@ class Source:
             except LogUnavailable as exc:
                 log.warning("App: the event log could not be read (%s)", exc)
         snoozed: list[waiting.WaitingItem] = []
+        every: list[waiting.WaitingItem] = []
         rests = sort_out(cap)
         items = waiting.collect(self._store, cap.threads, now=cap.now, git=self._git, snoozed=snoozed,
-                                also=rests.asks, inbox_for=INBOX_FOR)
-        return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, rests=rests,
+                                every=every, also=rests.asks, inbox_for=INBOX_FOR)
+        return World(cap, history=self._history, log=said, items=items, snoozed=snoozed, every=every, rests=rests,
                      git=self._git, bodies=self._read_bodies, usage=usage)
 
     def _read_bodies(self, ids: list[int]) -> dict[int, str]:

@@ -75,7 +75,7 @@ def sort_out(cap: Capture) -> Rests:
     found = Rests()
     threads = cap.threads.threads
 
-    def ask(kind: str, key: str, tid: str, detail: str, since: float) -> None:
+    def ask(kind: str, key: str, tid: str, detail: str, since: float | None) -> None:
         ref = threads[tid]
         found.asks.append(WaitingItem(
             kind=kind, key=key, repo=ref.repo, thread_id=tid, title=waiting._title(ref),
@@ -98,7 +98,9 @@ def sort_out(cap: Capture) -> Rests:
         if rest.why != "brake" and _is_late(cap, w):
             ask("late_wait", f"late:{w.thread_id}:{int(w.until or 0)}", w.thread_id, w.what, w.until or 0)
         elif w.asks_owner:
-            ask("owner_wait", f"wait:{w.thread_id}:{int(rest.since)}", w.thread_id, w.what, rest.since)
+            # Never the time of this look: it would be a new one at every look.
+            since = w.since or ref.last_turn_at
+            ask("owner_wait", f"wait:{w.thread_id}:{int(since or 0)}", w.thread_id, w.what, since)
         else:
             found.waits[w.thread_id] = rest
     return found
