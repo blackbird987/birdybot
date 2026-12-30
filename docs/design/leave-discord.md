@@ -46,7 +46,8 @@ the disk to finish. The bot was lucky.
   has to keep the bad file next to it, take the last copy that does read (`state.bak`, written today and read by
   nothing) and tell the owner how old it is. When no copy reads either: do not start, and leave the files alone.
 
-**Then the phone.** Two answers only the owner's phone can give, and build 3 depends on them, so they come early. No
+**Then the phone. Status: built 2026-12-30, and the two answers from the phone are still open** (`app-server.md`, "Pings"
+and "The share address"). Two answers only the owner's phone can give, and build 3 depends on them, so they come early. No
 public page that sends a real test push could be found.
 1. The road for a ping, complete, without any rule about when: keys and encryption with the library that is already there
    (`cryptography`; RFC 8291 and 8292), sent with httpx. The browser's push service (Google's for Chrome) only sees an
@@ -175,6 +176,11 @@ survive a restart.
      pictures at its start (`outbox.ts`, sweep). It answers with a redirect.
    - When the worker is not there yet the request reaches the server: that keeps nothing and sends the phone to the app,
      which says to share it again.
+   - All of that is there since build 0, and the screen that shows it back (`app/src/screens/share.tsx`). New here is
+     sending it.
+   - Any website can make the browser send something to that address, and the worker cannot tell that from the share menu.
+     So nothing that arrives is ever sent, opened or acted on by itself: the owner picks where it goes and taps Send, and
+     sees the whole text before that.
    - Android often puts a link in the text field and leaves the link field empty: look in both.
 5. Long-press on the icon: "New session" and "Speak". Same condition as 4.
 6. The desktop app (Electron) is left out: it has no push service of its own. Chrome on the PC works like the phone.

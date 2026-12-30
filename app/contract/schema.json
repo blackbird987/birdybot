@@ -4257,6 +4257,10 @@
             "type": "string"
           },
           "description": "The ids of those that came in through it, and through those."
+        },
+        "push": {
+          "type": "boolean",
+          "description": "Whether the bot knows where to send its notifications. Not where: that is a secret."
         }
       },
       "required": [
@@ -4266,7 +4270,8 @@
         "last_seen_at",
         "this",
         "added_by",
-        "added"
+        "added",
+        "push"
       ],
       "additionalProperties": false,
       "description": "A device that is let in. Nothing in here can let another one in."
@@ -4368,6 +4373,100 @@
       },
       "required": [
         "gone"
+      ],
+      "additionalProperties": false
+    },
+    "PushKeyResponse": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "A public key, as `PushManager.subscribe` takes it."
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "additionalProperties": false,
+      "description": "What a browser needs before it makes an address for notifications of this bot."
+    },
+    "PushRequest": {
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "type": "string"
+        },
+        "p256dh": {
+          "type": "string"
+        },
+        "auth": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "endpoint",
+        "p256dh",
+        "auth"
+      ],
+      "additionalProperties": false,
+      "description": "Where the device that asks wants its notifications, as its browser made it. Nobody else may see this."
+    },
+    "PushResponse": {
+      "type": "object",
+      "properties": {
+        "push": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "push"
+      ],
+      "additionalProperties": false
+    },
+    "PushTestRequest": {
+      "type": "object",
+      "properties": {
+        "endpoint": {
+          "type": "string",
+          "description": "The address its browser has now. `stale` when the bot has another one, or none."
+        }
+      },
+      "required": [
+        "endpoint"
+      ],
+      "additionalProperties": false,
+      "description": "One notification to the device that asks."
+    },
+    "PushTestResponse": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The worker of the app notes under this id that it arrived."
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "taken",
+            "gone",
+            "refused",
+            "unreachable"
+          ],
+          "description": "What the push service did with it. `taken` is not yet shown, `gone` is an address that no longer works and that the bot has dropped. A new address can get a 404 or 410 too early, so that is `refused` and the address stays."
+        },
+        "status": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The number it answered with. Null when it did not answer."
+        }
+      },
+      "required": [
+        "id",
+        "outcome",
+        "status"
       ],
       "additionalProperties": false
     },

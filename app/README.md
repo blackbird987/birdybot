@@ -80,7 +80,9 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   page until somebody taps the button, `newest.ts` says what in a session is worth coming
   back for, `gallery.ts` which pictures go together and what each one is called, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
-  `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
+  `notifications.ts` starts the worker, turns pings on
+  and says what is true about them on this device, `worker.ts` reads what the worker wrote
+  down, `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
   going back instant, `router.ts` the addresses. `live.ts` says how old a result is and
   `chart.ts` works out where the bars and lines of a chart go.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
@@ -104,12 +106,16 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
   (`live.tsx`), starting a session, from there or about nothing yet (`ask.tsx`), thread,
-  pairing (`pair.tsx`) and devices and apps (`devices.tsx`).
+  pairing (`pair.tsx`), devices and apps with the notifications (`devices.tsx`), and what
+  another app shared (`share.tsx`).
 - `src/icon.svg`: the icon, also of the desktop app. Android has its own copy as a drawable,
   and `scripts/test_shells.py` compares the two.
 - `public/`: what Chrome installs the page with, copied into a build as it is.
   `app.webmanifest` has the name, the colours and the four icons. The icons are made from
-  `src/icon.svg`, see "The icons" below.
+  `src/icon.svg`, see "The icons" below. `worker.js` is there too: it runs in the browser
+  next to the pages, for a ping, a tap on one and what another app shares, and never
+  answers for a page or a file. It is plain JavaScript that no build step touches, and
+  `src/worker.test.ts` runs it as it is.
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 
 Addresses:
@@ -124,6 +130,7 @@ Addresses:
   `#/thread/<id>?picture=<event>.<place>` one of its pictures (`old-<message>.<place>` for
   one from before the log)
 - `#/devices` is devices and apps
+- `#/share` shows what another app shared, `#/share/again` says to share it once more
 - `#/pair/<code>` fills in a pairing code. It leaves the address before the first
   request
 - `#/<look>/home` and `#/<look>/thread/<id>`, from when there were three looks,

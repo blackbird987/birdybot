@@ -8,11 +8,12 @@ import { Panel, Section } from "../components/panel";
 import { Sheet, useSheet } from "../components/sheet";
 import { Button, buttonVariants } from "../components/ui/button";
 import { askAgain, useData, useDevices } from "../lib/data";
-import { bytes, MINUTE, since } from "../lib/format";
+import { bytes, clock, MINUTE, since } from "../lib/format";
 import { hasOwnWindow, install, useInstall } from "../lib/install";
-import { LoginContext } from "../lib/login";
+import { type Login, LoginContext } from "../lib/login";
 import { NoteContext } from "../lib/note";
-import { Refused } from "../lib/refused";
+import { LATE, type Notifications, useNotifications } from "../lib/notifications";
+import { Refused, Unsendable } from "../lib/refused";
 import { isNewer, openInApp, type Shell, shellOf } from "../lib/shell";
 import { cn } from "../lib/utils";
 
@@ -27,6 +28,7 @@ const Mono = ({ children }: { children: string }) => <code className="font-mono 
 const Said = ({ text }: { text: string }) => text.split("`").map((part, i) => (i % 2 ? <Mono key={i}>{part}</Mono> : part));
 
 function whyNot(error: unknown): string {
+  if (error instanceof Unsendable) return error.message;
   return (error instanceof Refused && error.said) || "The bot could not be reached. Is Tailscale on?";
 }
 
@@ -192,6 +194,100 @@ function AddDevice({ codes }: { codes: Codes }) {
             </>
           )}
         </WithCode>
+      </Panel>
+    </Section>
+  );
+}
+
+/** What became of the last test. An arrival is sure, whatever the push service said about it. */
+function resultOf({ test, arrival }: Notifications): string | null {
+  if (arrival) {
+    const at = `Arrived at ${clock(arrival.at)}`;
+    return arrival.shown ? `${at}. If you saw nothing, your phone hid it.` : `${at}, but this browser could not show it.`;
+  }
+  switch (test?.outcome) {
+    case undefined:
+      return null;
+    case "taken":
+      return `The push service took it at ${clock(test!.at)}. ${
+        Date.now() / 1000 - test!.at < LATE ? "It did not arrive here yet." : "Nothing arrived here, so your phone may be holding it back."
+      }`;
+    case "gone":
+      return `Not sent. The push service no longer knows this device (${test!.status}). Turn notifications on again.`;
+    case "refused":
+      return test!.status === 404 || test!.status === 410
+        ? `Not sent. The push service does not know this device yet (${test!.status}). That can happen right after turning notifications on, so try again in a moment.`
+        : `Not sent. The push service refused it (${test!.status}).`;
+    case "unreachable":
+      return "Not sent. The bot could not reach the push service.";
+  }
+}
+
+const isApple = () => /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+function notificationsLine({ standing }: Notifications): string {
+  switch (standing) {
+    case "plain":
+      return "They only work at an address with https, and this page was opened without. Open it there and come back here.";
+    case "unable":
+      return isApple()
+        ? "Here they only work in the installed app. Tap Share, then \"Add to Home Screen\", and open the app from there."
+        : "This browser can't show them.";
+    case "blocked":
+      return hasOwnWindow()
+        ? "They are not allowed on this device. Allow them in its settings, under Apps, Own app, Notifications. Then come back here."
+        : "They are not allowed for this page. Allow them in this browser's settings for the page. Then come back here.";
+    case "on":
+      return "They are on for this device. For now the bot only sends a test.";
+    case "looking":
+    case "off":
+      return "For now the bot only sends a test, to see if one arrives on this device.";
+  }
+}
+
+/** For this device only. Each other one does it for itself. */
+function NotificationsHere({ login, botSays }: { login: Login; botSays: boolean }) {
+  const state = useNotifications(login, botSays);
+  const box = useRef<HTMLDivElement>(null);
+  const { standing, busy, problem, test } = state;
+  const result = standing === "on" || (standing === "off" && test?.outcome === "gone") ? resultOf(state) : null;
+  const turnOn = async () => {
+    await state.turnOn();
+    // The button is gone, or it is another one now.
+    box.current?.focus({ preventScroll: true });
+  };
+  return (
+    <Section title="Notifications" side={null}>
+      <Panel className="bg-card">
+        <ul className="divided">
+          <Part title="On this device" line={notificationsLine(state)}>
+            {standing !== "plain" && standing !== "unable" && (
+              <div ref={box} tabIndex={-1} role="group" aria-label="Notifications on this device" className="flex flex-col gap-3 outline-none empty:hidden">
+                {problem !== null && <Problem>{whyNot(problem)}</Problem>}
+                {result !== null && (
+                  <p role="status" className="text-[0.9375rem] font-medium wrap-anywhere">
+                    {result}
+                  </p>
+                )}
+                {standing === "off" && (
+                  <Button variant="primary" className="self-start" disabled={!state.ready || busy !== null} onClick={() => void turnOn()}>
+                    {busy === "on" ? "Turning on" : "Turn on notifications"}
+                  </Button>
+                )}
+                {busy === "on" && (
+                  <p role="status" className="late text-sm text-muted-foreground">
+                    The first time this can take half a minute.
+                  </p>
+                )}
+                {standing === "on" && (
+                  <Button className="self-start" disabled={busy !== null} onClick={() => void state.sendTest()}>
+                    {busy === "test" ? "Sending" : "Send a test"}
+                  </Button>
+                )}
+              </div>
+            )}
+          </Part>
+        </ul>
       </Panel>
     </Section>
   );
@@ -442,7 +538,8 @@ function Forget({ device, devices, close }: { device: KnownDevice; devices: read
 
 function Devices({ devices, android }: DevicesResponse) {
   // With sample data there is nothing to change.
-  const mayChange = use(LoginContext) !== null;
+  const login = use(LoginContext);
+  const mayChange = login !== null;
   const codes = useCodes(devices);
   const sheet = useSheet();
   const [asked, setAsked] = useState<KnownDevice | null>(null);
@@ -469,6 +566,9 @@ function Devices({ devices, android }: DevicesResponse) {
           </ul>
         </Panel>
       </Section>
+      {login && !shellOf(navigator.userAgent) && (
+        <NotificationsHere login={login} botSays={devices.some((device) => device.this && device.push)} />
+      )}
       {mayChange && <AddDevice codes={codes} />}
       <Apps android={android} codes={codes} />
       <Sheet

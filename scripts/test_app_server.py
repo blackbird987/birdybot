@@ -14,7 +14,8 @@ fails when that file is not what the server answers.
 Run:  python scripts/test_app_server.py            exit 0 = all pass
       python scripts/test_app_server.py --write    write the answers again
       python scripts/test_app_server.py --serve [PORT] [--app-dir DIR]
-          the invented bot on the real clock, to look at in a browser
+          the invented bot on the real clock, to look at in a browser, with a
+          push service of its own (``_push_service.py``)
 """
 
 from __future__ import annotations
@@ -71,6 +72,9 @@ from _app_world import (  # noqa: E402
     with_waits,
 )
 
+from _push_service import PushService, from64  # noqa: E402
+
+from bot.app_server import access as access_mod  # noqa: E402
 from bot.app_server import builds as builds_mod  # noqa: E402
 from bot.app_server import older as older_mod  # noqa: E402
 from bot.app_server import pictures as pictures_mod  # noqa: E402
@@ -81,9 +85,13 @@ from bot.app_server.access import (  # noqa: E402
     CODES,
     CODES_SECS,
     MAX_DEVICES,
+    NEW_SECS,
     SEEN_EVERY_SECS,
     SENDS,
     SENDS_SECS,
+    SETTLE_SECS,
+    TESTS as TEST_PINGS,
+    TESTS_SECS,
     TRIES,
     TRIES_EACH,
     TRIES_SECS,
@@ -93,6 +101,7 @@ from bot.app_server.access import (  # noqa: E402
     DevicesUnreadable,
     LastDevice,
     NotPaired,
+    Push,
     TooManyTries,
 )
 from bot.app_server.builds import Builds  # noqa: E402
@@ -100,6 +109,7 @@ from bot.app_server.events import EventReader, LogUnavailable, public_event  # n
 from bot.app_server.history import HistoryReader  # noqa: E402
 from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Picture, Start  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
+from bot.app_server.push import Pusher  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.engine import lifecycle, live_state, snooze, usage_brake, waiting  # noqa: E402
@@ -626,6 +636,292 @@ async def test_devices() -> None:
                 check((await away.ask("GET", "/shells/own-app.apk", **sent))[0] == 403, f"nor get it through {label}")
             with patched(web, may_connect=lambda peer: False):
                 check((await away.ask("GET", "/shells/own-app.apk"))[0] == 403, "nor from outside the tailnet")
+
+
+def a_place(n: int) -> Push:
+    """Where a device wants its pings. Nobody listens there."""
+    place = Push(f"https://push.example.org/made-up-place-{n}", f"made-up-point-{n}", f"made-up-secret-{n}")
+    SECRETS.extend((place.endpoint, place.p256dh, place.auth))
+    return place
+
+
+async def test_where_pings_go() -> None:
+    print("\nWhere the pings of a device go")
+    path, clock = TMP / "places.json", Clock()
+    old = {"name": "Old phone", "hash": "ab" * 32, "created_at": NOW, "last_seen_at": NOW}
+    path.write_text(json.dumps({"version": 1, "devices": [old]}), encoding="utf-8")
+    access = Access(path, clock=clock)
+    check(access.push_of("ab" * 32) is None and names(access) == ["Old phone"], "a list from before this is still read")
+
+    def places() -> dict:
+        return {d.name: d.push.endpoint if d.push else None for d in Access(path, clock=clock).devices()}
+
+    def hash_of(name: str) -> str:
+        return next(d.hash for d in access.devices() if d.name == name)
+
+    a = add(access, "A")
+    add(access, "B", a)
+    one, two, three = (a_place(n) for n in range(3))
+    access.set_push(hash_of("A"), one)
+    access.set_push(hash_of("B"), two)
+    check(places() == {"Old phone": None, "A": one.endpoint, "B": two.endpoint}, "each device has its own, also after a restart", places())
+    check(not any(x in repr(access.devices()) for x in (one.endpoint, one.p256dh, one.auth)), "printing a device shows nothing of it")
+    if sys.platform != "win32":
+        check(stat.S_IMODE(path.stat().st_mode) == 0o600, "and the file is for this user only")
+
+    print("\nEvery way it ends")
+    access.set_push(hash_of("Old phone"), one)
+    check(places() == {"Old phone": one.endpoint, "A": None, "B": two.endpoint}, "the same phone paired again takes it off its old entry", places())
+    access.forget("Old phone")
+    check(one.endpoint not in path.read_text(encoding="utf-8"), "forgotten in Discord")
+    access.set_push(hash_of("A"), three)
+    keep = add(access, "Keep")
+    access.forget_id(next(d.id for d in access.devices() if d.name == "A"), with_those_it_added=True)
+    check(names(access) == ["Keep"] and "made-up" not in path.read_text(encoding="utf-8"), "forgotten in the app, together with one it let in")
+    late = add(access, "Late")
+    access.set_push(hash_of("Late"), one)
+    clock.now += UNUSED_SECS - 10
+    access.check(keep)
+    clock.now += 11
+    access.devices()
+    access.set_push(hash_of("Keep"), two)
+    check(places() == {"Keep": two.endpoint} and not access.check(late), "not used for 90 days", places())
+    try:
+        access.set_push(hashlib.sha256(late.encode()).hexdigest(), one)
+        check(False, "a device that is gone can't leave one behind")
+    except NotPaired:
+        check(places() == {"Keep": two.endpoint}, "a device that is gone can't leave one behind")
+
+    keep = hash_of("Keep")
+    check(not access.drop_push(keep, two.endpoint) and places()["Keep"], "a fresh one is not dropped yet, whatever the push service says")
+    clock.now += NEW_SECS
+    check(not access.drop_push(keep, one.endpoint) and places()["Keep"], "a late word about an older one leaves the newer alone")
+    check(access.drop_push(keep, two.endpoint) and places() == {"Keep": None}, "the push service does not know it any more")
+    check(not access.drop_push(keep, two.endpoint), "and a second time there is nothing to drop")
+
+    print("\nA fresh one")
+    access.set_push(keep, one)
+    check(access.settles_in(access.push_of(keep)) == SETTLE_SECS, "waits a moment before its first ping")
+    clock.now += SETTLE_SECS
+    check(access.settles_in(access.push_of(keep)) == 0, "and no longer")
+    clock.now -= DAY
+    check(access.settles_in(access.push_of(keep)) <= SETTLE_SECS, "also when the clock was set back")
+    clock.now += DAY
+
+    print("\nA damaged one")
+    good = json.loads(path.read_text(encoding="utf-8"))
+    for broken in ("x", 5, [], {}, {"endpoint": one.endpoint}, {"endpoint": 5, "p256dh": "a", "auth": "b"},
+                   {"endpoint": "", "p256dh": "a", "auth": "b"}, {"endpoint": "a", "p256dh": "a", "auth": "b", "since": "x"}):
+        good["devices"][0]["push"] = broken
+        path.write_text(json.dumps(good), encoding="utf-8")
+        shut = Access(path, clock=clock)
+        check(names(shut) == ["Keep"] and shut.push_of(keep) is None, f"locks nobody out ({str(broken)[:12]})")
+
+
+async def test_pings() -> None:
+    print("\nA test ping")
+    folder = Path(tempfile.mkdtemp(dir=TMP))
+    service_ = PushService(folder)
+    clock = Clock()
+    async with service_.running():
+        pusher = Pusher(folder / "key.json", hosts=(service_.host,), tls=service_.trusts)
+        with stage() as (s, _), patched(access_mod, SETTLE_SECS=0.0):
+            async with serving(s, access=Access(folder / "devices.json", clock=clock), push=pusher) as server:
+                phone, other = await paired(server, "Phone"), await paired(server, "Other")
+                here, there, elsewhere = service_.browser(), service_.browser(), service_.browser()
+                SECRETS.extend(x for b in (here, there, elsewhere) for x in b.told().values())
+
+                async def on(who: Phone, browser) -> tuple:  # noqa: ANN001
+                    return await who.post("push", browser.told())
+
+                async def test(who: Phone, browser) -> tuple:  # noqa: ANN001
+                    return await who.post("push/test", {"endpoint": browser.endpoint})
+
+                async def has() -> dict:
+                    return {d["name"]: d["push"] for d in (await phone.get("devices"))[1]["devices"]}
+
+                status, headers, body = await phone.ask("GET", "/api/v1/push")
+                key = json.loads(body)
+                check(status == 200 and list(key) == ["key"] and len(from64(key["key"])) == 65 and headers["Cache-Control"] == "no-store", "the key for the browser", key)
+                SECRETS.append(json.loads((folder / "key.json").read_text(encoding="utf-8"))["private"])
+                check(await has() == {"Phone": False, "Other": False}, "no device has notifications yet")
+                status, got = await test(phone, here)
+                check(status == 409 and got["error"]["code"] == "stale" and "Turn them on again" in got["error"]["message"], "so there is nothing to test", got)
+                check(await on(phone, here) == (200, {"push": True}) and await has() == {"Phone": True, "Other": False}, "a device turns them on for itself alone")
+                _, _, body = await phone.ask("GET", "/api/v1/devices")
+                check(not any(x in body.decode() for x in SECRETS), "the list says whether, and nothing else about it")
+
+                status, got = await test(phone, here)
+                check(status == 200 and set(got) == {"id", "outcome", "status"} and (got["outcome"], got["status"]) == ("taken", 201), "the push service took it", got)
+                [ping] = service_.pings
+                said = json.loads(here.open(ping.body))
+                check(said == {"v": 1, "id": got["id"], "title": "Test", "body": "Notifications reach this device.", "to": "#/devices"}, "the phone gets the same id and neutral words", said)
+
+                check((await test(phone, there))[0] == 409 and (await test(other, here))[0] == 409 and len(service_.pings) == 1, "nobody can test another address, or the one of another device")
+                await on(other, there)
+                check((await test(other, there))[0] == 200 and (await test(phone, there))[0] == 409, "each only its own")
+                check(json.loads(there.open(service_.pings[-1].body))["v"] == 1, "and it goes there")
+                await on(phone, elsewhere)
+                check((await test(phone, here))[0] == 409, "an older address is over once there is a newer one")
+                await on(other, elsewhere)
+                check(await has() == {"Phone": False, "Other": True}, "one phone paired twice is pinged once")
+
+                print("\nWhat the push service says")
+                for says, outcome in (("410", "gone"), ("404", "gone")):
+                    browser = service_.browser(says)
+                    SECRETS.append(browser.endpoint)
+                    clock.now += TESTS_SECS
+                    await on(phone, browser)
+                    status, got = await test(phone, browser)
+                    check(got["outcome"] == "refused" and got["status"] == int(says) and (await has())["Phone"], f"a {says} for a fresh address is not believed yet", got)
+                    clock.now += NEW_SECS
+                    status, got = await test(phone, browser)
+                    check(got["outcome"] == outcome and not (await has())["Phone"], f"and later it ends the notifications ({says})", got)
+                browser = service_.browser("403")
+                await on(phone, browser)
+                clock.now += NEW_SECS
+                status, got = await test(phone, browser)
+                check((status, got["outcome"], got["status"]) == (200, "refused", 403) and (await has())["Phone"], "a refusal comes with its number, and ends nothing", got)
+
+                print("\nLimits")
+                clock.now += TESTS_SECS
+                await on(phone, here)
+                sent = [(await test(phone, here))[0] for _ in range(TEST_PINGS)]
+                before = len(service_.pings)
+                status, headers, _ = await phone.ask("POST", "/api/v1/push/test", body={"endpoint": here.endpoint}, Content_Type="application/json", Origin=phone.base)
+                check(sent == [200] * TEST_PINGS and status == 429 and int(headers["Retry-After"]) > 0 and len(service_.pings) == before, "five tests, and then a wait", (sent, status))
+                check((await test(other, elsewhere))[0] == 200 and (await phone.get("home"))[0] == 200, "which holds up nothing else")
+                clock.now += SENDS_SECS
+                for _ in range(SENDS):
+                    await on(phone, here)
+                check((await on(phone, here))[0] == 429, "turning them on counts as sending something")
+                clock.now += SENDS_SECS
+
+                print("\nWhere the bot will not send to")
+                before = len(service_.pings)
+                for address in ("https://192.0.2.7/x", "http://" + here.endpoint[8:], "https://fcm.googleapis.com.example.org/x", "", "x" * 3000):
+                    status, got = await phone.post("push", here.told() | {"endpoint": address})
+                    check(status == 400 and got["error"]["message"], f"refused: {address[:40]!r}", got)
+                status, got = await phone.post("push", here.told() | {"endpoint": "https://push.example.org/some-secret"})
+                check("push.example.org" in got["error"]["message"] and "some-secret" not in got["error"]["message"], "a push service it does not know is named, and nothing more", got)
+                for body in ({}, [], {"endpoint": 5}, here.told() | {"auth": None}, here.told() | {"p256dh": "no"}):
+                    check((await phone.post("push", body))[0] == 400, f"refused: {str(body)[:20]}")
+                check((await phone.post("push/test", {}))[0] == 400, "a test says for which address")
+                check((await phone.post("push/test", {"endpoint": "é\ud800"}))[0] == 409, "and an odd one is another one")
+                [known] = [d for d in server._access.devices() if d.name == "Phone"]
+                check(known.push.endpoint == here.endpoint and len(service_.pings) == before, "nothing of that is kept, and nothing went out")
+                clock.now += TESTS_SECS
+                with patched(server._access, push_of=lambda _device: replace(known.push, endpoint="https://192.0.2.7/x")):
+                    status, got = await phone.post("push/test", {"endpoint": "https://192.0.2.7/x"})
+                    check(status == 503 and "192.0.2.7" not in str(got), "one that got into the list some other way is refused before sending", got)
+
+                print("\nWho may ask")
+                for path, body in (("push", here.told()), ("push/test", {"endpoint": here.endpoint})):
+                    for label, sent in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                        check((await phone.post(path, body, **sent))[0] == 403, f"POST {path} is not for {label}")
+                    check((await phone.post(path, body, Content_Type="text/plain"))[0] == 415, "JSON only")
+                    check((await Phone(server, "wrong").post(path, body))[0] == 401, f"POST {path} without a token gets a 401")
+                check((await Phone(server, "wrong").get("push"))[0] == 401, "and so does the key")
+                gone = await paired(server, "Gone")
+                real = server._api._source.run
+
+                async def forgotten_meanwhile(work, *args):  # noqa: ANN001, ANN202
+                    server._access.forget("Gone")
+                    return await real(work, *args)
+
+                with patched(server._api._source, run=forgotten_meanwhile):
+                    check((await on(gone, there))[0] == 401, "a device forgotten meanwhile turns nothing on")
+
+                print("\nWhat changes while a fresh address settles")
+                clock.now += TESTS_SECS
+                leaves = await paired(server, "Leaves")
+                for label, who, change in (
+                        ("a device forgotten meanwhile gets nothing", leaves, lambda: server._access.forget("Leaves")),
+                        ("nor does an address that was replaced", phone,
+                         lambda: server._access.set_push(known.hash, Push(**elsewhere.told())))):
+                    browser = service_.browser()
+                    SECRETS.append(browser.endpoint)
+                    await on(who, browser)
+                    before, waits = len(service_.pings), asyncio.Event()
+
+                    def settles(_push: Push, waits: asyncio.Event = waits) -> float:
+                        waits.set()
+                        return 0.3
+
+                    with patched(server._access, settles_in=settles):
+                        going = asyncio.create_task(test(who, browser))
+                        await asyncio.wait_for(waits.wait(), 5)
+                        change()
+                        status, got = await going
+                    check(status == 409 and got["error"]["code"] == "stale" and len(service_.pings) == before, label, got)
+
+                print("\nA shutdown with a ping on its way")
+                slow = service_.browser("slow")
+                clock.now += TESTS_SECS
+                await on(phone, slow)
+                going = asyncio.create_task(test(phone, slow))
+                check(await until(lambda: service_.pings[-1].path.startswith("/slow/")), "the push service has it and says nothing")
+                started = time.monotonic()
+                await server.stop()
+                took = time.monotonic() - started
+                check(took < service.STOP_SECS + 0.5, f"the bot waits {took:.1f} s at most for it")
+                going.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await going
+
+            print("\nA bot that can't send any")
+            async with serving(s) as server:
+                phone = await paired(server)
+                status, got = await phone.get("push")
+                check(status == 503 and "sends no notifications" in got["error"]["message"], "says so", got)
+                check((await phone.post("push", here.told()))[0] == 503 and (await phone.post("push/test", {"endpoint": "x"}))[0] == 503, "whatever is asked")
+            broken = folder / "broken.json"
+            broken.write_text("{", encoding="utf-8")
+            async with serving(s, push=Pusher(broken, hosts=(service_.host,))) as server:
+                phone = await paired(server)
+                status, got = await phone.get("push")
+                check(status == 503 and "can't read its key" in got["error"]["message"] and (await phone.get("home"))[0] == 200, "a damaged key stops the notifications and nothing else", got)
+
+
+async def test_sharing() -> None:
+    print("\nSomething shared, without the worker of the app")
+    words = f"{WORDS} from another app"
+    form = (f'--{EDGE}\r\nContent-Disposition: form-data; name="text"\r\n\r\n{words}\r\n--{EDGE}--\r\n').encode()
+    kind = {"Content-Type": f"multipart/form-data; boundary={EDGE}"}
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        async with serving(s, inbox=inbox) as server:
+            await paired(server)
+            away = f"http://{HOST}:{server._port}/share"
+
+            async def share(data: object, **sent: str) -> tuple:
+                async with (aiohttp.ClientSession() as session,
+                            session.post(away, data=data, headers=kind | sent, allow_redirects=False) as r):
+                    return r.status, r.headers.get("Location"), r.headers.get("Cache-Control"), await r.read()
+
+            before = {p for p in server.folder.rglob("*")}, rows(s, "SELECT count(*) FROM events")
+            got = await share(form)
+            check(got == (303, "./#/share/again", "no-store", b""), "it leads to the app, without a login", got)
+            check((await share(form, Origin="null"))[0] == 303, "from the share menu there is no page behind it")
+            big = await share(b"x" * 20_000_000)
+            check(big[0] == 303, "20 MB still get their answer", big)
+
+            async def forever():  # noqa: ANN202
+                while True:
+                    yield b"x" * 65536
+                    await asyncio.sleep(0)
+
+            started = time.monotonic()
+            with contextlib.suppress(aiohttp.ClientError, TimeoutError):
+                async with asyncio.timeout(40):
+                    await share(forever())
+            check(time.monotonic() - started < 35, "one without an end is not read for ever", time.monotonic() - started)
+            check(({p for p in server.folder.rglob("*")}, rows(s, "SELECT count(*) FROM events")) == before and not inbox.got, "nothing of it is kept")
+            for label, sent in {"another name": {"Host": "evil.example"}, "the public internet": {web.FUNNEL_HEADER: "1"}}.items():
+                check((await share(form, **sent))[0] == 403, f"but not through {label}")
+            with patched(web, may_connect=lambda peer: False):
+                check((await share(form))[0] == 403, "nor from outside the tailnet")
+            check((await Phone(server).ask("GET", "/share"))[0] == 404, "there is no page there")
 
 
 async def test_doors() -> None:
@@ -2012,11 +2308,12 @@ async def test_headers() -> None:
 
             print("\nWhat a browser installs the page with")
             away, public = Phone(server), ROOT / "app" / "public"
-            for name, kind in (("app.webmanifest", "application/manifest+json"), ("icon-maskable-512.png", "image/png")):
+            for name, kind in (("app.webmanifest", "application/manifest+json"), ("icon-maskable-512.png", "image/png"),
+                               ("worker.js", "text/javascript")):
                 shutil.copyfile(public / name, server.folder / "app" / "current" / name)
                 status, headers, body = await away.ask("GET", f"/{name}")
                 check(status == 200 and body == (public / name).read_bytes(), f"without a login: {name}", status)
-                check(headers["Content-Type"] == kind and headers["Cache-Control"] == "no-cache"
+                check(headers["Content-Type"].split(";")[0] == kind and headers["Cache-Control"] == "no-cache"
                       and headers["X-Content-Type-Options"] == "nosniff", "as what it is, and asked for again each time", dict(headers))
                 for label, sent in {"another name": {"Host": "evil.example"}, "the public internet": {web.FUNNEL_HEADER: "1"}}.items():
                     check((await away.ask("GET", f"/{name}", **sent))[0] == 403, f"but not through {label}")
@@ -2800,10 +3097,14 @@ async def test_builds() -> None:
 
 async def answers() -> str:
     """The same text every time: a frozen clock, and ids that are nobody's."""
-    with stage() as (s, t):
-        devices = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=lambda: NOW)
+    folder = Path(tempfile.mkdtemp(dir=TMP))
+    pushes = PushService(folder)
+    with stage() as (s, t), patched(access_mod, SETTLE_SECS=0.0):
+        devices = Access(folder / "devices.json", clock=lambda: NOW)
         inbox = Postbox(s)
-        async with serving(s, access=devices, inbox=inbox) as server:
+        async with pushes.running(), serving(
+                s, access=devices, inbox=inbox,
+                push=Pusher(folder / "key.json", hosts=(pushes.host,), tls=pushes.trusts)) as server:
             phone = await paired(server)
             to = f"{t['question']}/messages"
 
@@ -2872,6 +3173,17 @@ async def answers() -> str:
                 "pages": [last, await get(f"threads/{t['old_only']}/older?before={last['cursor']}"),
                           await get(f"threads/{t['old_start']}/older")],
             }
+            browser = pushes.browser()
+            value["push"] = {"on": (await phone.post("push", browser.told()))[1], "tests": []}
+            for says in ("201", "403"):
+                browser.endpoint = pushes.browser(says).endpoint
+                await phone.post("push", browser.told())
+                value["push"]["tests"].append((await phone.post("push/test", {"endpoint": browser.endpoint}))[1])
+            # The key and the ids are others every time. This is the key in RFC 8291.
+            value["push"]["key"] = await get("push") | {
+                "key": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"}
+            for n, one in enumerate(value["push"]["tests"], 1):
+                one["id"] = f"made-up-ping-{n}"
             offer = (await phone.post("devices", {}))[1]
             SECRETS.append(offer["code"])
             await Phone(server).pair(offer["code"], "Tablet")
@@ -2899,6 +3211,7 @@ async def test_nothing_written_down() -> None:
     print("\nCodes and tokens")
     text = "\n".join(SEEN)
     check(len(SECRETS) > 20 and not any(x in text for x in SECRETS), "none of them is in the log", len(SECRETS))
+    check("App push: taken (201)" in text and "made-up-" not in text, "nor where a ping goes")
     check(KEY not in text, "and no text of an error either")
     check("/api/v1" not in text and "GET " not in text and "POST " not in text, "requests are not logged")
     check(WORDS not in text, "and neither is a message")
@@ -2907,7 +3220,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_devices, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
     test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -2916,6 +3229,12 @@ TESTS = [
 
 
 async def serve(port: int, app_dir: Path, grow: bool) -> None:
+    pushes = PushService(TMP)
+    async with pushes.running():
+        await _serve(port, app_dir, grow, pushes)
+
+
+async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> None:
     with stage(now=time.time()) as (s, t):
         real_look = s.look
         s.look = lambda: replace(real_look(), now=time.time())  # type: ignore[method-assign]
@@ -2929,8 +3248,16 @@ async def serve(port: int, app_dir: Path, grow: bool) -> None:
         with_older(s, t, inbox)
         inbox.old_secs = 0.8
         server = AppServer(access=Access(TMP / "serve.json"), source=s.source(2.0), inbox=inbox, builds=Build(app_dir),
-                           files=web.Files(app_dir), port=port, host=HOST)
+                           files=web.Files(app_dir), port=port, host=HOST,
+                           push=Pusher(TMP / "key.json", hosts=(pushes.host,), tls=pushes.trusts))
         task = asyncio.create_task(server.run())
+        # A test browser hands one of these to the page instead of asking for a
+        # real one, and gives what was pushed to the worker itself.
+        browsers = {b.endpoint: b for b in map(pushes.browser, ("201", "410", "403", "slow"))}
+        pushes.heard = lambda ping: print("Pushed:", next(
+            b.open(ping.body).decode() for at, b in browsers.items() if at.endswith(ping.path)), flush=True)
+        for browser in browsers.values():
+            print("Subscription:", json.dumps(browser.told()), flush=True)
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
@@ -2972,6 +3299,9 @@ if __name__ == "__main__":
     handler.emit = lambda r: SEEN.append(logging.Formatter().format(r))  # type: ignore[method-assign]
     logging.getLogger().addHandler(handler)
     logging.getLogger("bot").setLevel(logging.DEBUG)
+    # httpx writes the whole address of what it asks, so it is listened to as well.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.DEBUG)
     try:
         if options.serve:
             with contextlib.suppress(KeyboardInterrupt, asyncio.CancelledError):

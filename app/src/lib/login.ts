@@ -1,6 +1,7 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  ChosenSettings, CodeResponse, ItemAction, KnownDevice, SentResponse, SessionAction, StartResponse,
+  ChosenSettings, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, SentResponse, SessionAction,
+  StartResponse,
 } from "../../contract";
 import type { Outbox } from "./outbox";
 import { Unsendable } from "./refused";
@@ -87,6 +88,12 @@ export interface Login {
    * let in. This one itself is then logged out here too. Says how many went.
    */
   forget(device: KnownDevice, withAdded: boolean): Promise<number>;
+  /** What this browser needs to make an address for notifications of this bot. */
+  pushKey(): Promise<string>;
+  /** Has the bot send them to that address, for this device and no other one. Rejects like `pair`. */
+  setPush(address: PushRequest): Promise<void>;
+  /** One to this device, at the address it has now. Rejects like `pair`, with `stale` when the bot has another one. */
+  testPush(endpoint: string): Promise<PushTestResponse>;
   /** What you write to a session goes through here, and what starts one. */
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */

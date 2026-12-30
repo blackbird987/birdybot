@@ -11,7 +11,8 @@ import { type Entry, type Groups, groupSessions, isFamilyActive, waitingGroup } 
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
-  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type RepoResponse,
+  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type PushKeyResponse,
+  type PushResponse, type PushTestResponse, type RepoResponse,
   type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
 
@@ -42,6 +43,8 @@ interface Answers {
   /** A code made on a device that is in already, and who is in after it was used. */
   offer: CodeResponse;
   devices: DevicesResponse;
+  /** Where one of them wants its notifications, and a test the push service took and one it refused. */
+  push: { key: PushKeyResponse; on: PushResponse; tests: PushTestResponse[] };
   /** Sessions that wait for a time, a job, a limit or each other, and some that asked long ago. */
   with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
   with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
@@ -92,6 +95,11 @@ describe("the server's answers", () => {
     expect(errorsOf("CodeResponse", answers.offer)).toEqual([]);
     expect(errorsOf("DevicesResponse", answers.devices)).toEqual([]);
     expect(answers.devices.devices.filter((device) => device.this)).toHaveLength(1);
+    expect(answers.devices.devices.filter((device) => device.push)).toHaveLength(1);
+    expect(errorsOf("PushKeyResponse", answers.push.key)).toEqual([]);
+    expect(errorsOf("PushResponse", answers.push.on)).toEqual([]);
+    for (const test of answers.push.tests) expect(errorsOf("PushTestResponse", test)).toEqual([]);
+    expect(answers.push.tests.map(({ outcome, status }) => [outcome, status])).toEqual([["taken", 201], ["refused", 403]]);
   });
 
   it("say on the project's page what its Live page holds", () => {

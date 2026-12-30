@@ -632,6 +632,8 @@ export interface KnownDevice {
   added_by: string | null;
   /** The ids of those that came in through it, and through those. */
   added: string[];
+  /** Whether the bot knows where to send its notifications. Not where: that is a secret. */
+  push: boolean;
 }
 
 /** The Android app the bot has to give away, at `shells/own-app.apk`. */
@@ -664,6 +666,42 @@ export interface ForgetRequest {
 export interface ForgetResponse {
   /** How many are no longer let in. */
   gone: number;
+}
+
+/** What a browser needs before it makes an address for notifications of this bot. */
+export interface PushKeyResponse {
+  /** A public key, as `PushManager.subscribe` takes it. */
+  key: string;
+}
+
+/** Where the device that asks wants its notifications, as its browser made it. Nobody else may see this. */
+export interface PushRequest {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+}
+
+export interface PushResponse {
+  push: true;
+}
+
+/** One notification to the device that asks. */
+export interface PushTestRequest {
+  /** The address its browser has now. `stale` when the bot has another one, or none. */
+  endpoint: string;
+}
+
+export interface PushTestResponse {
+  /** The worker of the app notes under this id that it arrived. */
+  id: string;
+  /**
+   * What the push service did with it. `taken` is not yet shown, `gone` is an
+   * address that no longer works and that the bot has dropped. A new address
+   * can get a 404 or 410 too early, so that is `refused` and the address stays.
+   */
+  outcome: "taken" | "gone" | "refused" | "unreachable";
+  /** The number it answered with. Null when it did not answer. */
+  status: number | null;
 }
 
 /** Something the owner says to a session, the same as typing it in Discord. */

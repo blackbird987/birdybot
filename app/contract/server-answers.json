@@ -11470,6 +11470,26 @@
    }
   ]
  },
+ "push": {
+  "on": {
+   "push": true
+  },
+  "tests": [
+   {
+    "id": "made-up-ping-1",
+    "outcome": "taken",
+    "status": 201
+   },
+   {
+    "id": "made-up-ping-2",
+    "outcome": "refused",
+    "status": 403
+   }
+  ],
+  "key": {
+   "key": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
+  }
+ },
  "offer": {
   "code": "QX7M4RTB",
   "link": "http://localhost:8082/#/pair/QX7M4RTB",
@@ -11487,7 +11507,8 @@
     "added_by": null,
     "added": [
      "0000000000000002"
-    ]
+    ],
+    "push": true
    },
    {
     "id": "0000000000000002",
@@ -11496,7 +11517,8 @@
     "last_seen_at": 1800000000.0,
     "this": false,
     "added_by": "Phone",
-    "added": []
+    "added": [],
+    "push": false
    }
   ],
   "android": null
