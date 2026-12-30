@@ -210,8 +210,10 @@ thread has of its own, the default, and every choice with its name.
 
 ## Snoozing: rules that must hold
 
-`POST /api/v1/threads/{id}/snooze` with `{id, until}`, unix seconds, or null to take it
-back. When a session is put off and when it returns is decided in `waiting.collect` and
+`POST /api/v1/sessions/snooze` with `{id, threads, until, when_short?}` puts one session off
+or many, `until` in unix seconds or null to take them back, and answers `{put, stayed}`.
+`POST /api/v1/threads/{id}/snooze` with `{id, until}` is the one from before, for a page that
+was still open, and goes the same way (`bot/discord/app_later.py`). When a session is put off and when it returns is decided in `waiting.collect` and
 `bot/engine/snooze.py` (`needs-you.md`), so Discord and the app agree. Here:
 
 1. **It is not a message.** Nothing is posted, no turn starts and `last_human_at` stays as
@@ -223,6 +225,13 @@ back. When a session is put off and when it returns is decided in `waiting.colle
 4. **`snoozed` is a state of its own** and a list next to `waiting`. Such a session is not
    in the archive and is not counted as needing the owner. A spawned child that failed
    has no item (its parent answers it), so it cannot be put off.
+5. **Many are one id, one save and one Undo**, at most 400. What cannot be put off stays and
+   is named with the reason.
+6. **`when_short` takes no `until` of its own**: the latest moment there is goes with it.
+   `home.inbox` is how many units the inbox holds, counted by the server as `groupSessions`
+   counts them in the app (a family once, what is put off not). `server.test.ts` holds both
+   to the same answers. The bot goes by it to bring one back, and the app to leave the choice
+   out when it would be back within a minute.
 
 ## The two doors for a button: rules that must hold
 
@@ -294,6 +303,8 @@ Each new button is a decision about this paragraph, so it changes with it:
   to 400 sessions. Nothing is lost by it: a closed session is in the archive of its project,
   its work is untouched, one with a branch stays open, Undo works for a minute, and a word
   in it opens it again.
+- **Later, also many at once** (2026-12-30): the same list, emptied for at most 14 days. All of
+  it comes back by itself, and what is new in a session brings it back sooner.
 
 ## Closing with Undo: rules that must hold
 

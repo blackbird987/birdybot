@@ -24,7 +24,7 @@ function canDo(item: WaitingItem | null, resting: RestingItem | null, runs: bool
   return { branch: "q-990", close: "q-990", ...(step && { [step]: "q-990" }) };
 }
 
-const itemOf = ({ until: _until, ...item }: SnoozedItem): WaitingItem => item;
+const itemOf = ({ until: _until, when_short: _short, ...item }: SnoozedItem): WaitingItem => item;
 
 /** A short made-up exchange, so every row on every screen leads somewhere. */
 function shortThread(summary: ThreadSummary): ThreadResponse {
@@ -36,7 +36,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   const actions: ThreadActions = {
     ...NO_ACTIONS,
     stop: live && live.state !== "queued" ? live.instance_id : null,
-    later: put ? { until: put.until } : item ? { until: null } : null,
+    later: put ? { until: put.until, when_short: put.when_short } : item ? { until: null, when_short: false } : null,
     can: canDo(item, resting, live !== null),
     // The moss pages work on, so only this one has any to close along with it.
     started: members

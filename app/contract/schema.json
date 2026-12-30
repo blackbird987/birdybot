@@ -245,6 +245,10 @@
         },
         "until": {
           "type": "number"
+        },
+        "when_short": {
+          "type": "boolean",
+          "description": "Or sooner: when the inbox is short. `until` is the latest then."
         }
       },
       "required": [
@@ -261,7 +265,8 @@
         "stamp",
         "thread_id",
         "title",
-        "until"
+        "until",
+        "when_short"
       ],
       "additionalProperties": false,
       "description": "Put off by the owner. It comes back by itself, sooner when something new happens."
@@ -893,6 +898,10 @@
           },
           "description": "The last ones of a quarter of an hour, newest first."
         },
+        "inbox": {
+          "type": "number",
+          "description": "How many entries its inbox has, a family once. The bot counts them itself for `when_short`."
+        },
         "usage": {
           "type": "array",
           "items": {
@@ -917,6 +926,7 @@
       "required": [
         "families",
         "generated_at",
+        "inbox",
         "outcomes",
         "repos",
         "resting",
@@ -1448,10 +1458,15 @@
             "null"
           ],
           "description": "Until when it is put off. Null when it is not."
+        },
+        "when_short": {
+          "type": "boolean",
+          "description": "Or sooner: when the inbox is short."
         }
       },
       "required": [
-        "until"
+        "until",
+        "when_short"
       ],
       "additionalProperties": false,
       "description": "To put a session off, or to have it back."
@@ -4908,6 +4923,88 @@
       ],
       "additionalProperties": false,
       "description": "Puts a session off until later. It is not a message, and nothing is posted."
+    },
+    "PutOffRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "At most 14 days from now. Null: back in the inbox."
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "when_short": {
+          "type": "boolean",
+          "description": "Until the inbox is short, one at a time. They wait 14 days at most, whatever `until` says."
+        }
+      },
+      "required": [
+        "id",
+        "threads",
+        "until"
+      ],
+      "additionalProperties": false,
+      "description": "Puts sessions off until later, one or several, as one tap. With null in `until` they are back in the inbox."
+    },
+    "PutOffResponse": {
+      "type": "object",
+      "properties": {
+        "put": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The latest moment they come back. Null for those that are back."
+        },
+        "stayed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "thread",
+              "title",
+              "why"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Those that are not put off, and why, in words for the owner."
+        }
+      },
+      "required": [
+        "put",
+        "until",
+        "stayed"
+      ],
+      "additionalProperties": false
     },
     "SettingsRequest": {
       "type": "object",

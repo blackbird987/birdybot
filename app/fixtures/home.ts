@@ -165,6 +165,7 @@ const everything: ActiveSessions = { generated_at: NOW, waiting, running, restin
 export const busyHome: HomeResponse = {
   ...everything,
   families: families.filter((f) => isFamilyActive(f, everything)),
+  inbox: groupSessions(everything, []).inbox.length,
   usage: [
     {
       label: "main", state: "ok",
@@ -193,6 +194,7 @@ export const emptyHome: HomeResponse = {
   snoozed: [],
   families: [],
   outcomes: [],
+  inbox: 0,
   usage: [],
   repos: [],
   settings: settings(),

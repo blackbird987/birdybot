@@ -78,6 +78,7 @@ from _push_service import PushService, from64  # noqa: E402
 
 from bot.app_server import access as access_mod  # noqa: E402
 from bot.app_server import builds as builds_mod  # noqa: E402
+from bot.app_server import model  # noqa: E402
 from bot.app_server import older as older_mod  # noqa: E402
 from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import service, tailnet, web  # noqa: E402
@@ -1996,7 +1997,7 @@ async def test_snoozing() -> None:
         turn, question = t["turn"], t["question"]
         check({turn, question, late} <= set(asked), "three that wait for the owner")
         check(all(i["back_at"] is None for i in asked.values()) and before.home()["snoozed"] == [], "none was put off")
-        check(before.thread(turn, page())["actions"]["later"] == {"until": None}, "one that waits can be put off")
+        check(before.thread(turn, page())["actions"]["later"] == {"until": None, "when_short": False}, "one that waits can be put off")
         check(before.thread(t["closed"], page())["actions"]["later"] is None
               and before.thread(t["busy_child"], page())["actions"]["later"] is None, "one that is over or runs can't")
         members = before.thread(late, page())["family"]["counts"]
@@ -2010,7 +2011,7 @@ async def test_snoozing() -> None:
               and all(i["back_at"] is None for i in home["snoozed"]), "with when they return")
         check(not {turn, question, late} & {i["thread_id"] for i in home["waiting"]}, "and no longer among what waits")
         check({w._states[x] for x in (turn, question, late)} == {"snoozed"}, "their state says so")
-        check(w.thread(question, page())["actions"]["later"] == {"until": NOW + 2 * HOUR}, "and so does the thread")
+        check(w.thread(question, page())["actions"]["later"] == {"until": NOW + 2 * HOUR, "when_short": False}, "and so does the thread")
         for name in s.projects:
             listed = {e["thread"]["id"] for e in all_archive(w, name)}
             check(not {turn, question, late} & listed, f"{name}: none of them is in the archive")
@@ -2032,6 +2033,31 @@ async def test_snoozing() -> None:
         w = await world(s)
         check(w._states[turn] == "running" and w.home()["snoozed"] == [], "one that works again is not put off any more")
 
+    print("\nPut off until the list is short")
+    with stage() as (s, t):
+        tids = [s.thread("harbor", f"Answered {n}", 9 * HOUR, turn=(5 + n) * HOUR, human=8 * HOUR) for n in range(2)]
+        for tid in tids:
+            s.run(tid, ago=5 * HOUR)
+        w = await world(s)
+        inbox = len(w._inbox())
+        check(w.home()["inbox"] == inbox > 5, "the count is in the answer", inbox)
+        for tid, ago in zip(tids, (HOUR, 2 * HOUR), strict=True):
+            snooze.put_off(s.store, tid, snooze.latest(NOW - ago), now=NOW - ago, short=True)
+        w = await world(s)
+        check(w.home()["inbox"] == inbox - 2, "what is put off does not count")
+        check(all(i["when_short"] for i in w.home()["snoozed"]) and w.thread(tids[0], page())["actions"]["later"]["when_short"] is True, "both say what they wait for")
+        check(w.back_when_short() == [], "a long list brings back nothing")
+        with patched(model, SHORT_LIST=inbox - 3):
+            check(w.back_when_short() == [], "nor does one that is one too long")
+        with patched(model, SHORT_LIST=inbox - 2):
+            check(set(w.back_when_short()) == set(tids), "a short one may have either")
+            snooze.come_back(s.store, tids[1], now=NOW)
+        with patched(model, SHORT_LIST=inbox):
+            w = await world(s)
+            check(w.home()["inbox"] == inbox - 1 and w.back_when_short() == [], "the next waits for the one that came back")
+            owner_marks.put(s.store, tids[1], closed_at=NOW)
+            check((await world(s)).back_when_short() == [tids[0]], "until that one is dealt with")
+
     print("\nPut off until later: the request")
     with stage() as (s, t):
         clock = Clock()
@@ -2051,11 +2077,26 @@ async def test_snoozing() -> None:
             check((await phone.send("5/snooze", later))[0] == 404 and inbox.got == [], "a session that is not there")
             check(await phone.send(to, later) == (200, sent_now(s)) and await phone.send(to, later) == (200, sent_now(s))
                   and len(inbox.got) == 1, "it is taken, and once")
-            check((await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": NOW + HOUR}, "the thread says so at once")
+            check((await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": NOW + HOUR, "when_short": False}, "the thread says so at once")
             events = (await phone.get(f"threads/{t['question']}"))[1]["events"]
             check((await phone.send(to, {"id": "later-0000000002", "until": None}))[0] == 200
-                  and (await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": None}, "and it can be taken back")
+                  and (await phone.get(f"threads/{t['question']}"))[1]["actions"]["later"] == {"until": None, "when_short": False}, "and it can be taken back")
             check((await phone.get(f"threads/{t['question']}"))[1]["events"] == events, "the conversation has nothing about it")
+
+            to, some = "sessions/snooze", {"id": "later-0000000011", "threads": [t["question"], t["turn"], t["closed"]], "until": NOW + HOUR}
+            for bad in (some | {"threads": []}, some | {"threads": "5"}, some | {"threads": [5]}, some | {"until": "soon"}, {k: v for k, v in some.items() if k != "until"},
+                        some | {"when_short": "yes"}, some | {"until": NOW - 1}):
+                status, got = await phone.post(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:80]}", got)
+            check((await Phone(server).post(to, some))[0] == 401, "not without a token")
+            status, got = await phone.post(to, some)
+            check(status == 200 and got["put"] == [t["question"], t["turn"]] and got["until"] == NOW + HOUR
+                  and [x["thread"] for x in got["stayed"]] == [t["closed"]] and got["stayed"][0]["why"], "several at once, and which stayed", got)
+            check({i["thread_id"] for i in (await phone.get("home"))[1]["snoozed"]} == {t["question"], t["turn"]}, "the list says so at once")
+            status, got = await phone.post(to, some | {"id": "later-0000000012", "until": None})
+            check(status == 200 and got["until"] is None and (await phone.get("home"))[1]["snoozed"] == [], "and one request has them back")
+            status, got = await phone.post(to, some | {"id": "later-0000000013", "threads": [t["turn"]], "when_short": True})
+            check((await phone.get("home"))[1]["snoozed"][0]["when_short"] is True and got["until"] == snooze.latest(NOW), "until the list is short", got)
 
 
 async def test_closing() -> None:
@@ -2563,7 +2604,7 @@ async def test_waits() -> None:
             check((row.get("kind"), row.get("since"), row.get("detail")) == (kind, since, detail), f"{name}: asks", row)
             got = w.thread(t[name], page())
             check(w._states[t[name]] == "your_turn" and t[name] not in rests, f"{name}: it is the owner's turn", w._states[t[name]])
-            check(got["resting"]["can"] == both and got["actions"]["later"] == {"until": None}, f"{name}: its wait can still be ended", got["resting"])
+            check(got["resting"]["can"] == both and got["actions"]["later"] == {"until": None, "when_short": False}, f"{name}: its wait can still be ended", got["resting"])
         check(rows[t["wait_pick"]]["kind"] == "start_pick" and w._states[t["wait_pick"]] == "waiting", "a start that asks when to go", rows.get(t["wait_pick"]))
         check(rows[t["wait_nudge"]]["kind"] == "your_turn" and w.thread(t["wait_nudge"], page())["resting"] is None,
               "a nudge is nothing a session waits for", rows.get(t["wait_nudge"]))
@@ -3303,6 +3344,9 @@ async def answers() -> str:
             value["outcomes"] = (await get("home"))["outcomes"]
             for name, hours in (("question", 3), ("turn", 12)):
                 snooze.put_off(s.store, t[name], NOW + hours * HOUR, now=NOW)
+            snooze.put_off(s.store, t["failed"], snooze.latest(NOW), now=NOW, short=True)
+            value["sent_later"] = (await phone.post("sessions/snooze", {
+                "id": "later-0000000020", "threads": [t["turn"], t["closed"]], "until": NOW + 12 * HOUR}))[1]
             server._source.drop()
             value["snoozed"] = {"home": await get("home"), "thread": await get(f"threads/{t['question']}")}
             value["started"] = [

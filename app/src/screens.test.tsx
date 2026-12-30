@@ -13,7 +13,7 @@ import { CopyButton } from "./components/copy-button";
 import { Markdown } from "./components/markdown";
 import { type AppData, DataContext } from "./lib/data";
 import { clock } from "./lib/format";
-import { backAt } from "./lib/later";
+import { backWhen } from "./lib/later";
 import { restText } from "./lib/resting";
 import { askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, repoHref, rowHref, threadHref } from "./lib/router";
 import { askedAt, groupSessions, waitingGroup } from "./lib/sessions";
@@ -199,8 +199,8 @@ describe("home", () => {
     expect(container.textContent).not.toContain(first!.title);
     fireEvent.click(line);
     const text = line.closest("section")!.textContent!;
-    expect(text).toContain(`Back ${backAt(first!.until, NOW)}`);
-    expect(text).toContain(`Back ${backAt(second!.until, NOW)}`);
+    expect(text).toContain(`Back ${backWhen({ until: first!.until, short: first!.when_short }, NOW)}`);
+    expect(text).toContain(`Back ${backWhen({ until: second!.until, short: second!.when_short }, NOW)}`);
     expect(text.indexOf(first!.title)).toBeLessThan(text.indexOf(second!.title));
     // Sample data can't be put off, or brought back.
     expect(screen.queryByRole("button", { name: /^(Later|Back to inbox)/ })).toBeNull();

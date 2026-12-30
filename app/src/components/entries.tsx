@@ -1,7 +1,7 @@
 import { type ReactNode, useId } from "react";
 import type { LiveSession, Outcome, RestingItem, SnoozedItem, WaitingItem } from "../../contract";
 import { useData } from "../lib/data";
-import { backAt } from "../lib/later";
+import { backWhen } from "../lib/later";
 import { restText } from "../lib/resting";
 import { askedAt, type Entry, type Groups, noticesText, restingText, workingText } from "../lib/sessions";
 import { noticeText, waitingText } from "../lib/waiting";
@@ -33,7 +33,7 @@ const saying = (to: RowTo, of: Member, text: string): string =>
   of.thread_id === to.id || of.thread_id === null ? text : [of.title, text].filter(Boolean).join(": ");
 
 /** The session that asks can be put off, and in a family that is only the one member. */
-const asking = ({ thread_id: id, title }: WaitingItem): PutOff | null => (id === null ? null : { id, title, until: null });
+const asking = ({ thread_id: id, title }: WaitingItem): PutOff | null => (id === null ? null : { id, title, until: null, short: false });
 
 /** How an entry reads as a row. */
 function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
@@ -239,15 +239,15 @@ function SnoozedRows({ items, here }: { items: readonly SnoozedItem[]; here?: st
     <Slide>
       <Panel>
         <ul className="divided">
-          {items.map(({ key, kind, thread_id: id, title, repo, until }) => (
+          {items.map(({ key, kind, thread_id: id, title, repo, until, when_short: short }) => (
             <li key={key}>
               <Row
                 status={waitingStatus(kind)}
                 to={{ id, title, repo }}
                 place={PLACE}
                 here={here}
-                line={`Back ${backAt(until, now)}`}
-                side={id !== null && <BackToInbox session={{ id, title, until }} />}
+                line={`Back ${backWhen({ until, short }, now)}`}
+                side={id !== null && <BackToInbox session={{ id, title, until, short }} />}
               />
             </li>
           ))}

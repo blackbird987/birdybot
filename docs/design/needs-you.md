@@ -118,9 +118,18 @@ leave out the same sessions.
 - **Taking it back** within 60 seconds is a slip and puts everything as it was.
   Later it ends the snooze now, so what is old by then still comes back.
 - **At most 14 days.** Old records go when a new one is written.
+- **"When my list is short"** is a record with the longest `until` there is and an extra key,
+  `short`. A version that does not know the key keeps it and brings the session back after the
+  14 days. The tick in `app_closing.py` sets `until` to now for one of them when the inbox
+  holds 3 units or fewer (`snooze.SHORT_LIST`), the one that waited longest first. One at a
+  time: the next comes only when the last one that came back is dealt with. It goes one way,
+  so it cannot flap and a restart brings nothing back twice. It pings nobody. How long the
+  inbox is comes from the app server's model (`World._inbox`), so without the app only the 14
+  days count.
 - **It is not a word of the owner.** It leaves `last_human_at` alone.
 - `/list attention` ends with one line that says how many are put off and when the
-  first is back. The Ark and the rooms do not mention them. Setting one and taking
+  first is back, or that some come back when the list is short and at the latest when. The
+  Ark and the rooms do not mention them. Setting one and taking
   it back redraws (`notify_changed`), one that runs out is seen by the 5-minute
   sweep.
 - **A question with one-tap answers expires after 7 days** (`choices.expire_stale`),

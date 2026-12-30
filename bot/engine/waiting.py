@@ -142,6 +142,8 @@ class WaitingItem:
     # The end of a snooze: when it came back, or for one that is still put off
     # when it will. Its age counts from there.
     back_at: float | None = None
+    # Put off until the owner's list is short, or back because it was.
+    when_short: bool = False
 
 
 # --- Change notices ---------------------------------------------------------
@@ -773,7 +775,8 @@ def _put_off(c: _Ctx, found: list[WaitingItem]) -> tuple[list[WaitingItem], list
             continue
         new = newest.get(it.thread_id or "", 0)
         back = min(new, snooze.until) if new > snooze.at else snooze.until
-        (later if back > c.now else now).append(replace(it, back_at=back))
+        short = snooze.short and new <= snooze.at   # else it is news that brings it back
+        (later if back > c.now else now).append(replace(it, back_at=back, when_short=short))
     return now, later
 
 
@@ -910,8 +913,12 @@ def snoozed_line(snoozed: list[WaitingItem]) -> str:
     """What the owner put off, as one line under the list. Empty for none."""
     if not snoozed:
         return ""
-    first = min(i.back_at or 0 for i in snoozed)
-    return f"\U0001f4a4 {len(snoozed)} snoozed, the first is back <t:{int(first)}:R>"
+    timed = [i.back_at or 0 for i in snoozed if not i.when_short]
+    parts = [f"the first is back <t:{int(min(timed))}:R>"] if timed else []
+    if short := [i.back_at or 0 for i in snoozed if i.when_short]:
+        some = f"{len(short)} of them" if timed else "back"
+        parts.append(f"{some} when your list is short, at the latest <t:{int(min(short))}:R>")
+    return f"\U0001f4a4 {len(snoozed)} snoozed, " + ", ".join(parts)
 
 
 def render_ark(items: list[WaitingItem], *, max_lines: int = MAX_ARK_LINES,

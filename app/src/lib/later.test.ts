@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backAt, laterOptions } from "./later";
+import { backAt, backWhen, laterOptions, momentOf, ownTime, whenShort } from "./later";
 
 /** In the time of the machine the tests run on, like the app does it. */
 const on = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute).getTime() / 1000;
@@ -47,5 +47,26 @@ describe("saying when something is back", () => {
     expect(backAt(on(13, 9), now)).toBe("tomorrow at 09:00");
     expect(backAt(on(15, 9), now)).toBe("Sunday at 09:00");
     expect(backAt(on(24, 9), now)).toBe("24 Nov at 09:00");
+  });
+});
+
+describe("a time of your own", () => {
+  const now = on(12, 14, 30);
+
+  it("starts at a morning that is not offered yet, in the time of this device", () => {
+    expect(ownTime(now)).toEqual({ first: "2026-11-14T09:00", min: "2026-11-12T14:31", max: "2026-11-26T14:30" });
+    expect(momentOf(ownTime(now).first, now)).toBe(on(14, 9));
+  });
+
+  it("is at most two weeks away, and still to come", () => {
+    expect(momentOf("2026-11-26T14:30", now)).toBe(on(26, 14, 30));
+    for (const wrong of ["2026-11-26T14:31", "2026-11-12T14:30", "2025-01-01T09:00", "", "soon"]) expect(momentOf(wrong, now), wrong).toBeNull();
+  });
+
+  it("says it when something is back sooner on a short list", () => {
+    const { until, short } = whenShort(now);
+    expect(backWhen({ until: until!, short }, now)).toBe("when your list is short, at the latest 26 Nov at 14:30");
+    expect(backWhen({ until: on(12, 20), short: false }, now)).toBe("at 20:00");
+    expect(backWhen({ until: on(12, 20), short: true }, now)).toBe("when your list is short, at the latest 20:00");
   });
 });

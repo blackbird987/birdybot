@@ -605,7 +605,7 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
               <>
                 {later && (
                   <LaterButton
-                    session={{ id, title: heading.title, until: later.until }}
+                    session={{ id, title: heading.title, until: later.until, short: later.when_short }}
                     className="last:-me-2"
                     onDone={(until) => until !== null && leave()}
                   />

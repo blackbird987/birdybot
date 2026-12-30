@@ -47,7 +47,7 @@ const rests = (threadId: string, until: number | null = NOW + 3600, more: Partia
   id: `w-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, why: "wake", what: "", since: NOW - 60, until, count: 0, can: [], ...more,
 });
 /** Put off for an hour. */
-const off = (threadId: string, kind = "your_turn", ago = 60): SnoozedItem => ({ ...waits(threadId, kind, ago), until: NOW + 3600 });
+const off = (threadId: string, kind = "your_turn", ago = 60): SnoozedItem => ({ ...waits(threadId, kind, ago), until: NOW + 3600, when_short: false });
 
 describe("which group a session is in", () => {
   it("what asks and what is answered in one list, the newest first", () => {

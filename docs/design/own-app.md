@@ -420,8 +420,10 @@ strip was recorded.
   something would be left undone, or when it started sessions that are finished: those
   are named and go along, unless the box is cleared.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
-  (09:00), each with the time it means, in the time of the phone. In a family it is for
-  the member that asks. Undo is in the note that follows.
+  (09:00), each with the time it means, in the time of the phone, a time of your own up to
+  14 days ahead, and "When my list is short": then it comes back one at a time once 3 things
+  or fewer are left. That one is not offered while the list is that short already. In a
+  family it is for the member that asks. Undo is in the note that follows.
 - Everything leaves the list 2 days after it began to wait, also a question or a failure,
   and keeps its mark in the archive of its project. The lists in Discord keep their own
   ages.

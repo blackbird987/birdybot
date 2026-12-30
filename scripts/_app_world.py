@@ -31,7 +31,7 @@ from bot import auto_update, config, vault
 from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import (
-    ACTIONS, HELD, SENT, Action, Clip, Closed, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, Question,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
@@ -39,7 +39,7 @@ from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, owner_marks, peer_questions, snooze
+from bot.engine import live_state, owner_marks, peer_questions, snooze, waiting
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
@@ -468,6 +468,28 @@ class Postbox:
         self._stage.say(tid, "tap", "", self._stage.ago(), actor="owner", message_id=offer["msg_id"],
                         callback=button, label=label)
         return SENT
+
+    async def put_off(self, client_id: str, tids: Sequence[str], until: float | None, *,
+                      when_short: bool = False) -> PutOff:
+        if self.stopped:
+            raise NotSent("unavailable")
+        s, now = self._stage, self._stage.now - self._stage.ago()
+        if until is not None:
+            until = snooze.latest(now) if when_short else until
+            if not now < until <= snooze.latest(now):
+                raise NotSent("bad_request", "Pick a time that is still to come.")
+        asks = {item.thread_id for item in waiting.collect(s.store, s.look().threads, now=now, git=waiting.GitReader())}
+        stayed = () if until is None else tuple(
+            Stayed(tid, s.info(tid)[1].topic, "Nothing in it waits for you") for tid in tids if tid not in asks)
+        put = [tid for tid in tids if tid not in {one.thread_id for one in stayed}]
+        if put and client_id not in self.taken:
+            self._take(put[0], client_id, f"{len(put)} until {until}")
+            for tid in put:
+                if until is None:
+                    snooze.take_back(s.store, tid, now=now)
+                else:
+                    snooze.put_off(s.store, tid, until, now=now, short=when_short)
+        return PutOff(tuple(put), stayed, until if put else None)
 
     async def snooze(self, tid: str, client_id: str, until: float | None) -> State:
         self._check(tid, client_id)

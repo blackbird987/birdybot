@@ -127,7 +127,7 @@ class ToClose:
 
 @dataclass(frozen=True)
 class Stayed:
-    """One that was not closed, and why, in words for the owner."""
+    """One that was not closed or put off, and why, in words for the owner."""
 
     thread_id: str
     title: str
@@ -141,6 +141,15 @@ class Closed:
     closed: tuple[str, ...]
     stayed: tuple[Stayed, ...] = ()
     undo_until: float | None = None   # None: there is nothing to take back any more
+
+
+@dataclass(frozen=True)
+class PutOff:
+    """What came of a request to put some sessions off, or to have them back."""
+
+    put: tuple[str, ...]
+    stayed: tuple[Stayed, ...] = ()
+    until: float | None = None
 
 
 class NotSent(Exception):
@@ -204,6 +213,12 @@ class Inbox(Protocol):
     async def snooze(self, thread_id: str, client_id: str, until: float | None) -> State:
         """Put a session off until then, or back in the inbox without a time.
         Nothing is posted and no turn starts. Raises ``NotSent``."""
+
+    async def put_off(self, client_id: str, thread_ids: Sequence[str], until: float | None, *,
+                      when_short: bool = False) -> PutOff:
+        """``snooze`` for some sessions, all in one go. With ``when_short`` they come
+        back one at a time as the inbox gets short, and ``until`` is not looked at.
+        One that can't be put off stays, with the reason. Raises ``NotSent``."""
 
     async def change_settings(self, thread_id: str, client_id: str, chosen: Settings) -> State:
         """Set the mode, effort or model of a session, from its next turn on.

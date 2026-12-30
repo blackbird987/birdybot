@@ -12,7 +12,7 @@ import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
   type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type PushKeyResponse,
-  type PushResponse, type PushTestResponse, type RepoResponse,
+  type PushResponse, type PushTestResponse, type PutOffResponse, type RepoResponse,
   type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
 
@@ -49,6 +49,8 @@ interface Answers {
   with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
   with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
   outcomes: Outcome[];
+  /** Several put off at once: which went, and which stayed and why. */
+  sent_later: PutOffResponse;
   /** A thread with nothing in the log, one that went on after it began, and what was said in both before that. */
   with_older: { thread: ThreadResponse; started: ThreadResponse; pages: OlderResponse[] };
 }
@@ -116,7 +118,7 @@ describe("the server's answers", () => {
 
   it("say what can be done with a session, and with which run", () => {
     const actions = Object.fromEntries(Object.entries(answers.with_actions).map(([name, page]) => [name, page.actions]));
-    const later = { until: null };
+    const later = { until: null, when_short: false };
     const branch = (id: string, busy = false) => ({ instance_id: id, name: `claude-bot/${id}`, into: "master", busy });
     const none = { stop: null, branch: null, later, open: [], started: [] };
     expect(actions).toEqual(
@@ -162,7 +164,10 @@ describe("the server's answers", () => {
     expect(home.snoozed.length).toBeGreaterThan(1);
     expect(thread.thread.state).toBe("snoozed");
     const item = home.snoozed.find(({ thread_id }) => thread_id === thread.thread.id);
-    expect(thread.actions.later).toEqual({ until: item?.until });
+    expect(thread.actions.later).toEqual({ until: item?.until, when_short: item?.when_short });
+    expect(home.snoozed.map(({ when_short }) => when_short)).toContain(true);
+    expect(errorsOf("PutOffResponse", answers.sent_later)).toEqual([]);
+    expect(answers.sent_later.stayed.length).toBeGreaterThan(0);
     const off = new Set(home.snoozed.map(({ thread_id }) => thread_id));
     for (const other of [...home.waiting, ...home.running]) expect(off).not.toContain(other.thread_id);
     const members = home.families.flatMap((family) => [family.parent, ...family.active]);
@@ -174,6 +179,16 @@ describe("the server's answers", () => {
     for (const { thread_id: id, title } of home.snoozed) {
       if (!members.some((member) => member.id === id)) expect(shown, title).not.toContain(id);
     }
+  });
+
+  it("count the inbox as it is drawn here", () => {
+    const homes = {
+      home: answers.home, snoozed: answers.snoozed.home, with_waits: answers.with_waits.home, with_items: answers.with_items.home,
+    };
+    for (const [name, home] of Object.entries(homes)) {
+      expect(home.inbox, name).toBe(groupSessions(home).inbox.length);
+    }
+    expect(homes.with_items.inbox).toBeGreaterThan(homes.snoozed.inbox);
   });
 
   it("have something of everything, so the rest of this file is about something", () => {

@@ -24,32 +24,35 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from bot.app_server import offers, resting
 from bot.app_server.inbox import SENT, Action, Closed, NotSent, State, Stayed, ToClose
-from bot.app_server.model import INBOX_FOR, TITLE_CHARS
-from bot.app_server.text import plain_line
-from bot.discord.app_actions import _ANY_BRANCH, _STALE, AppActions
+from bot.app_server.model import INBOX_FOR
+from bot.discord.app_actions import _ANY_BRANCH, _STALE
+from bot.discord.app_later import GONE, MANY_MAX, TAKEN, AppLater
 from bot.engine import owner_marks, quiet, recap, waiting
 from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.snooze import UNDO_SECS
 
+if TYPE_CHECKING:
+    from bot.discord.bot import ClaudeBot
+
 log = logging.getLogger(__name__)
 
-# In one request. More than a family of sessions has ever been.
-CLOSE_MAX = 400
 # How long the answer to a request is kept for a phone that lost it.
 _KEPT_SECS = 24 * 3600
 _WAITING, _DOING, _DONE, _UNDONE = "waiting", "doing", "done", "undone"
 _BRANCH_OPEN = "Its branch is not merged yet"
-_TAKEN = "That id is taken."
 _TOO_LATE = "It is too late to undo that. Write to the session to open it again."
 
 
-class AppClosing(AppActions):
+class AppClosing(AppLater):
     """Close with Undo, on top of the other taps."""
 
-    _closing_task: asyncio.Task | None = None
+    def __init__(self, bot: ClaudeBot) -> None:
+        super().__init__(bot)
+        self._each_minute: dict[str, asyncio.Task] = {}
 
     async def act(self, thread_id: str, client_id: str, action: Action, target: str,
                   message_id: str | None = None) -> tuple[State, str]:
@@ -67,8 +70,8 @@ class AppClosing(AppActions):
     async def close(self, client_id: str, asked: Sequence[ToClose]) -> Closed:
         self._check_ready()
         asked = list({one.thread_id: one for one in asked}.values())
-        if not 0 < len(asked) <= CLOSE_MAX:
-            raise NotSent("bad_request", f"That closes at most {CLOSE_MAX} sessions at once.")
+        if not 0 < len(asked) <= MANY_MAX:
+            raise NotSent("bad_request", f"That closes at most {MANY_MAX} sessions at once.")
         if (known := self._answer_to(client_id, asked)) is not None:
             return known
         commits = await self._count_commits(asked)
@@ -127,9 +130,15 @@ class AppClosing(AppActions):
         at a time: Discord can take as long as it likes."""
         if self._stopping or not self._bot._ready_event.is_set() or not self._bot.is_ready():
             return   # before that every thread looks as if it were gone
-        if self._closing_task is None or self._closing_task.done():
-            self._closing_task = asyncio.create_task(self._carry_out())
-            self._closing_task.add_done_callback(_report)
+        for name, work in (("closing sessions", self._carry_out), ("bringing one back", self._bring_back)):
+            if name not in self._each_minute:
+                task = self._each_minute[name] = asyncio.create_task(work(), name=name)
+                task.add_done_callback(self._minute_over)
+
+    def _minute_over(self, task: asyncio.Task) -> None:
+        self._each_minute.pop(task.get_name(), None)
+        if not task.cancelled() and (exc := task.exception()):
+            log.error("App: %s broke off (%s)", task.get_name(), type(exc).__name__, exc_info=exc)
 
     async def _carry_out(self) -> None:
         store = self._bot._store
@@ -173,17 +182,17 @@ class AppClosing(AppActions):
         sent = store.get_app_send(client_id)
         if sent is None:
             if client_id in self._open:
-                raise NotSent("bad_request", _TAKEN)
+                raise NotSent("bad_request", TAKEN)
             return None
         tids = {one.thread_id for one in asked}
         record = owner_marks.closings(store).get(client_id)
         if record is None:   # long ago, or not a close at all
             if sent["thread_id"] not in ({asked[0].thread_id} if len(asked) == 1 else {f"close:{len(asked)}"}):
-                raise NotSent("bad_request", _TAKEN)
+                raise NotSent("bad_request", TAKEN)
             return Closed(tuple(tids))
         stayed = tuple(Stayed(s["thread"], s["title"], s["why"]) for s in record.get("stayed") or ())
         if tids != {*record["threads"], *(s.thread_id for s in stayed)}:
-            raise NotSent("bad_request", _TAKEN)
+            raise NotSent("bad_request", TAKEN)
         return Closed(tuple(record["threads"]), stayed, record["due"] if record["state"] == _WAITING else None)
 
     async def _count_commits(self, asked: Sequence[ToClose]) -> dict[tuple[str, str, str], int]:
@@ -216,7 +225,7 @@ class AppClosing(AppActions):
             try:
                 self._check(tid)
             except NotSent:
-                stay[tid] = Stayed(tid, "", "It is not there any more")
+                stay[tid] = Stayed(tid, "", GONE)
                 continue
             why = offers.why_open(
                 offers.for_thread(cap, rests, tid, items.get(tid)), target=one.target,
@@ -228,9 +237,6 @@ class AppClosing(AppActions):
                 self._log_tap(tid, f"{recap.CLOSE_ACTION}:{one.target}", stale=True)
                 stay[tid] = Stayed(tid, self._title(tid), why)
         return stay
-
-    def _title(self, tid: str) -> str:
-        return plain_line(self._bot._forums.thread_to_project(tid)[1].topic, TITLE_CHARS)
 
     def _is_starting(self, tid: str) -> bool:
         # The lock is held from the first moment of a turn, before it shows as one.
@@ -254,8 +260,3 @@ class AppClosing(AppActions):
             return offered.can["close"]
         # Something new is planned in it, or its branch is on the way in.
         return None if "stop_waiting" in offered.can or "start_now" in offered.can else ""
-
-
-def _report(task: asyncio.Task) -> None:
-    if not task.cancelled() and (exc := task.exception()):
-        log.error("App: closing sessions broke off (%s)", type(exc).__name__, exc_info=exc)

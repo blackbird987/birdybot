@@ -765,6 +765,7 @@ async def run() -> int | None:
             app_inbox = AppInbox(discord_bot)
             app_server = discord_bot._app_server = app_service.for_bot(
                 discord_bot, store, runner, app_inbox, discord_bot._alert_owner)
+            app_inbox.source = app_server.source
             _bg_tasks.append(asyncio.create_task(app_server.run()))
         except Exception as exc:
             log.warning("App: the server could not be made (%s)", type(exc).__name__)

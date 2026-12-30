@@ -35,7 +35,7 @@ os.environ.pop("BOT_REBOOT_REQUEST", None)
 
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType  # noqa: E402
 from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E402
-from bot.engine import owner_marks, recap, waiting  # noqa: E402
+from bot.engine import owner_marks, recap, snooze, waiting  # noqa: E402
 from bot.engine.branch_actions import _finish_branch_action  # noqa: E402
 from bot.platform.base import RequestContext  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
@@ -267,6 +267,7 @@ def test_previous_version(tmp: Path) -> None:
                          env=os.environ | {"PYTHONPATH": str(code), "BOT_SCRATCH_DATA_DIR": str(data)}, check=False)
     check(ran.returncode == 0, "starts on it", ran.stderr[-600:])
     after = json.loads(w.path.read_text())
+    check(after["snoozes"] == before["snoozes"] and after["snoozes"][T]["short"] is True, "with what is put off until the list is short", after["snoozes"])
     check(after["aliases"].get("older") == "was here", "and wrote it")
     check(after["platform_state"]["discord"][owner_marks.KEY] == before["platform_state"]["discord"][owner_marks.KEY] != {},
           "every mark is whole", after["platform_state"]["discord"].keys())
@@ -282,6 +283,7 @@ def fill(w: World) -> None:
     owner_marks.put_closing(w.store, "close-0000000001", {
         "at": w.now, "due": w.now + 60, "state": "waiting", "threads": {T: w.now - 50, OTHER: None}, "left": [T, OTHER],
         "stayed": [], "confirmed": [T]})
+    snooze.put_off(w.store, T, snooze.latest(w.now), now=w.now, short=True)
 
 
 TESTS = [test_marks, test_close, test_branch, test_turn_end, test_previous_version]

@@ -62,6 +62,8 @@ export interface Outcome {
 /** Put off by the owner. It comes back by itself, sooner when something new happens. */
 export interface SnoozedItem extends WaitingItem {
   until: number;
+  /** Or sooner: when the inbox is short. `until` is the latest then. */
+  when_short: boolean;
 }
 
 /**
@@ -269,6 +271,8 @@ export interface ActiveSessions {
 }
 
 export interface HomeResponse extends ActiveSessions {
+  /** How many entries its inbox has, a family once. The bot counts them itself for `when_short`. */
+  inbox: number;
   usage: Usage[];
   repos: RepoSummary[];
   /** What a new session starts with, in any project. */
@@ -434,6 +438,8 @@ export type MoreAction =
 export interface LaterAction {
   /** Until when it is put off. Null when it is not. */
   until: number | null;
+  /** Or sooner: when the inbox is short. */
+  when_short: boolean;
 }
 
 export interface ThreadResponse {
@@ -836,6 +842,21 @@ export interface SnoozeRequest {
   id: string;
   /** At most 14 days from now. Null: back in the inbox. */
   until: number | null;
+}
+
+/** Puts sessions off until later, one or several, as one tap. With null in `until` they are back in the inbox. */
+export interface PutOffRequest extends SnoozeRequest {
+  threads: string[];
+  /** Until the inbox is short, one at a time. They wait 14 days at most, whatever `until` says. */
+  when_short?: boolean;
+}
+
+export interface PutOffResponse {
+  put: string[];
+  /** The latest moment they come back. Null for those that are back. */
+  until: number | null;
+  /** Those that are not put off, and why, in words for the owner. */
+  stayed: { thread: string; title: string; why: string }[];
 }
 
 /** Changes how a session works from its next turn on. Nothing is posted. */

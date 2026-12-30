@@ -1,8 +1,8 @@
 import type {
   ActionRequest, ArchivePage, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  PairRequest, PairResponse, PickRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, RepoResponse,
-  SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
+  PairRequest, PairResponse, PickRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
+  RepoResponse, SayRequest, SentResponse, SettingsRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
 import type { AppData } from "./data";
@@ -118,7 +118,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
   async function tell<T extends object>(
     path: string,
     body:
-      | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | SnoozeRequest | SettingsRequest | StartRequest
+      | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | PutOffRequest | SettingsRequest | StartRequest
       | CloseRequest | UndoCloseRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
@@ -258,7 +258,8 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       actOn: (key, id, action, stamp) => tell("items/action", { id, key, action, stamp }),
       close: (id, threads) => tell<CloseResponse>("sessions/close", { id, threads }),
       undoClose: (id) => tell<UndoCloseResponse>("sessions/close/undo", { id }),
-      snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
+      putOff: (id, threads, { until, short }) =>
+        tell<PutOffResponse>("sessions/snooze", { id, threads: [...threads], until, ...(short && { when_short: true }) }),
       set: (threadId, id, settings) => tell(`threads/${threadId}/settings`, { id, ...settings }),
     },
   };

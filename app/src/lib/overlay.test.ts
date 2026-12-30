@@ -53,7 +53,7 @@ describe("a session you just sent something to", () => {
     expect(where(layOver(page({ generated_at: SENT + 9_999, waiting: [asks("7")] }), [send("7", null)]))).toEqual(WORKING);
   });
   it("is not put off any more", () => {
-    const put = page({ snoozed: [{ ...asks("7"), until: NOW + 3600 }, { ...asks("8"), until: NOW + 3600 }] });
+    const put = page({ snoozed: [{ ...asks("7"), until: NOW + 3600, when_short: false }, { ...asks("8"), until: NOW + 3600, when_short: false }] });
     const after = layOver(put, [send("7")]);
     expect(where(after)).toEqual(WORKING);
     expect(after.snoozed.map((item) => item.thread_id)).toEqual(["8"]);

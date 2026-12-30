@@ -1,8 +1,9 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, SentResponse,
-  SessionAction, StartResponse, ToClose, UndoCloseResponse,
+  ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, PutOffResponse,
+  SentResponse, SessionAction, StartResponse, ToClose, UndoCloseResponse,
 } from "../../contract";
+import type { Moment } from "./later";
 import type { Outbox } from "./outbox";
 import { Unsendable } from "./refused";
 import { shellOf } from "./shell";
@@ -106,8 +107,8 @@ export interface Login {
   close(id: string, sessions: ToClose[]): Promise<CloseResponse>;
   /** Takes the close with that id back. Rejects when it is too late. */
   undoClose(id: string): Promise<UndoCloseResponse>;
-  /** Puts a session off until then (unix seconds), or takes that back with null. `id` and rejecting like with `pick`. */
-  snooze(threadId: string, id: string, until: number | null): Promise<SentResponse>;
+  /** Puts sessions off, or takes that back, as one tap. `id` and rejecting like with `pick`, and what stays is in the answer. */
+  putOff(id: string, threadIds: readonly string[], to: Moment): Promise<PutOffResponse>;
   /** For what comes next in a session, null for the default. `id` and rejecting like with `pick`. */
   set(threadId: string, id: string, settings: ChosenSettings): Promise<SentResponse>;
 }

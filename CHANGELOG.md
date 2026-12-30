@@ -5,6 +5,7 @@
 ### Added
 - **Undo after closing a session in the app.** The session leaves the list at once, and Undo in the note under the page brings it back exactly as it was. Discord follows a minute later. A restart in between changes nothing.
 - **Closing a session that started others can close those too.** The app asks "And the 12 sessions it started that are finished", with their titles and projects, and one Undo brings them all back. Whatever still works, waits, failed or has a branch is left alone.
+- **Later has two more choices: a time of your own, up to 14 days ahead, and "When my list is short".** The second brings a session back once three things or fewer are left in your Inbox, one at a time and without a ping, and after 14 days at the latest.
 
 ### Fixed
 - **A session you close leaves the list.** Closing one, or merging or discarding its work with nothing else open, takes it out of "Needs you" everywhere: the app, The Ark, the Control Rooms and `/list attention`. That goes for a failure and a question too, and also without an end card. It comes back when something new happens in it.

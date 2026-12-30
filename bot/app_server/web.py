@@ -27,7 +27,7 @@ import json
 import logging
 import re
 import secrets
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -44,7 +44,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State, ToClose,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
@@ -391,6 +391,17 @@ def _settings(asked: dict) -> Settings:
     return chosen
 
 
+def _until(asked: dict) -> float | None:
+    until = asked.get("until", "")
+    if until is not None and (isinstance(until, bool) or not isinstance(until, int | float)):
+        raise Refused(400, "bad_request", "Send until when.")
+    return until
+
+
+def _stayed(stayed: Iterable[Stayed]) -> list[dict]:
+    return [{"thread": s.thread_id, "title": s.title, "why": s.why} for s in stayed]
+
+
 def _to_close(sent: Any) -> list[ToClose]:
     """The sessions of a request to close, each with what its Close was offered for."""
     asked = []
@@ -547,6 +558,7 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_post("/api/v1/sessions/close", self.close)
         app.router.add_post("/api/v1/sessions/close/undo", self.undo_close)
+        app.router.add_post("/api/v1/sessions/snooze", self.put_off)
         app.router.add_post("/api/v1/items/action", self.item)
         app.router.add_post("/api/v1/sends/{id}/answer", self.answer)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
@@ -794,8 +806,7 @@ class Api:
 
         async def send(client_id: str) -> dict:
             done = await self._inbox.close(client_id, wanted)
-            return {"closed": list(done.closed), "undo_until": done.undo_until,
-                    "stayed": [{"thread": s.thread_id, "title": s.title, "why": s.why} for s in done.stayed]}
+            return {"closed": list(done.closed), "undo_until": done.undo_until, "stayed": _stayed(done.stayed)}
 
         return await self._send(request, asked, send)
 
@@ -834,13 +845,26 @@ class Api:
 
     async def snooze(self, request: web.Request) -> web.Response:
         asked = await _sent_json(request, PAIR_BYTES)
-        until = asked.get("until", "")
-        if until is not None and (isinstance(until, bool) or not isinstance(until, int | float)):
-            raise Refused(400, "bad_request", "Send until when.")
+        until = _until(asked)
         tid = request.match_info["id"]
 
         async def send(client_id: str) -> dict:
             return self._sent(client_id, await self._inbox.snooze(tid, client_id, until))
+
+        return await self._send(request, asked, send)
+
+    async def put_off(self, request: web.Request) -> web.Response:
+        """Some sessions at once, or one."""
+        asked = await _sent_json(request, MANY_BYTES)
+        until, threads, when_short = _until(asked), asked.get("threads"), asked.get("when_short", False)
+        if not isinstance(threads, list) or not threads or not all(isinstance(t, str) for t in threads):
+            raise Refused(400, "bad_request", "Send the sessions to put off.")
+        if not isinstance(when_short, bool):
+            raise Refused(400, "bad_request", "Send until when.")
+
+        async def send(client_id: str) -> dict:
+            done = await self._inbox.put_off(client_id, threads, until, when_short=when_short)
+            return {"put": list(done.put), "until": done.until, "stayed": _stayed(done.stayed)}
 
         return await self._send(request, asked, send)
 

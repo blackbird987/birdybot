@@ -30,6 +30,7 @@ from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
 from bot.engine import owner_marks, recap, waiting
 from bot.engine.chain_git import BranchOffer, branch_offer
+from bot.engine.snooze import SHORT_LIST
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
 from bot.platform.formatting import short_model_label
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
@@ -463,7 +464,7 @@ class World:
             "running": [s for tid, s in self._live.items() if wanted(s["repo"], tid)],
             "resting": [self._public_rest(rest) for tid, rest in self._resting.items()
                         if wanted(self._repo_of(tid), tid)],
-            "snoozed": [self._public_item(i, tid) | {"back_at": None, "until": i.back_at}
+            "snoozed": [self._public_item(i, tid) | {"back_at": None, "until": i.back_at, "when_short": i.when_short}
                         for tid, i in sorted(self._snoozed.items(), key=lambda s: s[1].back_at)
                         if wanted(self._item_repo(i, tid), tid)],
             "outcomes": [{"key": o.key, "repo": o.repo, "title": plain_line(o.title, TITLE_CHARS),
@@ -489,10 +490,34 @@ class World:
         return {
             **self._going_on(lambda repo, tid: True),
             "families": [self._family(root) for root in self._members if self._is_active(root)],
+            "inbox": len(self._inbox()),
             "usage": self._usage,
             "repos": [self._repo_summary(name) for name in self._cap.repos],
             "settings": self._settings(),
         }
+
+    def _inbox(self) -> set[str]:
+        """What stands in the owner's inbox, a family once: the length of ``inbox``
+        out of ``groupSessions`` in app/src/lib/sessions.ts."""
+        waits_for_others = {self._up[tid] for tid, state in self._states.items()
+                            if state in ("running", "queued", "resting") and self._threads[tid].parent_thread_id
+                            and tid in self._up}
+        found: set[str] = set()
+        for item, tid in self._items:
+            group = asks_for_owner(item, tid, self.now)
+            if group == "needs_you" or (
+                    group == "your_turn" and tid not in self._live and tid not in waits_for_others):
+                found.add(self._root[tid])
+        return found
+
+    def back_when_short(self) -> list[str]:
+        """The sessions that were put off until the inbox is short, when it is.
+        None while one that came back this way still stands in it: one at a time."""
+        if len(self._inbox()) > SHORT_LIST or any(
+                i.when_short and asks_for_owner(i, tid, self.now) in ("needs_you", "your_turn")
+                for i, tid in self._items):
+            return []
+        return [tid for tid, i in self._snoozed.items() if i.when_short]
 
     def repo(self, name: str) -> dict | None:
         if not self._has_repo(name):
@@ -611,9 +636,9 @@ class World:
 
     def _later(self, tid: str) -> dict | None:
         if tid in self._snoozed:
-            return {"until": self._snoozed[tid].back_at}
+            return {"until": self._snoozed[tid].back_at, "when_short": self._snoozed[tid].when_short}
         item = self._item_of.get(tid)
-        return {"until": None} if item and self._fits(item, self._states[tid]) else None
+        return {"until": None, "when_short": False} if item and self._fits(item, self._states[tid]) else None
 
     def repo_path(self, name: str) -> str | None:
         """Where a registered project is on this machine."""

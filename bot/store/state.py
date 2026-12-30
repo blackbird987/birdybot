@@ -743,8 +743,9 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
     def get_snooze(self, thread_id: str) -> dict | None:
         return self._snoozes.get(str(thread_id))
 
-    def put_snooze(self, thread_id: str, record: dict | None, *, now: float) -> None:
-        """Store one, or drop it, on disk before this returns. Old ones go on the way."""
+    def put_snooze(self, thread_id: str, record: dict | None, *, now: float, persist: bool = True) -> None:
+        """Store one, or drop it, on disk before this returns. Old ones go on the way.
+        Without ``persist`` the caller saves, for several at once."""
         cutoff = now - self.SNOOZE_KEEP_DAYS * 86400
         kept = {tid: r for tid, r in self._snoozes.items()
                 if isinstance(r, dict) and float(r.get("until") or 0) >= cutoff}
@@ -752,7 +753,10 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         if record is not None:
             kept[str(thread_id)] = record
         self._snoozes = kept
-        self.save(wait=True)
+        if persist:
+            self.save(wait=True)
+        else:
+            self.mark_dirty()
 
     def list_snoozes(self) -> dict[str, dict]:
         return dict(self._snoozes)

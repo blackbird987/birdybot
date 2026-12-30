@@ -4,6 +4,7 @@ import { askAgain, useData } from "../lib/data";
 import { LoginContext, onlySample } from "../lib/login";
 import { type Note, NoteContext } from "../lib/note";
 import { Unsendable, whyNotSent } from "../lib/refused";
+import { named, sessions, whyStayed } from "../lib/several";
 import { More } from "./more";
 import { StillContext } from "./motion";
 import { ProjectName } from "./project";
@@ -20,9 +21,6 @@ export interface Closable extends Omit<ToClose, "thread"> {
   title: string;
 }
 
-const named = (title: string): string => title || "This session";
-const sessions = (n: number): string => (n === 1 ? "1 session" : `${n} sessions`);
-
 /** `tap`: the same for another try. Rejects when none of them was closed. Gives those that were. */
 export function useClose(): (those: readonly Closable[], tap: string) => Promise<string[]> {
   const login = use(LoginContext);
@@ -35,7 +33,7 @@ export function useClose(): (those: readonly Closable[], tap: string) => Promise
       const { closed, stayed, undo_until: until } = await login.close(tap, asked).finally(askAgain);
       const [first] = stayed;
       if (closed.length === 0 && stayed.length === 1) throw new Unsendable(`${first?.why ?? "It changed in the meantime"}. It is still open.`);
-      const more = stayed.map(({ title, why }) => `${named(title)}: ${why.charAt(0).toLowerCase()}${why.slice(1)}`);
+      const more = stayed.map(whyStayed);
       // By what the bot did: after no answer came the same tap can ask for others.
       const only = closed.length + stayed.length === 1 ? those[0] : undefined;
       const text = only

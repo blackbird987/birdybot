@@ -243,7 +243,7 @@ async def test_several() -> None:
         done = await inbox.close(new_id(), [ToClose(T, with_branch, confirmed=True)])
         check(done.closed == (T,), "unless the owner was told", done)
         check(await refused(inbox.close(new_id(), [])) == "bad_request"
-              and await refused(inbox.close(new_id(), [ToClose(str(n), "x") for n in range(app_closing.CLOSE_MAX + 1)])) == "bad_request",
+              and await refused(inbox.close(new_id(), [ToClose(str(n), "x") for n in range(app_closing.MANY_MAX + 1)])) == "bad_request",
               "none, and too many")
         check((await inbox.close(new_id(), [ToClose(OTHER, "t-0")])).stayed[0].why == "Something changed in it in the meantime", "from an older page")
 
