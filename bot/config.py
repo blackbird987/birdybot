@@ -1329,6 +1329,9 @@ COOLDOWN_RETRY_STAGGER_SECS: int = int(os.getenv("COOLDOWN_RETRY_STAGGER_SECS", 
 # The same spacing for messages a reboot left waiting. Shorter, because someone
 # is waiting for the answer and there are only ever a handful.
 DRAIN_REPLAY_STAGGER_SECS: int = max(1, int(os.getenv("DRAIN_REPLAY_STAGGER_SECS", "20")))
+# And for schedules and wakes that are due in the same look. Only long enough
+# that they do not all spawn in one second: their turns go on next to each other.
+SCHEDULE_START_STAGGER_SECS: int = max(0, int(os.getenv("SCHEDULE_START_STAGGER_SECS", "5")))
 
 # The weekly brake: once the week has only the reserve left, new unattended
 # starts (schedules, wakes, spawned children, automatic retries) wait. Typed

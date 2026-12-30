@@ -7,12 +7,14 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Callable
 
+from bot import config
 from bot.textutil import parse_iso_utc
-from bot.claude.types import InstanceStatus, InstanceType, Schedule
+from bot.claude.types import ORPHANED_MESSAGE, InstanceStatus, InstanceType, RunResult, Schedule
 from bot.engine import usage_brake
 
 if TYPE_CHECKING:
     from bot.claude.runner import ClaudeRunner
+    from bot.claude.types import Instance
     from bot.store.state import StateStore
 
 log = logging.getLogger(__name__)
@@ -69,6 +71,11 @@ class Scheduler:
         # it go now. A spawn wave counts its clocks again from here.
         self._on_released = on_released
         self._braked: set[str] = set()
+        # Rows whose turn is going on, from before their task runs until their row
+        # is settled. A plain schedule gets its next time only at the end, so
+        # without this every tick would start it again.
+        self._in_flight: dict[str, asyncio.Task] = {}
+        self._waits_for_slot = False
         self._task: asyncio.Task | None = None
         self._running = False
 
@@ -80,6 +87,13 @@ class Scheduler:
         log.info("Scheduler started")
 
     def stop(self) -> None:
+        """Start nothing more. What was started goes on.
+
+        Those turns end like any other turn of a stopping bot: the shutdown waits
+        for them, then ends their process, and they come back as cut off.
+        Cancelling them here would settle a wake whose turn had not begun yet, and
+        it would be gone.
+        """
         self._running = False
         if self._task:
             self._task.cancel()
@@ -100,6 +114,12 @@ class Scheduler:
             await asyncio.sleep(30)
 
     async def _check_schedules(self) -> None:
+        """Start every due row, each as a task of its own.
+
+        This used to await the whole turn. One wake with a long job held up every
+        other wake, every schedule and the look at the watches for as long as that
+        job took (docs/design/watches.md, "Every due row on its own").
+        """
         # A reboot drain holds new work for after the restart. A due schedule
         # simply stays due and fires on the first tick after it, or after a
         # reboot that failed, so it needs no place in the restart queue.
@@ -107,27 +127,63 @@ class Scheduler:
         if self._runner.is_draining:
             return
         self._store.reload_if_changed()
-        now = datetime.now(timezone.utc)
-        for sched in self._store.list_schedules():
-            if not sched.next_run_at:
+        started = False
+        for sid in [s.id for s in self._store.list_schedules()]:
+            if self._due_row(sid) is None:
                 continue
-            next_run = parse_iso_utc(sched.next_run_at)
-            if next_run is None:
-                continue
-
-            if now >= next_run:
-                # Near the weekly limit it stays due, and the first tick after
-                # the brake lifts runs it (docs/design/weekly-brake.md).
-                # The owner's "Start now" is a tap, and a tap is never held.
-                if not sched.owner_started and not await usage_brake.may_start_unattended(
-                        self._store, f"schedule {sched.id}"):
-                    self._braked.add(sched.id)
+            if started:
+                await asyncio.sleep(config.SCHEDULE_START_STAGGER_SECS)
+            if await self._may_start(sid):
+                # Read again, and no await from here: the checks took time, and in
+                # that time the row can be gone, moved or a drain can have begun.
+                sched = self._due_row(sid)
+                if sched is None:
                     continue
-                if sched.id in self._braked:
-                    self._braked.discard(sched.id)
-                    if self._on_released is not None and sched.channel_id:
-                        self._on_released(sched.channel_id)
-                await self._execute_schedule(sched)
+                task = asyncio.create_task(self._execute_schedule(sched), name=f"schedule {sid}")
+                self._in_flight[sid] = task
+                task.add_done_callback(lambda t, sid=sid: self._ended(sid, t))
+                started = True
+
+    def _due_row(self, sid: str) -> Schedule | None:
+        """The row as it stands now, if it is to be started now."""
+        if self._runner.is_draining or sid in self._in_flight:
+            return None
+        sched = self._store.get_schedule(sid)
+        if sched is None or not sched.enabled or not sched.next_run_at:
+            return None
+        next_run = parse_iso_utc(sched.next_run_at)
+        if next_run is None or datetime.now(timezone.utc) < next_run:
+            return None
+        return sched
+
+    async def _may_start(self, sid: str) -> bool:
+        """Is there room for this due row? If not it stays due for a later tick."""
+        sched = self._due_row(sid)
+        if sched is None:
+            return False
+        # The owner's "Start now" is a tap, and a tap is never held.
+        if sched.owner_started:
+            return True
+        # Near the weekly limit it stays due, and the first tick after
+        # the brake lifts runs it (docs/design/weekly-brake.md).
+        if not await usage_brake.may_start_unattended(self._store, f"schedule {sid}"):
+            self._braked.add(sid)
+            return False
+        if sid in self._braked:
+            self._braked.discard(sid)
+            if self._on_released is not None and sched.channel_id:
+                self._on_released(sched.channel_id)
+        free = await self._runner.usage_slot_free()
+        if not free and not self._waits_for_slot:
+            log.info("Schedule %s is due and waits for a free slot", sid)
+        self._waits_for_slot = not free
+        return free
+
+    def _ended(self, sid: str, task: asyncio.Task) -> None:
+        if self._in_flight.get(sid) is task:
+            del self._in_flight[sid]
+        if not task.cancelled() and task.exception() is not None:
+            log.error("Schedule %s raised", sid, exc_info=task.exception())
 
     async def _check_watches(self) -> None:
         """Poll event-triggered self-wakes (see bot/engine/watches.py).
@@ -152,12 +208,6 @@ class Scheduler:
     async def _execute_schedule(self, sched: Schedule) -> None:
         # Thread-bound self-wake: resume the originating thread's session via
         # _replay_to_thread instead of spawning a fresh instance + Ark broadcast.
-        # Awaited inline (like the normal scheduled-task path below awaits
-        # runner.run), so wakes are processed one at a time per tick. That's an
-        # intentional tradeoff: polling re-checks are non-urgent, and inlining
-        # avoids re-firing a still-in-flight wake on the next 30s tick. It never
-        # blocks user chat — Discord message handlers run off the event loop,
-        # independent of this scheduler task.
         if sched.resume_thread and sched.channel_id:
             await self._fire_wake(sched)
             return
@@ -182,8 +232,23 @@ class Scheduler:
         instance.status = InstanceStatus.RUNNING
         self._store.update_instance(instance)
 
-        # Run (pass pinned context so scheduled tasks also get it)
-        result = await self._runner.run(instance, context=self._store.context)
+        # Counted as work from here, so a run that still waits for its slot is seen
+        # by everything that asks whether the bot is idle.
+        self._runner.begin_task(instance.id)
+        try:
+            await self._run_and_settle(sched, instance)
+        finally:
+            self._runner.end_task(instance.id)
+
+    async def _run_and_settle(self, sched: Schedule, instance: Instance) -> None:
+        try:
+            # Pass pinned context so scheduled tasks also get it
+            result = await self._runner.run(instance, context=self._store.context)
+        except Exception as exc:
+            # Settled like a run that failed. Left as it was, the row stayed due and
+            # started again at every tick.
+            log.exception("Schedule %s: the run raised", sched.id)
+            result = RunResult(is_error=True, error_message=str(exc) or type(exc).__name__)
 
         # Update instance
         instance.session_id = result.session_id
@@ -191,6 +256,13 @@ class Scheduler:
         instance.duration_ms = result.duration_ms
         instance.finished_at = datetime.now(timezone.utc).isoformat()
 
+        if result.interrupted:
+            # The bot is stopping. The row stays due, so the next start runs it.
+            instance.mark_cut_off()
+            instance.status = InstanceStatus.FAILED
+            instance.error = ORPHANED_MESSAGE
+            self._store.update_instance(instance, critical=True)
+            return
         if result.is_error:
             instance.status = InstanceStatus.FAILED
             instance.error = result.error_message or result.result_text
@@ -208,20 +280,24 @@ class Scheduler:
         if instance.summary and sched.last_summary:
             changed = instance.summary != sched.last_summary
 
-        # Update schedule
-        sched.last_run_at = datetime.now(timezone.utc).isoformat()
-        sched.last_summary = instance.summary
+        # On the row as it is now: the file is read again at every tick, so writing
+        # the row this run began with would undo an edit, or bring back a schedule
+        # that was deleted meanwhile.
+        current = self._store.get_schedule(sched.id)
+        if current is not None:
+            current.last_run_at = datetime.now(timezone.utc).isoformat()
+            current.last_summary = instance.summary
 
-        if sched.is_recurring and sched.interval_secs:
-            sched.next_run_at = (
-                datetime.now(timezone.utc) + timedelta(seconds=sched.interval_secs)
-            ).isoformat()
-        else:
-            # One-shot: disable
-            sched.enabled = False
-            sched.next_run_at = None
+            if current.is_recurring and current.interval_secs:
+                current.next_run_at = (
+                    datetime.now(timezone.utc) + timedelta(seconds=current.interval_secs)
+                ).isoformat()
+            else:
+                # One-shot: disable
+                current.enabled = False
+                current.next_run_at = None
 
-        self._store.update_schedule(sched)
+            self._store.update_schedule(current)
 
         # Notify
         if self._on_result:
@@ -271,7 +347,12 @@ class Scheduler:
                 rearm_secs = sched.interval_secs
         finally:
             self._store.firing_wakes.discard(sched.id)
-            if rearm_secs is not None:
+            # The row as it is now, see _run_and_settle. A new wake of the same
+            # thread has replaced this one, and then there is nothing to settle.
+            sched = self._store.get_schedule(sched.id)
+            if sched is None:
+                pass
+            elif rearm_secs is not None:
                 now = datetime.now(timezone.utc)
                 sched.last_run_at = now.isoformat()
                 nxt = None
@@ -279,7 +360,6 @@ class Scheduler:
                     # A declared nudge follows its own weekdays and wall
                     # clock; stepping by the interval would fire a mon-fri
                     # nudge on Saturday.
-                    from bot import config
                     from bot.engine import nudges
                     nxt = nudges.next_fire(config.NUDGES_FILE, sched.label, now)
                 if nxt is None:

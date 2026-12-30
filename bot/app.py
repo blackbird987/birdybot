@@ -470,44 +470,14 @@ async def run() -> int | None:
                 silent=True, ttl=15,
             )
 
-    # Self-wake callback — resumes a thread's session for a thread-bound wake.
+    # Self-wake callback: resumes a thread's session for a thread-bound wake.
     # `discord_bot` is assigned later in this function; the closure binds it
     # late (only ever called at runtime on the 30s tick, well after startup).
+    waking: set[str] = set()
+
     async def on_self_wake(channel_id: str, prompt: str, *, owner_started: bool = False) -> str:
-        if discord_bot is None:
-            return "drop"          # Discord disabled — nothing will ever resume it
-        # Not ready yet (bot still connecting / forum map not loaded). A persisted
-        # overdue wake can come due on the first tick before this is true — re-arm
-        # rather than drop it, since thread_to_project returns None for ALL
-        # channels until the map loads (indistinguishable from "thread gone").
-        if not discord_bot._ready_event.is_set() or not discord_bot._forums.forum_projects:
-            return "busy"
-        lookup = discord_bot._forums.thread_to_project(channel_id)
-        if lookup is None:
-            log.info("Self-wake: thread %s gone, dropping", channel_id)
-            return "drop"          # dead/merged/closed thread — don't resurface
-        if not lookup[1].session_id:
-            # Thread is alive but has no session bound. Used to be lumped in
-            # with "gone" and dropped — which is how three overnight runs
-            # finished their work and then vanished in silence (2026-08-27).
-            # A wake body is written to stand on its own ("read the log tail,
-            # report the numbers"), so dispatching cold into the right thread
-            # beats saying nothing: _replay_to_thread starts a fresh session
-            # there. The bind fixes above make this a rare last resort.
-            log.warning(
-                "Self-wake: thread %s is alive but sessionless — dispatching "
-                "cold rather than dropping", channel_id,
-            )
-        if runner.active_instance_for_channel(channel_id):
-            return "busy"          # mid-turn — scheduler re-arms instead of colliding
-        # A fired wake runs unattended. Append the end-of-turn protocol so this
-        # turn knows to finish with [TURN_COMPLETE] or schedule a fresh wake —
-        # otherwise check_wake_request auto-nudges it. (The nudge prompt already
-        # says this; the extra copy is harmless reinforcement.)
-        wake_prompt = prompt + config.UNATTENDED_TURN_PROTOCOL
-        ok = await discord_bot._replay_to_thread(
-            channel_id, wake_prompt, source="wake", owner_started=owner_started)
-        return "done" if ok else "drop"
+        return await _self_wake(
+            discord_bot, runner, waking, channel_id, prompt, owner_started=owner_started)
 
     def _watch_messenger():
         # Late-bound like on_self_wake above: discord_bot is assigned further
@@ -873,6 +843,60 @@ async def run() -> int | None:
     await asyncio.to_thread(event_log.stop, 5.0)
     _release_pid_lock()
     log.info("Shutdown complete")
+
+
+async def _self_wake(
+    discord_bot, runner, waking: set[str], channel_id: str, prompt: str,
+    *, owner_started: bool = False,
+) -> str:
+    """Resume a thread's session for a due wake, and say how that went.
+
+    "busy" makes the scheduler try again a minute later, "done" and "drop" settle
+    the wake. *waking* holds the threads a wake is starting in right now.
+    """
+    if discord_bot is None:
+        return "drop"          # Discord disabled, nothing will ever resume it
+    # Not ready yet (bot still connecting / forum map not loaded). A persisted
+    # overdue wake can come due on the first tick before this is true: re-arm
+    # rather than drop it, since thread_to_project returns None for ALL
+    # channels until the map loads (indistinguishable from "thread gone").
+    if not discord_bot._ready_event.is_set() or not discord_bot._forums.forum_projects:
+        return "busy"
+    lookup = discord_bot._forums.thread_to_project(channel_id)
+    if lookup is None:
+        log.info("Self-wake: thread %s gone, dropping", channel_id)
+        return "drop"          # dead/merged/closed thread, don't resurface
+    if not lookup[1].session_id:
+        # Thread is alive but has no session bound. Used to be lumped in
+        # with "gone" and dropped, which is how three overnight runs
+        # finished their work and then vanished in silence (2026-08-27).
+        # A wake body is written to stand on its own ("read the log tail,
+        # report the numbers"), so dispatching cold into the right thread
+        # beats saying nothing: _replay_to_thread starts a fresh session
+        # there. The bind fixes above make this a rare last resort.
+        log.warning(
+            "Self-wake: thread %s is alive but sessionless, dispatching "
+            "cold rather than dropping", channel_id,
+        )
+    # Mid-turn, or a chain that is between two of its steps: then only the thread's
+    # lock is held, and waiting for it kept the wake in flight until the chain ended.
+    # The last one is a second wake of this thread that has not reached the lock yet.
+    if (runner.active_instance_for_channel(channel_id)
+            or engine_commands._get_channel_lock(str(channel_id)).locked()
+            or channel_id in waking):
+        return "busy"
+    waking.add(channel_id)
+    try:
+        # A fired wake runs unattended. Append the end-of-turn protocol so this
+        # turn knows to finish with [TURN_COMPLETE] or schedule a fresh wake,
+        # otherwise check_wake_request auto-nudges it. (The nudge prompt already
+        # says this; the extra copy is harmless reinforcement.)
+        ok = await discord_bot._replay_to_thread(
+            channel_id, prompt + config.UNATTENDED_TURN_PROTOCOL,
+            source="wake", owner_started=owner_started)
+    finally:
+        waking.discard(channel_id)
+    return "done" if ok else "drop"
 
 
 async def _drop_cooldown_retry(store, inst, discord_bot):

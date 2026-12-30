@@ -80,6 +80,39 @@ a delay, and the thread stays visibly busy until the job actually ends.
 - Knobs: `WATCH_*` in `bot/config.py`. Harness:
   `python scripts/test_watch.py`
 
+## Every due row on its own (`bot/scheduler.py`)
+
+Until 2026-12-30 the scheduler awaited the whole turn of a wake or a schedule before it
+looked at the next one, and at no watch in that time either. It was a stated tradeoff: a
+turn that is still going cannot be started twice that way. On 30 December the wake of one
+project's night work ran for hours, and two wakes of other threads, due since 05:44 and
+05:54, waited for it.
+
+- **Each due row is a task.** `_in_flight` names the rows on their way, from before the
+  task runs until the row is settled, so no look starts one twice. `store.firing_wakes`
+  stays what the rest of the bot reads: this wake's turn is going on.
+- **Asked again before each start**: a waiting restart, the weekly brake, a free slot
+  (`usage_slot_free`), and at the very end, with no await after it, whether the row is
+  still there and still due. A row that has to wait stays due, there is no second list.
+  The owner's "Start now" skips the brake and the slot, as a tap does everywhere.
+- **5 seconds between two starts** (`SCHEDULE_START_STAGGER_SECS`), not the 180 of the
+  retries after a usage limit: those spread a whole backlog over a fresh window, this only
+  keeps a handful of rows from spawning in the same second.
+- **A row is settled as it is now, not as it was at the start.** The state file is read
+  again at every look, so writing the old object back would undo an edit or bring back a
+  schedule that was deleted during its run.
+- **A thread that is taken answers "busy"**, and the wake tries again a minute later
+  (`app._self_wake`). Taken is a running turn, the thread's lock (a chain between two
+  steps holds only that), or another wake that has not reached the lock yet.
+- **A plain schedule counts as a task**, so a restart waits for one that still waits for
+  its slot. One whose run raises is settled as failed. It used to stay due and start
+  again at every look.
+- **A stop starts nothing more and cancels nothing.** The shutdown waits for these turns
+  like for any other and then ends them as cut off. Cancelling would settle a wake whose
+  turn had not begun, and it would be gone. A plain schedule that is cut off stays due.
+
+Harness: `python scripts/test_scheduler_tasks.py`
+
 ### A job on this machine: one background call first, a watch for the rest
 
 A job started with the Bash tool's `run_in_background` needs no watch. Measured
