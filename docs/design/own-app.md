@@ -506,6 +506,10 @@ field. `scripts/test_branched_from.py`
   scrolled, tapped or typed. What comes in later never moves it, and neither does coming back
   to an app that was in the background. A round button above the text box leads to the newest
   whenever that is out of sight.
+- **What goes on now stays in sight** while the owner reads back (2026-12-30): its headline, what
+  it does and for how long, on a line that hangs from the bar. It takes no room in the page, so
+  nothing moves when it comes or goes, and it is only there while the thing itself is not. Its
+  words are not in a live region. The state in the bar is, and that says it once when it changes.
 
 **Folding** (`promptKind` and `isStep` in `app/src/lib/turns.ts`)
 

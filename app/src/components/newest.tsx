@@ -2,7 +2,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Loaded, ThreadView } from "../lib/data";
 import { groupTurns } from "../lib/fold";
-import { landingOf, newestId, newsOf } from "../lib/newest";
+import { landingOf, LIVE, newestId, newsOf } from "../lib/newest";
 import { usePageMemory } from "../lib/pages";
 import { useScroll } from "./page";
 import { Button } from "./ui/button";
@@ -14,7 +14,7 @@ const PEEK = 48;
 /** What says that somebody is busy with the page. */
 const TOUCHES = ["pointerdown", "wheel", "touchmove", "keydown", "input"] as const;
 
-type Side = "here" | "above" | "below";
+export type Side = "here" | "above" | "below";
 
 const find = (root: HTMLElement | null, spot: string | null): HTMLElement | null =>
   [...(root?.querySelectorAll<HTMLElement>("[data-spot]") ?? [])].find((e) => e.dataset.spot === spot) ?? null;
@@ -31,7 +31,10 @@ function sideOf(root: HTMLElement, spot: HTMLElement): Side {
 
 export interface Newest {
   side: Side;
-  go(): void;
+  /** Where what goes on now is. */
+  live: Side;
+  /** To the newest, or to another place on the page. */
+  go(spot?: string): void;
 }
 
 /**
@@ -55,6 +58,7 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
     [view],
   );
   const [side, setSide] = useState<Side>("here");
+  const [live, setLive] = useState<Side>("here");
   /** Until the first answer to what this page asked, or until it does not come. */
   const opening = useRef(true);
   const touched = useRef(false);
@@ -93,6 +97,8 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
     if (!document.hidden) kept.set(SEEN, Math.max(seen, newestId(news.filter(inSight))));
     const target = find(page, landing);
     setSide(target ? sideOf(page, target) : "here");
+    const going = view.live && find(page, LIVE);
+    setLive(going ? sideOf(page, going) : "here");
   });
 
   const arrive = useEffectEvent(() => {
@@ -145,8 +151,8 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
     };
   }, [ready, root]);
 
-  const go = () => {
-    const target = find(root.current, landing);
+  const go = (spot = landing) => {
+    const target = find(root.current, spot);
     if (!target) return;
     // The button goes away. Somebody who is writing keeps the keyboard.
     if (document.activeElement?.tagName !== "TEXTAREA") {
@@ -156,11 +162,11 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
     const calm = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     target.scrollIntoView({ behavior: calm ? "auto" : "smooth" });
   };
-  return { side, go };
+  return { side, live, go };
 }
 
 /** On top of the bar where you write, so it is never over a keyboard or a note. */
-export function ToNewest({ side, go }: Newest) {
+export function ToNewest({ side, go }: Pick<Newest, "side" | "go">) {
   if (side === "here") return null;
   const Arrow = side === "below" ? ChevronDown : ChevronUp;
   return (
@@ -168,7 +174,7 @@ export function ToNewest({ side, go }: Newest) {
       variant="icon"
       aria-label="To the newest"
       onMouseDown={(event) => event.preventDefault()}
-      onClick={go}
+      onClick={() => go()}
       className="pointer-events-auto absolute end-3.5 bottom-[calc(100%-0.75rem)] mb-0 rounded-full border bg-card text-foreground shadow-lg hover:bg-muted"
     >
       <Arrow aria-hidden />

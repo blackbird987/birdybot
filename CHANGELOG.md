@@ -7,6 +7,7 @@
 - **What waits stands under the conversation, with Change, Send now and Cancel.** The same steps as Steer and Cancel in Discord, and the first answer wins: a message is changed, cancelled or started, never two of them. Cancel offers the words back in the field, and new words that come too late are kept.
 - **New words for a waiting message go past the same check for keys as a new one.** While the bot asks about them the old words do not go out either. After a restart neither starts by itself, and the thread gives you the words back.
 - The conversation shows what holds now, with "Edited" or "Cancelled", and the copy in Discord follows.
+- **What a session does now stays in sight while you read back.** Its headline, what it does and for how long hang under the title once they are off the screen, and a tap goes there. Nothing you read moves when that comes or goes.
 
 ### Changed
 - **A message you send now goes first.** Steer used to stop what ran and then put your message behind everything else that waited. Of two waiting messages the one you tap now goes next, and the other one after it.
