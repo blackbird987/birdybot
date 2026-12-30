@@ -72,7 +72,9 @@ note, so it stops and asks instead of flailing.
 
 The environment loses every name in the bot's `.env`, the secret-looking names in
 `redact.py`, and agent sockets. What the CLI itself needs stays in its env and is
-hidden from Bash through `credentials.envVars`. Vault keys granted to the repo stay
+hidden from Bash through `credentials.envVars`. The two names that keep Claude Code's
+statistics off (`config.STATISTICS_OFF_VARS`) are left alone, in `.env` or not: they
+are switches, and stripping them would turn the statistics on here only. Vault keys granted to the repo stay
 available to Bash, or the feature would be useless.
 
 Shared cache per repo for npm, pip, uv, XDG, NuGet, dotnet, cargo and go, not per

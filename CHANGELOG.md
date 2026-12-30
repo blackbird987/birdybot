@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- **Claude Code no longer sends usage statistics or crash reports from the sessions the bot starts.** Nothing here needed them. To turn them back on, put the settings in `.env` with an empty value (see `.env.example`).
+- **A session cannot send mail through the Gmail connector.** Sending, replying and forwarding are closed in every mode, because a mail is always a draft first. Reading and drafting work as before.
+
 ### Fixed
 - **The check after a restart no longer calls a healthy bot down when its log just rolled over.** It reads the previous log file as well, and a start that did not come up is no longer judged by the one before it.
 
