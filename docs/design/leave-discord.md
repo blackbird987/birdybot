@@ -83,10 +83,13 @@ scripted push service receives and decrypts the test ping. Then the owner's two 
      wins over the environment, so a copy in another folder would come up empty.
    - It never throws away a commit or an uncommitted change in the main checkout, and master stays checked out.
    - The bot that comes up tells the owner, and the run stops there.
-2. **A wake that comes due between two steps of a chain** holds up every schedule, wake and watch of all threads until that
-   chain ends (`app.on_self_wake` only looks at a running instance, then `_replay_to_thread` waits on the channel lock,
-   and `scheduler._execute_schedule` awaits it inline). It has to answer "busy" when the lock is held, like
-   `app_actions._on_offer` does.
+2. **One wake holds up every other.** The scheduler waits for the whole turn of a wake or schedule before it looks at the next
+   one (`scheduler._check_schedules` awaits `_execute_schedule`, that awaits `_replay_to_thread`, and that the turn), and it
+   looks at no watch in that time either. Seen on 30 December at 07:00: the wake of one project's night work ran, and two
+   wakes of other threads, due since 05:44 and 05:54, waited for it to finish. Each due wake starts on its own, never twice
+   (`firing_wakes` knows which are on their way), and a normal limit on what runs at once stays. Worst case today: a wake that
+   comes due between two steps of a chain waits on the channel lock until that chain ends, because `app.on_self_wake` only
+   looks at a running instance. It has to answer "busy" when the lock is held, like `app_actions._on_offer` does.
 3. **A first post to Discord that fails** leaves the run marked as working for ever (`query.py` around 466,
    `step_spawn.py` around 322 and 420). The run goes on, or ends as failed, but never stays.
 4. **A restart request belongs to the thread that wrote it.** `lifecycle.check_reboot_request` gives it the thread of
