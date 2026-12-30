@@ -1,18 +1,21 @@
 import { Ellipsis, GitMerge, Hourglass, Split, Square } from "lucide-react";
-import { createContext, type ReactNode, type Ref, use, useEffect, useRef } from "react";
+import { createContext, type ReactNode, type Ref, use, useEffect, useRef, useState } from "react";
 import type { BranchAction, ItemAction, MoreAction, RestingItem, SessionAction, ThreadActions, WaitingItem } from "../../contract";
 import { askAgain, type ThreadView, useData } from "../lib/data";
-import { CLOSE_ANYWAY, HELD_START, ITEM, SESSION } from "../lib/doing";
+import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, MARK, RENAME, SESSION } from "../lib/doing";
 import { LoginContext, onlySample } from "../lib/login";
 import { NoteContext, useHere, useLeave } from "../lib/note";
 import { expectRestart } from "../lib/restart";
 import { restText } from "../lib/resting";
 import { threadHref } from "../lib/router";
+import { named } from "../lib/several";
 import { cn } from "../lib/utils";
 import { waitingText } from "../lib/waiting";
 import { type Act, type Acting, attemptOf, CARD, isGoing, NEED, type Offer, type Option, Options, useActing } from "./acting";
+import { AlsoClose, type Closable, useClose } from "./closing";
 import { ItemFacts } from "./item-facts";
 import type { Heading } from "./links";
+import { Rename } from "./rename";
 import { Sheet, useSheet } from "./sheet";
 import { type Status, StatusIcon, statusOf, waitingStatus } from "./status";
 import { Button } from "./ui/button";
@@ -50,6 +53,8 @@ export const sessionOffer = (actions: ThreadActions): Offer<SessionAction> => ({
 /** The page of a session, for `useSessionAct`. A list has none: there you stay where you are. */
 interface OwnPage {
   refresh: (() => void) | undefined;
+  /** For closing it. `left`: something is left undone by that, and it was said. `also`: go along with it. */
+  closing?: { left: boolean; also: readonly Closable[] };
 }
 
 /**
@@ -61,9 +66,16 @@ export function useSessionAct(session: Heading | null, page?: OwnPage): Act<Sess
   const show = use(NoteContext);
   const here = useHere();
   const leave = useLeave();
+  const close = useClose();
   return async (tap, { action, target, from, words }) => {
     if (!login || !session) return onlySample();
     const { id, title, repo } = session;
+    if (action === "close") {
+      const { left = false, also = [] } = page?.closing ?? {};
+      const closed = await close([{ id, title, target, confirmed: left }, ...also], tap).finally(() => page?.refresh?.());
+      if (page && closed.includes(id)) leave();
+      return;
+    }
     const { thread_id: to, at } = await login.act(id, tap, { action, target, from: from ?? null }).finally(() => {
       page?.refresh?.();
       askAgain();
@@ -74,8 +86,10 @@ export function useSessionAct(session: Heading | null, page?: OwnPage): Act<Sess
       return;
     }
     if (words.works) login.outbox.went({ threadId: id, title, repo, at });
-    const over = words.works === true || action === "queue" || action === "close";
-    if (words.done !== undefined && (over || !page)) show({ text: `${title || "This session"} ${words.done}`, href: threadHref(id) });
+    const over = words.works === true || action === "queue";
+    if (words.done !== undefined && (over || !page)) {
+      show({ text: `${title || "This session"} ${words.done}`, href: threadHref(id), ...(over && { done: [id] }) });
+    }
     if (over && page) leave();
   };
 }
@@ -363,15 +377,17 @@ export function BranchFrom({ message }: { message: string }) {
 }
 
 /** What opens a sheet with more to do, at the end of a row or a header. */
-function MoreButton({ label, title, line, acting, options, className }: {
+function MoreButton<A extends string>({ sheet, label, title, line, acting, options, className, children }: {
+  sheet: ReturnType<typeof useSheet>;
   label: string;
   title: string;
   line: string;
-  acting: Acting<SessionAction>;
-  options: readonly Option<SessionAction>[];
+  acting: Acting<A>;
+  options: readonly Option<A>[];
   className?: string;
+  /** In place of the options, for the one that opened it. */
+  children?: ReactNode;
 }) {
-  const sheet = useSheet();
   return (
     <>
       <Button
@@ -385,9 +401,7 @@ function MoreButton({ label, title, line, acting, options, className }: {
         <Ellipsis aria-hidden />
       </Button>
       <Sheet dialog={sheet.dialog} title={title} line={line} close={sheet.close}>
-        {sheet.opened > 0 && (
-          <Options key={sheet.opened} acting={acting} options={options} rows />
-        )}
+        {sheet.opened > 0 && (children || <Options key={sheet.opened} acting={acting} options={options} rows />)}
       </Sheet>
     </>
   );
@@ -399,39 +413,101 @@ const leftOpen = ({ open, branch }: ThreadActions): string[] => [
   ...open,
 ];
 
+type Mark = keyof typeof MARK;
+type MenuAction = SessionAction | Mark | "rename";
+const isMark = (action: MenuAction): action is Mark => action in MARK;
+
 /** What can be done to a whole session, whatever is going on in it. */
-export function SessionMenu({ session, actions, refresh }: { session: Heading; actions: ThreadActions; refresh: (() => void) | undefined }) {
-  const act = useSessionAct(session, { refresh });
-  const acting = useActing(act, sessionOffer(actions));
+export function SessionMenu({ session, pinned, actions, refresh }: {
+  session: Heading;
+  pinned: boolean;
+  actions: ThreadActions;
+  refresh: (() => void) | undefined;
+}) {
+  const login = use(LoginContext);
+  const show = use(NoteContext);
+  const sheet = useSheet();
+  const { id: thread, title } = session;
+  const { started } = actions;
+  const [along, setAlong] = useState(true);
+  /** The opening of the sheet in which it is given a name. The next one starts with the options. */
+  const [naming, setNaming] = useState(0);
   const left = leftOpen(actions);
-  const options = offered(actions.can, { branch: SESSION.branch, close: SESSION.close }).map((option) =>
-    option.action === "close" && left.length > 0
+  const also = along ? started.map(({ thread: id, target, title }) => ({ id, target, title })) : [];
+  const toSession = useSessionAct(session, { refresh, closing: { left: left.length > 0, also } });
+  const mark = pinned ? "unpin" : "pin";
+  const act: Act<MenuAction> = async (tap, option) => {
+    const { action } = option;
+    // That one is done from its own field.
+    if (action === "rename") return;
+    if (!isMark(action)) return toSession(tap, { ...option, action });
+    if (!login) return onlySample();
+    await login.pin(thread, tap, action === "pin").finally(() => {
+      refresh?.();
+      askAgain();
+    });
+    sheet.close();
+    show({ text: `${named(title)} is ${action === "pin" ? "pinned" : "not pinned any more"}` });
+  };
+  const offer = sessionOffer(actions);
+  const acting = useActing<MenuAction>(act, {
+    // The pin is not part of what can be done, so that alone does not say it changed.
+    said: `${pinned}:${JSON.stringify(actions)}`,
+    busy: (action) => action !== "rename" && !isMark(action) && offer.busy(action),
+    target: (action, from) => (action === "rename" || isMark(action) ? (action === mark ? thread : null) : offer.target(action, from)),
+  });
+  const can = offered(actions.can, { branch: SESSION.branch, close: SESSION.close }).map((option) =>
+    option.action === "close" && left.length + started.length > 0
       ? {
           ...option,
           confirm: {
-            ...CLOSE_ANYWAY,
+            ...(left.length > 0 ? CLOSE_ANYWAY : CLOSE_FAMILY),
             more: (
               <>
-                <p>This is still open:</p>
-                <ul className="list-disc space-y-1 ps-5">
-                  {left.map((line, n) => (
-                    <li key={n}>{line}</li>
-                  ))}
-                </ul>
+                {left.length > 0 && (
+                  <>
+                    <p>This is still open:</p>
+                    <ul className="list-disc space-y-1 ps-5">
+                      {left.map((line, n) => (
+                        <li key={n}>{line}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {started.length > 0 && <AlsoClose started={started} checked={along} onChange={setAlong} />}
               </>
             ),
           },
         }
       : option,
   );
-  if (options.length === 0) return null;
-  return <MoreButton label="More" title={session.title} line={session.repo} acting={acting} options={options} className="-me-2" />;
+  const options: Option<MenuAction>[] = [
+    { action: mark, target: thread, words: MARK[mark] },
+    { action: "rename", target: thread, words: RENAME, open: () => setNaming(sheet.opened) },
+    ...can,
+  ];
+  return (
+    <MoreButton sheet={sheet} label="More" title={title} line={session.repo} acting={acting} options={options} className="-me-2">
+      {naming > 0 && naming === sheet.opened && (
+        <Rename
+          id={thread}
+          title={title}
+          onDone={() => {
+            refresh?.();
+            sheet.close();
+          }}
+          onCancel={sheet.close}
+        />
+      )}
+    </MoreButton>
+  );
 }
 
 /** The same for a session that waits, from its row in a list. */
 export function WaitMenu({ item }: { item: RestingItem }) {
   const { id: target, thread_id: id, title, repo, can } = item;
   const now = useData().now();
+  const sheet = useSheet();
   const act = useSessionAct({ id, title, repo });
   const acting = useActing<SessionAction>(act, {
     said: item,
@@ -442,6 +518,7 @@ export function WaitMenu({ item }: { item: RestingItem }) {
   const words = waitWords(item);
   return (
     <MoreButton
+      sheet={sheet}
       label={`Options: ${title || "this session"}`}
       title={title || "This session"}
       line={restText(item, now)}

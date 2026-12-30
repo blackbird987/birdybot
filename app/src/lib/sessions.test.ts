@@ -3,15 +3,15 @@ import type {
   ActiveSessions, FamilySummary, LiveSession, ParentLink, RestingItem, SnoozedItem, ThreadState, ThreadSummary, WaitingItem,
 } from "../../contract";
 import { NOW } from "../../fixtures/build";
-import { doneMembers, repoPage } from "../../fixtures/home";
+import { doneMembers, repoPage, summaries } from "../../fixtures/home";
 import {
-  doneByRepo, emptyInbox, type Entry, familyRounds, familyText, groupSessions, INBOX_FOR, isFamilyActive, noticesText, restingText,
+  doneByRepo, emptyInbox, type Entry, entryOf, familyRounds, familyText, groupSessions, INBOX_FOR, isFamilyActive, noticesText, restingText,
   roundIn, sortMembers, workingText,
 } from "./sessions";
 
 const thread = (id: string, state: ThreadState = "completed", more: Partial<ThreadSummary> = {}): ThreadSummary => ({
   id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW,
-  pinned: false, parent: null, ...more,
+  pinned: false, pinned_at: null, target: `q-${id}`, parent: null, ...more,
 });
 const child = (id: string, round: number | null, state?: ThreadState, repo = "harbor"): ThreadSummary => {
   const link: ParentLink["link"] = round === null ? "branch" : "spawn";
@@ -19,7 +19,7 @@ const child = (id: string, round: number | null, state?: ThreadState, repo = "ha
 };
 const waits = (threadId: string | null, kind: string, ago = 60): WaitingItem => ({
   kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "",
-  since: NOW - ago, back_at: null, hidden: false, actions: [], about: [], stamp: null, busy: false,
+  since: NOW - ago, back_at: null, target: null, hidden: false, actions: [], about: [], stamp: null, busy: false,
 });
 const runs = (threadId: string, ago = 60, headline = ""): LiveSession => ({
   instance_id: `q-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, headline, activity: "",
@@ -47,7 +47,7 @@ const rests = (threadId: string, until: number | null = NOW + 3600, more: Partia
   id: `w-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, why: "wake", what: "", since: NOW - 60, until, count: 0, can: [], ...more,
 });
 /** Put off for an hour. */
-const off = (threadId: string, kind = "your_turn", ago = 60): SnoozedItem => ({ ...waits(threadId, kind, ago), until: NOW + 3600 });
+const off = (threadId: string, kind = "your_turn", ago = 60): SnoozedItem => ({ ...waits(threadId, kind, ago), until: NOW + 3600, when_short: false });
 
 describe("which group a session is in", () => {
   it("what asks and what is answered in one list, the newest first", () => {
@@ -99,6 +99,14 @@ describe("which group a session is in", () => {
   });
   it("one that waits for its place counts as working", () => {
     expect(group({ running: [{ ...runs("7"), state: "queued" }] })).toEqual({ ...NONE, working: ["7"] });
+  });
+  it("a project's page keeps the pinned ones together, the one pinned first on top", () => {
+    const threads = ["7", "8", "9", "10"].map((id, n) => thread(id, "completed", { pinned: true, pinned_at: NOW - n }));
+    const page = { ...NOTHING, running: [runs("8")], waiting: [waits("9", "input")], resting: [] };
+    const groups = groupSessions(page, threads, true);
+    expect(groups.pinned.map(({ key }) => key)).toEqual(["10", "8", "7"]);
+    expect(groups.inbox.map(({ key }) => key)).toEqual(["9"]);
+    expect(groups.working).toEqual([]);
   });
   it("a pinned one has its own when nothing is going on", () => {
     const threads = [thread("7", "completed", { pinned: true }), thread("8", "running", { pinned: true }), thread("9")];
@@ -268,4 +276,20 @@ it.each(["tide-tables", "harbor", "moss-atlas", "copper-fox", "paper-lantern", "
   const inFamily = rows.flatMap((e) => (e.family ? [...e.family.active, ...doneMembers(e.family)] : [])).map((t) => t.id);
   const ids = [...rows.map((e) => e.key), ...inFamily, ...page.archive.map((e) => e.thread.id)];
   expect(ids.filter((id, n) => ids.indexOf(id) !== n)).toEqual([]);
+});
+
+describe("one session by itself", () => {
+  it("is the same row as in the list, for one without a family", () => {
+    const page = repoPage("harbor")!;
+    const { inbox, working, resting } = groupSessions(page);
+    let checked = 0;
+    for (const entry of [...inbox, ...working, ...resting]) {
+      const thread = summaries.find(({ id }) => id === entry.key);
+      if (!thread || entry.family) continue;
+      const { waiting, live, resting: later } = entryOf(page, thread);
+      expect({ waiting, live, resting: later }).toEqual({ waiting: entry.waiting, live: entry.live, resting: entry.resting });
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThan(1);
+  });
 });

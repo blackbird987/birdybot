@@ -4,6 +4,7 @@ import type { HomeResponse } from "../../contract";
 import { useHome } from "../lib/data";
 import { layOverHome } from "../lib/overlay";
 import { usePageMemory } from "../lib/pages";
+import { INBOX_LIST, useFrozen } from "../lib/picking";
 import { homeHref, type Route } from "../lib/router";
 import { emptyInbox, groupSessions, noticesText } from "../lib/sessions";
 import { cn } from "../lib/utils";
@@ -15,6 +16,7 @@ import { NewVersion } from "./new-version";
 import { useOnItsWay, useStuck } from "./not-sent";
 import { Content } from "./page";
 import { Empty } from "./panel";
+import { PickBar } from "./picking";
 import { StatusIcon, waitingStatus } from "./status";
 
 /** The list scrolls by itself, and is where it was when it comes back. */
@@ -55,7 +57,8 @@ function Head({ home, atHome }: { home: HomeResponse | null; atHome: boolean }) 
   );
 }
 
-function List({ home }: { home: HomeResponse }) {
+function List({ home: answer }: { home: HomeResponse }) {
+  const home = useFrozen(INBOX_LIST, answer);
   const groups = groupSessions(home);
   const empty = emptyInbox(groups, useStuck().length);
   return (
@@ -85,15 +88,19 @@ export function Sidebar({ route }: { route: Route }) {
       aria-label="Sessions"
       {...own}
       className={cn(
-        "sticky top-0 h-dvh w-[22rem] shrink-0 self-start overflow-x-clip overflow-y-auto overscroll-contain border-e pb-6",
+        "sticky top-0 h-dvh w-[22rem] shrink-0 self-start overflow-x-clip overflow-y-auto overscroll-contain border-e",
         "[scrollbar-width:thin] scroll-pt-20 scroll-pb-6",
       )}
     >
       <StillContext value={true}>
         <OpenContext value={route.page === "thread" ? route.id : null}>
-          <Head home={now.state === "ready" ? now.value : null} atHome={route.page === "home"} />
-          <NewVersion />
-          <Content loaded={now}>{(home) => <List home={home} />}</Content>
+          {/* As high as what is around it, so the bar is at the bottom under a short list too. */}
+          <div className="min-h-full pb-6">
+            <Head home={now.state === "ready" ? now.value : null} atHome={route.page === "home"} />
+            <NewVersion />
+            <Content loaded={now}>{(home) => <List home={home} />}</Content>
+          </div>
+          <PickBar beside />
         </OpenContext>
       </StillContext>
     </nav>

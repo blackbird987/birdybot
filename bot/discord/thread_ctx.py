@@ -18,11 +18,12 @@ from bot import config, reboot_requests
 from bot.discord import channels
 from bot.discord.access import AccessResult, load_access_config
 from bot.discord import idle as idle_mod
-from bot.discord import spawn_colors
+from bot.discord import spawn_colors, thread_names
 from bot.discord.forums import ThreadInfo
 from bot.engine import commands, cut_off
 from bot.platform.base import THREAD_SETTINGS, RequestContext, SpawnArgs, SpawnResult
 from bot.platform.modes import cap_mode
+from bot.store import event_log
 
 log = logging.getLogger(__name__)
 
@@ -326,27 +327,19 @@ class ThreadContextMixin:
             # Rename the family root to prepend the square emoji. A /spawn
             # event implies activity, so we treat the rename as a wake: any
             # existing 💤 prefix is dropped, and only the color square remains.
-            # Reuses the _name_editing guard to not race _generate_smart_title.
             if assigned_slot is not None and root_id is not None:
-                square = spawn_colors.prefix_for_root(assigned_slot)
                 root_channel = _bot.get_channel(int(root_id))
                 if isinstance(root_channel, discord.Thread):
-                    _is_sleeping, bare_topic = channels.parse_thread_name(root_channel.name)
-                    new_root_name = f"{square} {bare_topic}"[:100]
-                    if root_channel.name != new_root_name and root_id not in _bot._name_editing:
-                        _bot._name_editing.add(root_id)
-                        try:
-                            await root_channel.edit(name=new_root_name)
-                            # Activity implies awake — cancel any pending sleep
-                            # timer so it doesn't immediately reapply 💤.
+                    try:
+                        # Activity implies awake: cancel any pending sleep
+                        # timer so it doesn't immediately reapply 💤.
+                        if await thread_names.write(_bot, root_channel, sleeping=False):
                             idle_mod.cancel_sleep(_bot, root_id)
-                        except Exception:
-                            log.warning(
-                                "Failed to prepend spawn-color square to root thread %s",
-                                root_id, exc_info=True,
-                            )
-                        finally:
-                            _bot._name_editing.discard(root_id)
+                    except Exception:
+                        log.warning(
+                            "Failed to prepend spawn-color square to root thread %s",
+                            root_id, exc_info=True,
+                        )
 
             thread = await _bot._forums.get_or_create_session_thread(
                 args.repo,
@@ -637,8 +630,9 @@ class ThreadContextMixin:
         # classified these as queued, and "Run now" clicks have already been
         # consented to.  Re-prompting would loop.
         ctx.offer_usage_limit_choice = None
-        await commands.on_text(ctx, prompt)
-        await self._after_turn(ctx, channel_id, dashboard=False)
+        with event_log.of_run():
+            await commands.on_text(ctx, prompt)
+            await self._after_turn(ctx, channel_id, dashboard=False)
         return True
 
     async def _wait_for_ready(self, label: str) -> None:

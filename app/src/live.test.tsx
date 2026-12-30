@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
-  ActionRequest, BranchAction, HoldAnswerRequest, HoldQuestion, PickRequest, SayRequest, SnoozeRequest, ThreadResponse,
+  ActionRequest, BranchAction, HoldAnswerRequest, HoldQuestion, PickRequest, PutOffRequest, SayRequest, ThreadResponse,
 } from "../contract";
 import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
@@ -11,12 +11,13 @@ import { settings } from "../fixtures/settings";
 import { App } from "./app";
 import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
-import { backAt, laterOptions } from "./lib/later";
+import { backAt, laterOptions, momentOf, ownTime, SHORT_LIST, whenShort } from "./lib/later";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
 import { askHref, devicesHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
 import { computer } from "./test-media";
+import { groupSessions } from "./lib/sessions";
 
 /** The app on a bot that answers, refuses, changes and disappears. */
 
@@ -102,16 +103,17 @@ describe("the client", () => {
 
   it("gives back the same object when nothing changed", async () => {
     let version = 1;
+    const body = () => ({ version, pinned: [], inbox: 0, actions: { started: [] } });
     handler = (_, init) => {
       const etag = `"${version}"`;
-      return init.headers["If-None-Match"] === etag ? { status: 304, headers: { ETag: etag } } : { body: { version }, headers: { ETag: etag } };
+      return init.headers["If-None-Match"] === etag ? { status: 304, headers: { ETag: etag } } : { body: body(), headers: { ETag: etag } };
     };
     const { data } = paired();
     const first = await data.home("busy");
     expect(calls[0]!.init.headers).not.toHaveProperty("If-None-Match");
     expect(await data.home("busy")).toBe(first);
     version = 2;
-    expect(await data.home("busy")).toEqual({ version: 2 });
+    expect(await data.home("busy")).toEqual(body());
     expect(await data.home("busy")).not.toBe(first);
     // An older page never changes under the same address, so it is not kept.
     await data.thread("1", { before: 5 });
@@ -119,11 +121,30 @@ describe("the client", () => {
     expect(calls.at(-1)!.init.headers).not.toHaveProperty("If-None-Match");
   });
 
+  it("reads the answers of a bot that went back to an earlier version", async () => {
+    const { pinned: _pinned, inbox: _inbox, ...home } = busyHome;
+    handler = async (path, init) => {
+      if (init.headers["If-None-Match"]) return { status: 304 };
+      const headers = { ETag: '"1"' };
+      if (path === "home") return { body: home, headers };
+      const thread = (await fixtureData.thread(TALK.id, { limit: 300 }))!;
+      const { started: _started, ...actions } = thread.actions;
+      return { body: { ...thread, actions }, headers };
+    };
+    const { data } = paired();
+    const first = await data.home("busy");
+    expect([first.pinned, first.inbox]).toEqual([[], 0]);
+    expect(await data.home("busy")).toBe(first);
+    const thread = await data.thread(TALK.id, { limit: 300 });
+    expect(thread!.actions.started).toEqual([]);
+    expect(await data.thread(TALK.id, { limit: 300 })).toBe(thread);
+  });
+
   it("says of a list that did not change that it still holds now", async () => {
     let at = NOW;
     handler = (_, init) => {
       const headers = { ETag: '"1"', Date: new Date(at * 1000).toUTCString() };
-      return init.headers["If-None-Match"] ? { status: 304, headers } : { body: { ...busyHome, generated_at: NOW }, headers };
+      return init.headers["If-None-Match"] ? { status: 304, headers } : { body: { ...busyHome, actions: { started: [] }, generated_at: NOW }, headers };
     };
     const { data } = paired();
     const first = await data.home("busy");
@@ -144,9 +165,11 @@ describe("the client", () => {
     await data.family("12", { round: null });
     await data.family("12", { round: 2, cursor: "17.5~9" });
     await data.archive("a/b c", "17.5~9");
+    await data.latest("a/b c");
     expect(calls.map((c) => c.path)).toEqual([
       "threads/12?limit=300", "threads/12?before=40&limit=300", "threads/12/family?round=none",
       "threads/12/family?round=2&cursor=17.5%7E9", "repos/a%2Fb%20c/archive?cursor=17.5%7E9",
+      "repos/a%2Fb%20c/latest",
     ]);
   });
 
@@ -496,7 +519,7 @@ describe("a list in pages", () => {
   });
 });
 
-type Told = SayRequest & PickRequest & ActionRequest & SnoozeRequest & HoldAnswerRequest;
+type Told = SayRequest & PickRequest & ActionRequest & PutOffRequest & HoldAnswerRequest;
 /** A session on a bot that takes messages, unless `answer` says otherwise. */
 function session(answer: (path: string, body: Told) => Answer | Promise<Answer> = () => sent) {
   const thread = talk();
@@ -879,7 +902,9 @@ describe("writing to a session", () => {
       expect(noteText()).toContain(`Sent to ${TALK.title}`);
       const link = () => screen.queryAllByRole("link", { name: "Open" });
       expect(link().map((a) => a.getAttribute("href"))).toEqual([threadHref(TALK.id)]);
-      await act(() => vi.advanceTimersByTimeAsync(5_000));
+      // As long as one with Undo: there is something to tap on it that is only here.
+      expect(screen.getByRole("link", { name: /^Next: / })).toBeTruthy();
+      await act(() => vi.advanceTimersByTimeAsync(9_000));
       expect(link()).toHaveLength(1);
       await act(() => vi.advanceTimersByTimeAsync(1_500));
       expect(link()).toHaveLength(0);
@@ -1675,20 +1700,83 @@ describe("merge, discard and stop", () => {
   });
 });
 
+describe("on to the next one", () => {
+  const next = () => screen.queryByRole("link", { name: /^Next: / });
+  const groups = groupSessions(busyHome).inbox.flatMap(({ waiting }) => waiting.slice(0, 1));
+  const [first, second] = groups;
+
+  it("leads from what you sent to what is first in the inbox, and asks the bot nothing for it", async () => {
+    session();
+    await enter();
+    say("Go on");
+    await home();
+    await waitFor(() => expect(next()!.textContent).toBe(`Next: ${first!.title}`));
+    expect(next()!.getAttribute("href")).toBe(threadHref(first!.thread_id!));
+    fireEvent.click(next()!);
+    await waitFor(() => expect(window.location.hash).toBe(threadHref(first!.thread_id!)));
+    expect(next()).toBeNull();
+  });
+
+  it("does not point to the page you are on already", async () => {
+    session();
+    await enter();
+    say("Go on");
+    await home();
+    await waitFor(() => expect(next()).toBeTruthy());
+    act(() => {
+      window.location.hash = threadHref(first!.thread_id!);
+    });
+    await waitFor(() => expect(next()).toBeNull());
+    expect(noteText().join(" ")).toContain(TALK.title);
+  });
+
+  it("is never the one that was just dealt with, and is it again after Undo", async () => {
+    const it = session((_path, { threads: put, until }) => ({ body: { put, until, stayed: [] } }));
+    start(homeHref(), paired());
+    await home();
+    const later = async (title: string) => {
+      fireEvent.click(screen.getAllByRole("button", { name: `Later: ${title}` })[0]!);
+      const [when] = laterOptions(NOW);
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: new RegExp(`^${when!.name}`) }));
+      await waitFor(() => expect(next()).toBeTruthy());
+    };
+    await later(first!.title);
+    expect(next()!.textContent).toBe(`Next: ${second!.title}`);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(it.told).toHaveLength(2));
+    expect(next()).toBeNull();
+    await later(second!.title);
+    expect(next()!.textContent).toBe(`Next: ${first!.title}`);
+  });
+
+  it("is not there when nothing else waits, and not on what did not work", async () => {
+    session(() => refuse(400, "bad_request", "No."));
+    const talk = handler;
+    handler = (path, init) => (path === "home" ? { body: { ...busyHome, waiting: [], families: [] } } : talk(path, init));
+    start(threadHref(TALK.id), paired());
+    await screen.findByRole("heading", { level: 1 });
+    say("Go on");
+    await waitFor(() => expect(noteText()).toContain(`Not sent to ${TALK.title}`));
+    expect(next()).toBeNull();
+  });
+});
+
 describe("putting a session off", () => {
   const ID = expect.stringMatching(/^[0-9a-f]{32}$/) as string;
-  const path = `threads/${TALK.id}/snooze`;
+  const path = "sessions/snooze";
+  const threads = [TALK.id];
   const [hour] = laterOptions(NOW);
   const morning = laterOptions(NOW).at(-1)!;
-  const inbox = { actions: { ...NO_ACTIONS, later: { until: null } } };
-  const off = (until: number) => ({ actions: { ...NO_ACTIONS, later: { until } } });
+  const inbox = { actions: { ...NO_ACTIONS, later: { until: null, when_short: false } } };
+  const off = (until: number, when_short = false) => ({ actions: { ...NO_ACTIONS, later: { until, when_short } } });
+  const puts = (_path: string, { threads: put, until }: Told): Answer => ({ body: { put, until, stayed: [] } });
   const sheet = () => screen.getByRole("dialog");
   const pick = (name: string) => fireEvent.click(within(sheet()).getByRole("button", { name: new RegExp(`^${name}`) }));
   const later = (title = TALK.title) => fireEvent.click(screen.getByRole("button", { name: `Later: ${title}` }));
   const undo = () => fireEvent.click(screen.getByRole("button", { name: "Undo" }));
 
   it("says when each one is, takes you back, and can be undone", async () => {
-    const it = session();
+    const it = session(puts);
     it.says(inbox);
     await enter();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -1701,18 +1789,18 @@ describe("putting a session off", () => {
     pick(morning.name);
     await home();
     expect(window.location.hash).toBe(homeHref());
-    expect(it.told).toEqual([{ path, id: ID, until: morning.until }]);
+    expect(it.told).toEqual([{ path, id: ID, threads, until: morning.until }]);
     expect(noteText()).toContain(`${TALK.title} comes back ${backAt(morning.until, NOW)}`);
     undo();
     await waitFor(() => expect(noteText()).toContain(`${TALK.title} is back in the inbox`));
-    expect(it.told[1]).toEqual({ path, id: ID, until: null });
+    expect(it.told[1]).toEqual({ path, id: ID, threads, until: null });
     expect(it.told[1]!.id).not.toBe(it.told[0]!.id);
     // Undoing that is just doing it again.
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
   });
 
   it("is where you change it too, and undo then means the time it had", async () => {
-    const it = session();
+    const it = session(puts);
     const before = NOW + 5 * 3600;
     it.says(off(before));
     await enter();
@@ -1734,8 +1822,8 @@ describe("putting a session off", () => {
   });
 
   it("says why it was refused, and stays", async () => {
-    const RUNS = "This session is running, so there is nothing to put off.";
-    const it = session(() => refuse(409, "stale", RUNS));
+    const RUNS = "It is working, so there is nothing to put off.";
+    const it = session((_path, { until }) => ({ body: { put: [], until, stayed: [{ thread: TALK.id, title: TALK.title, why: "It is working" }] } }));
     it.says(inbox);
     await enter();
     later();
@@ -1755,21 +1843,68 @@ describe("putting a session off", () => {
     later();
     pick(morning.name);
     await within(sheet()).findByText(UNKNOWN);
-    it.reply(() => sent);
+    it.reply(puts);
     pick(morning.name);
     await home();
     expect(it.told).toHaveLength(2);
     expect(it.told[1]).toEqual(it.told[0]);
   });
 
+  it("can be until the list is short, or until a time of your own", async () => {
+    const it = session(puts);
+    it.says(inbox);
+    const usually = handler;
+    let left = SHORT_LIST + 2;
+    handler = (path, init) => (path === "home" ? { body: { ...busyHome, inbox: left } } : usually(path, init));
+    start(homeHref(), paired());
+    await home();
+    await open();
+    later();
+    pick("When my list is short");
+    await home();
+    expect(it.told).toEqual([{ path, id: ID, threads, until: whenShort(NOW).until, when_short: true }]);
+    expect(noteText()).toContain(`${TALK.title} comes back when your list is short`);
+
+    // Moved to a time of its own, and with Undo it waits for the list again.
+    it.says(off(NOW + 14 * 86_400, true));
+    await open();
+    later();
+    expect(within(sheet()).getByRole("heading").textContent).toContain("when your list is short");
+    expect(within(sheet()).queryByRole("button", { name: /^When my list/ })).toBeNull();
+    const own = within(sheet()).getByLabelText<HTMLInputElement>("A time of your own");
+    const put = () => within(sheet()).getByRole<HTMLButtonElement>("button", { name: "Put off" });
+    expect(momentOf(own.value, NOW)).not.toBeNull();
+    for (const wrong of ["", "2020-01-01T09:00", "2099-01-01T09:00"]) {
+      fireEvent.change(own, { target: { value: wrong } });
+      expect(put().disabled, wrong).toBe(true);
+    }
+    fireEvent.change(own, { target: { value: ownTime(NOW).first } });
+    fireEvent.click(put());
+    await home();
+    expect(it.told[1]).toEqual({ path, id: ID, threads, until: momentOf(ownTime(NOW).first, NOW) });
+    undo();
+    await waitFor(() => expect(it.told).toHaveLength(3));
+    expect(it.told[2]).toEqual({ path, id: ID, threads, until: NOW + 14 * 86_400, when_short: true });
+
+    // It would be back in a minute.
+    left = SHORT_LIST + 1;
+    it.says(inbox);
+    cleanup();
+    start(homeHref(), paired());
+    await home();
+    await open();
+    later();
+    expect(within(sheet()).queryByRole("button", { name: /^When my list/ })).toBeNull();
+  });
+
   it("is not there for a session that has nothing to put off", async () => {
-    session();
+    session(puts);
     await enter();
     expect(screen.queryByRole("button", { name: /^Later/ })).toBeNull();
   });
 
   it("is on every card and row of the inbox, for the one that asks", async () => {
-    const it = session();
+    const it = session(puts);
     const { parent, active } = busyHome.families[0]!;
     const member = active.find((t) => t.id !== parent.id)!;
     const asker = busyHome.waiting.find((w) => w.kind === "question")!;
@@ -1786,11 +1921,11 @@ describe("putting a session off", () => {
     await home();
     expect(screen.getAllByRole("button", { name: /^Later/ }).map((b) => b.getAttribute("aria-label")).sort())
       .toEqual([`Later: ${member.title}`, `Later: ${TALK.title}`].sort());
-    page = { ...page, waiting: waiting.slice(1), snoozed: [{ ...waiting[0]!, until: hour!.until }, other!] };
+    page = { ...page, waiting: waiting.slice(1), snoozed: [{ ...waiting[0]!, until: hour!.until, when_short: false }, other!] };
     later(member.title);
     pick(hour!.name);
     // The member that asks, and not its family.
-    await waitFor(() => expect(it.told).toEqual([{ path: `threads/${member.id}/snooze`, id: ID, until: hour!.until }]));
+    await waitFor(() => expect(it.told).toEqual([{ path, id: ID, threads: [member.id], until: hour!.until }]));
     // At once, without waiting for the next round.
     const line = await screen.findByRole("button", { name: "2 snoozed" });
     expect(screen.queryByRole("button", { name: `Later: ${member.title}` })).toBeNull();
@@ -1798,6 +1933,6 @@ describe("putting a session off", () => {
     page = { ...page, snoozed: [other!] };
     fireEvent.click(screen.getByRole("button", { name: `Back to inbox: ${member.title}` }));
     await screen.findByRole("button", { name: "1 snoozed" });
-    expect(it.told[1]).toEqual({ path: `threads/${member.id}/snooze`, id: ID, until: null });
+    expect(it.told[1]).toEqual({ path, id: ID, threads: [member.id], until: null });
   });
 });

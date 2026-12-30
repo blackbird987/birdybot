@@ -15,8 +15,9 @@ from typing import Any, Literal
 
 from bot import auto_update, replay_queue, vault
 from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import live_state, peer_questions, usage_brake
+from bot.engine import live_state, owner_marks, peer_questions, usage_brake
 from bot.engine.branch_actions import branches_in_flight
+from bot.engine.owner_marks import Marks
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
 from bot.engine.watches import label_of
 from bot.platform.base import HUMAN_SOURCES
@@ -44,6 +45,7 @@ class Run:
     summary: str
     children: tuple[str, ...]     # the threads this turn started
     answers: tuple[str, ...]      # its messages in Discord that a new session can start from
+    nothing_new: bool = False     # a check that found nothing, which no list counts
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +144,7 @@ class Capture:
     brake: Brake = Brake()
     runs: list[Run] = field(default_factory=list)     # newest first
     recaps: dict[str, dict] = field(default_factory=dict)
+    marks: dict[str, Marks] = field(default_factory=dict)       # what the owner decided, by thread
     chained: frozenset[str] = frozenset()         # sessions with a stored chain
     pending_merges: frozenset[str] = frozenset()  # runs whose merge failed
     in_flight: frozenset[tuple[str, str]] = frozenset()  # (repo, branch) being merged or discarded
@@ -171,6 +174,7 @@ def _run(inst: Any) -> Run:
         created_at=_epoch(inst.created_at), finished_at=_epoch(inst.finished_at),
         summary=inst.summary or "", children=tuple(map(str, inst.spawn_dispatched_thread_ids or ())),
         answers=tuple(map(str, inst.jsonl_uuid_by_msg_id or ())),
+        nothing_new=inst.nothing_new,
     )
 
 
@@ -280,6 +284,7 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         brake=brake,
         runs=[_run(i) for i in instances],
         recaps={str(k): dict(v) for k, v in store.list_recaps().items() if isinstance(v, dict)},
+        marks=owner_marks.read(store),
         chained=frozenset(store.get_all_autopilot_chains()),
         pending_merges=frozenset(store.list_pending_merges()),
         in_flight=branches_in_flight(),

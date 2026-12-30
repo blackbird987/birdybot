@@ -116,6 +116,42 @@ class Question:
     choices: tuple[HoldChoice, ...]
 
 
+@dataclass(frozen=True)
+class ToClose:
+    """One session of a request to close, and the run its Close was offered for."""
+
+    thread_id: str
+    target: str
+    confirmed: bool = False   # they were told what it leaves undone
+
+
+@dataclass(frozen=True)
+class Stayed:
+    """One that was not closed or put off, and why, in words for the owner."""
+
+    thread_id: str
+    title: str
+    why: str
+
+
+@dataclass(frozen=True)
+class Closed:
+    """What came of a request to close some sessions."""
+
+    closed: tuple[str, ...]
+    stayed: tuple[Stayed, ...] = ()
+    undo_until: float | None = None   # None: there is nothing to take back any more
+
+
+@dataclass(frozen=True)
+class PutOff:
+    """What came of a request to put some sessions off, or to have them back."""
+
+    put: tuple[str, ...]
+    stayed: tuple[Stayed, ...] = ()
+    until: float | None = None
+
+
 class NotSent(Exception):
     """Nothing was sent and nothing was started, so the same id may be used
     again. ``code`` is an ``ErrorCode`` of app/contract/api.ts."""
@@ -151,6 +187,15 @@ class Inbox(Protocol):
         is no longer what this would act on. ``message_id`` is the answer to branch
         from. Gives the thread too, a new one for a branch. Raises ``NotSent``."""
 
+    async def close(self, client_id: str, asked: Sequence[ToClose]) -> Closed:
+        """Close these sessions, all in one go. They leave the lists at once, and
+        until ``undo_until`` it can be taken back. One that can't be closed stays,
+        with the reason. The same id gets the same answer. Raises ``NotSent``."""
+
+    async def undo_close(self, client_id: str) -> tuple[str, ...]:
+        """Take the close with this id back, as if it never was. Gives its sessions.
+        ``stale`` when it is too late. Raises ``NotSent``."""
+
     async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None) -> State:
         """The same for what waits for the owner next to the sessions, by the key of
         its ``WaitingItem`` and the ``stamp`` it was shown with. Raises ``NotSent``."""
@@ -169,9 +214,23 @@ class Inbox(Protocol):
         """Put a session off until then, or back in the inbox without a time.
         Nothing is posted and no turn starts. Raises ``NotSent``."""
 
+    async def put_off(self, client_id: str, thread_ids: Sequence[str], until: float | None, *,
+                      when_short: bool = False) -> PutOff:
+        """``snooze`` for some sessions, all in one go. With ``when_short`` they come
+        back one at a time as the inbox gets short, and ``until`` is not looked at.
+        One that can't be put off stays, with the reason. Raises ``NotSent``."""
+
     async def change_settings(self, thread_id: str, client_id: str, chosen: Settings) -> State:
         """Set the mode, effort or model of a session, from its next turn on.
         Nothing is posted and no turn starts. Raises ``NotSent``."""
+
+    async def pin(self, thread_id: str, client_id: str, pinned: bool) -> State:
+        """Keep a session at hand, or not any more. Only the app shows it, nothing
+        is posted and no turn starts. Raises ``NotSent``."""
+
+    async def rename(self, thread_id: str, client_id: str, name: str) -> State:
+        """Give a session a name of the owner's. Discord follows later, nothing
+        is posted and no turn starts. Raises ``NotSent``."""
 
     async def start(self, repo: str, client_id: str,
                     find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:

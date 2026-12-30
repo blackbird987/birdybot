@@ -28,6 +28,7 @@ import discord
 
 from bot import secret_detect, vault
 from bot.app_server.inbox import HoldChoice, Question
+from bot.discord import thread_names
 from bot.discord.access import AccessResult
 from bot.discord.attachments import (
     ATTACH_AUDIO_EXTS,
@@ -396,6 +397,7 @@ async def _rename_thread(bot: ClaudeBot, thread: Any, name: str) -> None:
         await asyncio.sleep(1)
         waited += 1
     bot._name_editing.add(thread_id)
+    thread_names.count_edit(thread_id)   # it goes out whether there is room or not
     try:
         await thread.edit(name=name)
     except Exception as exc:

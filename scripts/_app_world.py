@@ -27,19 +27,20 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from bot import auto_update, config, vault
+from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import (
-    ACTIONS, HELD, SENT, Action, Clip, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, Question, Settings,
-    Start, State, Who,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
+    Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
+from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, peer_questions, snooze
+from bot.engine import live_state, owner_marks, peer_questions, snooze, waiting
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
@@ -161,6 +162,14 @@ class Stage:
             setattr(inst, name, value)
         self.store.update_instance(inst)
         return inst
+
+    def check(self, tid: str, id: str, ago: float, said: str) -> None:  # noqa: A002
+        """A wake that looked and found nothing new: its run, and what it leaves in the log."""
+        self.run(tid, ago=ago, id=id, summary=said, woken=True, nothing_new=True)
+        self.say(tid, "inbound", "Look whether there is an answer.", ago + MIN, source="wake", prompt=True)
+        self.say(tid, "message", "Waking up: look whether there is an answer", ago + MIN, instance_id=id)
+        self.say(tid, "result", said, ago, instance_id=id, status="completed", origin="direct", shape="quiet")
+        self.say(tid, "nothing_new", "", ago, instance_id=id, runs=[id])
 
     def past(self, tid: str, ago: float, status: str = "completed", summary: str = "", **fields: object) -> str:
         """A line in the history, of a run that is not on record any more."""
@@ -333,6 +342,7 @@ class Postbox:
         self.old: dict[str, list[OldMessage]] = {}
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.old_secs = 0.0                                  # how long one page takes
+        self.closings: dict[str, tuple[Closed, dict[str, float | None]]] = {}   # and closed_at before
 
     def _check(self, tid: str, client_id: str) -> None:
         if self.stopped:
@@ -460,6 +470,28 @@ class Postbox:
                         callback=button, label=label)
         return SENT
 
+    async def put_off(self, client_id: str, tids: Sequence[str], until: float | None, *,
+                      when_short: bool = False) -> PutOff:
+        if self.stopped:
+            raise NotSent("unavailable")
+        s, now = self._stage, self._stage.now - self._stage.ago()
+        if until is not None:
+            until = snooze.latest(now) if when_short else until
+            if not now < until <= snooze.latest(now):
+                raise NotSent("bad_request", "Pick a time that is still to come.")
+        asks = {item.thread_id for item in waiting.collect(s.store, s.look().threads, now=now, git=waiting.GitReader())}
+        stayed = () if until is None else tuple(
+            Stayed(tid, s.info(tid)[1].topic, "Nothing in it waits for you") for tid in tids if tid not in asks)
+        put = [tid for tid in tids if tid not in {one.thread_id for one in stayed}]
+        if put and client_id not in self.taken:
+            self._take(put[0], client_id, f"{len(put)} until {until}")
+            for tid in put:
+                if until is None:
+                    snooze.take_back(s.store, tid, now=now)
+                else:
+                    snooze.put_off(s.store, tid, until, now=now, short=when_short)
+        return PutOff(tuple(put), stayed, until if put else None)
+
     async def snooze(self, tid: str, client_id: str, until: float | None) -> State:
         self._check(tid, client_id)
         now = self._stage.now - self._stage.ago()
@@ -482,6 +514,69 @@ class Postbox:
             for name, value in chosen.items():
                 setattr(info, name, value)
         return SENT
+
+    async def pin(self, tid: str, client_id: str, pinned: bool) -> State:
+        self._check(tid, client_id)
+        if client_id not in self.taken:
+            self._take(tid, client_id, "pin" if pinned else "unpin")
+            now = self._stage.now - self._stage.ago()
+            owner_marks.put(self._stage.store, tid, pinned_at=now if pinned else None)
+        return SENT
+
+    async def rename(self, tid: str, client_id: str, name: str) -> State:
+        self._check(tid, client_id)
+        if client_id not in self.taken:
+            if secret_detect.scan(name) or not 0 < len(shown := plain_line(name, 81)) <= 80:
+                raise NotSent("bad_request", "That can't be its name.")
+            self._take(tid, client_id, "name")
+            owner_marks.put(self._stage.store, tid, name=shown)
+        return SENT
+
+    async def close(self, client_id: str, asked: Sequence[ToClose]) -> Closed:
+        async with self._one_act:
+            if self.stopped:
+                raise NotSent("unavailable")
+            if client_id in self.closings:
+                return self.closings[client_id][0]
+            if client_id in self.taken:
+                raise NotSent("bad_request")
+            s, now = self._stage, self._stage.now - self._stage.ago()
+            closed, stayed, cap = {}, [], s.look()
+            source = s.source()
+            for one in asked:
+                try:
+                    page = await source.ask(lambda w, tid=one.thread_id: w.thread(tid, Page([], 0, False, False, 0)))
+                except KeyError:
+                    page = None
+                if page is None:
+                    stayed.append(Stayed(one.thread_id, "", "It is not there any more"))
+                    continue
+                can = page["actions"]
+                why = offers.why_open(offers.ThreadOffers(can["can"]), busy=offers.is_busy(cap, one.thread_id), target=one.target)
+                if why is None and can["branch"] and not one.confirmed:
+                    why = "Its branch is not merged yet"
+                if why:
+                    stayed.append(Stayed(one.thread_id, page["thread"]["title"], why))
+                    continue
+                closed[one.thread_id] = owner_marks.of(s.store, one.thread_id).closed_at
+                owner_marks.put(s.store, one.thread_id, closed_at=now)
+            source.stop()
+            until = now + snooze.UNDO_SECS if closed else None
+            done = Closed(tuple(closed), tuple(stayed), until)
+            if closed:
+                self._take(next(iter(closed)), client_id, f"close {len(closed)}")
+                self.closings[client_id] = (done, closed)
+            return done
+
+    async def undo_close(self, client_id: str) -> tuple[str, ...]:
+        if self.stopped:
+            raise NotSent("unavailable")
+        done, before = self.closings.get(client_id, (None, {}))
+        if done is None or self._stage.now - self._stage.ago() > done.undo_until:
+            raise NotSent("stale", "It is too late to undo that.")
+        for tid, was in before.items():
+            owner_marks.put(self._stage.store, tid, closed_at=was)
+        return tuple(before)
 
     async def act(self, tid: str, client_id: str, action: Action, target: str,
                   message_id: str | None = None) -> tuple[State, str]:
@@ -1007,6 +1102,7 @@ def _conversations(s: Stage, t: dict[str, str]) -> None:
     s.say(t["question"], "result", "Start with the three nearest ones, or with all of them?", 100 * MIN, message_id="41",
           instance_id="q-50", status="completed", origin="direct", shape="inline", buttons=[
               [{"label": "The three nearest", "data": "choice:q-50:0"}], [{"label": "All of them", "data": "choice:q-50:1"}]])
+    s.check(t["question"], "q-51", 50 * MIN, "The harbor office has not answered yet.")
     s.say(t["turn"], "closed", "", 9 * HOUR)
     s.say(t["turn"], "inbound", "Wait, show me the moon first.", 8.5 * HOUR, actor="owner", source="user_message")
     s.say(t["finished"], "closed", "", 7 * HOUR)

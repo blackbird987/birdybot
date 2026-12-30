@@ -1,11 +1,13 @@
 import { CornerDownRight } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, use } from "react";
 import type { ThreadSummary } from "../../contract";
 import { useData } from "../lib/data";
 import { shortAgo } from "../lib/format";
+import { PickContext, type Picked, PickListContext, RowPickContext, useHold } from "../lib/picking";
 import { cn } from "../lib/utils";
 import { type Heading, ThreadLink, WHOLE_ROW } from "./links";
 import { FoldArrow } from "./motion";
+import { PickMark } from "./picking";
 import { ProjectName } from "./project";
 import { type Status, StatusIcon } from "./status";
 
@@ -75,9 +77,11 @@ export interface RowProps {
 
 export function RowHead({ status, to, place, here, line, time, from, side, fold }: RowProps) {
   const now = useData().now();
+  const pick = use(RowPickContext);
+  const icon = <StatusIcon status={status} />;
   return (
     <div className="flex items-center gap-[0.8125rem]">
-      <StatusIcon status={status} />
+      {pick ? <PickMark checked={pick.checked}>{icon}</PickMark> : icon}
       <div className="min-w-0 flex-1">
         <h3 className="leading-[1.35] font-semibold tracking-[-0.018em]">
           {fold ? <FoldTitle title={to.title} repo={to.repo === here ? null : to.repo} fold={fold} /> : <RowTitle to={to} place={place} />}
@@ -104,15 +108,37 @@ export function RowHead({ status, to, place, here, line, time, from, side, fold 
           {shortAgo(time, now)}
         </time>
       )}
-      {side}
+      {pick && side ? <span className="invisible contents">{side}</span> : side}
       {fold && <FoldArrow open={fold.open} />}
     </div>
   );
 }
 
-/** One session in two lines. The whole row leads to it. */
-export const Row = ({ className = "bg-card", ...head }: RowProps & { className?: string }) => (
-  <div className={cn("relative px-4 py-3", className)}>
-    <RowHead {...head} />
-  </div>
-);
+/**
+ * One session in two lines. The whole row leads to it. With `pick` it can be
+ * picked in the list it is in, and without it is left alone while you pick there.
+ */
+export function Row({ className = "bg-card", pick, ...head }: RowProps & { className?: string; pick?: Picked | undefined }) {
+  const { now, toggle } = use(PickContext);
+  const list = use(PickListContext);
+  const hold = useHold(pick);
+  const picking = now !== null && now.at === list;
+  const checked = pick !== undefined && picking && now.picked.has(pick.id);
+  return (
+    <div
+      {...hold}
+      inert={picking && !pick}
+      className={cn(
+        "relative px-4 py-3",
+        className,
+        pick && list !== null && "select-none [-webkit-touch-callout:none]",
+        picking && !pick && "opacity-40",
+        checked && "bg-muted",
+      )}
+    >
+      <RowPickContext value={picking && pick ? { checked, toggle: () => toggle(pick) } : null}>
+        <RowHead {...head} />
+      </RowPickContext>
+    </div>
+  );
+}

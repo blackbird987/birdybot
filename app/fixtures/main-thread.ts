@@ -122,6 +122,8 @@ export const mainThread: ThreadResponse = {
     last_line: "Go ahead with the wind term for the three northern stations.",
     last_activity_at: minutesAgo(1),
     pinned: false,
+    pinned_at: null,
+    target: "q-317",
     parent: branched(BOOKLET),
   },
   events: r.events,

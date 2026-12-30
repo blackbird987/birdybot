@@ -66,6 +66,11 @@ class AppServer:
         self._stopping = False
         self._said: str | None = None
 
+    @property
+    def source(self) -> Source:
+        """What the pages are made from."""
+        return self._source
+
     # --- The port ---
 
     async def run(self) -> None:

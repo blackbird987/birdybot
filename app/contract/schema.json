@@ -47,6 +47,13 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Goes back when its session is closed from a list, see `ToClose`. Null where there is no session."
+        },
         "actions": {
           "type": "array",
           "items": {
@@ -83,6 +90,7 @@
         "since",
         "back_at",
         "hidden",
+        "target",
         "actions",
         "about",
         "stamp",
@@ -218,6 +226,13 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Goes back when its session is closed from a list, see `ToClose`. Null where there is no session."
+        },
         "actions": {
           "type": "array",
           "items": {
@@ -245,6 +260,10 @@
         },
         "until": {
           "type": "number"
+        },
+        "when_short": {
+          "type": "boolean",
+          "description": "Or sooner: when the inbox is short. `until` is the latest then."
         }
       },
       "required": [
@@ -259,9 +278,11 @@
         "repo",
         "since",
         "stamp",
+        "target",
         "thread_id",
         "title",
-        "until"
+        "until",
+        "when_short"
       ],
       "additionalProperties": false,
       "description": "Put off by the owner. It comes back by itself, sooner when something new happens."
@@ -617,6 +638,17 @@
           "type": "boolean",
           "description": "The owner keeps it at hand: it never moves to the archive."
         },
+        "pinned_at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when. The one pinned first goes on top."
+        },
+        "target": {
+          "type": "string",
+          "description": "Goes back when it is closed from a list, see `ToClose`."
+        },
         "parent": {
           "anyOf": [
             {
@@ -636,6 +668,8 @@
         "last_line",
         "last_activity_at",
         "pinned",
+        "pinned_at",
+        "target",
         "parent"
       ],
       "additionalProperties": false
@@ -823,7 +857,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the four above."
+          "description": "Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned."
         },
         "outcomes": {
           "type": "array",
@@ -884,7 +918,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the four above."
+          "description": "Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned."
         },
         "outcomes": {
           "type": "array",
@@ -892,6 +926,17 @@
             "$ref": "#/definitions/Outcome"
           },
           "description": "The last ones of a quarter of an hour, newest first."
+        },
+        "inbox": {
+          "type": "number",
+          "description": "How many entries its inbox has, a family once. The bot counts them itself for `when_short`."
+        },
+        "pinned": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          },
+          "description": "Every session the owner pinned, whatever goes on in it, the one pinned first on top."
         },
         "usage": {
           "type": "array",
@@ -917,7 +962,9 @@
       "required": [
         "families",
         "generated_at",
+        "inbox",
         "outcomes",
+        "pinned",
         "repos",
         "resting",
         "running",
@@ -1047,6 +1094,23 @@
       "additionalProperties": false,
       "description": "Newest first."
     },
+    "LatestResponse": {
+      "type": "object",
+      "properties": {
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          },
+          "description": "Newest first, by what happened in them last."
+        }
+      },
+      "required": [
+        "threads"
+      ],
+      "additionalProperties": false,
+      "description": "A project that is opened on Home: the newest sessions in it, and everything else that is active. Without the pinned ones, those come with Home itself."
+    },
     "BranchEntry": {
       "type": "object",
       "properties": {
@@ -1123,7 +1187,7 @@
           "items": {
             "$ref": "#/definitions/FamilySummary"
           },
-          "description": "Families with a member, or a parent, that is in one of the four above."
+          "description": "Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned."
         },
         "outcomes": {
           "type": "array",
@@ -1412,6 +1476,13 @@
           },
           "description": "What closing it would leave undone."
         },
+        "started": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StartedSession"
+          },
+          "description": "The finished sessions it started, the newest first. They can be closed in the same request."
+        },
         "answers": {
           "type": "object",
           "additionalProperties": {
@@ -1426,6 +1497,7 @@
         "later",
         "can",
         "open",
+        "started",
         "answers"
       ],
       "additionalProperties": false,
@@ -1440,13 +1512,44 @@
             "null"
           ],
           "description": "Until when it is put off. Null when it is not."
+        },
+        "when_short": {
+          "type": "boolean",
+          "description": "Or sooner: when the inbox is short."
         }
       },
       "required": [
-        "until"
+        "until",
+        "when_short"
       ],
       "additionalProperties": false,
       "description": "To put a session off, or to have it back."
+    },
+    "StartedSession": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string",
+          "description": "Send this back with it."
+        },
+        "title": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "thread",
+        "target",
+        "title",
+        "repo"
+      ],
+      "additionalProperties": false,
+      "description": "One to close along with the session that started it."
     },
     "MoreAction": {
       "type": "string",
@@ -1637,6 +1740,9 @@
         },
         {
           "$ref": "#/definitions/RemovedEvent"
+        },
+        {
+          "$ref": "#/definitions/NothingNewEvent"
         }
       ],
       "description": "Every kind this version of the app draws."
@@ -2029,8 +2135,10 @@
         "summary",
         "inline",
         "preview",
-        "finalize"
-      ]
+        "finalize",
+        "quiet"
+      ],
+      "description": "`quiet`: one message in small print, from a check that found nothing new."
     },
     "Button": {
       "type": "object",
@@ -3492,6 +3600,86 @@
       "additionalProperties": false,
       "description": "Someone took the text of `count` older events out of the log. `thread_id` is empty, like for a `gap`. Those events are `purged` now under the ids they always had, so an app that keeps copies drops the ones named here, and all of them when `events` is not there."
     },
+    "NothingNewEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "nothing_new"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "runs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The run that ended it, and the tries of it before that."
+            }
+          },
+          "required": [
+            "runs"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A check, such as a timer that went off, found nothing new. Everything its runs put in the thread is one quiet line, and no list changed for it."
+    },
     "UnknownEvent": {
       "type": "object",
       "properties": {
@@ -4560,6 +4748,127 @@
       "additionalProperties": false,
       "description": "What `ThreadActions` offers. Answered with a `StartResponse`: `branch` gives the new session."
     },
+    "CloseRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ToClose"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "threads"
+      ],
+      "additionalProperties": false,
+      "description": "Closes sessions, one or several, as one tap that can be undone as one."
+    },
+    "ToClose": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string",
+          "description": "What its `close` was offered for, or the `target` of its row."
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "The owner was told that its branch is still open. Without it such a session stays."
+        }
+      },
+      "required": [
+        "thread",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "CloseResponse": {
+      "type": "object",
+      "properties": {
+        "closed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stayed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "thread",
+              "title",
+              "why"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Those that stay open, and why, in words for the owner."
+        },
+        "undo_until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Until when `UndoCloseRequest` takes it back. Null when nothing was closed, or that is over."
+        }
+      },
+      "required": [
+        "closed",
+        "stayed",
+        "undo_until"
+      ],
+      "additionalProperties": false
+    },
+    "UndoCloseRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Of the `CloseRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "Takes back the close with this id: every session in it is as it was."
+    },
+    "UndoCloseResponse": {
+      "type": "object",
+      "properties": {
+        "back": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "back"
+      ],
+      "additionalProperties": false
+    },
     "ItemActionRequest": {
       "type": "object",
       "properties": {
@@ -4669,6 +4978,88 @@
       "additionalProperties": false,
       "description": "Puts a session off until later. It is not a message, and nothing is posted."
     },
+    "PutOffRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "At most 14 days from now. Null: back in the inbox."
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "when_short": {
+          "type": "boolean",
+          "description": "Until the inbox is short, one at a time. They wait 14 days at most, whatever `until` says."
+        }
+      },
+      "required": [
+        "id",
+        "threads",
+        "until"
+      ],
+      "additionalProperties": false,
+      "description": "Puts sessions off until later, one or several, as one tap. With null in `until` they are back in the inbox."
+    },
+    "PutOffResponse": {
+      "type": "object",
+      "properties": {
+        "put": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The latest moment they come back. Null for those that are back."
+        },
+        "stayed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "thread",
+              "title",
+              "why"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Those that are not put off, and why, in words for the owner."
+        }
+      },
+      "required": [
+        "put",
+        "until",
+        "stayed"
+      ],
+      "additionalProperties": false
+    },
     "SettingsRequest": {
       "type": "object",
       "properties": {
@@ -4701,6 +5092,46 @@
       ],
       "additionalProperties": false,
       "description": "Changes how a session works from its next turn on. Nothing is posted."
+    },
+    "NameRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "name": {
+          "type": "string",
+          "description": "One line of at most 80 characters. What looks like a key is refused.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Gives a session a name of the owner's. The bot never changes it again, and Discord follows within minutes."
+    },
+    "PinRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "pinned": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "pinned"
+      ],
+      "additionalProperties": false,
+      "description": "Keeps a session at hand, or not any more. Only the app shows it."
     },
     "SentResponse": {
       "type": "object",
@@ -5165,7 +5596,8 @@
         "list",
         "history_loaded",
         "gap",
-        "removed"
+        "removed",
+        "nothing_new"
       ]
     },
     "isKnownEvent": {

@@ -37,19 +37,20 @@ const FOLD = "fold";
  */
 export const StillContext = createContext(false);
 
+/** Draws what `change` changes as a fold that opens or closes. */
+export const folding = (change: () => void): void =>
+  startTransition(() => {
+    addTransitionType(FOLD);
+    change();
+  });
+
 /** Something that opens in place, and is still open when you come back. */
 export function useFold(name: string, initial = false): [open: boolean, toggle: () => void] {
   const [open, setOpen] = useKept(`fold:${name}`, initial);
   const still = use(StillContext);
   const toggle = useCallback(() => {
-    if (still) {
-      setOpen(!open);
-      return;
-    }
-    startTransition(() => {
-      addTransitionType(FOLD);
-      setOpen(!open);
-    });
+    if (still) setOpen(!open);
+    else folding(() => setOpen(!open));
   }, [open, setOpen, still]);
   return [open, toggle];
 }

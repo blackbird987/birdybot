@@ -1,4 +1,4 @@
-import type { AnswerItem, ViewItem } from "./fold";
+import { type AnswerItem, unfolded, type ViewItem } from "./fold";
 
 export interface ThreadFacts {
   /** Dollars over the loaded answers. Null when none names a cost. */
@@ -7,7 +7,7 @@ export interface ThreadFacts {
 }
 
 export function threadFacts(items: readonly ViewItem[]): ThreadFacts {
-  const answers = items.filter((item) => item.type === "answer");
+  const answers = unfolded(items).filter((item) => item.type === "answer");
   const costs = answers.map(costOf).filter((c) => c !== null);
   return {
     cost: costs.length > 0 ? costs.reduce((sum, c) => sum + c, 0) : null,

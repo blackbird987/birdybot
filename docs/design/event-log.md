@@ -92,6 +92,10 @@ that do not block the writer, and full-text search within reach for phase 2.
   collapse: the first message is the answer's own, rewritten.
 - `list`: `/list` output. `history_loaded`: old turns copied in from a session
   file, as a pointer and a count.
+- `nothing_new`: the verdict that a check had no news (`watches.md`, "Nothing new is not
+  news"), with the `runs` it is about. It comes after their events. A reader that asks when
+  something last happened in a thread leaves out what those runs sent, but never an
+  `inbound`, because the owner can write while a check goes on.
 - `gap`: `dropped` events are missing here (full queue, or a row that could not
   be prepared).
 - `removed`: the purge took the text out of `count` events. `events` has their
@@ -132,6 +136,9 @@ notice went out instead of the answer.
   (`app-server.md`, "Sending").
 - **`covered()` closes on exit**, also for a task that was started inside it and
   outlives it. Without that a background task would go silent for good.
+- **What a run sends carries its `instance_id`**, also a line whose sender does not know the
+  run, such as the announcement of a wake: whoever starts the run opens `of_run()`, and
+  `name_run()` fills in the id once there is one. An `inbound` never gets it that way.
 - **The wrapper looks everything up on the inner messenger.** Callers probe with
   `hasattr`, so a capability must not appear or disappear because of it.
 - **An edit, delete, button strip or close returns whether it worked.** The

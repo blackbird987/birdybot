@@ -697,7 +697,8 @@ def case_tap_handler(tmp: Path) -> None:
 def case_turn_starts() -> None:
     for name, fn in (("_execute_query", query._execute_query), ("run_instance", lifecycle.run_instance)):
         src = inspect.getsource(fn)
-        i_close = src.find("close_offer(")
+        # A check that may find nothing new waits for the verdict (test_nothing_new.py).
+        i_close = max(src.find("close_offer("), src.find("_retire_offer("))
         i_begin = src.find("begin_task(")
         _check(f"{name} closes before begin_task", 0 < i_close < i_begin, f"{i_close} {i_begin}")
     src = inspect.getsource(lifecycle.run_instance)

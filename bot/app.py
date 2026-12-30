@@ -545,6 +545,8 @@ async def run() -> int | None:
         # already swallows config errors, so reaching here means a real bug.
         log.exception("Nudge reconciliation failed")
 
+    app_inbox = None   # what the own app sends, once there is one
+
     # Background tasks
     async def auto_save_loop():
         tick = 0
@@ -560,11 +562,21 @@ async def run() -> int | None:
                         log.info("Auto-pruned %d old instances", pruned)
                 # Refresh the .bak backup here (not on every hot-path save).
                 store.save_if_dirty(backup=True)
+            except Exception:
+                log.exception("Auto-save failed")
+            # Each on its own: a disk that is full or a notice that fails must not
+            # hold up what the owner closed or renamed in the app.
+            if app_inbox is not None:
+                try:
+                    app_inbox.tick()
+                except Exception:
+                    log.exception("The app's work of this minute failed")
+            try:
                 # Until it lands: at the start The Ark may not be there yet.
                 await boot_recovery.post_state_notice(store, discord_bot)
                 await boot_recovery.post_way_back_notice(discord_bot)
             except Exception:
-                log.exception("Auto-save failed")
+                log.exception("Could not post what the start left to say")
 
     # Signal handling
     def signal_handler(sig, frame):
@@ -758,8 +770,10 @@ async def run() -> int | None:
         try:
             from bot.app_server import service as app_service
             from bot.discord.app_inbox import AppInbox
+            app_inbox = AppInbox(discord_bot)
             app_server = discord_bot._app_server = app_service.for_bot(
-                discord_bot, store, runner, AppInbox(discord_bot), discord_bot._alert_owner)
+                discord_bot, store, runner, app_inbox, discord_bot._alert_owner)
+            app_inbox.source = app_server.source
             _bg_tasks.append(asyncio.create_task(app_server.run()))
         except Exception as exc:
             log.warning("App: the server could not be made (%s)", type(exc).__name__)
@@ -1013,7 +1027,7 @@ async def _do_cooldown_retry(store, runner, inst, discord_bot, retrying_set):
 async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id):
     """Inner cooldown retry body, run while holding the channel lock."""
     from bot import chain_again
-    from bot.engine import lifecycle, limit_wait
+    from bot.engine import lifecycle, limit_wait, nothing_new
 
     if not inst.cooldown_retry_at:
         log.info("Retry of %s was taken away while it waited for its thread", inst.id)
@@ -1101,25 +1115,26 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
     store.drop_planned_retry(inst)
     store.save(wait=True)
 
-    escaped = ctx.messenger.escape(new_inst.display_id())
-    handle = await lifecycle.first_card(
-        ctx, new_inst, f"⏳ {escaped} auto-retrying after cooldown...")
+    with event_log.of_run(new_inst.id if nothing_new.may_be(new_inst) else None):
+        escaped = ctx.messenger.escape(new_inst.display_id())
+        handle = await lifecycle.first_card(
+            ctx, new_inst, f"⏳ {escaped} auto-retrying after cooldown...")
 
-    log.info("Cooldown retry: %s → %s in channel %s", inst.id, new_inst.id, channel_id)
-    try:
-        # A retried release takes the release lock a fresh one holds.
-        async with ctx.runner.rerun_lock_scope(new_inst):
-            await lifecycle.run_instance(ctx, new_inst, handle=handle)
+        log.info("Cooldown retry: %s → %s in channel %s", inst.id, new_inst.id, channel_id)
+        try:
+            # A retried release takes the release lock a fresh one holds.
+            async with ctx.runner.rerun_lock_scope(new_inst):
+                await lifecycle.run_instance(ctx, new_inst, handle=handle)
 
-        # Backstop: run_instance never binds, so if the interrupted turn was
-        # cut off before it produced a session_id at all, this retry's session
-        # is the only one the thread will ever see.  finalize_run has already
-        # written the authoritative id onto the instance by now.  Fill-only and
-        # worktree-excluded — the rule lives in backfill_thread_session, shared
-        # with /retry, the Retry button and continue-on-pay-per-use.
-        await lifecycle.backfill_thread_session(ctx, new_inst)
-    finally:
-        await discord_bot._after_turn(ctx, channel_id)
+            # Backstop: run_instance never binds, so if the interrupted turn was
+            # cut off before it produced a session_id at all, this retry's session
+            # is the only one the thread will ever see.  finalize_run has already
+            # written the authoritative id onto the instance by now.  Fill-only and
+            # worktree-excluded: the rule lives in backfill_thread_session, shared
+            # with /retry, the Retry button and continue-on-pay-per-use.
+            await lifecycle.backfill_thread_session(ctx, new_inst)
+        finally:
+            await discord_bot._after_turn(ctx, channel_id)
 
 
 def _discord_is_down(bot) -> bool:

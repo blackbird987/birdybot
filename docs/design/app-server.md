@@ -210,8 +210,10 @@ thread has of its own, the default, and every choice with its name.
 
 ## Snoozing: rules that must hold
 
-`POST /api/v1/threads/{id}/snooze` with `{id, until}`, unix seconds, or null to take it
-back. When a session is put off and when it returns is decided in `waiting.collect` and
+`POST /api/v1/sessions/snooze` with `{id, threads, until, when_short?}` puts one session off
+or many, `until` in unix seconds or null to take them back, and answers `{put, stayed}`.
+`POST /api/v1/threads/{id}/snooze` with `{id, until}` is the one from before, for a page that
+was still open, and goes the same way (`bot/discord/app_later.py`). When a session is put off and when it returns is decided in `waiting.collect` and
 `bot/engine/snooze.py` (`needs-you.md`), so Discord and the app agree. Here:
 
 1. **It is not a message.** Nothing is posted, no turn starts and `last_human_at` stays as
@@ -223,6 +225,61 @@ back. When a session is put off and when it returns is decided in `waiting.colle
 4. **`snoozed` is a state of its own** and a list next to `waiting`. Such a session is not
    in the archive and is not counted as needing the owner. A spawned child that failed
    has no item (its parent answers it), so it cannot be put off.
+5. **Many are one id, one save and one Undo**, at most 400. What cannot be put off stays and
+   is named with the reason.
+6. **`when_short` takes no `until` of its own**: the latest moment there is goes with it.
+   `home.inbox` is how many units the inbox holds, counted by the server as `groupSessions`
+   counts them in the app (a family once, what is put off not). `server.test.ts` holds both
+   to the same answers. The bot goes by it to bring one back, and the app to leave the choice
+   out when it would be back within a minute.
+
+## Pins: rules that must hold
+
+`POST /api/v1/threads/{id}/pin` with `{id, pinned}` keeps a session at hand
+(`bot/discord/app_marks.py`). `pinned_at` on a session gives the order, the first one
+pinned on top, and pinning it again leaves it in its place. Here:
+
+1. **A pin is the owner's mark and nothing else.** It is no word in the session, so one that
+   is put off or closed stays that way, no state changes and no list in Discord is redrawn.
+2. **It never touches a pin in Discord.** A forum has one slot and the control room owns it.
+3. **`home.pinned` has all of them**, whatever they do. On the page of its project a pinned
+   session is sent also when it is quiet, and it is not in the archive. A family whose head
+   is pinned is sent whole.
+
+## The latest of a project: rules that must hold
+
+`GET /api/v1/repos/{name}/latest` is what an opened project on Home shows: its five
+sessions something happened in last, and all others that are active (`World.latest`). Here:
+
+1. **It is a light read**: no git, no archive, nothing of what is not shown. On a copy of the
+   real state with 37 projects (2026-12-30) the heaviest took 4 ms and 7 kB, 3 kB as it is
+   sent. Home itself is 34 ms and 56 kB, 13 kB as it is sent.
+2. **Nobody polls it.** The app asks when a row opens, and again only when Home's summary of
+   that project says something else.
+3. **One that another session of the same project started is only in it while it is active.**
+   Otherwise the head of the family stands for it. A pinned one is left out: it stands in
+   Pinned, above the projects.
+
+## A name of the owner's: rules that must hold
+
+`POST /api/v1/threads/{id}/name` with `{id, name}` gives a session a name
+(`app_marks.py`), and `bot/discord/thread_names.py` brings it to Discord. Here:
+
+1. **The owner's name wins everywhere**, for good. Whatever writes a title looks the name up
+   right before the edit in Discord and again before it writes the topic: the title the bot
+   makes, the first prompt, the repair of old titles, the family color, sleep and wake.
+2. **Every edit of a thread's name goes through `thread_names`.** Discord takes two in ten
+   minutes per thread, and discord.py answers the third by waiting, minutes long. So they
+   are counted there together. Without room a name or a sleep mark is tried again each
+   minute, a title at the next turn, and no turn, wake or close waits for one.
+3. **Only the newest name is sent**, from the tick, and `name_due` on the mark says it still
+   has to be. That holds through a restart. A post that is put away is woken for it and put
+   away again, also when Discord took too long.
+4. **What looks like a key is refused** before anything is stored, and neither the answer nor
+   the log repeats it.
+5. **A name changed by hand in Discord is not taken over.** The app keeps showing the
+   name given in the app, or else the bot's title. A name given in the app goes over it at
+   the next edit there, and without one the sleep mark leaves it as it is.
 
 ## The two doors for a button: rules that must hold
 
@@ -260,7 +317,9 @@ What each one may do:
   turn failed or was stopped, a chain is paused, a parent has a card to pick its wave up, a
   merge is pending.
 - **Close** closes a thread through the end card's own gate (`session-recap.md`). What it
-  would leave undone is in `open`, and the app shows it before it asks.
+  would leave undone is in `open`, and the app shows it before it asks. It has a request
+  of its own, see "Closing with Undo". `action: close` is for a page from before that and
+  goes the same way, as a list of one that was asked already.
 - **Branch** starts a second session from one answer. `answers` says which ones can. The
   new thread and the copy of the conversation are made by the function `/branch` uses.
 - **Allow, Deny** (a key a session asks for): the app shows the name of the key, the
@@ -286,7 +345,55 @@ the value of a key, or log in a Claude account. They can turn on pings for that 
 send it a test, five times in five minutes. That makes the bot call a push service, but
 only one it knows, and never an address in the house. **The answer is to forget the device in
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
-Each new button is a decision about this paragraph, so it changes with it.
+Each new button is a decision about this paragraph, so it changes with it:
+
+- **Close, also many at once** (2026-12-30): they could empty the owner's list in one go, up
+  to 400 sessions. Nothing is lost by it: a closed session is in the archive of its project,
+  its work is untouched, one with a branch stays open, Undo works for a minute, and a word
+  in it opens it again.
+- **Later, also many at once** (2026-12-30): the same list, emptied for at most 14 days. All of
+  it comes back by itself, and what is new in a session brings it back sooner.
+- **Pin** (2026-12-30): they could move sessions to the top of the owner's own pages. Nobody
+  else sees it, and Unpin is in the same place.
+- **Rename** (2026-12-30): they could call sessions something else, in the app and in Discord,
+  80 characters at most. That can mislead, but nothing in the session changes and it starts
+  no turn. The name before it is not kept: the owner gives it a new one.
+
+## Closing with Undo: rules that must hold
+
+`POST /api/v1/sessions/close` with `{id, threads: [{thread, target, confirmed?}]}` closes
+one session or many, and answers `{closed, stayed: [{thread, title, why}], undo_until}`.
+`POST /api/v1/sessions/close/undo` with `{id}` takes it back. `bot/discord/app_closing.py`
+
+1. **The list and Discord hear of it at different moments.** The owner's mark
+   (`needs-you.md`, "Closed by the owner") is set at once, so every list is right with the
+   answer. Discord's own Close is pressed after the minute for Undo, with the moment of the
+   tap. So nothing has to be opened again in Discord for an Undo.
+2. **One request is one id, one save and one Undo**, however many sessions are in it. The
+   marks, the group and the id are written together before the answer. The answer is kept a
+   day, and the id as long as any other, so a request that comes twice closes nothing twice.
+3. **Each session is asked again as with every tap** (`offers.why_open`), with no await up
+   to the store. With several, one that works, goes on by itself or has a branch that is not
+   merged stays open and is named with the reason. One alone may be `confirmed`, because the
+   app asked first. Open items on an end card do not keep a session open. The `target` of
+   each comes with the lists (`offers.close_target`), so picking several needs no extra
+   request, and it stays the same through a check that found nothing new.
+4. **No timer per close.** The groups are in `platform_state["discord"]["closings"]`, and the
+   loop that saves every 60 seconds looks for one whose minute is over. That is a task of its
+   own and never two at once, so a slow Discord cannot hold up a save. It waits until the bot
+   knows its threads, and so a restart in between changes nothing.
+5. **At that moment it is asked once more.** A turn with news or a word of a person since the
+   tap: it stays open. A run or a merge that is going on: next minute. Closed in Discord in
+   the meantime: done. A session is taken off the group after it was closed and not before,
+   so a restart right there closes it twice, which does nothing, and never not at all.
+6. **Undo puts back what was there**, also an earlier close. It is too late once the first
+   session of the group is being closed in Discord, and then it says so.
+
+7. **What the head of a family started can go along.** `actions.started` lists it: sessions
+   it started itself (never a branch of it), in every project, that are finished and have
+   nothing left: at work, waiting, failed, stopped, closed or with a branch means not on the
+   list. Each has its own `target` and goes in the same request, so there is one Undo. The
+   app shows them by title and project with one box for all, which is on.
 
 ## Merge, discard and stop: rules that must hold
 
@@ -595,17 +702,23 @@ In this order, the first that fits (`World._find_state`):
    on after the next start, and nobody has to do anything: `resting`
 3. the owner put it off: `snoozed`
 4. something in it needs the owner (`waiting.collect`): `waiting`
-5. its newest run failed or was stopped: `failed`, `killed`
-6. it has a wake or a watch, or waits for sessions it started: `resting`
-7. it answered less than 48 hours ago: `your_turn`
-8. it has an end card, or its last word in the log is that it closed: `closed`
+5. the owner closed it, or it was closed by the bot or its end card, and nothing came
+   after that: `closed`
+6. its newest run failed or was stopped: `failed`, `killed`
+7. it has a wake or a watch, or waits for sessions it started: `resting`
+8. it answered less than 48 hours ago: `your_turn`
 9. it has a run on record: `completed`
 10. nothing is known: `unknown`, shown as "No record"
+
+A failure and a stop are below the close since 2026-12-30: the owner saw it and closed the
+session, so a row that says "Failed" for ever helps nobody. What waits in a session the
+owner closed leaves the list in `waiting.collect` (`needs-you.md`, "Closed by the owner"),
+so anything that still asks there came later and 5 does not fit.
 
 **`resting` is "Waiting" in the app: it goes on by itself and the owner has nothing to
 do.** What it waits for comes from the schedules, the queue and the runs, never from what
 a session wrote (finding `2026-07-02-scanning-reply-prose-to-arm-a-wake-misfired`). It
-sits below 4 and 5 on purpose: a question or a failure is not hidden by a wake in the same
+sits below 4 and 6 on purpose: a question or a failure is not hidden by a wake in the same
 thread. Two waits are the owner's all the same and stand in the list as `your_turn`: one
 that is more than 10 minutes past its time (`late_wait`: it did not start and is not going
 to), and one the session itself said only the owner can end (`owner_wait`, `watches.md`).
@@ -697,7 +810,6 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - A run that a crash cut off has no end in the log. The app takes what runs from
   the live state alone and shows the rest as interrupted, or as done when an
   answer came after it.
-- Pinning is not there yet: `pinned` is always false.
 - A device may send 20 messages, taps, actions, settings and new sessions a minute.
 - When an earlier end card still holds the branch and a newer card took its place, a
   merge from the app goes through but leaves the buttons on that earlier card in

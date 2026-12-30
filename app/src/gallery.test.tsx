@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ThreadResponse } from "../contract";
+import type { ThreadEvent, ThreadResponse } from "../contract";
 import { recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { MAIN_THREAD, mainThread } from "../fixtures/main-thread";
@@ -169,6 +169,15 @@ describe("in the conversation", () => {
 });
 
 describe("over the whole screen", () => {
+  it("knows the pictures of a check that found nothing new too", async () => {
+    const events = mainThread.events.map((e) => (e.id === FOUR ? { ...e, instance_id: "q-77" } : e));
+    const last = events.at(-1)!;
+    const verdict = { ...last, id: last.id + 1, kind: "nothing_new", body: "", instance_id: "q-77", data: { runs: ["q-77"] } } as ThreadEvent;
+    const thread = async () => ({ ...mainThread, events: [...events, verdict] });
+    await open(pictureHref(MAIN_THREAD, { event: FOUR, at: 0 }), { thread });
+    await waitFor(() => expect(big()?.alt).toBe(four));
+  });
+
   it("opens with a tap, with its caption, and closes with its button", async () => {
     await open(threadHref(MAIN_THREAD));
     fireEvent.click(tile(four));

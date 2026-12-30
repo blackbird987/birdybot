@@ -1,6 +1,7 @@
 import { ChevronLeft } from "lucide-react";
-import { createContext, type MouseEvent, use } from "react";
+import { createContext, type KeyboardEvent, type MouseEvent, use } from "react";
 import { usePages, visit } from "../lib/pages";
+import { RowPickContext } from "../lib/picking";
 import { goBack, homeHref, replaceAddress, threadHref } from "../lib/router";
 import { cn } from "../lib/utils";
 import { useSidebar } from "../lib/wide";
@@ -71,12 +72,32 @@ export const WHOLE_ROW =
 /** And the row of what is open looks like it. */
 const OPEN_ROW = "aria-[current=page]:after:bg-white/6 aria-[current=page]:after:shadow-[inset_0.1875rem_0_var(--color-foreground)]";
 
-/** The title of a thread, leading to it. `place` tells two rows of one thread apart. */
+/**
+ * The title of a thread, leading to it. `place` tells two rows of one thread
+ * apart. While you pick it is a checkbox, and still a link for another tab.
+ */
 export function ThreadLink({ to, place }: { to: Heading; place: string }) {
   const { on, href, onClick } = useThreadLink(to, place);
   const open = use(OpenContext) === to.id;
+  const pick = use(RowPickContext);
+  const picks = pick && {
+    role: "checkbox",
+    "aria-checked": pick.checked,
+    onClick: (event: MouseEvent) => {
+      if (!isPlainTap(event)) return;
+      event.preventDefault();
+      pick.toggle();
+    },
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key !== " ") return;
+      event.preventDefault();
+      if (!event.repeat) pick.toggle();
+    },
+    // Not behind the bar when the keyboard gets to it.
+    className: cn(WHOLE_ROW, "scroll-mb-24"),
+  };
   return (
-    <a href={href} onClick={onClick} aria-current={open ? "page" : undefined} className={cn(WHOLE_ROW, OPEN_ROW)}>
+    <a href={href} onClick={onClick} aria-current={open && !pick ? "page" : undefined} className={cn(WHOLE_ROW, OPEN_ROW)} {...picks}>
       <GlidingTitle id={to.id} on={on}>
         <span className="line-clamp-2 w-fit max-w-full wrap-anywhere">{to.title}</span>
       </GlidingTitle>

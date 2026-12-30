@@ -118,14 +118,55 @@ leave out the same sessions.
 - **Taking it back** within 60 seconds is a slip and puts everything as it was.
   Later it ends the snooze now, so what is old by then still comes back.
 - **At most 14 days.** Old records go when a new one is written.
+- **"When my list is short"** is a record with the longest `until` there is and an extra key,
+  `short`. A version that does not know the key keeps it and brings the session back after the
+  14 days. The tick in `app_closing.py` sets `until` to now for one of them when the inbox
+  holds 3 units or fewer (`snooze.SHORT_LIST`), the one that waited longest first. One at a
+  time: the next comes only when the last one that came back is dealt with. It goes one way,
+  so it cannot flap and a restart brings nothing back twice. It pings nobody. How long the
+  inbox is comes from the app server's model (`World._inbox`), so without the app only the 14
+  days count.
 - **It is not a word of the owner.** It leaves `last_human_at` alone.
 - `/list attention` ends with one line that says how many are put off and when the
-  first is back. The Ark and the rooms do not mention them. Setting one and taking
+  first is back, or that some come back when the list is short and at the latest when. The
+  Ark and the rooms do not mention them. Setting one and taking
   it back redraws (`notify_changed`), one that runs out is seen by the 5-minute
   sweep.
 - **A question with one-tap answers expires after 7 days** (`choices.expire_stale`),
   put off or not. Then the thread comes back as "your turn" and the answer has to
   be typed.
+
+## A check that found nothing new
+
+A run with `Instance.nothing_new` is skipped by everything that asks for the last run of a
+session, so the list, the tags and the app look at the last one that had news. What was open
+stays open, at its own time. The rules are in `watches.md`, "Nothing new is not news".
+
+## Closed by the owner: rules that must not drift
+
+The owner closing a session says that everything in it is dealt with, so it leaves the
+list at once, whatever kind it was: a question, a failure, an answer nobody replied to.
+
+- **The mark is the moment of the tap** (`closed_at`, `bot/engine/owner_marks.py`), with
+  or without an end card. `collect` drops every item of that thread with no `since`, or
+  one up to that moment, before it looks at snoozes. Anything later brings the session
+  back, and only that.
+- **Only the owner's**: Close, or a Merge or Discard they tapped when the branch is really
+  gone and nothing else is open (`recap.owner_finished`: open items, a held branch, a
+  question or a choice that stands). Never the bot's own close, a chain's merge or a
+  guest's tap.
+- **From the own app the mark comes first**, and Discord's Close a minute later, because
+  the app has an Undo (`app-server.md`, "Closing with Undo"). Undo puts the earlier mark
+  back, or none.
+- **An unmerged branch does not get lost with it.** Close still warns about one first, and
+  the project page still lists it.
+- **A turn ends when its run ended** (`forums.note_turn_finished`), not when the thread is
+  tidied up a few seconds later. The card with Close is up before that, so a stamp of
+  "now" would bring a session back that was closed quickly.
+- **The marks are not fields of a thread.** They are a key of their own next to the forum
+  map, `platform_state["discord"]["owner_marks"]`, because the bot can go back to an
+  earlier version by itself and that version drops a thread field it does not know. A key
+  there it keeps (`scripts/test_owner_marks.py` runs the release before on such a state).
 
 ## What closes an item, and when the list hears about it
 

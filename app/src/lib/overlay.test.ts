@@ -7,10 +7,10 @@ import { groupSessions } from "./sessions";
 
 const SENT = NOW - 10;
 const thread = (id: string, state: ThreadState, parent: ThreadSummary["parent"] = null): ThreadSummary => ({
-  id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, pinned: false, parent,
+  id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, pinned: false, pinned_at: null, target: `q-${id}`, parent,
 });
 const asks = (threadId: string, since: number | null = SENT - 60, kind = "your_turn"): WaitingItem => ({
-  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, hidden: false, actions: [], about: [], stamp: null, busy: false,
+  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, target: threadId && `q-${threadId}`, hidden: false, actions: [], about: [], stamp: null, busy: false,
 });
 const page = (some: Partial<ActiveSessions> = {}): ActiveSessions => ({ generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [], outcomes: [], ...some });
 const send = (threadId: string, at: number | null = SENT): OnItsWay => ({ threadId, title: `Thread ${threadId}`, repo: "harbor", at });
@@ -53,7 +53,7 @@ describe("a session you just sent something to", () => {
     expect(where(layOver(page({ generated_at: SENT + 9_999, waiting: [asks("7")] }), [send("7", null)]))).toEqual(WORKING);
   });
   it("is not put off any more", () => {
-    const put = page({ snoozed: [{ ...asks("7"), until: NOW + 3600 }, { ...asks("8"), until: NOW + 3600 }] });
+    const put = page({ snoozed: [{ ...asks("7"), until: NOW + 3600, when_short: false }, { ...asks("8"), until: NOW + 3600, when_short: false }] });
     const after = layOver(put, [send("7")]);
     expect(where(after)).toEqual(WORKING);
     expect(after.snoozed.map((item) => item.thread_id)).toEqual(["8"]);

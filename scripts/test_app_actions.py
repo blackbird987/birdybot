@@ -276,6 +276,9 @@ async def test_close() -> None:
         with handled() as calls:
             check([await inbox.act(T, one, "close", inst.id) for _ in range(2)] == [(SENT, T)] * 2, "is taken")
             await settle()
+            check(calls == [], "and waits for an Undo first (test_app_closing.py)")
+            with patched(time, time=lambda now=time.time() + 61: now):
+                await inbox._carry_out()
         check([c[1:] for c in calls] == [(recap.CLOSE_ACTION, inst.id, "90")], "once, as the button on the end card", calls)
         check(await refused(inbox.act(T, new_id(), "close", "t-0")) == "stale", "not from an older page")
         tracks(bot, ran(bot, branch=None, status=InstanceStatus.RUNNING))

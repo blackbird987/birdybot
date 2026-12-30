@@ -24,15 +24,16 @@ from bot import test_webhook_gate as webhook_gate
 from bot.procutil import run_capture
 from bot.discord import channels
 from bot.discord import mirror
-from bot.discord import spawn_colors
+from bot.discord import thread_names
 from bot.discord import access as access_mod
 from bot.discord.access import load_access_config
 from bot.discord.titles import is_limit_message_title, read_ai_title
-from bot.engine import repo_desc
+from bot.engine import owner_marks, repo_desc
 from bot.engine import sessions as sessions_mod
 from bot.platform.base import RequestContext
 from bot.platform.recording import one_event, send_line
 from bot.platform.redact import redact_secrets
+from bot.textutil import parse_iso_utc
 
 if TYPE_CHECKING:
     from bot.claude.types import Instance
@@ -67,6 +68,9 @@ def control_digest(embed: discord.Embed, view: discord.ui.View | None) -> str:
 # Gap between renames when repairing old titles, so a batch of them stays well
 # clear of Discord's limit on channel edits.
 REPAIR_TITLE_PACE_SECS = 1.0
+
+# For putting an old post back to sleep after a rename that did not go through.
+BACK_TO_SLEEP_SECS = 20
 
 
 # --- Data structures ---
@@ -431,6 +435,11 @@ class ForumManager:
     def note_turn_finished(self, thread_id: str, now: float | None = None) -> None:
         """Stamp a session thread's last finished turn, for "Your turn".
 
+        With the moment its run ended, not the moment we got here: the card is
+        up before this, and a Close tapped in between has to count as later
+        (docs/design/needs-you.md). Without a run since the last word of a person
+        (a typed command, a turn that broke before it had one) it is now.
+
         Marked dirty, not saved: the 60s auto-save covers it, and a stamp
         lost to a crash only drops one thread from that line.
         """
@@ -440,8 +449,34 @@ class ForumManager:
         proj, info = lookup
         if str(thread_id) in proj.post_ids:
             return
-        info.last_turn_at = round(time.time() if now is None else now, 3)
+        if now is None:
+            ended = self._last_run_ended(info)
+            if ended is None or ended < (info.last_human_at or 0):
+                now = time.time()
+            else:
+                now = max(ended, info.last_turn_at or 0)
+        info.last_turn_at = round(now, 3)
         self.save_forum_map(persist=False)
+
+    def take_back_quiet_turn(self, thread_id: str) -> None:
+        """A check that found nothing new can have had an earlier try that a usage limit
+        or a restart ended, and that one was stamped. Put the moment before it back."""
+        lookup = self.thread_to_project(str(thread_id))
+        if lookup is None or not lookup[1].session_id or not lookup[1].last_turn_at:
+            return
+        info = lookup[1]
+        quiet = {round(e.timestamp(), 3) for i in self._store.list_instances(all_=True)
+                 if i.session_id == info.session_id and i.nothing_new and (e := parse_iso_utc(i.finished_at))}
+        if info.last_turn_at in quiet and (before := self._last_run_ended(info)):
+            info.last_turn_at = round(before, 3)
+            self.save_forum_map(persist=False)
+
+    def _last_run_ended(self, info: ThreadInfo) -> float | None:
+        if not info.session_id:
+            return None
+        ends = (parse_iso_utc(i.finished_at) for i in self._store.list_instances(all_=True)
+                if i.session_id == info.session_id and i.finished_at and not i.nothing_new)
+        return max((e.timestamp() for e in ends if e), default=None)
 
     def session_to_thread(self, session_id: str) -> tuple[str, ThreadInfo] | None:
         """Reverse lookup: find thread for a session_id. Returns (thread_id, info)."""
@@ -798,6 +833,7 @@ class ForumManager:
                 # Thread gone — remove stale mapping
                 for proj in self._forum_projects.values():
                     proj.threads.pop(tid, None)
+                owner_marks.forget(self._store, tid)
 
         # Resolve the target forum
         if forum_channel_id:
@@ -886,6 +922,7 @@ class ForumManager:
         Never raises: the caller is on its way out with the reason."""
         for proj in self._forum_projects.values():
             if proj.threads.pop(thread_id, None) is not None:
+                owner_marks.forget(self._store, thread_id)
                 self.save_forum_map()
         try:
             thread = await self._fetch_thread(int(thread_id))
@@ -1060,14 +1097,13 @@ class ForumManager:
         # re-apply the active family color (or sleep marker) on rebuild,
         # otherwise this would strip live spawn colors every boot.
         is_sleeping, topic = channels.parse_thread_name(thread.name)
-        build = (channels.build_sleeping_thread_name if is_sleeping
-                 else channels.build_thread_name)
-        clean_name = await spawn_colors.compose_name(
-            str(thread.id), build(topic), proj, self._store,
+        clean_name = await thread_names.compose(
+            self._store, proj, str(thread.id), topic, sleeping=is_sleeping,
         )
         if clean_name == thread.name:
             return False
         try:
+            thread_names.count_edit(str(thread.id))
             await thread.edit(name=clean_name)
             log.info("Normalized thread name: %s", thread.id)
             return True
@@ -1393,8 +1429,8 @@ class ForumManager:
         )
 
         def settle(topic: str) -> None:
-            info.topic = topic
-            info._title_generated = topic != "new-session"
+            info.topic = owner_marks.of(self._store, tid).name or topic
+            info._title_generated = info.topic != "new-session"
 
         # A thread that is gone can never be renamed, so its saved topic is what
         # has to change, or it costs a fetch on every boot from here on.
@@ -1419,11 +1455,8 @@ class ForumManager:
         name_editing.add(tid)
         try:
             base = channels.build_title_name(title) if title else "new-session"
-            plain = (
-                channels.build_sleeping_thread_name(base) if is_sleeping
-                else channels.build_thread_name(base)
-            )
-            new_name = await spawn_colors.compose_name(tid, plain, proj, self._store)
+            new_name = await thread_names.compose(self._store, proj, tid, base, sleeping=is_sleeping)
+            thread_names.count_edit(tid)
             try:
                 await self._rename_thread_keeping_sleep(thread, new_name)
             except discord.NotFound:
@@ -1448,10 +1481,12 @@ class ForumManager:
             await thread.edit(name=name, archived=True)
         except discord.NotFound:
             raise
-        except Exception:
-            # Do not leave an old post awake in the sidebar over a failed rename.
+        except BaseException:
+            # Do not leave an old post awake in the sidebar over a failed rename,
+            # nor over one that was given up on, which is a CancelledError.
             try:
-                await thread.edit(archived=True)
+                async with asyncio.timeout(BACK_TO_SLEEP_SECS):
+                    await thread.edit(archived=True)
             except Exception:
                 log.debug("Could not put thread %s back to sleep", thread.id, exc_info=True)
             raise
@@ -1593,7 +1628,7 @@ class ForumManager:
 
         candidates = [
             i for i in self._store.list_instances()
-            if i.session_id == info.session_id and i.summary
+            if i.session_id == info.session_id and i.summary and not i.nothing_new
         ]
         summary, inst, finalize_info = pick_archive_summary(candidates, info.topic)
         msg = redact_secrets(format_archive_entry(channel_id, summary, inst, finalize_info))
@@ -2512,7 +2547,7 @@ class ForumManager:
         if lookup:
             _, info = lookup
             if info.session_id:
-                info.topic = prompt
+                info.topic = owner_marks.of(self._store, thread_id).name or prompt
                 self.save_forum_map()
             else:
                 for inst in self._store.list_instances()[:10]:
@@ -2524,7 +2559,7 @@ class ForumManager:
                             except (discord.NotFound, discord.HTTPException):
                                 continue
                             info.session_id = inst.session_id
-                            info.topic = prompt
+                            info.topic = owner_marks.of(self._store, thread_id).name or prompt
                             self.save_forum_map()
                             log.info("Finalized pending thread %s -> session %s (fallback)",
                                      thread_id, inst.session_id)

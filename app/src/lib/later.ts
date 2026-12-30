@@ -11,6 +11,19 @@ const EVENING_ENDS = 19;
 /** Up to here you are still up, and the morning is the one that comes. */
 const NIGHT_ENDS = 4;
 
+/** Nothing is away for longer. The bot has the same limit. */
+const MAX_DAYS = 14;
+/** With this many in the inbox or fewer the bot brings back what waits for that. */
+export const SHORT_LIST = 3;
+
+/** When something that is put off comes back. */
+export interface Moment {
+  /** Unix seconds, null for now. */
+  until: number | null;
+  /** Or sooner: once the inbox is short, and then `until` is the latest moment. */
+  short: boolean;
+}
+
 export interface LaterOption {
   name: string;
   /** Unix seconds. */
@@ -34,6 +47,29 @@ export function laterOptions(now: number): LaterOption[] {
   ];
 }
 
+/** Until the inbox is short. */
+export const whenShort = (now: number): Moment => ({ until: Math.floor(now) + MAX_DAYS * 24 * HOUR, short: true });
+
+/** As a field for a day and a time wants it: `2026-11-12T09:00`, on the clock of this device. */
+function field(moment: number): string {
+  const d = new Date(moment * 1000);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/** What such a field starts with and may hold: the day after tomorrow in the morning, up to two weeks. */
+export const ownTime = (now: number) => ({
+  first: field(at(now, 2, MORNING)),
+  min: field(now + 60),
+  max: field(now + MAX_DAYS * 24 * HOUR),
+});
+
+/** The moment that was filled in, or null when it can't be that one. */
+export function momentOf(filledIn: string, now: number): number | null {
+  const moment = new Date(filledIn).getTime() / 1000;
+  return moment > now && moment <= now + MAX_DAYS * 24 * HOUR ? moment : null;
+}
+
 const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
 const weekday = new Intl.DateTimeFormat("en-GB", { weekday: "long" });
 const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" });
@@ -44,4 +80,10 @@ export function backAt(until: number, now: number): string {
   if (until < at(now, 1, 0)) return time;
   if (until < at(now, 2, 0)) return `tomorrow ${time}`;
   return `${(until < at(now, 7, 0) ? weekday : date).format(until * 1000)} ${time}`;
+}
+
+/** The same for what may be back sooner than that. */
+export function backWhen({ until, short }: { until: number; short: boolean }, now: number): string {
+  const at = backAt(until, now);
+  return short ? `when your list is short, at the latest ${at.replace(/^at /, "")}` : at;
 }

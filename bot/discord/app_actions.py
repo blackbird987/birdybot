@@ -7,6 +7,8 @@ Three kinds of taps, and the rules are the same for all of them:
 - what waits for the owner without being a session (``item``): a key, a deploy,
   an update, another machine's question.
 
+Close is one of a session's too, and has a file of its own (app_closing.py).
+
 1. The app sends back the name of what it was shown (a run, a wake, an entry of
    the queue, the command of a deploy). What can be done is worked out again here,
    on the loop, by the same function that offered it (``bot/app_server/offers.py``).
@@ -188,9 +190,6 @@ class AppActions:
             inst = self._bot._store.get_instance(target)
             card = self._card_of(thread_id, inst) if inst else None
             return self._press(thread_id, action, _STARTS[action], target, card, starts=True)
-        if action == "close":
-            card = (self._bot._store.get_recap(thread_id) or {}).get("msg_id")
-            return self._press(thread_id, action, recap.CLOSE_ACTION, target, card)
         if action == "resume":
             tap = self._claimed(thread_id, action, taps.resume_parent(self._bot, target, thread_id))
             card = tap.entry.get("msg_id")
@@ -214,14 +213,15 @@ class AppActions:
         return self._finish(thread_id, action, tap, bot._retire_gate_message(tap.entry, content=tap.text))
 
     async def _press(self, thread_id: str, action: Action, button: str, target: str,
-                     message_id: str | None, *, starts: bool = False) -> None:
-        """What the button of that name in Discord does."""
+                     message_id: str | None, *, starts: bool = False, at: float | None = None) -> None:
+        """What the button of that name in Discord does. ``at`` is when it was tapped,
+        when that is not now."""
         channel = await self._woken(thread_id)
         self._log_tap(thread_id, f"{button}:{target}", message_id=message_id)
         pressed = inbound.Pressed(
             channel_id=thread_id, user_id=self._bot._discord_user_id,
             user_name=self._owner_name(channel), access=OWNER, action=button,
-            instance_id=target, source_msg_id=message_id,
+            instance_id=target, source_msg_id=message_id, at=at,
         )
         try:
             if starts:
@@ -485,7 +485,8 @@ class AppActions:
         rests = resting.sort_out(cap)
         return cap, offers.for_thread(cap, rests, thread_id, self._asking(cap, rests, thread_id, now))
 
-    def _branch_offer(self, thread_id: str) -> BranchOffer | None:
+    def _branch_offer(self, thread_id: str, ahead: Callable[[str, str, str], int] = lambda *_: 1,
+                      ) -> BranchOffer | None:
         """What the server offers for this thread, asked of the bot itself. Only
         the commits are not counted again: that is a git process, and a merge
         of a branch without any does nothing."""
@@ -498,7 +499,7 @@ class AppActions:
             running=self._bot._runner.tracked_ids,
             pending=store.list_pending_merges().keys(),
             card_instance=recap.card_instance_id(store.get_recap(thread_id)),
-            in_flight=branches_in_flight(), ahead=lambda *_: 1,
+            in_flight=branches_in_flight(), ahead=ahead,
         )
 
     def _runs_here(self, thread_id: str, instance_id: str) -> bool:

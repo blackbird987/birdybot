@@ -5,7 +5,7 @@ import hostile from "../fixtures/texts/hostile.md?raw";
 import { NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD, BOOKLET, MOSS_PAGES } from "../fixtures/families";
-import { BLANK_REPO, BUSY_REPO, busyHome, LONG_REPO, MAIN_THREAD, ODD_THREAD, OLD_THREAD, repoPage, summaries, threads } from "../fixtures/home";
+import { BLANK_REPO, BUSY_REPO, busyHome, MAIN_THREAD, ODD_THREAD, OLD_THREAD, repoPage, summaries, threads } from "../fixtures/home";
 import { RESULTS_REPO, WATCH_REPO } from "../fixtures/live";
 import { resting as allResting } from "../fixtures/waiting";
 import { App } from "./app";
@@ -13,9 +13,9 @@ import { CopyButton } from "./components/copy-button";
 import { Markdown } from "./components/markdown";
 import { type AppData, DataContext } from "./lib/data";
 import { clock } from "./lib/format";
-import { backAt } from "./lib/later";
+import { backWhen } from "./lib/later";
 import { restText } from "./lib/resting";
-import { askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, repoHref, rowHref, threadHref } from "./lib/router";
+import { askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, projectsHref, repoHref, rowHref, threadHref } from "./lib/router";
 import { askedAt, groupSessions, waitingGroup } from "./lib/sessions";
 import { RowFacts } from "./screens/live";
 
@@ -161,7 +161,7 @@ describe("home", () => {
       "5 working, 1 stalled",
       `${resting.length} waiting, next at ${clock(Math.min(...resting.flatMap(({ until }) => until ?? [])))}`,
       "1 bot update, 1 question from another machine, 3 deploys, 1 account",
-      "Inbox", "2 snoozed", "Projects", "Usage",
+      "Inbox", "2 snoozed", "Usage",
     ]);
     // They are closed, so what asks is still what you see first.
     for (const line of names.slice(0, 3)) expect(screen.getByRole("button", { name: line }).getAttribute("aria-expanded")).toBe("false");
@@ -199,16 +199,17 @@ describe("home", () => {
     expect(container.textContent).not.toContain(first!.title);
     fireEvent.click(line);
     const text = line.closest("section")!.textContent!;
-    expect(text).toContain(`Back ${backAt(first!.until, NOW)}`);
-    expect(text).toContain(`Back ${backAt(second!.until, NOW)}`);
+    expect(text).toContain(`Back ${backWhen({ until: first!.until, short: first!.when_short }, NOW)}`);
+    expect(text).toContain(`Back ${backWhen({ until: second!.until, short: second!.when_short }, NOW)}`);
     expect(text.indexOf(first!.title)).toBeLessThan(text.indexOf(second!.title));
     // Sample data can't be put off, or brought back.
     expect(screen.queryByRole("button", { name: /^(Later|Back to inbox)/ })).toBeNull();
   });
 
   it("leads to every project", async () => {
-    const container = await open(homeHref());
-    fireEvent.click(screen.getByRole("button", { name: "See all" }));
+    const container = await open(projectsHref());
+    openAll(container);
+    await loaded();
     const hrefs = [...container.querySelectorAll("a[href^='#/repo/']")].map((a) => a.getAttribute("href"));
     expect(hrefs.sort()).toEqual(busyHome.repos.map((r) => repoHref(r.name)).sort());
   });
@@ -610,7 +611,7 @@ describe("with sample data nothing is merged or stopped", () => {
 describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
   const broken: AppData = {
-    every: null, now: () => NOW, home: down, repo: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
+    every: null, now: () => NOW, home: down, repo: down, latest: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
     devices: down, picture: down, older: down,
   };
   const row = { card: "stations", row: "station-1" };
@@ -626,8 +627,8 @@ describe("when loading fails", () => {
     let fails = false;
     const flaky: AppData = { ...fixtureData, home: (s) => (fails ? down() : fixtureData.home(s)) };
     await open(homeHref(), flaky);
-    fireEvent.click(screen.getByRole("button", { name: "See all" }));
-    await follow(screen.getByRole("link", { name: LONG_REPO }), LONG_REPO);
+    const link = within(screen.getByRole("main")).getAllByRole("link").find((a) => a.getAttribute("href")!.startsWith("#/thread/"))!;
+    await follow(link, link.textContent!);
     fails = true;
     history.back();
     await screen.findByText(/This is from earlier/);

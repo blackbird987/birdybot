@@ -20,7 +20,8 @@ A new session (``start``) is an empty thread and then the same four steps in it.
 Its clips are written out before that thread is made, and its mode, effort and
 model are on the thread before the first turn reads them.
 
-What the owner taps instead of says is in app_actions.py, on which this is built.
+What the owner taps instead of says is in app_actions.py, app_later.py and
+app_closing.py, on which this is built.
 
 Up to step 3 a failure leaves nothing behind: posts are taken back, a thread that
 was made for it is removed, and the id is free again. Text is never written to
@@ -41,15 +42,15 @@ from urllib.parse import urlsplit
 import discord
 
 from bot import config
-from bot.app_server import resting
 from bot.app_server.events import PictureRef
 from bot.app_server.inbox import (
     HEAR_SECS, HELD, NO_VOICE, SENT, Clip, HoldChoice, NotSent, OldPage, Picture, Question, Settings, Start,
     State,
 )
 from bot.discord import attachments, inbound, mirror, older, secret_door
-from bot.discord.app_actions import OWNER, AppActions, _seen, _Send
-from bot.engine import quiet, snooze, waiting
+from bot.discord.app_actions import OWNER, _seen, _Send
+from bot.discord.app_closing import AppClosing
+from bot.engine import quiet
 from bot.engine.directives import choices
 from bot.engine.images import pack_messages
 from bot.platform.recording import person, send_line
@@ -102,7 +103,7 @@ class _Words:
         return "\n\n".join(filter(None, (self.typed, *(f"[Voice message] {w}" for w in self.spoken))))
 
 
-class AppInbox(AppActions):
+class AppInbox(AppClosing):
     """What the app says, on top of what it taps."""
 
     def __init__(self, bot: ClaudeBot) -> None:
@@ -189,34 +190,8 @@ class AppInbox(AppActions):
         self._start_turn(self._pick(thread_id, button, instance_id, offer, idx, label))
         return SENT
 
-    async def snooze(self, thread_id: str, client_id: str, until: float | None) -> State:
-        """Not a message: nothing is posted, and it does not count as a word of
-        the owner in the thread, which would end the snooze it sets."""
-        self._check(thread_id)
-        if (earlier := self._earlier(thread_id, client_id)) is not None:
-            return earlier
-        if client_id in self._open:
-            raise NotSent("bad_request", "That id is taken.")
-        now = time.time()
-        if until is not None:
-            if not now < until <= now + snooze.MAX_DAYS * 86_400:
-                raise NotSent("bad_request", f"Pick a time that is still to come, at most {snooze.MAX_DAYS} days away.")
-            if any(self._runs_here(thread_id, i) for i in self._bot._runner.tracked_ids):
-                raise NotSent("stale", "This session is working, so there is nothing to put off yet.")
-            if self._only_rests(thread_id, now):
-                raise NotSent("stale", "This session goes on by itself, so there is nothing to put off.")
-        store = self._bot._store
-        quiet.note_owner_seen(store)
-        if until is None:
-            snooze.take_back(store, thread_id, now=now)
-        else:
-            snooze.put_off(store, thread_id, until, now=now)
-        store.put_app_send(client_id, thread_id, [])
-        waiting.notify_changed()
-        return SENT
-
     async def change_settings(self, thread_id: str, client_id: str, chosen: Settings) -> State:
-        """Like ``snooze``: nothing is posted. The mode shows in the thread's tag."""
+        """Like for Later: nothing is posted. The mode shows in the thread's tag."""
         self._check(thread_id)
         if (earlier := self._earlier(thread_id, client_id)) is not None:
             return earlier
@@ -281,14 +256,6 @@ class AppInbox(AppActions):
         fresh = [t for t, at in self._turns.items() if now - at < _JUST_STARTED_SECS]
         if fresh:
             await asyncio.wait(fresh, timeout=_SETTLE_SECS)
-
-    def _only_rests(self, thread_id: str, now: float) -> bool:
-        """It starts by itself later, and nothing in it asks for the owner."""
-        cap = self._look(now)
-        rests = resting.sort_out(cap)
-        if thread_id in rests.starts:
-            return True
-        return thread_id in rests.waits and not self._asking(cap, rests, thread_id, now)
 
     # --- a new session ---
 

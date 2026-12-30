@@ -76,9 +76,18 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
     done: "resolves its merge",
     works: true,
   },
-  close: { label: "Close this session", asking: "Asking to close", going: "Closing", done: "is closed" },
+  close: { label: "Close this session", asking: "Asking to close", going: "Closing" },
   branch: { label: "New session from here", asking: "Asking for a new session", going: "Making a new session" },
 };
+
+/** Opens a field for it, so nothing is said while it is done. */
+export const RENAME: Words = { label: "Rename", asking: "", going: "" };
+
+/** Only for the owner's own lists. The bot does not offer them one by one, they can always be done. */
+export const MARK = {
+  pin: { label: "Pin", asking: "Pinning", going: "Pinned" },
+  unpin: { label: "Unpin", asking: "Unpinning", going: "Not pinned any more" },
+} satisfies { [action: string]: Words };
 
 /** The same two for a start that is held: it has not begun, so there is nothing that would run on. */
 export const HELD_START = {
@@ -109,6 +118,9 @@ export function tappedName(callback: string): string | null {
 
 /** What closing leaves undone, as a question. */
 export const CLOSE_ANYWAY: Question = { title: "Close it all the same?", yes: "Close it" };
+
+/** Closing one that started others. */
+export const CLOSE_FAMILY: Question = { title: "Close this session?", yes: "Close it" };
 
 export const ITEM: { readonly [action in ItemAction]: Words } = {
   allow: {

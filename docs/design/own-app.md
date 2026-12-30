@@ -392,7 +392,7 @@ strip was recorded.
   decision**. A failure is red, and an answer to read is a white ring.
 - Thin lines above the list, closed until you tap them: what waits outside a session (a
   deploy, an update, an account), what is working ("3 working, 1 stalled"), and what is
-  waiting. What was not sent stands above all of it. Under the list are what is pinned and
+  waiting. What was not sent stands above all of it. Under the list is
   a line for what is put off. A line that would be empty is not there.
 - **"Waiting" is a session that goes on by itself**: it wakes at a time, watches a job, or
   its start is held for usage, the brake or a restart. Asked for on 2026-12-28, because it
@@ -404,19 +404,57 @@ strip was recorded.
   session beside it. It keeps its own scroll place, marks what is open, and is the same
   list as home on a phone. Home then shows projects, usage and what waits outside a
   session. The list is drawn once per page, so it is never read out twice.
+- **On a phone Home has two sides: Inbox and Projects**, with an address each
+  (`#/?view=projects`). A project opens in its place: its five latest sessions, whatever is
+  active, and "All sessions" to its page. Pinned sessions of all projects stand above the
+  projects, and an opened project says how many of its own are there. Which ones are open is
+  kept on the device. **Nothing changes place while one is open**: the order is made again
+  when all are closed and the bot answers, or when the owner comes back from the Inbox side.
+  A project where nothing happened for 14 days, and a hidden one, is behind one line at the
+  bottom. Usage and the devices are on the Inbox side. A computer has no switch, because the
+  inbox is next to the page: there all of it is one page.
 - Active sessions stay above finished work. The owner did not want them pushed down.
 - What runs is folded away, so an answer comes before it: a family is in the list
   when one member answered, also while another works. The exception is a session that
   waits for the ones it started itself. A branch does not count as that.
+- **Pinned** is a group on the page of a project: every pinned session that does not ask for
+  the owner, also while it works or waits, the first one pinned on top. One that does ask is
+  in the inbox group above it, so it is there once. Home's inbox and the sidebar have no such
+  group. Pin and Unpin are the first line of the menu of a session. A pin stays when the
+  session is closed or put off, until the owner takes it away.
+- **Rename** is under it in that menu: a field in the same sheet with the name as it is now,
+  selected, so typing replaces it. A name of the owner's is never changed by the bot again.
 - After sending you are back where you came from, and the session is gone from the inbox
   until it answers. That holds for text, a tapped choice and a session started from a Live
   page. On a computer you go to home, with the list where it was. A choice leaves only once
   the bot took it, and so does a tap that gets the session to work or closes it. Merge,
   discard and stop stay where they are. "New session" is the exception: that opens the
   session it made.
+- **Closing has an Undo** in the note that follows. The note stays 10 seconds, or longer
+  while it is held, and the bot takes an Undo for a minute. One that closed several
+  names what stayed open, with the reason. The question before it is only there when
+  something would be left undone, or when it started sessions that are finished: those
+  are named and go along, unless the box is cleared.
+- **On to the next one.** After sending, closing or putting off, the note also has a line
+  "Next: <title>", the first of the inbox that is not what you just dealt with. It comes
+  from what the device knows already, is chosen once and does not change under a finger,
+  and is not there when nothing waits. The app never goes there by itself. Such a note
+  stays 10 seconds.
+- **Several at once.** Hold a row of the inbox or of a project for half a second and it is
+  picked, and from then on a tap picks. "Select" above the list does the same for a mouse or
+  a keyboard, and every row is a checkbox then. The bar at the bottom has how many,
+  Later, Close and Cancel, and it all goes in one request with one Undo.
+  - Only what asks for the owner, or is pinned and quiet, can be picked. What works, waits
+    for a time or is not a session is dimmed and does nothing.
+  - The list stands still while you pick, and is up to date again right after.
+  - Back and Escape end the picking first, and so does another page. Nothing is kept of it.
+  - A finger that moves scrolls and picks nothing. The click after holding does nothing,
+    and the browser's own menu stays away from a finger, not from a mouse.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
-  (09:00), each with the time it means, in the time of the phone. In a family it is for
-  the member that asks. Undo is in the note that follows.
+  (09:00), each with the time it means, in the time of the phone, a time of your own up to
+  14 days ahead, and "When my list is short": then it comes back one at a time once 3 things
+  or fewer are left. That one is not offered while the list is that short already. In a
+  family it is for the member that asks. Undo is in the note that follows.
 - Everything leaves the list 2 days after it began to wait, also a question or a failure,
   and keeps its mark in the archive of its project. The lists in Discord keep their own
   ages.

@@ -73,7 +73,7 @@ export const summaries: ThreadSummary[] = [
   thread(412, "tide-tables", "Station photos", "completed", "All six photos are on the site.", hoursAgo(15)),
   thread(413, "copper-fox", "Fox sightings feed", "closed", "Thread closed after the merge.", hoursAgo(26)),
   thread(414, "harbor", "Try a map without labels", "killed", "Stopped halfway, nothing was kept.", daysAgo(2)),
-  thread(415, "harbor", "House rules for berth names", "completed", "Letters for the quay, numbers from the lighthouse on.", daysAgo(20), { pinned: true }),
+  thread(415, "harbor", "House rules for berth names", "completed", "Letters for the quay, numbers from the lighthouse on.", daysAgo(20), { pinned: true, pinned_at: daysAgo(18) }),
   thread(416, "copper-fox", "Feed with closed trails", "failed", "The source is gone.", daysAgo(5)),
   { ...thread(399, "tide-tables", "First sketch of the tide chart", "closed", "The curve is smooth now, and it fits on a phone.", daysAgo(11)), id: OLD_THREAD },
   ...waiting
@@ -86,6 +86,8 @@ export const summaries: ThreadSummary[] = [
       last_line: w.detail,
       last_activity_at: w.since ?? NOW,
       pinned: w.title === "Ferry times in spring",
+      pinned_at: w.title === "Ferry times in spring" ? daysAgo(9) : null,
+      target: w.target!,
       parent: w.title === "Moon phase on the chart" ? branched(BOOKLET) : null,
     })),
   ...resting.filter(({ why }) => why !== "others").map(({ thread_id, repo, title, what, since }) =>
@@ -165,6 +167,8 @@ const everything: ActiveSessions = { generated_at: NOW, waiting, running, restin
 export const busyHome: HomeResponse = {
   ...everything,
   families: families.filter((f) => isFamilyActive(f, everything)),
+  inbox: groupSessions(everything, []).inbox.length,
+  pinned: summaries.filter((t) => t.pinned).sort((a, b) => a.pinned_at! - b.pinned_at!),
   usage: [
     {
       label: "main", state: "ok",
@@ -193,6 +197,8 @@ export const emptyHome: HomeResponse = {
   snoozed: [],
   families: [],
   outcomes: [],
+  inbox: 0,
+  pinned: [],
   usage: [],
   repos: [],
   settings: settings(),

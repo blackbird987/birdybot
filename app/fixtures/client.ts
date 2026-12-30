@@ -4,7 +4,7 @@ import { roundIn } from "../src/lib/sessions";
 import { answerEvents } from "./answer-thread";
 import { choices, fakeId, LOG_STARTED, NO_ACTIONS, NOW, recorder } from "./build";
 import { devices } from "./devices";
-import { ANSWER_THREAD } from "./families";
+import { ANSWER_THREAD, members } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
 import { livePage, livePageCount, liveRow } from "./live";
 import { older, olderPicture } from "./older";
@@ -24,7 +24,7 @@ function canDo(item: WaitingItem | null, resting: RestingItem | null, runs: bool
   return { branch: "q-990", close: "q-990", ...(step && { [step]: "q-990" }) };
 }
 
-const itemOf = ({ until: _until, ...item }: SnoozedItem): WaitingItem => item;
+const itemOf = ({ until: _until, when_short: _short, ...item }: SnoozedItem): WaitingItem => item;
 
 /** A short made-up exchange, so every row on every screen leads somewhere. */
 function shortThread(summary: ThreadSummary): ThreadResponse {
@@ -36,8 +36,12 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
   const actions: ThreadActions = {
     ...NO_ACTIONS,
     stop: live && live.state !== "queued" ? live.instance_id : null,
-    later: put ? { until: put.until } : item ? { until: null } : null,
+    later: put ? { until: put.until, when_short: put.when_short } : item ? { until: null, when_short: false } : null,
     can: canDo(item, resting, live !== null),
+    // The moss pages work on, so only this one has any to close along with it.
+    started: members
+      .filter(({ parent, state }) => parent?.link === "spawn" && parent.thread_id === summary.id && state === "completed")
+      .map(({ id, title, repo }) => ({ thread: id, target: "q-990", title, repo })),
     open: item?.kind === "open_items" ? ["Which price per metre?", "The last day of the season"] : [],
     answers: live ? {} : { [fakeId(3)]: "q-990" },
   };
@@ -88,6 +92,7 @@ function pageOf<T>(all: readonly T[], cursor: string | null | undefined, size: n
 
 const ARCHIVE_PAGE = 20;
 const FAMILY_PAGE = 30;
+const LATEST = 5;
 
 /** The sample data behind the interface the real client has. */
 export const fixtureData: AppData = {
@@ -105,6 +110,15 @@ export const fixtureData: AppData = {
     if (!page) return null;
     const { items, cursor } = pageOf(page.archive, from, ARCHIVE_PAGE);
     return { entries: items, cursor };
+  },
+  async latest(name) {
+    const page = repoPage(name);
+    if (!page) return null;
+    const active = new Set([...page.waiting, ...page.running, ...page.resting, ...page.snoozed].map((item) => item.thread_id));
+    const rows = summaries
+      .filter((t) => t.repo === name && !t.pinned && (active.has(t.id) || t.parent?.link !== "spawn" || t.parent.repo !== name))
+      .sort((a, b) => b.last_activity_at - a.last_activity_at);
+    return { threads: rows.filter((t, at) => at < LATEST || active.has(t.id)) };
   },
   livePage: async (name) => (repoPage(name) ? livePage(name) : null),
   liveRow: async (name, place) => liveRow(name, place),

@@ -87,6 +87,7 @@ export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, sinc
   detail,
   since,
   back_at: null,
+  target: NO_THREAD.has(kind) ? null : `q-${300 + n}`,
   hidden: repo === "orchard-cam",
   ...(doing[n] ?? NOTHING_HERE),
 }));
@@ -112,12 +113,12 @@ export const snoozed: SnoozedItem[] = [
   {
     kind: "question", key: "question:snoozed", repo: "harbor", thread_id: fakeId(390),
     title: "Harbour sign in two languages", detail: "Which language goes on top?",
-    since: hoursAgo(5), back_at: null, hidden: false, ...NOTHING_HERE, until: NOW + 3 * 3600,
+    since: hoursAgo(5), back_at: null, target: "q-390", hidden: false, ...NOTHING_HERE, until: NOW + 3 * 3600, when_short: false,
   },
   {
     kind: "your_turn", key: "your_turn:snoozed", repo: "kettle", thread_id: fakeId(391),
     title: "Reminder for a new filter", detail: "Answered with two designs",
-    since: daysAgo(1), back_at: null, hidden: false, ...NOTHING_HERE, until: NOW + 16 * 3600,
+    since: daysAgo(1), back_at: null, target: "q-391", hidden: false, ...NOTHING_HERE, until: NOW + 14 * 86400, when_short: true,
   },
 ];
 

@@ -211,5 +211,7 @@ export function lineText(item: Exclude<ViewItem, ContentItem>): string {
       return "A message was deleted";
     case "line":
       return item.text;
+    case "quiet":
+      return item.checks.length === 1 ? "Checked, nothing new" : `Checked ${item.checks.length} times, nothing new`;
   }
 }

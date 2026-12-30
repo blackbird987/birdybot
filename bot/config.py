@@ -1740,6 +1740,10 @@ WAKE_PROMISE_RE = re.compile(
 # parse of an explicit marker — NOT the phrase-sniffing heuristic that was
 # removed for firing phantom wakes on prose that merely discussed the feature.
 TURN_COMPLETE_SENTINEL = "[TURN_COMPLETE]"
+# The same end, and it says that nothing in the answer is worth the owner's time: a
+# check that came up empty. Such a run moves nothing in any list. Who may say it, and
+# when it is not believed: bot/engine/nothing_new.py.
+NOTHING_NEW_SENTINEL = "[NOTHING_NEW]"
 MAX_CONSEC_NUDGES: int = 2
 
 # --- Orchestrator join (parent waits for its whole spawn wave) ---------------
@@ -1789,6 +1793,14 @@ is what re-invokes you here to continue.
 marker on its own line at the TOP LEVEL of your message (NOT inside a ``` code \
 block or quoted with >):
 [TURN_COMPLETE]
+3. This was a check and it found nothing the user would want to know: say so in \
+one line and put this marker on its own line at the end, in place of \
+[TURN_COMPLETE]:
+[NOTHING_NEW]
+The session then stays where it was in the user's list. If the check goes on, the \
+[BOT_CMD: /wake] or /watch directive with its body comes right after the marker \
+(the one case where two of these stand together). Not when you changed or finished \
+something, found a problem, or ask or need anything: then it is news, use 1 or 2.
 
 Do NOT end with a "next I'll..." plan and no action — that strands the thread \
 with nothing to resume it. Either do the work now, schedule a wake, or emit \

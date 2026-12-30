@@ -83,16 +83,43 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
     if not in_flight:
         can |= _next_step(cap, runs)
         if not wait:
-            can["close"] = runs[0].id if runs else tid
+            can["close"] = close_target(runs, tid)
     left = (cap.recaps.get(tid) or {}).get("open_items") or ()
     return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), answers)
+
+
+def close_target(runs: Iterable[Run], tid: str) -> str:
+    """What a Close is about: the last answer that somebody could read. ``runs``
+    are those of the thread's session, newest first. A check without news leaves
+    what is on the screen, so also this."""
+    return next((r.id for r in runs if not r.nothing_new), tid)
+
+
+# Why a session stays as it is, in words for the owner.
+WORKING = "It is working"
+BY_ITSELF = "It goes on by itself"
+
+
+def goes_on(offered: ThreadOffers) -> bool:
+    """A start or a wait of its own is still to come, so there is no Close."""
+    return "stop_waiting" in offered.can or "start_now" in offered.can
+
+
+def why_open(offered: ThreadOffers, *, busy: bool, target: str) -> str | None:
+    """Why a session is not closed now, for whoever asked. None: it can be."""
+    if busy:
+        return WORKING
+    if "close" not in offered.can:
+        # A start or a wait that is still to come, or its branch on the way in.
+        return BY_ITSELF if goes_on(offered) else "Its branch is being merged or discarded"
+    return None if offered.can["close"] == target else "Something changed in it in the meantime"
 
 
 def _next_step(cap: Capture, runs: Iterable[Run]) -> dict[More, str]:
     found: dict[More, str] = {}
     if merge := next((r.id for r in runs if r.id in cap.pending_merges), None):
         found["resolve"] = merge
-    last = next((r for r in runs if r.origin not in _NOT_A_TURN), None)
+    last = next((r for r in runs if r.origin not in _NOT_A_TURN and not r.nothing_new), None)
     if last is None:
         return found
     # A step that hit a usage limit failed as well, but what goes on is its chain,

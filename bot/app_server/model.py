@@ -28,8 +28,9 @@ from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
 from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
-from bot.engine import recap, waiting
-from bot.engine.chain_git import branch_offer
+from bot.engine import owner_marks, recap, waiting
+from bot.engine.chain_git import BranchOffer, branch_offer
+from bot.engine.snooze import SHORT_LIST
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
 from bot.platform.formatting import short_model_label
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
@@ -40,6 +41,7 @@ HEADLINE_CHARS = 100
 ABOUT_CHARS = 2000    # a line of what is shown before a tap, which is best not cut
 ARCHIVE_PAGE = 20
 FAMILY_PAGE = 30
+LATEST = 5
 # Helpers that were started within this time of each other are one round.
 ROUND_GAP_SECS = 60.0
 # A close is written just before or after the end of the turn that did it.
@@ -128,6 +130,10 @@ class World:
         self._bodies = bodies
         self._usage = usage or []
         self._run_by_id = {r.id: r for r in cap.runs}
+        self._runs_of: dict[str, list[Run]] = {}    # newest first, by session
+        for run in cap.runs:
+            if run.session_id:
+                self._runs_of.setdefault(run.session_id, []).append(run)
         self._titles: dict[str, str] = {}
         self._lines: dict[str, str] = {}
         self._families: dict[str, dict] = {}
@@ -158,6 +164,11 @@ class World:
         self._snoozed = {tid: i for tid, i in self._snoozed.items() if self._states[tid] == "snoozed"}
         self._resting = {tid: rest for tid, state in self._states.items()
                          if state == "resting" and (rest := self._rest_of(tid))}
+
+        # Kept at hand by the owner, those pinned first on top.
+        self._pinned = {tid: marks.pinned_at for tid, marks in sorted(
+            cap.marks.items(), key=lambda m: (m[1].pinned_at or 0, _number(m[0])))
+            if marks.pinned_at is not None and self._known(tid)}
 
         self._up: dict[str, str] = {}          # thread -> where it came from
         self._round: dict[str, int] = {}
@@ -196,6 +207,8 @@ class World:
         for run in self._cap.runs:
             tid, at = self._thread_of_run(run), run.finished_at or run.created_at
             if tid is None or at is None or run.status in _BUSY or run.origin in waiting._NOT_A_TURN:
+                continue
+            if run.nothing_new:
                 continue
             if tid not in found or at > found[tid].at:
                 found[tid] = _Record(at, run.status.value, run.summary)
@@ -275,14 +288,14 @@ class World:
         record = self._records.get(ref.thread_id)
         if item and self._fits(item, "waiting"):
             return "waiting"
+        if not item and self._is_closed(ref, record):
+            return "closed"
         if (item and item.kind == "failed_run") or (record and record.status == "failed"):
             return "failed"
         if record and record.status == "killed":
             return "killed"
         if item:
             return "your_turn"
-        if self._is_closed(ref, record):
-            return "closed"
         return "completed" if record else "unknown"
 
     @staticmethod
@@ -304,6 +317,12 @@ class World:
         return self._rests.starts.get(tid) or self._rests.offers.get(tid) or self._others.get(tid)
 
     def _is_closed(self, ref: ThreadRef, record: _Record | None) -> bool:
+        """By the owner, or by the bot, whose own close may be written a moment
+        before the end of the turn that did it. Anything that still asks came
+        after the owner's close, so with an item it is not asked at all."""
+        news = (ref.last_human_at, ref.last_turn_at, record.at if record else None)
+        if owner_marks.is_closed(self._cap.marks.get(ref.thread_id, owner_marks.NONE).closed_at, *news):
+            return True
         recap = self._cap.recaps.get(ref.thread_id) or {}
         at = max(waiting._epoch(recap.get("closed_at")) or 0, self._log.closed_at.get(ref.thread_id, 0))
         if not at or (ref.last_human_at or 0) > at:
@@ -374,13 +393,15 @@ class World:
 
     def _is_active(self, root: str) -> bool:
         """``isFamilyActive`` in app/src/lib/sessions.ts."""
-        return any(t in self._asking for t in (root, *self._members[root]))
+        return root in self._pinned or any(t in self._asking for t in (root, *self._members[root]))
 
     # --- Text ---
 
     def title(self, tid: str) -> str:
         if tid not in self._titles:
-            self._titles[tid] = plain_line(self._threads[tid].topic, TITLE_CHARS) or "Untitled session"
+            # The owner's own name over whatever a title made of it.
+            name = self._cap.marks.get(tid, owner_marks.NONE).name
+            self._titles[tid] = plain_line(name or self._threads[tid].topic, TITLE_CHARS) or "Untitled session"
         return self._titles[tid]
 
     def _load_lines(self, ids: Iterable[str]) -> None:
@@ -395,13 +416,17 @@ class World:
                 line = plain_line(record.summary, LINE_CHARS)
             self._lines[tid] = line
 
+    def _target(self, tid: str) -> str:
+        return offers.close_target(self._runs_of.get(self._threads[tid].session_id or "", ()), tid)
+
     def _summary(self, tid: str) -> dict:
         self._load_lines([tid])
         up = self._up.get(tid)
         return {
             "id": tid, "title": self.title(tid), "repo": self._repo_of(tid),
             "state": self._states[tid], "last_line": self._lines[tid],
-            "last_activity_at": self._activity[tid], "pinned": False,
+            "last_activity_at": self._activity[tid],
+            "pinned": tid in self._pinned, "pinned_at": self._pinned.get(tid), "target": self._target(tid),
             "parent": None if up is None else {
                 "thread_id": up, "title": self.title(up), "repo": self._repo_of(up),
                 "link": "spawn" if self._threads[tid].parent_thread_id else "branch",
@@ -424,6 +449,7 @@ class World:
             "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
             "detail": plain_line(item.detail, LINE_CHARS),
             "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
+            "target": self._target(tid) if tid in self._threads else None,
         } | self._item_offer(item.key)
 
     def _item_offer(self, key: str) -> dict:
@@ -455,7 +481,7 @@ class World:
             "running": [s for tid, s in self._live.items() if wanted(s["repo"], tid)],
             "resting": [self._public_rest(rest) for tid, rest in self._resting.items()
                         if wanted(self._repo_of(tid), tid)],
-            "snoozed": [self._public_item(i, tid) | {"back_at": None, "until": i.back_at}
+            "snoozed": [self._public_item(i, tid) | {"back_at": None, "until": i.back_at, "when_short": i.when_short}
                         for tid, i in sorted(self._snoozed.items(), key=lambda s: s[1].back_at)
                         if wanted(self._item_repo(i, tid), tid)],
             "outcomes": [{"key": o.key, "repo": o.repo, "title": plain_line(o.title, TITLE_CHARS),
@@ -481,10 +507,35 @@ class World:
         return {
             **self._going_on(lambda repo, tid: True),
             "families": [self._family(root) for root in self._members if self._is_active(root)],
+            "inbox": len(self._inbox()),
+            "pinned": self._summaries(list(self._pinned)),
             "usage": self._usage,
             "repos": [self._repo_summary(name) for name in self._cap.repos],
             "settings": self._settings(),
         }
+
+    def _inbox(self) -> set[str]:
+        """What stands in the owner's inbox, a family once: the length of ``inbox``
+        out of ``groupSessions`` in app/src/lib/sessions.ts."""
+        waits_for_others = {self._up[tid] for tid, state in self._states.items()
+                            if state in ("running", "queued", "resting") and self._threads[tid].parent_thread_id
+                            and tid in self._up}
+        found: set[str] = set()
+        for item, tid in self._items:
+            group = asks_for_owner(item, tid, self.now)
+            if group == "needs_you" or (
+                    group == "your_turn" and tid not in self._live and tid not in waits_for_others):
+                found.add(self._root[tid])
+        return found
+
+    def back_when_short(self) -> list[str]:
+        """The sessions that were put off until the inbox is short, when it is.
+        None while one that came back this way still stands in it: one at a time."""
+        if len(self._inbox()) > SHORT_LIST or any(
+                i.when_short and asks_for_owner(i, tid, self.now) in ("needs_you", "your_turn")
+                for i, tid in self._items):
+            return []
+        return [tid for tid, i in self._snoozed.items() if i.when_short]
 
     def repo(self, name: str) -> dict | None:
         if not self._has_repo(name):
@@ -499,12 +550,28 @@ class World:
             "families": [self._family(r) for r in active],
             "repo": self._repo_summary(name),
             "threads": self._summaries([t for t in self._by_repo.get(name, ())
-                                        if t in self._asking and t not in in_active]),
+                                        if (t in self._asking or t in self._pinned) and t not in in_active]),
             "archive": {**self._archive_page(archive, None), "count": len(archive)},
             "branches": self._branches(name),
             # A project the bot no longer has can still have sessions.
             "settings": self._settings() if name in self._cap.repos else None,
         }
+
+    def latest(self, name: str) -> dict | None:
+        """What an open project on Home shows: the newest ``LATEST`` in it, and
+        everything else that is active. Light on purpose, without git and without
+        the archive. The pinned ones stand above the projects there. What a session
+        in here started is behind that one, until something is going on in it."""
+        if not self._has_repo(name):
+            return None
+
+        def has_a_row(tid: str) -> bool:
+            root = self._root[tid]
+            return tid not in self._pinned and (
+                tid in self._asking or root == tid or self._repo_of(root) != name)
+
+        rows = [t for t in self._by_repo.get(name, ()) if has_a_row(t)]
+        return {"threads": self._summaries(rows[:LATEST] + [t for t in rows[LATEST:] if t in self._asking])}
 
     def archive(self, name: str, cursor: str | None) -> dict | None:
         return self._archive_page(self._archive(name), cursor) if self._has_repo(name) else None
@@ -559,14 +626,8 @@ class World:
         """What can be done in this thread now. From the state of the bot and
         never from the buttons in the log: most old ones are about branches that
         are long gone. The inbox asks the same again when one is tapped."""
-        cap = self._cap
-        offer = branch_offer(
-            self._threads[tid].session_id, instances=cap.runs, chained=cap.chained,
-            running=cap.tracked, pending=cap.pending_merges,
-            card_instance=recap.card_instance_id(cap.recaps.get(tid)), in_flight=cap.in_flight,
-            # A git that cannot answer offers nothing.
-            ahead=lambda path, base, branch: self._git.ahead(path, base, branch) or 0,
-        )
+        offer = self._branch_of(tid)
+        more = self._more(tid)
         return {
             "stop": self._stoppable.get(tid),
             "branch": offer and {
@@ -574,7 +635,30 @@ class World:
                 "into": offer.inst.original_branch, "busy": offer.busy,
             },
             "later": self._later(tid),
-        } | self._more(tid)
+            "started": self._started(tid) if "close" in more["can"] else [],
+        } | more
+
+    def _branch_of(self, tid: str) -> BranchOffer | None:
+        cap = self._cap
+        return branch_offer(
+            self._threads[tid].session_id, instances=cap.runs, chained=cap.chained,
+            running=cap.tracked, pending=cap.pending_merges,
+            card_instance=recap.card_instance_id(cap.recaps.get(tid)), in_flight=cap.in_flight,
+            # A git that cannot answer offers nothing.
+            ahead=lambda path, base, branch: self._git.ahead(path, base, branch) or 0,
+        )
+
+    def _started(self, tid: str) -> list[dict]:
+        """What this one started that can be closed along with it: it is finished, and
+        nothing in it is left to do. A branch of it is a session of its own."""
+        found = []
+        for other in reversed(self._members.get(self._root[tid], ())):
+            if self._threads[other].parent_thread_id != tid or self._states[other] != "completed":
+                continue
+            target = offers.for_thread(self._cap, self._rests, other, self._item_of.get(other)).can.get("close")
+            if target and self._branch_of(other) is None:
+                found.append({"thread": other, "target": target, "title": self.title(other), "repo": self._repo_of(other)})
+        return found
 
     def _more(self, tid: str) -> dict:
         found = offers.for_thread(self._cap, self._rests, tid, self._item_of.get(tid))
@@ -586,9 +670,9 @@ class World:
 
     def _later(self, tid: str) -> dict | None:
         if tid in self._snoozed:
-            return {"until": self._snoozed[tid].back_at}
+            return {"until": self._snoozed[tid].back_at, "when_short": self._snoozed[tid].when_short}
         item = self._item_of.get(tid)
-        return {"until": None} if item and self._fits(item, self._states[tid]) else None
+        return {"until": None, "when_short": False} if item and self._fits(item, self._states[tid]) else None
 
     def repo_path(self, name: str) -> str | None:
         """Where a registered project is on this machine."""
@@ -608,7 +692,7 @@ class World:
                 root = self._root[tid]
                 if root != tid and self._repo_of(root) == name:
                     return False
-                return not (tid in self._asking or (tid in self._members and self._is_active(tid)))
+                return not (tid in self._asking or tid in self._pinned or (tid in self._members and self._is_active(tid)))
             self._archives[name] = [t for t in self._by_repo.get(name, ()) if is_listed(t)]
         return self._archives[name]
 

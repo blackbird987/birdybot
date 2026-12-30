@@ -1,8 +1,9 @@
 import type {
-  ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
-  HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  PairRequest, PairResponse, PickRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, RepoResponse,
-  SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
+  ActionRequest, ArchivePage, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
+  NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
+  RepoResponse, SayRequest, SentResponse, SettingsRequest, StartRequest, StartResponse, ThreadResponse,
+  UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
@@ -114,10 +115,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     );
 
   /** Asking again with the same id is safe, but only the owner does that. */
-  async function tell<T extends SentResponse>(
+  async function tell<T extends object>(
     path: string,
     body:
-      | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | SnoozeRequest | SettingsRequest | StartRequest,
+      | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | PutOffRequest | SettingsRequest | StartRequest
+      | CloseRequest | UndoCloseRequest | PinRequest | NameRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -178,19 +180,25 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       async home() {
         const home = await get<HomeResponse>("home", true, true);
         if (!home) throw new Error("There is no home");
+        // The bot can be back on a version from before these, see way-back.md.
+        home.pinned ??= [];
+        home.inbox ??= 0;
         return home;
       },
       repo: (name) => get<RepoResponse>(repoPath(name), true, true),
       archive: (name, cursor) => get<ArchivePage>(`${repoPath(name)}/archive${query({ cursor })}`),
+      latest: (name) => get<LatestResponse>(`${repoPath(name)}/latest`, true),
       livePage: (name) => get<LivePageResponse>(`${repoPath(name)}/live`, true),
       liveRow: (name, { card, row }) =>
         get<LiveRowResponse>(`${repoPath(name)}/live/${encodeURIComponent(card)}/${encodeURIComponent(row)}`, true),
       family: (parentId, { round, cursor }) =>
         get<FamilyPage>(`threads/${parentId}/family${query({ round: round === null ? "none" : round, cursor })}`),
-      thread(id, request) {
+      async thread(id, request) {
         const { after, before, limit } = { after: undefined, before: undefined, ...request };
         const newest = after === undefined && before === undefined;
-        return get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
+        const thread = await get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
+        if (thread) thread.actions.started ??= [];
+        return thread;
       },
       older: (id, before) => get<OlderResponse>(`threads/${id}/older${query({ before })}`, false, false, OLDER_TIMEOUT),
       async picture(threadId, { event, at }) {
@@ -254,8 +262,13 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),
       actOn: (key, id, action, stamp) => tell("items/action", { id, key, action, stamp }),
-      snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
+      close: (id, threads) => tell<CloseResponse>("sessions/close", { id, threads }),
+      undoClose: (id) => tell<UndoCloseResponse>("sessions/close/undo", { id }),
+      putOff: (id, threads, { until, short }) =>
+        tell<PutOffResponse>("sessions/snooze", { id, threads: [...threads], until, ...(short && { when_short: true }) }),
       set: (threadId, id, settings) => tell(`threads/${threadId}/settings`, { id, ...settings }),
+      rename: (threadId, id, name) => tell(`threads/${threadId}/name`, { id, name }),
+      pin: (threadId, id, pinned) => tell(`threads/${threadId}/pin`, { id, pinned }),
     },
   };
 }

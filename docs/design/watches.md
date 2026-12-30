@@ -218,6 +218,38 @@ session's reply said the picture was there, and its next turn believed it
 Harnesses: `python scripts/test_image_directive.py`,
 `python scripts/test_wake_promise_nudge.py`.
 
+### Nothing new is not news (`bot/engine/nothing_new.py`)
+
+A wake or watch that looks and finds nothing used to put its session back at the top of
+the owner's list, over the question that was still open there. Now the run says so itself,
+with `[NOTHING_NEW]` on a line of its own at the end, in place of `[TURN_COMPLETE]`. Only a
+new `/wake` or `/watch` may come after it.
+
+- **By the mark, never by what the text means.** An answer with nothing but
+  `[TURN_COMPLETE]` counts as the mark. Reading prose to arm or drop something has misfired
+  before (above).
+- **In doubt it is news.** It counts only when nobody was waiting for the run
+  (`Instance.woken` and `Instance.unattended`), it completed, and it has no question,
+  choice, image, other directive, `needs=you` or decision in it. A wake the owner started
+  early, the first turn of a spawned child, a reply of a parent and a wave that comes back
+  are always news.
+- **One verdict, once**: in `lifecycle.finalize_run`, before the run is saved. It is kept as
+  `Instance.nothing_new`, and every reader skips such a run (`newest_with_news`) instead of
+  judging for itself. Tries that a usage limit or a restart ended are part of the same check
+  and get the same verdict.
+- **Such a run changes nothing in any list.** The time of the last turn, the tag, an open
+  question, a choice, a failure with its Retry, a snooze and the end card stay as they were.
+  So a choice is closed at the end of such a turn, when it turned out to be news, and not at
+  its start. A later good check does not clear an old failure: that is on purpose, because
+  the check was not about the failure.
+- A thread the owner had closed is archived again (`recap.close_again`), without a word.
+- In Discord it is one line of small print without buttons, and nothing at all when the run
+  said nothing. In the own app several in a row fold to one line.
+- A spawned child that ends with such a check is finished, and its parent is told once, with
+  the last answer that had news.
+
+Harness: `python scripts/test_nothing_new.py`.
+
 ### A directive inside another session's block belongs to that session
 
 A body routinely contains a directive meant for its reader: a /spawn brief

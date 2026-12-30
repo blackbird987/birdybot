@@ -28,6 +28,7 @@ export function turnTitle(turn: Turn): string {
   }
   const first = items[0];
   if (first?.type === "line") return first.text;
+  if (first?.type === "quiet") return "Checked, nothing new";
   return headline(loneNote(turn)?.body ?? "") || "Before the first question";
 }
 

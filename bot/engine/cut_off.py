@@ -104,6 +104,7 @@ def carry(ctx: RequestContext, new_inst: Instance) -> None:
     # Who waits for it did not change. The request that replays a step has no
     # source that says so.
     new_inst.unattended = new_inst.unattended or old.unattended
+    new_inst.woken = new_inst.woken or old.woken
     if old.cut_off == "waiting":
         _settle(old, "went_on")
         ctx.store.update_instance(old)

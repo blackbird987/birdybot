@@ -32,6 +32,7 @@ from bot.claude.types import (
     LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, NOT_A_TURN, InstanceOrigin,
     InstanceStatus,
 )
+from bot.engine import owner_marks
 from bot.engine.snooze import Snoozes
 from bot.platform.redact import redact_secrets
 from bot.procutil import run_capture
@@ -141,6 +142,8 @@ class WaitingItem:
     # The end of a snooze: when it came back, or for one that is still put off
     # when it will. Its age counts from there.
     back_at: float | None = None
+    # Put off until the owner's list is short, or back because it was.
+    when_short: bool = False
 
 
 # --- Change notices ---------------------------------------------------------
@@ -370,6 +373,7 @@ class _Ctx:
     running: set
     repos: dict
     snoozes: Snoozes
+    closed: dict = field(default_factory=dict)  # thread_id -> when the owner closed it
     inbox_for: float | None = None  # see ``collect``
 
     def fresh(self, since: float, max_age: float, thread_id: str | None = None, *,
@@ -716,7 +720,7 @@ def _context(store, idx: ThreadIndex, now: float, git: GitReader) -> _Ctx:  # no
         if inst.status in (InstanceStatus.RUNNING, InstanceStatus.QUEUED):
             running.add(sid)
         latest_any.setdefault(sid, inst)
-        if inst.origin not in _NOT_A_TURN:
+        if inst.origin not in _NOT_A_TURN and not getattr(inst, "nothing_new", False):
             latest.setdefault(sid, inst)
     try:
         repos = dict(store.list_repos())
@@ -726,9 +730,21 @@ def _context(store, idx: ThreadIndex, now: float, git: GitReader) -> _Ctx:  # no
         snoozes = Snoozes(store.list_snoozes(), idx.threads)
     except Exception:
         snoozes = Snoozes({}, {})  # rather everything than something kept back
+    try:
+        closed = {tid: m.closed_at for tid, m in owner_marks.read(store).items()
+                  if m.closed_at is not None}
+    except Exception:
+        closed = {}
     return _Ctx(store=store, idx=idx, now=now, git=git, insts=insts,
                 latest=latest, latest_any=latest_any, running=running, repos=repos,
-                snoozes=snoozes)
+                snoozes=snoozes, closed=closed)
+
+
+def _still_open(c: _Ctx, found: list[WaitingItem]) -> list[WaitingItem]:
+    """Without what the owner had in front of them when they closed the session.
+    An item that cannot say since when it waits was there too."""
+    return [it for it in found
+            if not owner_marks.is_closed(c.closed.get(it.thread_id or ""), it.since)]
 
 
 def _put_off(c: _Ctx, found: list[WaitingItem]) -> tuple[list[WaitingItem], list[WaitingItem]]:
@@ -750,7 +766,8 @@ def _put_off(c: _Ctx, found: list[WaitingItem]) -> tuple[list[WaitingItem], list
             continue
         new = newest.get(it.thread_id or "", 0)
         back = min(new, snooze.until) if new > snooze.at else snooze.until
-        (later if back > c.now else now).append(replace(it, back_at=back))
+        short = snooze.short and new <= snooze.at   # else it is news that brings it back
+        (later if back > c.now else now).append(replace(it, back_at=back, when_short=short))
     return now, later
 
 
@@ -795,7 +812,7 @@ def collect(store, threads=None, *, repo: str | None = None,  # noqa: ANN001
             stats[name] = len(got)
         found.extend(got)
 
-    now_, later = _put_off(c, found)
+    now_, later = _put_off(c, _still_open(c, found))
     if snoozed is not None:
         snoozed.extend(_one_each(c, later, repo))
     return _one_each(c, now_, repo)
@@ -887,8 +904,12 @@ def snoozed_line(snoozed: list[WaitingItem]) -> str:
     """What the owner put off, as one line under the list. Empty for none."""
     if not snoozed:
         return ""
-    first = min(i.back_at or 0 for i in snoozed)
-    return f"\U0001f4a4 {len(snoozed)} snoozed, the first is back <t:{int(first)}:R>"
+    timed = [i.back_at or 0 for i in snoozed if not i.when_short]
+    parts = [f"the first is back <t:{int(min(timed))}:R>"] if timed else []
+    if short := [i.back_at or 0 for i in snoozed if i.when_short]:
+        some = f"{len(short)} of them" if timed else "back"
+        parts.append(f"{some} when your list is short, at the latest <t:{int(min(short))}:R>")
+    return f"\U0001f4a4 {len(snoozed)} snoozed, " + ", ".join(parts)
 
 
 def render_ark(items: list[WaitingItem], *, max_lines: int = MAX_ARK_LINES,

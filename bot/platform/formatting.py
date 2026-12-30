@@ -38,14 +38,15 @@ _EXCESS_BLANK_RE = re.compile(r"\n{3,}")
 # lifecycle.has_turn_complete_marker). It's an engine control signal, never
 # meant for the user, so strip it from displayed text: first the lone line it's
 # instructed to sit on, then any residual inline occurrence.
-_TURN_COMPLETE_LINE_RE = re.compile(
-    r"(?m)^[ \t]*" + re.escape(config.TURN_COMPLETE_SENTINEL) + r"[ \t]*$\n?"
-)
-_TURN_COMPLETE_INLINE_RE = re.compile(re.escape(config.TURN_COMPLETE_SENTINEL))
+# `[NOTHING_NEW]` ends a turn the same way (bot/engine/nothing_new.py).
+_END_MARKS = "(?:" + "|".join(
+    re.escape(m) for m in (config.TURN_COMPLETE_SENTINEL, config.NOTHING_NEW_SENTINEL)) + ")"
+_TURN_COMPLETE_LINE_RE = re.compile(r"(?m)^[ \t]*" + _END_MARKS + r"[ \t]*$\n?")
+_TURN_COMPLETE_INLINE_RE = re.compile(_END_MARKS)
 
 
 def strip_verify_blocks(text: str) -> str:
-    """Remove leftover ```verify-board``` fences and the [TURN_COMPLETE] marker.
+    """Remove leftover ```verify-board``` fences and the marks that end a turn.
 
     Collapses the ≥3 consecutive newlines that surrounding blank lines
     leave behind so the stripped result doesn't show a visible gap.

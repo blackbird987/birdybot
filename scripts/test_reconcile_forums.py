@@ -61,6 +61,9 @@ class _Store:
     def list_instances(self):  # noqa: ANN201
         return []
 
+    def get_platform_state(self, name: str) -> dict:
+        return {}
+
 
 def _manager(store: _Store, client=None) -> ForumManager:  # noqa: ANN001
     fm = ForumManager(client or MagicMock(), store, guild_id=1, category_id=2)

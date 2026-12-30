@@ -1,8 +1,9 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  ChosenSettings, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, SentResponse, SessionAction,
-  StartResponse,
+  ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, PutOffResponse,
+  SentResponse, SessionAction, StartResponse, ToClose, UndoCloseResponse,
 } from "../../contract";
+import type { Moment } from "./later";
 import type { Outbox } from "./outbox";
 import { Unsendable } from "./refused";
 import { shellOf } from "./shell";
@@ -102,10 +103,18 @@ export interface Login {
   act(threadId: string, id: string, doing: Doing): Promise<StartResponse>;
   /** The same for what waits and is not a session. `stamp`: what it said about the command it showed. */
   actOn(key: string, id: string, action: ItemAction, stamp: string | null): Promise<SentResponse>;
-  /** Puts a session off until then (unix seconds), or takes that back with null. `id` and rejecting like with `pick`. */
-  snooze(threadId: string, id: string, until: number | null): Promise<SentResponse>;
+  /** Closes these sessions as one tap. What stays open is in the answer. `id` and rejecting like with `pick`. */
+  close(id: string, sessions: ToClose[]): Promise<CloseResponse>;
+  /** Takes the close with that id back. Rejects when it is too late. */
+  undoClose(id: string): Promise<UndoCloseResponse>;
+  /** Puts sessions off, or takes that back, as one tap. `id` and rejecting like with `pick`, and what stays is in the answer. */
+  putOff(id: string, threadIds: readonly string[], to: Moment): Promise<PutOffResponse>;
   /** For what comes next in a session, null for the default. `id` and rejecting like with `pick`. */
   set(threadId: string, id: string, settings: ChosenSettings): Promise<SentResponse>;
+  /** Gives a session a name of the owner's, one line. `id` and rejecting like with `pick`. */
+  rename(threadId: string, id: string, name: string): Promise<SentResponse>;
+  /** Keeps a session at hand in the app, or not any more. `id` and rejecting like with `pick`. */
+  pin(threadId: string, id: string, pinned: boolean): Promise<SentResponse>;
 }
 
 /** Null where there is nothing to log in to or to send to, like with sample data. */

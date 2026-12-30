@@ -27,7 +27,7 @@ import json
 import logging
 import re
 import secrets
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -44,7 +44,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
@@ -68,6 +68,7 @@ LIVE_PAGE_SCRIPT = config.CHECKOUT_ROOT / "scripts" / "live_page.py"
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
+MANY_BYTES = 64 * 1024   # a list of sessions
 # A long message in a script that takes four bytes for each character, and JSON.
 SAY_CHARS = 16_000
 SAY_BYTES = 80_000
@@ -390,6 +391,32 @@ def _settings(asked: dict) -> Settings:
     return chosen
 
 
+def _until(asked: dict) -> float | None:
+    until = asked.get("until", "")
+    if until is not None and (isinstance(until, bool) or not isinstance(until, int | float)):
+        raise Refused(400, "bad_request", "Send until when.")
+    return until
+
+
+def _stayed(stayed: Iterable[Stayed]) -> list[dict]:
+    return [{"thread": s.thread_id, "title": s.title, "why": s.why} for s in stayed]
+
+
+def _to_close(sent: Any) -> list[ToClose]:
+    """The sessions of a request to close, each with what its Close was offered for."""
+    asked = []
+    for one in sent if isinstance(sent, list) else ():
+        thread, target, confirmed = (
+            (one.get("thread"), one.get("target"), one.get("confirmed", False)) if isinstance(one, dict)
+            else (None, None, None))
+        if not (isinstance(thread, str) and isinstance(target, str) and isinstance(confirmed, bool)):
+            raise Refused(400, "bad_request", "Send the sessions to close.")
+        asked.append(ToClose(thread, target, confirmed))
+    if not asked:
+        raise Refused(400, "bad_request", "Send the sessions to close.")
+    return asked
+
+
 def _live_page(world: World, repo: str) -> dict | None:
     path = world.repo_path(repo)
     return live_page.count(path) if path else None
@@ -510,6 +537,7 @@ class Api:
             "/api/v1/home": self.home,
             "/api/v1/repos/{name}": self.repo,
             "/api/v1/repos/{name}/archive": self.archive,
+            "/api/v1/repos/{name}/latest": self.latest,
             "/api/v1/repos/{name}/live": self.live_page,
             "/api/v1/repos/{name}/live/{card}/{row}": self.live_row,
             "/api/v1/threads/{id}": self.thread,
@@ -529,10 +557,15 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_with)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
+        app.router.add_post("/api/v1/sessions/close", self.close)
+        app.router.add_post("/api/v1/sessions/close/undo", self.undo_close)
+        app.router.add_post("/api/v1/sessions/snooze", self.put_off)
         app.router.add_post("/api/v1/items/action", self.item)
         app.router.add_post("/api/v1/sends/{id}/answer", self.answer)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
         app.router.add_post("/api/v1/threads/{id}/settings", self.change_settings)
+        app.router.add_post("/api/v1/threads/{id}/pin", self.pin)
+        app.router.add_post("/api/v1/threads/{id}/name", self.rename)
         app.router.add_post("/api/v1/devices", self.add_device)
         app.router.add_post("/api/v1/devices/{id}/forget", self.forget_device)
         app.router.add_post("/api/v1/push", self.set_push)
@@ -606,6 +639,10 @@ class Api:
             return found and found | {"live_page": _live_page(world, name), "voice": self._inbox.hears}
 
         return await self._ask(request, question)
+
+    async def latest(self, request: web.Request) -> web.Response:
+        name = request.match_info["name"]
+        return await self._ask(request, lambda world: world.latest(name))
 
     async def archive(self, request: web.Request) -> web.Response:
         name, cursor = request.match_info["name"], request.query.get("cursor")
@@ -769,6 +806,25 @@ class Api:
 
         return await self._send(request, asked, send)
 
+    async def close(self, request: web.Request) -> web.Response:
+        """Some sessions at once, or one. What of that stays open is in the answer."""
+        asked = await _sent_json(request, MANY_BYTES)
+        wanted = _to_close(asked.get("threads"))
+
+        async def send(client_id: str) -> dict:
+            done = await self._inbox.close(client_id, wanted)
+            return {"closed": list(done.closed), "undo_until": done.undo_until, "stayed": _stayed(done.stayed)}
+
+        return await self._send(request, asked, send)
+
+    async def undo_close(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, PAIR_BYTES)
+
+        async def send(client_id: str) -> dict:
+            return {"back": list(await self._inbox.undo_close(client_id))}
+
+        return await self._send(request, asked, send)
+
     async def item(self, request: web.Request) -> web.Response:
         """The same for what waits for the owner next to the sessions."""
         asked = await _sent_json(request, PAIR_BYTES)
@@ -796,13 +852,26 @@ class Api:
 
     async def snooze(self, request: web.Request) -> web.Response:
         asked = await _sent_json(request, PAIR_BYTES)
-        until = asked.get("until", "")
-        if until is not None and (isinstance(until, bool) or not isinstance(until, int | float)):
-            raise Refused(400, "bad_request", "Send until when.")
+        until = _until(asked)
         tid = request.match_info["id"]
 
         async def send(client_id: str) -> dict:
             return self._sent(client_id, await self._inbox.snooze(tid, client_id, until))
+
+        return await self._send(request, asked, send)
+
+    async def put_off(self, request: web.Request) -> web.Response:
+        """Some sessions at once, or one."""
+        asked = await _sent_json(request, MANY_BYTES)
+        until, threads, when_short = _until(asked), asked.get("threads"), asked.get("when_short", False)
+        if not isinstance(threads, list) or not threads or not all(isinstance(t, str) for t in threads):
+            raise Refused(400, "bad_request", "Send the sessions to put off.")
+        if not isinstance(when_short, bool):
+            raise Refused(400, "bad_request", "Send until when.")
+
+        async def send(client_id: str) -> dict:
+            done = await self._inbox.put_off(client_id, threads, until, when_short=when_short)
+            return {"put": list(done.put), "until": done.until, "stayed": _stayed(done.stayed)}
 
         return await self._send(request, asked, send)
 
@@ -815,6 +884,28 @@ class Api:
 
         async def send(client_id: str) -> dict:
             return self._sent(client_id, await self._inbox.change_settings(tid, client_id, chosen))
+
+        return await self._send(request, asked, send)
+
+    async def pin(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, PAIR_BYTES)
+        if not isinstance(pinned := asked.get("pinned"), bool):
+            raise Refused(400, "bad_request", "Send whether to pin it.")
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.pin(tid, client_id, pinned))
+
+        return await self._send(request, asked, send)
+
+    async def rename(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, PAIR_BYTES)
+        if not isinstance(name := asked.get("name"), str):
+            raise Refused(400, "bad_request", "Send a name.")
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.rename(tid, client_id, name))
 
         return await self._send(request, asked, send)
 

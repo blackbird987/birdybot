@@ -23,6 +23,8 @@ export interface WaitingItem {
   back_at: number | null;
   /** Its repo is hidden. */
   hidden: boolean;
+  /** Goes back when its session is closed from a list, see `ToClose`. Null where there is no session. */
+  target: string | null;
   /**
    * What can be done about it from here. Only for what is not a session: what can
    * be done to one is in its `ThreadActions`.
@@ -62,6 +64,8 @@ export interface Outcome {
 /** Put off by the owner. It comes back by itself, sooner when something new happens. */
 export interface SnoozedItem extends WaitingItem {
   until: number;
+  /** Or sooner: when the inbox is short. `until` is the latest then. */
+  when_short: boolean;
 }
 
 /**
@@ -193,6 +197,10 @@ export interface ThreadSummary {
   last_activity_at: number;
   /** The owner keeps it at hand: it never moves to the archive. */
   pinned: boolean;
+  /** Since when. The one pinned first goes on top. */
+  pinned_at: number | null;
+  /** Goes back when it is closed from a list, see `ToClose`. */
+  target: string;
   parent: ParentLink | null;
 }
 
@@ -262,13 +270,17 @@ export interface ActiveSessions {
   resting: RestingItem[];
   /** The first to come back first. None of these is in `waiting`. */
   snoozed: SnoozedItem[];
-  /** Families with a member, or a parent, that is in one of the four above. */
+  /** Families with a member, or a parent, that is in one of the four above, and those whose parent is pinned. */
   families: FamilySummary[];
   /** The last ones of a quarter of an hour, newest first. */
   outcomes: Outcome[];
 }
 
 export interface HomeResponse extends ActiveSessions {
+  /** How many entries its inbox has, a family once. The bot counts them itself for `when_short`. */
+  inbox: number;
+  /** Every session the owner pinned, whatever goes on in it, the one pinned first on top. */
+  pinned: ThreadSummary[];
   usage: Usage[];
   repos: RepoSummary[];
   /** What a new session starts with, in any project. */
@@ -288,6 +300,15 @@ export interface ArchivePage {
   entries: ArchiveEntry[];
   /** Send it back for the next page. Null on the last one. */
   cursor: string | null;
+}
+
+/**
+ * A project that is opened on Home: the newest sessions in it, and everything
+ * else that is active. Without the pinned ones, those come with Home itself.
+ */
+export interface LatestResponse {
+  /** Newest first, by what happened in them last. */
+  threads: ThreadSummary[];
 }
 
 /** A branch with work in it, or one that was merged. */
@@ -406,8 +427,19 @@ export interface ThreadActions {
   can: { [action in MoreAction]?: string };
   /** What closing it would leave undone. */
   open: string[];
+  /** The finished sessions it started, the newest first. They can be closed in the same request. */
+  started: StartedSession[];
   /** The answers a new session can go on from: `message_id` of the event to the target. */
   answers: { [message_id: string]: string };
+}
+
+/** One to close along with the session that started it. */
+export interface StartedSession {
+  thread: string;
+  /** Send this back with it. */
+  target: string;
+  title: string;
+  repo: string;
 }
 
 /**
@@ -423,6 +455,8 @@ export type MoreAction =
 export interface LaterAction {
   /** Until when it is put off. Null when it is not. */
   until: number | null;
+  /** Or sooner: when the inbox is short. */
+  when_short: boolean;
 }
 
 export interface ThreadResponse {
@@ -743,6 +777,45 @@ export interface ActionRequest {
   message_id?: string | null;
 }
 
+/** Closes sessions, one or several, as one tap that can be undone as one. */
+export interface CloseRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  threads: ToClose[];
+}
+
+export interface ToClose {
+  thread: string;
+  /** What its `close` was offered for, or the `target` of its row. */
+  target: string;
+  /** The owner was told that its branch is still open. Without it such a session stays. */
+  confirmed?: boolean;
+}
+
+export interface CloseResponse {
+  closed: string[];
+  /** Those that stay open, and why, in words for the owner. */
+  stayed: { thread: string; title: string; why: string }[];
+  /** Until when `UndoCloseRequest` takes it back. Null when nothing was closed, or that is over. */
+  undo_until: number | null;
+}
+
+/** Takes back the close with this id: every session in it is as it was. */
+export interface UndoCloseRequest {
+  /**
+   * Of the `CloseRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+}
+
+export interface UndoCloseResponse {
+  back: string[];
+}
+
 /** What a `WaitingItem` offers. */
 export interface ItemActionRequest {
   /**
@@ -788,6 +861,21 @@ export interface SnoozeRequest {
   until: number | null;
 }
 
+/** Puts sessions off until later, one or several, as one tap. With null in `until` they are back in the inbox. */
+export interface PutOffRequest extends SnoozeRequest {
+  threads: string[];
+  /** Until the inbox is short, one at a time. They wait 14 days at most, whatever `until` says. */
+  when_short?: boolean;
+}
+
+export interface PutOffResponse {
+  put: string[];
+  /** The latest moment they come back. Null for those that are back. */
+  until: number | null;
+  /** Those that are not put off, and why, in words for the owner. */
+  stayed: { thread: string; title: string; why: string }[];
+}
+
 /** Changes how a session works from its next turn on. Nothing is posted. */
 export interface SettingsRequest extends ChosenSettings {
   /**
@@ -795,6 +883,30 @@ export interface SettingsRequest extends ChosenSettings {
    * @pattern ^[A-Za-z0-9_-]{16,64}$
    */
   id: string;
+}
+
+/** Gives a session a name of the owner's. The bot never changes it again, and Discord follows within minutes. */
+export interface NameRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  /**
+   * One line of at most 80 characters. What looks like a key is refused.
+   * @minLength 1
+   */
+  name: string;
+}
+
+/** Keeps a session at hand, or not any more. Only the app shows it. */
+export interface PinRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  pinned: boolean;
 }
 
 export interface SentResponse {

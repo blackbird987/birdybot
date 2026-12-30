@@ -116,7 +116,8 @@ export type TapEvent = EventBase<
   { callback: string; label?: string; values?: string[]; stale?: boolean }
 >;
 
-export type ResultShape = "summary" | "inline" | "preview" | "finalize";
+/** `quiet`: one message in small print, from a check that found nothing new. */
+export type ResultShape = "summary" | "inline" | "preview" | "finalize" | "quiet";
 
 /** An answer, whole. */
 export type ResultEvent = EventBase<
@@ -265,6 +266,18 @@ export type RemovedEvent = EventBase<
   }
 >;
 
+/**
+ * A check, such as a timer that went off, found nothing new. Everything its runs
+ * put in the thread is one quiet line, and no list changed for it.
+ */
+export type NothingNewEvent = EventBase<
+  "nothing_new",
+  {
+    /** The run that ended it, and the tries of it before that. */
+    runs: string[];
+  }
+>;
+
 /** Every kind this version of the app draws. */
 export type KnownEvent =
   | InboundEvent
@@ -283,7 +296,8 @@ export type KnownEvent =
   | ListEvent
   | HistoryLoadedEvent
   | GapEvent
-  | RemovedEvent;
+  | RemovedEvent
+  | NothingNewEvent;
 
 export type KnownKind = KnownEvent["kind"];
 
@@ -315,6 +329,7 @@ const KNOWN_KINDS = {
   history_loaded: true,
   gap: true,
   removed: true,
+  nothing_new: true,
 } satisfies Record<KnownKind, true>;
 
 export const isKnownEvent = (event: ThreadEvent): event is KnownEvent =>

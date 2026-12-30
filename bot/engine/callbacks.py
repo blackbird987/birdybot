@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from pathlib import Path
 
 from bot import config
@@ -130,6 +131,7 @@ async def _on_diff(ctx: RequestContext, inst: Instance, source_msg_id: str | Non
 
 
 async def _on_merge(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
+    tapped_at = time.time()
     # Resolver in flight: reject, the user must Cancel the resolver first.
     if _resolver_in_flight(ctx, inst.id):
         await ctx.messenger.send_text(
@@ -164,10 +166,10 @@ async def _on_merge(ctx: RequestContext, inst: Instance, source_msg_id: str | No
             ctx, inst, escaped, source_msg_id,
             keep_open=keep_open or on_card,
             kept_buttons=merge_failed_button_specs(inst.id),
-            on_card=on_card,
+            on_card=on_card, at=tapped_at,
         )
         if on_card and not inst.branch:
-            await recap.branch_resolved(ctx, keep_open=keep_open)
+            await recap.branch_resolved(ctx, keep_open=keep_open, at=tapped_at)
 
 
 async def _off_card(ctx: RequestContext, source_msg_id: str | None,
@@ -182,6 +184,7 @@ async def _off_card(ctx: RequestContext, source_msg_id: str | None,
 
 
 async def _on_discard(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
+    tapped_at = time.time()
     with branch_action_slot(inst) as claimed:
         if not claimed:
             log.info("Discard tap on %s ignored: a merge or discard is running", inst.id)
@@ -202,9 +205,9 @@ async def _on_discard(ctx: RequestContext, inst: Instance, source_msg_id: str | 
         outcome = await perform_discard(ctx, inst, "Discard button")
         escaped = ctx.messenger.escape(outcome.message)
         await _finish_branch_action(ctx, inst, escaped, source_msg_id,
-                                    keep_open=on_card, on_card=on_card)
+                                    keep_open=on_card, on_card=on_card, at=tapped_at)
         if on_card and not inst.branch:
-            await recap.branch_resolved(ctx)
+            await recap.branch_resolved(ctx, at=tapped_at)
 
 
 async def _on_expand(ctx: RequestContext, inst: Instance, source_msg_id: str | None) -> None:
@@ -436,7 +439,7 @@ async def handle_callback(
         await _on_mode(ctx, _MODE_ACTIONS[action], instance_id, source_msg_id)
 
     elif action == recap.CLOSE_ACTION:
-        await recap.on_close_tap(ctx, instance_id, source_msg_id)
+        await recap.on_close_tap(ctx, instance_id, source_msg_id, at=ctx.tapped_at)
 
     elif action == "missed_kind":
         await missed.on_missed_kind(ctx, instance_id, source_msg_id)

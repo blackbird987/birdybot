@@ -743,8 +743,9 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
     def get_snooze(self, thread_id: str) -> dict | None:
         return self._snoozes.get(str(thread_id))
 
-    def put_snooze(self, thread_id: str, record: dict | None, *, now: float) -> None:
-        """Store one, or drop it, on disk before this returns. Old ones go on the way."""
+    def put_snooze(self, thread_id: str, record: dict | None, *, now: float, persist: bool = True) -> None:
+        """Store one, or drop it, on disk before this returns. Old ones go on the way.
+        Without ``persist`` the caller saves, for several at once."""
         cutoff = now - self.SNOOZE_KEEP_DAYS * 86400
         kept = {tid: r for tid, r in self._snoozes.items()
                 if isinstance(r, dict) and float(r.get("until") or 0) >= cutoff}
@@ -752,7 +753,10 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         if record is not None:
             kept[str(thread_id)] = record
         self._snoozes = kept
-        self.save(wait=True)
+        if persist:
+            self.save(wait=True)
+        else:
+            self.mark_dirty()
 
     def list_snoozes(self) -> dict[str, dict]:
         return dict(self._snoozes)
@@ -1076,6 +1080,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         # A retry says nothing about who was waiting, the run it repeats does.
         # A tapped retry clears it (instance_cmds._start_retry).
         new_inst.unattended = inst.unattended
+        new_inst.woken = inst.woken
         new_inst.user_id = inst.user_id
         new_inst.user_name = inst.user_name
         new_inst.bash_policy = inst.bash_policy
@@ -1144,17 +1149,15 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         and this is the one implementation of that scan so a caller cannot
         drift onto "first match" and pick a stale turn. A helper run in the same
         session (``NOT_A_TURN``: an end card's words, a TL;DR) is never the
-        answer: it says nothing about how the work ended.
+        answer: it says nothing about how the work ended. Nor is a check that found
+        nothing new, as long as there is a turn that did have news.
         """
         if not session_id:
             return None
-        best: Instance | None = None
-        for inst in self._instances.values():
-            if (inst.session_id and inst.session_id == session_id
-                    and inst.origin not in NOT_A_TURN):
-                if best is None or (inst.created_at or "") > (best.created_at or ""):
-                    best = inst
-        return best
+        return max(
+            (i for i in self._instances.values()
+             if i.session_id == session_id and i.origin not in NOT_A_TURN),
+            key=lambda i: (not i.nothing_new, i.created_at or ""), default=None)
 
     def work_runs(self, thread_id: str, session_id: str | None) -> WorkRuns:
         """The runs of one thread, and those that tell how its work ended.
@@ -1179,7 +1182,8 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             first=turns[0] if turns else None,
             build=build,
             check=newest(InstanceOrigin.VERIFY, after_build),
-            newest=turns[-1] if turns else None,
+            # A check that found nothing new is not how the work ended.
+            newest=next((i for i in reversed(turns) if not i.nothing_new), turns[-1] if turns else None),
             card=newest(InstanceOrigin.RECAP, runs),
         )
 
@@ -1259,7 +1263,12 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
                      if i.status in terminal and i.id not in removing
                      and i.id not in keep]
         if len(survivors) > self._max_retained:
-            survivors.sort(key=lambda i: i.created_at or "")  # oldest first
+            # Oldest first, and before those the checks of days past that found
+            # nothing new: a watch that looks every few minutes would push out the
+            # runs that still have something to say.
+            day_ago = (now - timedelta(days=1)).isoformat()
+            survivors.sort(key=lambda i: (
+                not (i.nothing_new and (i.created_at or "") < day_ago), i.created_at or ""))
             to_remove.extend(survivors[: len(survivors) - self._max_retained])
         for inst in to_remove:
             # Clean up result files

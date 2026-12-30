@@ -272,6 +272,8 @@ class Pressed:
     # The message the button is on. The outcome is written there, and it is what
     # tells an end card from an ordinary one.
     source_msg_id: str | None
+    # When they tapped, when that is not now.
+    at: float | None = None
 
 
 async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
@@ -283,6 +285,7 @@ async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
                    thread_info=t_info, access_result=pressed.access, by_person=True)
     ctx.user_id = str(pressed.user_id)
     ctx.user_name = pressed.user_name
+    ctx.tapped_at = pressed.at
     if t_info:
         bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
     try:

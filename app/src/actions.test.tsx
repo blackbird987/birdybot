@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  ActionRequest, ActiveSessions, ItemActionRequest, MoreAction, RestingItem, ThreadActions, ThreadResponse, WaitingItem,
+  ActionRequest, ActiveSessions, CloseResponse, ItemActionRequest, MoreAction, RestingItem, ThreadActions, ThreadResponse, ToClose, WaitingItem,
 } from "../contract";
 import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
 import { busyHome, summaries } from "../fixtures/home";
@@ -24,7 +24,7 @@ const NEW = fakeId(398);
 const ANSWER = fakeId(903);
 const ID = expect.stringMatching(/^[0-9a-f]{32}$/) as string;
 
-type Told = { path: string } & Partial<Omit<ActionRequest, "action"> & Omit<ItemActionRequest, "action"> & { action: string }>;
+type Told = { path: string } & Partial<Omit<ActionRequest, "action"> & Omit<ItemActionRequest, "action"> & { action: string; threads: ToClose[] }>;
 let told: Told[];
 let home: ActiveSessions;
 let page: Partial<ThreadResponse>;
@@ -44,6 +44,7 @@ function talk(): ThreadResponse {
 }
 
 const sent = () => ({ state: "sent", at: NOW, question: null, thread_id: TALK.id });
+const closed = (more: Partial<CloseResponse> = {}): CloseResponse => ({ closed: [TALK.id], stayed: [], undo_until: NOW + 60, ...more });
 const stale = (message: string) => () => {
   throw new Refused(409, "stale", message, null);
 };
@@ -114,7 +115,7 @@ const wake: RestingItem = {
   since: NOW - 600, until: NOW + 1200, count: 0, can: ["start_now", "stop_waiting"],
 };
 const item = (kind: string, change: Partial<WaitingItem> = {}): WaitingItem => ({
-  kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, hidden: false,
+  kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, target: null, hidden: false,
   actions: [], about: [], stamp: null, busy: false, ...change,
 });
 
@@ -267,15 +268,59 @@ describe("closing a session", () => {
 
   it("takes one tap when nothing is open", async () => {
     page = { actions: can({ close: "q-1" }) };
+    answer = () => closed();
     const sheet = await menu();
     fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
     await isAt(homeHref());
-    expect(told).toEqual([{ path, id: ID, action: "close", target: "q-1", message_id: null }]);
+    expect(told).toEqual([{ path: "sessions/close", id: ID, threads: [{ thread: TALK.id, target: "q-1" }] }]);
     await says(`${TALK.title} is closed`);
+  });
+
+  it("can be undone from where you went", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = (path) => (path.endsWith("/undo") ? { back: [TALK.id] } : closed());
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    await isAt(homeHref());
+    await says(`${TALK.title} is closed`);
+    tap("Undo");
+    await says(`${TALK.title} is open again`);
+    expect(told[1]).toEqual({ path: "sessions/close/undo", id: told[0]!.id });
+    noButton("Undo");
+  });
+
+  it("says so when that is too late", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = (path) => (path.endsWith("/undo") ? stale("It is too late to undo that.")() : closed());
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    await says(`${TALK.title} is closed`);
+    tap("Undo");
+    await says("It is too late to undo that.");
+  });
+
+  it("offers no Undo once the time for it is over", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = () => closed({ undo_until: NOW + 0.05 });
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    await says(`${TALK.title} is closed`);
+    await waitFor(() => noButton("Undo"));
+    await says(`${TALK.title} is closed`);
+  });
+
+  it("stays, and says why, when it could not be closed", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = () => closed({ closed: [], stayed: [{ thread: TALK.id, title: TALK.title, why: "It is working" }], undo_until: null });
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    expect(await sheet.findByText("It is working. It is still open.")).toBeTruthy();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
   });
 
   it("says what is still open first", async () => {
     const branch = { instance_id: "t-90", name: "work/t-90", into: "main", busy: false };
+    answer = () => closed();
     page = { actions: can({ close: "q-1" }, { branch, open: ["Try it on a phone"] }) };
     const sheet = await menu();
     fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
@@ -285,12 +330,167 @@ describe("closing a session", () => {
     expect(document.activeElement).toBe(sheet.getByRole("button", { name: "Cancel" }));
     expect(told).toEqual([]);
     fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
-    await waitFor(() => expect(told).toMatchObject([{ action: "close", target: "q-1" }]));
+    await waitFor(() => expect(told).toMatchObject([{ threads: [{ thread: TALK.id, target: "q-1", confirmed: true }] }]));
   });
 
-  it("is not offered when it can't be done, and then there is no menu", async () => {
+  const helpers = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ thread: `9000000000000008${i + 10}`, target: `q-${i + 10}`, title: `Helper ${i + 1}`, repo: "kettle" }));
+  const toClose = ({ thread, target }: { thread: string; target: string }) => ({ thread, target });
+
+  it("closes the finished ones it started along with it, with one Undo", async () => {
+    const started = helpers(3);
+    page = { actions: can({ close: "q-1" }, { started }) };
+    const all = [TALK.id, ...started.map((s) => s.thread)];
+    answer = (path) => (path.endsWith("/undo") ? { back: all } : closed({ closed: all }));
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    expect(told).toEqual([]);
+    expect(sheet.getByRole<HTMLInputElement>("checkbox", { name: "And the 3 sessions it started that are finished" }).checked).toBe(true);
+    expect(sheet.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Helper 1 kettle", "Helper 2 kettle", "Helper 3 kettle"]);
+    fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
+    await isAt(homeHref());
+    expect(told).toEqual([{ path: "sessions/close", id: ID, threads: [{ thread: TALK.id, target: "q-1" }, ...started.map(toClose)] }]);
+    await says("4 sessions closed");
+    tap("Undo");
+    await says("4 sessions open again");
+  });
+
+  it("closes it alone when the others are left out", async () => {
+    page = { actions: can({ close: "q-1" }, { started: helpers(1) }) };
+    answer = () => closed();
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    fireEvent.click(sheet.getByRole("checkbox", { name: "And the session it started that is finished" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
+    await isAt(homeHref());
+    expect(told).toMatchObject([{ threads: [{ thread: TALK.id, target: "q-1" }] }]);
+    await says(`${TALK.title} is closed`);
+  });
+
+  it("shows eight of them first", async () => {
+    page = { actions: can({ close: "q-1" }, { started: helpers(11) }) };
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    expect(sheet.getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(sheet.getByRole("button", { name: "and 3 more" }));
+    expect(sheet.getAllByRole("listitem")).toHaveLength(11);
+  });
+
+  it("stays on the page when only the others were closed", async () => {
+    const started = helpers(1);
+    page = { actions: can({ close: "q-1" }, { started }) };
+    answer = () => closed({ closed: [started[0]!.thread], stayed: [{ thread: TALK.id, title: TALK.title, why: "It is working" }] });
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
+    await says("1 session closed, 1 session stays open");
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("is not offered when it can't be done", async () => {
+    const sheet = await menu();
+    expect(sheet.queryByRole("button", { name: "Close this session" })).toBeNull();
+  });
+});
+
+describe("a name", () => {
+  const field = async () => {
     await enter();
-    noButton("More");
+    tap("More");
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "Rename" }));
+    return sheet;
+  };
+  const type = (sheet: ReturnType<typeof within>, name: string) => {
+    fireEvent.change(sheet.getByLabelText("Name"), { target: { value: name } });
+    fireEvent.submit(sheet.getByLabelText("Name"));
+  };
+
+  it("starts from what it is called now, and is sent as one line", async () => {
+    const sheet = await field();
+    const input = sheet.getByLabelText("Name") as HTMLInputElement;
+    expect(input.value).toBe(TALK.title);
+    expect(document.activeElement).toBe(input);
+    type(sheet, "  Tides   of 2027 ");
+    await says("It is called Tides of 2027 now");
+    expect(told).toEqual([{ path: `threads/${TALK.id}/name`, id: ID, name: "Tides of 2027" }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("does nothing without a name, or with the one it has", async () => {
+    const sheet = await field();
+    type(sheet, "   ");
+    expect((sheet.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    type(sheet, TALK.title);
+    expect(told).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("does nothing with a longer one that you did not touch", async () => {
+    page = { thread: { ...TALK, title: "Tide ".repeat(20).trim() } };
+    const sheet = await field();
+    expect((sheet.getByLabelText("Name") as HTMLInputElement).value).toHaveLength(80);
+    fireEvent.submit(sheet.getByLabelText("Name"));
+    expect(told).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("starts empty for one without a title", async () => {
+    page = { thread: { ...TALK, title: "Untitled session" } };
+    const sheet = await field();
+    expect((sheet.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+  });
+
+  it("says why it was refused and keeps what was typed", async () => {
+    answer = () => {
+      throw new Refused(400, "bad_request", "That looks like a key.", null);
+    };
+    const sheet = await field();
+    type(sheet, "something");
+    await waitFor(() => expect(sheet.getByRole("alert").textContent).toBe("That looks like a key."));
+    expect((sheet.getByLabelText("Name") as HTMLInputElement).value).toBe("something");
+  });
+
+  it("is the options again the next time the menu opens", async () => {
+    const sheet = await field();
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    tap("More");
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Rename" })).toBeTruthy();
+  });
+});
+
+describe("a pin", () => {
+  const menu = async () => {
+    await enter();
+    tap("More");
+    return within(screen.getByRole("dialog"));
+  };
+
+  it("is set from the menu, and says so", async () => {
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Pin" }));
+    await says(`${TALK.title} is pinned`);
+    expect(told).toEqual([{ path: `threads/${TALK.id}/pin`, id: ID, pinned: true }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("can be taken away again", async () => {
+    page = { thread: { ...TALK, pinned: true, pinned_at: NOW } };
+    const sheet = await menu();
+    expect(sheet.queryByRole("button", { name: "Pin" })).toBeNull();
+    fireEvent.click(sheet.getByRole("button", { name: "Unpin" }));
+    await says(`${TALK.title} is not pinned any more`);
+    expect(told).toEqual([{ path: `threads/${TALK.id}/pin`, id: ID, pinned: false }]);
+  });
+
+  it("is only a group on the page of a project, not on Home", async () => {
+    const kept = { ...TALK, pinned: true, pinned_at: NOW };
+    home = { ...home, pinned: [kept], families: [] } as ActiveSessions;
+    await start();
+    expect(screen.queryByText("Pinned")).toBeNull();
   });
 });
 

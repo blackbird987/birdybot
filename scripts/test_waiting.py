@@ -99,7 +99,7 @@ class FakeStore:
     def get_snooze(self, tid):  # noqa: ANN001, ANN201
         return self.snoozes.get(tid)
 
-    def put_snooze(self, tid, record, *, now):  # noqa: ANN001, ANN201
+    def put_snooze(self, tid, record, *, now, persist=True):  # noqa: ANN001, ANN201
         self.snoozes.pop(tid, None)
         if record is not None:
             self.snoozes[tid] = record
@@ -575,6 +575,50 @@ def arm_snooze() -> None:
     check("1 snoozed" in line and f"<t:{int(NOW + 2 * hour)}:R>" in line, f"one line with when the first is back (got {line!r})")
 
 
+def arm_snooze_short() -> None:
+    print("snooze, until the list is short")
+    from bot.engine import snooze, waiting
+    hour, day = 3600.0, 86400.0
+    old = {"t1": {"session_id": "s1", "topic": "Mine", "last_turn_at": NOW - hour}}
+
+    def at(store, now, threads=old):  # noqa: ANN001, ANN202
+        later: list = []
+        return waiting.collect(store, forum(threads), now=now, git=FakeGit(), snoozed=later), later
+
+    s = FakeStore()
+    snooze.put_off(s, "t1", snooze.latest(NOW), now=NOW, short=True)
+    here, later = at(s, NOW + hour)
+    check(not here and later[0].when_short and later[0].back_at == NOW + 14 * day, "it is away, with the latest moment")
+    line = waiting.snoozed_line(later)
+    check("when your list is short" in line and "at the latest" in line and f"<t:{int(NOW + 14 * day)}:R>" in line, f"and the line says so (got {line!r})")
+    check(snooze.waits_for_short(s, now=NOW + 5) == {} and snooze.waits_for_short(s, now=NOW + hour) == {"t1": NOW},
+          "it is not looked at while it can still be a slip")
+    here, _ = at(s, NOW + 14 * day)
+    check(here[0].back_at == NOW + 14 * day and here[0].when_short, "after fourteen days it is back however long the list is")
+    check(snooze.waits_for_short(s, now=NOW + 14 * day) == {}, "and waits for nothing any more")
+
+    snooze.come_back(s, "t1", now=NOW + hour)
+    here, later = at(s, NOW + hour)
+    check(here[0].back_at == NOW + hour and here[0].when_short and not later, "brought back it stands in the list, as the one that came back")
+    snooze.come_back(s, "t1", now=NOW + 2 * hour)
+    check(at(s, NOW + 2 * hour)[0][0].back_at == NOW + hour, "and it comes back once")
+    news = {"t1": {**old["t1"], "last_turn_at": NOW + 3 * hour}}
+    here, _ = at(s, NOW + 4 * hour, news)
+    check(not here[0].when_short, "after a new answer it is one like any other")
+
+    # Moved, and back again.
+    s = FakeStore()
+    snooze.put_off(s, "t1", snooze.latest(NOW), now=NOW, short=True)
+    snooze.put_off(s, "t1", NOW + day, now=NOW + hour)
+    check(not at(s, NOW + 2 * hour)[1][0].when_short, "moved to a time it has that time only")
+    snooze.take_back(s, "t1", now=NOW + hour + 5)
+    check(at(s, NOW + 2 * hour)[1] == [], "an Undo of that one shows it")
+    snooze.put_off(s, "t1", snooze.latest(NOW), now=NOW + 3 * hour, short=True)
+    snooze.take_back(s, "t1", now=NOW + 5 * hour)
+    here, _ = at(s, NOW + 5 * hour)
+    check(here and not here[0].when_short, "taken back by hand it holds up no other")
+
+
 def arm_snooze_store() -> None:
     print("snooze, on disk")
     import json
@@ -808,6 +852,7 @@ def main() -> int:
     arm_records()
     arm_limit_wait()
     arm_snooze()
+    arm_snooze_short()
     arm_snooze_store()
     arm_own_app()
     arm_render()

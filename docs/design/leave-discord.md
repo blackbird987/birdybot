@@ -66,6 +66,8 @@ scripted push service receives and decrypts the test ping. Then the owner's two 
 
 ## Build 1. A run that cannot get stuck (bot only, no screens)
 
+Status: built 2026-12-30 (v0.102.72), live the same day.
+
 1. **A way back.** Nothing goes back today when a new version does not start: systemd starts the same broken code again
    every 10 seconds without end, and the bot, Discord, the app and the session that would repair it are all gone. No
    release since 12 November failed that way, but this run does twelve, unattended.
@@ -171,6 +173,21 @@ Done when: closing a session with and without an end card, on a copy of real sta
 back; undo within its time leaves everything as it was; a check with the mark changes nothing in any list and one without it
 does; five random projects open with the right sessions; a pin and a name
 survive a restart.
+
+**As built (30 December), where it differs from the above:**
+- **What the owner decided about a session is not a field on the thread**, but next to the forum map
+  (`bot/engine/owner_marks.py`). An older version drops a field it does not know, and the bot can go back a version by
+  itself since build 1 (finding `2026-12-30-an-older-version-drops-what-it-does-not-know`).
+- **A question that is still open keeps a session in the list after Merge or Discard**, and so does an open choice. A merge
+  the bot does by itself is no word of the owner's.
+- **A later good check does not clear an old failure.** A check without news changes nothing, so the failure and its Retry
+  stay until the owner does something with it.
+- **Discord follows a close one to two minutes later**, with the save loop. Undo in the app takes a minute, the note with it
+  stays 10 seconds.
+- "When my list is short" is offered for one session only while the list is longer than three without it.
+- **One count for all name edits in Discord**, two per ten minutes for each thread: sleep and wake marks, titles and renames.
+- Home on a computer has no switch, because the inbox stands next to the page there.
+- Only what asks for the owner, or is pinned and quiet, can be picked. "Close anyway" is only for one session at a time.
 
 ## Build 3. Pings, and sharing to the app
 
