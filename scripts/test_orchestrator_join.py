@@ -168,6 +168,7 @@ class FakeRunner:
         self._sessions = set(sessions)
         self._channels = {str(c) for c in channels}
         self.reboots = []
+        self.is_draining = False
 
     def is_session_active(self, session_id):
         return bool(session_id) and session_id in self._sessions
@@ -1033,6 +1034,36 @@ def test_still_to_come() -> None:
         _all_over(bot)
 
 
+def test_a_chain_and_a_restart() -> None:
+    print("\n[a chain that stopped between two steps for a restart of the bot]")
+    late = config.ORCH_WAVE_TIMEOUT_MIN + 5
+    bot, parent = _wave(minutes=late)
+    _chain(bot)
+    bot._runner.is_draining = True
+    _sweeps(bot)
+    _check(not parent.spawn_wave_released and not bot.messenger.posts,
+           "it goes on after the restart, so the wave waits past the 45 minutes")
+    bot._runner.is_draining = False
+    _sweeps(bot)
+    _check(parent.spawn_wave_released, "a restart that is called off starts no chain, and the clock counts again")
+    _all_over(bot)
+
+    bot, parent = _wave(minutes=late)
+    _chain(bot)
+    config.REBOOT_REQUEST_DEFERRED_FILE.write_text(json.dumps(
+        {"channel_id": "555", "resume_prompt": "x", "blocked_at": _ago(1)}), encoding="utf-8")
+    _sweeps(bot)
+    _check(parent.spawn_wave_released, "while a restart is only put off, what a crash left behind is let go")
+    _all_over(bot)
+
+    bot, parent = _wave(minutes=config.ORCH_WAVE_MAX_MIN + 5)
+    _chain(bot)
+    bot._runner.is_draining = True
+    _sweeps(bot)
+    _check(parent.spawn_wave_released, "and the ceiling of a wave holds here too")
+    _all_over(bot)
+
+
 def test_other_threads_are_not_mine() -> None:
     print("\n[what is ahead of another thread]")
     bot, _ = _wave(2)
@@ -1866,6 +1897,7 @@ def main() -> int:
     test_live_child_holds_wave_open()
     test_late_child_report()
     test_still_to_come()
+    test_a_chain_and_a_restart()
     test_other_threads_are_not_mine()
     test_what_is_not_still_to_come()
     test_clocks_stand_still_for_a_braked_timer()

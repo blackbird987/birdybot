@@ -16,7 +16,16 @@ from typing import Any, Literal
 
 from bot import auto_update, replay_queue, vault
 from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import live_state, missed, owner_marks, peer_questions, pending, steering, usage_brake
+from bot.engine import (
+    live_state,
+    missed,
+    owner_marks,
+    peer_questions,
+    pending,
+    steering,
+    still_to_come,
+    usage_brake,
+)
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks
 from bot.engine.owner_marks import Marks
@@ -272,6 +281,16 @@ def _cut_off(instances: list[Any], now: float) -> list[Held]:
         for i in instances if i.cut_off == "waiting" and i.channel_id]
 
 
+def _chains_for_restart(store: Any, runner: Any, threads: ThreadIndex, now: float) -> list[Held]:
+    """Chains between two steps that go on after the restart of the bot."""
+    return [
+        Held(id=f"chain:{sid}", thread_id=ref.thread_id, why="restart", prompt="",
+             asked_at=ref.last_turn_at or now)
+        for sid, meta in store.list_autopilot_chain_meta().items()
+        if meta.get("status") == "running" and (ref := threads.by_session.get(sid))
+        and store.get_autopilot_chain(sid) and still_to_come.waits_for_restart(runner, sid)]
+
+
 def _messages() -> list[Message]:
     def message(e: pending.PendingPrompt) -> Message:
         own = e.own
@@ -350,7 +369,8 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         threads=threads,
         live=live_state.snapshot(runner),
         tracked=frozenset(runner.tracked_ids),
-        held=_held(now, brake) + _parked(store, instances, now, brake) + _cut_off(instances, now),
+        held=[*_held(now, brake), *_parked(store, instances, now, brake), *_cut_off(instances, now),
+              *_chains_for_restart(store, runner, threads, now)],
         waits=_waits(store),
         messages=_messages(),
         interrupts=_interrupts(store, runner, threads),

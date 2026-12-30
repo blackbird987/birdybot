@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- **A session is not told that a helper is gone while that helper waits for a restart of the bot.** A chain that stops between two steps for a restart looked like one that nobody runs any more, so after 45 minutes the wave was "released early". The app shows such a session as going on after the restart.
+
 ## v0.102.76, Steer a working session from the app, and files both ways (2026-12-30)
 
 ### Added

@@ -68,7 +68,7 @@ class Stage:
         self.store = StateStore(folder / "state.json", folder / "results")
         self.projects: dict[str, ForumProject] = {}
         self.runner = SimpleNamespace(
-            tracked_ids=frozenset(), provider=SimpleNamespace(supports_steer=True),
+            tracked_ids=frozenset(), is_draining=False, provider=SimpleNamespace(supports_steer=True),
             active_instance_for_channel=lambda _tid: None, active_instance_for_session=lambda _sid: None)
         self.history_file = folder / "history.jsonl"
         self.log_file = folder / "events.db"

@@ -58,6 +58,7 @@ config.VAULT_DIR = TMP / "vault"
 import aiohttp  # noqa: E402
 import aiohttp.web  # noqa: E402
 
+from bot.claude.types import InstanceOrigin  # noqa: E402
 from _app_world import (  # noqa: E402
     DAY,
     HOUR,
@@ -2796,6 +2797,20 @@ async def test_states() -> None:
         check((await world(s))._states[one] == "running", "a run before a question")
         s.runner.tracked_ids -= {"chain:t-70"}
         check((await world(s))._states[t["between"]] == "completed", "a chain that ended is not running")
+
+        # The bot asks the same of a helper (scripts/test_orchestrator_join.py).
+        stopped = s.thread("harbor", "Built, and then the bot restarts", HOUR)
+        s.run(stopped, ago=20 * MIN, id="t-75", origin=InstanceOrigin.BUILD, summary="Built.")
+        sid = s.projects["harbor"].threads[stopped].session_id
+        s.store.set_autopilot_chain(sid, ["verify", "merge"])
+        check((await world(s))._states[stopped] == "completed", "a chain that a crash left as running does not go on")
+        s.runner.is_draining = True
+        w = await world(s)
+        rest = next((x for x in w.home()["resting"] if x["thread_id"] == stopped), None)
+        check(w._states[stopped] == "resting" and rest and (rest["why"], rest["can"]) == ("restart", []),
+              "a chain that stopped for the restart goes on after it", rest)
+        s.runner.is_draining = False
+        check((await world(s))._states[stopped] == "completed", "a restart that is called off starts no chain")
 
         closed = s.thread("harbor", "Closed and opened again", 5 * DAY, turn=5 * DAY, human=5 * DAY)
         s.past(closed, 5 * DAY)
