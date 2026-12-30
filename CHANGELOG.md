@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.74, The app tells you what is new in your Inbox (2026-12-30)
+
 ### Added
 - **The app sends a notification for whatever lands in your Inbox.** It has the project, the session and the first line, and a tap opens that session. Nothing for a session that works or waits by itself, for a check without news, or for the session you have open on that device. More than three at once are one notification with how many.
 - **Quiet hours hold them.** After those you get one that says how many of the new ones are still in your Inbox. If that is just one, it comes as itself.
