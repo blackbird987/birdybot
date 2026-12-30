@@ -839,7 +839,10 @@ Pings go to a push service of its own on this machine: it prints a made-up `Subs
 to hand to the page and a line `Pushed:` with the text of each ping. Never call the
 browser's real `subscribe()` in a test, that contacts Google.
 It prints a pairing link. `--grow` lets one
-thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
+thread get new events, and gives two others a new answer in turn, every 30 seconds: with
+notifications on, that one is `Pushed:` within about two minutes. To see it on a screen,
+hand its text to the worker with `ServiceWorker.deliverPushMessage` in the DevTools
+protocol. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
 there too: the invented session takes them and never answers. A text with "a likely
 key" in it is held. The projects `magpie` and `driftwood` have a Live page, with a file
 that is broken and one of a kind this version does not know. The threads `act_*`, whose

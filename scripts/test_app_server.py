@@ -3654,6 +3654,12 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
                 await asyncio.sleep(3)
                 if grow:
                     s.say(t["busy_child"], "message", f"Step {n} is done.\n\nThe picker takes a day now.", s.ago())
+                if grow and n % 10 == 0:
+                    # A new answer, so with pings on there is one to look at.
+                    tid = t["turn" if n % 20 else "ready"]
+                    s.say(tid, "result", f"Answer {n // 10}: the ships of tonight are in the list.", s.ago(),
+                          message_id=s.id_at(s.ago()), status="completed", origin="direct", shape="inline", meta={})
+                    s.info(tid)[1].last_turn_at = time.time()
                 if not server._access.wanted():
                     print((await server.pair()).link, flush=True)
         finally:
@@ -3675,7 +3681,8 @@ if __name__ == "__main__":
     args.add_argument("--write", action="store_true")
     args.add_argument("--serve", type=int, nargs="?", const=8092, metavar="PORT")
     args.add_argument("--app-dir", type=Path, default=config.APP_DIR, help="what `app_build.py --out` was given")
-    args.add_argument("--grow", action="store_true", help="something is said in the running thread every 3 s")
+    args.add_argument("--grow", action="store_true",
+                      help="something is said in the running thread every 3 s, and a session gets a new answer every 30 s")
     options = args.parse_args()
     handler = logging.Handler(logging.DEBUG)
     handler.emit = lambda r: SEEN.append(logging.Formatter().format(r))  # type: ignore[method-assign]
