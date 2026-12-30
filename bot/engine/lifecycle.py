@@ -595,7 +595,7 @@ async def run_instance(
     async with starting(ctx, inst, handle):
         inst.status = InstanceStatus.RUNNING
         # Reset per-run context warning flag + clear any leftover near-limit tag
-        # from a previous run in the same thread.  Fire-and-forget on tag clear —
+        # from a previous run in the same thread.  Fire-and-forget on tag clear:
         # the thread may not be a forum thread.
         inst.warning_pinned = False
         inst.channel_id = ctx.channel_id
