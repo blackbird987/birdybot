@@ -504,10 +504,9 @@ def test_state_localisation() -> None:
 def test_translation_cannot_lose_state() -> None:
     """A path rewrite that blows up must degrade, not wipe.
 
-    The state loader's own handler recovers by "starting fresh", and for
-    data/state.json that means every repo, instance and forum-thread mapping
-    is gone and the next auto-save writes the empty version over the real one.
-    Translation is new code running on every boot, so it gets its own net.
+    The state loader goes back to an older copy when the file does not read, and
+    does not start at all when no copy does. Translation runs on both copies, so
+    a fault in it would keep the bot down. It gets its own net.
     """
     print("\n[9] A failing path rewrite degrades instead of wiping the state")
     from bot.claude.types import Instance, InstanceStatus, InstanceType

@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
+import contextlib
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -141,6 +143,18 @@ def main() -> int:
     check("sensors.json read", sc["policy"] == "warn" and sc["sensors"] == [{"command": "true"}])
     (r / ".claude" / "sensors.json").write_text("nope")
     check("malformed sensors.json -> defaults", sensors.load_sensor_config(str(r))["policy"] == "block")
+
+    # A damaged file goes aside, and with keep it stays where it was as well.
+    for how in ("moved", "kept", "kept without hard links"):
+        bad = root / f"{how}.json"
+        bad.write_bytes(b"{nope")
+        with mock.patch.object(os, "link", side_effect=OSError("no hard links")) \
+                if how.endswith("links") else contextlib.nullcontext():
+            to = fsutil.set_aside_corrupt(bad, keep=how != "moved")
+        check(f"set aside, {how}", to.name.startswith(f"{bad.name}.corrupt-")
+              and to.read_bytes() == b"{nope" and bad.exists() is (how != "moved"))
+        fsutil.atomic_write_text(bad, "new")
+        check(f"set aside, {how}: a later write leaves it alone", to.read_bytes() == b"{nope")
 
     shutil.rmtree(root, ignore_errors=True)
     print()

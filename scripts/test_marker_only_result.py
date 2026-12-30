@@ -80,7 +80,7 @@ class _Store:
     def get_autopilot_chain(self, _sid):  # noqa: ANN001
         return None
 
-    def update_instance(self, inst, critical: bool = False) -> None:  # noqa: ANN001
+    def update_instance(self, inst, critical: bool = False, wait: bool = False) -> None:  # noqa: ANN001
         self.updates += 1
 
 

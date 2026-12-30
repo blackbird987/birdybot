@@ -440,7 +440,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     inst.replay_entry = replay_entry
     cut_off.carry(ctx, inst)
     cut_off.forget(ctx)
-    ctx.store.update_instance(inst, critical=True)
+    # Words a person just sent are still in the channel. Anything else (a message
+    # that waited in a queue file, a wake) is only in this run by now.
+    ctx.store.update_instance(inst, critical=True, wait=ctx.source not in HUMAN_SOURCES)
 
     if resume_session:
         label = "resuming..."

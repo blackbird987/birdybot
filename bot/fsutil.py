@@ -10,9 +10,15 @@ truncate each other's temp file before either renames it. A temp file is never
 left behind on failure, which matters most for files written into a user's
 repo, where a stray ``.tmp`` is not gitignored and shows up in ``git status``.
 
-``state.json`` keeps its own writer (fsync, backup rotation) and the session
-index keeps its own (it verifies the temp file before swapping it in); both
-need a step between write and rename that this helper does not offer.
+The bytes are forced to the disk before the rename and the folder after it
+(``fsync_file``, ``fsync_dir``). Without the first, a power cut can leave the new
+name on an empty file; without the second, the old file. What that costs is in
+``docs/design/state-saves.md``.
+
+``state.json`` keeps its own writer (backup rotation) and the session index
+keeps its own (it verifies the temp file before swapping it in); both need a
+step between write and rename that this helper does not offer. The first uses
+the two fsync helpers from here.
 """
 
 from __future__ import annotations
@@ -20,21 +26,47 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 import stat
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, BinaryIO
+from typing import IO, Any, BinaryIO
 
 log = logging.getLogger(__name__)
 
 _ENV_EXAMPLE_SUFFIXES = (".example", ".sample", ".template")
 
 
+def fsync_file(f: IO) -> None:
+    """Force what was written to this open file onto the disk. Raises ``OSError``."""
+    f.flush()
+    os.fsync(f.fileno())
+
+
+def fsync_dir(path: Path | str) -> None:
+    """Force the names in this folder onto the disk, so a rename in it survives a power cut.
+
+    Best effort: Windows cannot open a folder, and some filesystems refuse this.
+    """
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
 def atomic_write_text(path: Path | str, text: str, *, encoding: str = "utf-8") -> None:
     """Replace ``path`` with ``text`` in one rename. Creates parent dirs.
 
-    Raises ``OSError`` on failure, with the temp file already removed.
+    On the disk when this returns, so not something to call often on the event
+    loop: a busy disk can take a few hundred milliseconds. Raises ``OSError`` on
+    failure, with the temp file already removed.
     """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -42,6 +74,7 @@ def atomic_write_text(path: Path | str, text: str, *, encoding: str = "utf-8") -
     try:
         with os.fdopen(fd, "w", encoding=encoding) as f:
             f.write(text)
+            fsync_file(f)
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -49,6 +82,7 @@ def atomic_write_text(path: Path | str, text: str, *, encoding: str = "utf-8") -
         except OSError:
             pass
         raise
+    fsync_dir(path.parent)
 
 
 def atomic_write_json(
@@ -70,16 +104,26 @@ def atomic_write_json(
     atomic_write_text(path, text)
 
 
-def set_aside_corrupt(path: Path | str) -> Path:
+def set_aside_corrupt(path: Path | str, *, keep: bool = False) -> Path:
     """Move an unreadable file to ``<name>.corrupt-<time>`` and return where.
 
     For a file whose content is lost if the next write replaces it. Raises
     ``OSError`` when it cannot be moved, so the caller does not go on to write.
+    With ``keep`` the file stays under its own name too. That is a second name for
+    the same bytes, so only for a file that is replaced and never written in place.
     """
     path = Path(path)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     target = path.with_name(f"{path.name}.corrupt-{stamp}")
-    os.replace(path, target)
+    if not keep:
+        os.replace(path, target)
+        return target
+    try:
+        os.link(path, target)
+    except OSError:  # no hard links here
+        shutil.copy2(path, target)
+        with target.open("rb+") as f:
+            fsync_file(f)
     return target
 
 

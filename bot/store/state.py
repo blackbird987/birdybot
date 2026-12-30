@@ -5,15 +5,20 @@ The other domains are mixins: repos, accounts, schedules and chains.
 
 from __future__ import annotations
 
+import atexit
 import json
 import logging
 import os
 import shutil
 import tempfile
+import threading
+import time
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
+from bot.fsutil import fsync_dir, fsync_file, set_aside_corrupt
 from bot.textutil import parse_iso_utc
 from bot import paths, replay_queue
 from bot.claude import sandbox
@@ -122,6 +127,177 @@ def _localise_paths(data: dict) -> None:
                 continue
             merged[local] = v
         data[key] = merged
+
+
+class StateUnreadable(Exception):
+    """No copy of the state can be used. Nothing on disk was changed.
+
+    The bot must not start then: with empty memory, its first save would write
+    over what a person can still rescue.
+    """
+
+
+# Ids handed out after the copy was made are in branches and threads already. Far
+# enough past them that none is given out twice.
+_COUNTER_JUMP = 1000
+
+# How long a save waits for the one before it. A disk that takes longer is stuck,
+# and nothing the bot does may stand still for that.
+_DISK_PATIENCE = 10.0
+
+_NOT_OURS = "it holds no repos and no sessions, so the bot did not write it"
+
+
+class _Copy(NamedTuple):
+    """One of the two state files as it was read. ``data`` is None when it does not parse."""
+    path: Path
+    data: dict | None
+    why: str = ""
+    stamp: tuple[int, int] | None = None  # None: there is no file
+
+    @property
+    def foreign(self) -> bool:
+        return self.data is not None and not {"repos", "instances"} & self.data.keys()
+
+
+class _Snapshot(NamedTuple):
+    number: int
+    payload: str
+    backup: bool
+
+
+def _stamp(st: os.stat_result) -> tuple[int, int]:
+    """Which version of a file this is. A rename keeps it, any outside edit changes it."""
+    return st.st_mtime_ns, st.st_ino
+
+
+def _read_copy(path: Path) -> _Copy:
+    try:
+        with path.open("rb") as f:
+            stamp = _stamp(os.fstat(f.fileno()))
+            raw = f.read()
+    except FileNotFoundError:
+        return _Copy(path, None, "it is missing")
+    except OSError as exc:
+        return _Copy(path, None, f"it cannot be read ({exc.strerror or type(exc).__name__})", (0, 0))
+    if not raw.strip():
+        return _Copy(path, None, "it is empty", stamp)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except Exception as exc:
+        return _Copy(path, None, f"it is not valid JSON ({exc})", stamp)
+    if not isinstance(data, dict):
+        return _Copy(path, None, "it is not a JSON object", stamp)
+    return _Copy(path, data, stamp=stamp)
+
+
+def _read_records(
+    kind: str, items: Iterable[tuple[str | None, Any]], build: Callable[[Any], Any],
+    left_out: list[dict] | None,
+) -> dict[str, Any]:
+    """Build every record. A bad one raises, or goes on ``left_out`` when that is given.
+
+    An item with no name of its own is kept under its record's id.
+    """
+    out: dict[str, Any] = {}
+    for number, (name, raw) in enumerate(items, 1):
+        try:
+            record = build(raw)
+            out[name if name is not None else record.id] = record
+        except Exception as exc:
+            rid = name or (raw.get("id") if isinstance(raw, dict) else None) or f"number {number}"
+            bad = {"kind": kind, "id": str(rid)[:80], "why": f"{type(exc).__name__}: {exc}"[:120]}
+            if left_out is None:
+                raise ValueError(f"{kind} {bad['id']} does not read ({bad['why']})") from exc
+            left_out.append(bad)
+    return out
+
+
+def _read_fields(data: dict, left_out: list[dict] | None = None) -> dict[str, Any]:
+    """The store's fields out of a parsed state file. Changes nothing in the store.
+
+    Raises when anything the bot cannot do without does not read. With ``left_out``
+    a single bad record does not: it is noted there and the rest is returned.
+    """
+    # Deliberately isolated from the rest, which raises. A path rewrite failing is
+    # a degradation (paths stay in the other machine's spelling); it must never
+    # escalate to refusing the state.
+    try:
+        _localise_paths(data)
+    except Exception:
+        log.exception("Path localisation failed, loading paths as stored")
+    for key, want in (
+        ("instances", list), ("schedules", list), ("watches", list),
+        ("repos", dict), ("platform_state", dict), ("autopilot_chains", dict),
+        ("autopilot_chain_meta", dict), ("deploy_state", dict), ("auto_fix_state", dict),
+    ):
+        if key in data and not isinstance(data[key], want):
+            raise ValueError(f"{key} is a {type(data[key]).__name__}, not a {want.__name__}")
+
+    def unnamed(key: str) -> Iterable[tuple[None, Any]]:
+        return ((None, raw) for raw in data.get(key, []))
+
+    # A value that is not a dict is kept as a marker, not read as "nothing
+    # sandboxed": sandbox.setting_for then refuses runs rather than opening them.
+    raw_sandboxed = data.get("sandboxed_repos", {})
+    return {
+        "_instances": _read_records("session", unnamed("instances"), Instance.from_dict, left_out),
+        "_repos": data.get("repos", {}),
+        "_repo_descriptions": data.get("repo_descriptions", {}),
+        "_dormant_repos": set(data.get("dormant_repos", []) or []),
+        "_sandboxed_repos": (
+            raw_sandboxed if isinstance(raw_sandboxed, dict) else {"__corrupt__": raw_sandboxed}
+        ),
+        "_active_repo": data.get("active_repo"),
+        "_task_counter": int(data.get("task_counter", 0)),
+        "_query_counter": int(data.get("query_counter", 0)),
+        "_schedule_counter": int(data.get("schedule_counter", 0)),
+        "_daily_cost": data.get("daily_cost", 0.0),
+        "_cost_date": data.get("cost_date", ""),
+        "_total_cost": data.get("total_cost", 0.0),
+        "_mode": data.get("mode", "explore"),
+        "_context": data.get("context"),
+        "_aliases": data.get("aliases", {}),
+        "_active_session_id": data.get("active_session_id"),
+        "_verbose_level": data.get("verbose_level", 1),
+        "_effort": data.get("effort", "high"),
+        "_platform_state": data.get("platform_state", {}),
+        "_autopilot_chains": data.get("autopilot_chains", {}),
+        "_autopilot_chain_meta": data.get("autopilot_chain_meta", {}),
+        "_chain_kwargs": data.get("chain_kwargs", {}),
+        "_pending_merges": data.get("pending_merges", {}),
+        "_scheduled_merges": data.get("scheduled_merges", {}),
+        "_chain_plan_overrides": data.get("chain_plan_overrides", {}),
+        "_chain_deferred": data.get("chain_deferred", {}),
+        "_chain_phases": data.get("chain_phases", {}),
+        "_chain_entry_sha": data.get("chain_entry_sha", {}),
+        "_peer_asked": data.get("peer_asked", {}),
+        "_peer_received": data.get("peer_received", {}),
+        "_peer_cursors": data.get("peer_cursors", {}),
+        "_peer_daily": data.get("peer_daily", {}),
+        "_choice_offers": data.get("choice_offers", {}) or {},
+        "_recaps": data.get("recaps", {}) or {},
+        "_app_sends": data.get("app_sends", {}) or {},
+        "_snoozes": data.get("snoozes", {}) or {},
+        "_hidden_notes": data.get("hidden_notes", {}) or {},
+        "_deploy_state": _read_records(
+            "deploy", data.get("deploy_state", {}).items(), DeployState.from_dict, left_out),
+        "_deploy_configs": data.get("deploy_configs", {}),
+        "_auto_fix_state": _read_records(
+            "auto-fix", data.get("auto_fix_state", {}).items(), AutoFixState.from_dict, left_out),
+        "_active_provider": data.get("active_provider"),
+        "_fallback_cost": data.get("fallback_cost", 0.0),
+        "_fallback_cost_date": data.get("fallback_cost_date", ""),
+        "_account_cooldowns": data.get("account_cooldowns", {}),
+        "_account_cooldown_fps": data.get("account_cooldown_fps", {}),
+        "_model_cooldowns": data.get("model_cooldowns", {}),
+        "_account_alerts": data.get("account_alerts", {}),
+        "_login_expiry_warnings": data.get("login_expiry_warnings", {}),
+        "_schedules": _read_records("schedule", unnamed("schedules"), Schedule.from_dict, left_out),
+        "_watch_counter": int(data.get("watch_counter", 0)),
+        "_watches": _read_records("watch", unnamed("watches"), Watch.from_dict, left_out),
+        "_state_notice": data.get("state_notice"),
+    }
 
 
 class WorkRuns(NamedTuple):
@@ -278,174 +454,192 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         # a minute, and a fresh /login (a later date) can be told apart.
         self._login_expiry_warnings: dict[str, str] = {}
         self._dirty: bool = False  # Dirty flag — mark_dirty() defers save to auto-save loop
-        self._last_mtime: float = 0.0  # Track file mtime for external change detection
+        # What the last start had to do to get a state at all, until The Ark was told
+        # (boot_recovery.post_state_notice).
+        self._state_notice: dict | None = None
+
+        # How a save reaches the disk (docs/design/state-saves.md). ``_queue``
+        # guards the numbers and the one waiting snapshot, ``_disk`` the file. Both
+        # can be taken again by the thread that holds them, because the Ctrl+Break
+        # handler saves on whatever the main thread was doing.
+        self._queue = threading.Condition(threading.RLock())
+        self._disk = threading.RLock()
+        self._thread: threading.Thread | None = None
+        self._stuck = False            # the writer did not end in time: never wait for the disk again
+        self._waiting: _Snapshot | None = None
+        self._number = 0               # of the newest snapshot taken
+        self._written = 0              # of the newest snapshot on disk
+        self._last_mtime = 0           # ns, to notice an outside edit
+        # The version this store last wrote or read. None: what is there is not ours,
+        # and must not become the backup.
+        self._on_disk: tuple[int, int] | None = None
+        self._backup_behind = False    # saved since the backup was last refreshed
 
         self._load()
-        self._update_mtime()
 
     # --- Persistence ---
 
+    @property
+    def _backup_file(self) -> Path:
+        return self._file.with_suffix(".bak")
+
     def _load(self) -> None:
-        if not self._file.exists():
+        """Fill this store from ``state.json``, else from the copy next to it.
+
+        Raises ``StateUnreadable`` when neither can be used. A complete older copy
+        goes before a newer one with a bad record in it: what a record that does not
+        read stood for is a guess. Only when both have one, the newest is used
+        without it. After going back to an older bot version both hold the same
+        value it does not know, and that must not keep the bot down.
+        """
+        main, back = _read_copy(self._file), _read_copy(self._backup_file)
+        if main.stamp is None and back.stamp is None:
             log.info("No state file found, starting fresh")
             return
-        try:
-            self._apply(json.loads(self._file.read_text(encoding="utf-8")))
-        except Exception:
-            log.exception("Failed to load state file, starting fresh")
+        # On its own such a file is a first start somebody prepared. With a copy next
+        # to it, something wrote over the state.
+        if main.foreign and back.stamp is not None:
+            main = main._replace(data=None, why=_NOT_OURS)
+        if back.foreign:
+            back = back._replace(data=None, why=_NOT_OURS)
 
-    def _apply(self, data: dict) -> None:
-        """Load a parsed state file into this store. Raises on a bad payload.
+        why = {c.path.name: c.why for c in (main, back)}
+        newest_first = sorted((main, back), key=lambda c: c.stamp or (0, 0), reverse=True)
+        for used, strict in [(main, True), (back, True), *((c, False) for c in newest_first)]:
+            if used.data is None:
+                continue
+            left_out: list[dict] = []
+            try:
+                fields = _read_fields(used.data, None if strict else left_out)
+                break
+            except Exception as exc:
+                why[used.path.name] = str(exc)
+        else:
+            raise StateUnreadable("; ".join(f"{name}: {text}" for name, text in why.items()))
 
-        Fills the record maps (instances, schedules, watches) rather than
-        replacing them, so ``reload_if_changed`` empties them first.
+        if used is main and not left_out:
+            self._adopt(fields)
+            self._on_disk = main.stamp
+            self._last_mtime = main.stamp[0] if main.stamp else 0
+            return
+        self._restore(main, used, fields, left_out, why[main.path.name])
+
+    def _restore(
+        self, main: _Copy, used: _Copy, fields: dict, left_out: list[dict], why: str,
+    ) -> None:
+        """Go on from ``used``, with the damaged files kept. Raises before it changes anything.
+
+        ``state.json`` is only moved away when the backup is complete enough to go
+        on from: a crash before the save below then finds it missing with a copy.
         """
-        # Deliberately isolated from the load below.  Everything after this
-        # point raises to a caller whose recovery at startup is "start fresh",
-        # which for this file means every repo, instance and thread mapping is
-        # dropped and the next auto-save overwrites the real one.  A path
-        # rewrite failing is a degradation (paths stay in the other
-        # machine's spelling); it must never escalate to losing the state.
+        kept: Path | None = None
+        aside: Path | None = None
         try:
-            _localise_paths(data)
-        except Exception:
-            log.exception("Path localisation failed, loading paths as stored")
-        for d in data.get("instances", []):
-            inst = Instance.from_dict(d)
-            self._instances[inst.id] = inst
-        self._repos = data.get("repos", {})
+            if left_out:
+                # The next save, or the next refresh of the backup, would take the
+                # records that are left out with it.
+                kept = set_aside_corrupt(used.path, keep=True)
+            if used is not main and main.stamp is not None:
+                aside = set_aside_corrupt(self._file)
+        except OSError as exc:
+            if kept is not None:
+                kept.unlink(missing_ok=True)
+            raise StateUnreadable(
+                f"{self._file.name}: {why}. The damaged file could not be kept aside, "
+                f"so nothing is written over it ({exc})") from exc
+
+        self._adopt(fields)
+        if used is not main:
+            self._task_counter += _COUNTER_JUMP
+            self._query_counter += _COUNTER_JUMP
+            self._schedule_counter += _COUNTER_JUMP
+            self._watch_counter += _COUNTER_JUMP
+        self._state_notice = {
+            "what": ("records" if used is main else
+                     "missing" if main.stamp is None else "unreadable"),
+            "at": time.time(),
+            "copy_at": None if used is main else used.stamp[0] / 1e9,
+            "kept": [p.name for p in (aside, kept) if p is not None],
+            "left_out": left_out,
+        }
+        log.error(
+            "%s could not be used as it is: %s. Went on from %s%s. Kept: %s", self._file.name, why,
+            used.path.name, f" without {len(left_out)} record(s)" if left_out else "",
+            ", ".join(self._state_notice["kept"]) or "nothing, there was no file")
+        for bad in left_out:
+            log.error("Left out of the state: %s %s (%s)", bad["kind"], bad["id"], bad["why"])
+        # With no backup, so the copy this came from stays until the next refresh.
+        self.save(wait=True)
+
+    def _adopt(self, fields: dict[str, Any]) -> None:
+        """Swap in what ``_read_fields`` read, all of it at once."""
+        self.__dict__.update(fields)
         _publish_repo_roots(self._repos)
-        self._repo_descriptions = data.get("repo_descriptions", {})
-        self._dormant_repos = set(data.get("dormant_repos", []) or [])
-        # A value that is not a dict is kept as a marker, not read as "nothing
-        # sandboxed": sandbox.setting_for then refuses runs rather than opening them.
-        raw_sandboxed = data.get("sandboxed_repos", {})
-        self._sandboxed_repos = (
-            raw_sandboxed if isinstance(raw_sandboxed, dict) else {"__corrupt__": raw_sandboxed}
-        )
-        self._active_repo = data.get("active_repo")
-        self._task_counter = data.get("task_counter", 0)
-        self._query_counter = data.get("query_counter", 0)
-        self._schedule_counter = data.get("schedule_counter", 0)
-        self._daily_cost = data.get("daily_cost", 0.0)
-        self._cost_date = data.get("cost_date", "")
-        self._total_cost = data.get("total_cost", 0.0)
-        self._mode = data.get("mode", "explore")
-        self._context = data.get("context")
-        self._aliases = data.get("aliases", {})
-        self._active_session_id = data.get("active_session_id")
-        self._verbose_level = data.get("verbose_level", 1)
-        self._effort = data.get("effort", "high")
-        self._platform_state = data.get("platform_state", {})
-        self._autopilot_chains = data.get("autopilot_chains", {})
-        self._autopilot_chain_meta = data.get("autopilot_chain_meta", {})
-        self._chain_kwargs = data.get("chain_kwargs", {})
         # Migration: pre-meta chain queues have no status record. Drop them
         # rather than guess: a stale unmetered chain that resumes after
         # reboot is exactly the bug this field exists to prevent.
-        unmetered = [
-            sid for sid in list(self._autopilot_chains.keys())
-            if sid not in self._autopilot_chain_meta
-        ]
-        for sid in unmetered:
+        for sid in [s for s in self._autopilot_chains if s not in self._autopilot_chain_meta]:
             log.warning(
                 "Dropping unmetered autopilot chain on load: session=%s steps=%s",
-                sid, self._autopilot_chains.get(sid),
+                sid, self._autopilot_chains.pop(sid),
             )
-            self._autopilot_chains.pop(sid, None)
-        if unmetered:
             self.mark_dirty()
-        self._pending_merges = data.get("pending_merges", {})
-        self._scheduled_merges = data.get("scheduled_merges", {})
-        self._chain_plan_overrides = data.get("chain_plan_overrides", {})
-        self._chain_deferred = data.get("chain_deferred", {})
-        self._chain_phases = data.get("chain_phases", {})
-        self._chain_entry_sha = data.get("chain_entry_sha", {})
-        self._peer_asked = data.get("peer_asked", {})
-        self._peer_received = data.get("peer_received", {})
-        self._peer_cursors = data.get("peer_cursors", {})
-        self._peer_daily = data.get("peer_daily", {})
-        self._choice_offers = data.get("choice_offers", {}) or {}
-        self._recaps = data.get("recaps", {}) or {}
-        self._app_sends = data.get("app_sends", {}) or {}
-        self._snoozes = data.get("snoozes", {}) or {}
-        self._hidden_notes = data.get("hidden_notes", {}) or {}
-        self._deploy_state = {
-            k: DeployState.from_dict(v)
-            for k, v in data.get("deploy_state", {}).items()
-        }
-        self._deploy_configs = data.get("deploy_configs", {})
-        self._auto_fix_state = {
-            k: AutoFixState.from_dict(v)
-            for k, v in data.get("auto_fix_state", {}).items()
-        }
-        self._active_provider = data.get("active_provider")
-        self._fallback_cost = data.get("fallback_cost", 0.0)
-        self._fallback_cost_date = data.get("fallback_cost_date", "")
-        self._account_cooldowns = data.get("account_cooldowns", {})
-        self._account_cooldown_fps = data.get("account_cooldown_fps", {})
-        self._model_cooldowns = data.get("model_cooldowns", {})
-        self._account_alerts = data.get("account_alerts", {})
-        self._login_expiry_warnings = data.get("login_expiry_warnings", {})
-        for d in data.get("schedules", []):
-            sched = Schedule.from_dict(d)
-            self._schedules[sched.id] = sched
-        self._watch_counter = data.get("watch_counter", 0)
-        for d in data.get("watches", []):
-            try:
-                w = Watch.from_dict(d)
-            except Exception:
-                log.warning("Dropping malformed watch record", exc_info=True)
-                continue
-            self._watches[w.id] = w
         log.info("Loaded state: %d instances, %d repos, %d schedules",
                  len(self._instances), len(self._repos), len(self._schedules))
-
-    def _update_mtime(self) -> None:
-        """Record current file mtime after we read or write."""
-        try:
-            self._last_mtime = self._file.stat().st_mtime if self._file.exists() else 0.0
-        except OSError:
-            self._last_mtime = 0.0
 
     def reload_if_changed(self) -> bool:
         """Re-read state from disk if the file was modified externally.
         Returns True if a reload occurred."""
+        # A snapshot on its way to the disk replaces the outside edit in a moment.
+        if self._number != self._written or not self._disk.acquire(blocking=False):
+            return False
         try:
-            current_mtime = self._file.stat().st_mtime if self._file.exists() else 0.0
+            return self._reload_if_changed()
+        finally:
+            self._disk.release()
+
+    def _reload_if_changed(self) -> bool:
+        try:
+            current = self._file.stat().st_mtime_ns if self._file.exists() else 0
         except OSError:
             return False
-        if current_mtime <= self._last_mtime:
+        if current <= self._last_mtime:
             return False
+        self._last_mtime = current
+        self._on_disk = None
         # Unsaved changes win: this process owns the file, and the next
         # auto-save overwrites the outside edit either way. Reloading over
         # them would silently drop records created since the last save.
         if self._dirty:
             log.warning("State file changed externally with unsaved changes "
                         "pending; keeping memory, the next save overwrites it")
-            self._last_mtime = current_mtime
             return False
-        # Parse before touching anything: a half-written or corrupt file must
-        # leave memory alone, or the next save would write the damage back.
+        # All of it is read before anything in memory changes: a half-written or
+        # corrupt file must leave memory alone, or the next save would write the
+        # damage back.
+        copy = _read_copy(self._file)
         try:
-            data = json.loads(self._file.read_text(encoding="utf-8"))
-        except Exception:
-            log.exception("State file changed externally but will not parse; "
-                          "keeping memory")
-            self._last_mtime = current_mtime
+            if copy.data is None or copy.foreign:
+                raise ValueError(copy.why or _NOT_OURS)
+            fields = _read_fields(copy.data)
+        except Exception as exc:
+            log.error("State file changed externally but does not read; keeping memory: %s", exc)
             return False
         log.info("State file changed externally, reloading")
-        # Replace the record maps rather than merging into them, or a record
-        # deleted on disk comes back from memory. Restored whole on failure.
-        saved = (self._instances, self._schedules, self._watches)
-        self._instances, self._schedules, self._watches = {}, {}, {}
-        try:
-            self._apply(data)
-        except Exception:
-            log.exception("State reload failed; keeping the previous records")
-            self._instances, self._schedules, self._watches = saved
-        self._last_mtime = current_mtime
+        self._adopt(fields)
+        self._on_disk = copy.stamp
+        self._last_mtime = copy.stamp[0] if copy.stamp else current
         return True
+
+    # --- what a start had to do to get a state (boot_recovery.post_state_notice) ---
+
+    @property
+    def state_notice(self) -> dict | None:
+        return self._state_notice
+
+    def clear_state_notice(self) -> None:
+        self._state_notice = None
+        self.save(wait=True)
 
     # --- /choices offers (bot/engine/directives/choices.py owns the rules) ---
 
@@ -493,8 +687,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         Records older than 30 days are dropped on the way, so threads that
         never get another card do not keep one forever.
         """
-        import time as _time
-        cutoff = _time.time() - 30 * 86400
+        cutoff = time.time() - 30 * 86400
         for cid in [c for c, r in self._recaps.items()
                     if not isinstance(r, dict)
                     or float(r.get("posted_at") or 0) < cutoff]:
@@ -520,8 +713,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         reads as the bot's own message again, which only a thread nobody touched
         for months can notice.
         """
-        import time as _time
-        now = _time.time()
+        now = time.time()
         cutoff = now - self.APP_SENDS_DAYS * 86400
         kept = {cid: r for cid, r in self._app_sends.items()
                 if isinstance(r, dict) and float(r.get("at") or 0) >= cutoff}
@@ -534,7 +726,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             "at": round(now, 3),
         }
         self._app_sends = kept
-        self.save()
+        self.save(wait=True)
 
     def drop_app_send(self, client_id: str) -> None:
         """Nothing came of it, so its id is free again."""
@@ -560,7 +752,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         if record is not None:
             kept[str(thread_id)] = record
         self._snoozes = kept
-        self.save()
+        self.save(wait=True)
 
     def list_snoozes(self) -> dict[str, dict]:
         return dict(self._snoozes)
@@ -570,8 +762,12 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         self._dirty = True
 
     def save_if_dirty(self, backup: bool = False) -> None:
-        """Write to disk only if state has changed since last save."""
-        if self._dirty:
+        """Write to disk only if state has changed since last save.
+
+        With ``backup`` also when it was saved since the backup was refreshed. Most
+        saves are direct ones with no backup, and they leave nothing marked.
+        """
+        if self._dirty or (backup and self._backup_behind):
             self.save(backup=backup)
 
     def _serialize(self) -> str:
@@ -630,31 +826,40 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             "schedules": [s.to_dict() for s in self._schedules.values()],
             "watches": [w.to_dict() for w in self._watches.values()],
             "watch_counter": self._watch_counter,
+            "state_notice": self._state_notice,
         }
         return json.dumps(data, separators=(",", ":"))
 
-    def _write_payload(self, payload: str, backup: bool) -> None:
-        """Atomically write a pre-serialized snapshot to disk (temp + replace)."""
+    def _write_payload(self, payload: str, backup: bool) -> bool:
+        """Put a snapshot on the disk, whole or not at all. False when that failed."""
         try:
             self._file.parent.mkdir(parents=True, exist_ok=True)
             fd, tmp_path = tempfile.mkstemp(
-                dir=str(self._file.parent), suffix=".tmp"
+                dir=str(self._file.parent), prefix=self._file.name + ".", suffix=".tmp"
             )
             try:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(payload)
+                    fsync_file(f)
+                # The rename keeps both, so an outside edit right after it is not
+                # taken for this one.
+                stamp = _stamp(os.stat(tmp_path))
                 # Refresh the last-known-good backup only when asked (periodic).
-                if backup and self._file.exists():
-                    self._rotate_backup()
+                rotated = backup and self._rotate_backup()
                 os.replace(tmp_path, str(self._file))  # atomic overwrite
-                self._update_mtime()
-            except Exception:
+            except BaseException:
                 Path(tmp_path).unlink(missing_ok=True)
                 raise
+            fsync_dir(self._file.parent)
         except Exception:
             log.exception("Failed to save state")
+            return False
+        self._on_disk = stamp
+        self._last_mtime = stamp[0]
+        self._backup_behind = not rotated
+        return True
 
-    def _rotate_backup(self) -> None:
+    def _rotate_backup(self) -> bool:
         """Make the current file the .bak without copying it (best effort).
 
         A hard link names the same bytes twice, so the replace that follows
@@ -662,28 +867,131 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         old one: no 4 MB copy, and state.json never stops existing in between,
         which a rename of the live file would cost. A filesystem without hard
         links falls back to the copy.
+
+        Only a file this store wrote or read: anything else on disk may be what
+        the backup is there to repair.
         """
-        bak = self._file.with_suffix(".bak")
+        if self._on_disk is None:
+            return False
+        bak = self._backup_file
         tmp_bak = bak.with_name(bak.name + ".tmp")
         try:
             tmp_bak.unlink(missing_ok=True)
-            os.link(self._file, tmp_bak)
+            try:
+                os.link(self._file, tmp_bak)
+                same = tmp_bak
+            except FileNotFoundError:
+                return False
+            except OSError:
+                shutil.copy2(str(self._file), str(tmp_bak))
+                with tmp_bak.open("rb+") as f:
+                    fsync_file(f)
+                same = self._file
+            if _stamp(os.stat(same)) != self._on_disk:
+                log.warning("%s was changed by something else, so the backup stays as it is",
+                            self._file.name)
+                tmp_bak.unlink(missing_ok=True)
+                return False
             os.replace(tmp_bak, bak)
-            return
+            return True
         except OSError:
-            tmp_bak.unlink(missing_ok=True)
-        try:
-            shutil.copy2(str(self._file), str(bak))
-        except Exception:
-            pass  # best-effort backup
+            log.warning("The backup of the state could not be refreshed", exc_info=True)
+            try:
+                tmp_bak.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
 
-    def save(self, backup: bool = False) -> None:
-        """Atomic save: serialize then write via temp + replace. Cheap enough to
-        stay on the event loop now that state.json is pruned and JSON is compact
-        (~12ms, no per-call 4 MB backup copy); pass ``backup=True`` to also
-        refresh the periodic .bak."""
-        self._dirty = False
-        self._write_payload(self._serialize(), backup)
+    def save(self, backup: bool = False, *, wait: bool = False) -> None:
+        """Save everything. With the writer thread on, the disk part happens there.
+
+        The caller then goes on before it is on disk, and a hard kill in that
+        moment loses it. ``wait=True`` returns after the attempt, and is for a caller
+        that next does something which cannot be taken back and counts on this save
+        (docs/design/state-saves.md lists them). A write that fails never raises: it
+        is logged and tried again at the next tick. ``backup=True`` also refreshes
+        the .bak.
+        """
+        with self._queue:
+            snapshot = _Snapshot(self._number + 1, self._serialize(), backup)
+            self._number = snapshot.number
+            self._dirty = False
+            if self._waiting is not None and self._waiting.backup:
+                snapshot = snapshot._replace(backup=True)
+            if self._thread is not None and not wait:
+                self._waiting = snapshot
+                self._queue.notify()
+                return
+            self._waiting = None
+        self._write(snapshot)
+
+    def _write(self, snapshot: _Snapshot) -> None:
+        """The disk part of a save. A failure leaves the store dirty, so the next tick retries."""
+        if not self._disk.acquire(timeout=0 if self._stuck else _DISK_PATIENCE):
+            log.error("State not saved: the disk still holds an earlier save")
+            self._dirty = True
+            return
+        try:
+            if snapshot.number <= self._written:
+                # A newer one overtook it. Its backup is still owed.
+                self._backup_behind |= snapshot.backup
+            elif self._write_payload(snapshot.payload, snapshot.backup):
+                self._written = snapshot.number
+            else:
+                self._dirty = True
+        finally:
+            self._disk.release()
+
+    def start_writer(self) -> None:
+        """From here on ``save()`` leaves the disk to a thread. Only ``bot/app.py`` calls this.
+
+        Forcing 4 MB onto a busy disk takes up to a second and a half, and the event
+        loop would stand still for it.
+        """
+        with self._queue:
+            if self._thread is not None:
+                return
+            self._stuck = False
+            self._thread = threading.Thread(
+                target=self._write_waiting, name="state-writer", daemon=True)
+            self._thread.start()
+        # For an exit that never reaches the shutdown in app.run.
+        atexit.register(self.stop_writer)
+
+    def stop_writer(self, timeout: float = 5.0) -> bool:
+        """Write what waits and end the thread, in at most ``timeout`` seconds.
+
+        Saves after this are written by whoever makes them. False when the disk did
+        not answer in time: those saves then give up at once, so a stuck disk costs
+        the shutdown this one wait.
+        """
+        atexit.unregister(self.stop_writer)
+        with self._queue:
+            thread, self._thread = self._thread, None
+            self._queue.notify_all()
+        if thread is None:
+            return True
+        thread.join(timeout)
+        if thread.is_alive():
+            self._stuck = True
+            log.error("The last save of the state was not on disk after %.0fs", timeout)
+            return False
+        return True
+
+    def _write_waiting(self) -> None:
+        me = threading.current_thread()
+        while True:
+            with self._queue:
+                while self._waiting is None:
+                    if self._thread is not me:
+                        return
+                    self._queue.wait()
+                snapshot, self._waiting = self._waiting, None
+            try:
+                self._write(snapshot)
+            except Exception:
+                log.exception("Failed to save state")
+                self._dirty = True
 
     # --- Instance Management ---
 
@@ -791,10 +1099,11 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         # Try by name
         return self.find_by_name(id_or_name)
 
-    def update_instance(self, inst: Instance, *, critical: bool = False) -> None:
+    def update_instance(self, inst: Instance, *, critical: bool = False, wait: bool = False) -> None:
+        """``critical`` saves now and not at the next tick, ``wait`` returns after the disk part."""
         self._instances[inst.id] = inst
-        if critical:
-            self.save()
+        if critical or wait:
+            self.save(wait=wait)
         else:
             self.mark_dirty()
 

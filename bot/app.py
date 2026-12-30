@@ -36,7 +36,7 @@ from bot.procutil import (
 )
 from bot.scheduler import Scheduler
 from bot.store import event_log, picture_store
-from bot.store.state import StateStore
+from bot.store.state import StateStore, StateUnreadable
 
 log = logging.getLogger(__name__)
 
@@ -80,6 +80,11 @@ def setup_logging() -> None:
 # service exited 0 here and Restart=always brought it back every ten seconds,
 # about 17,900 times, against a copy a desktop launcher had started.
 ALREADY_RUNNING_EXIT_CODE = 3
+
+# Exit status when neither copy of the state can be read. Not in that list on
+# purpose: a retry every ten seconds changes nothing on disk, and the bot is back
+# by itself once somebody has put a readable file there.
+STATE_UNREADABLE_EXIT_CODE = 4
 
 
 def _acquire_pid_lock() -> bool:
@@ -311,12 +316,23 @@ async def run() -> int | None:
     ))
 
     # Initialize shared store
-    store = StateStore(
-        state_file=config.STATE_FILE,
-        results_dir=config.RESULTS_DIR,
-        retention_days=config.INSTANCE_RETENTION_DAYS,
-        max_retained=config.INSTANCE_MAX_RETAINED,
-    )
+    try:
+        store = StateStore(
+            state_file=config.STATE_FILE,
+            results_dir=config.RESULTS_DIR,
+            retention_days=config.INSTANCE_RETENTION_DAYS,
+            max_retained=config.INSTANCE_MAX_RETAINED,
+        )
+    except StateUnreadable as exc:
+        log.critical(
+            "Not starting: the saved state in %s cannot be read, and no copy of it can. %s. "
+            "Nothing was changed. Put a readable copy back as %s, or move both files away "
+            "to start with nothing.",
+            config.STATE_FILE.parent, exc, config.STATE_FILE.name,
+        )
+        sd_watchdog_task.cancel()
+        _release_pid_lock()
+        return STATE_UNREADABLE_EXIT_CODE
 
     _start_event_log()
 
@@ -410,7 +426,7 @@ async def run() -> int | None:
         # anything else, since this runs as a signal handler.
         if stop_was_requested(config.DATA_DIR):
             log.warning("Caught signal %s, deliberate stop, not relaunching", signum)
-            store.save()
+            store.save(wait=True)
             _release_pid_lock()
             os._exit(0)
 
@@ -423,7 +439,7 @@ async def run() -> int | None:
             _write_reboot_msg_and_relaunch({"message": "recovered from an interrupt signal"})
         except Exception:
             log.exception("Emergency relaunch could not be spawned")
-        store.save()
+        store.save(wait=True)
         _release_pid_lock()
         os._exit(1)
 
@@ -541,6 +557,8 @@ async def run() -> int | None:
                         log.info("Auto-pruned %d old instances", pruned)
                 # Refresh the .bak backup here (not on every hot-path save).
                 store.save_if_dirty(backup=True)
+                # Until it lands: at the start The Ark may not be there yet.
+                await boot_recovery.post_state_notice(store, discord_bot)
             except Exception:
                 log.exception("Auto-save failed")
 
@@ -560,6 +578,10 @@ async def run() -> int | None:
     # What was running gets its entry behind those, for the same reasons.
     ended = cut_off.plan(store)
     drain_callback_channel_ids = replay_queue.waiting_button_channels()
+
+    # What had to be on disk before Discord starts is. From here on a save must not
+    # hold up the loop (docs/design/state-saves.md).
+    store.start_writer()
 
     # Start platform tasks
     platform_tasks = []
@@ -793,6 +815,7 @@ async def run() -> int | None:
     )
 
     await boot_recovery.post_oom_notice(discord_bot, orphans, oom_reason)
+    await boot_recovery.post_state_notice(store, discord_bot)
 
     # The "Queued" cards of prompts that were waiting behind a busy thread:
     # say which will still run and which are lost.
@@ -834,6 +857,9 @@ async def run() -> int | None:
                 runner.force_clear_tasks()
 
     store.save()
+    # Waits for it, off the loop: a stuck disk costs the timeout, not the shutdown.
+    # What Discord still saves while it closes is written at once.
+    await asyncio.to_thread(store.stop_writer, 10.0)
 
     if discord_bot:
         try:
@@ -1002,8 +1028,10 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
         new_inst.prompt = prompt
     store.update_instance(new_inst)
 
-    # Clear cooldown on the original instance
+    # Clear cooldown on the original instance. On disk before the new run starts, or
+    # a crash would run it a second time.
     store.drop_planned_retry(inst)
+    store.save(wait=True)
 
     escaped = ctx.messenger.escape(new_inst.display_id())
     handle = await ctx.messenger.send_thinking(

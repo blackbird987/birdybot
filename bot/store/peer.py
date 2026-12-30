@@ -39,9 +39,11 @@ class PeerMixin:
     def peer_received_all(self) -> list[dict]:
         return sorted(self._peer_received.values(), key=lambda r: r.get("created_at", 0))
 
-    def peer_put_received(self, record: dict, *, critical: bool = False) -> None:
+    def peer_put_received(
+        self, record: dict, *, critical: bool = False, wait: bool = False,
+    ) -> None:
         self._peer_received[record["id"]] = record
-        self._peer_saved(critical)
+        self._peer_saved(critical, wait)
 
     def peer_drop_received(self, qid: str) -> None:
         if self._peer_received.pop(qid, None) is not None:
@@ -73,8 +75,8 @@ class PeerMixin:
         self._peer_daily[kind] = {"date": today, "count": self.peer_count_today(kind, today) + 1}
         self.mark_dirty()
 
-    def _peer_saved(self, critical: bool) -> None:
-        if critical:
-            self.save()
+    def _peer_saved(self, critical: bool, wait: bool = False) -> None:
+        if critical or wait:
+            self.save(wait=wait)
         else:
             self.mark_dirty()

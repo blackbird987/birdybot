@@ -349,7 +349,7 @@ def mark_running(store, qid: str, now: float) -> dict:
     record = store.peer_received(qid)
     record["status"] = RUNNING
     record["started_at"] = now
-    store.peer_put_received(record, critical=True)
+    store.peer_put_received(record, wait=True)
     return record
 
 

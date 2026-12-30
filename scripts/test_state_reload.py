@@ -12,8 +12,8 @@ on disk came straight back from memory. Asserted here:
     record created since the last save is not dropped;
   * a file that will not parse leaves memory untouched, since the next save
     would otherwise write the damage back over the real state;
-  * a payload that parses but fails part-way restores the previous records
-    instead of leaving the store half-empty;
+  * a payload that parses but fails part-way changes nothing at all, not the
+    records and not the plain fields read before the bad one;
   * an unchanged file is not re-read.
 
 Run: python scripts/test_state_reload.py
@@ -133,17 +133,25 @@ def check_corrupt_file_keeps_memory() -> None:
                and len(s.list_schedules()) == 1 and len(s.list_watches()) == 1)
 
 
-def check_failed_apply_restores_records() -> None:
+def check_failed_apply_changes_nothing() -> None:
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d)
         s, keep, gone = _store(tmp)
-        _edit_on_disk(tmp / "state.json", lambda data: data.update(instances=[{"bogus": 1}]))
+        s.add_repo("orchard", str(tmp))
+        before = {k: v for k, v in vars(s).items() if k not in ("_last_mtime", "_on_disk")}
+        _edit_on_disk(tmp / "state.json", lambda data: data.update(
+            repos={}, mode="build", query_counter=77, aliases={"x": "y"},
+            watches=[], instances=[{"bogus": 1}]))
         logging.getLogger(state_mod.__name__).setLevel(logging.CRITICAL)
         try:
-            s.reload_if_changed()
+            reloaded = s.reload_if_changed()
         finally:
             logging.getLogger(state_mod.__name__).setLevel(logging.NOTSET)
-        _check("bad payload: the previous records are restored",
+        _check("bad payload: no reload", reloaded is False)
+        _check("bad payload: every field is the one it was",
+               all(vars(s)[k] is v or vars(s)[k] == v for k, v in before.items())
+               and s.list_repos() == {"orchard": str(tmp)} and not s._dirty)
+        _check("bad payload: the previous records are still there",
                s.get_instance(keep) is not None and s.get_instance(gone) is not None
                and len(s.list_schedules()) == 1 and len(s.list_watches()) == 1)
 
@@ -152,7 +160,7 @@ def main() -> int:
     check_deleted_record_stays_deleted()
     check_dirty_state_wins()
     check_corrupt_file_keeps_memory()
-    check_failed_apply_restores_records()
+    check_failed_apply_changes_nothing()
     print()
     if _failures:
         print(f"FAIL: {len(_failures)} state-reload check(s) failed")

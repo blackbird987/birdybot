@@ -548,3 +548,59 @@ async def post_oom_notice(discord_bot, orphans: list, oom_reason: str | None) ->
                 claude_memory.clear_oom_marker(config.DATA_DIR)
             except Exception:
                 log.exception("Could not post OOM notice to the Ark")
+
+
+# The start and the 60 second loop both post it, and a send can take a while.
+_state_notice_lock = asyncio.Lock()
+# The loop that saves the state is one of the two, and must not hang with a send.
+_NOTICE_SEND_SECS = 30
+# Names in one notice. The log has all of them.
+_LEFT_OUT_NAMED = 10
+
+
+def state_notice_text(notice: dict) -> str:
+    """What the start had to do to get a state, in one line for The Ark."""
+    kept = ", ".join(f"`{name}`" for name in notice.get("kept") or [])
+    left_out = notice.get("left_out") or []
+    copy_at = notice.get("copy_at")
+    if copy_at is None:
+        text = "⚠️ Part of the saved state could not be read at the start."
+    else:
+        lost = "was missing" if notice.get("what") == "missing" else "could not be used"
+        minutes = max(0, round((notice["at"] - copy_at) / 60))
+        older = (f"{minutes} min" if minutes < 120 else
+                 f"{minutes // 60} hours" if minutes < 2880 else f"{minutes // 1440} days")
+        text = (f"⚠️ The saved state {lost} at the start, so I went back to the copy from "
+                f"<t:{int(copy_at)}:f> ({older} before this start). "
+                f"What happened in between is gone.")
+    if left_out:
+        names = ", ".join(f"{bad['kind']} {bad['id']}" for bad in left_out[:_LEFT_OUT_NAMED])
+        if len(left_out) > _LEFT_OUT_NAMED:
+            names += f" and {len(left_out) - _LEFT_OUT_NAMED} more"
+        text += f" Left out because they do not read: {names}."
+    if kept:
+        text += f" The damaged file is kept as {kept}."
+    return text
+
+
+async def post_state_notice(store: StateStore, discord_bot) -> None:
+    """Tell The Ark when the start had to go back to a copy of the state.
+
+    The notice is in the state itself and goes only once a message is really there,
+    so a start that cannot reach Discord leaves it to the 60 second loop or to the
+    next start.
+    """
+    if discord_bot is None or not store.state_notice or _state_notice_lock.locked():
+        return
+    async with _state_notice_lock:
+        notice = store.state_notice
+        lobby_id = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
+        if not notice or not lobby_id:
+            return
+        try:
+            async with asyncio.timeout(_NOTICE_SEND_SECS):
+                sent = await discord_bot.messenger.send_text(lobby_id, state_notice_text(notice))
+            if sent:
+                store.clear_state_notice()
+        except Exception:
+            log.exception("Could not post the notice about the state to the Ark")

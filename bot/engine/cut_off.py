@@ -106,14 +106,14 @@ def carry(ctx: RequestContext, new_inst: Instance) -> None:
     if old.cut_off == "waiting":
         _settle(old, "went_on")
         ctx.store.update_instance(old)
-    ctx.store.update_instance(new_inst, critical=True)
+    ctx.store.update_instance(new_inst, wait=True)
 
 
 def taken_over(store, inst: Instance | None) -> None:
     """This cut-off run was picked up, or a person started it again before its turn."""
     if inst is not None and inst.cut_off == "waiting":
         _settle(inst, "went_on")
-        store.update_instance(inst, critical=True)
+        store.update_instance(inst, wait=True)
 
 
 def was_finished(store, inst: Instance | None) -> None:
