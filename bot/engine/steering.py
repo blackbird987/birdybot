@@ -41,7 +41,7 @@ from bot.store import event_log
 
 log = logging.getLogger(__name__)
 
-QUEUED_TEXT = "Queued — will run after current task."
+QUEUED_TEXT = "Queued, will run after the current task."
 STILL_BUSY_TEXT = (
     "I stopped what was running, but the session has not let go of this thread yet. "
     "Your message goes as soon as it does."
