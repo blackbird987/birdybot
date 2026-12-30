@@ -426,6 +426,9 @@ def names_to_strip(environ: dict | None = None) -> tuple[list[str], list[str]]:
     environ = os.environ if environ is None else environ
     candidates = set(env_file_names()) | set(_ENV_SECRET_NAMES) | _ALWAYS_STRIP
     candidates |= {name for name in environ if _SECRET_NAME_RE.search(name)}
+    # Named in .env they are still switches and no secret. Stripped, the CLI would
+    # send statistics again from the sandboxed repos only.
+    candidates -= set(config.STATISTICS_OFF_VARS)
     keep = _CLI_NEEDS | _SCOPE_NEEDS
     strip = sorted(candidates - keep)
     deny = sorted(candidates | keep)

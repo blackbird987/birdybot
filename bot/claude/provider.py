@@ -11,6 +11,15 @@ from bot.claude.parser import (
     parse_usage_limit as _claude_parse_usage_limit,
 )
 
+# A mail is a draft first, and the owner sends it. A session has no prompt to stop
+# at (bypassPermissions), so the claude.ai Gmail connector's sending tools are closed
+# in every mode, builds included. Reading and drafting stay open.
+MAIL_SEND_TOOLS = (
+    "mcp__claude_ai_Gmail__send_message",
+    "mcp__claude_ai_Gmail__reply",
+    "mcp__claude_ai_Gmail__forward",
+)
+
 
 @dataclass(frozen=True)
 class ProviderConfig:
@@ -218,7 +227,7 @@ class _ClaudeProvider(ProviderConfig):
         cmd.extend(["--permission-mode", "bypassPermissions"])
 
         # Disallowed tools (uses per-provider code_change_tools field)
-        disallowed: set[str] = set()
+        disallowed: set[str] = set(MAIL_SEND_TOOLS)
         if instance.mode != "build":  # type: ignore[attr-defined]
             disallowed.update(self.code_change_tools)
         # bash_policy="none" is an explicit opt-out of Bash for ANY session
@@ -226,8 +235,7 @@ class _ClaudeProvider(ProviderConfig):
         # to prevent file writes via shell commands in explore mode.
         if instance.bash_policy == "none":  # type: ignore[attr-defined]
             disallowed.add("Bash")
-        if disallowed:
-            cmd.extend(["--disallowed-tools", ",".join(sorted(disallowed))])
+        cmd.extend(["--disallowed-tools", ",".join(sorted(disallowed))])
 
         return cmd
 
