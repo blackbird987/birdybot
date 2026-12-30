@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.70, A test ping to the phone, and a place in its share menu (2026-12-30)
+
 ### Added
 - **The own app can send a test notification to your phone.** "Devices and apps" has "Turn on notifications" and then "Send a test". It says what became of it: not sent and why, taken by the push service but not here yet, or arrived at which time. So a ping that never got out is told apart from one the phone hid. The test is the only notification for now. What pings, and when, comes once your phone has shown that this works.
 - **The text of a ping is only readable on your phone.** Google, or whoever the browser uses, sees that there is one and when, and every ping has the same size. Nothing about you goes along. The bot only calls the push services of Chrome, Firefox, Edge and Safari, so a lost phone cannot make it call something in the house.
