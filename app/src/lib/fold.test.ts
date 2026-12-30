@@ -3,7 +3,7 @@ import type { ThreadEvent } from "../../contract";
 import { choices, fakeId, recorder } from "../../fixtures/build";
 import { mainThread } from "../../fixtures/main-thread";
 import { oddThread } from "../../fixtures/odd-thread";
-import { foldThread, groupTurns, isOpenQuestion, PURGED_TEXT, type ViewItem } from "./fold";
+import { foldThread, groupTurns, isOpenQuestion, PURGED_TEXT, unfolded, type ViewItem } from "./fold";
 import { asksOwner } from "./turns";
 
 type Add = ReturnType<typeof recorder>["add"];
@@ -396,5 +396,68 @@ describe("turns", () => {
     expect(turns[0]!.opener).toBeNull();
     expect(turns.slice(1).every((t) => t.opener !== null)).toBe(true);
     expect(turns.find((t) => t.opener?.type === "tap")?.answer?.status).toBe("completed");
+  });
+});
+
+describe("a check that found nothing new", () => {
+  const check = (add: Add, ago: number, run: string, runs = [run]) => {
+    add(ago, "inbound", "Look again", { prompt: true }, { actor: "system", source: "wake" });
+    add(ago, "progress", "", { state: "started" }, { run });
+    add(ago, "progress", "", { state: "finished" }, { run });
+    add(ago, "nothing_new", "", { runs }, { run });
+    add(ago, "result", `${run} saw nothing`, { status: "completed" }, { run });
+  };
+  const asked = (add: Add) => {
+    add(60, "inbound", "Is it done?", {}, { actor: "owner" });
+    add(59, "result", "Not yet", { status: "completed" }, { run: "q-1" });
+  };
+
+  it("is one line in the turn before it, and so are several", () => {
+    const items = fold((add) => {
+      asked(add);
+      check(add, 50, "q-2");
+      check(add, 40, "q-3");
+    });
+    expect(items.map((item) => item.type)).toEqual(["said", "answer", "quiet"]);
+    const [turn, ...more] = groupTurns(items);
+    expect(more).toEqual([]);
+    expect(turn!.answer).toMatchObject({ body: "Not yet" });
+    expect(turn!.items.at(-1)).toMatchObject({ checks: [{ items: [{ body: "Look again" }, {}, { body: "q-2 saw nothing" }] }, {}] });
+  });
+
+  it("begins again after news", () => {
+    const items = fold((add) => {
+      asked(add);
+      check(add, 50, "q-2");
+      add(45, "message", "Something else", {}, { run: "q-9" });
+      check(add, 40, "q-3");
+    });
+    expect(items.map((item) => item.type)).toEqual(["said", "answer", "quiet", "note", "quiet"]);
+  });
+
+  it("takes along the try that a limit ended, and closing the thread again", () => {
+    const items = fold((add) => {
+      asked(add);
+      add(50, "inbound", "Look again", { prompt: true }, { actor: "system", source: "wake" });
+      add(50, "result", "Out of room", { status: "failed" }, { run: "q-2" });
+      check(add, 40, "q-3", ["q-3", "q-2"]);
+      add(40, "closed", "", {}, { run: "q-3" });
+    });
+    expect(items.map((item) => item.type)).toEqual(["said", "answer", "quiet"]);
+    expect(items.at(-1)).toMatchObject({ checks: [{}] });
+  });
+
+  it("leaves what a person says meanwhile where it is", () => {
+    const items = fold((add) => {
+      asked(add);
+      add(50, "inbound", "Look again", { prompt: true }, { actor: "system", source: "wake" });
+      add(50, "progress", "", { state: "started" }, { run: "q-2" });
+      add(49, "inbound", "Wait", {}, { actor: "owner" });
+      add(48, "nothing_new", "", { runs: ["q-2"] }, { run: "q-2" });
+      add(48, "result", "Nothing", { status: "completed" }, { run: "q-2" });
+    });
+    expect(items.map((item) => item.type)).toEqual(["said", "answer", "quiet", "said"]);
+    expect(groupTurns(items).at(-1)).toMatchObject({ opener: { body: "Wait" }, items: [] });
+    expect(unfolded(items)).toHaveLength(6);
   });
 });

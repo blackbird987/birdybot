@@ -1637,6 +1637,9 @@
         },
         {
           "$ref": "#/definitions/RemovedEvent"
+        },
+        {
+          "$ref": "#/definitions/NothingNewEvent"
         }
       ],
       "description": "Every kind this version of the app draws."
@@ -2029,8 +2032,10 @@
         "summary",
         "inline",
         "preview",
-        "finalize"
-      ]
+        "finalize",
+        "quiet"
+      ],
+      "description": "`quiet`: one message in small print, from a check that found nothing new."
     },
     "Button": {
       "type": "object",
@@ -3491,6 +3496,86 @@
       ],
       "additionalProperties": false,
       "description": "Someone took the text of `count` older events out of the log. `thread_id` is empty, like for a `gap`. Those events are `purged` now under the ids they always had, so an app that keeps copies drops the ones named here, and all of them when `events` is not there."
+    },
+    "NothingNewEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "nothing_new"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "runs": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "The run that ended it, and the tries of it before that."
+            }
+          },
+          "required": [
+            "runs"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A check, such as a timer that went off, found nothing new. Everything its runs put in the thread is one quiet line, and no list changed for it."
     },
     "UnknownEvent": {
       "type": "object",
@@ -5165,7 +5250,8 @@
         "list",
         "history_loaded",
         "gap",
-        "removed"
+        "removed",
+        "nothing_new"
       ]
     },
     "isKnownEvent": {

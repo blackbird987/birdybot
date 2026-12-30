@@ -1,4 +1,4 @@
-import { Bot, ChevronRight, Network } from "lucide-react";
+import { Bot, ChevronRight, Clock, Network } from "lucide-react";
 import { Component, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react";
 import type { FamilySummary, LiveSession, SessionAction, ThreadSummary } from "../../contract";
 import { type Act, useActing } from "../components/acting";
@@ -20,8 +20,8 @@ import { Viewer } from "../components/viewer";
 import { type Before, type ThreadView, useData, useThread } from "../lib/data";
 import { costOf, dollars, threadFacts } from "../lib/facts";
 import {
-  type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, type SaidItem, type Turn,
-  type ViewItem,
+  type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, type QuietItem, type SaidItem,
+  type Turn, type ViewItem,
 } from "../lib/fold";
 import { headline, minutes, when } from "../lib/format";
 import { LoginContext, onlySample } from "../lib/login";
@@ -237,6 +237,36 @@ function Posted({ item }: { item: ContentItem }) {
   );
 }
 
+/** Checks that found nothing new: one line, whatever the number of them. */
+function Quiet({ item, thread }: { item: QuietItem; thread: ThreadSummary }) {
+  const [open, toggle] = useFold(`quiet:${item.key}`);
+  return (
+    <section aria-label="Checks">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={toggle}
+        className="flex min-h-11 w-full items-center gap-2.5 text-start text-sm text-muted-foreground hover:text-foreground"
+      >
+        <Clock aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 truncate">{lineText(item)}</span>
+        <FoldArrow open={open} className="text-current" />
+      </button>
+      {open && (
+        <Unfold>
+          <ol className="space-y-5 border-s-2 border-rail ps-3.5 pb-1">
+            {item.checks.map((check) => (
+              <li key={check.key} className="space-y-3">
+                <Blocks items={check.items} open={false} thread={thread} live={null} />
+              </li>
+            ))}
+          </ol>
+        </Unfold>
+      )}
+    </section>
+  );
+}
+
 function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: readonly FilesItem[]; thread: ThreadSummary }) {
   switch (item.type) {
     case "said":
@@ -253,6 +283,8 @@ function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: read
           {lineText(item)}
         </p>
       );
+    case "quiet":
+      return <Quiet item={item} thread={thread} />;
     default:
       return <Between>{lineText(item)}</Between>;
   }
@@ -260,22 +292,24 @@ function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: read
 
 /** `open`: with the steps that matter now, see `Steps`. A `data-spot` is where `useNewest` can lead. */
 function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boolean }) {
-  const blocks = turnBlocks(turn.items);
   return (
     <div className="space-y-[1.125rem]">
       {turn.opener && <Item item={turn.opener} thread={thread} />}
-      {blocks.map((block) =>
-        block.type === "steps" ? (
-          <Steps key={block.key} block={block} open={open} live={live} />
-        ) : (
-          <div key={block.key} data-spot={block.key}>
-            <Item item={block.item} pictures={block.pictures} thread={thread} />
-          </div>
-        ),
-      )}
+      <Blocks items={turn.items} open={open} thread={thread} live={live} />
     </div>
   );
 }
+
+const Blocks = ({ items, open, thread, live }: Around & { items: readonly ViewItem[]; open: boolean }) =>
+  turnBlocks(items).map((block) =>
+    block.type === "steps" ? (
+      <Steps key={block.key} block={block} open={open} live={live} />
+    ) : (
+      <div key={block.key} data-spot={block.key}>
+        <Item item={block.item} pictures={block.pictures} thread={thread} />
+      </div>
+    ),
+  );
 
 /** An earlier turn: one line until you want to read it. */
 function OlderTurn({ turn, thread }: { turn: Turn; thread: ThreadSummary }) {

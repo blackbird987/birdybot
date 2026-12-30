@@ -127,6 +127,12 @@ leave out the same sessions.
   put off or not. Then the thread comes back as "your turn" and the answer has to
   be typed.
 
+## A check that found nothing new
+
+A run with `Instance.nothing_new` is skipped by everything that asks for the last run of a
+session, so the list, the tags and the app look at the last one that had news. What was open
+stays open, at its own time. The rules are in `watches.md`, "Nothing new is not news".
+
 ## Closed by the owner: rules that must not drift
 
 The owner closing a session says that everything in it is dealt with, so it leaves the

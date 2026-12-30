@@ -23,6 +23,7 @@ from bot.discord.forums import ThreadInfo
 from bot.engine import commands, cut_off
 from bot.platform.base import THREAD_SETTINGS, RequestContext, SpawnArgs, SpawnResult
 from bot.platform.modes import cap_mode
+from bot.store import event_log
 
 log = logging.getLogger(__name__)
 
@@ -637,8 +638,9 @@ class ThreadContextMixin:
         # classified these as queued, and "Run now" clicks have already been
         # consented to.  Re-prompting would loop.
         ctx.offer_usage_limit_choice = None
-        await commands.on_text(ctx, prompt)
-        await self._after_turn(ctx, channel_id, dashboard=False)
+        with event_log.of_run():
+            await commands.on_text(ctx, prompt)
+            await self._after_turn(ctx, channel_id, dashboard=False)
         return True
 
     async def _wait_for_ready(self, label: str) -> None:

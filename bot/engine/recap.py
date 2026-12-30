@@ -1324,6 +1324,23 @@ async def on_close_tap(ctx, instance_id: str, source_msg_id: str | None, *,
         log.debug("Close of %s failed", ctx.channel_id, exc_info=True)
 
 
+async def close_again(store, messenger, thread_id: str, *moments: float | None) -> bool:
+    """Put a thread the owner had closed back where it was, after a check that found
+    nothing new woke it up. False when they had not, or one of ``moments`` (the last
+    turn with news, the last word of a person) came after.
+
+    Not a close of the bot's own, so it does not go through ``close_thread``: what
+    was open there when the owner closed it, they closed too.
+    """
+    if not owner_marks.is_closed(owner_marks.of(store, thread_id).closed_at, *moments):
+        return False
+    try:
+        await messenger.close_conversation(thread_id, skip_mention=True, again=True)
+    except Exception:
+        log.debug("Could not close %s again", thread_id, exc_info=True)
+    return True
+
+
 def _notify_waiting() -> None:
     """Tell the Needs-you views the thread's open items changed. Never raises."""
     try:

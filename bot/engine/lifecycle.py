@@ -50,7 +50,7 @@ from bot.platform.formatting import (
     strip_verify_blocks,
 )
 from bot.platform.recording import Pieces, buttons_data, one_event, public_meta, send_data
-from bot.engine import cut_off, live_state, secret_scan, waiting, watches
+from bot.engine import cut_off, live_state, nothing_new, secret_scan, waiting, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
 from bot.engine.directives import choices
 from bot.store import event_log, history as history_mod
@@ -617,12 +617,11 @@ async def run_instance(
         start_time = asyncio.get_event_loop().time()
         result = None
         finalized = False
-        if inst.origin not in _KEEPS_CHOICE_OFFER_ORIGINS:
+        if inst.origin not in _KEEPS_CHOICE_OFFER_ORIGINS and not nothing_new.may_be(inst):
             # A workflow step, chain step or wake is a turn in the thread too, so
             # it retires the open /choices offer (a judge, plan check or TL;DR
             # does not).
-            source = ctx.source if ctx.source != "system" else inst.origin.value
-            await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(source))
+            await _retire_offer(ctx, inst)
         ctx.runner.begin_task(
             inst.id, session_id=inst.session_id,
             channel_id=None if inst.origin in _NOT_A_TURN_ORIGINS else ctx.channel_id,
@@ -714,6 +713,7 @@ async def run_instance(
         # Usage limit: schedule auto-retry instead of showing normal failure
         if await schedule_cooldown_retry(ctx, inst, result, silent=silent):
             return  # Timer loop in app.py picks this up
+        await retire_offer_after_check(ctx, inst)
 
         # Displayed copy only — engine control markers stripped and [BOT_CMD:]
         # directives collapsed to one line each. The dispatchers below are
@@ -741,7 +741,8 @@ async def run_instance(
         # (the chain owns its own merge) or when the agent paused with a
         # question.
         try:
-            await _maybe_schedule_auto_merge(ctx, inst, result)
+            if not inst.nothing_new:
+                await _maybe_schedule_auto_merge(ctx, inst, result)
         except Exception:
             log.debug("auto-merge veto scheduling failed for %s", inst.id, exc_info=True)
 
@@ -870,6 +871,21 @@ async def edit_interrupted_card(
         pass
 
 
+async def _retire_offer(ctx: RequestContext, inst: Instance) -> None:
+    source = ctx.source if ctx.source != "system" else inst.origin.value
+    await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(source))
+
+
+async def retire_offer_after_check(ctx: RequestContext, inst: Instance) -> None:
+    """Close the thread's open /choices offer now that a check turned out to be news.
+
+    Every other turn closes it when it starts. A check that may find nothing new
+    leaves the question before it standing, so it waits for the verdict.
+    """
+    if nothing_new.may_be(inst) and not inst.nothing_new:
+        await _retire_offer(ctx, inst)
+
+
 async def fail_unfinalized(
     ctx: RequestContext, inst: Instance, handle: dict | None,
     exc: BaseException, *, started: bool,
@@ -892,6 +908,7 @@ async def fail_unfinalized(
         ctx.store.update_instance(inst, critical=True)
     except Exception:
         log.exception("could not persist failure of %s", inst.id)
+    await retire_offer_after_check(ctx, inst)
     if handle:
         try:
             escaped = ctx.messenger.escape(inst.display_id())
@@ -1142,6 +1159,7 @@ def finalize_run(ctx: RequestContext, inst: Instance, result: RunResult) -> None
     else:
         inst.status = InstanceStatus.COMPLETED
 
+    quiet_runs = nothing_new.decide(ctx, inst, result)
     ctx.store.update_instance(inst, critical=True)
 
     if result.cost_usd:
@@ -1158,7 +1176,7 @@ def finalize_run(ctx: RequestContext, inst: Instance, result: RunResult) -> None
         return
 
     # Append to persistent session history log (best-effort)
-    _log_history(ctx, inst, result.result_text)
+    _log_history(ctx, inst, result.result_text, quiet_runs)
 
     # Run session evaluation (best-effort, never blocks).
     # evaluate_instance reads result text from inst.result_file so we don't
@@ -1184,8 +1202,12 @@ _SKIP_HISTORY_ORIGINS = frozenset({
 
 def _log_history(
     ctx: RequestContext, inst: Instance, result_text: str | None = None,
+    quiet_runs: list[str] | None = None,
 ) -> None:
     """Append a session history entry for completed/failed instances.
+
+    ``quiet_runs`` are the runs of a check that found nothing new, this one and the
+    tries before it, whose lines are in the file already.
 
     Skips internal auto-loop origins (review_plan, apply_revisions) unless
     they failed — failures are always logged.
@@ -1207,7 +1229,7 @@ def _log_history(
     if inst.status == InstanceStatus.FAILED:
         summary = redact_secrets(inst.error or "")[:300]
     elif result_text:
-        summary = redact_secrets(result_text.strip())[:300]
+        summary = redact_secrets(strip_verify_blocks(result_text).strip())[:300]
 
     # For workflow steps (build, done, etc.), the prompt is a canned string.
     # Traverse parent chain to find the root instance's prompt (the user's question).
@@ -1235,6 +1257,8 @@ def _log_history(
         "mode": inst.mode,
         "origin": inst.origin.value if inst.origin else "direct",
     }
+    if quiet_runs:
+        entry |= {"nothing_new": True, "runs": quiet_runs}
     history_mod.append_entry(entry)
 
 
@@ -1693,6 +1717,47 @@ def _result_event_data(
     return data
 
 
+# Room for the small print of a check, under Discord's 2000 characters.
+_QUIET_MAX = 1800
+
+
+def _small_print(text: str) -> str:
+    """``-#`` in front of every line outside a code block, where it would show."""
+    lines, fenced = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            lines.append(line)
+        elif fenced or not line.strip() or line.startswith("-# "):
+            lines.append(line)
+        else:
+            lines.append(f"-# {line}")
+    if fenced:
+        lines.append("```")
+    return "\n".join(lines)
+
+
+async def _send_quietly(ctx: RequestContext, inst: Instance, text: str) -> None:
+    """What a check that found nothing new has to say: one message in small print, no
+    buttons and no ping. The card before it keeps its place and its buttons."""
+    text, hidden = redact_report(text, detail=_owner_detail(ctx, inst))
+    if hidden:
+        _remember_hidden(ctx, inst, hidden)
+    shown = text.strip()
+    if len(shown) > _QUIET_MAX:
+        shown = shown[:_QUIET_MAX].rsplit("\n", 1)[0] + "\n..."
+    shown = _small_print(f"Checked, nothing new\n{shown}")
+    with one_event(
+        "result", ctx.channel_id, text, instance_id=inst.id, source=ctx.source,
+        data=_result_event_data(inst, {}, [], True, None) | {"shape": "quiet"},
+    ) as sent:
+        for piece in ctx.messenger.chunk_message(ctx.messenger.markdown_to_markup(shown)):
+            msg_id = await ctx.messenger.send_text(ctx.channel_id, piece, None, True)
+            sent.ids.append(msg_id)
+            inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
+    ctx.store.update_instance(inst)
+
+
 async def send_result(
     ctx: RequestContext,
     inst: Instance,
@@ -1722,6 +1787,9 @@ async def send_result(
             "result card suppressed", inst.id, ctx.source,
         )
         ctx.store.update_instance(inst)
+        return None
+    if inst.nothing_new:
+        await _send_quietly(ctx, inst, result_text)
         return None
     has_chain = bool(ctx.store.get_autopilot_chain(inst.session_id))
     # Stamp the JSONL uuid on every chunk we send so the Branch button can
@@ -2123,7 +2191,8 @@ def promise_evidence(text: str) -> str:
 
 
 def has_turn_complete_marker(text: str) -> bool:
-    """True if the turn emitted the ``[TURN_COMPLETE]`` marker as a real signal.
+    """True if the turn emitted the ``[TURN_COMPLETE]`` marker as a real signal,
+    or ``[NOTHING_NEW]``, which ends a turn just as well.
 
     An unattended turn (cooldown retry / self-wake fire) ends this way to say
     "done or waiting on the user — don't nudge me". Fenced code blocks, inline
@@ -2135,7 +2204,7 @@ def has_turn_complete_marker(text: str) -> bool:
     if not text:
         return False
     cleaned = _CLAIM_META_RE.sub(" ", mask_tilde_bodies(text))
-    return config.TURN_COMPLETE_SENTINEL in cleaned
+    return config.TURN_COMPLETE_SENTINEL in cleaned or config.NOTHING_NEW_SENTINEL in cleaned
 
 
 # Injected as the resume prompt when an unattended turn dead-ends (no wake, no
@@ -2643,6 +2712,8 @@ async def check_wake_request(
             promised = promises_continuation(final_text)
             await _deliver_image_note(_PROMISE_NUDGE_PROMPT if promised else "")
             return
+        if instance.nothing_new:
+            return  # it said in so many words how it ended
         if claims_self_wake(final_text):
             # (1) The turn ASSERTS it armed a self-wake (e.g. a malformed
             # directive the parser rejected) yet nothing was scheduled. Notify

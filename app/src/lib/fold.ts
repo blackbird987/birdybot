@@ -112,8 +112,20 @@ export interface LineItem extends Item {
   text: string;
 }
 
+/** What one check that found nothing new put in the thread, oldest first. */
+export interface Check {
+  key: string;
+  ts: number;
+  items: ViewItem[];
+}
+/** Such checks with nothing in between. */
+export interface QuietItem extends Item {
+  type: "quiet";
+  checks: Check[];
+}
+
 export type ContentItem = SaidItem | AnswerItem | NoteItem | CardItem | FilesItem;
-export type ViewItem = ContentItem | RunItem | TapItem | DeletedItem | GapItem | LineItem;
+export type ViewItem = ContentItem | RunItem | TapItem | DeletedItem | GapItem | LineItem | QuietItem;
 
 export const GAP_TEXT = "Some messages were not recorded";
 export const PURGED_TEXT = "Text removed from the log";
@@ -149,6 +161,10 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
   /** Items that Discord got in several messages, also after some were deleted. */
   const split = new Set<string>();
   const runByInstance = new Map<string, string>();
+  /** The instance of an item, by its key. */
+  const madeBy = new Map<string, string>();
+  /** The instances that found nothing new, to the last one of the same check. */
+  const quiet = new Map<string, string>();
 
   const link = (key: string, messageId: string) => {
     byMessage.set(messageId, key);
@@ -167,6 +183,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
 
   for (const event of ordered) {
     const base: Item = { key: `e${event.id}`, id: event.id, ts: event.ts };
+    if (event.instance_id !== null) madeBy.set(base.key, event.instance_id);
     if (!isKnownEvent(event)) {
       const text = event.body.trim();
       add({ ...base, type: "line", text: text ? `${event.kind}: ${text}` : event.kind }, event.message_id);
@@ -398,10 +415,51 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
         add({ ...base, type: "line", text: `${what} removed from the log` }, null);
         break;
       }
+
+      case "nothing_new":
+        for (const run of event.data.runs) quiet.set(run, event.data.runs[0]!);
+        break;
     }
   }
-  return [...items.values()].filter(hasSomethingToShow);
+  const checkOf = (item: ViewItem): string | undefined =>
+    quiet.get((item.type === "run" ? item.instanceId : null) ?? madeBy.get(item.key) ?? "");
+  return foldChecks([...items.values()].filter(hasSomethingToShow), checkOf);
 }
+
+/**
+ * Puts what each check that found nothing new did in one item, where it began.
+ * What a person said meanwhile stays where it is.
+ */
+function foldChecks(items: readonly ViewItem[], checkOf: (item: ViewItem) => string | undefined): ViewItem[] {
+  const checks = new Map<string, Check>();
+  const folded: ViewItem[] = [];
+  for (const item of items) {
+    const name = checkOf(item);
+    if (name === undefined) {
+      folded.push(item);
+      continue;
+    }
+    // The prompt that started it does not name the run it led to.
+    const last = folded.at(-1);
+    const prompt = last?.type === "said" && last.automated && last.source === "wake" ? [last] : [];
+    if (prompt.length > 0) folded.pop();
+    let check = checks.get(name);
+    if (!check) {
+      check = { key: item.key, ts: item.ts, items: [] };
+      checks.set(name, check);
+      const before = folded.at(-1);
+      if (before?.type === "quiet") before.checks.push(check);
+      else folded.push({ type: "quiet", key: `q${item.id}`, id: item.id, ts: item.ts, checks: [check] });
+    }
+    check.items.push(...prompt, item);
+    check.ts = item.ts;
+  }
+  return folded;
+}
+
+/** With what is inside the quiet lines too. */
+export const unfolded = (items: readonly ViewItem[]): ViewItem[] =>
+  items.flatMap((item) => (item.type === "quiet" ? item.checks.flatMap((check) => check.items) : [item]));
 
 /** A change that Discord refused: the message, or the thread, is as it was. */
 function didNotHappen(event: KnownEvent): boolean {

@@ -118,6 +118,7 @@ class _Inst:
         self.warning_pinned = warn
         self.repo_name = "bot"
         self.repo_path = "/x"
+        self.nothing_new = False
 
 
 def _run(source, text, *, branch=None, warn=False, nudge=0):

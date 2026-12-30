@@ -350,10 +350,52 @@ def record(
     try:
         if actor not in ACTORS:
             raise ValueError(f"unknown actor {actor!r}")
+        if instance_id is None and kind != "inbound":
+            instance_id = _run_here()
         writer.put((time.time(), thread_id, kind, actor, source, message_id,
                     instance_id, body or "", data))
     except Exception:
         warn("record", "could not queue a %s event", kind, exc_info=True)
+
+
+# --- of_run() ----------------------------------------------------------------
+
+
+class _Run:
+    __slots__ = ("id",)
+
+    def __init__(self, id_: str | None) -> None:
+        self.id = id_
+
+
+_run: ContextVar[_Run | None] = ContextVar("event_log_run", default=None)
+
+
+@contextlib.contextmanager
+def of_run(instance_id: str | None = None) -> Iterator[None]:
+    """What the bot sends in here belongs to one run, also a line that does not say so.
+
+    Whoever starts the run opens the block, before there is an id, and
+    ``name_run()`` fills it in. What starts a turn (``inbound``) is never tied to
+    it. A task that outlives the block is on its own again.
+    """
+    run = _Run(instance_id)
+    token = _run.set(run)
+    try:
+        yield
+    finally:
+        run.id = None
+        _run.reset(token)
+
+
+def name_run(instance_id: str) -> None:
+    if (run := _run.get()) is not None:
+        run.id = instance_id
+
+
+def _run_here() -> str | None:
+    run = _run.get()
+    return run.id if run is not None else None
 
 
 # --- covered() ---------------------------------------------------------------

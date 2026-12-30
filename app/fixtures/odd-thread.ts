@@ -72,6 +72,11 @@ r.add(537, "removed", "", { count: 1, events: [r.events.at(-1)!.id], secret: "SH
 r.add(536, "edit", "An edit Discord refused.", { delivered: false, error: "NotFound" }, { msg: 2012 });
 r.add(535, "closed", "", { delivered: false });
 r.add(530, "closed", "", {});
+// A timer after it was closed: nothing new, and it was closed again.
+r.add(520, "inbound", "Look whether the lantern is dry.", { prompt: true }, { actor: "system", source: "wake" });
+r.add(520, "nothing_new", "", { runs: ["q-957"] }, { run: "q-957" });
+r.add(520, "result", "Still wet.", { status: "completed", origin: "direct", shape: "quiet", silent: true }, { source: "wake", run: "q-957" });
+r.add(520, "closed", "", {}, { run: "q-957" });
 
 const last = r.events.at(-1)!;
 

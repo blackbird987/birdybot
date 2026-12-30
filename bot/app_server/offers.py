@@ -83,7 +83,9 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
     if not in_flight:
         can |= _next_step(cap, runs)
         if not wait:
-            can["close"] = runs[0].id if runs else tid
+            # A check without news leaves what is on the screen, so also what Close is about.
+            last = next((r for r in runs if not r.nothing_new), None)
+            can["close"] = last.id if last else tid
     left = (cap.recaps.get(tid) or {}).get("open_items") or ()
     return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), answers)
 
@@ -92,7 +94,7 @@ def _next_step(cap: Capture, runs: Iterable[Run]) -> dict[More, str]:
     found: dict[More, str] = {}
     if merge := next((r.id for r in runs if r.id in cap.pending_merges), None):
         found["resolve"] = merge
-    last = next((r for r in runs if r.origin not in _NOT_A_TURN), None)
+    last = next((r for r in runs if r.origin not in _NOT_A_TURN and not r.nothing_new), None)
     if last is None:
         return found
     # A step that hit a usage limit failed as well, but what goes on is its chain,

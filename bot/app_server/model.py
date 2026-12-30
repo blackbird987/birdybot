@@ -197,6 +197,8 @@ class World:
             tid, at = self._thread_of_run(run), run.finished_at or run.created_at
             if tid is None or at is None or run.status in _BUSY or run.origin in waiting._NOT_A_TURN:
                 continue
+            if run.nothing_new:
+                continue
             if tid not in found or at > found[tid].at:
                 found[tid] = _Record(at, run.status.value, run.summary)
         for tid, past in self._history.newest.items():

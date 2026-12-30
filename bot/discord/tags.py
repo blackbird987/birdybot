@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from bot.discord import channels
+from bot.engine import nothing_new
 from bot.platform.formatting import MODE_DISPLAY
 
 if TYPE_CHECKING:
@@ -89,12 +90,15 @@ async def try_apply_tags_after_run(bot: ClaudeBot, channel_id: str) -> None:
 
     mode = _thread_mode(bot, info)
     new_status: str | None = None
-    # Find the most recent instance for this session
-    for inst in bot._store.list_instances()[:5]:
-        if inst.session_id and inst.session_id == info.session_id:
-            new_status = "running" if inst.goes_on_by_itself else inst.status.value
-            await apply_thread_tags(ch, new_status, info.origin, mode=mode)
-            break
+    # The newest run of this session. A check that found nothing new leaves the
+    # thread with the tag it had, so that one looks further back.
+    runs = bot._store.list_instances(all_=True) if info.session_id else []
+    recent = [i for i in runs[:5] if i.session_id == info.session_id]
+    if recent and recent[0].nothing_new:
+        recent = [i for i in runs if i.session_id == info.session_id]
+    if inst := nothing_new.newest_with_news(recent):
+        new_status = "running" if inst.goes_on_by_itself else inst.status.value
+        await apply_thread_tags(ch, new_status, info.origin, mode=mode)
     if new_status is None:
         # No matching instance — still clear "active" tag as fallback
         await set_thread_active_tag(bot, ch, False)

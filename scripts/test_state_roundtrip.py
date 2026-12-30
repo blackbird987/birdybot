@@ -259,6 +259,8 @@ def full_instance() -> Instance:
         guest_confined=True,
         quiet_hours=True,
         unattended=True,
+        woken=True,
+        nothing_new=True,
         decided_away=True,
         bash_policy="allowlist",
         bash_policy_baseline="none",

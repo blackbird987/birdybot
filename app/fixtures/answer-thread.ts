@@ -33,4 +33,18 @@ r.add(47, "result", answer, {
   meta: { Cost: "$1.1040", Duration: "13m 12s", Branch: "work/t-962" },
 }, { msg: 2306, run: "t-962" });
 
+// It looks again by itself. Nothing new is no news, so all of this is one line.
+for (const [minutes, run, text] of [
+  [34, "q-963", "The test print is still in the queue."],
+  [19, "q-964", "The test print is on page 12 of 42."],
+] as const) {
+  r.add(minutes, "inbound", "Look whether the test print is done.", { prompt: true }, { actor: "system", source: "wake" });
+  r.add(minutes, "progress", "Thinking", { state: "started" }, { run });
+  r.add(minutes, "progress", "Done in 9s", { state: "finished" }, { run });
+  r.add(minutes, "nothing_new", "", { runs: [run] }, { run });
+  r.add(minutes, "result", text, {
+    status: "completed", origin: "direct", mode: "build", shape: "quiet", silent: true, meta: { Cost: "$0.0400", Duration: "9s" },
+  }, { source: "wake", run });
+}
+
 export const answerEvents: ThreadEvent[] = r.events;

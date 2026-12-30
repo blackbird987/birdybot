@@ -257,11 +257,13 @@ class Messenger(Protocol):
         Default: no-op.
         """
 
-    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False) -> bool:
+    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False,
+                                 again: bool = False) -> bool:
         """Close/archive a conversation. False: it is not closed.
 
         If *skip_mention* is True, skip the participant mention (e.g., when
-        the result embed already pinged the user).
+        the result embed already pinged the user). *again* is for one that was
+        closed before, and has its line in the archive already.
         """
         ...
 
@@ -412,6 +414,9 @@ class RequestContext:
     source: str = "system"
     # The owner tapped Run now on held work: attended, whatever ``source`` says.
     owner_started: bool = False
+    # The run of this turn when it was a check that found nothing new
+    # (bot/engine/nothing_new.py): the thread stays where it was in every list.
+    quiet_run: str | None = None
     # A person's button, slash command or form started this. ``source`` stays
     # "system" for most of those, because its readers ask other questions.
     by_person: bool = False

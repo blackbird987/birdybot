@@ -50,6 +50,8 @@ sys.path.insert(0, str(ROOT))
 
 from bot import config  # noqa: E402
 
+# What `Stage.check` leaves in the log.
+CHECKED = ("inbound", "message", "result", "nothing_new")
 TMP = Path(tempfile.mkdtemp(prefix="app_server_"))
 config.VAULT_DIR = TMP / "vault"
 
@@ -1203,7 +1205,7 @@ async def test_sending() -> None:
             status, got = await phone.send(to, tap | {"id": "tap-000000000002", "button": "choice:q-50:0"})
             check(status == 409, "after that the question is closed", got)
             kinds = [e["kind"] for e in (await phone.get(f"threads/{t['question']}"))[1]["events"]]
-            check(kinds == ["inbound", "result", "buttons_removed", "tap"], "and the conversation says so", kinds)
+            check(kinds == ["inbound", "result", *CHECKED, "buttons_removed", "tap"], "and the conversation says so", kinds)
 
             print("\nToo many, and not now")
             clock.now += SENDS_SECS
@@ -2796,6 +2798,44 @@ async def test_events() -> None:
         check(not (s.folder / "missing.db").exists(), "and none is made")
 
 
+async def test_nothing_new() -> None:
+    print("\nA check that found nothing new")
+    with stage() as (s, t):
+        asks = t["question"]
+        before = await world(s)
+        row = next(i for i in before.home()["waiting"] if i["thread_id"] == asks)
+        check(row["since"] == NOW - 100 * MIN and "three nearest" in before._summary(asks)["last_line"],
+              "the question is as old as it was, and still the last line", (row, before._summary(asks)))
+        can = before.thread(asks, EventReader(s.log_file).page(asks))["actions"]
+        check("q-50" in json.dumps(can) and "q-51" not in json.dumps(can), "and no button is about the check", can)
+
+        # The verdict comes after what it is about, so a reader can have read that already.
+        reader = EventReader(s.log_file)
+        one = s.thread("harbor", "Buoys in the fairway", 5 * HOUR, turn=4 * HOUR)
+        said = s.say(one, "result", "Six buoys are left.", 4 * HOUR, instance_id="q-600")
+        s.say(one, "closed", "", 3 * HOUR)
+        facts = lambda: (reader.index().last_at.get(one), reader.index().last_said.get(one), reader.index().closed_at.get(one))  # noqa: E731
+        was = facts()
+        check(was == (NOW - 3 * HOUR, said, NOW - 3 * HOUR), "closed, with an answer in it", was)
+        s.say(one, "inbound", "Count them again.", 2 * HOUR, source="wake", prompt=True)
+        check(facts() == was, "a wake is no news before it has an answer", facts())
+        s.say(one, "result", "Still six.", 2 * HOUR - 10, instance_id="q-601")
+        check(facts()[0] == NOW - 2 * HOUR + 10 and facts()[2] is None, "until the verdict it is an answer like any other", facts())
+        s.say(one, "closed", "", 2 * HOUR - 20, instance_id="q-601")
+        s.say(one, "nothing_new", "", 2 * HOUR - 20, instance_id="q-601", runs=["q-601"])
+        check(facts() == was, "after it all is as it was, also when it was closed", facts())
+        fresh = EventReader(s.log_file).index()
+        check((fresh.last_at[one], fresh.last_said[one], fresh.closed_at[one]) == was, "and a new reader says the same")
+
+        word = s.say(one, "inbound", "Did one drift off?", HOUR, actor="owner", source="user_message", instance_id="q-602")
+        s.say(one, "message", "Looking", HOUR - 5, instance_id="q-602")
+        s.say(one, "nothing_new", "", HOUR - 9, runs=["q-602"])
+        check(facts() == (NOW - HOUR, word, None), "what the owner wrote during a check counts", facts())
+        for odd in ({}, {"runs": "q-601"}, {"runs": None}):
+            s.say(one, "nothing_new", "", HOUR - 10, **odd)
+        check(facts() == (NOW - HOUR, word, None), "a verdict about nothing changes nothing")
+
+
 def s_latest(s: Stage) -> int:
     conn = sqlite3.connect(s.log_file)
     try:
@@ -3231,7 +3271,7 @@ async def test_nothing_written_down() -> None:
 
 TESTS = [
     test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
-    test_events, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
+    test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
 

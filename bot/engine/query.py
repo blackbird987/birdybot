@@ -14,6 +14,7 @@ from bot.engine import (
     cut_off,
     lifecycle,
     live_state,
+    nothing_new,
     pending as pending_mod,
     sessions as sessions_mod,
     usage_brake,
@@ -35,6 +36,7 @@ from bot.engine.cmd_state import (
     refuse_if_over_budget,
 )
 from bot.engine.directives.dispatch import _execute_bot_commands
+from bot.store import event_log
 from bot.textutil import match_name
 from bot.engine.repo_cmds import _try_fast_repo_command
 from bot.engine.resolver import (
@@ -368,12 +370,15 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             else "Refreshing context after long gap…"
         )
         prime_msg_id = None
-        try:
-            prime_msg_id = await ctx.messenger.send_text(
-                ctx.channel_id, status_text,
-            )
-        except Exception:
-            pass
+        # Nobody waits for an unattended turn, and a check that finds nothing new
+        # leaves no more behind than its own small print.
+        if not usage_brake.is_unattended(ctx):
+            try:
+                prime_msg_id = await ctx.messenger.send_text(
+                    ctx.channel_id, status_text,
+                )
+            except Exception:
+                pass
         try:
             prime_briefing = await ctx.maybe_prime_briefing(prime_mode)
         except Exception:
@@ -421,6 +426,8 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     inst.user_name = ctx.user_name or ""
     inst.is_owner_session = ctx.is_owner
     inst.unattended = usage_brake.is_unattended(ctx)
+    inst.woken = inst.unattended and ctx.source == "wake"
+    event_log.name_run(inst.id)
     inst.vault_eligible = ctx.is_owner and not ctx.thread_has_guest
     sandbox.stamp_guest(inst, ctx)
     if not ctx.is_owner and ctx.bash_policy:
@@ -475,7 +482,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         start_time = asyncio.get_event_loop().time()
         # Any turn starting here retires the thread's open /choices offer: a typed
         # message is its answer, anything else moved the conversation on.
-        await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(ctx.source))
+        # A check that may find nothing new waits for the verdict.
+        if not nothing_new.may_be(inst):
+            await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(ctx.source))
         ctx.runner.begin_task(inst.id, session_id=inst.session_id, channel_id=ctx.channel_id)
     heartbeat_task = asyncio.create_task(heartbeat())
     live_state.begin(ctx.runner, inst, ctx.channel_id)
@@ -539,6 +548,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         # Usage limit: schedule auto-retry instead of showing normal failure
         if await lifecycle.schedule_cooldown_retry(ctx, inst, result):
             return  # Timer loop picks this up — finally: end_task still fires
+        await lifecycle.retire_offer_after_check(ctx, inst)
 
         # Recovery exhausted: layer-3 fired in the runner (resume failed on every
         # account + index rebuild, fresh session was created).  The thread's prior

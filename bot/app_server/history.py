@@ -21,6 +21,7 @@ from bot.claude.types import InstanceOrigin
 from bot.engine.waiting import _NOT_A_TURN, _epoch
 
 _MARK_BYTES = 256
+_RECENT = 16
 _SKIPPED = frozenset(o.value if isinstance(o, InstanceOrigin) else str(o) for o in _NOT_A_TURN)
 
 
@@ -41,6 +42,9 @@ class History:
     thread_of: dict[str, str] = field(default_factory=dict)       # instance -> thread
     # (repo, branch) -> thread, for branches that are not merged or thrown away.
     branches: dict[tuple[str, str], str] = field(default_factory=dict)
+    # The last few of each thread, and whether each was a turn. A check that found
+    # nothing new takes its earlier tries back, which are in the file by then.
+    _recent: dict[str, list[tuple[PastRun, bool]]] = field(default_factory=dict)
 
     def add(self, entry: dict) -> None:
         thread, instance = str(entry.get("thread_id") or ""), str(entry.get("id") or "")
@@ -53,12 +57,31 @@ class History:
         at = _epoch(entry.get("finished")) or _epoch(entry.get("started"))
         if at is None:
             return
-        self.last_at[thread] = max(at, self.last_at.get(thread, 0.0))
-        known = self.newest.get(thread)
-        if entry.get("origin") in _SKIPPED or (known is not None and known.finished_at > at):
+        if entry.get("nothing_new"):
+            self._take_back(thread, entry.get("runs"))
             return
-        self.newest[thread] = PastRun(
-            instance, str(entry.get("status") or ""), at, str(entry.get("summary") or ""))
+        run = PastRun(instance, str(entry.get("status") or ""), at, str(entry.get("summary") or ""))
+        recent = self._recent.setdefault(thread, [])
+        recent.append((run, entry.get("origin") not in _SKIPPED))
+        del recent[:-_RECENT]
+        self._count(thread, *recent[-1])
+
+    def _count(self, thread: str, run: PastRun, is_turn: bool) -> None:
+        self.last_at[thread] = max(run.finished_at, self.last_at.get(thread, 0.0))
+        known = self.newest.get(thread)
+        if is_turn and (known is None or known.finished_at <= run.finished_at):
+            self.newest[thread] = run
+
+    def _take_back(self, thread: str, runs: object) -> None:
+        recent = self._recent.get(thread, [])
+        left = [r for r in recent if r[0].instance_id not in (runs if isinstance(runs, list) else ())]
+        if len(left) == len(recent):
+            return
+        self._recent[thread] = left
+        self.last_at.pop(thread, None)
+        self.newest.pop(thread, None)
+        for run, is_turn in left:
+            self._count(thread, run, is_turn)
 
 
 class HistoryReader:

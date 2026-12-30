@@ -4,6 +4,7 @@
 
 ### Fixed
 - **A session you close leaves the list.** Closing one, or merging or discarding its work with nothing else open, takes it out of "Needs you" everywhere: the app, The Ark, the Control Rooms and `/list attention`. That goes for a failure and a question too, and also without an end card. It comes back when something new happens in it.
+- **A check that finds nothing new no longer brings its session back.** A timer or watch that looks and has nothing to report leaves every list as it was: an open question, a choice, a failure and a closed session stay just like that. The app shows it as one line, "Checked, nothing new", and Discord as one line of small print. As soon as a check changes, asks or finds something it is news, as before.
 - A close right after an answer stays closed. The answer used to be dated a few seconds late, which brought the session back.
 
 ## v0.102.72, A run that cannot get stuck (2026-12-30)

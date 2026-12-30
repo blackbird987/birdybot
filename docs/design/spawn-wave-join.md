@@ -43,6 +43,9 @@ Derived on every look, never stored. `_child_state` asks in this order:
    counts as failed. Cancelling a held child stamps `held_cancelled_at` and makes it `killed`,
    because it leaves no record of its own.
 
+A last turn that found nothing new (`watches.md`) is over like any other, but the state and the
+answer come from the last turn that had news.
+
 `completed`, `failed`, `killed` and `gone` are settled. `blocked` wakes the parent, which can
 answer. `paused` does not: there is nothing in it for the parent to answer.
 

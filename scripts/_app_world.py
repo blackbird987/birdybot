@@ -162,6 +162,14 @@ class Stage:
         self.store.update_instance(inst)
         return inst
 
+    def check(self, tid: str, id: str, ago: float, said: str) -> None:  # noqa: A002
+        """A wake that looked and found nothing new: its run, and what it leaves in the log."""
+        self.run(tid, ago=ago, id=id, summary=said, woken=True, nothing_new=True)
+        self.say(tid, "inbound", "Look whether there is an answer.", ago + MIN, source="wake", prompt=True)
+        self.say(tid, "message", "Waking up: look whether there is an answer", ago + MIN, instance_id=id)
+        self.say(tid, "result", said, ago, instance_id=id, status="completed", origin="direct", shape="quiet")
+        self.say(tid, "nothing_new", "", ago, instance_id=id, runs=[id])
+
     def past(self, tid: str, ago: float, status: str = "completed", summary: str = "", **fields: object) -> str:
         """A line in the history, of a run that is not on record any more."""
         self._runs += 1
@@ -1007,6 +1015,7 @@ def _conversations(s: Stage, t: dict[str, str]) -> None:
     s.say(t["question"], "result", "Start with the three nearest ones, or with all of them?", 100 * MIN, message_id="41",
           instance_id="q-50", status="completed", origin="direct", shape="inline", buttons=[
               [{"label": "The three nearest", "data": "choice:q-50:0"}], [{"label": "All of them", "data": "choice:q-50:1"}]])
+    s.check(t["question"], "q-51", 50 * MIN, "The harbor office has not answered yet.")
     s.say(t["turn"], "closed", "", 9 * HOUR)
     s.say(t["turn"], "inbound", "Wait, show me the moon first.", 8.5 * HOUR, actor="owner", source="user_message")
     s.say(t["finished"], "closed", "", 7 * HOUR)

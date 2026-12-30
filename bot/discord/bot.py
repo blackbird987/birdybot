@@ -54,9 +54,10 @@ from bot.discord import peer_turns
 from bot.discord import secret_door
 from bot.engine import commands
 from bot.engine import quiet as quiet_mod
+from bot.engine import recap
 from bot.platform.base import RequestContext, delete_after
 from bot.platform.recording import RecordingMessenger, send_line
-from bot.store import picture_store
+from bot.store import event_log, picture_store
 
 if TYPE_CHECKING:
     from bot.app_server.service import AppServer
@@ -411,6 +412,11 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._forums.persist_ctx_settings(ctx)
         if pending_thread:
             await self._forums.update_pending_thread(channel_id)
+        if quiet_run := getattr(ctx, "quiet_run", None):
+            asyncio.create_task(self._after_quiet_turn(channel_id, quiet_run))
+            if dashboard:
+                asyncio.create_task(self._refresh_dashboard())
+            return
         try:
             self._forums.note_turn_finished(channel_id)
         except Exception:
@@ -419,6 +425,20 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self._schedule_sleep(channel_id)
         if dashboard:
             asyncio.create_task(self._refresh_dashboard())
+
+    async def _after_quiet_turn(self, channel_id: str, run_id: str) -> None:
+        """A check found nothing new: the thread goes back to how it was, closed when
+        the owner had closed it. The tags first, an archived post takes none."""
+        self._forums.take_back_quiet_turn(channel_id)
+        await self._try_apply_tags_after_run(channel_id)
+        lookup = self._forums.thread_to_project(channel_id)
+        if lookup and not self._runner.active_instance_for_channel(channel_id):
+            last = lookup[1]
+            with event_log.of_run(run_id):
+                if await recap.close_again(self._store, self.messenger, channel_id,
+                                           last.last_turn_at, last.last_human_at):
+                    return
+        self._schedule_sleep(channel_id)
 
     async def _set_thread_active_tag(self, channel, active: bool) -> None:
         await tags_mod.set_thread_active_tag(self, channel, active)

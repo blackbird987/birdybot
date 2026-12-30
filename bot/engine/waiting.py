@@ -403,11 +403,12 @@ class _Ctx:
 
 
 def last_turn_of(store, session_id: str | None):  # noqa: ANN001, ANN201
-    """The newest run of a session that is a turn, or None."""
+    """The newest run of a session that is a turn and had news, or None."""
     if not session_id:
         return None
     return next((i for i in _snapshot(lambda: store.list_instances(all_=True))
-                 if i.session_id == session_id and i.origin not in _NOT_A_TURN), None)
+                 if i.session_id == session_id and i.origin not in _NOT_A_TURN
+                 and not i.nothing_new), None)
 
 
 def _finished(inst) -> float | None:  # noqa: ANN001
@@ -726,7 +727,7 @@ def _context(store, idx: ThreadIndex, now: float, git: GitReader) -> _Ctx:  # no
         if inst.status in (InstanceStatus.RUNNING, InstanceStatus.QUEUED):
             running.add(sid)
         latest_any.setdefault(sid, inst)
-        if inst.origin not in _NOT_A_TURN:
+        if inst.origin not in _NOT_A_TURN and not getattr(inst, "nothing_new", False):
             latest.setdefault(sid, inst)
     try:
         repos = dict(store.list_repos())

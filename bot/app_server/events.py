@@ -29,10 +29,12 @@ from bot.store.event_log import SCHEMA_VERSION
 from bot.store.picture_store import fetched_id
 
 TIMEOUT_SECS = 5.0
+# The verdict on a run (bot/engine/nothing_new.py), and the runs it is about.
+NOTHING_NEW = "nothing_new"
 MAX_LIMIT = 500
 # They change what is already there. They are no sign of life in a thread, and
 # a closed one stays closed after them.
-HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse"})
+HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse", NOTHING_NEW})
 _SPOKEN = frozenset({"inbound", "result", "message", "card"})
 # An event of its own for a message in Discord, and not for a change to one.
 _SENT = _SPOKEN | {"file"}
@@ -56,14 +58,28 @@ class LogIndex:
     last_said: dict[str, int] = field(default_factory=dict)
     # Threads whose last word was that the bot closed them, and when.
     closed_at: dict[str, float] = field(default_factory=dict)
+    # The checks in a thread that found nothing new. What they sent is no news, and
+    # a thread they closed again was closed all along.
+    quiet: dict[str, set[str]] = field(default_factory=dict)
 
-    def add(self, id_: int, ts: float, thread: str, kind: str, has_text: int, data: str | None) -> None:
+    def forget(self, thread: str) -> None:
+        for facts in (self.last_at, self.last_said, self.closed_at):
+            facts.pop(thread, None)
+
+    def add(self, id_: int, ts: float, thread: str, kind: str, has_text: int, data: str | None,
+            run: str | None, source: str) -> None:
         if self.started_at is None:
             self.started_at = ts
         if not thread or kind in HOUSEKEEPING:
             return
-        self.last_at[thread] = ts
         facts = _json(data) if data else {}
+        if kind == "inbound":
+            # What it leads to is the news, or that it led to nothing.
+            if source == "wake" and facts.get("prompt"):
+                return
+        elif run and run in self.quiet.get(thread, ()):
+            return
+        self.last_at[thread] = ts
         if kind == "closed" and facts.get("delivered") is not False:
             self.closed_at[thread] = ts
         elif kind != "closed":
@@ -221,14 +237,32 @@ class EventReader:
             latest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
             if inode != self._inode or latest < self._read_to:
                 self._index, self._read_to, self._inode = LogIndex(), 0, inode
-            rows = conn.execute(
-                "SELECT id, ts, thread_id, kind, body != '',"
-                " CASE WHEN kind IN ('inbound', 'closed') THEN data END"
-                " FROM events WHERE id > ? ORDER BY id", (self._read_to,))
-            for row in rows:
+            columns = ("SELECT id, ts, thread_id, kind, body != '',"
+                       " CASE WHEN kind IN ('inbound', 'closed') THEN data END, instance_id, source FROM events")
+            # First, because a verdict comes after the events it is about.
+            for thread in self._learn_quiet(conn):
+                self._index.forget(thread)
+                for row in conn.execute(f"{columns} WHERE thread_id = ? AND id <= ? ORDER BY id",
+                                        (thread, self._read_to)):
+                    self._index.add(*row)
+            for row in conn.execute(f"{columns} WHERE id > ? ORDER BY id", (self._read_to,)):
                 self._index.add(*row)
                 self._read_to = row[0]
         return self._index
+
+    def _learn_quiet(self, conn: sqlite3.Connection) -> list[str]:
+        """Take in the new verdicts. Returns the threads that were read without them."""
+        again: list[str] = []
+        for thread, data in conn.execute(
+                "SELECT thread_id, data FROM events WHERE id > ? AND kind = ? ORDER BY id",
+                (self._read_to, NOTHING_NEW)):
+            runs = _json(data).get("runs") if data else None
+            if not thread or not isinstance(runs, list):
+                continue
+            self._index.quiet.setdefault(thread, set()).update(str(run) for run in runs)
+            if self._read_to and thread not in again:
+                again.append(thread)
+        return again
 
     def bodies(self, ids: list[int]) -> dict[int, str]:
         """The text of these events, as it is in the log."""

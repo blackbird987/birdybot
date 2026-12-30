@@ -751,11 +751,14 @@ class DiscordMessenger:
             return bool(getattr(ch, "archived", False))
         return False
 
-    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False) -> bool:
+    async def close_conversation(self, channel_id: str, *, skip_mention: bool = False,
+                                 again: bool = False) -> bool:
         """Archive a Discord forum thread, optionally mentioning participants.
 
         If *skip_mention* is True, the result embed already pinged the user
         so we skip the redundant mention (avoids double-ping).
+        *again* is for a thread that was closed before and has its line in the
+        archive already.
         Does not lock — users can reopen by posting (Discord auto-unarchives).
         """
         ch = await self._resolve_channel(channel_id)
@@ -779,10 +782,11 @@ class DiscordMessenger:
                         await asyncio.sleep(1.5)
 
             # Post to archive channel (isolated — never blocks archiving)
-            try:
-                await self._bot._forums.post_archive_entry(channel_id)
-            except Exception:
-                log.debug("Archive post failed for %s", channel_id, exc_info=True)
+            if not again:
+                try:
+                    await self._bot._forums.post_archive_entry(channel_id)
+                except Exception:
+                    log.debug("Archive post failed for %s", channel_id, exc_info=True)
 
             await ch.edit(archived=True)
             log.info("Closed (archived) thread %s", channel_id)

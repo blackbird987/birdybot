@@ -2274,10 +2274,10 @@
      }
     }
    ],
-   "next_after": 15,
+   "next_after": 19,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 15,
+   "latest_id": 19,
    "log_started_at": null,
    "live": null,
    "resting": {
@@ -2506,10 +2506,10 @@
      "data": {}
     }
    ],
-   "next_after": 15,
+   "next_after": 19,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 15,
+   "latest_id": 19,
    "log_started_at": null,
    "live": {
     "instance_id": "q-7",
@@ -2688,10 +2688,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 15,
+   "next_after": 19,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 15,
+   "latest_id": 19,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -2784,10 +2784,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 15,
+   "next_after": 19,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 15,
+   "latest_id": 19,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -2883,7 +2883,7 @@
    },
    "events": [
     {
-     "id": 13,
+     "id": 17,
      "ts": 1799967600.0,
      "thread_id": "9000000000000000138",
      "kind": "closed",
@@ -2895,7 +2895,7 @@
      "data": {}
     },
     {
-     "id": 14,
+     "id": 18,
      "ts": 1799969400.0,
      "thread_id": "9000000000000000138",
      "kind": "inbound",
@@ -2907,10 +2907,10 @@
      "data": {}
     }
    ],
-   "next_after": 15,
+   "next_after": 19,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 15,
+   "latest_id": 19,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -3062,12 +3062,70 @@
        ]
       ]
      }
+    },
+    {
+     "id": 13,
+     "ts": 1799996940.0,
+     "thread_id": "9000000000000000148",
+     "kind": "inbound",
+     "actor": "bot",
+     "source": "wake",
+     "message_id": null,
+     "instance_id": null,
+     "body": "Look whether there is an answer.",
+     "data": {
+      "prompt": true
+     }
+    },
+    {
+     "id": 14,
+     "ts": 1799996940.0,
+     "thread_id": "9000000000000000148",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": "q-51",
+     "body": "Waking up: look whether there is an answer",
+     "data": {}
+    },
+    {
+     "id": 15,
+     "ts": 1799997000.0,
+     "thread_id": "9000000000000000148",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": "q-51",
+     "body": "The harbor office has not answered yet.",
+     "data": {
+      "status": "completed",
+      "origin": "direct",
+      "shape": "quiet"
+     }
+    },
+    {
+     "id": 16,
+     "ts": 1799997000.0,
+     "thread_id": "9000000000000000148",
+     "kind": "nothing_new",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": "q-51",
+     "body": "",
+     "data": {
+      "runs": [
+       "q-51"
+      ]
+     }
     }
    ],
-   "next_after": 15,
+   "next_after": 19,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 15,
+   "latest_id": 19,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -3182,10 +3240,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 15,
+   "next_after": 19,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 15,
+   "latest_id": 19,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -4118,7 +4176,65 @@
     }
    },
    {
+    "id": 13,
+    "ts": 1799996940.0,
+    "thread_id": "9000000000000000148",
+    "kind": "inbound",
+    "actor": "bot",
+    "source": "wake",
+    "message_id": null,
+    "instance_id": null,
+    "body": "Look whether there is an answer.",
+    "data": {
+     "prompt": true
+    }
+   },
+   {
+    "id": 14,
+    "ts": 1799996940.0,
+    "thread_id": "9000000000000000148",
+    "kind": "message",
+    "actor": "bot",
+    "source": "",
+    "message_id": null,
+    "instance_id": "q-51",
+    "body": "Waking up: look whether there is an answer",
+    "data": {}
+   },
+   {
+    "id": 15,
+    "ts": 1799997000.0,
+    "thread_id": "9000000000000000148",
+    "kind": "result",
+    "actor": "bot",
+    "source": "",
+    "message_id": null,
+    "instance_id": "q-51",
+    "body": "The harbor office has not answered yet.",
+    "data": {
+     "status": "completed",
+     "origin": "direct",
+     "shape": "quiet"
+    }
+   },
+   {
     "id": 16,
+    "ts": 1799997000.0,
+    "thread_id": "9000000000000000148",
+    "kind": "nothing_new",
+    "actor": "bot",
+    "source": "",
+    "message_id": null,
+    "instance_id": "q-51",
+    "body": "",
+    "data": {
+     "runs": [
+      "q-51"
+     ]
+    }
+   },
+   {
+    "id": 20,
     "ts": 1800000000.0,
     "thread_id": "9000000000000000148",
     "kind": "inbound",
@@ -4135,10 +4251,10 @@
     }
    }
   ],
-  "next_after": 16,
+  "next_after": 20,
   "has_more": false,
   "has_earlier": false,
-  "latest_id": 16,
+  "latest_id": 20,
   "log_started_at": null,
   "live": null,
   "resting": null,
@@ -4255,7 +4371,7 @@
    },
    "events": [
     {
-     "id": 17,
+     "id": 21,
      "ts": 1799995200.0,
      "thread_id": "9000000000000000189",
      "kind": "inbound",
@@ -4267,7 +4383,7 @@
      "data": {}
     },
     {
-     "id": 18,
+     "id": 22,
      "ts": 1799997000.0,
      "thread_id": "9000000000000000189",
      "kind": "result",
@@ -4298,10 +4414,10 @@
      }
     }
    ],
-   "next_after": 29,
+   "next_after": 33,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 29,
+   "latest_id": 33,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -4421,7 +4537,7 @@
    },
    "events": [
     {
-     "id": 19,
+     "id": 23,
      "ts": 1799987400.0,
      "thread_id": "9000000000000000167",
      "kind": "inbound",
@@ -4433,7 +4549,7 @@
      "data": {}
     },
     {
-     "id": 20,
+     "id": 24,
      "ts": 1799989200.0,
      "thread_id": "9000000000000000167",
      "kind": "result",
@@ -4464,7 +4580,7 @@
      }
     },
     {
-     "id": 21,
+     "id": 25,
      "ts": 1799989560.0,
      "thread_id": "9000000000000000167",
      "kind": "message",
@@ -4493,10 +4609,10 @@
      }
     }
    ],
-   "next_after": 29,
+   "next_after": 33,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 29,
+   "latest_id": 33,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -4617,7 +4733,7 @@
    },
    "events": [
     {
-     "id": 22,
+     "id": 26,
      "ts": 1799983800.0,
      "thread_id": "9000000000000000161",
      "kind": "inbound",
@@ -4629,7 +4745,7 @@
      "data": {}
     },
     {
-     "id": 23,
+     "id": 27,
      "ts": 1799985600.0,
      "thread_id": "9000000000000000161",
      "kind": "result",
@@ -4660,10 +4776,10 @@
      }
     }
    ],
-   "next_after": 29,
+   "next_after": 33,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 29,
+   "latest_id": 33,
    "log_started_at": null,
    "live": {
     "instance_id": "q-92",
@@ -4771,7 +4887,7 @@
    },
    "events": [
     {
-     "id": 24,
+     "id": 28,
      "ts": 1799980200.0,
      "thread_id": "9000000000000000154",
      "kind": "inbound",
@@ -4783,7 +4899,7 @@
      "data": {}
     },
     {
-     "id": 25,
+     "id": 29,
      "ts": 1799982000.0,
      "thread_id": "9000000000000000154",
      "kind": "result",
@@ -4810,10 +4926,10 @@
      }
     }
    ],
-   "next_after": 29,
+   "next_after": 33,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 29,
+   "latest_id": 33,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -4929,7 +5045,7 @@
    },
    "events": [
     {
-     "id": 26,
+     "id": 30,
      "ts": 1799976600.0,
      "thread_id": "9000000000000000149",
      "kind": "inbound",
@@ -4941,7 +5057,7 @@
      "data": {}
     },
     {
-     "id": 27,
+     "id": 31,
      "ts": 1799978400.0,
      "thread_id": "9000000000000000149",
      "kind": "result",
@@ -4972,10 +5088,10 @@
      }
     }
    ],
-   "next_after": 29,
+   "next_after": 33,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 29,
+   "latest_id": 33,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -5094,7 +5210,7 @@
    },
    "events": [
     {
-     "id": 28,
+     "id": 32,
      "ts": 1799973000.0,
      "thread_id": "9000000000000000144",
      "kind": "inbound",
@@ -5106,7 +5222,7 @@
      "data": {}
     },
     {
-     "id": 29,
+     "id": 33,
      "ts": 1799974800.0,
      "thread_id": "9000000000000000144",
      "kind": "result",
@@ -5137,10 +5253,10 @@
      }
     }
    ],
-   "next_after": 29,
+   "next_after": 33,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 29,
+   "latest_id": 33,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -5254,10 +5370,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 29,
+   "next_after": 33,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 29,
+   "latest_id": 33,
    "log_started_at": null,
    "live": null,
    "resting": {
@@ -6445,7 +6561,7 @@
     },
     "events": [
      {
-      "id": 30,
+      "id": 34,
       "ts": 1799995800.0,
       "thread_id": "9000000000000000190",
       "kind": "inbound",
@@ -6457,7 +6573,7 @@
       "data": {}
      },
      {
-      "id": 31,
+      "id": 35,
       "ts": 1799997600.0,
       "thread_id": "9000000000000000190",
       "kind": "result",
@@ -6474,10 +6590,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": {
@@ -6602,7 +6718,7 @@
     },
     "events": [
      {
-      "id": 32,
+      "id": 36,
       "ts": 1799997480.0,
       "thread_id": "9000000000000000195",
       "kind": "inbound",
@@ -6614,7 +6730,7 @@
       "data": {}
      },
      {
-      "id": 33,
+      "id": 37,
       "ts": 1799999280.0,
       "thread_id": "9000000000000000195",
       "kind": "result",
@@ -6631,10 +6747,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": {
@@ -6759,7 +6875,7 @@
     },
     "events": [
      {
-      "id": 34,
+      "id": 38,
       "ts": 1799987400.0,
       "thread_id": "9000000000000000169",
       "kind": "inbound",
@@ -6771,7 +6887,7 @@
       "data": {}
      },
      {
-      "id": 35,
+      "id": 39,
       "ts": 1799989200.0,
       "thread_id": "9000000000000000169",
       "kind": "result",
@@ -6788,10 +6904,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": {
@@ -6916,7 +7032,7 @@
     },
     "events": [
      {
-      "id": 36,
+      "id": 40,
       "ts": 1799980200.0,
       "thread_id": "9000000000000000156",
       "kind": "inbound",
@@ -6928,7 +7044,7 @@
       "data": {}
      },
      {
-      "id": 37,
+      "id": 41,
       "ts": 1799982000.0,
       "thread_id": "9000000000000000156",
       "kind": "result",
@@ -6945,10 +7061,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": {
@@ -7073,7 +7189,7 @@
     },
     "events": [
      {
-      "id": 38,
+      "id": 42,
       "ts": 1799996400.0,
       "thread_id": "9000000000000000192",
       "kind": "inbound",
@@ -7085,7 +7201,7 @@
       "data": {}
      },
      {
-      "id": 39,
+      "id": 43,
       "ts": 1799998200.0,
       "thread_id": "9000000000000000192",
       "kind": "result",
@@ -7102,10 +7218,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": {
@@ -7271,7 +7387,7 @@
     },
     "events": [
      {
-      "id": 40,
+      "id": 44,
       "ts": 1799991000.0,
       "thread_id": "9000000000000000177",
       "kind": "inbound",
@@ -7283,7 +7399,7 @@
       "data": {}
      },
      {
-      "id": 41,
+      "id": 45,
       "ts": 1799992800.0,
       "thread_id": "9000000000000000177",
       "kind": "result",
@@ -7300,10 +7416,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": {
@@ -7430,7 +7546,7 @@
     },
     "events": [
      {
-      "id": 42,
+      "id": 46,
       "ts": 1799992800.0,
       "thread_id": "9000000000000000182",
       "kind": "inbound",
@@ -7442,7 +7558,7 @@
       "data": {}
      },
      {
-      "id": 43,
+      "id": 47,
       "ts": 1799994600.0,
       "thread_id": "9000000000000000182",
       "kind": "result",
@@ -7459,10 +7575,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": {
@@ -7589,7 +7705,7 @@
     },
     "events": [
      {
-      "id": 44,
+      "id": 48,
       "ts": 1799983800.0,
       "thread_id": "9000000000000000164",
       "kind": "inbound",
@@ -7601,7 +7717,7 @@
       "data": {}
      },
      {
-      "id": 45,
+      "id": 49,
       "ts": 1799985600.0,
       "thread_id": "9000000000000000164",
       "kind": "result",
@@ -7618,10 +7734,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": null,
@@ -7733,7 +7849,7 @@
     },
     "events": [
      {
-      "id": 46,
+      "id": 50,
       "ts": 1799976600.0,
       "thread_id": "9000000000000000151",
       "kind": "inbound",
@@ -7745,7 +7861,7 @@
       "data": {}
      },
      {
-      "id": 47,
+      "id": 51,
       "ts": 1799978400.0,
       "thread_id": "9000000000000000151",
       "kind": "result",
@@ -7762,10 +7878,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": null,
     "live": null,
     "resting": null,
@@ -7879,7 +7995,7 @@
     },
     "events": [
      {
-      "id": 48,
+      "id": 52,
       "ts": 1799739000.0,
       "thread_id": "9000000000000000128",
       "kind": "inbound",
@@ -7891,7 +8007,7 @@
       "data": {}
      },
      {
-      "id": 49,
+      "id": 53,
       "ts": 1799740800.0,
       "thread_id": "9000000000000000128",
       "kind": "result",
@@ -7908,10 +8024,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": 1799965800.0,
     "live": null,
     "resting": null,
@@ -8023,7 +8139,7 @@
     },
     "events": [
      {
-      "id": 50,
+      "id": 54,
       "ts": 1799782200.0,
       "thread_id": "9000000000000000134",
       "kind": "inbound",
@@ -8035,7 +8151,7 @@
       "data": {}
      },
      {
-      "id": 51,
+      "id": 55,
       "ts": 1799784000.0,
       "thread_id": "9000000000000000134",
       "kind": "result",
@@ -8052,10 +8168,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": 1799965800.0,
     "live": null,
     "resting": null,
@@ -8168,7 +8284,7 @@
     },
     "events": [
      {
-      "id": 52,
+      "id": 56,
       "ts": 1799652600.0,
       "thread_id": "9000000000000000125",
       "kind": "inbound",
@@ -8180,7 +8296,7 @@
       "data": {}
      },
      {
-      "id": 53,
+      "id": 57,
       "ts": 1799654400.0,
       "thread_id": "9000000000000000125",
       "kind": "result",
@@ -8197,10 +8313,10 @@
       }
      }
     ],
-    "next_after": 53,
+    "next_after": 57,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 53,
+    "latest_id": 57,
     "log_started_at": 1799965800.0,
     "live": null,
     "resting": null,
@@ -9189,10 +9305,10 @@
      "parent": null
     },
     "events": [],
-    "next_after": 55,
+    "next_after": 59,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 55,
+    "latest_id": 59,
     "log_started_at": null,
     "live": null,
     "resting": null,
@@ -9325,10 +9441,10 @@
      "parent": null
     },
     "events": [],
-    "next_after": 55,
+    "next_after": 59,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 55,
+    "latest_id": 59,
     "log_started_at": null,
     "live": null,
     "resting": null,
@@ -10346,7 +10462,65 @@
      }
     },
     {
+     "id": 13,
+     "ts": 1799996940.0,
+     "thread_id": "9000000000000000148",
+     "kind": "inbound",
+     "actor": "bot",
+     "source": "wake",
+     "message_id": null,
+     "instance_id": null,
+     "body": "Look whether there is an answer.",
+     "data": {
+      "prompt": true
+     }
+    },
+    {
+     "id": 14,
+     "ts": 1799996940.0,
+     "thread_id": "9000000000000000148",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": "q-51",
+     "body": "Waking up: look whether there is an answer",
+     "data": {}
+    },
+    {
+     "id": 15,
+     "ts": 1799997000.0,
+     "thread_id": "9000000000000000148",
+     "kind": "result",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": "q-51",
+     "body": "The harbor office has not answered yet.",
+     "data": {
+      "status": "completed",
+      "origin": "direct",
+      "shape": "quiet"
+     }
+    },
+    {
      "id": 16,
+     "ts": 1799997000.0,
+     "thread_id": "9000000000000000148",
+     "kind": "nothing_new",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": "q-51",
+     "body": "",
+     "data": {
+      "runs": [
+       "q-51"
+      ]
+     }
+    },
+    {
+     "id": 20,
      "ts": 1800000000.0,
      "thread_id": "9000000000000000148",
      "kind": "inbound",
@@ -10363,10 +10537,10 @@
      }
     }
    ],
-   "next_after": 55,
+   "next_after": 59,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 55,
+   "latest_id": 59,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -10504,7 +10678,7 @@
   },
   "events": [
    {
-    "id": 59,
+    "id": 63,
     "ts": 1799740800.0,
     "thread_id": "9000000000000000131",
     "kind": "inbound",
@@ -10533,7 +10707,7 @@
     }
    },
    {
-    "id": 60,
+    "id": 64,
     "ts": 1799741100.0,
     "thread_id": "9000000000000000131",
     "kind": "result",
@@ -10547,7 +10721,7 @@
     }
    },
    {
-    "id": 61,
+    "id": 65,
     "ts": 1799998200.0,
     "thread_id": "9000000000000000131",
     "kind": "inbound",
@@ -10579,7 +10753,7 @@
     }
    },
    {
-    "id": 62,
+    "id": 66,
     "ts": 1799998260.0,
     "thread_id": "9000000000000000131",
     "kind": "progress",
@@ -10593,7 +10767,7 @@
     }
    },
    {
-    "id": 63,
+    "id": 67,
     "ts": 1799998740.0,
     "thread_id": "9000000000000000131",
     "kind": "file",
@@ -10653,7 +10827,7 @@
     }
    },
    {
-    "id": 64,
+    "id": 68,
     "ts": 1799998800.0,
     "thread_id": "9000000000000000131",
     "kind": "result",
@@ -10667,10 +10841,10 @@
     }
    }
   ],
-  "next_after": 64,
+  "next_after": 68,
   "has_more": false,
   "has_earlier": false,
-  "latest_id": 64,
+  "latest_id": 68,
   "log_started_at": 1799965800.0,
   "live": null,
   "resting": null,
@@ -10782,10 +10956,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 66,
+   "next_after": 70,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 66,
+   "latest_id": 70,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -10881,7 +11055,7 @@
    },
    "events": [
     {
-     "id": 65,
+     "id": 69,
      "ts": 1799985602.0,
      "thread_id": "9000000000000000121",
      "kind": "inbound",
@@ -10897,7 +11071,7 @@
      }
     },
     {
-     "id": 66,
+     "id": 70,
      "ts": 1799989200.0,
      "thread_id": "9000000000000000121",
      "kind": "result",
@@ -10911,10 +11085,10 @@
      }
     }
    ],
-   "next_after": 66,
+   "next_after": 70,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 66,
+   "latest_id": 70,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,

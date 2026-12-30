@@ -455,11 +455,24 @@ class ForumManager:
         info.last_turn_at = round(now, 3)
         self.save_forum_map(persist=False)
 
+    def take_back_quiet_turn(self, thread_id: str) -> None:
+        """A check that found nothing new can have had an earlier try that a usage limit
+        or a restart ended, and that one was stamped. Put the moment before it back."""
+        lookup = self.thread_to_project(str(thread_id))
+        if lookup is None or not lookup[1].session_id or not lookup[1].last_turn_at:
+            return
+        info = lookup[1]
+        quiet = {round(e.timestamp(), 3) for i in self._store.list_instances(all_=True)
+                 if i.session_id == info.session_id and i.nothing_new and (e := parse_iso_utc(i.finished_at))}
+        if info.last_turn_at in quiet and (before := self._last_run_ended(info)):
+            info.last_turn_at = round(before, 3)
+            self.save_forum_map(persist=False)
+
     def _last_run_ended(self, info: ThreadInfo) -> float | None:
         if not info.session_id:
             return None
         ends = (parse_iso_utc(i.finished_at) for i in self._store.list_instances(all_=True)
-                if i.session_id == info.session_id and i.finished_at)
+                if i.session_id == info.session_id and i.finished_at and not i.nothing_new)
         return max((e.timestamp() for e in ends if e), default=None)
 
     def session_to_thread(self, session_id: str) -> tuple[str, ThreadInfo] | None:
@@ -1614,7 +1627,7 @@ class ForumManager:
 
         candidates = [
             i for i in self._store.list_instances()
-            if i.session_id == info.session_id and i.summary
+            if i.session_id == info.session_id and i.summary and not i.nothing_new
         ]
         summary, inst, finalize_info = pick_archive_summary(candidates, info.topic)
         msg = redact_secrets(format_archive_entry(channel_id, summary, inst, finalize_info))

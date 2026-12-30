@@ -45,6 +45,7 @@ class Run:
     summary: str
     children: tuple[str, ...]     # the threads this turn started
     answers: tuple[str, ...]      # its messages in Discord that a new session can start from
+    nothing_new: bool = False     # a check that found nothing, which no list counts
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +174,7 @@ def _run(inst: Any) -> Run:
         created_at=_epoch(inst.created_at), finished_at=_epoch(inst.finished_at),
         summary=inst.summary or "", children=tuple(map(str, inst.spawn_dispatched_thread_ids or ())),
         answers=tuple(map(str, inst.jsonl_uuid_by_msg_id or ())),
+        nothing_new=inst.nothing_new,
     )
 
 

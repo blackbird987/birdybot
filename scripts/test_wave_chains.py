@@ -311,6 +311,23 @@ async def a_timer_of_its_own(w: World) -> None:
     once(w, "Spawn wave complete: 1/1 children back", "It went well.")
 
 
+@case
+async def a_check_that_found_nothing_new(w: World) -> None:
+    """The last run of a child can be a check without news. The child is finished all
+    the same, and what the parent hears is its last answer, not that check."""
+    await spawn(w, [["say", "The answer is 42.\n[BOT_CMD: /wake delay=60]\n~~~wake\nLook again.\n~~~"]],
+                [["say", f"Looked, no change.\n{config.NOTHING_NEW_SENTINEL}"]])
+    await w.idle()
+    nothing_yet(w, "while the child has a timer")
+    await due(w)
+    check("the check was quiet", any(i.nothing_new for i in w.runs()))
+    check("the parent hears once", len(heard(w)) == 1, heard(w))
+    [text] = heard(w)
+    check("with the answer", "The answer is 42." in text and "Looked, no change" not in text, text)
+    await sweep(w)
+    check("and not again", len(heard(w)) == 1, heard(w))
+
+
 # --- Cut off, and going on ----------------------------------------------------
 
 async def _restart(how: str, w: World) -> None:

@@ -98,7 +98,7 @@ def _arm_single_site() -> None:
         for fn in ast.walk(tree):
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            if fn.name == "_after_turn":
+            if fn.name in ("_after_turn", "_after_quiet_turn"):  # its other half
                 continue
             for node in ast.walk(fn):
                 if (isinstance(node, ast.Call)
