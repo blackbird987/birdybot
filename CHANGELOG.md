@@ -4,11 +4,11 @@
 
 ### Changed
 - **Claude Code no longer sends usage statistics or crash reports from the sessions the bot starts.** Nothing here needed them. To turn them back on, put the settings in `.env` with an empty value (see `.env.example`).
-- **A session cannot send mail through the Gmail connector.** Sending, replying and forwarding are closed in every mode, because a mail is always a draft first. Reading and drafting work as before.
+- **A session cannot send mail through the Gmail connector.** Sending, replying and forwarding are closed in every mode, because a mail is always a draft first. Reading and drafting are left open.
 
 ### Fixed
 - **The check after a restart no longer calls a healthy bot down when its log just rolled over.** It reads the previous log file as well, and a start that did not come up is no longer judged by the one before it.
-- **The bot's own test suite fits its ten minutes again on a busy machine.** The chains with a usage limit in them had grown to more than ten minutes on their own. Their test world starts half as many processes now, the test of the check before a restart compiles its copy of the bot once instead of at every start, and one test no longer waits 80 seconds for something it was holding up itself. Every check still runs and the limit is the same.
+- **The bot's own test suite is far less likely to run into its ten-minute limit on a busy machine.** The tests of chains that hit a usage limit had grown past it on their own. Their test world starts half as many processes now, the test of the check before a restart compiles its copy of the bot once instead of at every start, and one test no longer waits 80 seconds for something it was holding up itself. Every check still runs and the limit is the same. What a session is told about new work on master has a test of its own now.
 
 ## v0.102.74, The app tells you what is new in your Inbox (2026-12-30)
 

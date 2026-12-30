@@ -149,6 +149,7 @@ async def test_runs() -> None:
 
 
 def test_sandbox() -> None:
+    print("the sandbox leaves it alone")
     for where, names in (("not in .env", set()), ("named in .env", set(NAMES))):
         env = {**os.environ, "BOT_THING": "x"}
         with mock.patch.object(sandbox, "env_file_names", lambda: names | {"BOT_THING"}):

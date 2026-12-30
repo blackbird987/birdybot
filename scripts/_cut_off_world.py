@@ -4,7 +4,8 @@ test_limit_chains.py and test_wave_chains.py.
 Real: the store and its file, the runner and its processes, the forum map, the
 restart queue and its releaser, the channel locks, the chain loop, git. Stand-ins:
 the Claude CLI (a script that does what the test tells it to), Discord (a messenger
-that keeps what it was sent) and systemd scopes (off).
+that keeps what it was sent), systemd scopes (off) and the news from master in a
+prompt (left out, scripts/test_master_news.py has it).
 
 ``World.stop`` does what ``bot/app.py`` does at a shutdown and ``World.boot`` what it
 does at a start, in the same order. ``World.crash`` is a bot that is gone without
@@ -397,8 +398,7 @@ class World:
         pending._by_channel.clear()
         cmd_state._channel_locks.clear()
         self.runner = ClaudeRunner(store=self.store)
-        # The news from master in a prompt: about a third of all processes these
-        # tests started, and no case looks at it.
+        # Almost half of all processes these tests started, and no case looks at it.
         self.runner._build_master_context_block = lambda _instance: ""
         self.bot = Bot(self.store, self.runner, self.messenger)
 

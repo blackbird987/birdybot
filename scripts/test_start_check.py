@@ -73,11 +73,11 @@ class Copy:
         self.repo.mkdir()
         self.kept = self.repo / "data/way-back" / ("a" * 40)
         self.kept.mkdir(parents=True)
-        # With their times, and compiled once: `run` writes no compiled files, so each
-        # of the thirty starts would compile the whole bot again.
+        # With their times (-p), and compiled once: `run` writes no compiled files, so
+        # every start would compile the whole bot again.
         for source, there in ((ROOT, self.repo), (self.repo, self.kept)):
             for part in ("bot", "scripts", "pyproject.toml"):
-                subprocess.run(["cp", "-r", "--preserve=timestamps", str(source / part), str(there)], check=True)
+                subprocess.run(["cp", "-rp", str(source / part), str(there)], check=True)
             subprocess.run([sys.executable, "-m", "compileall", "-q", str(there / "bot")], check=True)
         (self.repo / ".env").write_text(_ENV + "DATA_DIR=data\n")
         self.store = a_store(self.repo / "data")
