@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+- **Discord's copy of an answer splits between two parts, not through one.** A table, a point with what stands under it, a quote and a code block stay whole when they fit in one message. A code block that is cut keeps its colours. The short card and Expand follow the same rule.
+- **Marked blocks and deep headings read well in Discord.** A result, a warning and a decision for you start with that word in bold. A table that is too wide becomes points without dashes.
+
 ### Fixed
 - **A session is not told that a helper is gone while that helper waits for a restart of the bot.** A chain that stops between two steps for a restart looked like one that nobody runs any more, so after 45 minutes the wave was "released early". The app shows such a session as going on after the restart.
 

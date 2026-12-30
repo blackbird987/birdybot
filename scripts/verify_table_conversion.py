@@ -13,7 +13,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from bot.discord.formatter import (  # noqa: E402
-    apply_discord_safety, convert_pipe_tables,
+    apply_discord_safety, to_discord,
 )
 
 
@@ -67,11 +67,11 @@ NO_TABLE = "Just regular text with a | pipe in it but no separator."
 
 
 def main() -> None:
-    show("Screenshot table (wide → bullets)", convert_pipe_tables(SCREENSHOT_TABLE))
-    show("Narrow table (code block)", convert_pipe_tables(NARROW_TABLE))
-    show("Three-col table", convert_pipe_tables(THREE_COL_TABLE))
-    show("Table inside fence (untouched)", convert_pipe_tables(CODE_BLOCK_WITH_FAKE_TABLE))
-    show("No table (passthrough)", convert_pipe_tables(NO_TABLE))
+    show("Screenshot table (wide → bullets)", to_discord(SCREENSHOT_TABLE))
+    show("Narrow table (code block)", to_discord(NARROW_TABLE))
+    show("Three-col table", to_discord(THREE_COL_TABLE))
+    show("Table inside fence (untouched)", to_discord(CODE_BLOCK_WITH_FAKE_TABLE))
+    show("No table (passthrough)", to_discord(NO_TABLE))
 
     # Truncation safety: build a long table that produces a code block, then
     # force a tight limit and confirm fences stay balanced.
