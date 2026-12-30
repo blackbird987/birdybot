@@ -28,7 +28,8 @@ guest in it, and opt-in per repo for the owner's.
 - Speech that sounds like ordinary talk: a password of plain words with no digits or
   signs, a password named without a plain "is" ("it should be ...", "is now ..."), a
   key spelled in the NATO alphabet, a key misheard as normal words.
-- Rejected attachment types, oversize attachments, images and PDFs are not read.
+- Rejected attachment types, oversize attachments, images and PDFs are not read, from
+  Discord and from the app. So a key in a PDF reaches the session as it is.
 - Output a session prints can reach the transcript and the results. The scan
   after each run flags this by name. It does not prevent it.
 - A slash command's option text stays visible on the invocation, since Discord
@@ -92,6 +93,17 @@ before anything is posted or logged.
 - There is no Discord message to delete, and the bot does not keep the audio. OpenAI has
   had it by then, like with a voice note.
 
+Rules that must not drift:
+
+- **A spoken value is never stored**, not even after "Secret". A transcribed key is
+  rarely spelled right. The transcript lives in the hold, in memory, and never
+  reaches a log line, the marker, the question, the echo or the event log before
+  the answer.
+- **All of the words or none.** Cutting only the suspect part was considered and
+  rejected: a misheard, split or repeated key leaves pieces behind.
+- **No question, no send.** If the question cannot be posted, the person is told and
+  the words are dropped, for typed text as well. A scan that raises sends nothing.
+
 ### New words for a message that waits
 
 A change from the app (`AppInbox.change`) is screened like a new message, before the words
@@ -106,16 +118,19 @@ are shown, logged or given to the session.
 - **A door that breaks** leaves the message waiting with its old words, and the app says the
   change failed.
 
-Rules that must not drift:
+### Files from the own app
 
-- **A spoken value is never stored**, not even after "Secret". A transcribed key is
-  rarely spelled right. The transcript lives in the hold, in memory, and never
-  reaches a log line, the marker, the question, the echo or the event log before
-  the answer.
-- **All of the words or none.** Cutting only the suspect part was considered and
-  rejected: a misheard, split or repeated key leaves pieces behind.
-- **No question, no send.** If the question cannot be posted, the person is told and
-  the words are dropped, for typed text as well. A scan that raises sends nothing.
+`screen_app` reads a file from the app the way it reads an attachment (`_read_bodies`, one
+function for both): text, code, diffs and Word files as a whole, and a `.env` line by line, of
+which the session only gets the names. The name of a file is screened too.
+
+- **Before Discord has it.** The copy there is the cleaned text, and a `.env` or a Word file
+  with a key taken out is only named there.
+- **One that cannot be read ends the message** (`Unreadable`), before anything is stored or
+  posted. In Discord the others still go, because the message is there already.
+- **PDFs and pictures are not read**, the same as in Discord.
+- A body is scanned with the rules for attachments, so a random-looking value without a label
+  is not asked about.
 
 ## Invariants
 

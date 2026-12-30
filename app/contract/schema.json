@@ -964,10 +964,18 @@
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileKind"
+          },
+          "description": "The files that can go with a message. A bot from before files has no list."
         }
       },
       "required": [
         "families",
+        "files",
         "generated_at",
         "inbox",
         "inbox_places",
@@ -1053,6 +1061,33 @@
       ],
       "additionalProperties": false,
       "description": "What a setting can be put on. The name is the bot's own, and nothing to look up."
+    },
+    "FileKind": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "In a few words, like \"text file\"."
+        },
+        "endings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What its name ends with, in small letters and with the dot."
+        },
+        "most": {
+          "type": "integer",
+          "description": "How many bytes one can have."
+        }
+      },
+      "required": [
+        "name",
+        "endings",
+        "most"
+      ],
+      "additionalProperties": false,
+      "description": "One sort of file. What is in it decides in the end: the bot looks at that when it has it."
     },
     "ArchiveEntry": {
       "type": "object",
@@ -1288,12 +1323,20 @@
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileKind"
+          },
+          "description": "The files that can go with a message. A bot from before files has no list."
         }
       },
       "required": [
         "archive",
         "branches",
         "families",
+        "files",
         "generated_at",
         "live_page",
         "outcomes",
@@ -1878,6 +1921,13 @@
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileKind"
+          },
+          "description": "The files that can go with a message. A bot from before files has no list."
         }
       },
       "required": [
@@ -1897,7 +1947,8 @@
         "waiting",
         "interrupt",
         "live_page",
-        "voice"
+        "voice",
+        "files"
       ],
       "additionalProperties": false
     },
@@ -5699,7 +5750,7 @@
         "about"
       ],
       "additionalProperties": false,
-      "description": "The first part of the form that starts a session with voice or pictures, as JSON."
+      "description": "The first part of the form that starts a session with voice, pictures or files, as JSON."
     },
     "StartRequest": {
       "type": "object",

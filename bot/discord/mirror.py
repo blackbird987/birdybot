@@ -18,6 +18,8 @@ MARKER = "-# Sent from the app"
 CHANGED = "-# Changed from the app, this goes instead"
 # The bot's own line above it in a session that was started from a page.
 ABOUT = "-# About: "
+# The bot's own line about a file that went to the session and is not in the copy.
+NOT_HERE = "-# Not in this copy: "
 _DISCORD_LIMIT = 2000
 
 
@@ -30,9 +32,18 @@ def pieces(text: str, marker: str = MARKER) -> list[str]:
     return [f"{marker}\n{chunks[0]}", *chunks[1:]] if chunks else []
 
 
+def with_lines(texts: list[str], lines: list[str]) -> list[str]:
+    """``texts`` with the bot's own ``lines`` under the last one."""
+    under = "\n".join(lines)
+    if texts and len(texts[-1]) + 1 + len(under) <= _DISCORD_LIMIT:
+        return [*texts[:-1], f"{texts[-1]}\n{under}".rstrip("\n")]
+    return [*texts, *chunk_message(under, _DISCORD_LIMIT)]
+
+
 def words(content: str) -> str:
     """The owner's words in one mirrored message."""
-    return content.removeprefix(MARKER).removeprefix(CHANGED).strip()
+    theirs = content.removeprefix(MARKER).removeprefix(CHANGED)
+    return "\n".join(line for line in theirs.split("\n") if not line.startswith(NOT_HERE)).strip()
 
 
 def sent_from_app(store, thread_id: str) -> dict[str, str]:

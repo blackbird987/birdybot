@@ -1,4 +1,4 @@
-import type { Actor, Button, KnownEvent, KnownKind, ThreadActions, ThreadEvent } from "../contract";
+import type { Actor, Button, FileKind, KnownEvent, KnownKind, ThreadActions, ThreadEvent } from "../contract";
 
 /** All sample times count back from here, so a screenshot is the same any day. */
 export const NOW = Date.UTC(2026, 11, 22, 14, 30) / 1000;
@@ -12,6 +12,13 @@ export const LOG_STARTED = daysAgo(3);
 
 /** Looks like a Discord id and cannot be one: they all start with 90000000. */
 export const fakeId = (n: number): string => `90000000${String(n).padStart(11, "0")}`;
+
+/** Less than the real list, which the bot gives. */
+export const fileKinds: FileKind[] = [
+  { name: "document", endings: [".docx", ".pdf"], most: 20 * 1024 * 1024 },
+  { name: "picture", endings: [".gif", ".jpeg", ".jpg", ".png", ".webp"], most: 8 * 1024 * 1024 },
+  { name: "text file", endings: [".csv", ".diff", ".env", ".log", ".md", ".py", ".ts", ".txt"], most: 1024 * 1024 },
+];
 
 type DataOf<K extends KnownKind> = Extract<KnownEvent, { kind: K }>["data"];
 

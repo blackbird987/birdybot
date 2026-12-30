@@ -71,8 +71,10 @@ the same key. An open desktop app stays the old version until it is started agai
 7. **The microphone is the only thing the page may use by itself**, for the own origin only.
    On the desktop also copying to the clipboard. The page does not get the camera, the
    location or notifications, also not when it asks for them together with the microphone.
-   **Pictures are what the owner picks**: a file field opens the picker or the camera app of
-   the phone, and the page gets what comes back and can't look further. That takes no
+   **Files and pictures are what the owner picks**: a file field opens the picker or the camera app of
+   the phone, and the page gets what comes back and can't look further. A field that asks
+   for pictures only gets the picker with only those, any other gets every file, because
+   Android greys out what it has no type for (most code) when it is given a list. That takes no
    permission, so none is asked for. The page is always told how it ended, also after
    Cancel and when it is taken away, because a page that waits can't ask again. A picker
    can be any app, so only something that an app hands out (`content://`) is passed on and
@@ -243,4 +245,6 @@ Not tried:
 - **The picker and the camera in the APK** (2026-12-28): built and checked by `lint` only. The
   first thing to look at is whether a picked photo arrives, because the web view may not open
   `content://` by itself (`setAllowContentAccess(false)`) and gets it from the file field.
+  The same goes for a picked file (1.2.0, 2026-12-30). An older APK opens the picker with
+  only pictures under "File" too.
 

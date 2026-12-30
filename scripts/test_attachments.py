@@ -33,9 +33,9 @@ from bot.discord import inbound  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.attachments import (  # noqa: E402
     ATTACH_DOC_MAX,
-    _attachment_reject_note,
+    reject_note,
     _extract_docx_text,
-    _human_size,
+    human_size,
 )
 from bot.engine import commands  # noqa: E402
 
@@ -313,7 +313,7 @@ async def main() -> int:
     check("an oversized image is refused, not silently dropped",
           bool(replies) and "huge.png" in replies[0], str(replies))
     check("the refusal quotes the limit the loop enforces",
-          bool(replies) and attmod._human_size(attmod.ATTACH_IMAGE_MAX) in replies[0],
+          bool(replies) and attmod.human_size(attmod.ATTACH_IMAGE_MAX) in replies[0],
           str(replies))
 
     print("\n== PDF alongside message text ==")
@@ -363,6 +363,22 @@ async def main() -> int:
     print("\n== Badly encoded text file ==")
     replies, prompt = await run_upload("mojibake.md", b"ok \xff\xfe then")
     check("degrades instead of raising", bool(prompt) and "then" in prompt, str(prompt))
+
+    print("\n== Code and diffs ==")
+    for name, blob, needle in [
+        ("tide.py", b"def rise():\n    return 1\n", "def rise():"),
+        ("berth.diff", b"--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n", "+new"),
+        ("Fix.PATCH", b"@@ -1 +1 @@\n-old\n+new\n", "+new"),
+        ("chart.tsx", b"export const Chart = () => <b>hi</b>;\n", "export const Chart"),
+        ("plain.txt", "caf\u00e9".encode("latin-1"), "caf"),
+        ("windows.txt", "sixteen bits".encode("utf-16"), "sixteen bits"),
+    ]:
+        replies, p = await run_upload(name, blob)
+        check(f"{name} inlined", bool(p) and needle in p and not replies, f"{replies} {p}")
+    # MPEG video has the same ending as TypeScript.
+    replies, prompt = await run_upload("holiday.ts", b"G@\x11\x10\x00B\xf0%\x00\x01\xc1\x00\x00\xff\x01\xff" * 40)
+    check("a video with the ending of code is refused", bool(replies) and "holiday.ts" in replies[0], str(replies))
+    check("and none of it reaches the session", prompt is None, str(prompt)[:80])
 
     print("\n== Unsupported type ==")
     replies, prompt = await run_upload("form.pages", b"\x00binary\x00")
@@ -470,10 +486,10 @@ async def main() -> int:
     print("\n== Helpers ==")
     check("docx extractor rejects entity declarations",
           _raises(lambda: _extract_docx_text(_entity_docx())))
-    check("size wording is human", _human_size(20_000_000) == "20 MB",
-          _human_size(20_000_000))
-    check("500KB reads as KB", _human_size(500_000) == "500 KB", _human_size(500_000))
-    note = _attachment_reject_note("thing.xyz", ".xyz", 10)
+    check("size wording is human", human_size(20_000_000) == "20 MB",
+          human_size(20_000_000))
+    check("500KB reads as KB", human_size(500_000) == "500 KB", human_size(500_000))
+    note = reject_note("thing.xyz", ".xyz", 10)
     check("unknown type gets the accepted-kinds sentence",
           "voice notes" in note, note)
 

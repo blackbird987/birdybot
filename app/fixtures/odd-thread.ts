@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, LOG_STARTED, minutesAgo, NO_ACTIONS, recorder } from "./build";
+import { choices, fakeId, fileKinds, LOG_STARTED, minutesAgo, NO_ACTIONS, recorder } from "./build";
 import { settings } from "./settings";
 import hostile from "./texts/hostile.md?raw";
 
@@ -113,5 +113,6 @@ export const oddThread: ThreadResponse = {
   waiting: [],
   interrupt: null,
   voice: true,
+  files: fileKinds,
   settings: settings({ effort: "xhigh", model: "opus" }),
 };

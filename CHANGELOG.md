@@ -9,6 +9,9 @@
 - The conversation shows what holds now, with "Edited" or "Cancelled", and the copy in Discord follows.
 - **What a session does now stays in sight while you read back.** Its headline, what it does and for how long hang under the title once they are off the screen, and a tap goes there. Nothing you read moves when that comes or goes.
 - **An answer in the app has the buttons its card has in Discord.** "Build & ship" and, for a long answer, "Short version" stand under the last one. "Continue anyway" is there when a check stopped a chain. Under the three dots at any finished answer is "This got past everything", which counts it as a miss and asks what kind.
+- **Files go along with a message from the app: PDF, Word, text, code and diffs.** The paperclip offers Photos, Camera and File on a phone, and on a PC you can drop or paste them. Ten at most, and 24 MB for the whole message. The session gets them as if you had uploaded them in Discord, after the same check for keys. One that can't be read stops the message with the reason, and you keep everything.
+- **Code files and diffs can be uploaded in Discord too.** Only text, JSON, YAML, logs and CSV were read there. What counts is what is in the file, so a video that ends in `.ts` is still refused.
+- The installed Android app (1.2.0) opens the picker with every kind of file. The one before it only shows pictures there.
 
 ### Changed
 - **A message you send now goes first.** Steer used to stop what ran and then put your message behind everything else that waited. Of two waiting messages the one you tap now goes next, and the other one after it.

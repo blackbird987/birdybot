@@ -678,7 +678,47 @@ async def test_attachments() -> None:
     py = FakeAtt(12, "env.py", b"import os\n")
     msg = FakeMessage("x", attachments=[py])
     door = await secret_door.screen_message(bot, msg, OWNER)
-    check(not msg.deleted and py.reads == 0, "env.py is left alone")
+    check(not msg.deleted and not door.consumed and door.sanitized == {12: "import os\n"},
+          "env.py is code to read and not an env file")
+
+    print("files from the own app")
+    channel = SimpleNamespace(id=100, name="t", send=_noop_send)
+
+    async def screened(*files, text="see file"):
+        reset_vault()
+        bot = FakeBot()
+
+        async def resume(_door):
+            raise AssertionError("nothing was on hold")
+        door = await secret_door.screen_app(bot, channel, OWNER, text, (), files, resume=resume, on_drop=lambda: None)
+        return bot, door
+
+    bot, door = await screened(FakeAtt(20, "notes.md", f"the key is {OPENAI}\n".encode()),
+                               FakeAtt(21, "plan.docx", _docx(f"token {GITHUB} end")),
+                               FakeAtt(22, "tide.py", f'KEY = "{ANTHROPIC}"\n'.encode()),
+                               FakeAtt(23, "a.pdf", b"%PDF"))
+    check(all(value not in str(door.sanitized) + door.text for value in (OPENAI, GITHUB, ANTHROPIC))
+          and set(door.sanitized) == {20, 21, 22} and len(vault.list_entries()) == 3,
+          "a key in a text, a Word and a code file is stored and taken out")
+    bot, door = await screened(FakeAtt(24, ".env", body))
+    check(24 in door.consumed and "STRIPE_API_KEY" in door.env_summary and OPENAI not in door.env_summary
+          and "STRIPE_API_KEY" in {e["name"] for e in vault.list_entries()}, "a .env from the app: names only, values stored")
+    named = FakeAtt(25, f"{OPENAI}.txt", b"hello")
+    await screened(named)
+    check(OPENAI not in named.filename and named.filename.endswith(".txt") and vault.list_entries(),
+          "a key in the name of a file is taken out of it")
+    # A second file that can't be read sends nothing at all, so nothing may be kept of the first.
+    reset_vault()
+    bot = FakeBot()
+    try:
+        await secret_door.screen_app(bot, channel, OWNER, f"use {GITHUB}", (), [
+            FakeAtt(26, "notes.md", f"the key is {OPENAI}\n".encode()), FakeAtt(27, "holiday.ts", b"G@\x00\xff\x01" * 90),
+        ], resume=_noop_send, on_drop=lambda: None)
+        refused = ""
+    except attachments.Unreadable as problem:
+        refused = str(problem)
+    check("holiday.ts" in refused and not vault.list_entries() and not bot.messenger.all_text,
+          "one file that can't be read: refused with nothing stored and nothing posted")
 
 
 async def _noop_send(*_a, **_kw):

@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, minutesAgo, NO_ACTIONS, recorder } from "./build";
+import { choices, fakeId, fileKinds, minutesAgo, NO_ACTIONS, recorder } from "./build";
 import { BOOKLET, branched } from "./families";
 import { sketches } from "./pictures";
 import { settings } from "./settings";
@@ -158,5 +158,6 @@ export const mainThread: ThreadResponse = {
   interrupt: { allowed: true, why: null, lost: ["Build & ship ends at build and does not go on by itself."] },
   live_page: true,
   voice: true,
+  files: fileKinds,
   settings: settings({ mode: "build" }),
 };

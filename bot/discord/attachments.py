@@ -19,13 +19,14 @@ import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Awaitable, Callable
+from typing import Any, Awaitable, Callable
 
 import discord
 
 from bot import config
 from bot.engine import pending
 from bot.platform.recording import send_line
+from bot.textfile import text_of
 
 log = logging.getLogger(__name__)
 
@@ -224,9 +225,22 @@ def prepare_replayed_prompt(prompt: str, image_paths: list[str]) -> str:
 # the loop enforces instead of duplicating them.
 ATTACH_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"}
 ATTACH_AUDIO_EXTS = {".ogg", ".mp3", ".wav", ".m4a", ".webm"}
-# Inlined straight into the prompt — anything that is plain text underneath
-# and small enough to paste.
-ATTACH_TEXT_EXTS = {".txt", ".md", ".csv", ".json", ".log", ".yaml", ".yml"}
+# Inlined straight into the prompt: anything that is plain text underneath and
+# small enough to paste. The first group is taken in any encoding, the content of
+# the rest decides whether it is text (``.ts`` is a video too).
+_PLAIN_EXTS = {".txt", ".md", ".csv", ".json", ".log", ".yaml", ".yml"}
+ATTACH_TEXT_EXTS = _PLAIN_EXTS | {
+    ".diff", ".patch",
+    ".py", ".pyi", ".ipynb", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".vue", ".svelte",
+    ".html", ".htm", ".css", ".scss", ".less", ".svg", ".xml",
+    ".c", ".h", ".cc", ".cpp", ".cxx", ".hh", ".hpp", ".cs", ".csproj", ".sln", ".fs", ".vb",
+    ".java", ".kt", ".kts", ".gradle", ".scala", ".swift", ".m", ".mm", ".dart", ".go", ".rs",
+    ".rb", ".php", ".pl", ".lua", ".r", ".jl", ".ex", ".exs", ".erl", ".hs", ".clj", ".gd", ".sol",
+    ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".sql", ".graphql", ".proto",
+    ".glsl", ".hlsl", ".wgsl", ".cmake", ".nix", ".tf",
+    ".toml", ".ini", ".cfg", ".conf", ".properties",
+    ".jsonl", ".ndjson", ".tsv", ".rst", ".adoc", ".tex", ".srt", ".vtt",
+}
 # Saved to disk and referenced by path: the session's own Read tool handles
 # PDFs natively (extracted text *and* a rendered page image, plus page
 # ranges), which beats anything we could extract here — and costs no new
@@ -243,8 +257,12 @@ ATTACH_DOC_MAX = 20_000_000
 
 ATTACH_ACCEPTED_SENTENCE = (
     "I can read PDFs, Word documents, images, plain-text files "
-    "(including Markdown, CSV, JSON and logs) and voice notes."
+    "(including Markdown, CSV, JSON, logs, code and diffs) and voice notes."
 )
+
+
+class Unreadable(Exception):
+    """A file that cannot be used. Its text is the line for whoever sent it."""
 
 
 def _append_attachment_text(text: str, filename: str, file_text: str) -> str:
@@ -286,7 +304,7 @@ def _append_attachment_text(text: str, filename: str, file_text: str) -> str:
     return f"{text}\n\n{block}" if text else block
 
 
-def _human_size(n: int) -> str:
+def human_size(n: int) -> str:
     """Rough, readable size for a user-facing sentence — not for arithmetic."""
     if n >= 10_000_000:
         return f"{n / 1_000_000:.0f} MB"
@@ -295,7 +313,7 @@ def _human_size(n: int) -> str:
     return f"{max(1, round(n / 1000))} KB"
 
 
-def _attachment_reject_note(
+def reject_note(
     filename: str, ext: str, size: int, *, voice_enabled: bool = True,
 ) -> str:
     """Plain-language reason an attachment couldn't be taken.
@@ -319,8 +337,8 @@ def _attachment_reject_note(
         if ext in exts:
             return (
                 f"**{filename}** is too big for me to open — it's "
-                f"{_human_size(size)}, and the most I can take for a "
-                f"{label} is {_human_size(cap)}."
+                f"{human_size(size)}, and the most I can take for a "
+                f"{label} is {human_size(cap)}."
             )
     return f"I can't read **{filename}**. {ATTACH_ACCEPTED_SENTENCE}"
 
@@ -382,6 +400,95 @@ def park_image(text: str, name: str, data: bytes, ext: str) -> tuple[str, str]:
     if text:
         return f"{text}\n\n[Image: {name} saved at `{path}`]", path
     return f"Analyze this screenshot at `{path}`. Describe what you see.", path
+
+
+def read_body(name: str, raw: bytes) -> str:
+    """The words in a text file or a Word document. Raises ``Unreadable``."""
+    ext = Path(name).suffix.lower()
+    if ext not in ATTACH_WORD_EXTS:
+        if (body := text_of(raw, loose=ext in _PLAIN_EXTS)) is None:
+            raise Unreadable(f"I couldn't read **{name}**: what is in it is not text.")
+        return body
+    try:
+        body = _extract_docx_text(raw)
+    except Exception as exc:
+        log.warning("Failed to read Word attachment %s: %s", name, type(exc).__name__)
+        raise Unreadable(
+            f"I couldn't open **{name}**, it may be damaged, password-protected, or an older "
+            "Word format. Saving it as a PDF and sending that usually works."
+        ) from None
+    if not body.strip():
+        log.info("Word attachment %s had no readable text", name)
+        raise Unreadable(
+            f"I opened **{name}** but there was no text in it. If the content is a scan or a "
+            "picture, sending it as a PDF or an image works better."
+        )
+    if len(body) > ATTACH_TEXT_MAX:
+        body = body[:ATTACH_TEXT_MAX] + "\n\n[document truncated]"
+    return body
+
+
+async def take_in(
+    att: Any, text: str, *, prefetched: dict[int, bytes], sanitized: dict[int, str],
+    voice_enabled: bool = True,
+) -> tuple[str, str | None]:
+    """Put one file with ``text``: its words, or the path where it is parked, and
+    that path. Raises ``Unreadable``.
+
+    One road for an attachment in Discord and a file from the own app: of ``att``
+    it only needs ``id``, ``filename``, ``size`` and ``read``. A body the door
+    cleaned is used as it is, so a raw one is never read twice.
+    """
+    name, size = att.filename, att.size
+    ext = Path(name).suffix.lower()
+
+    async def fetched() -> bytes:
+        cached = prefetched.get(att.id)
+        return cached if cached is not None else await att.read()
+
+    if (ext in ATTACH_TEXT_EXTS and size <= ATTACH_TEXT_MAX) or (
+            ext in ATTACH_WORD_EXTS and size <= ATTACH_DOC_MAX):
+        if (body := sanitized.get(att.id)) is None:
+            try:
+                raw = await att.read()
+            except Exception:
+                log.warning("Failed to read attachment %s", name, exc_info=True)
+                raise Unreadable(
+                    f"I couldn't open **{name}**, downloading it failed. Try sending it again."
+                ) from None
+            body = await asyncio.to_thread(read_body, name, raw)
+        log.info("Read attachment %s (%d bytes, %d chars of text)", name, size, len(body))
+        if ext in ATTACH_WORD_EXTS:
+            block = f"[Word document: {name}]\n{body}"
+            return (f"{text}\n\n{block}" if text else block), None
+        return _append_attachment_text(text, name, body), None
+
+    is_image = ext in ATTACH_IMAGE_EXTS and size <= ATTACH_IMAGE_MAX
+    if not is_image and not (ext in ATTACH_DOC_EXTS and size <= ATTACH_DOC_MAX):
+        # Too big, or a type we don't handle. Never let an upload disappear in silence.
+        log.info("Unhandled attachment %s (ext=%s, %d bytes)", name, ext, size)
+        raise Unreadable(reject_note(name, ext, size, voice_enabled=voice_enabled))
+    try:
+        data = await fetched()
+        if is_image:
+            text, path = park_image(text, name, data, ext)
+        else:
+            # Same shape as a picture: park the file and hand the session a path,
+            # so its Read tool does the parsing. It shares the list of paths on
+            # purpose: a queued prompt and the retention reaper both walk that.
+            path = str(config.PENDING_IMAGES_DIR / f"{uuid.uuid4().hex}{ext}")
+            Path(path).write_bytes(data)
+            text = f"{text}\n\n[File: {name} saved at `{path}`]" if text else (
+                f"Read the document saved at `{path}` (the user uploaded it as {name}) and tell "
+                "them what it says."
+            )
+    except Exception:
+        log.warning("Failed to save attachment %s", name, exc_info=True)
+        raise Unreadable(
+            f"I couldn't open **{name}**, saving it failed. Try sending it again."
+        ) from None
+    log.info("Saved attachment %s (%d bytes) to %s", name, size, path)
+    return text, path
 
 
 async def ingest_attachments(
@@ -545,106 +652,18 @@ async def ingest_attachments(
             _note_unread_after(idx)
             break  # voice consumed, skip remaining attachments
 
-        if ext in ATTACH_TEXT_EXTS and att.size <= ATTACH_TEXT_MAX:
-            try:
-                if att.id in sanitized:
-                    file_text = sanitized[att.id]
-                else:
-                    # errors="replace": a mis-encoded file degrades to
-                    # readable text with substitutions rather than raising.
-                    file_text = (await att.read()).decode("utf-8", errors="replace")
-                text = _append_attachment_text(text, att.filename, file_text)
-                log.info("Read text attachment %s (%d bytes)", att.filename, att.size)
-            except Exception:
-                log.warning("Failed to read attachment %s", att.filename, exc_info=True)
-                _attach_problems.append(
-                    f"I couldn't open **{att.filename}** — downloading it failed. "
-                    "Try sending it again."
-                )
-
-        elif ext in ATTACH_IMAGE_EXTS and att.size <= ATTACH_IMAGE_MAX:
-            try:
-                text, img_path = park_image(text, att.filename, await _read(att), ext)
-                _image_paths.append(img_path)
-                if shown is not None and att.filename:
-                    place = sum(1 for a in message.attachments[:idx] if a.filename)
-                    shown.append((place, Path(img_path)))
-                log.info("Saved image attachment %s (%d bytes) to %s", att.filename, att.size, img_path)
-            except Exception:
-                log.warning("Failed to save image %s", att.filename, exc_info=True)
-                _attach_problems.append(
-                    f"I couldn't open **{att.filename}** — saving it failed. "
-                    "Try sending it again."
-                )
-
-        elif ext in ATTACH_DOC_EXTS and att.size <= ATTACH_DOC_MAX:
-            # Same shape as the image branch: park the file and hand the
-            # session a path, so its Read tool does the parsing.  Reusing
-            # _image_paths is deliberate — that list is what a queued prompt
-            # holds a reference to and what the retention reaper walks, so
-            # documents inherit the identical lifecycle.
-            try:
-                doc_path = config.PENDING_IMAGES_DIR / f"{uuid.uuid4().hex}{ext}"
-                file_bytes = await _read(att)
-                doc_path.write_bytes(file_bytes)
-                _image_paths.append(str(doc_path))
-                doc_prompt = f"[File: {att.filename} saved at `{doc_path}`]"
-                if text:
-                    text = f"{text}\n\n{doc_prompt}"
-                else:
-                    text = (
-                        f"Read the document saved at `{doc_path}` "
-                        f"(the user uploaded it as {att.filename}) and tell "
-                        "them what it says."
-                    )
-                log.info("Saved document attachment %s (%d bytes) to %s", att.filename, att.size, doc_path)
-            except Exception:
-                log.warning("Failed to save document %s", att.filename, exc_info=True)
-                _attach_problems.append(
-                    f"I couldn't open **{att.filename}** — saving it failed. "
-                    "Try sending it again."
-                )
-
-        elif ext in ATTACH_WORD_EXTS and att.size <= ATTACH_DOC_MAX:
-            try:
-                if att.id in sanitized:
-                    doc_text = sanitized[att.id]
-                else:
-                    doc_text = _extract_docx_text(await att.read())
-                    if len(doc_text) > ATTACH_TEXT_MAX:
-                        doc_text = doc_text[:ATTACH_TEXT_MAX] + "\n\n[document truncated]"
-                if doc_text.strip():
-                    block = f"[Word document: {att.filename}]\n{doc_text}"
-                    text = f"{text}\n\n{block}" if text else block
-                    log.info(
-                        "Extracted Word attachment %s (%d bytes, %d chars of text)",
-                        att.filename, att.size, len(doc_text),
-                    )
-                else:
-                    log.info("Word attachment %s had no readable text", att.filename)
-                    _attach_problems.append(
-                        f"I opened **{att.filename}** but there was no text in it. "
-                        "If the content is a scan or a picture, sending it as a "
-                        "PDF or an image works better."
-                    )
-            except Exception:
-                log.warning("Failed to read Word attachment %s", att.filename, exc_info=True)
-                _attach_problems.append(
-                    f"I couldn't open **{att.filename}** — it may be damaged, "
-                    "password-protected, or an older Word format. Saving it as "
-                    "a PDF and sending that usually works."
-                )
-
-        else:
-            # Nothing above could take it — too big, or a type we don't
-            # handle.  Say so; never let an upload disappear in silence.
-            log.info(
-                "Unhandled attachment %s (ext=%s, %d bytes)",
-                att.filename, ext, att.size,
+        try:
+            text, path = await take_in(
+                att, text, prefetched=prefetched, sanitized=sanitized, voice_enabled=voice_enabled,
             )
-            _attach_problems.append(_attachment_reject_note(
-                att.filename, ext, att.size, voice_enabled=voice_enabled,
-            ))
+        except Unreadable as problem:
+            _attach_problems.append(str(problem))
+            continue
+        if path:
+            _image_paths.append(path)
+            if shown is not None and ext in ATTACH_IMAGE_EXTS:
+                place = sum(1 for a in message.attachments[:idx] if a.filename)
+                shown.append((place, Path(path)))
 
     # Tell the user about anything we turned away.  This runs before the
     # caller's empty-text bail-out, which is what used to swallow a lone

@@ -40,11 +40,13 @@ from bot.discord.attachments import (
     ATTACH_TEXT_EXTS,
     ATTACH_TEXT_MAX,
     ATTACH_WORD_EXTS,
-    _extract_docx_text,
+    Unreadable,
+    read_body,
 )
 from bot.platform.base import ButtonSpec
 from bot.platform.recording import send_line
 from bot.secret_detect import ASK, BURN, REMOVED, SURE, Finding
+from bot.textfile import text_of
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -60,7 +62,8 @@ _RENAME_WAIT_SECONDS = 300
 _ENV_FILE = re.compile(r"^\.?env(\.[\w-]+)?$", re.IGNORECASE)
 # ``env.py`` is Alembic's and ``env.json`` is a config: code to read, not to vault.
 # A leading dot still counts, because ``.env.txt`` is how a .env gets past a filter.
-_NOT_ENV_EXTS = ATTACH_TEXT_EXTS | {".py", ".js", ".ts", ".sh", ".rb", ".go", ".rs"}
+# The ones left out hold the same ``KEY=value`` lines as a .env.
+_NOT_ENV_EXTS = ATTACH_TEXT_EXTS - {".ini", ".cfg", ".conf", ".properties"}
 _ENV_LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$")
 
 _EXPOSED = "Treat it as exposed, Discord already has it."
@@ -530,16 +533,17 @@ async def _screen_filename(
 
 
 async def _read_bodies(
-    message: discord.Message, door: DoorResult, report: _Report, is_owner: bool,
-    source_thread: str | None,
-) -> tuple[dict[int, list[Finding]], list[str]]:
-    """Read and scan every body the prompt could receive, before any delete.
+    atts: Sequence[Any], door: DoorResult, *, refused: Callable[[str], None],
+) -> tuple[dict[int, list[Finding]], list[tuple[Any, str]]]:
+    """Read and scan every body the prompt could receive, before anything is done
+    about one. ``refused`` gets the line about a file that cannot be used, and
+    raising there ends it.
 
-    Returns the findings per attachment and the summaries of consumed .env files.
+    Returns the findings per attachment, and each .env file with what is in it.
     """
     found: dict[int, list[Finding]] = {}
-    env_summaries: list[str] = []
-    for att in message.attachments:
+    env_files: list[tuple[Any, str]] = []
+    for att in atts:
         if not att.filename:
             continue
         ext = Path(att.filename).suffix.lower()
@@ -548,40 +552,28 @@ async def _read_bodies(
         is_word = ext in ATTACH_WORD_EXTS and att.size <= ATTACH_DOC_MAX
         if not (is_env or is_text or is_word):
             continue
-        original_name = att.filename
         try:
             raw = await att.read()
         except Exception as exc:
-            log.warning("Could not read %s for screening: %s", original_name, type(exc).__name__)
+            log.warning("Could not read %s for screening: %s", att.filename, type(exc).__name__)
             door.consumed.add(att.id)
-            report.notes.append(
-                f"I couldn't open **{original_name}**, downloading it failed. Try sending it again."
-            )
+            refused(f"I couldn't open **{att.filename}**, downloading it failed. Try sending it again.")
             continue
         if is_env:
             door.consumed.add(att.id)
-            body = raw.decode("utf-8", errors="replace")
-            env_summaries.append(await _screen_env_file(att, body, is_owner, report, source_thread))
+            body = text_of(raw, loose=True)
+            env_files.append((att, raw.decode("utf-8", errors="replace") if body is None else body))
             continue
-        if is_word:
-            try:
-                body = await asyncio.to_thread(_extract_docx_text, raw)
-            except Exception as exc:
-                log.warning("Could not extract %s: %s", original_name, type(exc).__name__)
-                door.consumed.add(att.id)
-                report.notes.append(
-                    f"I couldn't open **{original_name}**, it may be damaged, password-protected, "
-                    "or an older Word format. Saving it as a PDF and sending that usually works."
-                )
-                continue
-            if len(body) > ATTACH_TEXT_MAX:
-                body = body[:ATTACH_TEXT_MAX] + "\n\n[document truncated]"
-        else:
-            body = raw.decode("utf-8", errors="replace")
+        try:
+            body = await asyncio.to_thread(read_body, att.filename, raw)
+        except Unreadable as problem:
+            door.consumed.add(att.id)
+            refused(str(problem))
+            continue
         door.sanitized[att.id] = body
         findings = await asyncio.to_thread(secret_detect.scan, body, attachment=True)
         found[att.id] = _without_dismissed(findings)
-    return found, env_summaries
+    return found, env_files
 
 
 async def _prefetch_rest(message: discord.Message, door: DoorResult) -> None:
@@ -625,8 +617,13 @@ async def screen_message(
         if att.filename and await _screen_filename(att, is_owner, report, channel_id):
             delete = True
 
-    body_findings, env_summaries = await _read_bodies(message, door, report, is_owner, channel_id)
-    if env_summaries:
+    body_findings, env_files = await _read_bodies(
+        message.attachments, door, refused=report.notes.append,
+    )
+    env_summaries = [
+        await _screen_env_file(att, body, is_owner, report, channel_id) for att, body in env_files
+    ]
+    if env_files:
         delete = True
 
     content_findings = _without_dismissed(secret_detect.scan(door.text))
@@ -1110,19 +1107,21 @@ class HoldNotOpened(Exception):
 
 
 async def screen_app(
-    bot: ClaudeBot, channel: Any, access: AccessResult, text: str, heard: Sequence[str] = (), *,
+    bot: ClaudeBot, channel: Any, access: AccessResult, text: str, heard: Sequence[str] = (),
+    files: Sequence[Any] = (), *,
     resume: Callable[[DoorResult], Awaitable[None]], on_drop: Callable[[], None], app_id: str = "",
 ) -> DoorResult | None:
     """Screen what someone sent from the own app, before any of it is posted.
 
     ``text`` is what they typed and ``heard`` the words of each voice clip. Those
     follow the rules of a voice note: a clip goes as a whole or not at all, and
-    nothing that was heard is stored.
+    nothing that was heard is stored. ``files`` follow the rules of an attachment.
 
-    Returns what to go on with (``text``, and ``transcripts`` by the clip's
-    place), or None when it is now on hold: the owner settles that in Discord or
-    in the app (``app_question``, by ``app_id``), one question after the other, and
-    ``resume`` or ``on_drop`` is called once. Anything raised means nothing may be sent.
+    Returns what to go on with (``text``, ``transcripts`` by the clip's place, and
+    ``sanitized`` by a file's id), or None when it is now on hold: the owner settles
+    that in Discord or in the app (``app_question``, by ``app_id``), one question after
+    the other, and ``resume`` or ``on_drop`` is called once. Anything raised means nothing may be
+    sent, and ``Unreadable`` says why in words for the owner.
     """
     # Every scan before anything is done about one: a scan that raises must not
     # leave a key stored or a line posted.
@@ -1130,17 +1129,30 @@ async def screen_app(
     spoken = [_without_dismissed(await asyncio.to_thread(secret_detect.scan_speech, words))
               for words in heard]
     door = DoorResult(text=text, transcripts=dict(enumerate(heard)))
-    if not typed and not any(spoken):
+    bodies, env_files = await _read_bodies(files, door, refused=_refuse)
+    names = any(_without_dismissed(secret_detect.scan(f.filename, attachment=True)) for f in files)
+    if not (typed or any(spoken) or any(bodies.values()) or env_files or names):
         return door
     channel_id = str(channel.id)
     report = _Report(repo=door_repo(bot, channel), from_app=True)
     questions: list[tuple[int | None, list[Finding]]] = []
-    if typed:
-        door.text = await _take_certain(text, typed, access.is_owner, report, channel_id)
-        if access.is_owner and (asks := _open_asks(typed)):
-            questions.append((None, asks))
+    is_owner = access.is_owner
+    for file in files:
+        await _screen_filename(file, is_owner, report, channel_id)
+    door.env_summary = "\n".join([
+        await _screen_env_file(file, body, is_owner, report, channel_id) for file, body in env_files
+    ])
+    asks = _open_asks(typed)
+    door.text = await _take_certain(text, typed, is_owner, report, channel_id)
+    for file_id, findings in bodies.items():
+        asks.extend(a for a in _open_asks(findings) if a.value not in {x.value for x in asks})
+        door.sanitized[file_id] = await _take_certain(
+            door.sanitized[file_id], findings, is_owner, report, channel_id,
+        )
+    if is_owner and asks:
+        questions.append((None, asks))
     for place, findings in enumerate(spoken):
-        if access.is_owner and findings and all(f.tier == ASK for f in findings):
+        if is_owner and findings and all(f.tier == ASK for f in findings):
             questions.append((place, _open_asks(findings)))
         elif findings:
             door.transcripts[place] = REMOVED
@@ -1172,6 +1184,10 @@ async def screen_app(
 
     await ask_next(door)
     return None
+
+
+def _refuse(line: str) -> None:
+    raise Unreadable(line)
 
 
 def app_question(app_id: str) -> Question | None:

@@ -44,10 +44,10 @@ import discord
 from bot import config
 from bot.app_server.events import PictureRef
 from bot.app_server.inbox import (
-    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, HoldChoice, NotSent, OldPage, Picture, Question, Settings, Start,
-    State,
+    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldPage, Picture, Question,
+    Settings, Start, State,
 )
-from bot.discord import attachments, copies, inbound, mirror, older, secret_door
+from bot.discord import app_files, attachments, copies, inbound, mirror, older, secret_door
 from bot.discord.app_actions import OWNER, _seen, _Send
 from bot.discord.app_closing import AppClosing
 from bot.engine import pending, quiet, steering
@@ -65,10 +65,12 @@ log = logging.getLogger(__name__)
 # How long ``stop`` waits for a turn that was just started to reach the restart
 # queue. One that is really running is the drain's business.
 _SETTLE_SECS = 2.0
-# A message with pictures is given longer to go up. Cut off half way it can be in
+# A message with pictures or files is given longer to go up. Cut off half way it can be in
 # Discord all the same with nothing here that says so, and then the next try from
 # the phone posts it a second time.
 _UPLOAD_SECS = 12.0
+# What a server without boosts takes, for when Discord did not say.
+_DISCORD_FILE_BYTES = discord.utils.DEFAULT_FILE_SIZE_LIMIT_BYTES
 _JUST_STARTED_SECS = 15.0
 # Answers to a held message, remembered for an app that lost the reply.
 _ANSWERS_KEPT = 50
@@ -96,11 +98,33 @@ class _Words:
 
     typed: str = field(repr=False)
     spoken: list[str] = field(default_factory=list, repr=False)
+    # Of the files: the bot's line about a .env, the words the door cleaned, and
+    # what it took whole.
+    env_summary: str = ""
+    sanitized: dict[int, str] = field(default_factory=dict, repr=False)
+    consumed: set[int] = field(default_factory=set)
 
     @property
     def text(self) -> str:
-        """For the session and for Discord, the way a voice note there reads."""
+        """For Discord, the way a voice note there reads."""
         return "\n\n".join(filter(None, (self.typed, *(f"[Voice message] {w}" for w in self.spoken))))
+
+    @property
+    def prompt(self) -> str:
+        """For the session. The files come after this."""
+        return "\n\n".join(filter(None, (self.text, self.env_summary)))
+
+
+@dataclass(frozen=True)
+class _Upload:
+    """What goes up to Discord under a name."""
+
+    name: str
+    data: bytes = field(repr=False)
+
+    @property
+    def size(self) -> int:
+        return len(self.data)
 
 
 class AppInbox(AppClosing):
@@ -119,6 +143,10 @@ class AppInbox(AppClosing):
     def hears(self) -> bool:
         return bool(config.OPENAI_API_KEY)
 
+    @property
+    def file_kinds(self) -> tuple[FileKind, ...]:
+        return app_files.KINDS
+
     async def earlier(self, thread_id: str, client_id: str) -> State | None:
         self._check(thread_id)
         if (earlier := self._earlier(thread_id, client_id)) is not None:
@@ -127,13 +155,14 @@ class AppInbox(AppClosing):
         return await asyncio.shield(send.task) if send else None
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = (), *, interrupt: bool = False) -> State:
+                  pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
+                  interrupt: bool = False) -> State:
         # No suspension when that is None, so nobody else can take the id.
         if (earlier := await self.earlier(thread_id, client_id)) is not None:
             return earlier
         quiet.note_owner_seen(self._bot._store)
         send = self._open[client_id] = _Send(thread_id, pictures=pictures, interrupt=interrupt)
-        send.task = asyncio.create_task(self._say(send, client_id, text, clips))
+        send.task = asyncio.create_task(self._say(send, client_id, text, clips, files))
         send.task.add_done_callback(_seen)
         # Shielded: a phone that hangs up must not stop a message half way.
         return await asyncio.shield(send.task)
@@ -251,7 +280,7 @@ class AppInbox(AppClosing):
         if going := [s for s in self._open.values() if s.task and not s.task.done()]:
             await asyncio.wait(
                 [s.task for s in going],
-                timeout=_UPLOAD_SECS if any(s.pictures for s in going) else _SETTLE_SECS)
+                timeout=_UPLOAD_SECS if any(s.pictures or s.files for s in going) else _SETTLE_SECS)
         now = asyncio.get_running_loop().time()
         fresh = [t for t, at in self._turns.items() if now - at < _JUST_STARTED_SECS]
         if fresh:
@@ -263,6 +292,7 @@ class AppInbox(AppClosing):
         async def open_and_say() -> State:
             start = await find()
             send.note, send.pictures = start.note, start.pictures
+            send.files = await _checked(start.files)
             heard = await self._hear(start.clips)
             # Not named after what they wrote: that has not been screened yet.
             # The first turn gives the thread its title.
@@ -403,8 +433,10 @@ class AppInbox(AppClosing):
 
     # --- a message ---
 
-    async def _say(self, send: _Send, client_id: str, text: str, clips: Sequence[Clip]) -> State:
+    async def _say(self, send: _Send, client_id: str, text: str, clips: Sequence[Clip],
+                   files: Sequence[File]) -> State:
         async def hear_and_say() -> State:
+            send.files = await _checked(files)
             # Not in the thread's turn yet: a long clip holds up nothing else.
             return await self._screen(send, client_id, text, await self._hear(clips))
 
@@ -424,9 +456,12 @@ class AppInbox(AppClosing):
 
         async with self._in_order(send.thread_id):
             channel = await self._channel(send.thread_id)
-            door = await secret_door.screen_app(
-                self._bot, channel, OWNER, text, heard, resume=resume,
-                on_drop=lambda: self._open.pop(client_id, None), app_id=client_id)
+            try:
+                door = await secret_door.screen_app(
+                    self._bot, channel, OWNER, text, heard, send.files, resume=resume,
+                    on_drop=lambda: self._open.pop(client_id, None), app_id=client_id)
+            except attachments.Unreadable as problem:
+                raise NotSent("bad_request", f"{problem} Nothing was sent.".replace("**", "")) from None
             if door is None:
                 # Settled before this line? Then the id is with ``resume``.
                 send.held = not send.resumed
@@ -449,12 +484,22 @@ class AppInbox(AppClosing):
         thread_id = send.thread_id
         names = [f"picture-{n}.{p.kind}" for n, p in enumerate(send.pictures, 1)]
         # Parked first: a full disk must stop the message and not only its pictures.
-        prompt, paths = await asyncio.to_thread(_park, words.text, names, send.pictures)
+        prompt, paths = await _parked(words, names, send)
+        uploads = [_Upload(name, p.data) for name, p in zip(names, send.pictures, strict=True)]
+        not_here = []
+        most = getattr(getattr(channel, "guild", None), "filesize_limit", None) or _DISCORD_FILE_BYTES
+        for file in send.files:
+            copy = app_files.for_discord(file, words.sanitized, words.consumed, most)
+            if isinstance(copy, bytes):
+                uploads.append(_Upload(file.filename, copy))
+            else:
+                not_here.append(f"{mirror.NOT_HERE}{file.filename}, {copy}.")
+        names += [file.filename for file in send.files]
         kept = await picture_store.copies([(at, p.data) for at, p in enumerate(send.pictures)])
         try:
             if self._stopping:  # since the copies, which can take seconds
                 raise NotSent("unavailable")
-            message_ids = await self._post(channel, words.text, names, send.pictures)
+            message_ids = await self._post(channel, words.text, uploads, not_here)
         except BaseException:
             attachments.unlink_image_paths(paths, site="app")
             await picture_store.forget(kept)
@@ -468,19 +513,21 @@ class AppInbox(AppClosing):
             data={"client_id": client_id, "message_ids": message_ids}
             | ({"voice": True} if words.spoken else {})
             | ({"attachments": names} if names else {})
-            | ({"pictures": kept} if kept else {}),
+            | ({"pictures": kept} if kept else {})
+            | ({"env_summary": words.env_summary} if words.env_summary else {}),
         )
         self._start_turn(self._run(send, client_id, channel, words, message_ids, prompt, paths, names))
         return SENT
 
-    async def _post(self, channel: Any, text: str, names: Sequence[str],
-                    pictures: Sequence[Picture]) -> list[str]:
-        """The Discord copy: all of it or none of it. The pictures come with the
-        last words, and only a message without any words starts with one."""
-        texts = mirror.pieces(text) or ([mirror.MARKER] if pictures else [])
-        name = iter(names)
-        packs = [[discord.File(io.BytesIO(p.data), next(name)) for p in pack]
-                 for pack in pack_messages(pictures)]
+    async def _post(self, channel: Any, text: str, uploads: Sequence[_Upload],
+                    not_here: Sequence[str]) -> list[str]:
+        """The Discord copy: all of it or none of it. What was added comes with the
+        last words, and only a message without any words starts with it. The lines
+        in ``not_here`` are about files that are not in it."""
+        texts = mirror.pieces(text) or ([mirror.MARKER] if uploads or not_here else [])
+        if not_here:
+            texts = mirror.with_lines(texts, list(not_here))
+        packs = [[discord.File(io.BytesIO(u.data), u.name) for u in pack] for pack in pack_messages(uploads)]
         posts: list[tuple[str, list[discord.File]]] = [(piece, []) for piece in texts]
         if packs:
             posts[-1:] = [(texts[-1], packs[0]), *(("", pack) for pack in packs[1:])]
@@ -516,8 +563,9 @@ class AppInbox(AppClosing):
                 access=OWNER, text=prompt, note=send.note, image_paths=paths,
                 typed=words.typed, spoken=words.spoken, message_id=message_ids[0], logged=True,
                 client_id=client_id, post_ids=message_ids, interrupt=send.interrupt,
+                env_summary=words.env_summary,
                 files=[{"name": name, "size": len(p.data), "kind": "picture"}
-                       for name, p in zip(names, send.pictures, strict=True)],
+                       for name, p in zip(names, send.pictures)] + [f.said for f in send.files],
             ), *lookup)
         finally:
             # Not deleted here: a steered or later turn may still read them.
@@ -609,7 +657,36 @@ class AppInbox(AppClosing):
 
 
 def _after(door: secret_door.DoorResult) -> _Words:
-    return _Words((door.text or "").strip(), [door.transcripts[k] for k in sorted(door.transcripts)])
+    return _Words((door.text or "").strip(), [door.transcripts[k] for k in sorted(door.transcripts)],
+                  door.env_summary, door.sanitized, door.consumed)
+
+
+async def _checked(files: Sequence[File]) -> list[app_files.AppFile]:
+    """Before anything is made or posted. Unpacking a Word file is not for the loop."""
+    if not files:
+        return []
+    try:
+        return await asyncio.to_thread(app_files.taken, files)
+    except attachments.Unreadable as problem:
+        raise NotSent("bad_request", f"{problem} Nothing was sent.") from None
+
+
+async def _parked(words: _Words, names: Sequence[str], send: _Send) -> tuple[str, list[str]]:
+    """The prompt with everything that was added, and where the session finds what
+    it reads itself. All or nothing."""
+    prompt, paths = await asyncio.to_thread(_park, words.prompt, names, send.pictures)
+    try:
+        for file in send.files:
+            if file.id not in words.consumed:
+                prompt, path = await attachments.take_in(
+                    file, prompt, prefetched={}, sanitized=words.sanitized)
+                paths += [path] if path else []
+    except BaseException as exc:
+        attachments.unlink_image_paths(paths, site="app")
+        if isinstance(exc, attachments.Unreadable):
+            raise NotSent("unavailable", f"{exc}".replace("**", "")) from None
+        raise
+    return prompt, paths
 
 
 def _park(text: str, names: Sequence[str], pictures: Sequence[Picture]) -> tuple[str, list[str]]:

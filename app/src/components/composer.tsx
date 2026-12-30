@@ -1,8 +1,9 @@
 import { ArrowUp, LoaderCircle, Mic, Square } from "lucide-react";
 import { type MouseEvent, type ReactNode, type RefObject, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { InterruptOffer } from "../../contract";
+import type { FileKind, InterruptOffer } from "../../contract";
 import { bytesOf, MAX_BYTES } from "../lib/clips";
 import type { ThreadView } from "../lib/data";
+import { bytes } from "../lib/format";
 import { LoginContext, useOutbox } from "../lib/login";
 import { useHere, useLeave, useSentNote } from "../lib/note";
 import { type About, type Delivered, MAX_CHARS, type Unsent } from "../lib/outbox";
@@ -15,11 +16,13 @@ import { HeldChoices, heldText } from "./held";
 import { Markdown } from "./markdown";
 import { useCheck } from "./not-sent";
 import { Outdated } from "./page";
-import { DropHere, Previews, useDropped, usePicker, usePictures } from "./pictures";
+import { DropHere, FileRows, Previews, useAttached, useDropped, usePicker } from "./pictures";
 import { SessionSettings } from "./settings";
 import { statusOf, StatusIcon } from "./status";
 import { Button } from "./ui/button";
 import { Clips, RecordingBar, useVoice } from "./voice";
+
+const NO_KINDS: readonly FileKind[] = [];
 
 /** Less than this is a browser's own bar that slides, and no keyboard. */
 const KEYBOARD = 80;
@@ -74,7 +77,7 @@ function useAboveKeyboard(bar: RefObject<HTMLElement | null>) {
 const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 
 /** The bar at the bottom of a page where you write. `to`: see `Outbox`, and `useSent` for where sending leads. */
-export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, busy = null, outdated }: {
+export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, kinds = NO_KINDS, busy = null, outdated }: {
   to: string;
   about: About;
   placeholder: string;
@@ -88,6 +91,8 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   before?: ReactNode;
   /** Whether the bot can write out voice. Left out as long as that is not known. */
   hears?: boolean;
+  /** The files the bot takes. A bot from before files says nothing about them. */
+  kinds?: readonly FileKind[];
   /** The session does something now, so what you send waits, or stops that. */
   busy?: InterruptOffer | null;
   outdated: boolean;
@@ -95,8 +100,8 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   const outbox = use(LoginContext)?.outbox;
   const sent = useSent(to, about);
   const voice = useVoice(to, hears ?? false);
-  const { pictures, adding, notice, add, remove } = usePictures(to);
-  const picker = usePicker(add);
+  const { pictures, files, adding, notice, add, removePicture, removeFile } = useAttached(to, kinds);
+  const picker = usePicker(add, kinds.length > 0);
   const dropping = useDropped(add);
   const [text, setText] = useState(() => (outbox && (outbox.draft(to) || start)) ?? "");
   // Words you had sent can come back into it from the page above.
@@ -128,8 +133,9 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   const words = text.trim();
   const length = [...words].length;
   const tooLong = length > MAX_CHARS;
-  const tooMuch = bytesOf(voice.clips) + bytesOf(pictures) > MAX_BYTES;
-  const nothing = words === "" && voice.clips.length + pictures.length === 0 && voice.state !== "recording";
+  const parts = [...voice.clips, ...pictures, ...files];
+  const tooMuch = bytesOf(parts) > MAX_BYTES;
+  const nothing = words === "" && parts.length === 0 && voice.state !== "recording";
   const cannotSend = !outbox || nothing || tooLong || tooMuch || adding > 0 || voice.state === "asking";
   const choose = busy !== null && !nothing;
   const write = (next: string) => {
@@ -145,7 +151,8 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
       if (!more) return;
     }
     // Either may have changed while you were still talking.
-    if (outbox.adding(to).count > 0 || bytesOf(outbox.draftClips(to)) + bytesOf(outbox.draftPictures(to)) > MAX_BYTES) return;
+    const now = [...outbox.draftClips(to), ...outbox.draftPictures(to), ...outbox.draftFiles(to)];
+    if (outbox.adding(to).count > 0 || bytesOf(now) > MAX_BYTES) return;
     sent(outbox.send(to, about, words, interrupt));
     write("");
   };
@@ -166,7 +173,8 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
         )}
         {tooMuch && (
           <p role="status" className="px-4 pt-3 text-sm text-medium">
-            This is too much for one message. Take something out and send it after this one.
+            This is {bytes(bytesOf(parts))}, too much for one message: {bytes(MAX_BYTES)} is the most. Take something out and send it after
+            this one.
           </p>
         )}
         {voice.clips.length > 0 && (
@@ -176,10 +184,15 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
         )}
         {pictures.length + adding > 0 && (
           <div className="max-h-[min(30dvh,10.5rem)] overflow-y-auto px-3 pt-3">
-            <Previews label="Pictures to send" pictures={pictures} adding={adding} remove={remove} />
+            <Previews label="Pictures to send" pictures={pictures} adding={adding} remove={removePicture} />
           </div>
         )}
-        {[...voice.clips, ...pictures].some((part) => part.fleeting) && (
+        {files.length > 0 && (
+          <div className="max-h-[min(30dvh,10.5rem)] overflow-y-auto px-2 pt-2">
+            <FileRows label="Files to send" files={files} remove={removeFile} />
+          </div>
+        )}
+        {parts.some((part) => part.fleeting) && (
           <p role="status" className="px-4 pt-2 text-sm text-medium">
             This browser can't keep what you add here. It is lost when you close this page.
           </p>
@@ -282,6 +295,7 @@ export const Composer = ({ view, outdated, floating }: { view: ThreadView; outda
     about={view.thread}
     placeholder="Message"
     hears={view.voice}
+    kinds={view.files}
     busy={view.interrupt ?? null}
     outdated={outdated}
     floating={floating}
@@ -349,7 +363,7 @@ function Sending({ to, message, repo, retry, remove, putBack, leaveOut }: {
   putBack: () => void;
   leaveOut: (partId: string) => void;
 }) {
-  const { text, clips, pictures, state, rewords } = message;
+  const { text, clips, pictures, files, state, rewords } = message;
   const root = useRef<HTMLDivElement>(null);
   // You just sent it, so that is where you want to be. Not when you come back to an old one.
   const [fresh] = useState(state === "sending");
@@ -378,6 +392,7 @@ function Sending({ to, message, repo, retry, remove, putBack, leaveOut }: {
         {pictures.length > 0 && (
           <Previews label="Pictures" pictures={pictures} remove={state === "failed" ? leaveOut : undefined} />
         )}
+        {files.length > 0 && <FileRows label="Files" files={files} remove={state === "failed" ? leaveOut : undefined} />}
       </div>
       <SendState message={message} />
       {state === "held" && <HeldChoices to={to} message={message} className="items-end" />}

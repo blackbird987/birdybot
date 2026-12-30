@@ -349,7 +349,38 @@
     ]
    }
   },
-  "voice": true
+  "voice": true,
+  "files": [
+   {
+    "name": "document",
+    "endings": [
+     ".docx",
+     ".pdf"
+    ],
+    "most": 20971520
+   },
+   {
+    "name": "picture",
+    "endings": [
+     ".jpeg",
+     ".jpg",
+     ".png"
+    ],
+    "most": 8388608
+   },
+   {
+    "name": "text file",
+    "endings": [
+     ".csv",
+     ".diff",
+     ".log",
+     ".md",
+     ".py",
+     ".txt"
+    ],
+    "most": 204800
+   }
+  ]
  },
  "repos": {
   "harbor": {
@@ -1010,7 +1041,38 @@
     }
    },
    "live_page": null,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "orchard": {
    "generated_at": 1800000000.0,
@@ -1265,7 +1327,38 @@
     }
    },
    "live_page": null,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "lantern": {
    "generated_at": 1800000000.0,
@@ -1371,7 +1464,38 @@
     }
    },
    "live_page": null,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "magpie": {
    "generated_at": 1800000000.0,
@@ -1480,7 +1604,38 @@
     "cards": 5,
     "problems": 0
    },
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "driftwood": {
    "generated_at": 1800000000.0,
@@ -1573,7 +1728,38 @@
     "cards": 4,
     "problems": 0
    },
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   }
  },
  "archive": {
@@ -2877,7 +3063,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   {
    "thread": {
@@ -3104,7 +3321,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   {
    "thread": {
@@ -3206,7 +3454,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   {
    "thread": {
@@ -3310,7 +3589,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   {
    "thread": {
@@ -3460,7 +3770,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   {
    "thread": {
@@ -3690,7 +4031,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   {
    "thread": {
@@ -3794,7 +4166,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": true,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   }
  ],
  "live": {
@@ -4551,7 +4954,7 @@
   }
  ],
  "voice": {
-  "bytes": 20000000,
+  "bytes": 25000000,
   "clips": 10,
   "kinds": [
    "audio/mp4",
@@ -4836,7 +5239,38 @@
   "waiting": [],
   "interrupt": null,
   "live_page": false,
-  "voice": true
+  "voice": true,
+  "files": [
+   {
+    "name": "document",
+    "endings": [
+     ".docx",
+     ".pdf"
+    ],
+    "most": 20971520
+   },
+   {
+    "name": "picture",
+    "endings": [
+     ".jpeg",
+     ".jpg",
+     ".png"
+    ],
+    "most": 8388608
+   },
+   {
+    "name": "text file",
+    "endings": [
+     ".csv",
+     ".diff",
+     ".log",
+     ".md",
+     ".py",
+     ".txt"
+    ],
+    "most": 204800
+   }
+  ]
  },
  "with_actions": {
   "act_held": {
@@ -5013,7 +5447,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "act_failed": {
    "thread": {
@@ -5219,7 +5684,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "act_resolving": {
    "thread": {
@@ -5381,7 +5877,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "act_paused": {
    "thread": {
@@ -5549,7 +6076,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "act_busy": {
    "thread": {
@@ -5725,7 +6283,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "act_gone": {
    "thread": {
@@ -5896,7 +6485,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "act_parked": {
    "thread": {
@@ -6030,7 +6650,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   }
  },
  "with_waits": {
@@ -6481,7 +7132,38 @@
     }
    },
    "live_page": null,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "home": {
    "generated_at": 1800000000.0,
@@ -7164,7 +7846,38 @@
      ]
     }
    },
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "threads": {
    "wait_wake": {
@@ -7332,7 +8045,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_watch": {
     "thread": {
@@ -7499,7 +8243,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_usage": {
     "thread": {
@@ -7665,7 +8440,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_brake": {
     "thread": {
@@ -7831,7 +8637,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_others": {
     "thread": {
@@ -8050,7 +8887,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_late": {
     "thread": {
@@ -8220,7 +9088,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_owner": {
     "thread": {
@@ -8390,7 +9289,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_nudge": {
     "thread": {
@@ -8545,7 +9475,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_pick": {
     "thread": {
@@ -8701,7 +9662,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_old_question": {
     "thread": {
@@ -8856,7 +9848,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_old_failure": {
     "thread": {
@@ -9009,7 +10032,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    "wait_old_pick": {
     "thread": {
@@ -9164,7 +10218,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    }
   }
  },
@@ -9342,7 +10427,38 @@
     "lost": []
    },
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "msg_chain": {
    "thread": {
@@ -9537,7 +10653,38 @@
     ]
    },
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "msg_release": {
    "thread": {
@@ -9683,7 +10830,38 @@
     "lost": []
    },
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   }
  },
  "with_items": {
@@ -10654,7 +11832,38 @@
      ]
     }
    },
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "threads": [
    {
@@ -10802,7 +12011,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    },
    {
     "thread": {
@@ -10928,7 +12168,38 @@
     "waiting": [],
     "interrupt": null,
     "live_page": false,
-    "voice": true
+    "voice": true,
+    "files": [
+     {
+      "name": "document",
+      "endings": [
+       ".docx",
+       ".pdf"
+      ],
+      "most": 20971520
+     },
+     {
+      "name": "picture",
+      "endings": [
+       ".jpeg",
+       ".jpg",
+       ".png"
+      ],
+      "most": 8388608
+     },
+     {
+      "name": "text file",
+      "endings": [
+       ".csv",
+       ".diff",
+       ".log",
+       ".md",
+       ".py",
+       ".txt"
+      ],
+      "most": 204800
+     }
+    ]
    }
   ]
  },
@@ -11901,7 +13172,38 @@
      ]
     }
    },
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "thread": {
    "thread": {
@@ -12148,7 +13450,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   }
  },
  "started": [
@@ -12456,7 +13789,38 @@
   "waiting": [],
   "interrupt": null,
   "live_page": false,
-  "voice": true
+  "voice": true,
+  "files": [
+   {
+    "name": "document",
+    "endings": [
+     ".docx",
+     ".pdf"
+    ],
+    "most": 20971520
+   },
+   {
+    "name": "picture",
+    "endings": [
+     ".jpeg",
+     ".jpg",
+     ".png"
+    ],
+    "most": 8388608
+   },
+   {
+    "name": "text file",
+    "endings": [
+     ".csv",
+     ".diff",
+     ".log",
+     ".md",
+     ".py",
+     ".txt"
+    ],
+    "most": 204800
+   }
+  ]
  },
  "with_older": {
   "thread": {
@@ -12561,7 +13925,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "started": {
    "thread": {
@@ -12714,7 +14109,38 @@
    "waiting": [],
    "interrupt": null,
    "live_page": false,
-   "voice": true
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
   },
   "pages": [
    {

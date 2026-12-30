@@ -418,6 +418,9 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Build & ship, Short version, Continue anyway** (2026-12-30): they could have a plan built
   and merged, or a chain go past a check that stopped it. Typing "ship it" did the same
   already. There is no second question before them, as in Discord.
+- **Send documents and code** (2026-12-30): they could give a session files to work with, and
+  words could do that already. A file goes past the check for keys and is read by the session,
+  the bot itself never runs or opens one.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
 
@@ -685,10 +688,10 @@ it back and does nothing with it yet.
 4. **What the worker keeps goes when the device logs out or is forgotten and the page notices
    that**, and with "Remove".
 
-## Voice and pictures: rules that must hold
+## Voice, pictures and files: rules that must hold
 
 `POST /api/v1/threads/{id}/voice/{message id}` with a form: a `text` if there is one,
-then up to ten times `clip` and up to ten times `picture`, at least one of the two. The
+then up to ten times each `clip`, `picture` and `file`, at least one of the three. The
 address still says voice, because an app that was open during an update sends there. A new session starts with voice through
 `POST /api/v1/repos/{name}/sessions/{message id}/voice`: the same form with a part `start`
 in front, JSON with what goes along with a typed start except the words. The other form
@@ -697,7 +700,7 @@ refuses that part. The rules for sending hold for both, and these on top:
 1. **The id is in the address, and every check that can comes before the body is read**:
    the token, where the page is from, the id, the project, the send limit. So a retry of a
    message that arrived gets its answer without uploading again, and nobody without a
-   token can make the bot take 20 MB. What a new session is about and set to is the first
+   token can make the bot take 25 MB. What a new session is about and set to is the first
    part of the form, so that is checked before the rest is read.
 2. **The bot gives up first and says why, and the app waits longer than that.** 180
    seconds to upload (`web.UPLOAD_SECS`), 180 seconds to write out all clips of one
@@ -706,9 +709,11 @@ refuses that part. The rules for sending hold for both, and these on top:
    goes on and starts the turn. `app/contract/server.test.ts` fails when somebody changes
    one side alone. Everything else the app sends keeps its 30 seconds.
 3. **Limits** (`web.FORM_BYTES`, `VOICE_CLIPS`, `VOICE_KINDS`, `PICTURES`,
-   `PICTURE_BYTES`): 20 MB for all of it together, ten clips of webm, ogg or mp4, and ten
-   pictures of 8 MB each, which is what the copy in Discord can hold. The app stays under
-   them (`app/src/lib/clips.ts`, `pictures.ts`). One upload at a
+   `PICTURE_BYTES`, `FILES`): 25 MB for all of it together, ten clips of webm, ogg or mp4, ten
+   pictures of 8 MB each, and ten files of what Discord's road takes: 20 MB for a PDF or a
+   Word file, 500 KB for text and code. The app stays under them (24 MB in all,
+   `app/src/lib/clips.ts`, `pictures.ts`) and gets the kinds of files with their endings and
+   sizes from the bot (`files` in the answers), so there is no second list. One upload at a
    time for each device. The same id sent again joins the work that is going on and is
    not refused by that. The name the speech service gets is made from the checked type.
 4. **Nothing is written out before the owner taps Send**, and then all of it or nothing.
@@ -741,6 +746,18 @@ refuses that part. The rules for sending hold for both, and these on top:
 13. **The session gets them like an upload in Discord**: one helper
     (`attachments.park_image`) writes the file and the line in the prompt for both, and one
     sweep takes them away. The door cannot look into a picture, the same as in Discord.
+14. **A file goes the road of an upload in Discord** (`app_files.AppFile`,
+    `attachments.take_in`, the door's `_read_bodies`): one set of families, limits and words
+    for both. A kind of file added there works here by itself.
+15. **The first bytes decide, not the name** (`app_files.taken`). A PDF called `.txt` goes on
+    as a PDF, a video with the ending of code is refused, and a name can hold no path and
+    nothing that breaks a line in Discord.
+16. **All of the files or none**, also when a thread has to be made for them: they are checked
+    first.
+17. **The session gets every file, the copy in Discord what fits there.** A file over the
+    server's own upload limit, a `.env` and a Word file with a key taken out are named there
+    in a small line instead ("Not in this copy", `mirror.with_lines`). That line is never
+    read back as the owner's words.
 
 ## Older messages: rules that must hold
 

@@ -31,7 +31,7 @@ from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import (
-    ACTIONS, HELD, SENT, Action, Clip, Closed, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
@@ -321,6 +321,7 @@ class _OnHold:
     text: str
     heard: list[str]
     pictures: Sequence[Picture]
+    files: Sequence[File]
     asked: list[str] = field(default_factory=list)   # what the owner said so far
 
 
@@ -338,6 +339,10 @@ class Postbox:
         "And when there is time left, look at the empty days too.",
         "That is all for now.",
     )
+    # Fewer than the bot takes. What is in a file is not looked at here.
+    FILE_KINDS = (FileKind("document", (".docx", ".pdf"), 20 * 1024 * 1024),
+                  FileKind("picture", (".jpeg", ".jpg", ".png"), 8 * 1024 * 1024),
+                  FileKind("text file", (".csv", ".diff", ".log", ".md", ".py", ".txt"), 200 * 1024))
     # What the actions are called on a button in Discord, and what is said after one.
     ACTS: dict[Action, tuple[str, str]] = {
         "merge": ("merge", "Merged `{}` into `master`."),
@@ -361,6 +366,8 @@ class Postbox:
         self.unheard = ""                      # why that fails, when it does
         self.clips: list[list[Clip]] = []      # of each message with voice
         self.pictures: list[list[Picture]] = []  # and of each one with pictures
+        self.files: list[list[File]] = []      # or files
+        self.file_kinds = self.FILE_KINDS
         self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
         # What Discord still has of the pictures from before there were copies.
@@ -395,18 +402,19 @@ class Postbox:
         return SENT if client_id in self.taken else HELD if client_id in self._held else None
 
     async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = (), *, interrupt: bool = False) -> State:
+                  pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
+                  interrupt: bool = False) -> State:
         if (earlier := await self.earlier(tid, client_id)) is not None:
             return earlier
         if interrupt:
             self.interrupting.add(client_id)
-        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures))
+        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures, files))
         task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
         return await asyncio.shield(task)
 
     async def _say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip],
-                   pictures: Sequence[Picture]) -> State:
-        return self._screen(tid, client_id, text, await self._hear(clips), pictures)
+                   pictures: Sequence[Picture], files: Sequence[File]) -> State:
+        return self._screen(tid, client_id, text, await self._hear(clips), pictures, files)
 
     async def _hear(self, clips: Sequence[Clip]) -> list[str]:
         if clips:
@@ -417,11 +425,11 @@ class Postbox:
         return [self.HEARD[k % len(self.HEARD)] for k in range(len(clips))]
 
     def _screen(self, tid: str, client_id: str, text: str, heard: list[str],
-                pictures: Sequence[Picture]) -> State:
+                pictures: Sequence[Picture], files: Sequence[File]) -> State:
         if self.LIKELY_KEY in text:
-            self._held[client_id] = _OnHold(tid, text, heard, pictures)
+            self._held[client_id] = _OnHold(tid, text, heard, pictures, files)
             return HELD
-        return self._sent(tid, client_id, text, heard, pictures)
+        return self._sent(tid, client_id, text, heard, pictures, files)
 
     def question(self, client_id: str) -> Question | None:
         if (hold := self._held.get(client_id)) is None:
@@ -448,24 +456,30 @@ class Postbox:
                 start, *rest = held.text.split(self.LIKELY_KEY)
                 text = start + "".join((self.LIKELY_KEY if said == "not_secret" else "[removed]") + part
                                        for said, part in zip(held.asked, rest))
-                self._sent(held.tid, client_id, text, held.heard, held.pictures)
+                self._sent(held.tid, client_id, text, held.heard, held.pictures, held.files)
         return HELD if client_id in self._held else SENT
 
-    def _sent(self, tid: str, client_id: str, text: str, heard: list[str], pictures: Sequence[Picture]) -> State:
+    def _sent(self, tid: str, client_id: str, text: str, heard: list[str],
+              pictures: Sequence[Picture], files: Sequence[File]) -> State:
         said = "\n\n".join(filter(None, (text, *heard)))
         mid = self._take(tid, client_id, said)
         more: dict = {"voice": True} if heard else {}
+        added = [{"name": f"picture-{n}.{p.kind}", "size": len(p.data), "kind": "picture"}
+                 for n, p in enumerate(pictures, 1)]
+        added += [{"name": f.name, "size": len(f.data), "kind": "file"} for f in files]
+        if added:
+            more["attachments"] = [a["name"] for a in added]
+        if files:
+            self.files.append(list(files))
         if pictures:
             self.pictures.append(list(pictures))
-            more["attachments"] = [f"picture-{n}.{p.kind}" for n, p in enumerate(pictures, 1)]
             more["pictures"] = self._stage.keep(*((at, p.data) for at, p in enumerate(pictures)))
         self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
                         message_id=mid, client_id=client_id, message_ids=[mid], **more)
         if _get_channel_lock(tid).locked():
             entry = self._stage.waits(tid, said, self._stage.ago(), own={
                 "client_id": client_id, "post_ids": [mid], "posted_by_bot": True,
-                "attachments": [{"name": f"picture-{n}.{p.kind}", "size": len(p.data), "kind": "picture"}
-                                for n, p in enumerate(pictures, 1)]})
+                "attachments": added})
             if client_id in self.interrupting:
                 self._now(entry.id)
         return SENT
@@ -802,7 +816,7 @@ class Postbox:
         tid = s.thread(repo, "new-session", s.ago(), human=s.ago(), **start.settings)
         if start.about:
             s.say(tid, "message", f"-# About: {start.about}", s.ago(), silent=True)
-        return self._screen(tid, client_id, start.text, heard, start.pictures), tid
+        return self._screen(tid, client_id, start.text, heard, start.pictures, start.files), tid
 
     def sent_at(self, client_id: str) -> float | None:
         return self.at.get(client_id)

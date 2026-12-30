@@ -126,6 +126,11 @@ describe("the server's answers", () => {
     const later = { until: null, when_short: false };
     const branch = (id: string, busy = false) => ({ instance_id: id, name: `claude-bot/${id}`, into: "master", busy });
     const none = { stop: null, branch: null, later, open: [], started: [] };
+    // Any finished answer can be marked as missed, once, also while something else works.
+    const finished: Record<string, Record<string, null>> = {
+      act_held: { "t-90": null }, act_failed: { "t-91": null }, act_resolving: { "t-92": null }, act_paused: { "t-93": null },
+      act_busy: { "t-94": null, "q-94": null }, act_gone: { "t-95": null }, act_parked: {},
+    };
     expect(actions).toEqual(
       Object.fromEntries(
         Object.entries({
@@ -136,7 +141,7 @@ describe("the server's answers", () => {
           act_busy: { ...none, branch: { ...branch("q-94", true), name: "claude-bot/t-94" }, can: { branch: "t-94" } },
           act_gone: { ...none, can: { branch: "t-95", close: "t-95" } },
           act_parked: { ...none, later: null, can: { start_now: "q-96", stop_waiting: "q-96" } },
-        }).map(([name, can]) => [name, { ...can, answers: actions[name]!.answers }]),
+        }).map(([name, can]) => [name, { ...can, answers: actions[name]!.answers, missed: finished[name]! }]),
       ),
     );
     // A new session can go on from an answer, and only from one that is there.

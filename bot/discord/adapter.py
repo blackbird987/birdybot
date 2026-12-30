@@ -17,6 +17,7 @@ from bot.platform.base import ButtonSpec, CardSpec, MessageHandle
 from bot.platform.formatting import FinalizeInfo
 from bot.platform.recording import send_line
 from bot.platform.redact import redact_secrets
+from bot.textfile import SNIFF_BYTES, looks_text
 
 log = logging.getLogger(__name__)
 
@@ -53,7 +54,6 @@ _BINARY_SUFFIXES = frozenset({
 # Past this a text file is cut, never sent unfiltered. Discord refuses larger
 # uploads anyway.
 _TEXT_UPLOAD_MAX = 25 * 1024 * 1024
-_SNIFF_BYTES = 64 * 1024
 
 
 def _redacted(text):
@@ -73,17 +73,6 @@ def _with_names(text: str, message: discord.Message) -> str:
     return f"{text}\n[attached: {names}]".strip() if names else text
 
 
-def _looks_text(sample: bytes) -> bool:
-    if b"\x00" in sample:
-        return False
-    try:
-        sample.decode("utf-8")
-    except UnicodeDecodeError as e:
-        # A multi-byte character cut by the sample's end is still text.
-        return e.start >= len(sample) - 3 and len(sample) == _SNIFF_BYTES
-    return True
-
-
 def _upload(file_path: str, filename: str) -> discord.File:
     """A Discord attachment, text filtered in memory. The file on disk is
     never modified: it is the bot's own record of what the session wrote."""
@@ -96,7 +85,7 @@ def _upload(file_path: str, filename: str) -> discord.File:
             raw = f.read(_TEXT_UPLOAD_MAX + 1)
     except OSError:
         return discord.File(file_path, filename=filename)
-    if suffix not in _TEXT_SUFFIXES and not _looks_text(raw[:_SNIFF_BYTES]):
+    if suffix not in _TEXT_SUFFIXES and not looks_text(raw[:SNIFF_BYTES]):
         return discord.File(file_path, filename=filename)
     cut = len(raw) > _TEXT_UPLOAD_MAX
     text = raw[:_TEXT_UPLOAD_MAX].decode("utf-8", errors="surrogateescape")

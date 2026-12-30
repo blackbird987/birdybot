@@ -71,7 +71,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
   on the phone until the thread shows it), `recorder.ts` records one voice clip,
   `clips.ts` has the limits of clips, `pictures.ts` those of pictures and makes one fit
-  before it is sent, `kept.ts` holds both in the browser until they are, `overlay.ts` shows a
+  before it is sent, `files.ts` says whether the bot can read a file, by the list the bot gives,
+  `kept.ts` holds all three in the browser until they are, `overlay.ts` shows a
   session you just wrote to as working before the bot does, `refused.ts` says why
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
@@ -91,8 +92,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `voice.tsx` the microphone, the
-  recording bar and the clips, `pictures.tsx` the picture button, paste and drop and the
-  previews, `gallery.tsx` the pictures in a conversation, `viewer.tsx` one over the whole
+  recording bar and the clips, `pictures.tsx` the button for pictures and files, paste and drop and what is
+  added, `gallery.tsx` the pictures in a conversation, `viewer.tsx` one over the whole
   screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the
   answers to tap, `actions.tsx` what can be done with a session, `acting.tsx` the one way
   a button asks, waits and says what came of it, `held.tsx` the question about a held

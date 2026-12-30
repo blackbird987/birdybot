@@ -112,7 +112,7 @@ from bot.app_server.access import (  # noqa: E402
 from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
-from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Picture, Start  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, Clip, File, NotSent, Picture, Start  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, LATEST, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.pings import Pings  # noqa: E402
 from bot.app_server.push import Pusher  # noqa: E402
@@ -1573,6 +1573,55 @@ async def test_pictures_in() -> None:
             about = ("start", "application/json", json.dumps({"about": {"kind": "new"}}).encode())
             status, got = await phone.say_with("repos/orchard", "photo-0000000005", about, picture(two[0]))
             check(status == 200 and inbox.starts[-1].pictures == [Picture(two[0], "png")] and got["thread_id"], "and a new session can start with one", got)
+
+
+def a_file(data: bytes, name: str, kind: str = "application/octet-stream") -> tuple[str, str, bytes]:
+    return f'file"; filename="{name}', kind, data
+
+
+async def test_files_in() -> None:
+    print("\nA message with files in it")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, one = t["parent"], a_file(b"a,b", "berths.csv")
+            check((await Phone(server).say_with(to, "file-00000000001", one))[0] == 401, "not without a token")
+            check((await phone.say_with(to, "file-00000000001", one, Origin="http://evil.example"))[0] == 403, "not from another site's page")
+            for where in ("home", "repos/harbor", f"threads/{to}"):
+                takes = (await phone.get(where))[1]["files"]
+                check([k["name"] for k in takes] == ["document", "picture", "text file"] and ".csv" in takes[2]["endings"]
+                      and takes[0]["most"] == 20 * 1024 * 1024, f"{where} says which it takes", takes)
+
+            print("\n  The limits")
+            count = len(inbox.got)
+            for label, parts, status, says, limits in (
+                ("too many", (one,) * (web.FILES + 1), 413, "10 files", {}),
+                ("one that is too large", (a_file(b"x" * 1_600, "berths.csv"),), 413, "25 MB", {"FORM_BYTES": 1_500}),
+                ("too much with a picture", (picture(png(2, 2) + b"x" * 800), a_file(b"x" * 800, "berths.csv")), 413, "25 MB", {"FORM_BYTES": 1_500}),
+                ("words after a file", (one, typed(WORDS)), 400, "form", {}),
+                ("how after a file", (one, how({"interrupt": True})), 400, "form", {}),
+            ):
+                clock.now += SENDS_SECS
+                with patched(web, **limits):
+                    status_, got = await phone.say_with(to, "file-00000000001", *parts)
+                check(status_ == status and says in got["error"]["message"], label, (status_, got))
+            check(len(inbox.got) == count and not server_uploads(server), "none of these reached a session")
+
+            print("\n  Taken")
+            clock.now += SENDS_SECS
+            two = a_file(b"%PDF-1.4", "Größe van de steiger.pdf", "text/html"), a_file(b"plain", "../notes.txt")
+            got = await phone.say_with(to, "file-00000000002", typed(WORDS), *two)
+            check(got == (200, sent_now(s)) and inbox.got[-1] == (to, WORDS), "words and two files", got)
+            check(inbox.files[-1] == [File(b"%PDF-1.4", "Größe van de steiger.pdf"), File(b"plain", "../notes.txt")], "whole and in order, with the names as the phone has them", inbox.files[-1])
+            clock.now += SENDS_SECS
+            got = await phone.say_with(to, "file-00000000003", picture(png(2, 2)), one, clip())
+            check(got[0] == 200 and inbox.files[-1] == [File(b"a,b", "berths.csv")] and len(inbox.pictures[-1]) == len(inbox.clips[-1]) == 1, "between a picture and a clip", got)
+            about = ("start", "application/json", json.dumps({"about": {"kind": "new"}}).encode())
+            status, got = await phone.say_with("repos/orchard", "file-00000000004", about, one)
+            check(status == 200 and inbox.starts[-1].files == [File(b"a,b", "berths.csv")], "and a new session can start with one", got)
 
 
 async def test_pictures_out() -> None:
@@ -3729,7 +3778,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

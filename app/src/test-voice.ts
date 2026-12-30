@@ -4,12 +4,13 @@ import { vi } from "vitest";
 
 /**
  * The part of IndexedDB that lib/kept.ts uses. What is in it stays, like after a
- * reload. `before`: the clips a browser has from version 1, which had no pictures.
+ * reload. `before`: the clips a browser has from version 1, which had nothing else.
  */
 export function fakeIndexedDB(before?: ReadonlyMap<IDBValidKey, unknown>) {
   const kept = new Map<IDBValidKey, unknown>(before);
   const pictures = new Map<IDBValidKey, unknown>();
-  const stores = new Map([["clips", kept], ["pictures", pictures]]);
+  const files = new Map<IDBValidKey, unknown>();
+  const stores = new Map([["clips", kept], ["pictures", pictures], ["files", files]]);
   const made = new Set<string>(before ? ["clips"] : []);
   let version = before ? 1 : 0;
   type Request = { result?: unknown; onsuccess?: () => void; onupgradeneeded?: () => void };
@@ -46,7 +47,7 @@ export function fakeIndexedDB(before?: ReadonlyMap<IDBValidKey, unknown>) {
     });
     return request;
   };
-  return { kept, pictures, indexedDB: { open } };
+  return { kept, pictures, files, indexedDB: { open } };
 }
 
 export interface FakeTrack {

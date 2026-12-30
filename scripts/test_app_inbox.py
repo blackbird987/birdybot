@@ -58,7 +58,7 @@ from _app_world import png  # noqa: E402
 
 from bot.app_server import live_page  # noqa: E402
 from bot.app_server.events import PictureRef  # noqa: E402
-from bot.app_server.inbox import HEAR_SECS, HELD, SENT, Clip, NotSent, Picture, Start  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, HELD, SENT, Clip, File, NotSent, Picture, Start  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType, KillOutcome  # noqa: E402
 from bot.discord import app_inbox, attachments, inbound, interactions, mirror, secret_door  # noqa: E402
@@ -77,6 +77,7 @@ from bot.platform.recording import RecordingMessenger  # noqa: E402
 from bot.services import audio  # noqa: E402
 from bot.store import event_log, history, picture_store  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
+from test_attachments import make_docx, make_pdf  # noqa: E402
 
 FAILS: list[str] = []
 SEEN: list[str] = []  # everything any logger said during the whole run
@@ -1024,6 +1025,128 @@ async def test_pictures() -> None:
         await settle()
         check(state == SENT and [a.filename for a in bot.threads[tid].messages[-1].attachments] == NAMES, "starts with them")
         check(len(log.turns) == 1 and len(log.turns[0][0].pending_image_paths) == 2, "in its first turn")
+
+
+FILES = [File(make_pdf(), "berths.pdf"), File(make_docx(["Hello from Word"]), "letter.docx"),
+         File(b"a,b\n1,2\n", "berths.csv"), File(b"import os\n", "tide.py"),
+         File(b"--- a/x\n+++ b/x\n", "tide.diff")]
+
+
+async def test_files() -> None:
+    print("\nFiles, the same as an upload in Discord")
+    async with running() as log:
+        there, here = new_bot(), new_bot()
+        there._schedule_pending_image_sweep = here._schedule_pending_image_sweep = lambda: None
+        message = there.threads[T].typed(WORDS, *(Attachment(f.name, f.data) for f in FILES))
+        door = await secret_door.screen_message(there, message, OWNER)
+        await there._route_screened(message, OWNER, door)
+        check(await AppInbox(here).say(T, new_id(), WORDS, files=FILES) == SENT, "sent")
+        await settle()
+        (ctx1, prompt1), (ctx2, prompt2) = log.turns
+        hide = re.compile(re.escape(str(config.PENDING_IMAGES_DIR)) + r"/\S+?\.pdf|ATTACHED-[0-9a-f]{16}")
+        check(hide.sub("PATH", prompt1) == hide.sub("PATH", prompt2), "with the same prompt", (prompt1, prompt2))
+        check(all(w in prompt2 for w in (WORDS, "Hello from Word", "1,2", "import os", "+++ b/x")), "which has what is in them")
+        one, two = as_facts(ctx1), as_facts(ctx2)
+        theirs, ours = one.pop("pending_image_paths"), two.pop("pending_image_paths")
+        check(len(ours) == len(theirs) == 1 and Path(ours[0]).read_bytes() == FILES[0].data, "the PDF is there to be read", ours)
+        copy = here.threads[T].messages
+        check(len(copy) == 1 and [(a.filename, a.data) for a in copy[0].attachments] == [(f.name, f.data) for f in FILES], "and all of them are in the copy, as they were")
+    said = [e for e in log.events if e["kind"] == "inbound"]
+    check(said[1]["data"]["attachments"] == [f.name for f in FILES] and "Hello from Word" not in str(said), "the log has their names, and not what is in them", said)
+
+    print("\nNot by its name")
+    async with running() as log:
+        bot = new_bot()
+        odd = [File(make_pdf(), "berths.txt"), File(png(4, 3), "plan"), File(make_docx(["Hello from Word"]), "letter.zip"),
+               File("Größe\n".encode("utf-16"), "wide.txt"), File("Größe\n".encode("latin-1"), "old.txt"),
+               File(b"plain", "../../etc/`odd`\n**name**.txt")]
+        check(await AppInbox(bot).say(T, new_id(), "", files=odd) == SENT, "sent without a word")
+        await settle()
+        names = [a.filename for a in bot.threads[T].messages[0].attachments]
+        check(names == ["berths.txt.pdf", "plan.png", "letter.zip.docx", "wide.txt", "old.txt", "oddname.txt"], "each gets the ending of what it is, and a name without tricks", names)
+        prompt = log.turns[0][1]
+        check("Größe" in prompt and "Hello from Word" in prompt and len(log.turns[0][0].pending_image_paths) == 2, "and is read as that", prompt)
+
+    print("\nRefused, all of it")
+    async with running() as log:
+        bot = new_bot()
+        before, inbox = set(parked()), AppInbox(bot)
+        for name, data, says in (
+            ("report.pdf", b"<html>", "not a PDF"), ("letter.docx", b"PK\x03\x04 no", "not a Word document"),
+            ("photo.png", b"<svg/>", "not a picture"), ("notes.txt", b"\x00\x01\x02\xff" * 9, "notes.txt"),
+            ("app.exe", b"MZ\x00\x01", "app.exe"), ("movie.ts", b"\x47\x00\x11" * 99, "movie.ts"),
+            ("empty.txt", b"", "empty"), ("voice.ogg", b"OggS", "microphone"),
+            ("long.txt", b"x" * (attachments.ATTACH_TEXT_MAX + 1), "long.txt"),
+            ("empty.docx", make_docx([""]), "empty.docx"),
+        ):
+            try:
+                got = await inbox.say(T, new_id(), WORDS, (), TWO, [FILES[0], File(data, name)])
+            except NotSent as no:
+                got = f"{no.code}: {no.message}"
+            check(got.startswith("bad_request") and says in got and "**" not in got and got.endswith("Nothing was sent."), name, got)
+
+        async def find() -> Start:
+            return Start(WORDS, files=[File(b"", "empty.txt")])
+
+        threads = set(bot.threads)
+        check(await refused(inbox.start("harbor", new_id(), find)) == "bad_request" and set(bot.threads) == threads, "and no session is made for one")
+        await settle()
+        check(not log.turns and not bot.threads[T].messages and set(parked()) == before, "nothing is posted, kept or run")
+
+    print("\nA key in a file")
+    async with running() as log:
+        bot = new_bot()
+        keyed = [File(f"the key is {KEY}\n".encode(), "notes.txt"), File(f"API_KEY={KEY}\n".encode(), ".env"),
+                 File(make_docx([f"use {KEY}"]), "letter.docx")]
+        check(await AppInbox(bot).say(T, new_id(), WORDS, files=keyed) == SENT, "sent")
+        await settle()
+        prompt, copy = log.turns[0][1], bot.threads[T].messages[0]
+        check(KEY not in prompt and "API_KEY" in prompt and vault.has_entries(), "the session gets the name, the key is stored", prompt)
+        check([a.filename for a in copy.attachments] == ["notes.txt"] and KEY.encode() not in copy.attachments[0].data, "the copy has the text without it, and no other file")
+        check(".env, the bot took the keys out" in copy.content and "letter.docx, there was a key" in copy.content, "and says which are not there", copy.content)
+        check(mirror.words(copy.content).strip() == WORDS, "which is not something the owner said", mirror.words(copy.content))
+        check(KEY not in str(bot.posts.sent), "nothing repeats it")
+    check(KEY[8:30] not in str(log.events), "nor writes it down", log.events)
+
+    print("\nA file that may hold one")
+    for choice, goes in (("no", True), (None, False)):
+        async with running() as log:
+            bot = new_bot()
+            inbox, one, before = AppInbox(bot), new_id(), set(parked())
+            maybe = [FILES[0], File(f"api_key = \"{UNSURE}\"".encode(), "notes.txt")]
+            check(await inbox.say(T, one, WORDS, files=maybe) == HELD and not bot.threads[T].messages and set(parked()) == before, f"{choice}: held, and nothing is posted or parked yet")
+            if choice:
+                await secret_door.resolve_hold(bot, hold_id(), choice)
+            else:
+                await secret_door.expire_hold(bot, hold_id())
+            await settle()
+            check(len(log.turns) == goes and len(set(parked()) - before) == goes and not inbox._open, "answered: it goes on, with both" if goes else "dropped: with its files")
+            if goes:
+                copy = bot.threads[T].messages[0].attachments
+                check(UNSURE in log.turns[0][1] and [a.filename for a in copy] == [f.name for f in maybe], "whole for the session", log.turns[0][1])
+                check(copy[0].data == maybe[0].data and UNSURE.encode() not in copy[1].data, "and the copy is as careful as every file the bot posts", copy[1].data)
+
+    print("\nToo big for Discord")
+    async with running() as log:
+        bot = new_bot()
+        with patched(app_inbox, _DISCORD_FILE_BYTES=100):
+            check(await AppInbox(bot).say(T, new_id(), "", files=FILES[:1] + FILES[2:3]) == SENT, "sent")
+        await settle()
+        copy = bot.threads[T].messages[0]
+        check([a.filename for a in copy.attachments] == ["berths.csv"] and "berths.pdf, at" in copy.content and "too big for Discord" in copy.content, "the copy says so, with its size", copy.content)
+        check(Path(log.turns[0][0].pending_image_paths[0]).read_bytes() == FILES[0].data, "and the session has it")
+
+    print("\nDiscord refuses, or the disk is full")
+    async with running() as log:
+        bot = new_bot()
+        bot.threads[T].refuse_from = 0
+        before = set(parked())
+        check(await refused(AppInbox(bot).say(T, new_id(), WORDS, (), TWO, FILES)) == "unavailable" and set(parked()) == before, "nothing is left here")
+        bot.threads[T].refuse_from = None
+        with patched(attachments, take_in=AsyncMock(side_effect=OSError(28, WORDS))):
+            check(await refused(AppInbox(bot).say(T, new_id(), WORDS, (), TWO, FILES)) == "unavailable" and set(parked()) == before, "nor of a message that was half parked")
+        await settle()
+        check(not log.turns and not bot.threads[T].messages, "nor there")
 
 
 async def test_kept_pictures() -> None:
@@ -2231,7 +2354,7 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_kept_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_waiting, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_files, test_kept_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_waiting, test_who_said_it,
          test_start, test_start_anywhere, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

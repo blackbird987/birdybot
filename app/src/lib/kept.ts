@@ -1,20 +1,20 @@
 /*
  * What goes with a message that was not sent yet, by its id: the sound of voice
- * clips and the pictures. What goes with which text is the outbox's to know
+ * clips, the pictures and the files. What goes with which text is the outbox's to know
  * (outbox.ts). In IndexedDB, because localStorage only takes text, and too
  * little of it.
  */
 
 const DATABASE = "own-app";
-/** 1 had only the clips. */
-const VERSION = 2;
-const STORES = ["clips", "pictures"] as const;
+/** 1 had only the clips, and 2 no files. */
+const VERSION = 3;
+const STORES = ["clips", "pictures", "files"] as const;
 type Store = (typeof STORES)[number];
 
 /** As bytes and not as a Blob, which not every iPhone stores. Clips from version 1 are read like this too. */
 interface Kept {
   kind: string;
-  /** Of a picture as well. */
+  /** Of a picture or a file as well. */
   sound: ArrayBuffer;
 }
 

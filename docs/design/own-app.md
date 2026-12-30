@@ -195,14 +195,14 @@ Discord keeps working at every step.
    Discord thread.
    **Merge, discard and stop, built 2026-12-25** (same doc, "Merge, discard and
    stop"). **An inbox, "Later" and voice, built 2026-12-25** (`needs-you.md`, "Snooze",
-   and `app-server.md`, "Voice and pictures" and "Https"). **Starting a session in any project, typed
+   and `app-server.md`, "Voice, pictures and files" and "Https"). **Starting a session in any project, typed
    or spoken, and choosing mode, effort and model, built 2026-12-25** (`app-server.md`,
    "Mode, effort and model"). **An app to install on Android and on the Linux desktop,
    and devices managed in the app itself, built 2026-12-25** (`shells.md`, and
    `app-server.md`, "Devices"). **Installing the page from Chrome, built 2026-12-27**
    (section 4, "Client"). **Sending and seeing pictures, a session that opens at its latest
    answer, and folded prompts and steps, built 2026-12-28** (section 11, and
-   `app-server.md`, "Voice and pictures"). **One list instead of "Needs you", a sidebar on
+   `app-server.md`, "Voice, pictures and files"). **One list instead of "Needs you", a sidebar on
    a computer, a group "Waiting", and no more ways out to Discord, built 2026-12-28**
    (section 11, and `app-server.md`, "The two doors for a button" and "Older messages"):
    start a held session now, retry, continue a paused chain, close, branch, approve a

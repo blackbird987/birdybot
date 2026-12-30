@@ -46,7 +46,8 @@ function talk(): ThreadResponse {
   return {
     thread: TALK, events: r.events, next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
     latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, resting: null,
-    actions: NO_ACTIONS, item: null, family: null, waiting: [], interrupt: FREE, live_page: false, voice: true, settings: settings(), ...page,
+    actions: NO_ACTIONS, item: null, family: null, waiting: [], interrupt: FREE, live_page: false, voice: true, files: [],
+    settings: settings(), ...page,
   };
 }
 

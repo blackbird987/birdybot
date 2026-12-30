@@ -131,7 +131,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
 
   /** The words and then the rest. The id is in the address, so the bot can answer before it has read them. */
   async function upload<T extends SentResponse>(
-    path: string, text: string, { clips, pictures }: Parts, first: { [part: string]: unknown } = {},
+    path: string, text: string, { clips, pictures, files }: Parts, first: { [part: string]: unknown } = {},
   ): Promise<T> {
     const form = new FormData();
     // The first thing in it, so the bot knows what it is for before it reads the rest.
@@ -143,6 +143,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     // The clips first: a bot that can't listen says so before the pictures are on their way.
     for (const clip of clips) form.append("clip", clip);
     for (const picture of pictures) form.append("picture", picture);
+    for (const { data, name } of files) form.append("file", data, name);
     const response = await askAsDevice(path, { method: "POST", body: form }, UPLOAD_TIMEOUT);
     if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
@@ -153,7 +154,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     to: string, { id, text, settings, interrupt, rewords }: Outgoing, parts: Parts,
   ): Promise<SentResponse & { thread_id?: string }> {
     const opens = openedAt(parseRoute(to));
-    const more = parts.clips.length + parts.pictures.length > 0;
+    const more = parts.clips.length + parts.pictures.length + parts.files.length > 0;
     if (rewords) return tell(`threads/${to}/waiting/${rewords.message}`, { id, text, revision: rewords.revision });
     if (opens === null) {
       const how = interrupt && { interrupt };

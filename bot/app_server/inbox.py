@@ -98,6 +98,24 @@ class Picture:
 
 
 @dataclass(frozen=True)
+class File:
+    """Any other file the owner adds, with the name the phone gives it."""
+
+    data: bytes = field(repr=False)
+    name: str
+
+
+@dataclass(frozen=True)
+class FileKind:
+    """Files a session can use: the endings of their names, and how many bytes one
+    can have at the most. The app looks before it sends, the bot looks again."""
+
+    name: str
+    endings: tuple[str, ...]
+    most: int
+
+
+@dataclass(frozen=True)
 class Start:
     """The first message of a new session, and what that session is set to."""
 
@@ -106,6 +124,7 @@ class Start:
     about: str = ""  # what it is about, in a few words for whoever reads the thread
     clips: Sequence[Clip] = ()
     pictures: Sequence[Picture] = ()
+    files: Sequence[File] = ()
     settings: Settings = field(default_factory=dict)
 
 
@@ -170,10 +189,15 @@ class Inbox(Protocol):
     def hears(self) -> bool:
         """Whether the bot can write out what somebody says."""
 
+    @property
+    def file_kinds(self) -> tuple[FileKind, ...]:
+        """The files it takes."""
+
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = (), *, interrupt: bool = False) -> State:
+                  pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
+                  interrupt: bool = False) -> State:
         """Send ``text`` and then what is said in ``clips`` to a session as the
-        owner's words, with ``pictures``, all of it or nothing. Raises ``NotSent``.
+        owner's words, with ``pictures`` and ``files``, all of it or nothing. Raises ``NotSent``.
         ``interrupt``: stop what the session does now, instead of waiting for it."""
 
     async def change(self, thread_id: str, client_id: str, message: str, revision: int, text: str) -> State:

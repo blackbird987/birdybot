@@ -1,7 +1,7 @@
 import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { InterruptOffer, ThreadResponse } from "../contract";
-import { fakeId, NOW } from "../fixtures/build";
+import type { FileKind, InterruptOffer, ThreadResponse } from "../contract";
+import { fakeId, fileKinds, NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { busyHome, summaries } from "../fixtures/home";
 import { RESULTS_REPO } from "../fixtures/live";
@@ -9,13 +9,14 @@ import { App } from "./app";
 import { createClient } from "./lib/client";
 import { DataContext } from "./lib/data";
 import { createDevice, LoginContext } from "./lib/login";
-import { lostPicture } from "./lib/outbox";
+import { lostFile, lostPicture } from "./lib/outbox";
+import { MAX_FILES } from "./lib/files";
 import { MAX_PICTURE_BYTES, MAX_PICTURES, NoPicture, prepare } from "./lib/pictures";
 import { homeHref, newHref, threadHref } from "./lib/router";
 import { media } from "./test-media";
 import { fakeIndexedDB, fakeMicrophone } from "./test-voice";
 
-/** Pictures with a message, from the file that was picked up to what is sent to the bot. */
+/** Pictures and files with a message, from what was picked up to what is sent to the bot. */
 
 window.scrollTo = vi.fn() as typeof window.scrollTo;
 Element.prototype.scrollIntoView = vi.fn();
@@ -29,11 +30,15 @@ const down = () => Promise.reject(new TypeError("Failed to fetch"));
 interface Upload {
   path: string;
   parts: [string, string, string][];
+  /** Of the files, in order. */
+  names: string[];
 }
 let uploads: Upload[];
 let texts: unknown[];
 let reply: () => Answer | Promise<Answer>;
 let hears: boolean;
+/** The files the bot takes. One from before files does not say. */
+let kinds: FileKind[] | undefined;
 let busy: InterruptOffer | null;
 let database: ReturnType<typeof fakeIndexedDB>;
 /** The addresses of pictures that are shown. */
@@ -83,6 +88,7 @@ beforeEach(() => {
   urls = new Map();
   reply = () => sent;
   hears = true;
+  kinds = fileKinds;
   busy = null;
   gate = Promise.resolve();
   sizes = [[JPEG, 4000, 3000], [PNG, 1080, 2340], [GIF, 320, 200], [WEBP, 800, 600]];
@@ -127,7 +133,8 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
         return [name, part.type, (await read(part)).trimEnd()];
       }),
     );
-    uploads.push({ path: path.replace(/[0-9a-f]{32}/, "ID"), parts });
+    const names = init.body.getAll("file").map((part) => (part as File).name);
+    uploads.push({ path: path.replace(/[0-9a-f]{32}/, "ID"), parts, names });
     return reply();
   }
   if (init.method === "POST") {
@@ -135,9 +142,9 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
     return sent;
   }
   if (path === "home") return { body: busyHome };
-  if (path === `repos/${RESULTS_REPO}`) return { body: { ...(await fixtureData.repo(RESULTS_REPO)), voice: hears } };
+  if (path === `repos/${RESULTS_REPO}`) return { body: { ...(await fixtureData.repo(RESULTS_REPO)), voice: hears, files: kinds } };
   if (path.startsWith(`threads/${TALK.id}?`)) {
-    return { body: { ...((await fixtureData.thread(TALK.id, { limit: 300 })) as ThreadResponse), voice: hears, interrupt: busy } };
+    return { body: { ...((await fixtureData.thread(TALK.id, { limit: 300 })) as ThreadResponse), voice: hears, files: kinds, interrupt: busy } };
   }
   return refuse(404, "not_found", "The bot has nothing with this id.");
 }
@@ -168,6 +175,13 @@ const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("b
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const write = async (text: string) => fireEvent.change(await field(), { target: { value: text } });
 const fields = () => [...document.querySelectorAll<HTMLInputElement>("input[type=file]")];
+const paper = (says: string, name: string, type = "") => new File([bytes(says)], name, { type });
+const drop = (...files: File[]) =>
+  fireEvent.drop(document.body, { dataTransfer: { files, types: ["Files"], getData: () => "" } });
+/** The same for files. */
+const pickFiles = (...files: File[]) => fireEvent.change(fields()[2]!, { target: { files } });
+const rows = (name = "Files to send") =>
+  within(screen.getByRole("list", { name })).getAllByRole("listitem").map((row) => row.textContent);
 /** As if the picker of the system came back with these. */
 const pick = (...files: File[]) => fireEvent.change(fields()[0]!, { target: { files } });
 const shown = (name = "Pictures to send") => {
@@ -176,7 +190,7 @@ const shown = (name = "Pictures to send") => {
 };
 const ready = (count: number) =>
   waitFor(() => {
-    expect(screen.queryByText("Adding a picture")).toBeNull();
+    expect(screen.queryByText("Adding it")).toBeNull();
     expect(shown()).toBe(count);
   });
 const pictures = (upload: Upload | undefined) => upload?.parts.filter(([name]) => name === "picture").map(([, , says]) => says);
@@ -314,6 +328,7 @@ describe("pictures with a message", () => {
   });
 
   it("say why one was not added, and keep the others", async () => {
+    kinds = undefined;
     await enter();
     await write("Look");
     pick(file(`${JPEG}|one`), file("words", "notes.txt", "text/plain"), file(HEIC, "IMG_1.HEIC", "image/heic"), file(`${JPEG}|two`));
@@ -356,11 +371,11 @@ describe("pictures with a message", () => {
     await waitFor(() => expect(pictures(uploads[0])).toHaveLength(MAX_PICTURES));
     await open();
     weigh = () => 7_000_000;
-    pick(file(`${JPEG}|a`), file(`${JPEG}|b`), file(`${JPEG}|c`));
-    await ready(3);
+    pick(file(`${JPEG}|a`), file(`${JPEG}|b`), file(`${JPEG}|c`), file(`${JPEG}|d`));
+    await ready(4);
     await screen.findByText(/too much for one message/);
     expect(button("Send").disabled).toBe(true);
-    press("Remove picture 3");
+    press("Remove picture 4");
     expect(button("Send").disabled).toBe(false);
   });
 
@@ -431,30 +446,45 @@ describe("a message with pictures that did not get out", () => {
   });
 });
 
-describe("the ways to add a picture", () => {
+const clicks = () => vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
+
+describe("the ways to add something", () => {
   it("opens the files of a computer at once", async () => {
     await enter();
-    const opened = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
-    press("Add pictures");
-    expect(opened.mock.contexts).toEqual([fields()[0]]);
-    expect(screen.queryByRole("group", { name: "Add pictures from" })).toBeNull();
+    const opened = clicks();
+    press("Add pictures or files");
+    expect(opened.mock.contexts).toEqual([fields()[2]]);
+    expect(screen.queryByRole("group", { name: /^Add/ })).toBeNull();
     expect(fields().map((f) => [f.accept, f.multiple, f.getAttribute("capture")])).toEqual([
-      ["image/*", true, null], ["image/*", false, "environment"],
+      ["image/*", true, null], ["image/*", false, "environment"], ["", true, null],
     ]);
   });
 
-  it("asks on a phone whether to take one or to pick some", async () => {
+  it("asks on a phone whether to take a picture or to pick some, or a file", async () => {
     media((query) => query === "(pointer: coarse)");
     await enter();
-    const opened = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
-    press("Add pictures");
-    expect(button("Add pictures").getAttribute("aria-expanded")).toBe("true");
+    const opened = clicks();
+    press("Add pictures or files");
+    expect(button("Add pictures or files").getAttribute("aria-expanded")).toBe("true");
+    screen.getByRole("group", { name: "Add pictures or files from" });
     expect(opened).not.toHaveBeenCalled();
-    press("Camera");
+    for (const [at, way] of ["Camera", "Photos", "File"].entries()) {
+      if (at > 0) press("Add pictures or files");
+      press(way);
+    }
+    expect(opened.mock.contexts).toEqual([fields()[1], fields()[0], fields()[2]]);
+    expect(button("Add pictures or files").getAttribute("aria-expanded")).toBe("false");
+  });
+
+  it("offers only pictures when the bot is from before files", async () => {
+    kinds = undefined;
+    media((query) => query === "(pointer: coarse)");
+    await enter();
     press("Add pictures");
-    press("Photos");
-    expect(opened.mock.contexts).toEqual([fields()[1], fields()[0]]);
-    expect(button("Add pictures").getAttribute("aria-expanded")).toBe("false");
+    expect(within(screen.getByRole("group", { name: "Add pictures from" })).getAllByRole("button")).toHaveLength(2);
+    expect(fields()).toHaveLength(2);
+    drop(paper("plain", "notes.txt", "text/plain"));
+    await screen.findByText("Only pictures can go with a message.");
   });
 
   const clipboard = (files: File[], data: Record<string, string> = {}) => ({
@@ -489,6 +519,112 @@ describe("the ways to add a picture", () => {
     await ready(1);
     // Words that are dragged into the field are none of this.
     expect(fireEvent.drop(await field(), { dataTransfer: clipboard([], { "text/plain": "hi" }) })).toBe(true);
+  });
+});
+
+describe("files with a message", () => {
+  const bubble = () => within(screen.getByRole("region", { name: "Sent from here" }));
+
+  it("go as they are, under their own names and after the pictures", async () => {
+    await enter();
+    await write("Look at these");
+    pickFiles(paper("%PDF-1.4", "Berths of March.pdf", "application/pdf"), paper("a,b", "berths.csv", "text/csv"));
+    await waitFor(() => expect(rows()).toEqual(["Berths of March.pdf, 8 B", "berths.csv, 3 B"]));
+    pick(file(`${JPEG}|one`));
+    await ready(1);
+    press("Send");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]!.path).toBe(`threads/${TALK.id}/voice/ID`);
+    expect(uploads[0]!.parts.map(([name, , says]) => [name, says])).toEqual([
+      ["text", "Look at these"], ["picture", "2560x1920 one at 0,0 2560x1920"], ["file", "%PDF-1.4"], ["file", "a,b"],
+    ]);
+    expect(uploads[0]!.names).toEqual(["Berths of March.pdf", "berths.csv"]);
+    await waitFor(() => expect(database.files.size).toBe(0));
+  });
+
+  it("start a session too", async () => {
+    await enter();
+    goTo(newHref(RESULTS_REPO));
+    await waitFor(() => expect(fields()).toHaveLength(3));
+    pickFiles(paper("x = 1", "code.py"));
+    await waitFor(() => expect(rows()).toEqual(["code.py, 5 B"]));
+    reply = () => ({ body: { state: "sent", at: NOW, thread_id: TALK.id } });
+    press("Send");
+    await waitFor(() => expect(uploads).toHaveLength(1));
+    expect(uploads[0]!.parts.map(([name]) => name)).toEqual(["start", "file"]);
+  });
+
+  it("are pictures when that is what they are, and code when a phone takes it for a video", async () => {
+    await enter();
+    pickFiles(file(PNG, "berths.png", "image/png"), file(JPEG, "camera", ""), paper("let a = 1", "a.ts", "video/mp2t"), paper("A=1", ".env.local"));
+    await ready(2);
+    expect(rows()).toEqual(["a.ts, 9 B", ".env.local, 3 B"]);
+  });
+
+  it("are refused by name when the bot can't take them", async () => {
+    await enter();
+    const large = paper("x", "all.log");
+    Object.defineProperty(large, "size", { value: 3 * 1024 * 1024 });
+    const gone = paper("x", "gone.txt");
+    gone.arrayBuffer = () => Promise.reject(new DOMException("", "NotReadableError"));
+    drop(paper("x", "song.mp3", "audio/mpeg"), paper("MZ", "tool.exe"), large, paper("", "empty.txt"), gone);
+    const notice = await screen.findByText(/song\.mp3/);
+    expect(notice.textContent).toBe(
+      '"song.mp3" was not added: the bot can\'t read this kind of file. "tool.exe" was not added: the bot can\'t read this kind of file. '
+      + '"all.log" is 3.0 MB, and a text file can be 1 MB at most. "empty.txt" is empty, so it was not added. '
+      + '"gone.txt" can\'t be read on this device, so it was not added.',
+    );
+    expect(button("Send").disabled).toBe(true);
+    expect(screen.queryByRole("list", { name: "Files to send" })).toBeNull();
+  });
+
+  it("stop at ten, and at what one message can hold", async () => {
+    await enter();
+    pickFiles(...Array.from({ length: MAX_FILES + 1 }, (_, nr) => paper("x", `${nr}.txt`)));
+    await screen.findByText(/10 files is the most/);
+    expect(rows()).toHaveLength(MAX_FILES);
+    press("Remove 9.txt");
+    expect(screen.queryByText(/10 files is the most/)).toBeNull();
+    const pdf = (name: string) => new File([new Uint8Array(13_000_000)], name);
+    pickFiles(pdf("a.pdf"));
+    await screen.findByRole("button", { name: "Remove a.pdf" });
+    press("Remove 0.txt");
+    expect(button("Send").disabled).toBe(false);
+    pickFiles(pdf("b.pdf"));
+    await screen.findByText(/This is 24\.8 MB, too much for one message/);
+    expect(button("Send").disabled).toBe(true);
+    press("Remove b.pdf");
+    expect(button("Send").disabled).toBe(false);
+  });
+
+  it("are still there after the page was closed, and can be taken out of what did not get out", async () => {
+    reply = down;
+    await enter();
+    pickFiles(paper("one", "one.txt"), paper("two", "two.txt"));
+    await waitFor(() => expect(database.files.size).toBe(2));
+    await enter();
+    expect(rows()).toHaveLength(2);
+    press("Send");
+    within(await screen.findByRole("region", { name: "Not sent" })).getByText("2 files");
+    await enter();
+    expect(rows("Files")).toEqual(["one.txt, 3 B", "two.txt, 3 B"]);
+    database.files.clear();
+    fireEvent.click(bubble().getByRole("button", { name: "Try again" }));
+    await screen.findByText(lostFile(1, 2));
+    await open();
+    fireEvent.click(bubble().getByRole("button", { name: "Remove one.txt" }));
+    fireEvent.click(bubble().getByRole("button", { name: "Remove two.txt" }));
+    expect(screen.queryByRole("region", { name: "Sent from here" })).toBeNull();
+    expect(uploads).toHaveLength(1);
+  });
+
+  it("say so in a browser that stores nothing", async () => {
+    vi.stubGlobal("indexedDB", { open: () => { throw new Error("Not here"); } });
+    await enter();
+    pickFiles(paper("one", "one.txt"));
+    await screen.findByText(/It is lost when you close this page/);
+    press("Send");
+    await waitFor(() => expect(uploads[0]?.names).toEqual(["one.txt"]));
   });
 });
 

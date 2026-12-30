@@ -1,5 +1,8 @@
-import { Camera, ImageOff, ImagePlus, Images, LoaderCircle, X } from "lucide-react";
+import { Camera, FileText, ImageOff, ImagePlus, Images, LoaderCircle, Paperclip, X } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
+import type { FileKind } from "../../contract";
+import type { Attached } from "../lib/files";
+import { bytes } from "../lib/format";
 import { LoginContext, useOutbox } from "../lib/login";
 import { NOT_ADDING } from "../lib/outbox";
 import type { Picture } from "../lib/pictures";
@@ -7,32 +10,39 @@ import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
 /*
- * Pictures that go with a message: picked, taken, pasted or dropped. The outbox
- * makes them ready (lib/pictures.ts), and they wait in the draft like voice
- * clips do.
+ * Pictures and files that go with a message: picked, taken, pasted or dropped.
+ * The outbox makes them ready (lib/pictures.ts and lib/files.ts), and they wait
+ * in the draft like voice clips do.
  */
 
-const NONE: readonly Picture[] = [];
+const NONE: readonly never[] = [];
 
-/** The pictures in the draft of `to`, and adding more. */
-export function usePictures(to: string) {
+/** The pictures and files in the draft of `to`, and adding more. `kinds`: the files the bot takes, see `Outbox`. */
+export function useAttached(to: string, kinds: readonly FileKind[]) {
   const outbox = use(LoginContext)?.outbox;
   const { count, notice } = useOutbox((from) => from.adding(to), NOT_ADDING);
   return {
-    pictures: useOutbox((from) => from.draftPictures(to), NONE),
+    pictures: useOutbox<readonly Picture[]>((from) => from.draftPictures(to), NONE),
+    files: useOutbox<readonly Attached[]>((from) => from.draftFiles(to), NONE),
     /** How many are being made ready. */
     adding: count,
     /** Why something was not added, or null. */
     notice,
-    add: (files: readonly File[]) => outbox?.addPictures(to, files),
-    remove: (pictureId: string) => outbox?.dropPicture(to, pictureId),
+    add: (files: readonly File[]) => outbox?.add(to, files, kinds),
+    removePicture: (pictureId: string) => outbox?.dropPicture(to, pictureId),
+    removeFile: (fileId: string) => outbox?.dropFile(to, fileId),
   };
 }
 
-/** The button for it, and what it opens. On a phone it is asked which of the two: one field does not offer both on every Android. */
-export function usePicker(add: (files: readonly File[]) => void) {
+/**
+ * The button for it, and what it opens. On a phone it is asked which of them:
+ * one field does not offer them all on every Android. `takesFiles`: more than
+ * pictures.
+ */
+export function usePicker(add: (files: readonly File[]) => void, takesFiles: boolean) {
   const photos = useRef<HTMLInputElement>(null);
   const camera = useRef<HTMLInputElement>(null);
+  const files = useRef<HTMLInputElement>(null);
   const [asks, setAsks] = useState(false);
   const pick = (field: HTMLInputElement | null) => {
     setAsks(false);
@@ -40,7 +50,6 @@ export function usePicker(add: (files: readonly File[]) => void) {
   };
   const field = {
     type: "file",
-    accept: "image/*",
     hidden: true,
     onChange: ({ currentTarget }: { currentTarget: HTMLInputElement }) => {
       add([...(currentTarget.files ?? [])]);
@@ -48,28 +57,36 @@ export function usePicker(add: (files: readonly File[]) => void) {
       currentTarget.value = "";
     },
   } as const;
+  const what = takesFiles ? "Add pictures or files" : "Add pictures";
+  const ways = [
+    ["Photos", Images, photos],
+    ["Camera", Camera, camera],
+    ...(takesFiles ? [["File", FileText, files] as const] : []),
+  ] as const;
   const button = (
     <Button
       variant="icon"
-      aria-label="Add pictures"
+      aria-label={what}
       aria-expanded={asks}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => {
         if (window.matchMedia?.("(pointer: coarse)").matches) setAsks((before) => !before);
-        else pick(photos.current);
+        else pick((takesFiles ? files : photos).current);
       }}
       className={cn("rounded-full [&>svg]:size-5", asks && "bg-white/12 text-foreground")}
     >
-      <ImagePlus aria-hidden />
+      {takesFiles ? <Paperclip aria-hidden /> : <ImagePlus aria-hidden />}
     </Button>
   );
   const choice = (
     <>
-      <input ref={photos} {...field} multiple />
-      <input ref={camera} {...field} capture="environment" />
+      <input ref={photos} {...field} accept="image/*" multiple />
+      <input ref={camera} {...field} accept="image/*" capture="environment" />
+      {/* Not which ones: Android greys out every file it has no type for, like a log or code. */}
+      {takesFiles && <input ref={files} {...field} multiple />}
       {asks && (
-        <div role="group" aria-label="Add pictures from" className="flex gap-1.5 px-2 pt-2">
-          {([["Photos", Images, photos], ["Camera", Camera, camera]] as const).map(([name, Icon, from]) => (
+        <div role="group" aria-label={`${what} from`} className="flex flex-wrap gap-1.5 px-2 pt-2 *:min-w-fit">
+          {ways.map(([name, Icon, from]) => (
             <Button
               key={name}
               onMouseDown={(event) => event.preventDefault()}
@@ -150,6 +167,43 @@ export const PicturesLine = ({ pictures }: { pictures: readonly Picture[] }) => 
   </p>
 );
 
+/** `2 files`, or the name of the only one. */
+export const FilesLine = ({ files }: { files: readonly Attached[] }) => (
+  <p className="mt-0.5 flex items-center gap-1.5 text-[0.9375rem] text-muted-foreground">
+    <FileText aria-hidden className="size-4 shrink-0" />
+    <span className="min-w-0 wrap-anywhere">{files.length === 1 ? files[0]!.name : `${files.length} files`}</span>
+  </p>
+);
+
+/** The files of a message that are on this device. */
+export const FileRows = ({ files, label, remove }: {
+  files: readonly Attached[];
+  label: string;
+  remove?: (fileId: string) => void;
+}) => (
+  <ul aria-label={label} className="space-y-1">
+    {files.map(({ id, name, bytes: size }) => (
+      <li key={id} className="flex min-h-11 items-center gap-2 rounded-xl bg-white/8 ps-3">
+        <FileText aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 flex-1 py-1.5 text-[0.9375rem] leading-snug wrap-anywhere">
+          {name}, <span className="whitespace-nowrap">{bytes(size)}</span>
+        </span>
+        {remove && (
+          <button
+            type="button"
+            aria-label={`Remove ${name}`}
+            className="grid size-11 shrink-0 place-items-center"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => remove(id)}
+          >
+            <X aria-hidden className="size-4" />
+          </button>
+        )}
+      </li>
+    ))}
+  </ul>
+);
+
 const tile = "grid size-18 shrink-0 place-items-center overflow-hidden rounded-xl bg-white/8";
 
 /** Those that are on this device. `adding`: how many more are coming. */
@@ -182,7 +236,7 @@ export const Previews = ({ pictures, label, adding = 0, remove }: {
     {Array.from({ length: adding }, (_, at) => (
       <li key={at} className={tile}>
         <LoaderCircle aria-hidden className="size-5 text-muted-foreground motion-safe:animate-spin" />
-        <span className="sr-only">Adding a picture</span>
+        <span className="sr-only">Adding it</span>
       </li>
     ))}
   </ul>

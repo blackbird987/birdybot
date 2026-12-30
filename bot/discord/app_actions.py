@@ -41,6 +41,7 @@ from bot.app_server.model import INBOX_FOR
 from bot.app_server.offers import ItemAction
 from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
 from bot.discord.access import AccessResult
+from bot.discord.app_files import AppFile
 from bot.engine import live_state, missed, peer_questions, pending, quiet, recap, steering, waiting, watches
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
@@ -104,6 +105,7 @@ class _Send:
     interrupt: bool = False   # stop what runs, once the door let it through
     # Here and not on disk: a message on hold that is dropped takes them along.
     pictures: Sequence[Picture] = field(default=(), repr=False)
+    files: Sequence[AppFile] = field(default=(), repr=False)
     task: asyncio.Task | None = None
     held: bool = False
     # The owner answered the hold, maybe before ``say`` heard it was opened.

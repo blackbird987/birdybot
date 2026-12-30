@@ -293,6 +293,21 @@ export interface HomeResponse extends ActiveSessions {
   settings: Settings;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
+  /** The files that can go with a message. A bot from before files has no list. */
+  files: FileKind[];
+}
+
+/** One sort of file. What is in it decides in the end: the bot looks at that when it has it. */
+export interface FileKind {
+  /** In a few words, like "text file". */
+  name: string;
+  /** What its name ends with, in small letters and with the dot. */
+  endings: string[];
+  /**
+   * How many bytes one can have.
+   * @asType integer
+   */
+  most: number;
 }
 
 export interface ArchiveEntry {
@@ -364,6 +379,8 @@ export interface RepoResponse extends ActiveSessions {
   settings: Settings | null;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
+  /** The files that can go with a message. A bot from before files has no list. */
+  files: FileKind[];
 }
 
 /** Newer than `after`, older than `before`, or with neither the newest page. */
@@ -569,6 +586,8 @@ export interface ThreadResponse {
   live_page: boolean;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
+  /** The files that can go with a message. A bot from before files has no list. */
+  files: FileKind[];
 }
 
 /**
@@ -1045,7 +1064,7 @@ export interface SentResponse {
  */
 export type StartAbout = { kind: "new" } | { kind: "page" } | { kind: "row"; card: string; row: string };
 
-/** The first part of the form that starts a session with voice or pictures, as JSON. */
+/** The first part of the form that starts a session with voice, pictures or files, as JSON. */
 export interface Opening extends ChosenSettings {
   about: StartAbout;
 }

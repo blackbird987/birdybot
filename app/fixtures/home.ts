@@ -2,7 +2,7 @@ import type {
   ActiveSessions, ArchiveEntry, BranchEntry, FamilyDone, FamilySummary, HomeResponse, LiveSession, RepoResponse, RepoSummary, ThreadState, ThreadSummary, WaitingItem,
 } from "../contract";
 import { type Groups, groupSessions, isFamilyActive, roundIn, waitingGroup } from "../src/lib/sessions";
-import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW } from "./build";
+import { daysAgo, fakeId, fileKinds, hoursAgo, minutesAgo, NOW } from "./build";
 import { BOOKLET, branched, liveMembers, members, parents, thread } from "./families";
 import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
@@ -194,6 +194,7 @@ export const busyHome: HomeResponse = {
   repos,
   settings: settings(),
   voice: true,
+  files: fileKinds,
 };
 
 export const emptyHome: HomeResponse = {
@@ -211,6 +212,7 @@ export const emptyHome: HomeResponse = {
   repos: [],
   settings: settings(),
   voice: true,
+  files: fileKinds,
 };
 
 const branches: Record<string, BranchEntry[]> = {
@@ -236,6 +238,7 @@ export interface RepoPage extends ActiveSessions {
   live_page: RepoResponse["live_page"];
   settings: RepoResponse["settings"];
   voice: boolean;
+  files: RepoResponse["files"];
 }
 
 /** One project's page with its whole archive. The client cuts that into pages. */
@@ -272,6 +275,7 @@ export function repoPage(name: string): RepoPage | null {
     // One that the bot does not know any more, only what was done in it.
     settings: name === BLANK_REPO ? null : settings(),
     voice: true,
+    files: fileKinds,
   };
 }
 
