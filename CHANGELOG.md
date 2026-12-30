@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.75, Sessions send no usage statistics and no mail (2026-12-30)
+
 ### Changed
 - **Claude Code no longer sends usage statistics or crash reports from the sessions the bot starts.** Nothing here needed them. To turn them back on, put the settings in `.env` with an empty value (see `.env.example`).
 - **A session cannot send mail through the Gmail connector.** Sending, replying and forwarding are closed in every mode, because a mail is always a draft first. Reading and drafting are left open.
