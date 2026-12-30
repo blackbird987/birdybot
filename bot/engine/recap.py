@@ -1258,8 +1258,8 @@ def _still_asks(store, channel_id: str) -> bool:
     if channel_id in choices.open_offers(store):
         return True
     ref = waiting.index_from_store(store).threads.get(channel_id)
-    last = waiting.last_turn_of(store, ref.session_id if ref else None)
-    return bool(last is not None and last.needs_input)
+    last = store.latest_instance_for_session(ref.session_id if ref else None)
+    return bool(last is not None and last.needs_input and not last.nothing_new)
 
 
 async def branch_resolved(ctx, *, keep_open: bool = False, at: float | None = None) -> None:

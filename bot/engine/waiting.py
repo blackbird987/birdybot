@@ -404,15 +404,6 @@ class _Ctx:
                            hidden=self.dormant(repo))
 
 
-def last_turn_of(store, session_id: str | None):  # noqa: ANN001, ANN201
-    """The newest run of a session that is a turn and had news, or None."""
-    if not session_id:
-        return None
-    return next((i for i in _snapshot(lambda: store.list_instances(all_=True))
-                 if i.session_id == session_id and i.origin not in _NOT_A_TURN
-                 and not i.nothing_new), None)
-
-
 def _finished(inst) -> float | None:  # noqa: ANN001
     return _epoch(getattr(inst, "finished_at", None) or getattr(inst, "created_at", None))
 

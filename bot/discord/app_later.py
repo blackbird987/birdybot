@@ -44,13 +44,14 @@ class AppLater(AppActions):
         self._check(thread_id)
         if (earlier := self._earlier(thread_id, client_id)) is not None:
             return earlier
-        done = await self.put_off(client_id, [thread_id], until)
+        done = await self.put_off(client_id, [thread_id], until, seen=True)
         if not done.put:
             raise NotSent("stale", f"{done.stayed[0].why}, so there is nothing to put off.")
         return SENT
 
     async def put_off(self, client_id: str, thread_ids: Sequence[str], until: float | None, *,
-                      when_short: bool = False) -> PutOff:
+                      when_short: bool = False, seen: bool = False) -> PutOff:
+        """``seen``: the page it was tapped on only offers this for what asks."""
         self._check_ready()
         tids = list(dict.fromkeys(thread_ids))
         if not 0 < len(tids) <= MANY_MAX:
@@ -68,7 +69,7 @@ class AppLater(AppActions):
         if until is not None and not now < until <= snooze.latest(now):
             raise NotSent("bad_request", f"Pick a time that is still to come, at most {snooze.MAX_DAYS} days away.")
         # Nothing is awaited from here to the store.
-        stayed = self._not_now(tids, now, back=until is None)
+        stayed = self._not_now(tids, now, back=until is None, seen=seen)
         put = [tid for tid in tids if tid not in stayed]
         if not put:
             return PutOff((), tuple(stayed.values()))
@@ -103,7 +104,7 @@ class AppLater(AppActions):
                                          for tid in tids if tid not in held),
                       max(held.values(), default=None))
 
-    def _not_now(self, tids: Sequence[str], now: float, *, back: bool) -> dict[str, Stayed]:
+    def _not_now(self, tids: Sequence[str], now: float, *, back: bool, seen: bool) -> dict[str, Stayed]:
         """Those that can't be put off, or not be had back. One look at the bot for all."""
         stay: dict[str, Stayed] = {}
         for tid in tids:
@@ -117,8 +118,12 @@ class AppLater(AppActions):
             return stay
         cap = self._look(now)
         rests = resting.sort_out(cap)
+        # One that is put off already asks as well: this gives it another time.
+        off: list[waiting.WaitingItem] = []
         asks = {item.thread_id for item in waiting.collect(
-            self._bot._store, cap.threads, now=now, git=_ANY_BRANCH, also=rests.asks, inbox_for=INBOX_FOR)}
+            self._bot._store, cap.threads, now=now, git=_ANY_BRANCH, also=rests.asks, inbox_for=INBOX_FOR,
+            snoozed=off)}
+        asks |= {item.thread_id for item in off}
         for tid in tids:
             why = None
             if tid in stay:
@@ -127,8 +132,7 @@ class AppLater(AppActions):
                 why = offers.WORKING
             elif tid in rests.starts or (tid in rests.waits and tid not in asks):
                 why = offers.BY_ITSELF
-            elif len(tids) > 1 and tid not in asks:
-                # For one, the page it was tapped on has just shown that it asks.
+            elif not seen and tid not in asks:
                 why = "Nothing in it waits for you"
             if why:
                 stay[tid] = Stayed(tid, self._title(tid), why)

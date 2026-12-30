@@ -100,14 +100,18 @@ WORKING = "It is working"
 BY_ITSELF = "It goes on by itself"
 
 
+def goes_on(offered: ThreadOffers) -> bool:
+    """A start or a wait of its own is still to come, so there is no Close."""
+    return "stop_waiting" in offered.can or "start_now" in offered.can
+
+
 def why_open(offered: ThreadOffers, *, busy: bool, target: str) -> str | None:
     """Why a session is not closed now, for whoever asked. None: it can be."""
     if busy:
         return WORKING
     if "close" not in offered.can:
         # A start or a wait that is still to come, or its branch on the way in.
-        return BY_ITSELF if "stop_waiting" in offered.can or "start_now" in offered.can else (
-            "Its branch is being merged or discarded")
+        return BY_ITSELF if goes_on(offered) else "Its branch is being merged or discarded"
     return None if offered.can["close"] == target else "Something changed in it in the meantime"
 
 

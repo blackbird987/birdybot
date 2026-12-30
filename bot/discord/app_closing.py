@@ -115,7 +115,7 @@ class AppClosing(AppMarks):
         if record is None or record["state"] in (_DOING, _DONE):
             raise NotSent("stale", _TOO_LATE)
         if record["state"] == _UNDONE:
-            return tuple(record["threads"])
+            return tuple(record["back"])
         quiet.note_owner_seen(store)
         # One that was closed again meanwhile, in Discord, is not this close's any more.
         mine = [tid for tid in record["threads"] if self._is_of(tid, record)]
@@ -123,10 +123,10 @@ class AppClosing(AppMarks):
             raise NotSent("stale", _TOO_LATE)
         for tid in mine:
             owner_marks.put(store, tid, persist=False, closed_at=record["threads"][tid])
-        owner_marks.put_closing(store, client_id, record | {"state": _UNDONE, "left": []}, persist=False)
+        owner_marks.put_closing(store, client_id, record | {"state": _UNDONE, "left": [], "back": mine}, persist=False)
         store.save(wait=True)
         waiting.notify_changed()
-        return tuple(record["threads"])
+        return tuple(mine)
 
     def tick(self) -> None:
         """Once a minute, from the loop that saves. Never waited for, and never two
@@ -266,4 +266,4 @@ class AppClosing(AppMarks):
         if "close" in offered.can:
             return offered.can["close"]
         # Something new is planned in it, or its branch is on the way in.
-        return None if "stop_waiting" in offered.can or "start_now" in offered.can else ""
+        return None if offers.goes_on(offered) else ""

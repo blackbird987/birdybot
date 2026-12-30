@@ -15,11 +15,13 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401
 
+import ast
 import asyncio
 import shutil
 import sys
 import time
 import traceback
+from pathlib import Path
 from types import SimpleNamespace
 
 import test_app_inbox as base
@@ -167,6 +169,15 @@ async def test_carried_out() -> None:
         check(calls == [T, OTHER], "one that goes wrong does not hold up the next", calls)
 
 
+async def test_every_minute() -> None:
+    print("\nIn the loop of the bot")
+    tree = ast.parse((Path(__file__).resolve().parents[1] / "bot" / "app.py").read_text(encoding="utf-8"))
+    loop = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == "auto_save_loop")
+    mine = [n for n in ast.walk(loop) if isinstance(n, ast.Try) and "app_inbox.tick()" in ast.unparse(n)]
+    check([ast.unparse(line) for n in mine for line in n.body] == ["app_inbox.tick()"],
+          "a save or a notice that fails does not hold it up", [ast.unparse(n) for n in mine])
+
+
 async def test_newer() -> None:
     print("\nSomething newer")
     async with running():
@@ -200,6 +211,16 @@ async def test_newer() -> None:
             owner_marks.put(bot._store, T, closed_at=time.time() + 1)   # what Close in Discord does
             await carried(inbox)
             check(calls == [] and await refused(inbox.undo_close(one)) == "stale", "closed in Discord meanwhile: done, and not twice")
+
+        bot, inbox, runs = world(third=True)
+        one = new_id()
+        with handled() as calls:
+            await inbox.close(one, [ToClose(T, runs[T]), ToClose(THIRD, runs[THIRD])])
+            in_discord = time.time() + 1
+            owner_marks.put(bot._store, T, closed_at=in_discord)
+            check(await inbox.undo_close(one) == (THIRD,) and closed_at(bot) == in_discord and closed_at(bot, THIRD) is None,
+                  "one of two closed in Discord: Undo has the other back, and says so")
+            check(await inbox.undo_close(one) == (THIRD,), "and says the same to an app that lost the answer")
 
         bot, inbox, runs = world()
         with handled() as calls:
@@ -284,7 +305,7 @@ async def test_many() -> None:
         check(len(await inbox.undo_close(one)) == 300 and closed_at(bot, many[-1]) is None, "and undone")
 
 
-TESTS = [test_undo, test_carried_out, test_newer, test_several, test_disk, test_many]
+TESTS = [test_undo, test_carried_out, test_every_minute, test_newer, test_several, test_disk, test_many]
 
 
 async def main() -> None:

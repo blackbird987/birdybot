@@ -16,6 +16,7 @@ import shutil
 import sys
 import time
 import traceback
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -102,6 +103,13 @@ async def test_stays() -> None:
         check(again.put == (THIRD,) and len(again.stayed) == 3, "an app that lost the answer gets the same ones", again)
         none = await inbox.put_off(two := new_id(), [T, OTHER], until)
         check(not none.put and bot._store.get_app_send(two) is None, "when none can be, nothing is written")
+        alone = await inbox.put_off(new_id(), [OTHER], until)
+        check(not alone.put and [s.why for s in alone.stayed] == ["Nothing in it waits for you"] and bot._store.get_snooze(OTHER) is None,
+              "picked alone it says so too", alone)
+        store = bot._store
+        store.add_wake("Go on", THIRD, (datetime.now(UTC) + timedelta(hours=2)).isoformat(), reason="the numbers are in")
+        check((await inbox.put_off(new_id(), [THIRD], until + 60)).put == (THIRD,) and store.get_snooze(THIRD)["until"] == until + 60,
+              "one that is put off gets another time, also when it goes on by itself as well")
         check(await refused(inbox.put_off(new_id(), [], until)) == "bad_request"
               and await refused(inbox.put_off(new_id(), [str(n) for n in range(app_later.MANY_MAX + 1)], until)) == "bad_request", "none, and too many")
         check(await refused(inbox.put_off(new_id(), [THIRD, OTHER], time.time() + 15 * 86_400)) == "bad_request", "nor longer than two weeks")
