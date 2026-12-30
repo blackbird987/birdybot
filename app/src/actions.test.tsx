@@ -39,7 +39,8 @@ function talk(): ThreadResponse {
   return {
     thread: TALK, events: r.events, next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
     latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, resting: null,
-    actions: NO_ACTIONS, item: null, family: null, live_page: false, voice: true, settings: settings(), ...page,
+    actions: NO_ACTIONS, item: null, family: null, waiting: [], interrupt: null, live_page: false, voice: true, files: [],
+    settings: settings(), ...page,
   };
 }
 
@@ -117,6 +118,70 @@ const wake: RestingItem = {
 const item = (kind: string, change: Partial<WaitingItem> = {}): WaitingItem => ({
   kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, target: null, hidden: false,
   actions: [], about: [], stamp: null, busy: false, ...change,
+});
+
+describe("what an answer offers", () => {
+  it("has its plan built and shipped with one tap, and is left like after a message", async () => {
+    page = { actions: can({ build_and_ship: "q-1", tldr: "q-1" }) };
+    await enter();
+    tap("Build & ship");
+    await isAt(homeHref());
+    expect(told).toEqual([{ path, id: ID, action: "build_and_ship", target: "q-1", message_id: null }]);
+  });
+
+  it("gets a short version below it, and you stay to read that", async () => {
+    page = { actions: can({ tldr: "q-1" }) };
+    await enter();
+    tap("Short version");
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "tldr", target: "q-1", message_id: null }]));
+    await news();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("shows neither on another answer than the one they are about", async () => {
+    page = { actions: can({ build_and_ship: "q-2", tldr: "q-2" }) };
+    await enter();
+    noButton("Build & ship");
+    noButton("Short version");
+  });
+
+  it("goes past the check that stopped a chain", async () => {
+    page = { actions: can({ continue_anyway: "q-1" }), item: item("chain_paused", { thread_id: TALK.id, detail: "The check could not be done" }) };
+    await enter();
+    expect(card("Going on").textContent).toContain("A check stopped the chain");
+    tap("Continue anyway");
+    await isAt(homeHref());
+    expect(told).toEqual([{ path, id: ID, action: "continue_anyway", target: "q-1", message_id: null }]);
+  });
+
+  it("is noted as one that got past everything, then its kind, and then there is nothing to tap", async () => {
+    page = { actions: can({}, { missed: { "q-1": null } }) };
+    answer = () => {
+      const kind = told.length === 1 ? null : "too_narrow";
+      page = { actions: can({}, { missed: { "q-1": { id: "m-1", kind } } }) };
+      return sent();
+    };
+    await enter();
+    expect(screen.queryByText(/^Noted/)).toBeNull();
+    tap("More about this answer");
+    tap("This got past everything");
+    await says("Noted: this got past everything");
+    noButton("This got past everything");
+    fireEvent.click(await screen.findByRole("button", { name: "Too narrow" }));
+    await says("Noted: this got past everything (too narrow)");
+    noButton("Too narrow");
+    noButton("Bug");
+    expect(told).toEqual([
+      { path, id: ID, action: "missed", target: "q-1", message_id: null },
+      { path, id: ID, action: "missed_narrow", target: "m-1", message_id: null },
+    ]);
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("has nothing more to it with a bot that does not say so", async () => {
+    await enter();
+    noButton("More about this answer");
+  });
 });
 
 describe("a session that waits by itself", () => {

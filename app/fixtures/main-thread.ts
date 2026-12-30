@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, minutesAgo, NO_ACTIONS, recorder } from "./build";
+import { choices, fakeId, fileKinds, minutesAgo, NO_ACTIONS, recorder } from "./build";
 import { BOOKLET, branched } from "./families";
 import { sketches } from "./pictures";
 import { settings } from "./settings";
@@ -68,7 +68,8 @@ r.add(235, "result", verifyOk, {
   meta: { Cost: "$0.8815", Duration: "8m 55s", Turns: "19", Mode: "build", Branch: "work/t-902" },
 }, { msg: 1013, run: "t-904" });
 r.add(234, "file", "The day of the clock change, before and after", {
-  files: [{ name: "clock-change-before-after.png", size: 184_320 }, { name: "westkade-2026.csv", size: 61_944 }],
+  files: [{ name: "clock-change-before-after.png", size: 184_320 }, { name: "westkade-2026.csv", size: 61_944, open: "text" },
+    { name: "sluice-report.docx", size: 30_208, open: "save" }, { name: "from-before.log" }],
   pictures: sketches("wide", null),
 }, { msg: 1014 });
 
@@ -147,7 +148,17 @@ export const mainThread: ThreadResponse = {
   actions: { ...NO_ACTIONS, stop: "t-906" },
   item: null,
   family: null,
+  waiting: [{
+    id: "5b1c", revision: 0, since: minutesAgo(4), text: "Leave the wind term out for the harbors behind the dyke.", button: null,
+    attachments: [{ name: "dyke-map.pdf", size: 212_400, kind: "file" }], by: null, client_id: null,
+    state: "waiting", can: ["send_now", "change", "cancel_waiting"],
+  }, {
+    id: "5b1d", revision: 0, since: minutesAgo(2), text: "And run the comparison over last winter too.", button: null,
+    attachments: [], by: null, client_id: null, state: "waiting", can: ["send_now", "change", "cancel_waiting"],
+  }],
+  interrupt: { allowed: true, why: null, lost: ["Build & ship ends at build and does not go on by itself."] },
   live_page: true,
   voice: true,
+  files: fileKinds,
   settings: settings({ mode: "build" }),
 };

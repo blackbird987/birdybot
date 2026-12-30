@@ -22,7 +22,7 @@ from typing import Any
 
 from bot.app_server import offers
 from bot.app_server.branches import Git
-from bot.app_server.capture import Capture, Run
+from bot.app_server.capture import Capture, Message, Run
 from bot.app_server.events import LogIndex, Page
 from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
@@ -34,6 +34,7 @@ from bot.engine.snooze import SHORT_LIST
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
 from bot.platform.formatting import short_model_label
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
+from bot.platform.redact import redact_secrets
 
 TITLE_CHARS = 140
 LINE_CHARS = 200
@@ -683,7 +684,27 @@ class World:
             "item": self._public_item(item, tid) if item and tid not in self._live else None,
             "family": self._family(tid), "actions": self._actions(tid),
             "settings": self._settings(self._threads[tid]),
+            "waiting": [self._message(m) for m in self._cap.messages if m.thread_id == tid],
+            "interrupt": self._interrupt(tid),
         }
+
+    def _message(self, message: Message) -> dict:
+        return {
+            "id": message.id, "revision": message.revision, "since": message.since,
+            "text": redact_secrets(message.words)[:offers.MESSAGE_CHARS], "button": message.button,
+            "attachments": [
+                {"name": plain_line(str(a.get("name") or ""), LINE_CHARS), "size": a.get("size"),
+                 "kind": a.get("kind") or "file"} for a in message.attachments],
+            "by": plain_line(message.by, LINE_CHARS) if message.by else None,
+            "client_id": message.client_id, "message_id": message.post_id,
+            "state": "changing" if message.changing else "next" if message.sent_now else "waiting",
+            "can": list(offers.for_message(self._cap, message)),
+        }
+
+    def _interrupt(self, tid: str) -> dict | None:
+        """Whether a new message may stop what has this thread. None: nothing has it."""
+        found = self._cap.interrupts.get(tid)
+        return found and {"allowed": found.allowed, "why": found.why or None, "lost": list(found.lost)}
 
     def _settings(self, of: ThreadRef | None = None) -> dict:
         """What a session is set to and could be, or a new one without ``of``."""
@@ -750,6 +771,7 @@ class World:
             "can": {what: about for what, about in found.can.items()
                     if what != "close" or self._states[tid] != "closed"},
             "open": [plain_line(line, LINE_CHARS) for line in found.open], "answers": found.answers,
+            "missed": {run: mark and {"id": mark.id, "kind": mark.kind} for run, mark in found.missed.items()},
         }
 
     def _later(self, tid: str) -> dict | None:

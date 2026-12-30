@@ -10,7 +10,7 @@ import { HeldChoices, heldText } from "./held";
 import { More } from "./more";
 import { Slide } from "./motion";
 import { Panel, Section } from "./panel";
-import { PicturesLine } from "./pictures";
+import { FilesLine, PicturesLine } from "./pictures";
 import { ProjectMark } from "./project";
 import { statusOf, StatusIcon } from "./status";
 import { Button, buttonVariants } from "./ui/button";
@@ -48,7 +48,7 @@ export const useOnItsWay = (): readonly OnItsWay[] => useOutbox<readonly OnItsWa
 function Stuck({ message }: { message: Addressed }) {
   const outbox = use(LoginContext)?.outbox;
   const note = useSentNote();
-  const { id, to, title, repo, text, clips, pictures, state, problem } = message;
+  const { id, to, title, repo, text, clips, pictures, files, state, problem } = message;
   const held = state === "held";
   const status = statusOf(held ? "waiting" : "failed");
   return (
@@ -62,6 +62,7 @@ function Stuck({ message }: { message: Addressed }) {
           {text !== "" && <p className="mt-0.5 line-clamp-2 text-[0.9375rem] text-muted-foreground wrap-anywhere">{text}</p>}
           {clips.length > 0 && <ClipsLine clips={clips} />}
           {pictures.length > 0 && <PicturesLine pictures={pictures} />}
+          {files.length > 0 && <FilesLine files={files} />}
           <p className="mt-1.5 flex items-start gap-1.5 text-sm text-medium">
             <StatusIcon status={status} hidden className="mt-[0.1875rem] size-3.5" />
             <span className="min-w-0 wrap-anywhere">{held ? heldText(message) : (problem ?? UNKNOWN)}</span>

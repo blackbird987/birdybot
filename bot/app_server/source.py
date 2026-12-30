@@ -25,6 +25,7 @@ from bot.app_server.live_page import LivePages
 from bot.app_server.model import INBOX_FOR, World, public_usage
 from bot.app_server.resting import sort_out
 from bot.engine import waiting
+from bot.store.file_store import FileStore
 from bot.store.picture_store import PictureStore
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,7 @@ USAGE_WAIT_SECS = 0.5
 class Source:
     def __init__(
         self, *, capture: Callable[[], Capture], store: Any, history_file: Path, events_file: Path,
-        pictures: PictureStore,
+        pictures: PictureStore, files: FileStore,
         usage: Callable[[], Awaitable[Iterable[Any]]], world_secs: float = WORLD_SECS,
     ) -> None:
         self._capture = capture
@@ -56,6 +57,7 @@ class Source:
         self._usage_task: asyncio.Task | None = None
         self.events = EventReader(events_file)
         self.pictures = pictures
+        self.files = files
         self.live_pages = LivePages()
 
     def run(self, fn: Callable[..., T], *args: Any) -> asyncio.Future[T]:

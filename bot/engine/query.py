@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import secrets
 from typing import TYPE_CHECKING
 
 from bot import config, vault
@@ -15,8 +14,8 @@ from bot.engine import (
     lifecycle,
     live_state,
     nothing_new,
-    pending as pending_mod,
     sessions as sessions_mod,
+    steering,
     usage_brake,
 )
 from bot.engine.directives import choices
@@ -25,13 +24,11 @@ from bot.platform.recording import record_prompt
 from bot.platform.formatting import (
     collapse_bot_directives,
     format_elapsed,
-    queued_button_specs,
     resolver_running_button_specs,
     strip_verify_blocks,
 )
 from bot.engine.cmd_state import (
     NO_REPO_MSG,
-    _get_channel_lock,
     budget_warning,
     refuse_if_over_budget,
 )
@@ -51,93 +48,6 @@ log = logging.getLogger(__name__)
 
 
 # --- Query ---
-
-async def _enqueue_with_pending_ui(
-    ctx: RequestContext, prompt: str,
-    *,
-    callback_action: str | None = None,
-    callback_instance_id: str | None = None,
-    callback_source_msg_id: str | None = None,
-) -> pending_mod.PendingPrompt | None:
-    """Register an interactive 'Queued' entry if the channel lock is held.
-
-    Returns the PendingPrompt on success (caller must skip normal run
-    if ``pending.handled_by_steer`` is set after acquiring the lock), or
-    None if no pending UI was needed (lock was free).
-
-    When ``callback_action`` is set, the pending represents a button-callback
-    dispatch instead of a raw user prompt — Steer re-invokes the callback
-    rather than prepending the steering header to text.
-    """
-    lock = _get_channel_lock(ctx.channel_id)
-    if not lock.locked():
-        return None
-    active_iid = ctx.runner.active_instance_for_session(ctx.session_id)
-    supports_steer = (
-        ctx.runner.provider.supports_steer and active_iid is not None
-    )
-    pending_id = secrets.token_hex(4)
-    msg_id = await ctx.messenger.send_text(
-        ctx.channel_id,
-        "Queued — will run after current task.",
-        buttons=queued_button_specs(pending_id, supports_steer),
-        silent=True,
-    )
-    # Without a visible embed there are no buttons to click — fall back to
-    # the old silent-queue behavior rather than register a ghost entry.
-    if not msg_id:
-        return None
-    return pending_mod.register(
-        channel_id=ctx.channel_id,
-        session_id=ctx.session_id,
-        prompt_text=prompt if callback_action is None else "",
-        message_id=str(msg_id),
-        active_instance_id=active_iid,
-        pending_id=pending_id,
-        platform=ctx.platform,
-        repo_name=ctx.repo_name,
-        user_id=ctx.user_id,
-        user_name=ctx.user_name,
-        is_owner=ctx.is_owner,
-        callback_action=callback_action,
-        callback_instance_id=callback_instance_id,
-        callback_source_msg_id=callback_source_msg_id,
-        source=ctx.source,
-        continues=ctx.cut_off_id,
-    )
-
-
-async def _finish_pending_on_acquire(
-    ctx: RequestContext, pending: pending_mod.PendingPrompt | None,
-) -> bool:
-    """Called after acquiring the channel lock. Returns True if the caller
-    should skip executing (because Steer handled it or it was cancelled).
-    """
-    if pending is None:
-        return False
-    # Steer already triggered — it kills the prior run, spawns the new one
-    # itself, and marks handled_by_steer. Normal lock-holder path bails out.
-    if pending.handled_by_steer:
-        return True
-    if pending.cancelled:
-        pending_mod.clear(pending.id)
-        return True
-    # Normal path: delete the embed, run the prompt
-    if pending.message_id:
-        try:
-            await ctx.messenger.delete_message(
-                ctx.channel_id, pending.message_id,
-            )
-        except Exception:
-            pass
-    # Re-check after the await — Cancel/Steer can fire during delete_message
-    # and flip these flags.  Honor the user's click rather than racing past it.
-    if pending.handled_by_steer or pending.cancelled:
-        pending_mod.clear(pending.id)
-        return True
-    pending_mod.clear(pending.id)
-    return False
-
 
 async def on_text(ctx: RequestContext, text: str) -> None:
     """Handle a plain text message — run as query."""
@@ -188,7 +98,10 @@ async def on_text(ctx: RequestContext, text: str) -> None:
             except Exception:
                 log.debug("Failed to re-post resolver-running buttons", exc_info=True)
             return
-        text = f"{_merge_context_prefix(pm_meta)}\n{text}"
+        prefix = f"{_merge_context_prefix(pm_meta)}\n"
+        text = f"{prefix}{text}"
+        if ctx.own is not None:
+            ctx.own.before = f"{prefix}{ctx.own.before}"
     # A tapped choice is a label the session wrote, not something the person
     # typed, so it never short-circuits into a repo command. A replay can be a
     # tapped choice that waited (replay_queue.replay_source), so neither does it.
@@ -205,19 +118,17 @@ async def _run_query(
     `fast_repo_commands` lets a typed message that is really a repo command
     be answered without starting a session; only typed text asks for it.
     """
-    lock = _get_channel_lock(ctx.channel_id)
-    pending = await _enqueue_with_pending_ui(ctx, prompt)
-    async with lock:
-        if await _finish_pending_on_acquire(ctx, pending):
+    async with steering.turn(ctx, prompt) as turn:
+        if not turn.runs:
             return
-        if fast_repo_commands and await _try_fast_repo_command(ctx, prompt):
+        if fast_repo_commands and turn.plain and await _try_fast_repo_command(ctx, turn.prompt):
             return
         # Double-checked locking: re-read session_id after acquiring lock
         if not ctx.session_id and ctx.resolve_session_id is not None:
             fresh = ctx.resolve_session_id()
             if fresh:
                 ctx.session_id = fresh
-        await _execute_query(ctx, prompt)
+        await _execute_query(ctx, turn.prompt)
 
 
 def _replay_entry(ctx: RequestContext, prompt: str) -> dict:
@@ -239,6 +150,7 @@ def _replay_entry(ctx: RequestContext, prompt: str) -> dict:
 
 
 async def _execute_query(ctx: RequestContext, prompt: str) -> None:
+    asked = prompt  # before anything is put in front of it for the session
     # Block spawns during reboot drain. Active-session overlap is no longer
     # rejected here — the per-channel lock + Queued embed handle it visibly.
     spawn_err = ctx.runner.check_spawn_allowed(ctx.started_by_person)
@@ -492,7 +404,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     finalized = False
     try:
         try:
-            result = await ctx.runner.run(
+            result = lifecycle.stopped_before_start(ctx, inst) or await ctx.runner.run(
                 inst, on_progress=on_progress, on_stall=on_stall,
                 context=ctx.effective_context,
                 on_recovery=on_recovery,
@@ -500,6 +412,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             )
         finally:
             heartbeat_task.cancel()
+        steering.keep_unheard(ctx, inst, asked, result)
 
         if result.interrupted:
             lifecycle.finalize_run(ctx, inst, result)
@@ -512,11 +425,16 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
 
         # Update thinking message to show completion
         elapsed_str = format_elapsed(asyncio.get_event_loop().time() - start_time)
-        icon = "✅" if not result.is_error else "❌"
+        shown = ("✅", "done", "finished")
+        if result.killed_intentionally:
+            shown = lifecycle.killed_words(result)
+        elif result.is_error:
+            shown = ("❌", "done", "failed")
+        icon, word, state = shown
         try:
             await lifecycle.edit_progress(
-                ctx.messenger, handle, f"{icon} {escaped} done ({elapsed_str})",
-                "failed" if result.is_error else "finished", inst.id,
+                ctx.messenger, handle, f"{icon} {escaped} {word} ({elapsed_str})".lstrip(),
+                state, inst.id,
             )
         except Exception:
             pass
@@ -544,6 +462,10 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
                 await lifecycle.bind_thread_session(ctx, inst, result.session_id)
             except Exception:
                 log.exception("Failed to bind session for %s", inst.id)
+        elif result.killed_intentionally:
+            # Stopped in its very first turn: without this the next message starts
+            # a session that knows nothing of it. Only ever fills a gap.
+            await lifecycle.backfill_thread_session(ctx, inst)
 
         # Usage limit: schedule auto-retry instead of showing normal failure
         if await lifecycle.schedule_cooldown_retry(ctx, inst, result):
@@ -629,8 +551,10 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             # The raw result text is passed so the directive can be parsed, and so
             # a promise to report back with nothing armed can be nudged once.
             # Images that failed to post ride along so the session finds out.
-            await lifecycle.check_wake_request(ctx, inst, final_text=result.result_text,
-                                               image_failures=image_failures)
+            # Not for a run somebody stopped: what it promised was stopped with it.
+            if not result.killed_intentionally:
+                await lifecycle.check_wake_request(ctx, inst, final_text=result.result_text,
+                                                   image_failures=image_failures)
     except asyncio.CancelledError:
         # Shutdown cancelled the turn. A finished run is recorded with its real
         # outcome; one still running is marked interrupted, as run_instance does.

@@ -124,6 +124,11 @@ async def spawn_from(
         await ctx.messenger.send_text(ctx.channel_id, "Instance not found.")
         return None
 
+    # A message took this thread over between two runs of the same turn.
+    if cmd_state.interrupted(ctx.channel_id):
+        log.info("spawn_from: %s in %s was interrupted, nothing is started", source_id, ctx.channel_id)
+        return None
+
     # Defensive duplicate-spawn guard: catches paths that bypassed the
     # per-channel lock contract (e.g. unlocked cooldown retry, auto_fix chain
     # step, future regressions).  The lock is the primary defense; this is

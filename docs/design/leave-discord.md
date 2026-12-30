@@ -46,8 +46,8 @@ file, put it in the place of the old one, and never ask the disk to finish. The 
   has to keep the bad file next to it, take the last copy that does read (`state.bak`, written today and read by
   nothing) and tell the owner how old it is. When no copy reads either: do not start, and leave the files alone.
 
-**Then the phone. Status: built 2026-12-30, and the two answers from the phone are still open** (`app-server.md`, "Pings"
-and "The share address"). Two answers only the owner's phone can give, and build 3 depends on them, so they come early. No
+**Then the phone. Status: built 2026-12-30. The test ping shows on the owner's phone since that day; whether the app is in
+the share menu is still open** (`app-server.md`, "Pings" and "The share address"). Two answers only the owner's phone can give, and build 3 depends on them, so they come early. No
 public page that sends a real test push could be found.
 1. The road for a ping, complete, without any rule about when: keys and encryption with the library that is already there
    (`cryptography`; RFC 8291 and 8292), sent with httpx. The browser's push service (Google's for Chrome) only sees an
@@ -193,8 +193,8 @@ survive a restart.
 
 ## Build 3. Pings, and sharing to the app
 
-Status: points 2, 3, 6 and 7 built 2026-12-30. Points 4 and 5 moved to the first build after the answer from the phone, and
-point 1 is only for when the phone says no.
+Status: built 2026-12-30 (v0.102.74), live the same day. Points 4 and 5 wait for the owner's answer about the share menu and
+go in the first build after it. The phone said yes to pings, so point 1 is not needed.
 
 1. The phone said no to the test of build 0: this build becomes a count on the app's icon and a sound while the app is open,
    if the phone allows those, and pings stay with Discord until there is another road. No answer yet: go on.
@@ -246,6 +246,8 @@ no way around the policy.
 
 ## Build 4. Steering a session that is at work
 
+Status: built 2026-12-30.
+
 1. While a session works, the message field offers two ways: "Send after this" (today's behaviour) and "Interrupt now" (what
    Steer does in Discord, 35 times since 12 November). Steer's code moves out of the Discord layer into one function both
    call.
@@ -265,6 +267,24 @@ no way around the policy.
    a written list of what is left out on purpose.
 
 Done when: scripted runs show interrupt, wait, change, cancel and both orders of a race (the run ends as the owner taps).
+
+**As built (30 December), where it differs from the above** (`kill-steer.md`, and `app-server.md`, "What a lost phone can do"):
+- **"Send now" on one that waits interrupts too**, and that one goes first, whatever waited before it. The others keep
+  their order behind it.
+- **No interrupt in a release or a merge.** Those are not stopped halfway: the message waits and the session says why. An
+  interrupt in any other step of a chain ends that chain, with a line in the conversation and no ping.
+- **Words the session had not heard yet stay in front.** When a run is stopped before it read what started it, those words
+  go along with the next message. In Discord too.
+- A waiting message of a guest is shown and cannot be changed.
+- Only the latest answer offers Build & ship and the short version, and the short version only when the answer did not
+  fit on its card in Discord. "This got past everything" is on every finished one.
+- **Discord takes code files and diffs as well now**, because there is one list of kinds for both. Files over Discord's own
+  size limit and `.env` files reach the session and are only named in Discord.
+- A file a session sent is copied as it goes out, 27 MB each and 2 GB together at most, for 90 days. Pages (HTML, SVG) can
+  only be saved and never open in the app. The installed apps cannot save a file, only show a text.
+- The list of point 7 is in `scripts/test_app_parity.py`; `--list` prints what the app does not have. It has a part of
+  its own, `NO_PLAN`, for **what no build here takes**: Done, the whole log, a branch's changes, the names of stored keys,
+  `/fleet`, sessions from the PC, `/context`. Read that before Discord goes, and after build 5 when the real use is counted.
 
 ## Build 5. Answers written for the app, and answering in fewer taps
 

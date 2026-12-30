@@ -496,7 +496,7 @@ def case_gates(tmp: Path) -> None:
     async def during_run() -> list[str]:
         m = _Messenger()
         ctx = _ctx(store, m, source="choice_tap", cid="busy-1")
-        lock = query._get_channel_lock("busy-1")
+        lock = cmd_state._get_channel_lock("busy-1")
         await lock.acquire()
         task = asyncio.create_task(query.on_text(ctx, "User picked: B"))
         for _ in range(20):

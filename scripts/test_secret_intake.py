@@ -678,7 +678,47 @@ async def test_attachments() -> None:
     py = FakeAtt(12, "env.py", b"import os\n")
     msg = FakeMessage("x", attachments=[py])
     door = await secret_door.screen_message(bot, msg, OWNER)
-    check(not msg.deleted and py.reads == 0, "env.py is left alone")
+    check(not msg.deleted and not door.consumed and door.sanitized == {12: "import os\n"},
+          "env.py is code to read and not an env file")
+
+    print("files from the own app")
+    channel = SimpleNamespace(id=100, name="t", send=_noop_send)
+
+    async def screened(*files, text="see file"):
+        reset_vault()
+        bot = FakeBot()
+
+        async def resume(_door):
+            raise AssertionError("nothing was on hold")
+        door = await secret_door.screen_app(bot, channel, OWNER, text, (), files, resume=resume, on_drop=lambda: None)
+        return bot, door
+
+    bot, door = await screened(FakeAtt(20, "notes.md", f"the key is {OPENAI}\n".encode()),
+                               FakeAtt(21, "plan.docx", _docx(f"token {GITHUB} end")),
+                               FakeAtt(22, "tide.py", f'KEY = "{ANTHROPIC}"\n'.encode()),
+                               FakeAtt(23, "a.pdf", b"%PDF"))
+    check(all(value not in str(door.sanitized) + door.text for value in (OPENAI, GITHUB, ANTHROPIC))
+          and set(door.sanitized) == {20, 21, 22} and len(vault.list_entries()) == 3,
+          "a key in a text, a Word and a code file is stored and taken out")
+    bot, door = await screened(FakeAtt(24, ".env", body))
+    check(24 in door.consumed and "STRIPE_API_KEY" in door.env_summary and OPENAI not in door.env_summary
+          and "STRIPE_API_KEY" in {e["name"] for e in vault.list_entries()}, "a .env from the app: names only, values stored")
+    named = FakeAtt(25, f"{OPENAI}.txt", b"hello")
+    await screened(named)
+    check(OPENAI not in named.filename and named.filename.endswith(".txt") and vault.list_entries(),
+          "a key in the name of a file is taken out of it")
+    # A second file that can't be read sends nothing at all, so nothing may be kept of the first.
+    reset_vault()
+    bot = FakeBot()
+    try:
+        await secret_door.screen_app(bot, channel, OWNER, f"use {GITHUB}", (), [
+            FakeAtt(26, "notes.md", f"the key is {OPENAI}\n".encode()), FakeAtt(27, "holiday.ts", b"G@\x00\xff\x01" * 90),
+        ], resume=_noop_send, on_drop=lambda: None)
+        refused = ""
+    except attachments.Unreadable as problem:
+        refused = str(problem)
+    check("holiday.ts" in refused and not vault.list_entries() and not bot.messenger.all_text,
+          "one file that can't be read: refused with nothing stored and nothing posted")
 
 
 async def _noop_send(*_a, **_kw):
@@ -1617,8 +1657,10 @@ async def test_guest_routes() -> None:
     check((root / "engine/step_spawn.py").read_text().count(guarded.format("source.vault_eligible")) == 2, "chain steps and resolvers re-check for a guest")
     check(guarded.format("inst.vault_eligible") in (root / "engine/instance_cmds.py").read_text(), "/retry re-checks for a guest")
     check(guarded.format("inst.vault_eligible") in (root / "app.py").read_text(), "a cooldown retry re-checks for a guest")
-    interactions_src = (root / "discord/interactions.py").read_text()
-    check("bot._guest_access(pending.user_id, channel_id)" in interactions_src, "Steer on a guest's prompt keeps the guest's access")
+    # What Steer runs is the turn that already waits, with the rights it came with
+    # (scripts/test_steering.py shows it). It must never build a new one.
+    check("RequestContext(" not in (root / "engine/steering.py").read_text()
+          and "_ctx(" not in (root / "engine/steering.py").read_text(), "Steer on a guest's prompt keeps the guest's access")
     usage = (root / "discord/usage_gate.py").read_text()
     check('"is_owner": ctx.is_owner' in usage, "the usage queue stores who asked")
     base = (root / "platform/base.py").read_text()

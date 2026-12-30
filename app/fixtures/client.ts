@@ -2,7 +2,7 @@ import type { MoreAction, PictureInfo, RestingItem, SnoozedItem, ThreadActions, 
 import type { AppData } from "../src/lib/data";
 import { roundIn } from "../src/lib/sessions";
 import { answerEvents } from "./answer-thread";
-import { choices, fakeId, LOG_STARTED, NO_ACTIONS, NOW, recorder } from "./build";
+import { choices, fakeId, fileKinds, LOG_STARTED, NO_ACTIONS, NOW, recorder } from "./build";
 import { devices } from "./devices";
 import { ANSWER_THREAD, members } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
@@ -79,7 +79,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
     resting, item,
-    family: null, live_page: false, voice: true, settings: settings(),
+    family: null, waiting: [], interrupt: null, live_page: false, voice: true, files: fileKinds, settings: settings(),
   };
 }
 
@@ -130,6 +130,7 @@ export const fixtureData: AppData = {
     const { pictures } = (events.find((e) => e.id === event)?.data ?? {}) as { pictures?: PictureInfo[] };
     return sketch(pictures?.find((p) => p.at === at));
   },
+  file: async () => new Blob(["day,hour,level\n2026-10-25,02,1.84\n2026-10-25,02,1.79\n"], { type: "text/plain" }),
   async family(parentId, { round, cursor: from }) {
     const family = familyOf(parentId);
     if (!family || family.parent.id !== parentId) return null;

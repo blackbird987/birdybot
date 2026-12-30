@@ -36,6 +36,8 @@ from bot import config  # noqa: E402
 from bot.claude.types import LIMIT_WAIT  # noqa: E402
 from bot.discord import orchestrator, spawn_colors  # noqa: E402
 from bot.discord.forums import ForumManager, ThreadInfo  # noqa: E402
+from bot.engine import commands, steering  # noqa: E402
+from bot.engine.pending import Own  # noqa: E402
 from bot.scheduler import Scheduler  # noqa: E402
 
 config.ORCH_AUTO_RESUME = True
@@ -241,6 +243,25 @@ async def a_chain_next_to_a_plain_child(w: World) -> None:
     check("then it wakes, once", len(heard(w)) == 1, heard(w))
     check("with both, and how the chain ended", "Spawn wave complete: 2/2 children back" in heard(w)[0]
           and merged(w) in heard(w)[0], heard(w))
+
+
+@case
+async def the_owner_interrupts_a_child(w: World) -> None:
+    """What ``steering.may_interrupt`` says about it: the parent hears of the answer to
+    the owner's message, and nothing of the run that made room for it."""
+    await spawn(w, [HANG])
+    await w.hanging()
+    can = steering.may_interrupt(steering.Bot(w.store, w.runner, w.messenger), "101",
+                                 w.bot.info("101").session_id)
+    check("it says that another session waits", any("Another session waits" in t for t in can.lost), can.lost)
+    w.cli([["say", "Done it your way."]])
+    ctx = w.bot.ctx("101")
+    ctx.own, ctx.interrupt_now = Own("do it another way"), True
+    await commands.on_text(ctx, "do it another way")
+    await w.bot._after_turn(ctx, "101")
+    await w.idle()
+    prompt = once(w, "1/1 children back", "Done it your way.")
+    check("not that it was stopped", "KILLED" not in prompt, prompt[:1500])
 
 
 @case

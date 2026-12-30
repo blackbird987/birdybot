@@ -14,8 +14,8 @@ export interface Clip {
  * FORM_BYTES in bot/app_server/web.py), and the bytes leave room for the text.
  */
 export const MAX_CLIPS = 10;
-/** For the clips and the pictures together. */
-export const MAX_BYTES = 19_000_000;
+/** For the clips, the pictures and the files together. */
+export const MAX_BYTES = 24_000_000;
 /** For one clip. */
 export const MAX_SECONDS = 10 * 60;
 

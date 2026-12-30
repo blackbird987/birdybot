@@ -6,6 +6,7 @@ import type {
 import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { olderItems } from "./older";
 import { useKept, usePageMemory } from "./pages";
+import { withoutWaiting } from "./queue";
 import type { PicturePlace, RowPlace, Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
@@ -32,6 +33,8 @@ export interface AppData {
   older(id: string, before: string | null): Promise<OlderResponse | null>;
   /** Rejects with what is wrong when it can't be had, see lib/gallery.ts. */
   picture(threadId: string, place: PicturePlace): Promise<Blob>;
+  /** A file the bot sent, by its place in `files`. Rejects like `picture`. */
+  file(threadId: string, place: PicturePlace): Promise<Blob>;
   devices(): Promise<DevicesResponse>;
 }
 
@@ -288,7 +291,11 @@ export function useThread(id: string): Loaded<ThreadView | null> {
 
   const events = page?.events;
   const live = page?.live ?? null;
-  const logged = useMemo(() => settleRuns(foldThread(events ?? []), live), [events, live]);
+  const waiting = page?.waiting;
+  const logged = useMemo(
+    () => withoutWaiting(settleRuns(foldThread(events ?? []), live), waiting ?? []),
+    [events, live, waiting],
+  );
   const items = useMemo(() => {
     if (inLog || !old) return logged;
     // What came in while the first page was read can be in both.

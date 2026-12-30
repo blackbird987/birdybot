@@ -71,9 +71,9 @@ def refused(what, *args) -> str:
 
 
 def code_of(file: Path) -> str:
-    """Without comments: those may name what the code must not do. "image/*" starts none."""
+    """Without comments: those may name what the code must not do. "image/*" and "*/*" start none."""
     text = file.read_text(encoding="utf-8")
-    return re.sub(r"(?<!\w)/\*.*?\*/|(?<![:\"'/])//[^\n]*", "", text, flags=re.S)
+    return re.sub(r"(?<![\w*])/\*.*?\*/|(?<![:\"'/])//[^\n]*", "", text, flags=re.S)
 
 
 # --- 1. the rules -------------------------------------------------------------
@@ -144,12 +144,14 @@ def test_android() -> None:
     }.items():
         check(name, line in code)
     chooser = code.split("boolean onShowFileChooser(", 1)[1].split("public boolean onConsoleMessage", 1)[0]
-    check("pictures only for the bot's own page", "view != web || !Links.isOwn(address, view.getUrl())" in chooser)
+    check("files only for the bot's own page", "view != web || !Links.isOwn(address, view.getUrl())" in chooser)
     check("an earlier question is answered before the next", chooser.index("picked(null)") < chooser.index("picking = callback"))
     check("the page always hears how it ended", code.count("picking = null;") == 1
-          and "callback.onReceiveValue(pictures)" in code.split("picking = null;", 1)[1][:80]
+          and "callback.onReceiveValue(files)" in code.split("picking = null;", 1)[1][:80]
           and "picked(null);" in code.split("void drop()", 1)[1].split("\n    }\n", 1)[0]
           and code.count("startActivityForResult(") == 2)
+    check("only a field for pictures gets the picker with nothing else", 'pictures ? "image/*" : "*/*"' in code
+          and 'allMatch(one -> one.startsWith("image/"))' in code and "asked.length > 0" in code)
     check("a picker can't give it a file of our own", '!"content".equals(one.getScheme())' in code)
 
 
@@ -192,7 +194,7 @@ def test_same() -> None:
     check("the page's button opens this app", f'PACKAGE = "{APP_ID}"' in link and "intent://pair?" in link and "scheme=ownapp;" in link)
     screens = (DESKTOP / "local" / "page.html").read_text(encoding="utf-8") + (DESKTOP / "local" / "page.js").read_text(encoding="utf-8")
     spoken = " ".join(re.sub(r"</?code>", "", screens).split())
-    here_only = {"app_name", "no_app_for_link", "no_app_for_pictures"}
+    here_only = {"app_name", "no_app_for_link", "no_app_to_pick"}
     missing = [name for name, text in texts.items() if name not in here_only
                and not all(part.strip() in spoken for part in text.replace("\\'", "'").split("\\n"))]
     check("the same words on the own screens", not missing, str(missing))

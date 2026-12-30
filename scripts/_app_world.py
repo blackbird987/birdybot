@@ -29,9 +29,9 @@ from types import SimpleNamespace
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
-from bot.app_server.events import Page, PictureRef
+from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
-    ACTIONS, HELD, SENT, Action, Clip, Closed, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
@@ -40,12 +40,15 @@ from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, owner_marks, peer_questions, snooze, waiting
+from bot.engine import live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
 from bot.engine.branch_actions import announce_branch_action
+from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
+from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log
+from bot.store.file_store import FileStore
 from bot.store.picture_store import PictureStore
 from bot.store.records import DeployState
 from bot.store.state import StateStore
@@ -64,10 +67,13 @@ class Stage:
         self.folder, self.now = folder, now
         self.store = StateStore(folder / "state.json", folder / "results")
         self.projects: dict[str, ForumProject] = {}
-        self.runner = SimpleNamespace(tracked_ids=frozenset())
+        self.runner = SimpleNamespace(
+            tracked_ids=frozenset(), provider=SimpleNamespace(supports_steer=True),
+            active_instance_for_channel=lambda _tid: None, active_instance_for_session=lambda _sid: None)
         self.history_file = folder / "history.jsonl"
         self.log_file = folder / "events.db"
         self.pictures = PictureStore(folder / "pictures")
+        self.files = FileStore(folder / "files")
         self.usage: list[AccountUsage] = []
         self.desk = capture.Desk()   # what the Discord layer would say of itself
         self._ids = 0
@@ -77,6 +83,11 @@ class Stage:
         self._announced: list[Callable[[], None]] = []
         self._old_queue = config.USAGE_QUEUE_FILE
         config.USAGE_QUEUE_FILE = folder / "queue.json"
+        self._old_waiting = config.PENDING_PROMPTS_FILE
+        config.PENDING_PROMPTS_FILE = folder / "waiting.json"
+        self._nobody_waits()
+        self._old_data = config.DATA_DIR   # the list of what got past everything
+        config.DATA_DIR = folder
         self._old_vault = config.VAULT_DIR
         config.VAULT_DIR = folder / "vault"
         # Else the list has what this machine runs. Two of these are one model.
@@ -93,9 +104,18 @@ class Stage:
             over()
         event_log.stop()
         self.pictures.stop()
+        self.files.stop()
         live_state._entries.clear()
+        self._nobody_waits()
         config.USAGE_QUEUE_FILE, config.VAULT_DIR = self._old_queue, self._old_vault
+        config.PENDING_PROMPTS_FILE, config.DATA_DIR = self._old_waiting, self._old_data
         config.MODEL_CHOICES, config.CHECKOUT_ROOT = self._old_models, self._old_root
+
+    @staticmethod
+    def _nobody_waits() -> None:
+        pending._by_id.clear()
+        pending._by_channel.clear()
+        _channel_locks.clear()
 
     # --- Building blocks ---
 
@@ -200,6 +220,10 @@ class Stage:
         """``data.pictures`` of an event: a copy of each, with its place in the event."""
         return [kept.data(at) for at, data in pictures if (kept := self.pictures.keep(data))]
 
+    def keep_files(self, *files: tuple[int, bytes]) -> list[dict]:
+        """``data.copies``, the same for files that are no picture."""
+        return [kept.data(at) for at, data in files if (kept := self.files.keep(data))]
+
     def track(self, *ids: str) -> None:
         self.runner.tracked_ids |= frozenset(ids)
 
@@ -211,6 +235,18 @@ class Stage:
         if stalled:
             live_state.stalled(inst.id)
         live_state._entries[inst.id].started_at = self.now - ago
+
+    def takes(self, tid: str, source: str = "user_message") -> None:
+        """A turn has the thread, so a message to it waits."""
+        _get_channel_lock(tid).holder = Holder(source=source)
+
+    def waits(self, tid: str, words: str, ago: float, **fields: object) -> pending.PendingPrompt:
+        """A message behind that turn. ``own`` for more of what is known about it."""
+        own = pending.Own(words, **fields.pop("own", {}))
+        entry = pending.register(tid, self.info(tid)[1].session_id, own.prompt, own=own, repo_name=self.info(tid)[0],
+                                 **{"user_name": "owner", "source": "user_message"} | fields)
+        entry.created_at = self.now - ago
+        return entry
 
     def in_flight(self, inst: Instance) -> None:
         """A merge or discard of its branch that goes on for as long as the stage does."""
@@ -271,7 +307,7 @@ class Stage:
 
     def source(self, world_secs: float = 0.0) -> Source:
         return Source(capture=self.look, store=self.store, history_file=self.history_file,
-                      events_file=self.log_file, usage=self.read_usage, pictures=self.pictures,
+                      events_file=self.log_file, usage=self.read_usage, pictures=self.pictures, files=self.files,
                       world_secs=world_secs)
 
 
@@ -292,6 +328,7 @@ class _OnHold:
     text: str
     heard: list[str]
     pictures: Sequence[Picture]
+    files: Sequence[File]
     asked: list[str] = field(default_factory=list)   # what the owner said so far
 
 
@@ -309,6 +346,10 @@ class Postbox:
         "And when there is time left, look at the empty days too.",
         "That is all for now.",
     )
+    # Fewer than the bot takes. What is in a file is not looked at here.
+    FILE_KINDS = (FileKind("document", (".docx", ".pdf"), 20 * 1024 * 1024),
+                  FileKind("picture", (".jpeg", ".jpg", ".png"), 8 * 1024 * 1024),
+                  FileKind("text file", (".csv", ".diff", ".log", ".md", ".py", ".txt"), 200 * 1024))
     # What the actions are called on a button in Discord, and what is said after one.
     ACTS: dict[Action, tuple[str, str]] = {
         "merge": ("merge", "Merged `{}` into `master`."),
@@ -332,16 +373,19 @@ class Postbox:
         self.unheard = ""                      # why that fails, when it does
         self.clips: list[list[Clip]] = []      # of each message with voice
         self.pictures: list[list[Picture]] = []  # and of each one with pictures
+        self.files: list[list[File]] = []      # or files
+        self.file_kinds = self.FILE_KINDS
         self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
-        self.asked: list[tuple[str, PictureRef | str]] = []        # each time it was asked
+        self.asked: list[tuple[str, FileRef | str]] = []        # each time it was asked
         self.discord_down = False
         # What was said in a thread before the log, oldest first.
         self.old: dict[str, list[OldMessage]] = {}
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.old_secs = 0.0                                  # how long one page takes
+        self.interrupting: set[str] = set()                  # client ids that asked to go first
         self.closings: dict[str, tuple[Closed, dict[str, float | None]]] = {}   # and closed_at before
 
     def _check(self, tid: str, client_id: str) -> None:
@@ -365,16 +409,19 @@ class Postbox:
         return SENT if client_id in self.taken else HELD if client_id in self._held else None
 
     async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = ()) -> State:
+                  pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
+                  interrupt: bool = False) -> State:
         if (earlier := await self.earlier(tid, client_id)) is not None:
             return earlier
-        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures))
+        if interrupt:
+            self.interrupting.add(client_id)
+        task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures, files))
         task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
         return await asyncio.shield(task)
 
     async def _say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip],
-                   pictures: Sequence[Picture]) -> State:
-        return self._screen(tid, client_id, text, await self._hear(clips), pictures)
+                   pictures: Sequence[Picture], files: Sequence[File]) -> State:
+        return self._screen(tid, client_id, text, await self._hear(clips), pictures, files)
 
     async def _hear(self, clips: Sequence[Clip]) -> list[str]:
         if clips:
@@ -385,11 +432,11 @@ class Postbox:
         return [self.HEARD[k % len(self.HEARD)] for k in range(len(clips))]
 
     def _screen(self, tid: str, client_id: str, text: str, heard: list[str],
-                pictures: Sequence[Picture]) -> State:
+                pictures: Sequence[Picture], files: Sequence[File]) -> State:
         if self.LIKELY_KEY in text:
-            self._held[client_id] = _OnHold(tid, text, heard, pictures)
+            self._held[client_id] = _OnHold(tid, text, heard, pictures, files)
             return HELD
-        return self._sent(tid, client_id, text, heard, pictures)
+        return self._sent(tid, client_id, text, heard, pictures, files)
 
     def question(self, client_id: str) -> Question | None:
         if (hold := self._held.get(client_id)) is None:
@@ -416,22 +463,53 @@ class Postbox:
                 start, *rest = held.text.split(self.LIKELY_KEY)
                 text = start + "".join((self.LIKELY_KEY if said == "not_secret" else "[removed]") + part
                                        for said, part in zip(held.asked, rest))
-                self._sent(held.tid, client_id, text, held.heard, held.pictures)
+                self._sent(held.tid, client_id, text, held.heard, held.pictures, held.files)
         return HELD if client_id in self._held else SENT
 
-    def _sent(self, tid: str, client_id: str, text: str, heard: list[str], pictures: Sequence[Picture]) -> State:
+    def _sent(self, tid: str, client_id: str, text: str, heard: list[str],
+              pictures: Sequence[Picture], files: Sequence[File]) -> State:
         said = "\n\n".join(filter(None, (text, *heard)))
         mid = self._take(tid, client_id, said)
         more: dict = {"voice": True} if heard else {}
+        added = [{"name": f"picture-{n}.{p.kind}", "size": len(p.data), "kind": "picture"}
+                 for n, p in enumerate(pictures, 1)]
+        added += [{"name": f.name, "size": len(f.data), "kind": "file"} for f in files]
+        if added:
+            more["attachments"] = [a["name"] for a in added]
+        if files:
+            self.files.append(list(files))
         if pictures:
             self.pictures.append(list(pictures))
-            more["attachments"] = [f"picture-{n}.{p.kind}" for n, p in enumerate(pictures, 1)]
             more["pictures"] = self._stage.keep(*((at, p.data) for at, p in enumerate(pictures)))
         self._stage.say(tid, "inbound", said, self._stage.ago(), actor="owner", source="user_message",
                         message_id=mid, client_id=client_id, message_ids=[mid], **more)
+        if _get_channel_lock(tid).locked():
+            entry = self._stage.waits(tid, said, self._stage.ago(), own={
+                "client_id": client_id, "post_ids": [mid], "posted_by_bot": True,
+                "attachments": added})
+            if client_id in self.interrupting:
+                self._now(entry.id)
         return SENT
 
-    async def picture(self, tid: str, ref: PictureRef) -> bytes | None:
+    def _now(self, entry_id: str) -> steering.Answer:
+        """It goes first. What runs is not stopped: nothing runs here."""
+        return steering.put_first(steering.Bot(self._stage.store, self._stage.runner, None), entry_id)
+
+    async def change(self, tid: str, client_id: str, message: str, revision: int, text: str) -> State:
+        self._check(tid, client_id)
+        if client_id in self.taken:
+            return SENT
+        answer = steering.hold(message, revision)
+        if not answer.done:
+            raise NotSent("stale", steering.too_late(answer))
+        if self.LIKELY_KEY in text:
+            self._held[client_id] = _OnHold(tid, text, [], ())
+            return HELD
+        self._take(tid, client_id, text)
+        steering.change(message, text)
+        return SENT
+
+    async def attachment(self, tid: str, ref: FileRef) -> bytes | None:
         self.asked.append((tid, ref))
         await asyncio.sleep(0)
         if self.discord_down:
@@ -593,11 +671,30 @@ class Postbox:
 
     async def _act(self, tid: str, client_id: str, action: Action, instance_id: str, message_id: str | None) -> None:
         s = self._stage
+        if action in ("send_now", "cancel_waiting"):
+            entry = pending.get(instance_id)
+            if action == "send_now" and entry is not None and entry.steered:
+                raise NotSent("stale", "Something changed in this session just now.")
+            answer = self._now(instance_id) if action == "send_now" else steering.take_back(instance_id)
+            if not answer.done:
+                raise NotSent("stale", steering.too_late(answer))
+            self._take(tid, client_id, f"{action}:{instance_id}")
+            return
         source = s.source()
         try:
             now = (await source.ask(lambda w: w.thread(tid, Page([], 0, False, False, 0))))["actions"]
         finally:
             source.stop()
+        if action in offers.KINDS or action == "missed":
+            marks = now["missed"]
+            if action == "missed" and marks.get(instance_id, "none") is None:
+                missed.note(s.store.get_instance(instance_id), tid)
+            elif action != "missed" and any(m and m["id"] == instance_id and m["kind"] is None for m in marks.values()):
+                missed.amend_kind(instance_id, offers.KINDS[action])
+            else:
+                raise NotSent("stale", "That changed in the meantime. Nothing was done.")
+            self._take(tid, client_id, f"{action}:{instance_id}")
+            return
         if action not in self.ACTS:
             offered = now["answers"].get(message_id) if message_id else now["can"].get(action)
             if offered != instance_id:
@@ -736,7 +833,7 @@ class Postbox:
         tid = s.thread(repo, "new-session", s.ago(), human=s.ago(), **start.settings)
         if start.about:
             s.say(tid, "message", f"-# About: {start.about}", s.ago(), silent=True)
-        return self._screen(tid, client_id, start.text, heard, start.pictures), tid
+        return self._screen(tid, client_id, start.text, heard, start.pictures, start.files), tid
 
     def sent_at(self, client_id: str) -> float | None:
         return self.at.get(client_id)
@@ -968,6 +1065,39 @@ def with_waits(s: Stage, t: dict[str, str]) -> None:
         "instance_id": "q-1", "msg_id": "42", "labels": ["Red", "White"], "repo": "lighthouse", "offered_at": s.now - 4 * DAY})
 
 
+def with_messages(s: Stage, t: dict[str, str]) -> None:
+    """One more project, whose sessions are at work while messages wait for them."""
+    s.project("pilot-boat", "Who brings which ship in, and when.")
+
+    def at_work(key: str, topic: str, said: str, source: str = "user_message") -> str:
+        tid = t[key] = s.thread("pilot-boat", topic, HOUR, turn=30 * MIN, human=6 * MIN)
+        s.say(tid, "inbound", said, 6 * MIN, actor="owner", source="user_message", message_id=s.id_at(6 * MIN))
+        s.live(s.run(tid, "running", ago=6 * MIN, prompt=said), tid, 6 * MIN, "Reading the tide table", 23)
+        s.takes(tid, source)
+        return tid
+
+    two = at_work("msg_two", "Which pilot is free", "Make a list of who is free tonight.")
+    s.waits(two, "Leave out the ones on holiday.", 4 * MIN, pending_id="1a",
+            own={"before": "[Quoted from a page] The names of all pilots", "after": "\n\nRead it at /somewhere/private/plan.pdf",
+                 "client_id": "message-0000000041",
+                 "attachments": [{"name": "plan.pdf", "size": 48_213, "kind": "file"}, {"name": "quay.jpg", "size": 91_004, "kind": "picture"}]})
+    s.waits(two, "And sort them by name.", 2 * MIN, pending_id="1b")
+
+    chain = at_work("msg_chain", "A rota for the winter", "Build it.")
+    s.store.set_autopilot_chain(s.info(chain)[1].session_id, ["review_code", "verify", "release", "merge"])
+    first = s.waits(chain, "Use the colours of the harbor.", 3 * MIN, pending_id="2a")
+    first.steered, first.first = True, 1
+    s.waits(chain, "Print it as well?", 5 * MIN, pending_id="2b", is_owner=False, user_name="Robin")
+    press = s.waits(chain, "", MIN, pending_id="2c", callback_action="review_code")
+    press.own = None
+    change = s.waits(chain, "One page for a month.", 4 * MIN, pending_id="2d")
+    change.state = pending.HELD
+
+    release = at_work("msg_release", "The first real rota", "Release it.", source="callback_resume")
+    s.store.set_autopilot_chain(s.info(release)[1].session_id, ["release", "merge"])
+    s.waits(release, "Add the names of the boats later.", MIN, pending_id="3a")
+
+
 def with_items(s: Stage, t: dict[str, str]) -> None:
     """One more project, with everything that waits for the owner next to the
     sessions, and a parent whose helpers are done."""
@@ -1035,6 +1165,33 @@ def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
                           (4, png(1000, 700, clay))))
     s.say(tid, "result", "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
           20 * MIN, message_id=s.id_at(20 * MIN), status="completed")
+
+
+A_LOG = "09:14:02 warp 12 set\n09:14:40 tension 1.8 N\n09:15:11 thread broke at row 212\n"
+A_DIFF = "--- a/pattern.txt\n+++ b/pattern.txt\n@@ -1,2 +1,2 @@\n-over two, under two\n+over two, under one\n row 213\n"
+A_PAGE = "<!doctype html><title>Report</title><script>alert(1)</script><p>Row 212</p>"
+
+
+def with_files(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
+    """One more project, with files that came out of a session. One is from
+    before the bot kept copies."""
+    s.project("loom", "Weaving patterns, one row at a time.")
+    tid = t["files"] = s.thread("loom", "The thread breaks at row 212", 2 * DAY, turn=10 * MIN, human=40 * MIN)
+    before = s.id_at(2 * DAY)
+    inbox.in_discord[before, 0] = b"row,tension\n211,1.7\n212,2.6\n"
+    s.say(tid, "file", "The tension of last week", 2 * DAY, message_id=before, message_ids=[before],
+          files=[{"name": "tension.csv", "size": 27}])
+    s.say(tid, "inbound", "Why does it break there every time?", 40 * MIN, actor="owner", source="user_message",
+          message_id=s.id_at(40 * MIN), message_ids=[s.id_at(40 * MIN)])
+    posted = s.id_at(12 * MIN)
+    s.say(tid, "file", "The log, the change and the report", 12 * MIN, message_id=posted, message_ids=[posted],
+          files=[{"name": "loom.log", "size": len(A_LOG)}, {"name": "pattern.diff", "size": len(A_DIFF)},
+                 {"name": "report.html", "size": len(A_PAGE)}, {"name": "row-212.png", "size": 8_211},
+                 {"name": "pattern.zip", "size": 11}],
+          copies=s.keep_files((0, A_LOG.encode()), (1, A_DIFF.encode()), (2, A_PAGE.encode()), (4, b"PK\x03\x04\x00\xff\xfe\x00abc")),
+          pictures=s.keep((3, png(800, 500, (120, 90, 60)))))
+    s.say(tid, "result", "The tension jumps at row 212. The pattern goes over one thread too many there, and the change takes that out.",
+          10 * MIN, message_id=s.id_at(10 * MIN), status="completed")
 
 
 def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:

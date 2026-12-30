@@ -372,6 +372,56 @@ it("does not glide when less motion is asked for", async () => {
   expect(smooth).toBe(false);
 });
 
+describe("what goes on now, while you read back", () => {
+  const line = () => screen.queryByRole("button", { name: /Counting pages/ });
+  async function working() {
+    const r = session();
+    r.asks("Is the booklet ready?");
+    r.starts();
+    r.answers("Yes");
+    r.asks("Count the pages too");
+    r.starts();
+    const bot = start(r);
+    bot.live = { ...running, started_at: fixtureData.now() - 12 * 60 };
+    await enter();
+    return bot;
+  }
+
+  it("hangs from the bar with its time, and is gone at the thing itself", async () => {
+    await working();
+    expect(inSight()).toContain("Page 12");
+    expect(line()).toBeNull();
+    scrollTo(5000);
+    expect(line()!.textContent).toBe("Counting pagesPage 1212 min");
+    expect(line()!.closest("header")).not.toBeNull();
+    // It takes no room, so what is read stays where it is.
+    expect(line()!.className).toContain("absolute");
+    expect(at).toBe(5000);
+    fireEvent.click(line()!);
+    expect(inSight()).toContain("Page 12");
+    fireEvent.scroll(window);
+    expect(line()).toBeNull();
+  });
+
+  it("does not read out the time or every step, only that the state is another one", async () => {
+    const bot = await working();
+    scrollTo(5000);
+    expect(line()!.closest("[role=status], [aria-live]")).toBeNull();
+    expect(screen.getByText("12 min", { selector: "header span" }).getAttribute("aria-hidden")).toBe("true");
+    const state = document.querySelector("header [role=status]")!;
+    expect(state.textContent).toBe("Running");
+    bot.live = { ...bot.live!, activity: "Page 13" };
+    await next();
+    expect(line()!.textContent).toContain("Page 13");
+    bot.live = null;
+    await next();
+    expect(line()).toBeNull();
+    expect(document.querySelector("header [role=status]")).toBe(state);
+    expect(state.textContent).not.toBe("Running");
+    expect(at).toBe(5000);
+  });
+});
+
 describe("a session from before the log", () => {
   /** What the bot can read now, and how it is held back. */
   function before(read?: (from: string | null) => Promise<OlderResponse | null>) {

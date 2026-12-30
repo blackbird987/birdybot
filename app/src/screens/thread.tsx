@@ -1,8 +1,10 @@
-import { Bot, ChevronRight, Clock, Network } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, ChevronUp, Clock, Network } from "lucide-react";
 import { Component, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react";
 import type { FamilySummary, LiveSession, SessionAction, ThreadSummary } from "../../contract";
 import { type Act, useActing } from "../components/acting";
-import { ActingContext, BranchFrom, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct } from "../components/actions";
+import {
+  ActingContext, AnswerOffers, BranchFrom, MissedContext, MissedMenu, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct,
+} from "../components/actions";
 import { Composer, OnTheWay } from "../components/composer";
 import { FamilySheet } from "../components/family-sheet";
 import { GalleryContext } from "../components/gallery";
@@ -10,13 +12,14 @@ import { LaterButton } from "../components/later";
 import type { Heading } from "../components/links";
 import { Ask, Flags, MessageBody, type Pick, PickContext } from "../components/message";
 import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../components/motion";
-import { ToNewest, useNewest } from "../components/newest";
+import { type Side, ToNewest, useNewest } from "../components/newest";
 import { Content, HomeLink, Loading, Message, useTitle } from "../components/page";
 import { ProjectName } from "../components/project";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
 import { Viewer } from "../components/viewer";
+import { Waiting } from "../components/waiting";
 import { type Before, type ThreadView, useData, useThread } from "../lib/data";
 import { costOf, dollars, threadFacts } from "../lib/facts";
 import {
@@ -211,7 +214,9 @@ function Answer({ item, pictures }: { item: AnswerItem; pictures: readonly Files
           {cost !== null && `, ${dollars(cost)}`}
         </Time>
         {item.messageId !== null && <BranchFrom message={item.messageId} />}
+        {item.instanceId !== null && <MissedMenu run={item.instanceId} />}
       </div>
+      {item.instanceId !== null && <AnswerOffers run={item.instanceId} />}
       {asks && (
         <Ask item={item}>
           <p className="wrap-anywhere">{question ?? "Pick one"}</p>
@@ -448,6 +453,35 @@ function FamilyStrip({ family, id }: { family: FamilySummary; id: string }) {
   );
 }
 
+/**
+ * What the session does now, while that is out of sight. It hangs from the bar
+ * and takes no room of its own, so nothing moves when it comes or goes. Its
+ * words change all the time and are not read out: the bar says when the state
+ * is another one.
+ */
+function NowLine({ live, side, go }: { live: LiveSession; side: Side; go: () => void }) {
+  const now = useData().now();
+  if (side === "here") return null;
+  const Arrow = side === "below" ? ChevronDown : ChevronUp;
+  return (
+    <button
+      type="button"
+      onClick={go}
+      className="absolute inset-x-3 top-full flex min-h-[3.25rem] items-center gap-3 rounded-[0.875rem] border bg-card px-3.5 py-1.5 text-start shadow-lg hover:bg-muted"
+    >
+      <StatusIcon status={statusOf(live.state)} hidden className="size-5" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[0.9375rem] font-semibold">{live.headline}</span>
+        <span className="block truncate text-[0.8125rem] text-muted-foreground">{live.activity}</span>
+      </span>
+      <span aria-hidden className="shrink-0 text-[0.8125rem] text-muted-foreground tabular-nums">
+        {minutes(now - live.started_at)}
+      </span>
+      <Arrow aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+    </button>
+  );
+}
+
 /** Also there while the messages are not, from what the row said that led here. */
 const Header = ({ heading, state, live, menu, children }: {
   heading: Heading;
@@ -466,12 +500,15 @@ const Header = ({ heading, state, live, menu, children }: {
       </GlidingTitle>
     }
     line={
-      state && (
-        <span className="inline-flex shrink-0 items-center gap-1.5">
-          <StatusIcon status={statusOf(state)} hidden className="size-3.5" />
-          {statusOf(state).label}
-        </span>
-      )
+      // Always there, so that a screen reader says it once when it is another one.
+      <span role="status" className="inline-flex shrink-0 items-center gap-1.5">
+        {state && (
+          <>
+            <StatusIcon status={statusOf(state)} hidden className="size-3.5" />
+            {statusOf(state).label}
+          </>
+        )}
+      </span>
     }
     side={
       <>
@@ -503,10 +540,17 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
   const { thread, live, items, actions } = view;
   const acting = useActing(act, sessionOffer(actions));
   const turns = groupTurns(items);
+  const { waiting } = view;
+  /** What the bot has of what was sent from here, and what of all of that still waits. */
   const arrived = useMemo(
-    () => new Set(items.flatMap((item) => (item.type === "said" && item.clientId !== null ? [item.clientId] : []))),
-    [items],
+    () =>
+      new Set([
+        ...items.flatMap((item) => (item.type === "said" && item.clientId !== null ? [item.clientId] : [])),
+        ...(waiting ?? []).flatMap((message) => message.client_id ?? []),
+      ]),
+    [items, waiting],
   );
+  const queued = useMemo(() => new Set(waiting?.map((message) => message.id)), [waiting]);
   const whole = useFirstWhole(turns);
   const last = turns.at(-1);
   // It can have started on an earlier page, and then there is no run to put it with.
@@ -536,14 +580,17 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
           <StopRun />
         </section>
       )}
-      <OnTheWay to={thread.id} about={thread} arrived={arrived} />
+      <Waiting view={view} />
+      <OnTheWay to={thread.id} about={thread} arrived={arrived} waiting={queued} />
       <ThreadEnd view={view} />
       <Facts view={view} />
     </main>
   );
   return (
     <ActingContext value={acting}>
-      <Steady items={items}>{page}</Steady>
+      <MissedContext value={actions.missed}>
+        <Steady items={items}>{page}</Steady>
+      </MissedContext>
     </ActingContext>
   );
 }
@@ -618,6 +665,7 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
           }
         >
           {view?.family && <FamilyStrip family={view.family} id={id} />}
+          {view?.live && <NowLine live={view.live} side={newest.live} go={() => newest.go(LIVE)} />}
         </Header>
       )}
       <div className="flex-1">
@@ -634,7 +682,7 @@ export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; 
           key={id}
           view={view}
           outdated={loaded.state === "ready" && loaded.outdated}
-          floating={<ToNewest {...newest} />}
+          floating={<ToNewest side={newest.side} go={newest.go} />}
         />
       )}
       {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}

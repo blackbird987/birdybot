@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
 from bot.app_server.capture import Desk
-from bot.app_server.events import PictureRef
+from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
 from bot.pictures import Kind
 
@@ -23,7 +23,9 @@ State = Literal["sent", "held"]
 # Everything a device can have done to a session, and nothing gets added by
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop", "start_now", "stop_waiting", "queue", "retry", "continue",
-                 "resume", "resolve", "close", "branch"]
+                 "resume", "resolve", "close", "branch", "send_now", "cancel_waiting",
+                 "build_and_ship", "tldr", "continue_anyway",
+                 "missed", "missed_meaning", "missed_narrow", "missed_bug"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
 
 # The answers to a message on hold. The last one only where it can be one.
@@ -96,6 +98,24 @@ class Picture:
 
 
 @dataclass(frozen=True)
+class File:
+    """Any other file the owner adds, with the name the phone gives it."""
+
+    data: bytes = field(repr=False)
+    name: str
+
+
+@dataclass(frozen=True)
+class FileKind:
+    """Files a session can use: the endings of their names, and how many bytes one
+    can have at the most. The app looks before it sends, the bot looks again."""
+
+    name: str
+    endings: tuple[str, ...]
+    most: int
+
+
+@dataclass(frozen=True)
 class Start:
     """The first message of a new session, and what that session is set to."""
 
@@ -104,6 +124,7 @@ class Start:
     about: str = ""  # what it is about, in a few words for whoever reads the thread
     clips: Sequence[Clip] = ()
     pictures: Sequence[Picture] = ()
+    files: Sequence[File] = ()
     settings: Settings = field(default_factory=dict)
 
 
@@ -168,10 +189,20 @@ class Inbox(Protocol):
     def hears(self) -> bool:
         """Whether the bot can write out what somebody says."""
 
+    @property
+    def file_kinds(self) -> tuple[FileKind, ...]:
+        """The files it takes."""
+
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
-                  pictures: Sequence[Picture] = ()) -> State:
+                  pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
+                  interrupt: bool = False) -> State:
         """Send ``text`` and then what is said in ``clips`` to a session as the
-        owner's words, with ``pictures``, all of it or nothing. Raises ``NotSent``."""
+        owner's words, with ``pictures`` and ``files``, all of it or nothing. Raises ``NotSent``.
+        ``interrupt``: stop what the session does now, instead of waiting for it."""
+
+    async def change(self, thread_id: str, client_id: str, message: str, revision: int, text: str) -> State:
+        """New words for a ``message`` that waits. ``revision`` is of the words the
+        owner had in front of them. Raises ``NotSent``."""
 
     async def earlier(self, thread_id: str, client_id: str) -> State | None:
         """What came of a message with this id that is here already. Waits for one
@@ -250,8 +281,8 @@ class Inbox(Protocol):
         that is being opened and for what is about no session, None when nothing
         with this id is known."""
 
-    async def picture(self, thread_id: str, ref: PictureRef) -> bytes | None:
-        """A picture out of a message in Discord, or None when it is not there
+    async def attachment(self, thread_id: str, ref: FileRef) -> bytes | None:
+        """A picture or a file out of a message in Discord, or None when it is not there
         any more. Raises when Discord could not be asked."""
 
     async def older(self, thread_id: str, before: int) -> OldPage:

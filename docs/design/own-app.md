@@ -195,14 +195,14 @@ Discord keeps working at every step.
    Discord thread.
    **Merge, discard and stop, built 2026-12-25** (same doc, "Merge, discard and
    stop"). **An inbox, "Later" and voice, built 2026-12-25** (`needs-you.md`, "Snooze",
-   and `app-server.md`, "Voice and pictures" and "Https"). **Starting a session in any project, typed
+   and `app-server.md`, "Voice, pictures and files" and "Https"). **Starting a session in any project, typed
    or spoken, and choosing mode, effort and model, built 2026-12-25** (`app-server.md`,
    "Mode, effort and model"). **An app to install on Android and on the Linux desktop,
    and devices managed in the app itself, built 2026-12-25** (`shells.md`, and
    `app-server.md`, "Devices"). **Installing the page from Chrome, built 2026-12-27**
    (section 4, "Client"). **Sending and seeing pictures, a session that opens at its latest
    answer, and folded prompts and steps, built 2026-12-28** (section 11, and
-   `app-server.md`, "Voice and pictures"). **One list instead of "Needs you", a sidebar on
+   `app-server.md`, "Voice, pictures and files"). **One list instead of "Needs you", a sidebar on
    a computer, a group "Waiting", and no more ways out to Discord, built 2026-12-28**
    (section 11, and `app-server.md`, "The two doors for a button" and "Older messages"):
    start a held session now, retry, continue a paused chain, close, branch, approve a
@@ -247,7 +247,9 @@ The Telegram history (section 3) shows work following the front end the owner
 uses, and the other one going stale within days. Three guards:
 
 - **A parity test** that lists every callback action and directive and fails
-  when the app has no handler for it.
+  when the app has no handler for it. **Status: built 2026-12-30**
+  (`scripts/test_app_parity.py`), slash commands and forms included. What the app
+  does not have stands there with the reason, and with the build that takes it.
 - **A harness that fails on new direct discord.py sends** of session content
   outside the adapter.
 - **Switch to the app as daily driver as soon as phase 4 lands**, so the owner
@@ -506,6 +508,10 @@ field. `scripts/test_branched_from.py`
   scrolled, tapped or typed. What comes in later never moves it, and neither does coming back
   to an app that was in the background. A round button above the text box leads to the newest
   whenever that is out of sight.
+- **What goes on now stays in sight** while the owner reads back (2026-12-30): its headline, what
+  it does and for how long, on a line that hangs from the bar. It takes no room in the page, so
+  nothing moves when it comes or goes, and it is only there while the thing itself is not. Its
+  words are not in a live region. The state in the bar is, and that says it once when it changes.
 
 **Folding** (`promptKind` and `isStep` in `app/src/lib/turns.ts`)
 
@@ -527,6 +533,13 @@ field. `scripts/test_branched_from.py`
   squares. The room is kept free before they are in. A tap opens it over the whole screen, and
   the address says which one, so Back closes it.
 - A picture that is gone says so in its place, and does not send anybody to Discord.
+
+**Files a session sent** (`app/src/components/sent-files.tsx`)
+
+- A text opens over the page, as plain text with its own scroll, with "Copy all of it" and
+  "Save". A very long one shows its first 200,000 characters and says so; copying and saving
+  take all of it. Anything else has only "Save".
+- The installed apps cannot save a file, so there it says to open the bot in the browser.
 
 **Older messages** (`app/src/lib/older.ts`)
 

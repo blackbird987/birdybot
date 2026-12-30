@@ -14,23 +14,43 @@ from bot.platform.redact import redact_secrets
 
 # Discord's small grey text, so it reads as a note and not as their words.
 MARKER = "-# Sent from the app"
+# Above words that take the place of a message the owner typed in Discord.
+CHANGED = "-# Changed from the app, this goes instead"
 # The bot's own line above it in a session that was started from a page.
 ABOUT = "-# About: "
+# The bot's own line about a file that went to the session and is not in the copy.
+NOT_HERE = "-# Not in this copy: "
 _DISCORD_LIMIT = 2000
 
 
-def pieces(text: str) -> list[str]:
+def pieces(text: str, marker: str = MARKER) -> list[str]:
     """``text`` as the messages to post, the first one marked. Filtered before
     it is cut, so no secret is split over two messages."""
-    chunks = chunk_message(redact_secrets(text), _DISCORD_LIMIT - len(MARKER) - 1)
+    chunks = chunk_message(redact_secrets(text), _DISCORD_LIMIT - len(marker) - 1)
     # Discord refuses a message of only white space.
     chunks = [c for c in chunks if c.strip()]
-    return [f"{MARKER}\n{chunks[0]}", *chunks[1:]] if chunks else []
+    return [f"{marker}\n{chunks[0]}", *chunks[1:]] if chunks else []
+
+
+def copy_of(text: str, not_here: list[str], *, files: bool) -> list[str]:
+    """The whole copy of a message from the app. One without words still says where
+    it comes from, above its ``files`` or the lines about those that are ``not_here``."""
+    texts = pieces(text) or ([MARKER] if files or not_here else [])
+    return with_lines(texts, not_here) if not_here else texts
+
+
+def with_lines(texts: list[str], lines: list[str]) -> list[str]:
+    """``texts`` with the bot's own ``lines`` under the last one."""
+    under = "\n".join(lines)
+    if texts and len(texts[-1]) + 1 + len(under) <= _DISCORD_LIMIT:
+        return [*texts[:-1], f"{texts[-1]}\n{under}".rstrip("\n")]
+    return [*texts, *chunk_message(under, _DISCORD_LIMIT)]
 
 
 def words(content: str) -> str:
     """The owner's words in one mirrored message."""
-    return content.removeprefix(MARKER).strip()
+    theirs = content.removeprefix(MARKER).removeprefix(CHANGED)
+    return "\n".join(line for line in theirs.split("\n") if not line.startswith(NOT_HERE)).strip()
 
 
 def sent_from_app(store, thread_id: str) -> dict[str, str]:

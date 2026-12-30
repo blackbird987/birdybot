@@ -38,10 +38,10 @@ from test_app_inbox import (
 from bot import auto_update, config, replay_queue, vault
 from bot.app_server import offers
 from bot.app_server.inbox import HELD, SENT
-from bot.claude.types import InstanceStatus, Watch
+from bot.claude.types import InstanceOrigin, InstanceStatus, Watch
 from bot.discord import deploy_flow, orchestrator, peer_turns, secret_door, taps
 from bot.discord.app_inbox import AppInbox
-from bot.engine import cmd_state, live_state, peer_questions, recap
+from bot.engine import cmd_state, live_state, missed, peer_questions, recap
 from bot.store.records import DeployState
 
 config.USAGE_QUEUE_FILE = TMP / "queue.json"
@@ -223,6 +223,80 @@ async def test_next_step() -> None:
             async with cmd_state._get_channel_lock(T):
                 check(await refused(inbox.act(T, new_id(), action, inst.id)) == "stale", "nothing while a turn has the thread")
         check([e["data"]["callback"] for e in log.events if e["kind"] == "tap" and not e["data"].get("stale")] == [f"{button}:{inst.id}"] * 2, "each tap is in the event log")
+
+    print("\nWhat the last answer offers")
+    for action, button, how in (
+        ("build_and_ship", "build_and_ship", {}),
+        ("tldr", "tldr", {"result_collapsed": True, "result_file": "x.md"}),
+        ("continue_anyway", "continue_anyway", {"needs_input": True, "needs_manual_verification": True}),
+    ):
+        async with running() as log:
+            bot = bot_with()
+            inst = ran(bot, branch=None, message_ids={"discord": ["41"]}, **how)
+            if action == "continue_anyway":
+                bot._store.set_autopilot_chain(f"sess-{T}", ["merge"])
+                bot._store.set_autopilot_chain_status(f"sess-{T}", "paused", reason="needs_input")
+            inbox, one = AppInbox(bot), new_id()
+            can = offered(inbox)
+            check(can.get(action) == inst.id and "continue" not in can, f"{action} is offered", can)
+            check(("tldr" in can) == (action == "tldr"), "a short version only of a long answer", can)
+            with handled() as calls:
+                got = [await refused(inbox.act(T, x, action, inst.id)) for x in (one, one)]
+                await settle()
+                late = await refused(inbox.act(T, new_id(), action, "q-other"))
+            check(got == [TAKEN] * 2 and late == "stale", "once for one tap, and not for another run", (got, late))
+            check([c[1:3] for c in calls] == [(button, inst.id)], "what the button in Discord does", calls)
+            async with cmd_state._get_channel_lock(T):
+                check(await refused(inbox.act(T, new_id(), action, inst.id)) == "stale", "nothing while a turn has the thread")
+        check([e["data"]["callback"] for e in log.events if e["kind"] == "tap" and not e["data"].get("stale")] == [f"{button}:{inst.id}"], "the tap is in the event log")
+
+    async with running():
+        bot = bot_with()
+        long = ran(bot, branch=None, result_collapsed=True, result_file="x.md")
+        short = ran(bot, branch=None, origin=InstanceOrigin.TLDR, result_collapsed=True, result_file="y.md")
+        can = offered(AppInbox(bot))
+        check(can.get("tldr") == can.get("build_and_ship") == long.id != short.id, "a short version offers nothing itself, and what it is of still does", can)
+
+    async with running():
+        bot = bot_with()
+        for run in (check_ := ran(bot, origin=InstanceOrigin.VERIFY_RELEASE, needs_input=True), ran(bot, origin=InstanceOrigin.RECAP)):
+            run.session_id = f"sess-{T}"
+        bot._store.set_autopilot_chain(f"sess-{T}", ["verify_release", "release"])
+        bot._store.set_autopilot_chain_status(f"sess-{T}", "paused", reason="needs_input")
+        can = offered(AppInbox(bot))
+        check(can.get("continue_anyway") == check_.id and "continue" not in can, "the check before a release holds the chain, also when something ran after it", can)
+
+    print("\nAn answer that got past everything")
+    async with running() as log:
+        bot = bot_with()
+        inst = ran(bot)
+        inbox, one = AppInbox(bot), new_id()
+
+        def noted() -> object:
+            return inbox._offered(T)[1].missed.get(inst.id, "not there")
+
+        check(noted() is None, "can be marked", noted())
+        async with cmd_state._get_channel_lock(T):
+            with handled() as calls:
+                got = [await refused(inbox.act(T, x, "missed", inst.id)) for x in (one, one)]
+                await settle()
+            check(got == [TAKEN] * 2 and calls == [], "also while the session works, and nothing starts", (got, calls))
+        mark = noted()
+        check(mark and mark.kind is None and len(missed.load_events()) == 1, "it is in the list once", mark)
+        check(await refused(inbox.act(T, new_id(), "missed", inst.id)) == "stale", "a second mark is too late")
+        got = []
+        for kind, of in (("missed_bug", "another"), ("missed_narrow", mark.id), ("missed_bug", mark.id)):
+            got.append(await refused(inbox.act(T, new_id(), kind, of)))
+            await settle()
+        check(got == ["stale", TAKEN, "stale"] and noted().kind == missed.KIND_TOO_NARROW, "it gets one kind, once", (got, noted()))
+        event, is_new = missed.note(inst, T)
+        check(not is_new and event.id == mark.id and len(missed.load_events()) == 1, "and the button in Discord finds the same mark", event)
+    check([e["data"]["callback"] for e in log.events if e["kind"] == "tap" and not e["data"].get("stale")]
+          == [f"missed:{inst.id}", f"missed_kind:{mark.id}|{missed.KIND_TOO_NARROW}"], "both taps are in the event log", log.events)
+    async with running():
+        bot = bot_with()
+        quiet = ran(bot, nothing_new=True)
+        check(quiet.id not in AppInbox(bot)._offered(T)[1].missed, "a check that found nothing new is no answer to mark")
 
     async with running():
         bot = bot_with()

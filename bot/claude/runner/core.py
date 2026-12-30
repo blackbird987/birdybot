@@ -2474,6 +2474,9 @@ class ClaudeRunner(
                 ]
                 for s in stale:
                     del self._active_sessions[s]
+                # Left behind, it would refuse every step this thread starts next.
+                for c in [c for c, t in self._active_channels.items() if t == instance_id]:
+                    del self._active_channels[c]
                 if not self._active_tasks and not self._processes:
                     self._idle_event.set()
                 return KillOutcome.FORCE_CLEARED

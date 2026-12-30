@@ -1,5 +1,5 @@
 import type {
-  ActionRequest, ArchivePage, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  ActionRequest, ArchivePage, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
   NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
   RepoResponse, SayRequest, SentResponse, SettingsRequest, StartRequest, StartResponse, ThreadResponse,
@@ -27,6 +27,8 @@ const OLDER_TIMEOUT = 30_000;
 const PUSH_TIMEOUT = 30_000;
 /** A large one over a slow line, and one that the bot first has to get from Discord. */
 const PICTURE_TIMEOUT = 90_000;
+/** One of 25 MB over a phone's connection. */
+const FILE_TIMEOUT = 300_000;
 /** Answers to keep, so the server can say that nothing changed. */
 const KEEP = 24;
 /** The Date header counts in whole seconds, so less than this is no difference. */
@@ -119,7 +121,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     path: string,
     body:
       | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | PutOffRequest | SettingsRequest | StartRequest
-      | CloseRequest | UndoCloseRequest | PinRequest | NameRequest,
+      | ChangeRequest | CloseRequest | UndoCloseRequest | PinRequest | NameRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -131,16 +133,19 @@ export function createClient(device: Device): { data: AppData; login: Login } {
 
   /** The words and then the rest. The id is in the address, so the bot can answer before it has read them. */
   async function upload<T extends SentResponse>(
-    path: string, text: string, { clips, pictures }: Parts, start: Opening | null = null,
+    path: string, text: string, { clips, pictures, files }: Parts, first: { [part: string]: unknown } = {},
   ): Promise<T> {
     const form = new FormData();
     // The first thing in it, so the bot knows what it is for before it reads the rest.
-    if (start) form.append("start", new Blob([JSON.stringify(start)], { type: "application/json" }));
+    for (const [name, value] of Object.entries(first)) {
+      form.append(name, new Blob([JSON.stringify(value)], { type: "application/json" }));
+    }
     // Not as a string: a form changes the line ends in those.
     if (text !== "") form.append("text", new Blob([text], { type: "text/plain" }));
     // The clips first: a bot that can't listen says so before the pictures are on their way.
     for (const clip of clips) form.append("clip", clip);
     for (const picture of pictures) form.append("picture", picture);
+    for (const { data, name } of files) form.append("file", data, name);
     const response = await askAsDevice(path, { method: "POST", body: form }, UPLOAD_TIMEOUT);
     if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
@@ -148,19 +153,21 @@ export function createClient(device: Device): { data: AppData; login: Login } {
 
   /** To a thread, or from a screen that starts a session, see `Outbox`. */
   function say(
-    to: string, { id, text, settings }: Outgoing, parts: Parts,
+    to: string, { id, text, settings, interrupt, rewords }: Outgoing, parts: Parts,
   ): Promise<SentResponse & { thread_id?: string }> {
     const opens = openedAt(parseRoute(to));
-    const more = parts.clips.length + parts.pictures.length > 0;
+    const more = parts.clips.length + parts.pictures.length + parts.files.length > 0;
+    if (rewords) return tell(`threads/${to}/waiting/${rewords.message}`, { id, text, revision: rewords.revision });
     if (opens === null) {
+      const how = interrupt && { interrupt };
       return more
-        ? upload(`threads/${to}/voice/${id}`, text, parts)
-        : tell(`threads/${to}/messages`, { id, text });
+        ? upload(`threads/${to}/voice/${id}`, text, parts, { ...(how && { how }) })
+        : tell(`threads/${to}/messages`, { id, text, ...how });
     }
     const sessions = `${repoPath(opens.repo)}/sessions`;
     const start: Opening = { about: opens.about, ...settings };
     return more
-      ? upload<StartResponse>(`${sessions}/${id}/voice`, text, parts, start)
+      ? upload<StartResponse>(`${sessions}/${id}/voice`, text, parts, { start })
       : tell<StartResponse>(sessions, { id, text, ...start });
   }
 
@@ -197,7 +204,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const { after, before, limit } = { after: undefined, before: undefined, ...request };
         const newest = after === undefined && before === undefined;
         const thread = await get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
-        if (thread) thread.actions.started ??= [];
+        if (!thread) return null;
+        // The same, for a bot from before these.
+        thread.actions.started ??= [];
+        thread.waiting ??= [];
+        thread.interrupt ??= null;
         return thread;
       },
       older: (id, before) => get<OlderResponse>(`threads/${id}/older${query({ before })}`, false, false, OLDER_TIMEOUT),
@@ -206,6 +217,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const from = typeof event === "string" ? `older/${event}` : `events/${event}/pictures`;
         const path = `threads/${threadId}/${from}/${at}`;
         const response = await askAsDevice(path, { cache: "default" }, PICTURE_TIMEOUT);
+        if (!response.ok) throw await refusal(response);
+        return response.blob();
+      },
+      async file(threadId, { event, at }) {
+        const response = await askAsDevice(`threads/${threadId}/events/${event}/files/${at}`, {}, FILE_TIMEOUT);
         if (!response.ok) throw await refusal(response);
         return response.blob();
       },

@@ -293,6 +293,21 @@ export interface HomeResponse extends ActiveSessions {
   settings: Settings;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
+  /** The files that can go with a message. A bot from before files has no list. */
+  files: FileKind[];
+}
+
+/** One sort of file. What is in it decides in the end: the bot looks at that when it has it. */
+export interface FileKind {
+  /** In a few words, like "text file". */
+  name: string;
+  /** What its name ends with, in small letters and with the dot. */
+  endings: string[];
+  /**
+   * How many bytes one can have.
+   * @asType integer
+   */
+  most: number;
 }
 
 export interface ArchiveEntry {
@@ -364,6 +379,8 @@ export interface RepoResponse extends ActiveSessions {
   settings: Settings | null;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
+  /** The files that can go with a message. A bot from before files has no list. */
+  files: FileKind[];
 }
 
 /** Newer than `after`, older than `before`, or with neither the newest page. */
@@ -437,6 +454,20 @@ export interface ThreadActions {
   started: StartedSession[];
   /** The answers a new session can go on from: `message_id` of the event to the target. */
   answers: { [message_id: string]: string };
+  /**
+   * The runs that can be marked as "this got past everything", by the
+   * `instance_id` of the answer. Null: not marked, and `missed` marks it, with
+   * the run as its target. A mark that has no `kind` can be given one, with the
+   * `id` of the mark as the target. A bot from before this leaves it out.
+   */
+  missed?: { [instance_id: string]: Miss | null };
+}
+
+/** The mark on work that got past everything. */
+export interface Miss {
+  id: string;
+  /** What kind of miss it was. Null when nobody said. */
+  kind: string | null;
 }
 
 /** One to close along with the session that started it. */
@@ -453,9 +484,17 @@ export interface StartedSession {
  * `queue`: such a start, after the limit. `continue`: a chain that paused.
  * `resume`: a parent whose helpers are done. `resolve`: a merge that failed.
  * `branch`: a new session that knows all of this one, and leaves it alone.
+ * The next three are about the run they name, the last answer: `build_and_ship`
+ * has its plan built and merged, `tldr` writes a short version of a long one,
+ * and `continue_anyway` has a chain go past the check that stopped it. That one
+ * comes in place of `continue`.
  */
 export type MoreAction =
-  | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch";
+  | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch"
+  | "build_and_ship" | "tldr" | "continue_anyway";
+
+/** What `ThreadActions.missed` offers about one answer. */
+export type AnswerAction = "missed" | "missed_meaning" | "missed_narrow" | "missed_bug";
 
 /** To put a session off, or to have it back. */
 export interface LaterAction {
@@ -463,6 +502,52 @@ export interface LaterAction {
   until: number | null;
   /** Or sooner: when the inbox is short. */
   when_short: boolean;
+}
+
+/**
+ * A message that waits until the session is done with what it does now. Never one
+ * that waits for a usage limit, the brake or a restart: those are in `resting`.
+ */
+export interface WaitingMessage {
+  /** Goes back with everything that is done to it. */
+  id: string;
+  /**
+   * Goes back with a change, so that nobody changes words they have not seen.
+   * @asType integer
+   */
+  revision: number;
+  since: number;
+  /** What the person said, and nothing the bot added to it. Empty for files alone, a button or something of the bot's own. */
+  text: string;
+  /** It is a press on this button in Discord, by the name in the tap events. */
+  button: string | null;
+  attachments: AttachmentInfo[];
+  /** Who sent it, when that was not the owner. */
+  by: string | null;
+  /** The id this app sent it under. */
+  client_id: string | null;
+  /** Its event in the log is about this message. Left out by a bot from before this field. */
+  message_id?: string | null;
+  /** `next`: it was sent now and goes when what runs has stopped. `changing`: it stays until its new words are in. */
+  state: "waiting" | "next" | "changing";
+  can: ("send_now" | "cancel_waiting" | "change")[];
+}
+
+export interface AttachmentInfo {
+  name: string;
+  /** @asType integer */
+  size: number | null;
+  /** `picture`, `voice` or `file`. Another one is legal and shown as a file. */
+  kind: string;
+}
+
+/** Whether a new message may stop what the session does now. */
+export interface InterruptOffer {
+  allowed: boolean;
+  /** When it may not: why, in words for the owner. */
+  why: string | null;
+  /** When it may: what ends with it, a sentence each. */
+  lost: string[];
 }
 
 export interface ThreadResponse {
@@ -493,10 +578,16 @@ export interface ThreadResponse {
   family: FamilySummary | null;
   /** What it is set to from its next turn on. */
   settings: Settings;
+  /** The next one to go first. */
+  waiting: WaitingMessage[];
+  /** Null when nothing has the session, so a message goes right away. */
+  interrupt: InterruptOffer | null;
   /** Whether its project has a Live page. */
   live_page: boolean;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
+  /** The files that can go with a message. A bot from before files has no list. */
+  files: FileKind[];
 }
 
 /**
@@ -765,6 +856,27 @@ export interface SayRequest {
    */
   id: string;
   text: string;
+  /**
+   * Stop what the session does now and go next. Not when `InterruptOffer` says it
+   * may not: then the message waits, and the thread says why. In a form this is
+   * the first part, `how`, as `{"interrupt": true}`.
+   */
+  interrupt?: boolean;
+}
+
+/** New words for a `WaitingMessage`. They go through everything a new message goes through. */
+export interface ChangeRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  text: string;
+  /**
+   * `WaitingMessage.revision`.
+   * @asType integer
+   */
+  revision: number;
 }
 
 /** A tap on one of the answers of an open question. */
@@ -779,7 +891,10 @@ export interface PickRequest {
 }
 
 /** Everything that can be done to a session from here, besides talking to it. */
-export type SessionAction = "merge" | "discard" | "stop" | MoreAction;
+export type SessionAction = "merge" | "discard" | "stop" | MoreAction | AnswerAction | WaitingAction;
+
+/** What `WaitingMessage.can` offers besides a change, with its `id` as the target. */
+export type WaitingAction = "send_now" | "cancel_waiting";
 
 /** What `ThreadActions` offers. Answered with a `StartResponse`: `branch` gives the new session. */
 export interface ActionRequest {
@@ -949,7 +1064,7 @@ export interface SentResponse {
  */
 export type StartAbout = { kind: "new" } | { kind: "page" } | { kind: "row"; card: string; row: string };
 
-/** The first part of the form that starts a session with voice or pictures, as JSON. */
+/** The first part of the form that starts a session with voice, pictures or files, as JSON. */
 export interface Opening extends ChosenSettings {
   about: StartAbout;
 }

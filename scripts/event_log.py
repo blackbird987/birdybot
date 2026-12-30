@@ -123,7 +123,7 @@ def _only_points_at_a_message(event: dict) -> bool:
     ``removed`` is about events, not messages."""
     if event["kind"] == "progress":
         return event["data"].get("state") != "started"
-    return event["kind"] in ("tap", "edit", "delete", "buttons_removed", "removed")
+    return event["kind"] in ("tap", "edit", "delete", "buttons_removed", "changed", "cancelled", "removed")
 
 
 def logged_ids(events: Iterable[dict]) -> tuple[set[str], set[str]]:

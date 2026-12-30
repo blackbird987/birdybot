@@ -21,8 +21,8 @@ that shows these pages has a note of its own (`shells.md`).
 - `offers.py`: what can be done now about a session or an item. Pure. The server asks
   it to show a button and the inbox asks it again when one is tapped.
 - `history.py`, `events.py`, `branches.py`, `text.py`: the readers and the filter.
-- `pictures.py`: the bytes of a picture in a conversation, from the bot's own copy or once
-  from Discord.
+- `pictures.py`: the bytes of a picture or a file in a conversation, from the bot's own copy
+  or once from Discord.
 - `older.py` with `bot/discord/older.py`: what was said before the event log was there.
 - `live_page.py`: what a project itself puts out (`live-page.md`). Not the runs that
   are going on, those are `live` in a thread.
@@ -187,6 +187,43 @@ key. For the buttons see "The two doors for a button".
     With more than one doubtful value the next question follows, with a new `hold`, so a
     slow second tap cannot answer a question nobody saw.
 
+## Messages that wait: rules that must hold
+
+What is said to a session at work waits until that is done (`kill-steer.md`).
+`waiting` in the thread's answer lists those messages, `interrupt` says whether a
+new one may stop what runs.
+
+- **They are read from the entries themselves,** copied on the loop with the rest
+  of the capture, in the order the lock hands out. Nothing about them is kept.
+- **Only the person's own words are shown.** The notes the bot put around them,
+  tweets, and the paths of files stay behind. A key is taken out before the text
+  is cut. A text that is longer than the app gets cannot be changed there.
+- **A message is in one list.** One that waits for a usage limit, the brake or a
+  restart is in `resting` and never here as well.
+- **`interrupt` and Discord's Steer ask the same function**
+  (`steering.may_interrupt`). It is null when nothing has the thread. Then a
+  message simply goes.
+- **Interrupting is a flag on the message** (`interrupt` in the JSON, or a part `how` in
+  front of a form), and it is carried to the moment the message is in line
+  (`RequestContext`, `steering.turn`). So whatever can still hold it back, the door, a usage
+  limit or the brake, does so before anything is stopped. A request that comes again finds
+  its id and stops nothing. One that may not interrupt waits, and the thread says why.
+- **Sending one now and cancelling one are taps** (`send_now`, `cancel_waiting`, with the
+  message as target), through `steering.put_first` and `take_back`, which Discord's Steer
+  and Cancel use too. Whichever of started, changed and cancelled comes first wins with no
+  await, and a later tap is `stale` and says which it was. After a restart a message has
+  another id, so an old page gets `stale` and never a second run.
+- **A change** (`POST /api/v1/threads/{id}/waiting/{message}` with `{id, text, revision}`)
+  is for the words on the screen: another `revision` is `stale`. The message is held first,
+  then its new words go through the door (`secret-intake.md`), and then the prompt is made
+  again from them and what came with it. A guest's words are not the owner's to change, a
+  button has none.
+- **Discord follows after the answer** (`bot/discord/copies.py`): the bot's own posts are
+  edited or deleted, and what somebody typed in Discord stays, with the new words in a post
+  under it. Which posts hold words is read from Discord and never counted from the old text:
+  a long message has several, and posts with only pictures among them. When Discord refuses,
+  a line in the thread says so. What the session gets does not depend on any of it.
+
 ## Mode, effort and model: rules that must hold
 
 `POST /api/v1/threads/{id}/settings` with `{id}` and any of `mode`, `effort` and `model`.
@@ -317,6 +354,17 @@ What each one may do:
   `inbound.run_starting_action`, and only where the bot's own state offers them: the last
   turn failed or was stopped, a chain is paused, a parent has a card to pick its wave up, a
   merge is pending.
+- **Build & ship, Short version, Continue anyway** go the same way, and are about the last
+  answer. A short version is not a last answer, so what it is about keeps its offers.
+  Build & ship is there when that answer's card in Discord has the button
+  (`buttons.button_names`, so there is no second rule). Short version too, and then only when
+  the answer did not fit on that card (`tldr.md` holds what it may do). Continue anyway comes
+  in place of Continue when a check stopped the chain: the check before a release, or one that
+  the owner has to do by hand. It is about that check, also when something ran after it.
+- **This got past everything** marks a finished answer in `data/missed.jsonl` (`judge.md`),
+  whatever the session is doing, and then asks once what kind of miss it was. It starts
+  nothing and posts nothing. The app and Discord find the same mark (`missed.note`), so two
+  taps count once. A check that found nothing new cannot be marked.
 - **Close** closes a thread through the end card's own gate (`session-recap.md`). What it
   would leave undone is in `open`, and the app shows it before it asks. It has a request
   of its own, see "Closing with Undo". `action: close` is for a page from before that and
@@ -361,6 +409,25 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Rename** (2026-12-30): they could call sessions something else, in the app and in Discord,
   80 characters at most. That can mislead, but nothing in the session changes and it starts
   no turn. The name before it is not kept: the owner gives it a new one.
+- **Interrupt what runs** (2026-12-30): Stop could do that already. What is new is that a
+  chain ends with it, which costs the step it was at. The work so far is on its branch, and a
+  release or a merge is never cut off halfway.
+- **Change or cancel a message that waits** (2026-12-30): they could turn what the owner
+  asked into something else before the session reads it. They could send the session anything
+  already, so this adds no reach. It is not hidden: the log keeps the first words, the
+  conversation says "Edited" or "Cancelled", and a guest's words cannot be changed.
+- **Build & ship, Short version, Continue anyway** (2026-12-30): they could have a plan built
+  and merged, or a chain go past a check that stopped it. Typing "ship it" did the same
+  already. There is no second question before them, as in Discord.
+- **Send documents and code** (2026-12-30): they could give a session files to work with, and
+  words could do that already. A file goes past the check for keys and is read by the session,
+  the bot itself never runs or opens one.
+- **Read the files a session sent** (2026-12-30): logs, diffs, transcripts and reports, on
+  top of the conversation they could read already. Keys the bot knows are out of the texts, as
+  in Discord. A PDF or a zip is handed over as it is. What the owner uploaded cannot be
+  fetched, and a file on the bot's machine that was never sent cannot either.
+- **This got past everything** (2026-12-30): they could spoil a count that only says how well
+  the checks work. Nothing acts on it by itself.
 
 ## Closing with Undo: rules that must hold
 
@@ -626,10 +693,10 @@ it back and does nothing with it yet.
 4. **What the worker keeps goes when the device logs out or is forgotten and the page notices
    that**, and with "Remove".
 
-## Voice and pictures: rules that must hold
+## Voice, pictures and files: rules that must hold
 
 `POST /api/v1/threads/{id}/voice/{message id}` with a form: a `text` if there is one,
-then up to ten times `clip` and up to ten times `picture`, at least one of the two. The
+then up to ten times each `clip`, `picture` and `file`, at least one of the three. The
 address still says voice, because an app that was open during an update sends there. A new session starts with voice through
 `POST /api/v1/repos/{name}/sessions/{message id}/voice`: the same form with a part `start`
 in front, JSON with what goes along with a typed start except the words. The other form
@@ -638,7 +705,7 @@ refuses that part. The rules for sending hold for both, and these on top:
 1. **The id is in the address, and every check that can comes before the body is read**:
    the token, where the page is from, the id, the project, the send limit. So a retry of a
    message that arrived gets its answer without uploading again, and nobody without a
-   token can make the bot take 20 MB. What a new session is about and set to is the first
+   token can make the bot take 25 MB. What a new session is about and set to is the first
    part of the form, so that is checked before the rest is read.
 2. **The bot gives up first and says why, and the app waits longer than that.** 180
    seconds to upload (`web.UPLOAD_SECS`), 180 seconds to write out all clips of one
@@ -647,9 +714,11 @@ refuses that part. The rules for sending hold for both, and these on top:
    goes on and starts the turn. `app/contract/server.test.ts` fails when somebody changes
    one side alone. Everything else the app sends keeps its 30 seconds.
 3. **Limits** (`web.FORM_BYTES`, `VOICE_CLIPS`, `VOICE_KINDS`, `PICTURES`,
-   `PICTURE_BYTES`): 20 MB for all of it together, ten clips of webm, ogg or mp4, and ten
-   pictures of 8 MB each, which is what the copy in Discord can hold. The app stays under
-   them (`app/src/lib/clips.ts`, `pictures.ts`). One upload at a
+   `PICTURE_BYTES`, `FILES`): 25 MB for all of it together, ten clips of webm, ogg or mp4, ten
+   pictures of 8 MB each, and ten files of what Discord's road takes: 20 MB for a PDF or a
+   Word file, 500 KB for text and code. The app stays under them (24 MB in all,
+   `app/src/lib/clips.ts`, `pictures.ts`) and gets the kinds of files with their endings and
+   sizes from the bot (`files` in the answers), so there is no second list. One upload at a
    time for each device. The same id sent again joins the work that is going on and is
    not refused by that. The name the speech service gets is made from the checked type.
 4. **Nothing is written out before the owner taps Send**, and then all of it or nothing.
@@ -682,6 +751,18 @@ refuses that part. The rules for sending hold for both, and these on top:
 13. **The session gets them like an upload in Discord**: one helper
     (`attachments.park_image`) writes the file and the line in the prompt for both, and one
     sweep takes them away. The door cannot look into a picture, the same as in Discord.
+14. **A file goes the road of an upload in Discord** (`app_files.AppFile`,
+    `attachments.take_in`, the door's `_read_bodies`): one set of families, limits and words
+    for both. A kind of file added there works here by itself.
+15. **The first bytes decide, not the name** (`app_files.taken`). A PDF called `.txt` goes on
+    as a PDF, a video with the ending of code is refused, and a name can hold no path and
+    nothing that breaks a line in Discord.
+16. **All of the files or none**, also when a thread has to be made for them: they are checked
+    first.
+17. **The session gets every file, the copy in Discord what fits there.** A file over the
+    server's own upload limit, a `.env` and a Word file with a key taken out are named there
+    in a small line instead ("Not in this copy", `mirror.with_lines`). That line is never
+    read back as the owner's words.
 
 ## Older messages: rules that must hold
 
@@ -722,6 +803,26 @@ events have one, with width and height when they are known, so the app keeps the
    does not have it either the answer is 410 and says so, and it is not asked again for an
    hour. When Discord cannot be reached it is 503, and the app tries again on a tap.
 5. **Reading and shrinking never meet**: see `event-log.md`, "Pictures".
+
+## Files in a conversation: rules that must hold
+
+`GET /api/v1/threads/{id}/events/{event}/files/{at}`, for what the bot sent that is not a
+picture. The page of a thread says per file whether it opens in the app (`open: "text"`),
+can only be saved (`"save"`), or is just a name (no `open`).
+
+1. **By thread, event and place, with the token**, like a picture. The path has no name in it
+   and the answer has no name or id of the copy either: the app names the download itself.
+2. **Two types and no others**: `text/plain` and `application/octet-stream`, always with
+   `nosniff`, `Content-Disposition: attachment` and `no-store`. A file never says what it is, so
+   a page or a drawing with a script in it cannot run on the app's own address.
+3. **What opens is text, shown as text.** Markdown and diffs too. HTML, SVG and XML can only be
+   saved, also when their name says `.txt` and also when they came from a session of the owner's.
+4. **A text is filtered again on the way out** (`file_store.read`), with the keys of now.
+5. **From before the copies, Discord is asked once**, with the same road, limits and answers as
+   for a picture (rule 4 above). What a person uploaded, and what was said before the event
+   log, is a name and nothing to tap.
+6. **Saving needs a browser.** The installed apps are a window without downloads, so there the
+   app says to open the bot in the browser. Reading and copying a text work there too.
 
 ## Https
 
@@ -861,8 +962,9 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 ## Known limits
 
 - The plain address has no microphone and no pings, and no address works offline.
-- Whether a ping shows on the owner's phone, and whether the app is in its share menu, only
-  that phone can say. A phone's policy may let a ping in and hide it.
+- A ping shows on the owner's phone (they said so on 2026-12-30). Whether the app is in its
+  share menu only that phone can say, and sending what was shared waits for that answer. On
+  another phone a policy may let a ping in and hide it.
 - A ping comes 10 to 20 seconds after an answer, and up to a minute later right after a restart.
 - A notification of something that was answered on another device stays until the next ping
   or until the app opens. Only reading it on another device does not take it away at all,
@@ -891,8 +993,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   Discord. Tapping them there only says that it is merged already.
 - A chain that is paused keeps its branch out of the app, because merging past it skips
   what it was still going to check. The app offers to continue the chain or to close.
-- Not in the app: Steer (Stop does it, and the message that waits is next), slash commands
-  and search.
+- Not in the app: slash commands and search. What else is only in Discord, and which build
+  takes it, is the list in `scripts/test_app_parity.py`.
 - Only in Discord: logging in a Claude account (`/auth`), the first device, and getting
   back in after the last one is lost (`/app pair`).
 - The card of an update and the one of a parked run stay as they are in Discord after a tap
@@ -912,6 +1014,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   shows the message, on home and on the project, and at once when it is opened again or an
   answer to it was refused. It then says "not sent" with the reason and keeps the words,
   the clips and Try again. While no such page is open, nothing tells the owner.
+- A file the owner sent along cannot be opened from the conversation, only its name is there.
+- The installed apps cannot save a file. Reading and copying a text work there.
+- A PDF, a Word file or a zip a session sends is not looked into, so a key in it is not hidden
+  (the same as in Discord).
 - A picture from before the bot kept copies has no width and height, so the page can move
   once when it comes in. One that is gone from Discord too shows as "No picture".
 - The bot does not look into a picture, so a key on a screenshot is not held (the same as in
@@ -921,7 +1027,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - Voice needs the https address and a page that stays on the screen: a phone that locks
   or a call ends the clip, and what was said until then is kept.
 - Clips that were not sent are in the browser of that one device.
-- The app sends no slash commands, and no files other than pictures. Text that starts with a slash
-  is treated like the same text typed in Discord.
+- The app sends no slash commands. Text that starts with a slash is treated like the same
+  text typed in Discord.
 - The ids of a copy are kept for 90 days, 2,000 at most. After that a copy reads as
   the bot's own message.

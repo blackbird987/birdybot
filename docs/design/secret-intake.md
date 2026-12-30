@@ -28,7 +28,8 @@ guest in it, and opt-in per repo for the owner's.
 - Speech that sounds like ordinary talk: a password of plain words with no digits or
   signs, a password named without a plain "is" ("it should be ...", "is now ..."), a
   key spelled in the NATO alphabet, a key misheard as normal words.
-- Rejected attachment types, oversize attachments, images and PDFs are not read.
+- Rejected attachment types, oversize attachments, images and PDFs are not read, from
+  Discord and from the app. So a key in a PDF reaches the session as it is.
 - Output a session prints can reach the transcript and the results. The scan
   after each run flags this by name. It does not prevent it.
 - A slash command's option text stays visible on the invocation, since Discord
@@ -102,6 +103,34 @@ Rules that must not drift:
   rejected: a misheard, split or repeated key leaves pieces behind.
 - **No question, no send.** If the question cannot be posted, the person is told and
   the words are dropped, for typed text as well. A scan that raises sends nothing.
+
+### New words for a message that waits
+
+A change from the app (`AppInbox.change`) is screened like a new message, before the words
+are shown, logged or given to the session.
+
+- **The old words do not go out meanwhile.** The message is held from the moment the
+  change comes in, before the door looks, with no await in between.
+- **A certain key** is stored and taken out, and the rest goes. **A likely one** is asked
+  about as always, and Discord keeps showing the old words until the answer.
+- **Nobody answers: the message is cancelled**, with neither the old nor the new words. The
+  owner meant to replace the old ones, so sending them after all is not the bot's to decide.
+- **A door that breaks** leaves the message waiting with its old words, and the app says the
+  change failed.
+
+### Files from the own app
+
+`screen_app` reads a file from the app the way it reads an attachment (`_read_bodies`, one
+function for both): text, code, diffs and Word files as a whole, and a `.env` line by line, of
+which the session only gets the names. The name of a file is screened too.
+
+- **Before Discord has it.** The copy there is the cleaned text, and a `.env` or a Word file
+  with a key taken out is only named there.
+- **One that cannot be read ends the message** (`Unreadable`), before anything is stored or
+  posted. In Discord the others still go, because the message is there already.
+- **PDFs and pictures are not read**, the same as in Discord.
+- A body is scanned with the rules for attachments, so a random-looking value without a label
+  is not asked about.
 
 ## Invariants
 
@@ -191,10 +220,11 @@ exit point. Harness: `scripts/test_redact_outbound.py`.
 
 - **One exit point.** Every `DiscordMessenger` send and edit redacts: text, cards,
   embeds (title, description, fields, footer), the thinking card and uploads. A text
-  upload (`.md .txt .log .diff .patch .json .html .csv`, or a file that decodes as
+  upload (`bot/platform/outgoing.py`: `.md .txt .log .diff .patch .json .html .csv`, or a file that decodes as
   UTF-8) goes up redacted from memory under the same name; the file on disk is never
   changed, a text file past 25 MB is cut and never sent unfiltered, and binary
-  files pass untouched. The few direct sends that skip the
+  files pass untouched. The copy the own app shows goes through the same function, and once
+  more when it is asked for (`event-log.md`, "Files"). The few direct sends that skip the
   adapter are listed, with the reason for each, in the comment at the top of
   `bot/discord/adapter.py`. The older per-call-site `redact_secrets` calls stay; the
   filter is idempotent.

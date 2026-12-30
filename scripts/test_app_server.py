@@ -48,7 +48,7 @@ from unittest.mock import MagicMock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from bot import config  # noqa: E402
+from bot import config, vault  # noqa: E402
 
 # What `Stage.check` leaves in the log.
 CHECKED = ("inbound", "message", "result", "nothing_new")
@@ -64,11 +64,16 @@ from _app_world import (  # noqa: E402
     MIN,
     Postbox,
     Stage,
+    A_DIFF,
+    A_LOG,
+    A_PAGE,
     invented,
     iso,
     png,
     with_actions,
+    with_files,
     with_items,
+    with_messages,
     with_older,
     with_pictures,
     with_waits,
@@ -78,7 +83,7 @@ from _push_service import PushService, from64  # noqa: E402
 
 from bot.app_server import access as access_mod  # noqa: E402
 from bot.app_server import builds as builds_mod  # noqa: E402
-from bot.app_server import model  # noqa: E402
+from bot.app_server import model, offers  # noqa: E402
 from bot.app_server import older as older_mod  # noqa: E402
 from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import pings as pings_mod  # noqa: E402
@@ -111,7 +116,7 @@ from bot.app_server.access import (  # noqa: E402
 from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
-from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Picture, Start  # noqa: E402
+from bot.app_server.inbox import HEAR_SECS, Clip, File, NotSent, Picture, Start  # noqa: E402
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, LATEST, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.pings import Pings  # noqa: E402
 from bot.app_server.push import Pusher  # noqa: E402
@@ -1294,7 +1299,7 @@ async def test_sending() -> None:
             count = len(inbox.got)
             for exc, status, code in ((NotSent("unavailable"), 503, "unavailable"), (NotSent("bad_request", "Said so."), 400, "bad_request"),
                                       (RuntimeError(words), 500, "internal")):
-                async def refuse(*_args: str, exc: Exception = exc) -> str:
+                async def refuse(*_args: str, exc: Exception = exc, **_how: bool) -> str:
                     raise exc
 
                 with patched(inbox, say=refuse):
@@ -1574,6 +1579,55 @@ async def test_pictures_in() -> None:
             check(status == 200 and inbox.starts[-1].pictures == [Picture(two[0], "png")] and got["thread_id"], "and a new session can start with one", got)
 
 
+def a_file(data: bytes, name: str, kind: str = "application/octet-stream") -> tuple[str, str, bytes]:
+    return f'file"; filename="{name}', kind, data
+
+
+async def test_files_in() -> None:
+    print("\nA message with files in it")
+    with stage() as (s, t):
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, one = t["parent"], a_file(b"a,b", "berths.csv")
+            check((await Phone(server).say_with(to, "file-00000000001", one))[0] == 401, "not without a token")
+            check((await phone.say_with(to, "file-00000000001", one, Origin="http://evil.example"))[0] == 403, "not from another site's page")
+            for where in ("home", "repos/harbor", f"threads/{to}"):
+                takes = (await phone.get(where))[1]["files"]
+                check([k["name"] for k in takes] == ["document", "picture", "text file"] and ".csv" in takes[2]["endings"]
+                      and takes[0]["most"] == 20 * 1024 * 1024, f"{where} says which it takes", takes)
+
+            print("\n  The limits")
+            count = len(inbox.got)
+            for label, parts, status, says, limits in (
+                ("too many", (one,) * (web.FILES + 1), 413, "10 files", {}),
+                ("one that is too large", (a_file(b"x" * 1_600, "berths.csv"),), 413, "25 MB", {"FORM_BYTES": 1_500}),
+                ("too much with a picture", (picture(png(2, 2) + b"x" * 800), a_file(b"x" * 800, "berths.csv")), 413, "25 MB", {"FORM_BYTES": 1_500}),
+                ("words after a file", (one, typed(WORDS)), 400, "form", {}),
+                ("how after a file", (one, how({"interrupt": True})), 400, "form", {}),
+            ):
+                clock.now += SENDS_SECS
+                with patched(web, **limits):
+                    status_, got = await phone.say_with(to, "file-00000000001", *parts)
+                check(status_ == status and says in got["error"]["message"], label, (status_, got))
+            check(len(inbox.got) == count and not server_uploads(server), "none of these reached a session")
+
+            print("\n  Taken")
+            clock.now += SENDS_SECS
+            two = a_file(b"%PDF-1.4", "Größe van de steiger.pdf", "text/html"), a_file(b"plain", "../notes.txt")
+            got = await phone.say_with(to, "file-00000000002", typed(WORDS), *two)
+            check(got == (200, sent_now(s)) and inbox.got[-1] == (to, WORDS), "words and two files", got)
+            check(inbox.files[-1] == [File(b"%PDF-1.4", "Größe van de steiger.pdf"), File(b"plain", "../notes.txt")], "whole and in order, with the names as the phone has them", inbox.files[-1])
+            clock.now += SENDS_SECS
+            got = await phone.say_with(to, "file-00000000003", picture(png(2, 2)), one, clip())
+            check(got[0] == 200 and inbox.files[-1] == [File(b"a,b", "berths.csv")] and len(inbox.pictures[-1]) == len(inbox.clips[-1]) == 1, "between a picture and a clip", got)
+            about = ("start", "application/json", json.dumps({"about": {"kind": "new"}}).encode())
+            status, got = await phone.say_with("repos/orchard", "file-00000000004", about, one)
+            check(status == 200 and inbox.starts[-1].files == [File(b"a,b", "berths.csv")], "and a new session can start with one", got)
+
+
 async def test_pictures_out() -> None:
     print("\nThe pictures in a conversation")
     with stage() as (s, t):
@@ -1650,9 +1704,86 @@ async def test_pictures_out() -> None:
             check((await ask(new, 0))[0] == 410 and len(inbox.asked) == 5, "Discord is asked, and then it is gone")
 
 
+async def test_files_out() -> None:
+    print("\nThe files that came out of a session")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        with_files(s, t, inbox)
+        async with serving(s, inbox=inbox) as server:
+            phone = await paired(server)
+            tid = t["files"]
+            _, thread = await phone.get(f"threads/{tid}")
+            old, new = (next(e for e in thread["events"] if e["body"].startswith(words)) for words in ("The tension of", "The log"))
+            result = next(e for e in thread["events"] if e["kind"] == "result")
+            ids = [c["id"] for (data,) in rows(s, "SELECT data FROM events") for c in json.loads(data).get("copies", [])]
+
+            async def ask(event: dict, at: object, tid: str = tid, phone: Phone = phone, **headers: str):
+                return await phone.ask("GET", f"/api/v1/threads/{tid}/events/{event['id']}/files/{at}", **headers)
+
+            print("\n  What the app is told")
+            check([f.get("open") for f in new["data"]["files"]] == ["text", "text", "save", None, "save"],
+                  "a log and a change to read, a page and an archive to save, a picture is neither", new["data"]["files"])
+            check(old["data"]["files"] == [{"name": "tension.csv", "size": 27, "open": "text"}], "one from before goes by its message", old["data"])
+            check(len(ids) == 4 and "copies" not in new["data"] and not any(i in json.dumps(thread) for i in ids), "the name of a copy stays here", ids)
+
+            print("\n  One of them")
+            for at, body, kind in ((0, A_LOG.encode(), "text/plain; charset=utf-8"), (1, A_DIFF.encode(), "text/plain; charset=utf-8"),
+                                   (2, A_PAGE.encode(), "text/plain; charset=utf-8"),
+                                   (4, b"PK\x03\x04\x00\xff\xfe\x00abc", "application/octet-stream")):
+                status, headers, got = await ask(new, at)
+                check(status == 200 and got == body, f"file {at}: as it was sent", (status, got[:80]))
+                check(headers["Content-Type"] == kind and headers["X-Content-Type-Options"] == "nosniff"
+                      and headers["Content-Disposition"] == "attachment" and headers["Cache-Control"] == "no-store",
+                      "to save, never a page, and kept by nobody", dict(headers))
+            check(not inbox.asked, "without Discord")
+
+            print("\n  Not for everybody, and nothing else")
+            check((await ask(new, 0, phone=Phone(server)))[0] == 401, "not without a login")
+            check((await ask(new, 0, Host="evil.example"))[0] == 403, "not under another name")
+            for label, event, at, where in (
+                ("another thread", new, 0, t["parent"]), ("a thread the app does not know", new, 0, "5"),
+                ("a picture", new, 3, tid), ("a place that is not there", new, 5, tid),
+                ("an event without one", result, 0, tid), ("an event that is not there", {"id": 10**9}, 0, tid),
+            ):
+                status, _, body = await ask(event, at, where)
+                check(status == 404 and b"There is no file here" in body, f"{label}: nothing", (status, body))
+            for at in ("-1", "x", "0.0", "..%2f0", "loom.log", ids[0]):
+                check((await ask(new, at))[0] in (400, 404), f"a place is a number: {at[:8]}")
+            check((await phone.ask("GET", f"/api/v1/threads/{tid}/events/{new['id']}/pictures/0"))[0] == 404, "nor is a log a picture")
+            check(not inbox.asked, "and Discord hears nothing of it")
+
+            print("\n  A key that was stored after the file was sent")
+            word = "kestrel-" + "Harbour_5512-anvil"
+            later = {"id": s.say(tid, "file", "", MIN, message_id=s.id_at(MIN), files=[{"name": "run.log", "size": 40}],
+                                 copies=s.keep_files((0, f"token {word}\nrow 213\n".encode())))}
+            check(word.encode() in (await ask(later, 0))[2], "(it was in there)")
+            vault.add(word, "LATER_KEY", "bot")
+            status, _, body = await ask(later, 0)
+            check(status == 200 and word.encode() not in body and b"row 213" in body, "is taken out when it is asked for", (status, body))
+            vault.forget("LATER_KEY")
+
+            print("\n  From before the bot kept copies")
+            got = await asyncio.gather(*(ask(old, 0) for _ in range(4)))
+            check([g[0] for g in got] == [200] * 4 and got[0][2].startswith(b"row,tension"), "Discord still has it", [g[0] for g in got])
+            check(len(inbox.asked) == 1 and (await ask(old, 0))[0] == 200 and len(inbox.asked) == 1, "asked once, and kept from then on", inbox.asked)
+            check([c.name for c in s.folder.glob("files/e*-*")] == [f"e{old['id']}-0.txt"], "under a name of its own", list(s.folder.glob("files/*")))
+            before = s.id_at(HOUR)
+            late = {"id": s.say(tid, "file", "", HOUR, message_id=before, message_ids=[before], files=[{"name": "a.log", "size": 5}])}
+            with patched(inbox, discord_down=True):
+                status, _, body = await ask(late, 0)
+            check(status == 503 and b"right now" in body and before.encode() not in body, "Discord is down: later, perhaps", (status, body))
+            status, _, body = await ask(late, 0)
+            check(status == 410 and b"no copy of this file" in body, "one that is gone: it says so", (status, body))
+            asked = len(inbox.asked)
+            unsent = {"id": s.say(tid, "file", "", HOUR, files=[{"name": "a.log", "size": 5}], error="refused")}
+            _, thread = await phone.get(f"threads/{tid}")
+            check((await ask(unsent, 0))[0] == 404 and len(inbox.asked) == asked, "one that never got there is not looked for", len(inbox.asked))
+            check("open" not in next(e for e in thread["events"] if e["id"] == unsent["id"])["data"]["files"][0], "and is only a name in the app")
+
+
 async def test_a_late_look_for_a_picture() -> None:
     print("\nTwo that ask for the same old picture, and one hears late that there is no copy")
-    ref = pictures_mod.PictureRef(7, 0, NOW, ("e7-0",), ("1",), False)
+    ref = pictures_mod.FileRef(7, 0, NOW, ("e7-0",), ("1",), False)
     kept, asked, first_done, looks = {}, [], asyncio.Event(), 0
 
     async def run(ask, *args):
@@ -1671,7 +1802,7 @@ async def test_a_late_look_for_a_picture() -> None:
 
     store = SimpleNamespace(read=kept.get, keep=lambda data, *, id_, ts: kept.update({id_: (data, "png")}))
     source = SimpleNamespace(run=run, pictures=store, events=SimpleNamespace(picture=lambda *_: ref))
-    pictures = pictures_mod.Pictures(source, SimpleNamespace(picture=picture))
+    pictures = pictures_mod.Pictures(source, SimpleNamespace(attachment=picture))
     first, late = (asyncio.create_task(pictures.get("5", 7, 0)) for _ in range(2))
     got = await first
     await asyncio.sleep(0)
@@ -2408,7 +2539,7 @@ async def test_more_actions() -> None:
 
             what = {name: sorted(await can(name)) for name in ("wait_wake", "wait_watch", "wait_nudge", "act_held", "act_failed", "act_paused", "busy_child", "items_resume")
                     if name in t}
-            check(what.get("wait_wake") == ["start_now", "stop_waiting"], "a wake", what)
+            check(what.get("wait_wake") == ["build_and_ship", "start_now", "stop_waiting"], "a wake", what)
             check("resolve" in what["act_failed"] and "continue" in what["act_paused"] and "resume" in what["items_resume"], "a failed merge, a paused chain and a parent", what)
             check(what["busy_child"] == [], "nothing of this while it works", what)
             check("close" in what["items_resume"], "a session can be closed")
@@ -2796,6 +2927,131 @@ async def test_waits() -> None:
         snooze.put_off(s.store, t["wait_late"], NOW + HOUR, now=NOW)
         w = await world(s)
         check((w._states[two], w._states[t["wait_late"]]) == ("resting", "snoozed"), "and a late one can be put off", w._states[t["wait_late"]])
+
+
+async def test_waiting_messages() -> None:
+    print("\nMessages that wait for a session at work")
+    with stage() as (s, t):
+        with_messages(s, t)
+        w = await world(s)
+
+        def thread(name: str) -> dict:
+            return w.thread(t[name], page())
+
+        two = thread("msg_two")
+        check([m["text"] for m in two["waiting"]] == ["Leave out the ones on holiday.", "And sort them by name."],
+              "in the order they came, with the words of the person and nothing around them", two["waiting"])
+        first, second = two["waiting"]
+        check(first["attachments"] == [{"name": "plan.pdf", "size": 48_213, "kind": "file"},
+                                       {"name": "quay.jpg", "size": 91_004, "kind": "picture"}],
+              "what came with it, by name and size", first["attachments"])
+        check(first["client_id"] == "message-0000000041" and second["client_id"] is None, "the id the app sent it under")
+        check((first["since"], first["state"], first["by"], first["button"]) == (NOW - 4 * MIN, "waiting", None, None),
+              "since when, and how it stands", first)
+        check(first["can"] == ["send_now", "change", "cancel_waiting"], "everything can be done with the owner's own", first["can"])
+        text = json.dumps(two)
+        check("/somewhere/private" not in text and "Quoted from a page" not in text, "no path and no note of the bot")
+        check(two["interrupt"] == {"allowed": True, "why": None, "lost": []}, "what runs may be interrupted", two["interrupt"])
+        check(two["resting"] is None, "it is not shown as a wait for something else as well", two["resting"])
+
+        chain = thread("msg_chain")
+        check([m["id"] for m in chain["waiting"]] == ["2a", "2b", "2d", "2c"], "the one that was sent now goes first",
+              [m["id"] for m in chain["waiting"]])
+        by = {m["id"]: m for m in chain["waiting"]}
+        check(by["2a"]["state"] == "next" and by["2a"]["can"] == ["change", "cancel_waiting"], "which is not offered twice", by["2a"])
+        check(by["2b"]["by"] == "Robin" and by["2b"]["can"] == ["send_now", "cancel_waiting"],
+              "a guest's message is not the owner's to change", by["2b"])
+        check(by["2c"]["button"] == "review_code" and not by["2c"]["text"] and "change" not in by["2c"]["can"],
+              "a press on a button goes by its name", by["2c"])
+        check(by["2d"]["state"] == "changing" and by["2d"]["can"] == ["cancel_waiting"], "one that is being changed", by["2d"])
+        check(chain["interrupt"]["allowed"] and len(chain["interrupt"]["lost"]) == 1 and "review code" in chain["interrupt"]["lost"][0],
+              "what an interrupt breaks is said", chain["interrupt"])
+
+        release = thread("msg_release")
+        check(not release["interrupt"]["allowed"] and "release" in release["interrupt"]["why"] and not release["interrupt"]["lost"],
+              "a release is not interrupted, and why", release["interrupt"])
+        check(release["waiting"][0]["can"] == ["change", "cancel_waiting"], "so nothing can be sent now", release["waiting"][0]["can"])
+        check(w.thread(t["turn"], page())["interrupt"] is None and not w.thread(t["turn"], page())["waiting"],
+              "with nothing at work there is nothing to interrupt")
+
+        # A secret is taken out before anything is cut, or half of one gets through.
+        long = "x" * (offers.MESSAGE_CHARS - 20) + " " + KEY
+        s.waits(t["msg_two"], long, MIN, pending_id="1c")
+        w = await world(s)
+        got = next(m for m in thread("msg_two")["waiting"] if m["id"] == "1c")
+        check(len(got["text"]) <= offers.MESSAGE_CHARS and KEY[:7] not in got["text"], "a key is taken out before the cut", got["text"][-40:])
+        check("change" not in got["can"], "one that does not fit is not changed, its end would be lost", got["can"])
+
+
+async def test_steering() -> None:
+    print("\nChanging, cancelling and sending now what waits")
+    with stage() as (s, t):
+        with_messages(s, t)
+        clock, inbox = Clock(), Postbox(s)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone = await paired(server)
+            two, ids = t["msg_two"], iter(range(1, 1000))
+
+            async def waiting_() -> dict[str, dict]:
+                return {m["id"]: m for m in (await phone.get(f"threads/{two}"))[1]["waiting"]}
+
+            def body(**more: object) -> dict:
+                clock.now += SENDS_SECS
+                return {"id": f"steer-{next(ids):011}", **more}
+
+            to = f"{two}/waiting/1a"
+            new = "Leave out the ones that moved."
+            check((await Phone(server).send(to, body(text=new, revision=0)))[0] == 401, "not without a token")
+            check((await phone.send(to, body(text=new, revision=0), Origin="http://evil.example"))[0] == 403, "not from another site's page")
+            for label, asked in (("no revision", {"text": new}), ("one that is a word", {"text": new, "revision": "0"}),
+                                 ("one that is a yes", {"text": new, "revision": True}), ("no words", {"text": "  ", "revision": 0}),
+                                 ("words that are a number", {"text": 5, "revision": 0})):
+                got = await phone.send(to, body(**asked))
+                check(got[0] == 400, f"refused: {label}", got)
+            check(not inbox.got, "and none of that reached the bot", inbox.got)
+            was = (await waiting_())["1a"]
+            asked = body(text=new, revision=was["revision"])
+            got = [await phone.send(to, asked) for _ in range(2)]
+            check([g[0] for g in got] == [200, 200] and inbox.got == [(two, new)], "changed, and once when it is sent again", (got, inbox.got))
+            now = (await waiting_())["1a"]
+            check(now["text"] == new and now["revision"] == was["revision"] + 1 and now["attachments"] == was["attachments"], "the page has the new words, with the files as they were", now)
+            got = await phone.send(to, body(text="Again", revision=was["revision"]))
+            check(got[0] == 409 and got[1]["error"]["code"] == "stale", "over words that changed meanwhile it is refused", got)
+
+            s.waits(two, f"Not a secret: {KEY}", 1, pending_id="1k")
+            masked = (await waiting_())["1k"]
+            check(KEY not in masked["text"] and masked["can"] == ["send_now", "cancel_waiting"], "words that are not shown whole can't be changed: what would come back is not what they say", masked)
+            check((await phone.send(f"{two}/action", body(action="cancel_waiting", target="1k")))[0] == 200, "but cancelled")
+
+            tap = body(action="send_now", target="1b")
+            check([(await phone.send(f"{two}/action", tap))[0] for _ in range(2)] == [200, 200] and list(await waiting_()) == ["1b", "1a"], "one is sent now, and goes first")
+            check((await phone.send(f"{two}/action", body(action="send_now", target="1b")))[0] == 409, "which can be done once")
+            check((await phone.send(f"{two}/action", body(action="cancel_waiting", target="1a")))[0] == 200 and list(await waiting_()) == ["1b"], "the other one is cancelled")
+            got = await phone.send(to, body(text="Too late", revision=1))
+            check(got[0] == 409 and "cancelled" in got[1]["error"]["message"], "and a change of it says so", got)
+
+            print("\n  A message that interrupts")
+            for wrong in ("yes", 1, None):
+                got = await phone.send(f"{two}/messages", body(text=new, interrupt=wrong))
+                check(got[0] == 400, f"refused: {wrong!r}", got)
+            first = body(text="This first", interrupt=True)
+            check((await phone.send(f"{two}/messages", first))[0] == 200 and inbox.interrupting == {first["id"]}, "it is asked for with the message")
+            check((await phone.send(f"{two}/messages", body(text="This after")))[0] == 200 and len(inbox.interrupting) == 1, "and only then")
+            check([m["text"] for m in (await waiting_()).values()][0] == "This first", "it goes first", await waiting_())
+            photo = picture(png(2, 2))
+            clock.now += SENDS_SECS
+            check((await phone.say_with(two, "steer-with-photo1", how({"interrupt": True}), photo))[0] == 200 and "steer-with-photo1" in inbox.interrupting, "a form asks for it too")
+            for label, parts in (("behind the rest", (photo, how({"interrupt": True}))), ("with a word", (how({"interrupt": "yes"}), photo)),
+                                 ("alone", (how({"interrupt": True}),))):
+                clock.now += SENDS_SECS
+                check((await phone.say_with(two, "steer-with-photo2", *parts))[0] == 400, f"refused: {label}")
+            check((await phone.say_with(f"repos/{s.info(two)[0]}", "steer-with-photo3", how({"interrupt": True}), photo))[0] == 400,
+                  "a session that is only starting has nothing to interrupt")
+
+
+def how(asked: dict) -> tuple[str, str, bytes]:
+    return "how", "application/json", json.dumps(asked).encode()
 
 
 async def test_families() -> None:
@@ -3521,6 +3777,9 @@ async def answers() -> str:
                                    "threads": {name: await get(f"threads/{t[name]}") for name in t if name.startswith("wait_")}}
             value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "target": "t-95"}))[1])
             value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "target": "t-90"}))[1])
+            with_messages(s, t)
+            server._source.drop()
+            value["with_messages"] = {name: await get(f"threads/{t[name]}") for name in t if name.startswith("msg_")}
             with_items(s, t)
             server._source.drop()
             value["with_items"] = {"home": await get("home"), "threads": [await get(f"threads/{t[name]}") for name in ("items_key", "items_resume")]}
@@ -3541,8 +3800,10 @@ async def answers() -> str:
                     ("Why was this one left alone?", {"kind": "row", "card": "scans", "row": "scan-1"}),
                     (f"Here is {Postbox.LIKELY_KEY}.", {"kind": "page"})))]
             with_pictures(s, t, inbox)
+            with_files(s, t, inbox)
             server._source.drop()
             value["with_pictures"] = await get(f"threads/{t['pictures']}")
+            value["with_files"] = await get(f"threads/{t['files']}")
             with_older(s, t, inbox)
             server._source.drop()
             last = await get(f"threads/{t['old_only']}/older")
@@ -3600,7 +3861,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -3621,10 +3882,12 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         s.ago = lambda: s.now - time.time()
         with_actions(s, t)
         with_waits(s, t)
+        with_messages(s, t)
         with_items(s, t)
         inbox = Postbox(s)
         inbox.act_secs = 4.0
         with_pictures(s, t, inbox)
+        with_files(s, t, inbox)
         with_older(s, t, inbox)
         inbox.old_secs = 0.8
         access, source = Access(TMP / "serve.json"), s.source(2.0)
@@ -3644,6 +3907,8 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
+        print(f"A thread with files: #/thread/{t['files']}", flush=True)
+        print(f"Threads with messages that wait: #/thread/{t['msg_two']} and #/thread/{t['msg_chain']}", flush=True)
         print(f"Threads from before the log: #/thread/{t['old_only']} and #/thread/{t['old_start']}", flush=True)
         print("Results: #/repo/magpie/live and #/repo/driftwood/live", flush=True)
         for name, tid in t.items():

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
+import json
 import os
 import sys
 import tempfile
@@ -39,6 +40,14 @@ def check(cond: bool, label: str) -> None:
 
 class _Boom(Exception):
     pass
+
+
+# What ``from_json`` read up to v0.102.74.
+OLDER_KEYS = {
+    "id", "channel_id", "session_id", "prompt_text", "message_id", "active_instance_id",
+    "created_at", "platform", "repo_name", "user_id", "user_name", "is_owner", "callback_action",
+    "callback_instance_id", "callback_source_msg_id", "source", "continues",
+}
 
 
 def main() -> int:
@@ -68,6 +77,28 @@ def main() -> int:
             for pid in list(pending._by_id):
                 pending.clear(pid)
             check(pending.load_from_disk() == [], "clearing the last prompt persists an empty list")
+
+            # A version of the bot from before the words were kept apart.
+            pending.register(
+                "c1", "s1", "tweet\nwords", "m1", "q-1", source="user_message", steered=True, first=2,
+                own=pending.Own("words", before="tweet\n", tweets="tweet\n", client_id="abc"), image_paths=["/x/a.png"])
+            [row] = json.loads(config.PENDING_PROMPTS_FILE.read_text())
+            check(OLDER_KEYS <= set(row), f"an older version finds every key it reads ({OLDER_KEYS - set(row)})")
+            check(row["prompt_text"] == "tweet\nwords", "and the whole prompt in the place it had")
+            [back] = pending.load_from_disk()
+            check((back.own.words, back.own.before, back.own.tweets, back.image_paths, back.first, back.steered)
+                  == ("words", "tweet\n", "tweet\n", ["/x/a.png"], 2, True), "the new fields come back")
+            older = {k: v for k, v in row.items() if k in OLDER_KEYS}
+            config.PENDING_PROMPTS_FILE.write_text(json.dumps([older]))
+            [back] = pending.load_from_disk()
+            check((back.prompt_text, back.own, back.image_paths, back.state) == ("tweet\nwords", None, [], "waiting"),
+                  "what an older version wrote is read too")
+            [kept] = pending.everything()
+            kept.state = "held"
+            pending.changed()
+            [row] = json.loads(config.PENDING_PROMPTS_FILE.read_text())
+            check(row["prompt_text"] == "" and row["own"]["words"] == "words",
+                  "an older version does not send words that were being changed")
         finally:
             os.replace = saved_replace
             config.PENDING_PROMPTS_FILE = saved_file

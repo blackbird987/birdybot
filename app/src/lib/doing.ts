@@ -1,4 +1,4 @@
-import type { HoldChoice, ItemAction, SessionAction } from "../../contract";
+import type { AnswerAction, HoldChoice, ItemAction, SessionAction } from "../../contract";
 
 /*
  * The words of everything a button here can have done. The bot only says what
@@ -77,11 +77,43 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
     works: true,
   },
   close: { label: "Close this session", asking: "Asking to close", going: "Closing" },
+  send_now: { label: "Send now", asking: "Asking to send it now", going: "Making room for it" },
+  cancel_waiting: { label: "Cancel", asking: "Asking to cancel", going: "Cancelled" },
+  build_and_ship: {
+    label: "Build & ship",
+    asking: "Asking to build it",
+    going: "Getting to work",
+    done: "builds and ships it",
+    works: true,
+  },
+  tldr: { label: "Short version", asking: "Asking for a short version", going: "A short version comes below" },
+  continue_anyway: {
+    label: "Continue anyway",
+    first: true,
+    asking: "Asking to continue",
+    going: "Going on",
+    done: "goes on",
+    works: true,
+  },
+  missed: { label: "This got past everything", asking: "Noting it", going: "Noted" },
+  missed_meaning: { label: "Not what I meant", asking: "Noting it", going: "Noted" },
+  missed_narrow: { label: "Too narrow", asking: "Noting it", going: "Noted" },
+  missed_bug: { label: "Bug", asking: "Noting it", going: "Noted" },
   branch: { label: "New session from here", asking: "Asking for a new session", going: "Making a new session" },
+};
+
+/** The kinds of a miss, as the bot writes them down. */
+export const MISS_KINDS: { readonly [kind: string]: Exclude<AnswerAction, "missed"> } = {
+  not_what_i_meant: "missed_meaning",
+  too_narrow: "missed_narrow",
+  bug: "missed_bug",
 };
 
 /** Opens a field for it, so nothing is said while it is done. */
 export const RENAME: Words = { label: "Rename", asking: "", going: "" };
+
+/** Opens a field too, for a message that waits. */
+export const CHANGE: Words = { label: "Change", asking: "", going: "" };
 
 /** Only for the owner's own lists. The bot does not offer them one by one, they can always be done. */
 export const MARK = {
@@ -107,11 +139,15 @@ const OTHER_NAMES: { readonly [name: string]: SessionAction } = {
   continue_autopilot: "continue",
   resolve_merge: "resolve",
   recap_close: "close",
+  steer: "send_now",
+  cancel_pending: "cancel_waiting",
 };
 
 /** What was tapped, for a tap in the log that has no button on the page: "Stop waiting". */
 export function tappedName(callback: string): string | null {
   const [name = ""] = callback.split(":");
+  const kind = callback.split("|")[1] ?? "";
+  if (name === "missed_kind") return Object.hasOwn(MISS_KINDS, kind) ? SESSION[MISS_KINDS[kind]!].label : null;
   const action = Object.hasOwn(OTHER_NAMES, name) ? OTHER_NAMES[name] : name;
   return Object.entries(SESSION).find(([known]) => known === action)?.[1].label ?? null;
 }

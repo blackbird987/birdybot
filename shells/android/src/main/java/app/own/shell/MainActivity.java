@@ -41,6 +41,7 @@ import android.widget.FrameLayout;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -61,7 +62,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
     /** Android may take a page away when memory is short. More often than this, it says so. */
     private static final long TAKEN_MS = 30_000;
     private static final int ASK_MICROPHONE = 1;
-    private static final int PICK_PICTURES = 2;
+    private static final int PICK_FILES = 2;
     private static final int TAKE_PHOTO = 3;
     private static final String ADDRESS = "address";
     private static final String PLACE = "place";
@@ -357,7 +358,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
         }
 
         /**
-         * Pictures, with the picker or the camera of the phone. The page gets what the
+         * Files and pictures, with the picker or the camera of the phone. The page gets what the
          * owner picks there and can't look at anything else, so it takes no permission.
          * A page that never hears how it ended could never ask again.
          */
@@ -366,7 +367,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
             picked(null);
             picking = callback;
             if (view != web || !Links.isOwn(address, view.getUrl())) picked(null);
-            else if (!params.isCaptureEnabled() || !takePhoto()) pick(params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+            else if (!params.isCaptureEnabled() || !takePhoto()) pick(params);
             return true;
         }
 
@@ -395,13 +396,17 @@ public final class MainActivity extends Activity implements Screens.Actions {
         }
     }
 
-    private void pick(boolean several) {
-        Intent intent = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, several);
+    /** A field that asks for pictures gets the picker with only those. Any other gets every file. */
+    private void pick(WebChromeClient.FileChooserParams params) {
+        String[] asked = params.getAcceptTypes();
+        boolean pictures = asked != null && asked.length > 0 && Arrays.stream(asked).allMatch(one -> one.startsWith("image/"));
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType(pictures ? "image/*" : "*/*")
+                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE);
         try {
-            startActivityForResult(intent, PICK_PICTURES);
+            startActivityForResult(intent, PICK_FILES);
         } catch (ActivityNotFoundException nobody) {
-            Toast.makeText(this, R.string.no_app_for_pictures, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, R.string.no_app_to_pick, Toast.LENGTH_LONG).show();
             picked(null);
         }
     }
@@ -441,8 +446,8 @@ public final class MainActivity extends Activity implements Screens.Actions {
             picked(photo == null ? null : new Uri[] {photo});
             // From here on it is a photo like any other.
             photo = null;
-        } else if (code == PICK_PICTURES) {
-            picked(result == RESULT_OK && data != null ? picturesIn(data) : null);
+        } else if (code == PICK_FILES) {
+            picked(result == RESULT_OK && data != null ? filesIn(data) : null);
         }
     }
 
@@ -450,7 +455,7 @@ public final class MainActivity extends Activity implements Screens.Actions {
      * Any app can offer itself as the picker. What it gives has to come from an app: a
      * path (file://) could be one of our own files, with the login in it.
      */
-    private Uri[] picturesIn(Intent data) {
+    private Uri[] filesIn(Intent data) {
         List<Uri> all = new ArrayList<>();
         ClipData several = data.getClipData();
         if (several == null) all.add(data.getData());
@@ -460,11 +465,11 @@ public final class MainActivity extends Activity implements Screens.Actions {
     }
 
     /** Null is for nothing. The page can be gone by now, and then nobody waits for it. */
-    private void picked(Uri[] pictures) {
+    private void picked(Uri[] files) {
         if (picking == null) return;
         ValueCallback<Uri[]> callback = picking;
         picking = null;
-        callback.onReceiveValue(pictures);
+        callback.onReceiveValue(files);
     }
 
     /**

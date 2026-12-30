@@ -71,14 +71,15 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
   on the phone until the thread shows it), `recorder.ts` records one voice clip,
   `clips.ts` has the limits of clips, `pictures.ts` those of pictures and makes one fit
-  before it is sent, `kept.ts` holds both in the browser until they are, `overlay.ts` shows a
+  before it is sent, `files.ts` says whether the bot can read a file, by the list the bot gives,
+  `kept.ts` holds all three in the browser until they are, `overlay.ts` shows a
   session you just wrote to as working before the bot does, `refused.ts` says why
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
   `later.ts` when "tonight" is, `next.ts` finds what comes next in the inbox, `several.ts`
   names the sessions that stayed, `picking.ts` picks rows and tells holding one from scrolling, `shell.ts` knows whether the page runs in an installed app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
   page until somebody taps the button, `newest.ts` says what in a session is worth coming
-  back for, `gallery.ts` which pictures go together and what each one is called, `zoom.ts`
+  back for, `gallery.ts` which pictures go together and what each one is called, `sent-files.ts` how a file is saved and where that works, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
   `notifications.ts` starts the worker, turns pings on
   and off, chooses which ones and says what is true about them on this device, `shown.ts` takes a
@@ -91,8 +92,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   renders message text, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `voice.tsx` the microphone, the
-  recording bar and the clips, `pictures.tsx` the picture button, paste and drop and the
-  previews, `gallery.tsx` the pictures in a conversation, `viewer.tsx` one over the whole
+  recording bar and the clips, `pictures.tsx` the button for pictures and files, paste and drop and what is
+  added, `gallery.tsx` the pictures in a conversation, `sent-files.tsx` the other files a session sent, `viewer.tsx` one over the whole
   screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the
   answers to tap, `actions.tsx` what can be done with a session, `acting.tsx` the one way
   a button asks, waits and says what came of it, `held.tsx` the question about a held
@@ -160,6 +161,14 @@ Addresses:
   states by `message_id`.
 - An `inbound` event with a `client_id` was sent from the app. Its bubble goes
   away when that event arrives, and not before.
+- A message in `waiting` has its event in the log already. It is shown where it can still
+  be changed, so `src/lib/queue.ts` leaves it out of the conversation, and what this
+  device has on its way goes by the `client_id` in either. One message is on the page once.
+- New words for a waiting message go through the outbox like a message of their own
+  (`rewords`), so they survive a reload and a second try is the same request. When they
+  come too late they are offered back in the field, never dropped.
+- `interrupt` in a page decides between one Send button and two. Without that field, from
+  an older bot, there is one, and nothing is ever asked to stop what runs.
 - `edit`, `delete` and `buttons_removed` mean the bot tried, not that Discord
   did it.
 - A crash leaves a run without an end, so only a page's `live` says what runs
@@ -170,6 +179,8 @@ Addresses:
 - Every text is untrusted input for the screen: no raw HTML, only http and https
   links, and no picture a text points at. What the page does show are the
   pictures the bot itself kept (`pictures` on an event), and those come from the bot.
+- A file a session sent is shown as plain text or saved, never as a page. The bot says which
+  (`open` on a file), and the app does not decide it from the name.
 
 ## Adding an event kind
 

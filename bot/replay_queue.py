@@ -21,11 +21,13 @@ import hashlib
 import json
 import logging
 import uuid
+from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from bot import config
+from bot.engine.turn_lock import HELD
 from bot.fsutil import atomic_write_json, set_aside_corrupt
 from bot.platform.base import HUMAN_SOURCES, UNATTENDED_SOURCES
 
@@ -256,6 +258,9 @@ def _from_pending(p: PendingPrompt) -> dict:
         # Its "Queued" card, which the release edits.
         "message_id": p.message_id,
         "continues": p.continues,
+        # Keeps the uploads from the reaper until the message runs.
+        "image_paths": list(p.image_paths),
+        **({"own": asdict(p.own)} if p.own else {}),
     }
 
 
@@ -281,7 +286,12 @@ def import_restart_entries() -> RestartImport:
         waiting = pending_mod.load_from_disk()
         # A button press waiting behind a busy thread is not imported: one replayed
         # step would make boot recovery skip that thread's whole chain.
-        texts = [p for p in waiting if not p.callback_action and p.prompt_text]
+        # Nor one that was being changed: neither its old words nor its new ones
+        # are what the owner wants to be sent.
+        texts = [p for p in waiting
+                 if not p.callback_action and p.prompt_text and p.state != HELD]
+        # What was sent now goes first, as it would have.
+        texts.sort(key=lambda p: -p.first)
         old = _read_old_file()
 
         entries = read_queue()

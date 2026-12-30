@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 
 import discord
 
 from bot import auto_update
-from bot.discord import channels, inbound, taps
+from bot.discord import channels, copies, inbound, taps
 from bot.discord.peer_turns import handle_tap as _handle_peer_tap
 from bot.discord.deploy_flow import _handle_approve_deploy, _handle_reboot_repo
 from bot.discord.access import AccessResult, load_access_config
@@ -18,7 +17,8 @@ from bot import vault
 from bot.discord import secret_door
 from bot.discord.adapter import _UNCHANGED, _buttons_to_view, view_without_rows
 from bot.discord.modals import QuickTaskModal, SecretRenameModal, _message_without_row
-from bot.engine import commands, peer_questions, waiting, watches
+from bot.engine import peer_questions, steering, waiting, watches
+from bot.engine import pending as pending_mod
 from bot.engine import sessions as sessions_mod
 from bot.engine.directives import choices as choices_mod
 from bot.platform.base import ButtonSpec
@@ -104,8 +104,8 @@ _ACTIONS = {
     "watch_stop": lambda b, i, a, arg, acc: _handle_watch_stop(b, i, arg),
     "fleet_confirm": lambda b, i, a, arg, acc: _handle_fleet(b, i, a, arg),
     "fleet_cancel": lambda b, i, a, arg, acc: _handle_fleet(b, i, a, arg),
-    "steer": lambda b, i, a, arg, acc: _handle_pending_action(b, i, a, arg, acc),
-    "cancel_pending": lambda b, i, a, arg, acc: _handle_pending_action(b, i, a, arg, acc),
+    "steer": lambda b, i, a, arg, acc: _handle_pending_action(b, i, a, arg),
+    "cancel_pending": lambda b, i, a, arg, acc: _handle_pending_action(b, i, a, arg),
     "usage_run": lambda b, i, a, arg, acc: _handle_usage_action(b, i, a, arg),
     "usage_queue": lambda b, i, a, arg, acc: _handle_usage_action(b, i, a, arg),
     "usage_cancel": lambda b, i, a, arg, acc: _handle_usage_action(b, i, a, arg),
@@ -609,159 +609,46 @@ async def _handle_pending_action(
     interaction: discord.Interaction,
     action: str,
     pending_id: str,
-    btn_access: AccessResult,
 ) -> None:
-    """Dispatch Steer / Cancel taps on a Queued embed.
-
-    Steer: kill the currently-running instance, wait for finalize, then
-    re-spawn the pending prompt (or re-invoke the pending callback) with
-    a steering header prepended so Claude knows the prior turn was
-    interrupted.  Idempotent: second taps no-op via handled_by_steer.
-
-    Cancel: mark as cancelled and delete the embed.  The lock-holder's
-    post-lock path sees ``cancelled`` and skips execution.
-    """
-    from bot.engine import commands as commands_mod
-    from bot.engine import pending as pending_mod
-    from bot.engine.commands import _get_channel_lock, _execute_query
-
-    pending = pending_mod.get(pending_id)
-    if not pending:
-        # Already processed (e.g., prior run finished and lock-holder dequeued
-        # it before the tap arrived). Best-effort clean-up of the embed.
-        try:
-            msg = interaction.message
-            if msg:
-                await msg.delete()
-        except Exception:
-            pass
-        await interaction.followup.send(
-            "This pending prompt is no longer active.", ephemeral=True,
-        )
-        return
-
-    if action == "cancel_pending":
-        pending.cancelled = True
-        try:
-            if pending.message_id:
-                await bot.messenger.delete_message(
-                    pending.channel_id, pending.message_id,
+    """Steer or Cancel on a "Queued" card. The rules are in ``steering``; here is
+    only what shows on the card. The message itself is run by whoever waits with it."""
+    steer_bot = steering.Bot(bot._store, bot._runner, bot.messenger)
+    entry = pending_mod.get(pending_id)
+    lost: tuple[str, ...] = ()
+    if entry is not None and action == "steer":
+        if entry.steered:
+            return  # second tap
+        lost = steering.may_interrupt(steer_bot, entry.channel_id, entry.session_id).lost
+        # Before the card changes: a tap that is refused has to leave the buttons there.
+        answer = steering.put_first(steer_bot, pending_id)
+        if answer.done and entry.message_id:
+            try:
+                await bot.messenger.edit_text(
+                    entry.channel_id, entry.message_id, "Steering current run…", None,
                 )
-        except Exception:
-            pass
-        pending_mod.clear(pending_id)
+            except Exception:
+                log.debug("Could not edit the queued card", exc_info=True)
+        if answer.stopping is not None:
+            await asyncio.shield(answer.stopping)
+    else:
+        answer = await steering.cancel(
+            steer_bot, pending_id, actor=person(bot._is_owner(interaction.user.id)))
+        if answer.done and answer.entry is not None:
+            await copies.cancelled(bot, answer.entry)
+    if answer.done:
+        if lost:
+            await interaction.followup.send("\n".join(lost), ephemeral=True)
         return
-
-    # --- Steer ---
-    if pending.handled_by_steer:
-        return  # second tap
-    if not bot._runner.provider.supports_steer:
-        await interaction.followup.send(
-            "Steer isn't supported by the current provider.", ephemeral=True,
-        )
+    if answer.why:
+        await interaction.followup.send(answer.why, ephemeral=True)
         return
-
-    pending.handled_by_steer = True
-    # Update the embed to show progress
+    # It started, or was cancelled, before the tap arrived.
     try:
-        if pending.message_id:
-            await bot.messenger.edit_text(
-                pending.channel_id, pending.message_id,
-                "Steering current run…", None,
-            )
+        if interaction.message:
+            await interaction.message.delete()
     except Exception:
-        pass
-
-    # Resolve the live active instance at tap-time rather than trusting the
-    # snapshot taken when pending was enqueued.  With queue depth > 1, the
-    # original lock-holder may have already finished and a newer run (from an
-    # earlier-queued pending) could be holding the lock now — we want to kill
-    # whoever is running right now, not the stale reference.
-    live_active = (
-        bot._runner.active_instance_for_session(pending.session_id)
-        or pending.active_instance_id
-    )
-    if live_active:
-        try:
-            outcome = await bot._runner.kill_and_wait(live_active, reason="steer")
-            # FORCE_CLEARED: lifecycle was wedged and never ran finalize, so
-            # the instance stays in RUNNING status. Flip it manually before
-            # the replacement run starts — otherwise stale RUNNING state
-            # confuses dashboards and channel-lock recovery.
-            from bot.claude.types import InstanceStatus, KillOutcome
-            if outcome == KillOutcome.FORCE_CLEARED:
-                stuck_inst = bot._store.get_instance(live_active)
-                if stuck_inst and stuck_inst.status == InstanceStatus.RUNNING:
-                    stuck_inst.status = InstanceStatus.KILLED
-                    stuck_inst.finished_at = datetime.now(timezone.utc).isoformat()
-                    bot._store.update_instance(stuck_inst, critical=True)
-        except Exception:
-            log.exception("kill_and_wait failed during Steer")
-
-    # Delete the "Steering..." message so the real run can render clean progress
-    try:
-        if pending.message_id:
-            await bot.messenger.delete_message(
-                pending.channel_id, pending.message_id,
-            )
-    except Exception:
-        pass
-
-    channel_id = pending.channel_id
-    lookup = bot._forums.thread_to_project(channel_id)
-    t_info = lookup[1] if lookup else None
-    # Carry the thread's bound repo into the steered query — without this, the
-    # engine falls through to store.get_active_repo() and silently runs the
-    # steered prompt against whichever repo the user last switched to. See
-    # bot.engine.commands._run_query: when ctx.repo_name is None on a forum
-    # thread, the rebind guard refuses the query with an explicit error.
-    repo_name = lookup[0].repo_name if lookup else None
-    # A guest's queued prompt runs as the guest even when the owner taps Steer:
-    # the words are theirs, whoever pressed the button.
-    run_access = btn_access if pending.is_owner else bot._guest_access(pending.user_id, channel_id)
-    ctx = bot._ctx(channel_id,
-                   session_id=t_info.session_id if t_info else pending.session_id,
-                   repo_name=repo_name,
-                   thread_info=t_info, access_result=run_access,
-                   source=pending.source or "system", by_person=True)
-    ctx.user_id = pending.user_id or str(interaction.user.id)
-    ctx.user_name = pending.user_name or interaction.user.display_name
-    if t_info:
-        bot._forums.attach_session_callbacks(ctx, t_info, channel_id)
-
-    # Dispatch: re-run the pending payload. Two flavors:
-    #   1. Raw user prompt → prepend STEER_HEADER and run as a query
-    #   2. Structured callback → re-invoke the original button handler
-    #      (can't easily steer a callback — just rerun it)
-    lock = _get_channel_lock(channel_id)
-    async with lock:
-        try:
-            pending_mod.clear(pending_id)
-            # Last-chance cancel check: user may have tapped Cancel during
-            # kill_and_wait.  Once Steer fires we've already killed the prior
-            # run, but we can still honor the cancel by not dispatching.
-            if pending.cancelled:
-                return
-            if pending.callback_action and pending.callback_instance_id:
-                await commands_mod.handle_callback(
-                    ctx,
-                    pending.callback_action,
-                    pending.callback_instance_id,
-                    pending.callback_source_msg_id,
-                )
-            else:
-                steered = f"{pending_mod.STEER_HEADER}\n\n{pending.prompt_text}"
-                # Double-checked locking mirror from commands._run_query
-                if not ctx.session_id and ctx.resolve_session_id is not None:
-                    fresh = ctx.resolve_session_id()
-                    if fresh:
-                        ctx.session_id = fresh
-                await _execute_query(ctx, steered)
-        finally:
-            # Always run cleanup, including after cancel-early-return: the
-            # prior task was killed so the thread is idle and needs its sleep
-            # timer (re)scheduled and tags refreshed.
-            await bot._after_turn(ctx, channel_id, pending_thread=True)
+        log.debug("Could not delete the queued card", exc_info=True)
+    await interaction.followup.send("This pending prompt is no longer active.", ephemeral=True)
 
 
 async def _handle_usage_action(

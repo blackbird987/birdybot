@@ -19,10 +19,12 @@ interface Asked {
   id: string;
   about: About;
   question: HoldQuestion;
+  /** There is nothing to say when it was sent: you are looking at it. */
+  silent: boolean;
   className?: string | undefined;
 }
 
-function Choices({ to, id, about, question, className }: Asked) {
+function Choices({ to, id, about, question, silent, className }: Asked) {
   const outbox = use(LoginContext)?.outbox;
   const note = useSentNote();
   const [going, setGoing] = useState(false);
@@ -38,7 +40,7 @@ function Choices({ to, id, about, question, className }: Asked) {
       const done = await outbox?.answer(to, id, tap, choice);
       unsure.current = null;
       // The note may still say that it was not sent.
-      if (done?.state === "sent") note(to, about, Promise.resolve(done));
+      if (done?.state === "sent" && !silent) note(to, about, Promise.resolve(done));
     } catch (error) {
       const why = whyNotSent(error);
       unsure.current = why === UNKNOWN ? { choice, tap } : null;
@@ -68,5 +70,5 @@ function Choices({ to, id, about, question, className }: Asked) {
 export const heldText = ({ question }: Unsent): string => question?.text ?? "This may hold a secret, so it was not sent yet.";
 
 /** What it can be, to tap. */
-export const HeldChoices = ({ to, message: { id, title, repo, question }, className }: { to: string; message: Unsent; className?: string }) =>
-  question && <Choices key={question.hold} to={to} id={id} about={{ title, repo }} question={question} className={className} />;
+export const HeldChoices = ({ to, message: { id, title, repo, question, rewords }, className }: { to: string; message: Unsent; className?: string }) =>
+  question && <Choices key={question.hold} to={to} id={id} about={{ title, repo }} question={question} silent={rewords !== null} className={className} />;

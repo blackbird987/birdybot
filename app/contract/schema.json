@@ -964,10 +964,18 @@
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileKind"
+          },
+          "description": "The files that can go with a message. A bot from before files has no list."
         }
       },
       "required": [
         "families",
+        "files",
         "generated_at",
         "inbox",
         "inbox_places",
@@ -1053,6 +1061,33 @@
       ],
       "additionalProperties": false,
       "description": "What a setting can be put on. The name is the bot's own, and nothing to look up."
+    },
+    "FileKind": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "In a few words, like \"text file\"."
+        },
+        "endings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What its name ends with, in small letters and with the dot."
+        },
+        "most": {
+          "type": "integer",
+          "description": "How many bytes one can have."
+        }
+      },
+      "required": [
+        "name",
+        "endings",
+        "most"
+      ],
+      "additionalProperties": false,
+      "description": "One sort of file. What is in it decides in the end: the bot looks at that when it has it."
     },
     "ArchiveEntry": {
       "type": "object",
@@ -1288,12 +1323,20 @@
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileKind"
+          },
+          "description": "The files that can go with a message. A bot from before files has no list."
         }
       },
       "required": [
         "archive",
         "branches",
         "families",
+        "files",
         "generated_at",
         "live_page",
         "outcomes",
@@ -1472,6 +1515,15 @@
             },
             "branch": {
               "type": "string"
+            },
+            "build_and_ship": {
+              "type": "string"
+            },
+            "tldr": {
+              "type": "string"
+            },
+            "continue_anyway": {
+              "type": "string"
             }
           },
           "additionalProperties": false,
@@ -1497,6 +1549,20 @@
             "type": "string"
           },
           "description": "The answers a new session can go on from: `message_id` of the event to the target."
+        },
+        "missed": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/Miss"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "The runs that can be marked as \"this got past everything\", by the `instance_id` of the answer. Null: not marked, and `missed` marks it, with the run as its target. A mark that has no `kind` can be given one, with the `id` of the mark as the target. A bot from before this leaves it out."
         }
       },
       "required": [
@@ -1559,6 +1625,27 @@
       "additionalProperties": false,
       "description": "One to close along with the session that started it."
     },
+    "Miss": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What kind of miss it was. Null when nobody said."
+        }
+      },
+      "required": [
+        "id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "description": "The mark on work that got past everything."
+    },
     "MoreAction": {
       "type": "string",
       "enum": [
@@ -1570,9 +1657,160 @@
         "resume",
         "resolve",
         "close",
-        "branch"
+        "branch",
+        "build_and_ship",
+        "tldr",
+        "continue_anyway"
       ],
-      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone."
+      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone. The next three are about the run they name, the last answer: `build_and_ship` has its plan built and merged, `tldr` writes a short version of a long one, and `continue_anyway` has a chain go past the check that stopped it. That one comes in place of `continue`."
+    },
+    "AnswerAction": {
+      "type": "string",
+      "enum": [
+        "missed",
+        "missed_meaning",
+        "missed_narrow",
+        "missed_bug"
+      ],
+      "description": "What `ThreadActions.missed` offers about one answer."
+    },
+    "WaitingMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Goes back with everything that is done to it."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Goes back with a change, so that nobody changes words they have not seen."
+        },
+        "since": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string",
+          "description": "What the person said, and nothing the bot added to it. Empty for files alone, a button or something of the bot's own."
+        },
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "It is a press on this button in Discord, by the name in the tap events."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AttachmentInfo"
+          }
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Who sent it, when that was not the owner."
+        },
+        "client_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id this app sent it under."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Its event in the log is about this message. Left out by a bot from before this field."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "next",
+            "changing"
+          ],
+          "description": "`next`: it was sent now and goes when what runs has stopped. `changing`: it stays until its new words are in."
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "send_now",
+              "cancel_waiting",
+              "change"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "since",
+        "text",
+        "button",
+        "attachments",
+        "by",
+        "client_id",
+        "state",
+        "can"
+      ],
+      "additionalProperties": false,
+      "description": "A message that waits until the session is done with what it does now. Never one that waits for a usage limit, the brake or a restart: those are in `resting`."
+    },
+    "AttachmentInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string",
+          "description": "`picture`, `voice` or `file`. Another one is legal and shown as a file."
+        }
+      },
+      "required": [
+        "name",
+        "size",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "InterruptOffer": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When it may not: why, in words for the owner."
+        },
+        "lost": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "When it may: what ends with it, a sentence each."
+        }
+      },
+      "required": [
+        "allowed",
+        "why",
+        "lost"
+      ],
+      "additionalProperties": false,
+      "description": "Whether a new message may stop what the session does now."
     },
     "ThreadResponse": {
       "type": "object",
@@ -1658,6 +1896,24 @@
           "$ref": "#/definitions/Settings",
           "description": "What it is set to from its next turn on."
         },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaitingMessage"
+          },
+          "description": "The next one to go first."
+        },
+        "interrupt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InterruptOffer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when nothing has the session, so a message goes right away."
+        },
         "live_page": {
           "type": "boolean",
           "description": "Whether its project has a Live page."
@@ -1665,6 +1921,13 @@
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileKind"
+          },
+          "description": "The files that can go with a message. A bot from before files has no list."
         }
       },
       "required": [
@@ -1681,8 +1944,11 @@
         "actions",
         "family",
         "settings",
+        "waiting",
+        "interrupt",
         "live_page",
-        "voice"
+        "voice",
+        "files"
       ],
       "additionalProperties": false
     },
@@ -1751,6 +2017,12 @@
         },
         {
           "$ref": "#/definitions/NothingNewEvent"
+        },
+        {
+          "$ref": "#/definitions/ChangedEvent"
+        },
+        {
+          "$ref": "#/definitions/CancelledEvent"
         }
       ],
       "description": "Every kind this version of the app draws."
@@ -2551,6 +2823,14 @@
         "size": {
           "type": "number",
           "description": "Bytes."
+        },
+        "open": {
+          "type": "string",
+          "enum": [
+            "text",
+            "save"
+          ],
+          "description": "There where the app can get it, from `threads/{id}/events/{event}/files/{at}` (`at` counts from 0 in `files`). `text` is one to read in the app, always as plain text. Without it there is only the name."
         }
       },
       "required": [
@@ -3688,6 +3968,152 @@
       "additionalProperties": false,
       "description": "A check, such as a timer that went off, found nothing new. Everything its runs put in the thread is one quiet line, and no list changed for it."
     },
+    "ChangedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "changed"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "client_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "Words that waited and were changed before the session got them. The body is what it gets instead."
+    },
+    "CancelledEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "cancelled"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "client_id": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "A message that waited and was taken back, so the session never got it."
+    },
     "UnknownEvent": {
       "type": "object",
       "properties": {
@@ -4707,6 +5133,10 @@
         },
         "text": {
           "type": "string"
+        },
+        "interrupt": {
+          "type": "boolean",
+          "description": "Stop what the session does now and go next. Not when `InterruptOffer` says it may not: then the message waits, and the thread says why. In a form this is the first part, `how`, as `{\"interrupt\": true}`."
         }
       },
       "required": [
@@ -4715,6 +5145,30 @@
       ],
       "additionalProperties": false,
       "description": "Something the owner says to a session, the same as typing it in Discord."
+    },
+    "ChangeRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "text": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "integer",
+          "description": "`WaitingMessage.revision`."
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "revision"
+      ],
+      "additionalProperties": false,
+      "description": "New words for a `WaitingMessage`. They go through everything a new message goes through."
     },
     "PickRequest": {
       "type": "object",
@@ -4752,9 +5206,23 @@
         },
         {
           "$ref": "#/definitions/MoreAction"
+        },
+        {
+          "$ref": "#/definitions/AnswerAction"
+        },
+        {
+          "$ref": "#/definitions/WaitingAction"
         }
       ],
       "description": "Everything that can be done to a session from here, besides talking to it."
+    },
+    "WaitingAction": {
+      "type": "string",
+      "enum": [
+        "send_now",
+        "cancel_waiting"
+      ],
+      "description": "What `WaitingMessage.can` offers besides a change, with its `id` as the target."
     },
     "ActionRequest": {
       "type": "object",
@@ -5290,7 +5758,7 @@
         "about"
       ],
       "additionalProperties": false,
-      "description": "The first part of the form that starts a session with voice or pictures, as JSON."
+      "description": "The first part of the form that starts a session with voice, pictures or files, as JSON."
     },
     "StartRequest": {
       "type": "object",
@@ -5636,7 +6104,9 @@
         "history_loaded",
         "gap",
         "removed",
-        "nothing_new"
+        "nothing_new",
+        "changed",
+        "cancelled"
       ]
     },
     "isKnownEvent": {

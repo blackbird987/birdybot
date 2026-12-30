@@ -1,13 +1,13 @@
-import { Check, Circle, FileText, KeyRound, Paperclip } from "lucide-react";
+import { Check, Circle, KeyRound, Paperclip } from "lucide-react";
 import { createContext, type ReactNode, use, useRef, useState } from "react";
 import { type ContentItem, isOpenQuestion } from "../lib/fold";
-import { bytes } from "../lib/format";
 import { onlySample } from "../lib/login";
 import { newId } from "../lib/outbox";
 import { Refused, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
 import { Gallery } from "./gallery";
 import { Markdown } from "./markdown";
+import { SentFile } from "./sent-files";
 import { statusOf, StatusIcon } from "./status";
 
 /** Everything about a message that its text does not say. `bad` is what went wrong. */
@@ -20,6 +20,7 @@ function flagsOf(item: ContentItem): { label: string; bad?: boolean }[] {
     if (item.testWebhook) flags.push({ label: "Test message" });
     if (item.voice) flags.push({ label: "Voice note" });
     if (item.ref) flags.push({ label: "With a quoted message" });
+    if (item.cancelled) flags.push({ label: "Cancelled before the session got it" });
   }
   if (item.type === "answer") {
     if (item.untrusted) flags.push({ label: "To the other machine" });
@@ -127,11 +128,8 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
       {item.type === "card" && <Gallery item={item} />}
       {files.length > 0 && (
         <ul className="space-y-1">
-          {files.map(([n, { name, size }]) => (
-            <FileRow key={n} icon={<FileText aria-hidden />}>
-              {name}
-              {size !== undefined && `, ${bytes(size)}`}
-            </FileRow>
+          {files.map(([n, file]) => (
+            <SentFile key={n} item={item} at={n} file={file} />
           ))}
         </ul>
       )}

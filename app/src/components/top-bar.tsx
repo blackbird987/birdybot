@@ -34,7 +34,7 @@ export function TopBar({ repo, title, line, side, fallback, children }: {
 }) {
   const back = useHasBack(fallback);
   return (
-    <header className="z-10 bg-background tall:sticky tall:top-0">
+    <header className="relative z-10 bg-background tall:sticky tall:top-0">
       <div className={cn("flex items-center gap-2 py-2.5 pe-4", back ? "ps-1" : "ps-4")}>
         <BackLink fallback={fallback} />
         <ProjectMark name={repo} className="me-1" />

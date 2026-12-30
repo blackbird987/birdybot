@@ -1,5 +1,6 @@
-import type { ChosenSettings, HoldChoice, HoldQuestion, SentResponse } from "../../contract";
+import type { ChosenSettings, FileKind, HoldChoice, HoldQuestion, SentResponse } from "../../contract";
 import type { Clip } from "./clips";
+import { type Attached, FULL as FULL_OF_FILES, kindOf, MAX_FILES, NoFile, take, unknownKind } from "./files";
 import { createKeep } from "./kept";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
 import { canBePicture, FULL, MAX_PICTURES, NoPicture, type Picture, prepare } from "./pictures";
@@ -10,8 +11,8 @@ import { createStorage } from "./storage";
 /*
  * What this device still has to say. It lives outside the pages, so a message
  * goes on being sent when you look at something else, and in localStorage, so
- * it is still there after the phone threw the page away. Of a voice clip or a
- * picture only the facts are here, the rest of it is in kept.ts.
+ * it is still there after the phone threw the page away. Of a voice clip, a
+ * picture or a file only the facts are here, the rest of it is in kept.ts.
  */
 
 /*
@@ -30,14 +31,20 @@ export interface About {
 export interface Unsent extends About {
   /** What makes a second try the same message. */
   id: string;
-  /** Empty when it is only voice or pictures. */
+  /** Empty when it is only voice, pictures or files. */
   text: string;
   /** In the order they go in, after the text. Once it is sent their sound is gone. */
   clips: readonly Clip[];
   /** After those. They stay here until the thread has the message, so they never blink. */
   pictures: readonly Picture[];
+  /** And last. */
+  files: readonly Attached[];
   /** What the session it starts gets. They belong to the message, so another try asks for the same. */
   settings: ChosenSettings;
+  /** It stops what the session does then. Another try asks for the same. */
+  interrupt: boolean;
+  /** These are other words for a message that waits, and nothing new to the session. */
+  rewords: Reworded | null;
   /** Milliseconds, on this device's clock. */
   at: number;
   /** `held`: it may hold a secret, and the bot asks about it first. */
@@ -46,6 +53,12 @@ export interface Unsent extends About {
   problem: string | null;
   /** What the bot asks while it is held. Null when it can't say that yet. */
   question: HoldQuestion | null;
+}
+
+/** A message that waits, as it was when its words were changed here. */
+export interface Reworded {
+  message: string;
+  revision: number;
 }
 
 /** One of them, with where it goes. */
@@ -59,7 +72,7 @@ export interface Delivered {
   state: "sent" | "held" | "failed";
 }
 
-/** Pictures on their way into a draft. */
+/** Pictures and files on their way into a draft. */
 export interface Adding {
   /** How many are still being made ready. The draft can't be sent before that. */
   count: number;
@@ -70,12 +83,14 @@ export interface Adding {
 export interface Outbox {
   /** The same list again as long as nothing changed. */
   of(to: string): readonly Unsent[];
-  /** With the clips, pictures and settings of the draft, which has none after that. Never rejects: why it failed is in `of`. */
-  send(to: string, about: About, text: string): Promise<Delivered>;
+  /** With the clips, pictures, files and settings of the draft, which has none after that. Never rejects: why it failed is in `of`. */
+  send(to: string, about: About, text: string, interrupt?: boolean): Promise<Delivered>;
+  /** Other words for one that waits, sent like a message of their own. Gone from here once the bot has them. */
+  reword(to: string, about: About, what: Reworded, text: string): Promise<Delivered>;
   /** The same message once more. */
   retry(to: string, id: string): Promise<Delivered>;
   remove(to: string, ids: readonly string[]): void;
-  /** Takes a clip or a picture out of a message that failed, and the message with the last of it. */
+  /** Takes a clip, a picture or a file out of a message that failed, and the message with the last of it. */
   leaveOut(to: string, id: string, partId: string): void;
   /** What failed or is held, for every thread there is, oldest first. The same list like with `of`. */
   stuck(): readonly Addressed[];
@@ -94,6 +109,10 @@ export interface Outbox {
   /** What is in the text box and was not sent. */
   draft(to: string): string;
   keepDraft(to: string, text: string): void;
+  /** Puts words you had sent back in the text box, after what is in it. */
+  putBack(to: string, text: string): void;
+  /** How often that was done: another number says that the draft changed under the text box. */
+  timesPutBack(to: string): number;
   /** The clips that go with it. The same list like with `of`. */
   draftClips(to: string): readonly Clip[];
   /** One more of them, just recorded. */
@@ -101,11 +120,17 @@ export interface Outbox {
   dropClip(to: string, clipId: string): void;
   /** The pictures that go with it. The same list like with `of`. */
   draftPictures(to: string): readonly Picture[];
-  /** Makes these ready and adds them, also when you look at something else meanwhile. */
-  addPictures(to: string, files: readonly File[]): void;
+  /** The files that go with it. The same list like with `of`. */
+  draftFiles(to: string): readonly Attached[];
+  /**
+   * Makes these ready and adds them, also when you look at something else
+   * meanwhile. `kinds`: the files the bot takes, and without one only pictures.
+   */
+  add(to: string, files: readonly File[], kinds: readonly FileKind[]): void;
   /** How far that is. The same object like with `of`. */
   adding(to: string): Adding;
   dropPicture(to: string, pictureId: string): void;
+  dropFile(to: string, fileId: string): void;
   /** What was chosen for the session that is about to start, only where it is not the default. The same object like with `of`. */
   draftSettings(to: string): ChosenSettings;
   /** Null for the default. */
@@ -126,6 +151,7 @@ const UNSENT = "own-app:unsent:";
 const DRAFT = "own-app:draft:";
 const DRAFT_CLIPS = "own-app:draft-clips:";
 const DRAFT_PICTURES = "own-app:draft-pictures:";
+const DRAFT_FILES = "own-app:draft-files:";
 const DRAFT_SETTINGS = "own-app:draft-settings:";
 /** By then its event would have come. A bot that keeps no log never sends one. */
 const SENT_FOR = 10 * 60_000;
@@ -155,19 +181,35 @@ const isPicture = (value: unknown): value is Picture => {
 };
 const picturesIn = (value: unknown): Picture[] => (Array.isArray(value) ? value.filter(isPicture) : []);
 
+const isFile = (value: unknown): value is Attached => {
+  if (typeof value !== "object" || value === null) return false;
+  const { id, name, bytes } = value as Partial<Record<keyof Attached, unknown>>;
+  return typeof id === "string" && typeof name === "string" && typeof bytes === "number";
+};
+const filesIn = (value: unknown): Attached[] => (Array.isArray(value) ? value.filter(isFile) : []);
+
 const settingsIn = (value: unknown): ChosenSettings => {
   const all = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof ChosenSettings, unknown>>;
   return Object.fromEntries(SETTINGS.flatMap(({ name }) => (typeof all[name] === "string" ? [[name, all[name]]] : [])));
 };
 
-/** Those from before this app kept a title, clips, pictures or settings still go where they were going. */
+const rewordsIn = (value: unknown): Reworded | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const { message, revision } = value as Partial<Record<keyof Reworded, unknown>>;
+  return typeof message === "string" && typeof revision === "number" ? { message, revision } : null;
+};
+
+/** Those from before this app kept all of it still go where they were going. */
 const whole = (message: Unsent): Unsent => ({
   ...message,
   title: message.title ?? "",
   repo: message.repo ?? "",
   clips: clipsIn(message.clips),
   pictures: picturesIn(message.pictures),
+  files: filesIn(message.files),
   settings: settingsIn(message.settings),
+  interrupt: message.interrupt === true,
+  rewords: rewordsIn(message.rewords),
   question: message.question ?? null,
 });
 
@@ -196,18 +238,23 @@ export const lostClip = (nr: number, of: number): string =>
 export const lostPicture = (nr: number, of: number): string =>
   `${of > 1 ? `Picture ${nr}` : "The picture"} can't be read on this device any more. Take it out, or try again.`;
 
+/** And for a file. */
+export const lostFile = (nr: number, of: number): string =>
+  `${of > 1 ? `File ${nr}` : "The file"} can't be read on this device any more. Take it out, or try again.`;
+
 /** With the thread when that is not where it was sent to. */
 type Answer = SentResponse & { thread_id?: string };
 
 const same = (a: HoldQuestion | null, b: HoldQuestion | null): boolean => a?.hold === b?.hold;
 
 /** What the bot gets to see of a message, next to what goes with it. */
-export type Outgoing = Pick<Unsent, "id" | "text" | "settings">;
+export type Outgoing = Pick<Unsent, "id" | "text" | "settings" | "interrupt" | "rewords">;
 
 /** What goes with a message, in the order it was added in. */
 export interface Parts {
   clips: readonly Blob[];
   pictures: readonly Blob[];
+  files: readonly { data: Blob; name: string }[];
 }
 
 /** `find` gives what became of the message with this id, null when the bot has nothing like it. */
@@ -219,6 +266,7 @@ export function createOutbox(
   const storage = createStorage();
   const sounds = createKeep("clips");
   const photos = createKeep("pictures");
+  const papers = createKeep("files");
   const listeners = new Set<() => void>();
   /** What `of` gave, until something changes. */
   const shown = new Map<string, readonly Unsent[]>();
@@ -226,9 +274,12 @@ export function createOutbox(
   const drafted = new Map<string, readonly Clip[]>();
   /** For `draftPictures`. */
   const attached = new Map<string, readonly Picture[]>();
+  /** For `draftFiles`. */
+  const enclosed = new Map<string, readonly Attached[]>();
   const adding = new Map<string, Adding>();
   /** And for `draftSettings`. */
   const chosen = new Map<string, ChosenSettings>();
+  const backs = new Map<string, number>();
   /** Messages this page is waiting for an answer about. */
   const inFlight = new Set<string>();
   /** By thread, what the bot took from this page a moment ago. */
@@ -266,16 +317,19 @@ export function createOutbox(
     }
   };
   /** What went with messages that are gone. */
-  const drop = (messages: readonly Pick<Unsent, "clips" | "pictures">[]) => {
+  const drop = (messages: readonly Pick<Unsent, "clips" | "pictures" | "files">[]) => {
     void sounds.drop(messages.flatMap((m) => m.clips.map((clip) => clip.id)));
     void photos.drop(messages.flatMap((m) => m.pictures.map((picture) => picture.id)));
+    void papers.drop(messages.flatMap((m) => m.files.map((file) => file.id)));
   };
   sweep();
   window.addEventListener("storage", ({ key }) => {
-    if (key !== null && ![UNSENT, DRAFT_CLIPS, DRAFT_PICTURES, DRAFT_SETTINGS].some((prefix) => key.startsWith(prefix))) return;
+    const ours = [UNSENT, DRAFT_CLIPS, DRAFT_PICTURES, DRAFT_FILES, DRAFT_SETTINGS];
+    if (key !== null && !ours.some((prefix) => key.startsWith(prefix))) return;
     shown.clear();
     drafted.clear();
     attached.clear();
+    enclosed.clear();
     chosen.clear();
     tell();
   });
@@ -294,6 +348,13 @@ export function createOutbox(
     attached.delete(to);
     tell();
   };
+  const loadFiles = (to: string) => filesIn(parse(storage.read(DRAFT_FILES + to)));
+  const changeFiles = (to: string, next: (files: Attached[]) => Attached[]) => {
+    const files = next(loadFiles(to));
+    storage.write(DRAFT_FILES + to, files.length > 0 ? JSON.stringify(files) : null);
+    enclosed.delete(to);
+    tell();
+  };
   const addingTo = (to: string) => adding.get(to) ?? NOT_ADDING;
   const changeAdding = (to: string, next: Partial<Adding>) => {
     const now = { ...addingTo(to), ...next };
@@ -304,7 +365,6 @@ export function createOutbox(
   /** One at a time for the whole app: a large photo takes a lot of memory while it is open. */
   let line: Promise<void> = Promise.resolve();
   async function addPicture(to: string, file: File) {
-    if (!canBePicture(file)) throw new NoPicture("Only pictures can go with a message.");
     if (loadPictures(to).length >= MAX_PICTURES) throw new NoPicture(FULL);
     const { data, width, height } = await prepare(file);
     const picture: Picture = { id: newId(), width, height, bytes: data.size };
@@ -313,13 +373,34 @@ export function createOutbox(
       if (!stays) changePictures(to, (all) => all.map((p) => (p.id === picture.id ? { ...p, fleeting: true } : p)));
     });
   }
+  async function addFile(to: string, file: File, kind: FileKind) {
+    if (loadFiles(to).length >= MAX_FILES) throw new NoFile(FULL_OF_FILES);
+    const data = await take(file, kind);
+    const one: Attached = { id: newId(), name: file.name, bytes: data.size };
+    changeFiles(to, (files) => [...files, one]);
+    void papers.put(one.id, data).then((stays) => {
+      if (!stays) changeFiles(to, (all) => all.map((f) => (f.id === one.id ? { ...f, fleeting: true } : f)));
+    });
+  }
+  /** A picture is made ready like every other, also when it was picked as a file. */
+  async function add(to: string, file: File, kinds: readonly FileKind[]) {
+    const kind = kindOf(file, kinds);
+    if (kind && !kind.endings.includes(".png")) return addFile(to, file, kind);
+    if (!canBePicture(file)) throw kinds.length > 0 ? unknownKind(file) : new NoPicture("Only pictures can go with a message.");
+    try {
+      await addPicture(to, file);
+    } catch (error) {
+      // Nobody said that it is one, so that it can't be opened as one says nothing.
+      throw kinds.length > 0 && !kind && file.type === "" && loadPictures(to).length < MAX_PICTURES ? unknownKind(file) : error;
+    }
+  }
   const loadSettings = (to: string) => settingsIn(parse(storage.read(DRAFT_SETTINGS + to)));
   const keepSettings = (to: string, settings: ChosenSettings) => {
     storage.write(DRAFT_SETTINGS + to, Object.keys(settings).length > 0 ? JSON.stringify(settings) : null);
     chosen.delete(to);
     tell();
   };
-  // Of what was thrown away while its sound or its pictures could not be.
+  // Of what was thrown away while its sound, its pictures or its files could not be.
   void sounds.sweep((id) =>
     [
       ...storage.under(DRAFT_CLIPS).flatMap(loadClips),
@@ -332,14 +413,26 @@ export function createOutbox(
       ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => m.pictures)),
     ].some((picture) => picture.id === id),
   );
+  void papers.sweep((id) =>
+    [
+      ...storage.under(DRAFT_FILES).flatMap(loadFiles),
+      ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => (m.state === "sent" ? [] : m.files))),
+    ].some((file) => file.id === id),
+  );
 
   /** The bot has it. Gives where it is now. */
   function arrived(to: string, message: Unsent, { state, at, question, thread_id: thread = to }: Answer): string {
     const { id, title, repo } = message;
     const now: Unsent = { ...message, state, problem: null, question };
+    if (state === "sent" && message.rewords) {
+      // The message they are for is in the thread already, and says them now.
+      change(to, (list) => list.filter((m) => m.id !== id));
+      return to;
+    }
     if (state === "sent") {
       went({ threadId: thread, title, repo, at });
       void sounds.drop(message.clips.map((clip) => clip.id));
+      void papers.drop(message.files.map((file) => file.id));
     }
     if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? now : m)));
     else {
@@ -350,7 +443,7 @@ export function createOutbox(
     return thread;
   }
 
-  /** The bot takes one message with voice or pictures at a time from a device. */
+  /** The bot takes one message with more than words at a time from a device. */
   let uploads: Promise<unknown> = Promise.resolve();
   function upload(to: string, message: Unsent, again: boolean): Promise<Answer> {
     const { id } = message;
@@ -365,23 +458,25 @@ export function createOutbox(
       const before = again ? await find(id).catch(() => null) : null;
       if (before) return before;
       const clips = await all(sounds, message.clips, lostClip);
-      return say(to, message, { clips, pictures: await all(photos, message.pictures, lostPicture) });
+      const pictures = await all(photos, message.pictures, lostPicture);
+      const files = await all(papers, message.files, lostFile);
+      return say(to, message, { clips, pictures, files: message.files.map(({ name }, at) => ({ name, data: files[at]! })) });
     });
     uploads = mine.catch(() => {});
     return mine;
   }
 
   async function deliver(to: string, message: Unsent, again = false): Promise<Delivered> {
-    const { id, clips, pictures } = message;
+    const { id, clips, pictures, files } = message;
     /** Not when it is gone by now: its event came before the answer did. */
     const become = (how: Pick<Unsent, "state" | "problem">) =>
       change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
     inFlight.add(id);
     become({ state: "sending", problem: null });
     try {
-      const answer = await (clips.length + pictures.length > 0
+      const answer = await (clips.length + pictures.length + files.length > 0
         ? upload(to, message, again)
-        : say(to, message, { clips: [], pictures: [] }));
+        : say(to, message, { clips: [], pictures: [], files: [] }));
       inFlight.delete(id);
       return { to: arrived(to, message, answer), state: answer.state };
     } catch (error) {
@@ -404,6 +499,17 @@ export function createOutbox(
   }
   const everything = (): Addressed[] =>
     storage.under(UNSENT).flatMap((to) => of(to).map((m) => ({ ...m, to }))).sort((a, b) => a.at - b.at);
+
+  /** Puts it on the list and sends it. */
+  function start(to: string, message: Pick<Unsent, "title" | "repo" | "text"> & Partial<Unsent>): Promise<Delivered> {
+    const whole: Unsent = {
+      clips: [], pictures: [], files: [], settings: {}, interrupt: false, rewords: null, ...message, id: newId(), at: Date.now(),
+      state: "sending", problem: null, question: null,
+    };
+    inFlight.add(whole.id);
+    change(to, (list) => [...list, whole]);
+    return deliver(to, whole);
+  }
 
   const isStuck = ({ state }: Unsent) => state === "failed" || state === "held";
 
@@ -438,25 +544,27 @@ export function createOutbox(
           ...taken,
           // From an ask screen there is no thread yet, so there is nothing to show as working.
           ...everything()
-            .filter((m) => m.state === "sending" && /^\d+$/.test(m.to))
+            .filter((m) => m.state === "sending" && m.rewords === null && /^\d+$/.test(m.to))
             .map(({ to, title, repo }) => [to, { threadId: to, title, repo, at: null }] as const),
         ]).values(),
       ]),
     went,
-    async send(to, { title, repo }, text) {
-      const [clips, pictures] = [loadClips(to), loadPictures(to)];
-      const message: Unsent = {
-        title, repo, id: newId(), text, clips, pictures, settings: loadSettings(to), at: Date.now(), state: "sending",
-        problem: null, question: null,
-      };
+    async send(to, { title, repo }, text, interrupt = false) {
+      const [clips, pictures, files, settings] = [loadClips(to), loadPictures(to), loadFiles(to), loadSettings(to)];
       sweep();
-      inFlight.add(message.id);
-      change(to, (list) => [...list, message]);
+      const sent = start(to, { title, repo, text, clips, pictures, files, settings, interrupt });
       if (clips.length > 0) changeClips(to, () => []);
       if (pictures.length > 0) changePictures(to, () => []);
+      if (files.length > 0) changeFiles(to, () => []);
       changeAdding(to, { notice: null });
-      if (Object.keys(message.settings).length > 0) keepSettings(to, {});
-      return deliver(to, message);
+      if (Object.keys(settings).length > 0) keepSettings(to, {});
+      return sent;
+    },
+    async reword(to, { title, repo }, rewords, text) {
+      // Those that did not get through are for the same message, so these come in their place.
+      const before = load(to).filter((m) => m.rewords?.message === rewords.message && !inFlight.has(m.id));
+      if (before.length > 0) change(to, (list) => list.filter((m) => !before.some(({ id }) => id === m.id)));
+      return start(to, { title, repo, text, rewords });
     },
     async retry(to, id) {
       const message = load(to).find((m) => m.id === id);
@@ -473,14 +581,26 @@ export function createOutbox(
       const others = (part: { id: string }) => part.id !== partId;
       change(to, (list) =>
         list
-          .map((m) => (m.id === id ? { ...m, clips: m.clips.filter(others), pictures: m.pictures.filter(others) } : m))
-          .filter((m) => m.id !== id || m.text !== "" || m.clips.length + m.pictures.length > 0),
+          .map((m) =>
+            m.id === id
+              ? { ...m, clips: m.clips.filter(others), pictures: m.pictures.filter(others), files: m.files.filter(others) }
+              : m,
+          )
+          .filter((m) => m.id !== id || m.text !== "" || m.clips.length + m.pictures.length + m.files.length > 0),
       );
       void sounds.drop([partId]);
       void photos.drop([partId]);
+      void papers.drop([partId]);
     },
     draft: (to) => storage.read(DRAFT + to) ?? "",
     keepDraft: (to, text) => storage.write(DRAFT + to, text === "" ? null : text),
+    putBack(to, text) {
+      const draft = storage.read(DRAFT + to) ?? "";
+      storage.write(DRAFT + to, draft.trim() === "" ? text : `${draft.trimEnd()}\n\n${text}`);
+      backs.set(to, (backs.get(to) ?? 0) + 1);
+      tell();
+    },
+    timesPutBack: (to) => backs.get(to) ?? 0,
     draftClips(to) {
       let clips = drafted.get(to);
       if (!clips) drafted.set(to, (clips = loadClips(to)));
@@ -503,13 +623,20 @@ export function createOutbox(
       if (!pictures) attached.set(to, (pictures = loadPictures(to)));
       return pictures;
     },
-    addPictures(to, files) {
+    draftFiles(to) {
+      let files = enclosed.get(to);
+      if (!files) enclosed.set(to, (files = loadFiles(to)));
+      return files;
+    },
+    add(to, files, kinds) {
       if (files.length === 0) return;
       changeAdding(to, { count: addingTo(to).count + files.length, notice: null });
       line = line.then(async () => {
         const problems = new Set<string>();
         for (const file of files) {
-          await addPicture(to, file).catch((error) => problems.add(error instanceof NoPicture ? error.message : String(error)));
+          await add(to, file, kinds).catch((error) =>
+            problems.add(error instanceof NoPicture || error instanceof NoFile ? error.message : String(error)),
+          );
           changeAdding(to, { count: addingTo(to).count - 1 });
         }
         if (problems.size > 0) changeAdding(to, { notice: [...problems].join(" ") });
@@ -520,6 +647,11 @@ export function createOutbox(
       changeAdding(to, { notice: null });
       changePictures(to, (pictures) => pictures.filter((picture) => picture.id !== pictureId));
       void photos.drop([pictureId]);
+    },
+    dropFile(to, fileId) {
+      changeAdding(to, { notice: null });
+      changeFiles(to, (files) => files.filter((file) => file.id !== fileId));
+      void papers.drop([fileId]);
     },
     draftSettings(to) {
       let settings = chosen.get(to);

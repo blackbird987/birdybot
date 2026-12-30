@@ -565,6 +565,10 @@ class UsageGateMixin:
             else:
                 carries_on = {"continues": entry["continues"],
                               "session_id": entry.get("session_id")} if entry.get("continues") else {}
+                if entry.get("image_paths"):
+                    carries_on["image_paths"] = entry["image_paths"]
+                if entry.get("own"):
+                    carries_on["own"] = entry["own"]
                 found = await self._replay_to_thread(
                     entry["channel_id"],
                     prepare_replayed_prompt(entry.get("prompt", ""), entry.get("image_paths", [])),

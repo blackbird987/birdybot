@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { RepoResponse, Settings } from "../../contract";
+import type { FileKind, RepoResponse, Settings } from "../../contract";
 import { OnTheWay, TextBar } from "../components/composer";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { StartSettings } from "../components/settings";
@@ -21,13 +21,14 @@ interface About {
 }
 
 /** Where you start a session from. `to`: its own address, see `Outbox`. `back`: where it leads when you came from nowhere. */
-function Ask<T>({ name, to, back, loaded, hears, about }: {
+function Ask<T>({ name, to, back, loaded, hears, kinds, about }: {
   name: string;
   to: string;
   back: string;
   loaded: Loaded<T>;
   /** See `TextBar`. */
   hears: boolean | undefined;
+  kinds: readonly FileKind[] | undefined;
   about: (value: T) => About;
 }) {
   const session = { title: "New session", repo: name };
@@ -60,6 +61,7 @@ function Ask<T>({ name, to, back, loaded, hears, about }: {
           start={now.start}
           above={now.settings && <StartSettings to={to} settings={now.settings} />}
           hears={hears}
+          kinds={kinds}
           outdated={loaded.state === "ready" && loaded.outdated}
         />
       )}
@@ -72,7 +74,7 @@ const pageIn = (loaded: Loaded<RepoResponse | null>) => (loaded.state === "ready
 
 function AskAboutRow({ name, place }: { name: string; place: RowPlace }) {
   const loaded = useLiveRow(name, place);
-  const hears = pageIn(useRepo(name))?.voice;
+  const page = pageIn(useRepo(name));
   if (loaded.state === "ready" && !loaded.value) return <RowGone name={name} />;
   return (
     <Ask
@@ -80,7 +82,8 @@ function AskAboutRow({ name, place }: { name: string; place: RowPlace }) {
       to={askHref(name, place)}
       back={rowHref(name, place)}
       loaded={loaded}
-      hears={hears}
+      hears={page?.voice}
+      kinds={page?.files}
       about={(page) => ({
         title: "Ask about this",
         line: (
@@ -114,6 +117,7 @@ function AskAboutPage({ name }: { name: string }) {
       back={liveHref(name)}
       loaded={loaded}
       hears={pageIn(loaded)?.voice}
+      kinds={pageIn(loaded)?.files}
       about={(page) =>
         page?.live_page
           ? {
@@ -154,6 +158,7 @@ export function NewScreen({ name }: { name: string }) {
       back={repoHref(name)}
       loaded={loaded}
       hears={page?.voice}
+      kinds={page?.files}
       about={(value) => ({
         title: "New session",
         line: (

@@ -30,7 +30,7 @@ import secrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 from urllib.parse import urlsplit
 
 from aiohttp import BodyPartReader, web
@@ -44,12 +44,12 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State, Stayed, ToClose,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, File, Inbox, NotSent, Picture, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
 from bot.app_server.older import Older, Unreachable
-from bot.app_server.pictures import Gone, NotNow, Pictures
+from bot.app_server.pictures import Gone, NotNow, Pictures, SentFiles
 from bot.app_server.pings import Pings
 from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
@@ -60,6 +60,7 @@ from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 
 log = logging.getLogger(__name__)
+K = TypeVar("K", bound=str)
 # aiohttp puts pieces of a broken request in its messages, so it gets a logger
 # that says nothing. What goes wrong in a handler is logged here, by type.
 SILENT_LOG = logging.getLogger("bot.app_server.aiohttp")
@@ -77,10 +78,11 @@ READ_SECS = 10.0
 # A message with voice or pictures, all of it together. The app keeps to the same
 # limits (app/src/lib/clips.ts and pictures.ts), and waits longer than UPLOAD_SECS
 # and inbox.HEAR_SECS together.
-FORM_BYTES = 20_000_000
+FORM_BYTES = 25_000_000
 VOICE_CLIPS = 10
 PICTURES = 10
 PICTURE_BYTES = MAX_IMAGE_BYTES  # what the copy in Discord can hold
+FILES = 10
 APK_TYPE = "application/vnd.android.package-archive"
 VOICE_KINDS = frozenset({"audio/webm", "audio/ogg", "audio/mp4"})
 UPLOAD_SECS = 180.0
@@ -101,6 +103,11 @@ HEADERS = {
 PICTURE_HEADERS = {
     "Cache-Control": "private, max-age=86400", "Vary": "Authorization", "Content-Disposition": "inline",
 }
+# The type is always one of these two and never what the file says it is, and it is
+# never a page: a transcript or a drawing the bot sent can hold whatever a session
+# read. Kept by nobody, because what is hidden in it can change.
+SENT_TYPES = {"txt": "text/plain; charset=utf-8", "bin": "application/octet-stream"}
+SENT_HEADERS = {"Cache-Control": "no-store", "Content-Disposition": "attachment"}
 _TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
@@ -257,10 +264,10 @@ _BEING_BUILT = "A newer version of the app is being built, so reload it in a few
 _NO_LIST = "The list of paired devices can't be read, so nothing changed."
 _TOO_LONG = f"That message is too long. {SAY_CHARS:,} characters is the most."
 _NOTHING_IN_IT = "There is nothing in that message."
-_TOO_MUCH = "That is too much for one message. Send it in parts."
+_TOO_MUCH = f"That is too much for one message, {FORM_BYTES // 1_000_000} MB is the most. Send it in parts."
 _TOO_LARGE = f"One picture can be {PICTURE_BYTES // 1_000_000} MB at most."
 _TOO_SLOW = "The message did not arrive in time."
-_NO_FORM = "Send a form with a text, voice clips and pictures."
+_NO_FORM = "Send a form with a text, voice clips, pictures and files."
 _NO_JSON = "Send a JSON object."
 
 
@@ -270,6 +277,13 @@ def _typed(text: str) -> str:
     if len(text) > SAY_CHARS:
         raise Refused(413, "bad_request", _TOO_LONG)
     return text
+
+
+def _interrupts(asked: dict) -> bool:
+    """Whether a message is to stop what its session does now."""
+    if not isinstance(asked.get("interrupt", False), bool):
+        raise Refused(400, "bad_request", "Say whether it interrupts with true or false.")
+    return asked.get("interrupt", False)
 
 
 async def _sent_text(request: web.Request) -> tuple[dict, str]:
@@ -292,19 +306,21 @@ class Opening:
 
 @dataclass(frozen=True)
 class Form:
-    """A message with voice or pictures in it."""
+    """A message with more than words in it."""
     text: str
     clips: list[Clip]
     pictures: list[Picture]
+    files: list[File]
     opening: Opening | None   # only of a new session
+    interrupt: bool = False   # stop what the session does now
 
 
 async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
-    """The form of a message with voice or pictures: what was typed, if anything,
-    then every clip and every picture in the order they were added. One that
+    """The form of a message with voice, pictures or files: what was typed, if
+    anything, then all of those in the order they were added. One that
     ``opens`` a session starts with what it is about, so a wrong one is refused
     before the rest is read, and so is a clip when the bot can't listen to it."""
-    left, opening = FORM_BYTES, None
+    left, opening, interrupt = FORM_BYTES, None, False
 
     async def whole(part: BodyPartReader, limit: int, too_long: str) -> bytes:
         nonlocal left
@@ -316,7 +332,7 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
                 raise Refused(413, "bad_request", too_long if len(body) > limit else _TOO_MUCH)
         return bytes(body)
 
-    text, clips, pictures = "", [], []
+    text, clips, pictures, files = "", [], [], []
     try:
         async for part in await request.multipart():
             if not isinstance(part, BodyPartReader):
@@ -326,7 +342,9 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
                 if part.name != "start":
                     raise Refused(400, "bad_request", _NO_FORM)
                 opening = _opening(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
-            elif part.name == "text" and not (text or clips or pictures):
+            elif part.name == "how" and not (opens or text or clips or pictures or files):
+                interrupt = _interrupts(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
+            elif part.name == "text" and not (text or clips or pictures or files):
                 text = _typed((await whole(part, SAY_BYTES, _TOO_LONG)).decode("utf-8", "replace"))
             elif part.name == "picture":
                 if len(pictures) == PICTURES:
@@ -336,6 +354,11 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
                 if (sort := kind_of(data)) is None:
                     raise Refused(415, "bad_request", "The bot can't take this kind of picture.")
                 pictures.append(Picture(data, sort))
+            elif part.name == "file":
+                if len(files) == FILES:
+                    raise Refused(413, "bad_request", f"{FILES} files is the most for one message.")
+                # What it is and whether that fits, the inbox finds out from the bytes.
+                files.append(File(await whole(part, FORM_BYTES, _TOO_MUCH), part.filename or ""))
             elif part.name != "clip":
                 raise Refused(400, "bad_request", _NO_FORM)
             elif not hears:
@@ -350,9 +373,9 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
         raise Refused(400, "bad_request", _TOO_SLOW) from None
     except (ValueError, AssertionError, BadHttpMessage, web.RequestPayloadError):
         raise Refused(400, "bad_request", _NO_FORM) from None
-    if not (clips or pictures) or not all(clip.audio for clip in clips):
+    if not (clips or pictures or files) or not all(clip.audio for clip in clips):
         raise Refused(400, "bad_request", _NOTHING_IN_IT)
-    return Form(text, clips, pictures, opening)
+    return Form(text, clips, pictures, files, opening, interrupt)
 
 
 def _opening(asked: dict) -> Opening:
@@ -423,17 +446,25 @@ def _live_page(world: World, repo: str) -> dict | None:
     return live_page.count(path) if path else None
 
 
-async def _shown(asked: Awaitable[tuple[bytes, Kind] | None], none: Refused) -> web.Response:
-    """The answer with a picture in it, or why there is none."""
+async def _found(asked: Awaitable[tuple[bytes, K] | None], what: str) -> tuple[bytes, K]:
+    """The bytes of one, or why there are none. ``what``: a picture or a file."""
     try:
         found = await asked
     except Gone:
-        raise Refused(410, "not_found", "The bot has no copy of this picture, and the message does not have it any more.") from None
+        raise Refused(410, "not_found", f"The bot has no copy of this {what}, and the message does not have it any more.") from None
     except NotNow:
-        raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
+        raise Refused(503, "unavailable", f"The bot can't get this {what} right now. Try again in a moment.") from None
     if found is None:
-        raise none
-    data, kind = found
+        raise _nothing(what)
+    return found
+
+
+def _nothing(what: str) -> Refused:
+    return Refused(404, "not_found", f"There is no {what} here.")
+
+
+async def _shown(asked: Awaitable[tuple[bytes, Kind] | None]) -> web.Response:
+    data, kind = await _found(asked, "picture")
     return web.Response(body=data, headers={"Content-Type": TYPES[kind], **PICTURE_HEADERS})
 
 
@@ -528,10 +559,12 @@ class Api:
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
         self._pictures = Pictures(source, inbox)
+        self._sent_files = SentFiles(source, inbox)
         self._older = Older(source, inbox)
 
     def stop(self) -> None:
         self._pictures.stop()
+        self._sent_files.stop()
 
     def make_app(self) -> web.Application:
         app = web.Application(middlewares=[self._guard], client_max_size=SAY_BYTES, logger=SILENT_LOG)
@@ -548,6 +581,7 @@ class Api:
             "/api/v1/threads/{id}/older/{message}/{at}": self.older_picture,
             "/api/v1/threads/{id}/family": self.family,
             "/api/v1/threads/{id}/events/{event}/pictures/{at}": self.picture,
+            "/api/v1/threads/{id}/events/{event}/files/{at}": self.sent_file,
             "/api/v1/sends/{id}": self.send_state,
             "/api/v1/devices": self.devices,
             "/api/v1/push": self.push_key,
@@ -558,6 +592,7 @@ class Api:
         app.router.add_post("/api/v1/repos/{name}/sessions/{send}/voice", self.start_with)
         app.router.add_post("/api/v1/threads/{id}/messages", self.say)
         app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_with)
+        app.router.add_post("/api/v1/threads/{id}/waiting/{message}", self.change)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
         app.router.add_post("/api/v1/sessions/close", self.close)
@@ -632,15 +667,21 @@ class Api:
             raise Refused(404, "not_found", "The bot does not know this one.")
         return _respond(request, ready)
 
+    def _takes(self) -> dict:
+        """What can go with a message here."""
+        return {"voice": self._inbox.hears,
+                "files": [{"name": k.name, "endings": list(k.endings), "most": k.most}
+                          for k in self._inbox.file_kinds]}
+
     async def home(self, request: web.Request) -> web.Response:
-        return await self._ask(request, lambda world: world.home() | {"voice": self._inbox.hears})
+        return await self._ask(request, lambda world: world.home() | self._takes())
 
     async def repo(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
 
         def question(world: World) -> dict | None:
             found = world.repo(name)
-            return found and found | {"live_page": _live_page(world, name), "voice": self._inbox.hears}
+            return found and found | {"live_page": _live_page(world, name)} | self._takes()
 
         return await self._ask(request, question)
 
@@ -677,8 +718,7 @@ class Api:
             if not world.log_on:
                 raise LogUnavailable("the log is off")
             found = world.thread(tid, self._source.events.page(tid, after=after, before=before, limit=limit))
-            return found | {"live_page": _live_page(world, world.repo_of(tid)) is not None,
-                            "voice": self._inbox.hears}
+            return found | {"live_page": _live_page(world, world.repo_of(tid)) is not None} | self._takes()
 
         answer = await self._ask(request, question)
         if self._pings is not None and before is None:
@@ -687,13 +727,21 @@ class Api:
 
     async def picture(self, request: web.Request) -> web.Response:
         """One picture, by its place in the conversation and never by a name."""
+        return await _shown(self._pictures.get(*await self._place(request, "picture")))
+
+    async def sent_file(self, request: web.Request) -> web.Response:
+        """One file the bot sent, by its place like a picture. To keep and not to show."""
+        data, kind = await _found(self._sent_files.get(*await self._place(request, "file")), "file")
+        return web.Response(body=data, headers={"Content-Type": SENT_TYPES[kind], **SENT_HEADERS})
+
+    async def _place(self, request: web.Request, what: str) -> tuple[str, int, int]:
+        """The thread, the event and the place in it, of a thread the app knows."""
         tid, place = request.match_info["id"], request.match_info
         event = _whole(place, "event", low=1, high=2**63 - 1)
         at = _whole(place, "at", low=0, high=999)
-        none = Refused(404, "not_found", "There is no picture here.")
         if not await self._source.ask(lambda world: world.has_thread(tid)):
-            raise none
-        return await _shown(self._pictures.get(tid, event, at), none)
+            raise _nothing(what)
+        return tid, event, at
 
     async def older(self, request: web.Request) -> web.Response:
         """A page of what was said before the log, read from Discord right now."""
@@ -711,10 +759,9 @@ class Api:
         tid, place = request.match_info["id"], request.match_info
         message = _whole(place, "message", low=1, high=2**63 - 1)
         at = _whole(place, "at", low=0, high=999)
-        none = Refused(404, "not_found", "There is no picture here.")
         if not await self._source.ask(lambda world: world.has_thread(tid)) or not await self._older.has(tid, message):
-            raise none
-        return await _shown(self._pictures.older(tid, message, at), none)
+            raise _nothing("picture")
+        return await _shown(self._pictures.older(tid, message, at))
 
     async def live_page(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
@@ -739,14 +786,15 @@ class Api:
     async def say(self, request: web.Request) -> web.Response:
         asked, text = await _sent_text(request)
         tid = request.match_info["id"]
+        interrupt = _interrupts(asked)
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.say(tid, client_id, text))
+            return self._sent(client_id, await self._inbox.say(tid, client_id, text, interrupt=interrupt))
 
         return await self._send(request, asked, send)
 
     async def say_with(self, request: web.Request) -> web.Response:
-        """A message with voice or pictures in it. Its id is in the address, so
+        """A message with more than words in it. Its id is in the address, so
         that everything that can be refused or answered without those is, before
         they are read."""
         _check_sender(request, "multipart/form-data", "Send a form.")
@@ -756,10 +804,23 @@ class Api:
             state = await self._inbox.earlier(tid, client_id)
             if state is None:
                 sent = await self._upload(request, client_id)
-                state = await self._inbox.say(tid, client_id, sent.text, sent.clips, sent.pictures)
+                state = await self._inbox.say(tid, client_id, sent.text, sent.clips, sent.pictures,
+                                              sent.files, interrupt=sent.interrupt)
             return self._sent(client_id, state)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)
+
+    async def change(self, request: web.Request) -> web.Response:
+        """New words for a message that waits."""
+        asked, text = await _sent_text(request)
+        tid, message, revision = request.match_info["id"], request.match_info["message"], asked.get("revision")
+        if type(revision) is not int:
+            raise Refused(400, "bad_request", "Send which words this changes.")
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.change(tid, client_id, message, revision, text))
+
+        return await self._send(request, asked, send)
 
     async def _upload(self, request: web.Request, client_id: str, *, opens: bool = False) -> Form:
         """What is in the form, one message at a time for each device. When the
@@ -941,7 +1002,7 @@ class Api:
             known = await self._inbox.started(repo, client_id)
             if known is None:
                 sent = await self._upload(request, client_id, opens=True)
-                find = self._finder(repo, sent.opening, sent.text, sent.clips, sent.pictures)
+                find = self._finder(repo, sent.opening, sent.text, sent.clips, sent.pictures, sent.files)
                 known = await self._inbox.start(repo, client_id, find)
             return self._started(client_id, known)
 
@@ -949,7 +1010,8 @@ class Api:
 
     def _finder(self, repo: str, opening: Opening, text: str,
                 clips: Sequence[Clip] = (),
-                pictures: Sequence[Picture] = ()) -> Callable[[], Awaitable[Start]]:
+                pictures: Sequence[Picture] = (),
+                files: Sequence[File] = ()) -> Callable[[], Awaitable[Start]]:
         """What the session gets to read. What a Live page says comes from its
         file, never from what the client says is in it."""
 
@@ -967,7 +1029,7 @@ class Api:
 
         async def find() -> Start:
             note, about = ("", "") if opening.about == "new" else await self._source.ask(read)
-            return Start(text, note, about, clips, pictures, opening.settings)
+            return Start(text, note, about, clips, pictures, files, opening.settings)
 
         return find
 

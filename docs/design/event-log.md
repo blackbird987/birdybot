@@ -12,6 +12,8 @@ Why a log of its own and not a mirror of what goes to Discord:
   points use.
 - `bot/store/picture_store.py` with `bot/pictures.py`: the bot's own copy of every
   picture in it ("Pictures"). Harness: `scripts/test_picture_store.py`.
+- `bot/store/file_store.py`: the same for every other file the bot sends ("Files").
+  `bot/store/event_copies.py` is what both stores share: names, writing, removing.
 - `scripts/event_log.py`: read it (`thread`, `stats`, `check`).
 - `scripts/event_log_purge.py`: take a leaked key out of it, by hand ("Purge").
 - `bot/engine/live_state.py`: not the log, but its counterpart in memory: what
@@ -74,6 +76,11 @@ that do not block the writer, and full-text search within reach for phase 2.
   `.env` file: its own account of it, names and no values) and `test_webhook` (an
   armed test webhook passes as the owner and is not them). Anything else is the
   prompt as the session got it, with `prompt: true`, by `system` or `peer`.
+- `changed`, `cancelled`: a message that waited got other words, or was taken back
+  before its session got it. They point at the `inbound` by `message_id`, and by
+  `client_id` when it came from the app, and that event stays as it was: the log is
+  append-only. The body of `changed` is the new words, whole. The copy in Discord is edited
+  or deleted inside `covered()`, so this is the only event of it.
 - `tap`: a button or menu pick: `callback`, `label`, `values`, `stale`. The body
   is empty, because the words on a button are not the person's.
 - `result`: an answer, whole. From `lifecycle.send_result` it carries `status`,
@@ -105,7 +112,8 @@ that do not block the writer, and full-text search within reach for phase 2.
 
 `data.pictures` is there on an `inbound`, a `card` and a `file` whose pictures the bot
 kept: `at` (its place among the files), `id` (its copy), and `width` and `height` when the
-file says them.
+file says them. `data.copies` is the same for the other files of a `file` or a `card` that
+the bot sent: `at`, `id`, and `kind` (`txt` or `bin`).
 
 `data.message_ids` is there when more than one message carried the event.
 `delivered: false` on a send means it raised or came back without an id. On an
@@ -160,7 +168,7 @@ file for each, because the own app shows it without asking Discord (`app-server.
 - **A send that failed keeps its copy**, because its event is written too, with
   `delivered: false`. A message from the app that did not go through has no event and leaves
   no copy.
-- **Only a picture by its first bytes, up to 25 MB.** Any other file stays a name and a size.
+- **Only a picture by its first bytes, up to 25 MB.** Any other file goes to the other store.
 - **The name of a file is an id that means nothing**, and only the event knows it. A picture
   from before the bot kept copies is named after its event and place, and comes in when the
   app asks for it.
@@ -177,6 +185,22 @@ file for each, because the own app shows it without asking Discord (`app-server.
   one.
 - **The folder is inside `DATA_DIR`**, which a confined session cannot see
   (`session-sandbox.md`). Grant nothing in it.
+
+## Files
+
+What the bot sends that is not a picture (a log, a diff, a transcript, a report) is copied
+into `data/files/` the same way and under the same rules: before the send, within 2 seconds
+or not at all, mode 0600, an id that means nothing, never a path in the event. What differs:
+
+- **Only what the bot sends.** A file a person uploads is a name and a size in the log. They
+  have it themselves, and the session got its own copy.
+- **A text is kept as it went out**, so past the outbound filter (`bot/platform/outgoing.py`,
+  the same function the upload to Discord uses). It is filtered again when the app asks
+  for it, because a key can be stored after the file was sent.
+- **Text or not is decided by its bytes** and never by its name.
+- **Up to 27 MB each, for 90 days, 2 GB together.** There is no small version to keep, so
+  after that the copy goes and Discord is asked. Nothing younger than a day is touched.
+
 
 ## Live state
 
@@ -221,15 +245,19 @@ systemctl --user start claude-bot.service
   file and empties the write-ahead file, and searches the raw files for the
   value. Exit 3 means something is left, and it says where. Running it again
   finishes an interrupted run.
-- **The pictures of an event go with it**, and before its text does: when one cannot be
-  removed the text stays too, so the next run still knows which it was.
+- **The pictures and files of an event go with it**, and before its text does: when one
+  cannot be removed the text stays too, so the next run still knows which it was.
+- **`--secret` looks inside the text files too**, and an event whose file holds the key is
+  emptied like one whose words do. A copy that belongs to no event goes as well when it
+  holds the key.
 - **Never automatic.** Nothing in the bot calls it.
 
 Limits:
 
 - `--secret` does not find a key that is split over two events. Use `--event`
   on both.
-- `--secret` does not find a key that is only visible in a picture. Use `--event`.
+- `--secret` does not find a key that is only visible in a picture, or that sits packed in a
+  PDF, a Word file or a zip. Use `--event`.
 - Run it before `/secret forget`, and before storing a new value under the same
   name. After that only `--event` reaches the old one.
 - A bot that starts during a purge cannot open the file, and runs without the
@@ -287,5 +315,5 @@ that thread on, and groups what the log does not have. It is the proof phase 2
 needs before anything is drawn from the log: what is left over should be only
 the known gaps above.
 
-Nothing trims the log itself, only its pictures. `stats` shows the growth per day and per year once there
+Nothing trims the log itself, only its pictures and files. `stats` shows the growth per day and per year once there
 is a day of it, and retention is decided on that number.

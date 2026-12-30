@@ -33,8 +33,10 @@ sys.path.insert(0, str(ROOT))
 from _app_world import png  # noqa: E402
 
 from bot.pictures import kind_of, size_of  # noqa: E402
-from bot.store import picture_store  # noqa: E402
-from bot.store.picture_store import DAY, PictureStore, fetched_id  # noqa: E402
+from bot.store import event_copies, file_store, picture_store  # noqa: E402
+from bot.store.event_copies import DAY, fetched_id  # noqa: E402
+from bot.store.file_store import FileStore  # noqa: E402
+from bot.store.picture_store import PictureStore  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="picture_store_"))
 NOW = 1_900_000_000.0
@@ -145,7 +147,7 @@ def test_reading() -> None:
         check(store.read(kept.id) is None, "a file that is no picture any more is not given out")
         store.drop([kept.id])
         check(names(folder) == set() and store.read(kept.id) is None, "dropped is gone")
-        check(picture_store.remove_of_event(folder / "nothing", 1, ["x"]) == 0, "a folder that is not there has nothing to remove")
+        check(event_copies.remove_of_event(folder / "nothing", 1, ["x"]) == 0, "a folder that is not there has nothing to remove")
 
 
 def old_ones(store: PictureStore, *ages: float, data: bytes) -> list[str]:
@@ -259,9 +261,29 @@ def test_total() -> None:
         check(not missing, "it is there at every moment", len(missing))
 
 
+def test_files() -> None:
+    print("the files the bot sends")
+    folder = TMP / "sent-files"
+    store = FileStore(folder)
+    text = store.keep(b"a log\n", kind="txt", ts=NOW)
+    other = store.keep(b"PK\x00\xff", kind="bin", ts=NOW - 2 * DAY)
+    check(store.read(text.id) == (b"a log\n", "txt") and store.read(other.id) == (b"PK\x00\xff", "bin"), "come back as they were",
+          (store.read(text.id), store.read(other.id)))
+    for id_ in ("../outside", "", "*", text.id.upper(), text.id + ".txt"):
+        check(store.read(id_) is None, f"no way to another file: {id_[-12:]!r}")
+    with patched(file_store, MAX_BYTES=3):
+        check(store.keep(b"four", kind="bin") is None, "one that is too large is not kept")
+    old = store.keep(b"old", kind="txt", ts=NOW - (file_store.KEEP_DAYS + 1) * DAY)
+    store.sweep(NOW)
+    check(store.read(old.id) is None and store.read(text.id) and store.read(other.id), "gone after its days", names(folder))
+    with patched(file_store, MAX_TOTAL=6):
+        store.sweep(NOW)
+    check(names(folder) == {f"{text.id}.txt"}, "with too much the oldest goes, and never one of today", names(folder))
+
+
 def main() -> int:
     try:
-        for test in (test_sizes, test_reading, test_small, test_total):
+        for test in (test_sizes, test_reading, test_small, test_total, test_files):
             try:
                 test()
             except Exception:

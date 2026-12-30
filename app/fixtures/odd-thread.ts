@@ -1,5 +1,5 @@
 import type { ThreadResponse } from "../contract";
-import { choices, fakeId, LOG_STARTED, minutesAgo, NO_ACTIONS, recorder } from "./build";
+import { choices, fakeId, fileKinds, LOG_STARTED, minutesAgo, NO_ACTIONS, recorder } from "./build";
 import { settings } from "./settings";
 import hostile from "./texts/hostile.md?raw";
 
@@ -77,6 +77,11 @@ r.add(520, "inbound", "Look whether the lantern is dry.", { prompt: true }, { ac
 r.add(520, "nothing_new", "", { runs: ["q-957"] }, { run: "q-957" });
 r.add(520, "result", "Still wet.", { status: "completed", origin: "direct", shape: "quiet", silent: true }, { source: "wake", run: "q-957" });
 r.add(520, "closed", "", {}, { run: "q-957" });
+// Two messages that waited behind a turn: one was changed there, the other was taken back.
+r.add(515, "inbound", "Order ten wicks.", { client_id: "wicks" }, { actor: "owner", source: "user_message", msg: 2016 });
+r.add(514, "inbound", "And glue.", { client_id: "glue" }, { actor: "owner", source: "user_message", msg: 2017 });
+r.add(513, "changed", "Order twenty wicks.", { client_id: "wicks" }, { actor: "owner", msg: 2016 });
+r.add(512, "cancelled", "", { client_id: "glue" }, { actor: "owner", msg: 2017 });
 
 const last = r.events.at(-1)!;
 
@@ -105,6 +110,9 @@ export const oddThread: ThreadResponse = {
   item: null,
   family: null,
   live_page: false,
+  waiting: [],
+  interrupt: null,
   voice: true,
+  files: fileKinds,
   settings: settings({ effort: "xhigh", model: "opus" }),
 };

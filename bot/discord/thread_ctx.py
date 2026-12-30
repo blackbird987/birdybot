@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 import discord
 
@@ -20,7 +20,7 @@ from bot.discord.access import AccessResult, load_access_config
 from bot.discord import idle as idle_mod
 from bot.discord import spawn_colors, thread_names
 from bot.discord.forums import ThreadInfo
-from bot.engine import commands, cut_off
+from bot.engine import commands, cut_off, pending
 from bot.platform.base import THREAD_SETTINGS, RequestContext, SpawnArgs, SpawnResult
 from bot.platform.modes import cap_mode
 from bot.store import event_log
@@ -222,6 +222,35 @@ class ThreadContextMixin:
             asyncio.create_task(self._try_apply_tags_after_run(thread_id))
         return True
 
+    def _catches_up(self, ctx: RequestContext, info: ThreadInfo) -> Callable[[], None]:
+        """For a message that waited: take over what its thread is set to by now.
+
+        Only what was the thread's own when the message was sent. A mode or a
+        session it was given for itself stays, and so does who sent it.
+        """
+        def as_asked(mode: str | None) -> str | None:
+            return cap_mode(mode or self._store.mode, ctx.mode_ceiling) if ctx.mode_ceiling else mode
+
+        had, session = dict(ctx.thread_had or {}), info.session_id
+        sent = {name: getattr(ctx, name) for name in had}
+
+        def catch_up() -> None:
+            for name in had:
+                now = getattr(info, name)
+                if getattr(ctx, name) != sent[name]:
+                    continue  # changed for this message alone
+                if name == "mode" and as_asked(had[name]) != sent[name]:
+                    continue
+                if name != "mode" and had[name] != sent[name]:
+                    continue
+                setattr(ctx, name, as_asked(now) if name == "mode" else now)
+                if ctx.thread_had is not None:
+                    ctx.thread_had[name] = now
+            if ctx.session_id == session:
+                ctx.session_id = info.session_id
+            ctx.thread_has_guest = self._family_has_guest(info)
+        return catch_up
+
     def _ctx(
         self, channel_id: str,
         session_id: str | None = None,
@@ -277,6 +306,8 @@ class ThreadContextMixin:
                 ctx.check_rate_limit, ctx.increment_query_count = _make_rate_callbacks(
                     ctx.user_id or "", access_result.max_daily_queries,
                 )
+        if thread_info:
+            ctx.catch_up = self._catches_up(ctx, thread_info)
         # Wire up merged-tag callback (covers all ctx creation paths)
         _cid = channel_id
         _bot = self
@@ -560,6 +591,7 @@ class ThreadContextMixin:
         is_owner: bool | None = None, user_id: str | None = None,
         user_name: str | None = None, owner_started: bool = False,
         continues: str | None = None, session_id: str | None = None,
+        image_paths: list[str] | None = None, own: dict | None = None,
     ) -> bool:
         """Look up a thread, build context, and dispatch a prompt through on_text.
 
@@ -579,6 +611,9 @@ class ThreadContextMixin:
 
         *continues* is the cut-off run this turn carries on, and *session_id* the
         session it was in. The thread's own binding wins over that one.
+
+        *image_paths* and *own* are the uploads and the person's own words of a
+        message that waited, for when it has to wait again.
         """
         lookup = self._forums.thread_to_project(channel_id)
         if not lookup:
@@ -622,6 +657,8 @@ class ThreadContextMixin:
         self._forums.attach_session_callbacks(ctx, info, channel_id)
         ctx.owner_started = owner_started
         ctx.cut_off_id = continues
+        ctx.pending_image_paths = list(image_paths or [])
+        ctx.own = pending.Own.from_json(own)
         if source == "spawn_dispatch":
             # A held spawn starts like a direct one, without the priming pass
             # (see _spawn_session).

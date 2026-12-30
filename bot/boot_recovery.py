@@ -18,6 +18,7 @@ from bot.claude import sandbox
 from bot.claude.types import InstanceOrigin
 from bot.engine import cut_off, limit_wait
 from bot.engine.pending import PendingPrompt
+from bot.engine.turn_lock import HELD
 from bot.platform.base import ButtonSpec, NotificationService
 from bot.platform.formatting import redact_secrets
 from bot.store.state import StateStore
@@ -80,6 +81,23 @@ async def read_reboot_note(notifier: NotificationService) -> dict | None:
     return data
 
 
+async def _give_back(messenger, p: PendingPrompt) -> None:
+    """A message the restart caught while its words were being changed. Neither the
+    old words nor the new ones run by themselves, so the thread gets the old ones."""
+    words = p.own.words if p.own else p.prompt_text
+    text = "The bot restarted while you were changing this message, so it was not sent."
+    if names := [str(a.get("name")) for a in (p.own.attachments if p.own else []) if a.get("name")]:
+        text += f" Add what came with it again: {', '.join(names)}."
+    if words:
+        text += f" It said:\n{words}"
+    try:
+        if p.message_id:
+            await messenger.edit_text(p.channel_id, p.message_id, "Not sent, see below.", None)
+        await messenger.send_text(p.channel_id, text)
+    except Exception:
+        log.exception("Could not give back a message that was being changed")
+
+
 async def restore_pending_prompts(
     discord_bot, imported: list[PendingPrompt], leftovers: list[PendingPrompt],
 ) -> None:
@@ -105,6 +123,9 @@ async def restore_pending_prompts(
             log.debug("Could not edit stale pending embed %s", p.message_id)
 
     for p in leftovers:
+        if p.state == HELD:
+            await _give_back(discord_bot.messenger, p)
+            continue
         await _say(p, "Lost on restart. Please tap the button again." if p.callback_action
                    else "Lost on restart. Please send your message again.")
     for p in imported:

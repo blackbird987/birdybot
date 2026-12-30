@@ -84,7 +84,7 @@ from bot.platform.base import ButtonSpec, CardSpec, MessageHandle, RequestContex
 from bot.platform.recording import RecordingMessenger  # noqa: E402
 from bot.secret_detect import REMOVED  # noqa: E402
 from bot.services import audio  # noqa: E402
-from bot.store import event_log, picture_store  # noqa: E402
+from bot.store import event_copies, event_log, file_store, picture_store  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 FAILS: list[str] = []
@@ -1691,6 +1691,17 @@ def keeping():
         picture_store.stop()
 
 
+@contextlib.contextmanager
+def keeping_files():
+    """The same for the files."""
+    folder = Path(tempfile.mkdtemp(prefix="files_", dir=TMP)) / "files"
+    file_store.start(folder)
+    try:
+        yield folder
+    finally:
+        file_store.stop()
+
+
 def names_in(folder: Path) -> set[str]:
     return {f.name for f in folder.iterdir()} if folder.is_dir() else set()
 
@@ -1729,6 +1740,43 @@ async def test_pictures() -> None:
             check(stat.S_IMODE(folder.stat().st_mode) == 0o700 and all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in folder.iterdir()),
                   "for this user only")
 
+    print("copies of files the bot sends")
+    vault_word = "sk-ant-" + "api03-" + "Zq8" * 12
+    files = {"run.log": f"line one\nkey {vault_word}\n".encode(), "change.diff": b"-old\n+new\n",
+             "table.xlsx": b"PK\x03\x04\x00\xff", "page.html": b"<script>1</script>", "one.png": one}
+    for name, data in files.items():
+        where[name] = TMP / f"out-{name}"
+        where[name].write_bytes(data)
+    with keeping() as pictures_here, keeping_files() as folder:
+        with running() as log:
+            await messenger.send_files(T, [str(where[n]) for n in files])
+            await messenger.send_file(T, str(where["one.png"]), "one.png")
+        both, picture_only = log.events
+        copies = both["data"]["copies"]
+        check([(c["at"], c["kind"]) for c in copies] == [(0, "txt"), (1, "txt"), (2, "bin"), (3, "txt")],
+              "every file that is no picture, by its place", both)
+        check([p["at"] for p in both["data"]["pictures"]] == [4] and "copies" not in picture_only["data"] and len(names_in(pictures_here)) == 2,
+              "a picture goes to the pictures and not here", picture_only)
+        check(names_in(folder) == {f"{c['id']}.{c['kind']}" for c in copies}, "named after its id, never after its name", names_in(folder))
+        kept_log = (folder / f"{copies[0]['id']}.txt").read_text()
+        check("line one" in kept_log and vault_word not in kept_log, "a key in a text is taken out before it is kept", kept_log)
+        check((folder / f"{copies[2]['id']}.bin").read_bytes() == files["table.xlsx"], "anything else as it is")
+        check(str(TMP) not in json.dumps(log.events), "never a path")
+        if os.name == "posix":
+            check(stat.S_IMODE(folder.stat().st_mode) == 0o700 and all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in folder.iterdir()),
+                  "for this user only")
+    with running() as log:
+        await messenger.send_file(T, str(where["run.log"]), "run.log")
+    check("copies" not in log.events[0]["data"], "not started: the event as it was", log.events)
+    with keeping_files(), running() as log, patched(file_store.FileStore, _write=lambda *_a, **_k: 1 / 0):
+        sent = await messenger.send_file(T, str(where["run.log"]), "run.log")
+    check(sent and "copies" not in log.events[0]["data"], "a copy that fails: sent all the same", log.events)
+    big = TMP / "big.bin"
+    big.write_bytes(b"\x00" * 2000)
+    with keeping_files() as folder, running() as log, patched(file_store, MAX_BYTES=1000):
+        sent = await messenger.send_file(T, str(big), "big.bin")
+    check(sent and names_in(folder) == set() and "copies" not in log.events[0]["data"], "one that is too large is not kept", log.events)
+
     print("a copy never gets in the way")
     with running() as log:
         await messenger.send_file(T, str(where["one.png"]), "one.png")
@@ -1741,7 +1789,7 @@ async def test_pictures() -> None:
             slow.wait(5)
             return real(self, data, **kw)
 
-        with patched(picture_store.PictureStore, keep=waits), patched(picture_store, COPY_SECS=0.05):
+        with patched(picture_store.PictureStore, keep=waits), patched(event_copies, COPY_SECS=0.05):
             began = time.monotonic()
             sent = await messenger.send_file(T, str(where["one.png"]), "one.png")
             took = time.monotonic() - began
@@ -1916,8 +1964,8 @@ def test_purge() -> None:
     with keeping() as folder:
         store = picture_store.current()
         first, second = store.keep(shot), store.keep(other)
-        late = store.keep(shot, id_=picture_store.fetched_id(2, 0))
-        stays = store.keep(other, id_=picture_store.fetched_id(21, 0))
+        late = store.keep(shot, id_=event_copies.fetched_id(2, 0))
+        stays = store.keep(other, id_=event_copies.fetched_id(21, 0))
         with_pictures = leaky_log((f"look, {PLAIN}", {"files": [{"name": "a.png"}], "message_ids": ["1"], "pictures": [first.data(0)]}),
                                   ("a screenshot of a key", {"pictures": [second.data(0)]}))
         folder.rename(with_pictures.parent / "pictures")
@@ -1927,17 +1975,50 @@ def test_purge() -> None:
         def stuck(*_a, **_kw):
             raise PermissionError("no")
 
-        with patched(picture_store, remove_of_event=stuck):
+        with patched(event_copies, remove_of_event=stuck):
             code, _, err = run_purge(with_pictures, secret="PLAIN")
-        check(code == purge.REFUSED and "could not be removed" in err and PLAIN in rows_of(with_pictures)[1][8],
+        check(code == purge.REFUSED and "No text was removed" in err and PLAIN in rows_of(with_pictures)[1][8],
               "a picture that stays stops all of it", (code, err))
         code, out, _ = run_purge(with_pictures, secret="PLAIN")
-        check(code == purge.DONE and "2 picture(s) removed" in out and names_in(here) == everything - {f"{first.id}.png", f"{late.id}.png"},
+        check(code == purge.DONE and "2 picture(s) or file(s) removed" in out and names_in(here) == everything - {f"{first.id}.png", f"{late.id}.png"},
               "both copies of its picture are gone, and no other", (out, names_in(here)))
         check(f"{stays.id}.png" in names_in(here), "also not that of event 21 when it is about event 2")
         check(json.loads(rows_of(with_pictures)[1][9]) == {"message_ids": ["1"], "purged": True}, "nor does the event know them", rows_of(with_pictures)[1])
         code, out, _ = run_purge(with_pictures, event=3)
         check(code == purge.DONE and names_in(here) == {f"{stays.id}.png"}, "a key in a screenshot goes by the event", (out, names_in(here)))
+
+    print("the purge: its files")
+    with keeping_files() as folder:
+        store = file_store.current()
+        log_text = f"started\n{PLAIN}\nstopped\n".encode()
+        holds, harmless = store.keep(log_text, kind="txt"), store.keep(b"nothing here", kind="txt")
+        archive = store.keep(b"PK\x03\x04\x00\xff", kind="bin")
+        late = store.keep(log_text, kind="txt", id_=event_copies.fetched_id(3, 0))
+        alone = store.keep(log_text, kind="txt")
+        named = [{"name": "run.log"}]
+        with_files = leaky_log(("the log", {"files": [*named, *named], "copies": [holds.data(0), harmless.data(1)]}),
+                               ("an older log", {"files": named}),
+                               ("an archive", {"files": named, "copies": [archive.data(0)]}))
+        folder.rename(with_files.parent / "files")
+        here = with_files.parent / "files"
+        code, out, _ = run_purge(with_files, secret="PLAIN")
+        check(code == purge.DONE and "2 event(s) to empty" in out, "a key that is only in the file is found", out)
+        check(names_in(here) == {f"{archive.id}.bin"}, "all copies of those events are gone, and one that no event names", (out, names_in(here)))
+        check([rows_of(with_files)[n][8] for n in (1, 2, 3)] == ["", "", "an archive"], "and no other event is touched", rows_of(with_files))
+        code, _, _ = run_purge(with_files, event=4)
+        check(code == purge.DONE and names_in(here) == set(), "a file that is no text goes by the event", names_in(here))
+        (here / f"{alone.id}.txt").write_bytes(log_text)
+        real, looks = purge._matches, []
+
+        def one_event_left(*args):
+            looks.append(args)
+            return real(*args) if len(looks) == 1 else [args]
+        with patched(purge, _matches=one_event_left):
+            code, out, err = run_purge(with_files, secret="PLAIN")
+        check(code == purge.LEFT_OVER and "1 file(s) that belong to no event removed" in out and "the events" in err and names_in(here) == set(),
+              "what is left is an event, and it says so and not that a file stayed", (out, err))
+        check(late.id not in json.dumps([list(r) for r in rows_of(with_files)]) and alone.id not in json.dumps([list(r) for r in rows_of(with_files)]),
+              "(neither was ever named)")
 
     print("the purge: refused, and nothing changed")
     path = leaky_log((f"use {PLAIN} and {SHORT}", {}))

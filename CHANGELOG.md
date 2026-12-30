@@ -2,6 +2,32 @@
 
 ## [Unreleased]
 
+## v0.102.76, Steer a working session from the app, and files both ways (2026-12-30)
+
+### Added
+- **While a session works, the app has two ways to send: "Send after this" and "Interrupt now".** When interrupting breaks more than what runs (a chain, a helper of another session), the app says so above the button. During a release or a merge there is only the first, with the reason. Ctrl+Enter always waits.
+- **What waits stands under the conversation, with Change, Send now and Cancel.** The same steps as Steer and Cancel in Discord, and the first answer wins: a message is changed, cancelled or started, never two of them. Cancel offers the words back in the field, and new words that come too late are kept.
+- **New words for a waiting message go past the same check for keys as a new one.** While the bot asks about them the old words do not go out either. After a restart neither starts by itself, and the thread gives you the words back.
+- The conversation shows what holds now, with "Edited" or "Cancelled", and the copy in Discord follows.
+- **What a session does now stays in sight while you read back.** Its headline, what it does and for how long hang under the title once they are off the screen, and a tap goes there. Nothing you read moves when that comes or goes.
+- **An answer in the app has the buttons its card has in Discord.** "Build & ship" and, for a long answer, "Short version" stand under the last one. "Continue anyway" is there when a check stopped a chain. Under the three dots at any finished answer is "This got past everything", which counts it as a miss and asks what kind.
+- **Files go along with a message from the app: PDF, Word, text, code and diffs.** The paperclip offers Photos, Camera and File on a phone, and on a PC you can drop or paste them. Ten at most, and 24 MB for the whole message. The session gets them as if you had uploaded them in Discord, after the same check for keys. One that can't be read stops the message with the reason, and you keep everything.
+- **Files a session sends open in the app.** Logs, diffs, transcripts and other texts open in the conversation, to read, copy or save. A PDF, a zip or a web page can be saved. Older ones are fetched from Discord once. In the installed apps saving does not work, and the app says so.
+- **Taking a key out of the log now reaches those files too.** The purge script searches the texts and removes the copies.
+- **Code files and diffs can be uploaded in Discord too.** Only text, JSON, YAML, logs and CSV were read there. What counts is what is in the file, so a video that ends in `.ts` is still refused.
+- The installed Android app (1.2.0) opens the picker with every kind of file. The one before it only shows pictures there.
+
+### Changed
+- **A message you send now goes first.** Steer used to stop what ran and then put your message behind everything else that waited. Of two waiting messages the one you tap now goes next, and the other one after it.
+- **A chain that makes room for your message ends quietly.** One line says at which step, without the "Chain blocked" alert. A release or a merge is not stopped halfway: your message waits and the bot says why.
+
+### Fixed
+- **Interrupting between two steps of a chain works.** There was nothing to stop at that moment, so the chain went on and your message waited until its end.
+- **A message is not lost when the turn it belonged to is interrupted before the session heard it.** It goes along with the one that interrupts.
+- **Stopping a chain while it sorts its review or while it is judged stops the chain.** It went on to build with the older review, or kept a hold nobody had decided.
+- A session whose first answer you stop keeps its memory of it, and a stopped session is no longer reminded of what it had promised.
+- Pictures with a message that waits are kept until it had its turn, also over a restart.
+
 ## v0.102.75, Sessions send no usage statistics and no mail (2026-12-30)
 
 ### Changed

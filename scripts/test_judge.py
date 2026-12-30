@@ -266,6 +266,21 @@ with tempfile.TemporaryDirectory() as td, patch.object(config, "DATA_DIR", Path(
     out = asyncio.run(judge.gate_after_verify(ctx, instance(id="v-0"), more_steps=True))
 check("a judge that cannot start holds", out.needs_input)
 
+# A judge that was stopped has judged nothing: no hold, no repair, no line.
+async def _spawn_killed(c, source_id, cfg, **kw):
+    return instance(id="j-1", status=InstanceStatus.KILLED)
+
+with tempfile.TemporaryDirectory() as td, \
+        patch.object(config, "DATA_DIR", Path(td)), \
+        patch.object(judge, "spawn_from", _spawn_killed), \
+        patch.object(judge, "_branch_diff", AsyncMock(return_value=("d", [], ()))), \
+        patch.object(judge, "repo_goal", lambda p: ""), patch.object(judge, "verify_output_of", lambda i: ""):
+    ctx = gate_ctx()
+    out = asyncio.run(judge.gate_after_verify(ctx, instance(id="v-0"), more_steps=True))
+    check("a stopped judge is what ends the chain", out.id == "j-1" and out.status is InstanceStatus.KILLED)
+    check("and it holds nothing", not out.needs_input and ctx.messenger.send_text.await_count == 0)
+    check("nor is a verdict written down", not (Path(td) / "judge.jsonl").exists())
+
 
 async def _boom(*a, **k):
     raise RuntimeError("boom")

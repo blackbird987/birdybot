@@ -1,17 +1,16 @@
-"""Pending-prompt registry for Steer vs Queue mid-run message handling.
+"""The messages that wait behind a turn, one entry each.
 
-When a user sends a message while an instance is running in the same channel,
-the per-channel asyncio.Lock makes them wait in order.  Previously the "Queued"
-notice was silent and deleted on acquire — no way to cancel or steer.
+A message sent while the session is at work waits its turn on the thread's lock.
+Its entry here is what the owner sees and can still do something about: the card
+in Discord with Steer and Cancel, the waiting card in the own app. What happens to
+an entry is in ``bot/engine/steering.py``; this module holds them and keeps them
+on disk.
 
-This module holds interactive pending entries: each has a message handle
-pointing at a visible "Queued" embed with [Steer] [Cancel] buttons.
-
-Entries are keyed by a short uuid and also indexed by channel_id.  They are
-serialized to ``data/pending_prompts.json`` so they survive reboots: the next boot
-moves the text ones into the restart queue, where they run on their own, and tells
-the thread that a waiting button press was lost (``bot/replay_queue.py``,
-``docs/design/drain-queue.md``).
+They are written to ``data/pending_prompts.json`` so they survive a restart: the
+next boot moves the messages into the restart queue, where they run on their own,
+and tells the thread what does not (``bot/replay_queue.py``,
+``docs/design/drain-queue.md``). An older version of the bot reads the same file,
+so a new field is an extra key and the first keys stay what they were.
 """
 from __future__ import annotations
 
@@ -19,9 +18,11 @@ import json as _json
 import logging
 import secrets
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field, fields
+from typing import Any
 
 from bot import config
+from bot.engine.turn_lock import CANCELLED, HELD, WAITING
 from bot.fsutil import atomic_write_json, set_aside_corrupt
 
 log = logging.getLogger(__name__)
@@ -35,81 +36,115 @@ STEER_HEADER = (
 
 
 @dataclass
-class PendingPrompt:
-    """A user message waiting behind the channel lock with a live UI.
+class Own:
+    """What a person said, apart from what the bot put around it for the session.
 
-    Two mutually-exclusive payload shapes:
-      * *Text mode* (``callback_action is None``): ``prompt_text`` holds the
-        user's raw message.  On Steer, ``STEER_HEADER`` is prepended and the
-        text is re-run as a query.
-      * *Callback mode* (``callback_action`` set): the queued work is a button
-        callback, not a prompt.  ``callback_instance_id`` and
-        ``callback_source_msg_id`` hold the dispatch args; ``prompt_text`` is
-        unused (kept empty).
+    ``before + words + after`` is the prompt, unless ``fixed``. A change replaces
+    the words and leaves the rest as it was.
+    """
+    words: str
+    # The words as the prompt has them, when that is not the same: what was spoken
+    # is marked there.
+    marked: str = ""
+    before: str = ""   # tweets, a reference, the note on a merge that failed
+    # The part of ``before`` that comes from links in the words, so it goes with them.
+    tweets: str = ""
+    after: str = ""    # what an upload became, the note of the door
+    # Name, size and kind of what came with it, never a path.
+    attachments: list[dict] = field(default_factory=list)
+    client_id: str | None = None                       # the app's own id for it
+    # Where it stands in the thread: one or more copies by the bot when it came
+    # from the app, the person's own message otherwise.
+    post_ids: list[str] = field(default_factory=list)
+    posted_by_bot: bool = False
+    # The bot's own lines in that copy, about files that are not in it.
+    not_here: list[str] = field(default_factory=list)
+    # The words cannot be taken out of the prompt, so they are for showing only.
+    fixed: bool = False
+
+    @property
+    def prompt(self) -> str:
+        return self.before + (self.marked or self.words) + self.after
+
+    @classmethod
+    def from_json(cls, data: object) -> Own | None:
+        if not isinstance(data, dict) or not isinstance(data.get("words"), str):
+            return None
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in data.items() if k in known})
+
+
+@dataclass
+class PendingPrompt:
+    """One waiting message, or one waiting button press.
+
+    A button press (``callback_action`` is set) has no prompt: it carries what
+    the button was given, and is pressed again when its turn comes.
     """
     id: str
     channel_id: str
     session_id: str | None
-    prompt_text: str
-    message_id: str           # id of the "Queued" embed (platform message id)
-    active_instance_id: str | None  # instance to kill on Steer
+    prompt_text: str          # the whole prompt, as the session gets it
+    message_id: str           # the "Queued" card, "" while there is none
+    # What ran when it was queued. Only written down for an older version: what
+    # runs now is asked at the moment of a tap (``steering.runs_in``).
+    active_instance_id: str | None
     created_at: float
-    # Runtime-only flags (not persisted meaningfully — reset on restore)
-    cancelled: bool = False
-    handled_by_steer: bool = False
-    # Platform hint (used on restore to route to the right adapter)
+    # waiting, held (being changed), started or cancelled. Changed with no await,
+    # so exactly one of a start, a cancel and a change wins.
+    state: str = WAITING
+    # Not 0: sent now. The highest goes first (``TurnLock``).
+    first: int = 0
+    # It took the place of what ran, and the session is told so.
+    steered: bool = False
+    # Goes up with every change, so a tap on older words is recognised.
+    revision: int = 0
+    own: Own | None = None
+    image_paths: list[str] = field(default_factory=list)
     platform: str = "discord"
-    # Where to re-run after Steer (optional; repo_name carried through for ctx)
     repo_name: str | None = None
     user_id: str | None = None
     user_name: str | None = None
     is_owner: bool = True
-    # Button-callback mode (None ⇒ this is a raw text prompt)
     callback_action: str | None = None
     callback_instance_id: str | None = None
     callback_source_msg_id: str | None = None
-    # The queued request's ctx.source ("user_message", "choice_tap", ...), so a
-    # Steer re-runs it as what it was. None (older entries) runs as "system".
+    # The request's ctx.source ("user_message", "choice_tap", ...). None (older
+    # entries) runs as "system".
     source: str | None = None
     # The cut-off run this message carries on, so that a second restart while it
     # waits does not write a second entry for it (bot/engine/cut_off.py).
     continues: str | None = None
 
+    @property
+    def cancelled(self) -> bool:
+        return self.state == CANCELLED
+
     def to_json(self) -> dict:
-        d = asdict(self)
-        # Drop transient flags from persistence — they're either false at
-        # restore time or meaningless once the process that held them died.
-        d.pop("cancelled", None)
-        d.pop("handled_by_steer", None)
-        return d
+        data = asdict(self)
+        if self.state == HELD and self.own is not None:
+            # An older version knows no held message and would send the old words.
+            data["prompt_text"] = ""
+        return data
 
     @classmethod
-    def from_json(cls, data: dict) -> "PendingPrompt":
-        return cls(
-            id=data["id"],
-            channel_id=data["channel_id"],
-            session_id=data.get("session_id"),
-            prompt_text=data.get("prompt_text", ""),
-            message_id=data["message_id"],
-            active_instance_id=data.get("active_instance_id"),
-            created_at=data.get("created_at", time.time()),
-            platform=data.get("platform", "discord"),
-            repo_name=data.get("repo_name"),
-            user_id=data.get("user_id"),
-            user_name=data.get("user_name"),
-            is_owner=data.get("is_owner", True),
-            callback_action=data.get("callback_action"),
-            callback_instance_id=data.get("callback_instance_id"),
-            callback_source_msg_id=data.get("callback_source_msg_id"),
-            source=data.get("source"),
-            continues=data.get("continues"),
-        )
+    def from_json(cls, data: dict) -> PendingPrompt:
+        known = {f.name for f in fields(cls)} - {"own"}
+        given = {k: v for k, v in data.items() if k in known}
+        # Without these three it is not an entry.
+        given.update({k: data[k] for k in ("id", "channel_id", "message_id")})
+        return cls(**{"session_id": None, "prompt_text": "", "active_instance_id": None,
+                      "created_at": time.time(), **given},
+                   own=Own.from_json(data.get("own")))
 
 
 # --- In-memory registry ---
 
 _by_id: dict[str, PendingPrompt] = {}
 _by_channel: dict[str, list[str]] = {}  # channel_id -> [pending_id, ...]
+# How the last ones ended, for a tap that comes just too late.
+_ended: dict[str, str] = {}
+_ENDED_KEPT = 100
 
 
 def _gen_id() -> str:
@@ -120,32 +155,15 @@ def register(
     channel_id: str,
     session_id: str | None,
     prompt_text: str,
-    message_id: str,
-    active_instance_id: str | None,
+    message_id: str = "",
+    active_instance_id: str | None = None,
     *,
     pending_id: str | None = None,
-    platform: str = "discord",
-    repo_name: str | None = None,
-    user_id: str | None = None,
-    user_name: str | None = None,
-    is_owner: bool = True,
-    callback_action: str | None = None,
-    callback_instance_id: str | None = None,
-    callback_source_msg_id: str | None = None,
-    source: str | None = None,
-    continues: str | None = None,
+    **details: Any,
 ) -> PendingPrompt:
-    """Register a new pending prompt and persist.
-
-    If ``pending_id`` is supplied the registry entry uses it verbatim —
-    needed when the id was minted ahead of time to stamp it into button
-    custom_ids before the embed was sent.
-
-    Callback mode: when ``callback_action`` is set, this pending represents
-    a queued button-callback rather than a raw user prompt.  ``prompt_text``
-    should be empty; the callback fields drive dispatch on Steer.
-    """
-    pending = PendingPrompt(
+    """Add a waiting message and write it down. ``details`` are more fields of
+    ``PendingPrompt``."""
+    entry = PendingPrompt(
         id=pending_id or _gen_id(),
         channel_id=channel_id,
         session_id=session_id,
@@ -153,21 +171,12 @@ def register(
         message_id=message_id,
         active_instance_id=active_instance_id,
         created_at=time.time(),
-        platform=platform,
-        repo_name=repo_name,
-        user_id=user_id,
-        user_name=user_name,
-        is_owner=is_owner,
-        callback_action=callback_action,
-        callback_instance_id=callback_instance_id,
-        callback_source_msg_id=callback_source_msg_id,
-        source=source,
-        continues=continues,
+        **details,
     )
-    _by_id[pending.id] = pending
-    _by_channel.setdefault(channel_id, []).append(pending.id)
+    _by_id[entry.id] = entry
+    _by_channel.setdefault(channel_id, []).append(entry.id)
     _persist()
-    return pending
+    return entry
 
 
 def get(pending_id: str) -> PendingPrompt | None:
@@ -178,6 +187,9 @@ def clear(pending_id: str) -> None:
     p = _by_id.pop(pending_id, None)
     if not p:
         return
+    _ended[pending_id] = p.state
+    while len(_ended) > _ENDED_KEPT:
+        _ended.pop(next(iter(_ended)))
     ids = _by_channel.get(p.channel_id)
     if ids:
         try:
@@ -189,9 +201,29 @@ def clear(pending_id: str) -> None:
     _persist()
 
 
+def how_it_ended(pending_id: str) -> str | None:
+    """"started" or "cancelled", for one that waited until a while ago."""
+    return _ended.get(pending_id)
+
+
+def of_channel(channel_id: str) -> list[PendingPrompt]:
+    """What waits in this thread, oldest first."""
+    return [_by_id[i] for i in _by_channel.get(channel_id, ())]
+
+
+def everything() -> list[PendingPrompt]:
+    return list(_by_id.values())
+
+
+def changed() -> None:
+    """An entry was changed in place: write it down."""
+    _persist()
+
+
 def channel_has_pending(channel_id: str) -> bool:
-    """True if any pending prompt exists for the channel (used to suppress idle sleep)."""
-    return bool(_by_channel.get(channel_id))
+    """True if anything waits in the channel, so it must not go to sleep. A message
+    that is being changed does not count: that can take for ever."""
+    return any(e.state != HELD for e in of_channel(channel_id))
 
 
 # --- Persistence ---
