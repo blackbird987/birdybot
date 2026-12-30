@@ -461,6 +461,15 @@ function foldChecks(items: readonly ViewItem[], checkOf: (item: ViewItem) => str
 export const unfolded = (items: readonly ViewItem[]): ViewItem[] =>
   items.flatMap((item) => (item.type === "quiet" ? item.checks.flatMap((check) => check.items) : [item]));
 
+/**
+ * Where something is in the list after more came in, or -1. A quiet line can
+ * begin further up by then and is another one, so that goes by a check in it.
+ */
+export function placeOf(was: ViewItem, items: readonly ViewItem[]): number {
+  const [first] = unfolded([was]);
+  return items.findIndex((item) => unfolded([item]).some(({ key }) => key === first?.key));
+}
+
 /** A change that Discord refused: the message, or the thread, is as it was. */
 function didNotHappen(event: KnownEvent): boolean {
   switch (event.kind) {

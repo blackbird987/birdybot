@@ -427,6 +427,15 @@ describe("a name", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("does nothing with a longer one that you did not touch", async () => {
+    page = { thread: { ...TALK, title: "Tide ".repeat(20).trim() } };
+    const sheet = await field();
+    expect((sheet.getByLabelText("Name") as HTMLInputElement).value).toHaveLength(80);
+    fireEvent.submit(sheet.getByLabelText("Name"));
+    expect(told).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("starts empty for one without a title", async () => {
     page = { thread: { ...TALK, title: "Untitled session" } };
     const sheet = await field();

@@ -10,6 +10,8 @@ const NAME_CHARS = 80;
 /** What the bot calls one without a title. Not a name to start from. */
 const UNTITLED = "Untitled session";
 
+const oneLine = (name: string): string => name.replace(/\s+/g, " ").trim();
+
 /** Gives a session a name of your own, in the sheet of its menu. */
 export function Rename({ id: thread, title, onDone, onCancel }: {
   id: string;
@@ -22,7 +24,8 @@ export function Rename({ id: thread, title, onDone, onCancel }: {
   const label = useId();
   const said = useId();
   const field = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState(title === UNTITLED ? "" : title.slice(0, NAME_CHARS));
+  const [first] = useState(title === UNTITLED ? "" : title.slice(0, NAME_CHARS));
+  const [name, setName] = useState(first);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** One the bot may have taken: the same name once more has to be the same tap. */
@@ -31,11 +34,12 @@ export function Rename({ id: thread, title, onDone, onCancel }: {
     field.current?.focus();
     field.current?.select();
   }, []);
-  const wanted = name.replace(/\s+/g, " ").trim();
+  const wanted = oneLine(name);
 
   const save = async () => {
     if (busy || !wanted) return;
-    if (wanted === title) return onCancel();
+    // Not touched. Of a longer title only the start is in the field.
+    if (wanted === oneLine(first)) return onCancel();
     const tap = unsure.current?.name === wanted ? unsure.current.tap : newId();
     setBusy(true);
     setProblem(null);

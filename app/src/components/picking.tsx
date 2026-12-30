@@ -1,5 +1,6 @@
 import { AlarmClock, Check, X } from "lucide-react";
 import { type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
+import { useHere } from "../lib/note";
 import { newId } from "../lib/outbox";
 import { INBOX_LIST, PickContext, type Picked, type Picking } from "../lib/picking";
 import { UNKNOWN, whyNotSent } from "../lib/refused";
@@ -100,7 +101,10 @@ function Bar({ now }: { now: Picking }) {
   const unsure = useRef<{ of: string; tap: string } | null>(null);
   const those = [...now.picked.values()];
   const none = those.length === 0;
+  /** An answer can come after you cancelled, and what you pick then is something else. */
+  const here = useHere();
   const leave = () => {
+    if (!here()) return;
     const inBar = bar.current?.contains(document.activeElement) ?? false;
     stop();
     if (inBar) document.getElementById(buttonOf(now.at))?.focus({ preventScroll: true });

@@ -28,6 +28,8 @@ let home: HomeResponse;
 let answer: (told: Told) => unknown;
 /** Nobody answers. */
 let gone: boolean;
+/** An answer comes after this. */
+let until: Promise<void>;
 
 /** What the first rows of the inbox ask, one for each. */
 const asks = groupSessions(busyHome).inbox.flatMap(({ waiting }) => waiting.slice(0, 1)) as (WaitingItem & { thread_id: string; target: string })[];
@@ -39,6 +41,7 @@ beforeEach(() => {
   told = [];
   home = busyHome;
   gone = false;
+  until = Promise.resolve();
   answer = ({ path, threads }) =>
     path === "sessions/close"
       ? { closed: (threads as ToClose[]).map((t) => t.thread), stayed: [], undo_until: NOW + 60 }
@@ -53,6 +56,7 @@ beforeEach(() => {
       const asked = { path, ...(JSON.parse(String(init.body)) as Omit<Told, "path">) };
       told.push(asked);
       if (gone) throw new TypeError("Failed to fetch");
+      await until;
       return reply(answer(asked));
     }
     if (path === "home") return reply(home);
@@ -325,6 +329,31 @@ describe("what is picked", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(note()).toContain("2 sessions open again"));
     expect(told[1]).toEqual({ path: "sessions/close/undo", id: told[0]!.id });
+  });
+
+  it("can still be undone when you go on to the next one", async () => {
+    await pickTwo();
+    fireEvent.click(inBar("Close"));
+    fireEvent.click(await screen.findByRole("link", { name: /^Next: / }));
+    await screen.findByRole("heading", { level: 1, name: three.title });
+    expect(screen.queryByRole("link", { name: /^Next: / })).toBeNull();
+    expect(note()).toContain("2 sessions closed");
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(note()).toContain("2 sessions open again"));
+  });
+
+  it("is not lost to the answer about others, that you did not wait for", async () => {
+    let come = () => {};
+    until = new Promise((done) => (come = done));
+    await pickTwo();
+    fireEvent.click(inBar("Close"));
+    fireEvent.click(inBar("Cancel"));
+    await act(() => new Promise<void>((done) => void window.setTimeout(done, 30)));
+    select();
+    fireEvent.click(link(three));
+    come();
+    await waitFor(() => expect(note()).toContain("2 sessions closed"));
+    expect(bar().getByText("1 selected")).toBeTruthy();
   });
 
   it("is named with the reason when it stays", async () => {

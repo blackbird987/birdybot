@@ -20,6 +20,8 @@ interface Shown extends Note {
   next: Next | null;
   /** Found in an old answer, or in none: the next answer has a last say. */
   unsure: boolean;
+  /** When Undo is over, by the clock of this device. */
+  undoEnds: number | null;
 }
 
 /**
@@ -50,6 +52,7 @@ function useNoteWithNext() {
         ...said,
         next: said.done && at ? nextUp(at, done) : null,
         unsure: said.done !== undefined && (!at || now() - at.generated_at > OLD),
+        undoEnds: said.undoFor === undefined ? null : Date.now() + said.undoFor,
       });
     },
     [now, done],
@@ -59,7 +62,12 @@ function useNoteWithNext() {
     note?.undo?.();
     setNote(null);
   }, [note, done]);
-  return { note, setNote, show, undo };
+  /** You go where the note leads. What can only be undone here stays for as long as it would have. */
+  const follow = useCallback(
+    () => setNote((was) => (was?.undo ? { text: was.text, undo: was.undo, done: was.done, undoEnds: was.undoEnds, next: null, unsure: false } : null)),
+    [],
+  );
+  return { note, setNote, show, undo, follow };
 }
 
 /**
@@ -69,7 +77,7 @@ function useNoteWithNext() {
  * something you want to tap. `at`: the session you are looking at.
  */
 export function NoteScope({ at, children }: { at: string | null; children: (bar: ReactNode) => ReactNode }) {
-  const { note, setNote, show: showNote, undo } = useNoteWithNext();
+  const { note, setNote, show: showNote, undo, follow } = useNoteWithNext();
   /** The pointer or the focus is on it. */
   const [held, setHeld] = useState(false);
   const bar = useRef<HTMLDivElement>(null);
@@ -80,6 +88,11 @@ export function NoteScope({ at, children }: { at: string | null; children: (bar:
     },
     [showNote],
   );
+  const leaveBy = () => {
+    // The link goes, and then nothing says that the focus is not on it any more.
+    setHeld(false);
+    follow();
+  };
   const next = note?.next && note.next.id !== at ? note.next : null;
   useEffect(() => {
     if (!note || held) return;
@@ -89,9 +102,9 @@ export function NoteScope({ at, children }: { at: string | null; children: (bar:
   }, [note, held]);
   // You can keep the note open for longer than it can be undone.
   useEffect(() => {
-    if (note?.undoFor === undefined) return;
-    const { undo: _, undoFor, ...rest } = note;
-    const timer = window.setTimeout(() => setNote(rest), undoFor);
+    if (!note || note.undoEnds === null) return;
+    const { undo: _, undoEnds, ...rest } = note;
+    const timer = window.setTimeout(() => setNote({ ...rest, undoEnds: null }), undoEnds - Date.now());
     return () => window.clearTimeout(timer);
   }, [note]);
   useLayoutEffect(() => {
@@ -132,7 +145,7 @@ export function NoteScope({ at, children }: { at: string | null; children: (bar:
           </Button>
         )}
         {note?.href !== undefined && (
-          <a href={note.href} className={buttonVariants({ variant: "ghost" })} onClick={() => setNote(null)}>
+          <a href={note.href} className={buttonVariants({ variant: "ghost" })} onClick={leaveBy}>
             Open
           </a>
         )}
@@ -140,7 +153,7 @@ export function NoteScope({ at, children }: { at: string | null; children: (bar:
           <a
             href={threadHref(next.id)}
             className={buttonVariants({ variant: "soft", className: "mb-1 w-full min-w-0 justify-start gap-1.5" })}
-            onClick={() => setNote(null)}
+            onClick={leaveBy}
           >
             <span className="shrink-0 text-muted-foreground">Next:</span>{" "}
             <span className="min-w-0 flex-1 truncate text-start">{next.title}</span>

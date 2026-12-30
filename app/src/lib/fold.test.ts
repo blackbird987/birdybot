@@ -3,7 +3,7 @@ import type { ThreadEvent } from "../../contract";
 import { choices, fakeId, recorder } from "../../fixtures/build";
 import { mainThread } from "../../fixtures/main-thread";
 import { oddThread } from "../../fixtures/odd-thread";
-import { foldThread, groupTurns, isOpenQuestion, PURGED_TEXT, unfolded, type ViewItem } from "./fold";
+import { foldThread, groupTurns, isOpenQuestion, placeOf, PURGED_TEXT, type QuietItem, unfolded, type ViewItem } from "./fold";
 import { asksOwner } from "./turns";
 
 type Add = ReturnType<typeof recorder>["add"];
@@ -433,6 +433,22 @@ describe("a check that found nothing new", () => {
       check(add, 40, "q-3");
     });
     expect(items.map((item) => item.type)).toEqual(["said", "answer", "quiet", "note", "quiet"]);
+  });
+
+  it("is found again when older messages make it begin further up", () => {
+    const all = (add: Add) => {
+      asked(add);
+      check(add, 50, "q-2");
+      check(add, 40, "q-3");
+      add(30, "inbound", "And now?", {}, { actor: "owner" });
+    };
+    const whole = fold(all);
+    // The page before the older ones came in began with the second check.
+    const quiet = whole[2] as QuietItem;
+    const page: QuietItem = { ...quiet, key: "another", checks: quiet.checks.slice(1) };
+    expect(placeOf(page, whole)).toBe(2);
+    expect(placeOf(whole[3]!, whole)).toBe(3);
+    expect(placeOf(whole[3]!, whole.slice(0, 3))).toBe(-1);
   });
 
   it("takes along the try that a limit ended, and closing the thread again", () => {

@@ -103,16 +103,17 @@ describe("the client", () => {
 
   it("gives back the same object when nothing changed", async () => {
     let version = 1;
+    const body = () => ({ version, pinned: [], inbox: 0, actions: { started: [] } });
     handler = (_, init) => {
       const etag = `"${version}"`;
-      return init.headers["If-None-Match"] === etag ? { status: 304, headers: { ETag: etag } } : { body: { version }, headers: { ETag: etag } };
+      return init.headers["If-None-Match"] === etag ? { status: 304, headers: { ETag: etag } } : { body: body(), headers: { ETag: etag } };
     };
     const { data } = paired();
     const first = await data.home("busy");
     expect(calls[0]!.init.headers).not.toHaveProperty("If-None-Match");
     expect(await data.home("busy")).toBe(first);
     version = 2;
-    expect(await data.home("busy")).toEqual({ version: 2 });
+    expect(await data.home("busy")).toEqual(body());
     expect(await data.home("busy")).not.toBe(first);
     // An older page never changes under the same address, so it is not kept.
     await data.thread("1", { before: 5 });
@@ -120,11 +121,30 @@ describe("the client", () => {
     expect(calls.at(-1)!.init.headers).not.toHaveProperty("If-None-Match");
   });
 
+  it("reads the answers of a bot that went back to an earlier version", async () => {
+    const { pinned: _pinned, inbox: _inbox, ...home } = busyHome;
+    handler = async (path, init) => {
+      if (init.headers["If-None-Match"]) return { status: 304 };
+      const headers = { ETag: '"1"' };
+      if (path === "home") return { body: home, headers };
+      const thread = (await fixtureData.thread(TALK.id, { limit: 300 }))!;
+      const { started: _started, ...actions } = thread.actions;
+      return { body: { ...thread, actions }, headers };
+    };
+    const { data } = paired();
+    const first = await data.home("busy");
+    expect([first.pinned, first.inbox]).toEqual([[], 0]);
+    expect(await data.home("busy")).toBe(first);
+    const thread = await data.thread(TALK.id, { limit: 300 });
+    expect(thread!.actions.started).toEqual([]);
+    expect(await data.thread(TALK.id, { limit: 300 })).toBe(thread);
+  });
+
   it("says of a list that did not change that it still holds now", async () => {
     let at = NOW;
     handler = (_, init) => {
       const headers = { ETag: '"1"', Date: new Date(at * 1000).toUTCString() };
-      return init.headers["If-None-Match"] ? { status: 304, headers } : { body: { ...busyHome, generated_at: NOW }, headers };
+      return init.headers["If-None-Match"] ? { status: 304, headers } : { body: { ...busyHome, actions: { started: [] }, generated_at: NOW }, headers };
     };
     const { data } = paired();
     const first = await data.home("busy");

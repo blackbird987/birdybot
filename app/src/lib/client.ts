@@ -180,6 +180,9 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       async home() {
         const home = await get<HomeResponse>("home", true, true);
         if (!home) throw new Error("There is no home");
+        // The bot can be back on a version from before these, see way-back.md.
+        home.pinned ??= [];
+        home.inbox ??= 0;
         return home;
       },
       repo: (name) => get<RepoResponse>(repoPath(name), true, true),
@@ -190,10 +193,12 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         get<LiveRowResponse>(`${repoPath(name)}/live/${encodeURIComponent(card)}/${encodeURIComponent(row)}`, true),
       family: (parentId, { round, cursor }) =>
         get<FamilyPage>(`threads/${parentId}/family${query({ round: round === null ? "none" : round, cursor })}`),
-      thread(id, request) {
+      async thread(id, request) {
         const { after, before, limit } = { after: undefined, before: undefined, ...request };
         const newest = after === undefined && before === undefined;
-        return get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
+        const thread = await get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
+        if (thread) thread.actions.started ??= [];
+        return thread;
       },
       older: (id, before) => get<OlderResponse>(`threads/${id}/older${query({ before })}`, false, false, OLDER_TIMEOUT),
       async picture(threadId, { event, at }) {

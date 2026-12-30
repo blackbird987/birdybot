@@ -20,7 +20,7 @@ import { Viewer } from "../components/viewer";
 import { type Before, type ThreadView, useData, useThread } from "../lib/data";
 import { costOf, dollars, threadFacts } from "../lib/facts";
 import {
-  type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, type QuietItem, type SaidItem,
+  type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, placeOf, type QuietItem, type SaidItem,
   type Turn, type ViewItem,
 } from "../lib/fold";
 import { headline, minutes, when } from "../lib/format";
@@ -381,7 +381,7 @@ function ThreadStart({ before: { more, state, load } }: { before: Before }) {
  */
 class Steady extends Component<{ items: readonly ViewItem[]; children: ReactNode }> {
   override getSnapshotBeforeUpdate({ items: [was] }: Steady["props"]): number | null {
-    const at = was ? this.props.items.findIndex(({ key }) => key === was.key) : -1;
+    const at = was ? placeOf(was, this.props.items) : -1;
     if (at <= 0) return null;
     const { style, scrollHeight } = document.documentElement;
     style.overflowAnchor = "none";
