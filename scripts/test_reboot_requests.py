@@ -225,7 +225,7 @@ async def after_the_start(d: Desk) -> None:
         [{"channel_id": A, "platform": "discord", "resume_prompt": "not sent yet"}])))
     asked = SimpleNamespace(
         pending_reboots=lambda: [{"channel_id": B, "platform": "discord", "resume_prompt": "new"}],
-        clear_reboots=lambda: None, hold_new_work=lambda: None)
+        clear_reboots=lambda: None, hold_new_work=lambda planned: None)
     real, app._write_reboot_msg_and_relaunch = app._write_reboot_msg_and_relaunch, left.append
     try:
         await app._execute_pending_reboots(asked, asyncio.Event())

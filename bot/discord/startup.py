@@ -10,10 +10,14 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from bot import config
+from bot import config, way_back
 from bot.discord import channels
 
 log = logging.getLogger(__name__)
+
+
+# A start that Discord or the network got in the way of is tried again after this.
+_READY_RETRY_SECS = 30
 
 
 class StartupMixin:
@@ -41,7 +45,38 @@ class StartupMixin:
             log.warning("Usage limit notifier disabled: DISCORD_USER_ID not set in .env")
             self._notifier_warning_logged = True
 
+    async def on_connect(self) -> None:
+        if not self._ready_event.is_set():
+            way_back.outside("")
+
+    async def on_disconnect(self) -> None:
+        if not self._ready_event.is_set():
+            way_back.outside("no connection to Discord")
+
     async def on_ready(self) -> None:
+        """Get ready, and see to it that a start that cannot does not stay half up.
+
+        An error in here only reached discord.py's log, and the bot stayed: connected
+        and deaf. Under the launcher it ends the process, so the start is counted.
+        """
+        while True:
+            try:
+                return await self._get_ready()
+            except Exception as exc:
+                if self._ready_event.is_set() or not way_back.active():
+                    raise
+                if not way_back.is_outside(exc):
+                    log.exception("The bot cannot get ready")
+                    self._start_failed.set()
+                    return
+                log.warning("Discord got in the way of getting ready, trying again in %d s",
+                            _READY_RETRY_SECS, exc_info=True)
+                way_back.outside("Discord does not answer properly")
+            await asyncio.sleep(_READY_RETRY_SECS)
+            if self._ready_event.is_set() or self.is_closed():
+                return
+
+    async def _get_ready(self) -> None:
         log.info("Discord bot ready as %s", self.user)
 
         await self._reconcile_guest_roles()

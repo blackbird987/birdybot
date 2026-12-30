@@ -32,7 +32,7 @@ from bot import config
 from bot.discord import channels
 from bot.discord.access import AccessResult, load_access_config, check_user_access, has_any_access, get_most_restrictive_ceiling, get_most_restrictive_bash
 from bot.discord.adapter import DiscordMessenger
-from bot import auto_update
+from bot import auto_update, way_back
 from bot import test_webhook_gate as webhook_gate
 from bot.discord import attachments
 from bot.discord.attachments import PendingImagesMixin
@@ -163,6 +163,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         # first use rather than on every permission check.
         self._owner_unset_warned = False
         self._ready_event = asyncio.Event()
+        # An error of this version keeps it from getting ready (bot/way_back.py).
+        self._start_failed = asyncio.Event()
 
         self.tree = SecretDoorTree(self)
         self._messenger: RecordingMessenger | None = None
@@ -498,6 +500,8 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         self.tree.copy_global_to(guild=guild)
         await self.tree.sync(guild=guild)
         log.info("Synced slash commands to guild %s", self._guild_id)
+        # Until on_connect. discord.py keeps trying by itself and raises nothing.
+        way_back.outside("no connection to Discord")
 
         # Note: ArkView is NOT registered via add_view() — this bot uses
         # centralized on_interaction dispatch (interactions.handle) instead of

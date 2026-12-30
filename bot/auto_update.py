@@ -41,7 +41,7 @@ async def _git(*args: str, timeout: int):
     # utf-8/replace: text=True on Windows decodes as cp1252, and a commit
     # subject it cannot decode must not take the poll down with it.
     return await asyncio.to_thread(
-        run_capture, ["git", *args], cwd=str(config._PROJECT_ROOT), timeout=timeout,
+        run_capture, ["git", *args], cwd=str(config.CHECKOUT_ROOT), timeout=timeout,
         encoding="utf-8", errors="replace",
     )
 
@@ -55,7 +55,7 @@ def _detect_update_branch() -> str:
         return config.AUTO_UPDATE_BRANCH
     try:
         result = run_capture(["git", "symbolic-ref", "refs/remotes/origin/HEAD"],
-            cwd=str(config._PROJECT_ROOT), timeout=10,
+            cwd=str(config.CHECKOUT_ROOT), timeout=10,
         )
         if result.returncode == 0:
             # "refs/remotes/origin/main" -> "main"
@@ -200,7 +200,7 @@ async def apply_update(
     if not _FULL_SHA.fullmatch(sha):
         return ApplyOutcome("This button does not name a commit, so nothing was applied.")
     store = runner._store
-    root = str(config._PROJECT_ROOT)
+    root = str(config.CHECKOUT_ROOT)
     branch = await asyncio.to_thread(_detect_update_branch)
     async with runner._get_repo_lock(root):
         if carded_sha(store) != sha:
@@ -263,7 +263,7 @@ async def finish_update(
     # pip install (non-fatal)
     try:
         await asyncio.to_thread(run_capture, [sys.executable, "-m", "pip", "install", "-e", ".", "--quiet"],
-            cwd=str(config._PROJECT_ROOT), timeout=120,
+            cwd=str(config.CHECKOUT_ROOT), timeout=120,
         )
     except Exception:
         log.warning("Auto-update: pip install failed (non-fatal)", exc_info=True)
@@ -322,7 +322,7 @@ async def auto_update_loop(
         try:
             # Hold repo lock for the entire fetch-compare-pull sequence
             # to prevent racing with worktree operations on the bot repo
-            repo_lock = runner._get_repo_lock(str(config._PROJECT_ROOT))
+            repo_lock = runner._get_repo_lock(str(config.CHECKOUT_ROOT))
             async with repo_lock:
                 # 1. Fetch
                 fetch = await _git("fetch", "origin", "--tags", "--force", timeout=30)
@@ -333,7 +333,7 @@ async def auto_update_loop(
                     continue
 
                 # 2. Compare HEAD vs remote
-                root = str(config._PROJECT_ROOT)
+                root = str(config.CHECKOUT_ROOT)
                 local_sha = await asyncio.to_thread(ref_sha, root)
                 remote_sha = await asyncio.to_thread(ref_sha, root, f"origin/{branch}")
                 if not local_sha or not remote_sha:
@@ -379,7 +379,7 @@ async def auto_update_loop(
 
                 # 4b. Verify HEAD actually moved (defensive — Fix 1 should
                 # catch the no-op case, but guard against edge cases)
-                post_pull = await asyncio.to_thread(ref_sha, str(config._PROJECT_ROOT))
+                post_pull = await asyncio.to_thread(ref_sha, str(config.CHECKOUT_ROOT))
                 if post_pull == local_sha:
                     log.error(
                         "Auto-update: pull reported success but HEAD unchanged "

@@ -316,6 +316,7 @@ class ClaudeRunner(
         self._reboot_requests: list[dict] = []
         self._reboot_executing = False
         self._on_idle_callback: Callable[[], Awaitable[None]] | None = None
+        self._restart_check: Callable[[], Awaitable[bool]] | None = None
         self._idle_loop: asyncio.AbstractEventLoop | None = None
         self._drain_timer_task: asyncio.Task | None = None
         # True while the running drain timer is the waiting kind (a deferred
@@ -2149,6 +2150,11 @@ class ClaudeRunner(
         self._on_idle_callback = callback
         self._idle_loop = asyncio.get_running_loop()
 
+    def set_restart_check(self, check: Callable[[], Awaitable[bool]]) -> None:
+        """Register what is asked before anything is stopped for a reboot. False
+        means there is none, and the check has cleared the requests itself."""
+        self._restart_check = check
+
     def _maybe_fire_idle_reboot(self) -> None:
         """Schedule the reboot callback if idle + reboots pending + not already running."""
         if (self._on_idle_callback
@@ -2307,8 +2313,14 @@ class ClaudeRunner(
         """End everything that still runs, so that the reboot can go ahead.
 
         The one road to a forced end, for both kinds of drain. From the first
-        line on nothing starts any more, also not what a person asks for.
+        line on nothing starts any more, also not what a person asks for. Before
+        that the version that takes over is looked at (``bot/restart_check.py``):
+        nobody's work is cut off for one that does not start.
         """
+        if self._restart_check is not None and not await self._restart_check():
+            return
+        if not self._reboot_requests or self._reboot_executing:
+            return  # what still ran has ended meanwhile, and the reboot is on its way
         log.warning("Reboot: stopping %d task(s) and %d process(es), %s: %s",
                     len(self._active_tasks), len(self._processes), why,
                     list(self._active_tasks))

@@ -32,7 +32,10 @@ log = logging.getLogger(__name__)
 
 # The hook scripts live in bot/claude/hooks/, one level above this package.
 # Resolving next to this file broke silently when runner.py became a package.
-_HOOKS_DIR = Path(__file__).resolve().parent.parent / "hooks"
+# The checkout's copy, also when a kept version runs (docs/design/way-back.md): their
+# path is written into worktrees that outlive that version's folder, and a missing
+# hook file blocks every Bash call there.
+_HOOKS_DIR = config.CHECKOUT_ROOT / "bot" / "claude" / "hooks"
 
 
 class WorktreeRecoveryEvent(NamedTuple):

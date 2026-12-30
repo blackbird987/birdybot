@@ -121,7 +121,7 @@ async def polls(runner, notifier, count: int = 3) -> None:
 
 
 def setup_config(root: Path, approval: bool = True) -> None:
-    config._PROJECT_ROOT = root
+    config.CHECKOUT_ROOT = root
     config.AUTO_UPDATE = True
     config.AUTO_UPDATE_APPROVAL = approval
     config.AUTO_UPDATE_BRANCH = "master"

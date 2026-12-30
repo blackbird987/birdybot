@@ -527,7 +527,7 @@ def _proposal(flag: str) -> str:
 async def _end_to_end() -> None:
     root = Path(tmpdir.name)
     store = StateStore(root / "state.json", config.RESULTS_DIR)
-    store.add_repo("bot", str(config._PROJECT_ROOT))
+    store.add_repo("bot", str(config.CHECKOUT_ROOT))
     runner = ClaudeRunner(store)
     messenger = _Messenger()
     forums = _Forums()
@@ -549,7 +549,7 @@ async def _end_to_end() -> None:
         thread.sent.clear()
         before = {i.id for i in store.list_instances()}
         outcome = await dpr._run_review_locked(
-            bot, 7, "bot", str(config._PROJECT_ROOT), thread)
+            bot, 7, "bot", str(config.CHECKOUT_ROOT), thread)
         inst = next(i for i in store.list_instances() if i.id not in before)
         return outcome, inst
 

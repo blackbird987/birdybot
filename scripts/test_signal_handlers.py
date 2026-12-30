@@ -134,7 +134,7 @@ def check_helper_behaviour() -> None:
             argv = calls[0][0] if calls else []
             _check("it runs scripts/relaunch.py against the project root",
                    len(argv) == 3 and argv[1].endswith("relaunch.py")
-                   and argv[2] == str(config._PROJECT_ROOT), str(argv))
+                   and argv[2] == str(config.CHECKOUT_ROOT), str(argv))
 
             # An unwritable note must not cost the relaunch.
             calls.clear()

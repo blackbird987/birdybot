@@ -31,7 +31,6 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from bot.textutil import parse_iso_utc
 from bot import config
@@ -140,9 +139,9 @@ def _owner_history(rows) -> str:
             names.append(row.owner)
     if not names:
         return ""
-    # The running code's own checkout: the blocks under review are the ones
-    # this process loaded, and every worktree shares the one history.
-    repo_root = str(Path(__file__).resolve().parents[2])
+    # The running code's checkout: the blocks under review are the ones this
+    # process loaded, and every worktree shares the one history.
+    repo_root = str(config.CHECKOUT_ROOT)
     return prior_art.block_history(
         repo_root, names, max_chars=_MAX_HISTORY_CHARS,
     )

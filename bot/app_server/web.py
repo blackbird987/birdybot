@@ -36,6 +36,7 @@ from urllib.parse import urlsplit
 from aiohttp import BodyPartReader, web
 from aiohttp.http_exceptions import BadHttpMessage
 
+from bot import config
 from bot.app_server import live_page
 from bot.app_server.access import (
     Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
@@ -63,7 +64,7 @@ log = logging.getLogger(__name__)
 SILENT_LOG = logging.getLogger("bot.app_server.aiohttp")
 SILENT_LOG.disabled = True
 
-LIVE_PAGE_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "live_page.py"
+LIVE_PAGE_SCRIPT = config.CHECKOUT_ROOT / "scripts" / "live_page.py"
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096

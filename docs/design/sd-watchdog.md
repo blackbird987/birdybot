@@ -30,6 +30,13 @@ Verified live with `systemd-run --user -p WatchdogSec=4 -p NotifyAccess=main`:
 a healthy loop stayed `active`, an unhealthy one was killed with
 `Result=watchdog` within the timeout.
 
+**The start has a deadline of its own** (`StartDeadline`). A loop
+that is alive in a bot that never gets ready passed both checks above for ever.
+Now the pings also stop when a start is not ready after `START_DEADLINE_SECS`
+(300). Time in which Discord cannot be reached does not count, and once the bot
+is ready the deadline is over for good. It applies only under the launcher, which
+does something with the restart (`way-back.md`).
+
 Four things that must not drift:
 
 - **Inert unless the unit asks for it.** No `WATCHDOG_USEC`, a `WATCHDOG_PID`
@@ -47,6 +54,7 @@ Four things that must not drift:
   through ordinary outages on its own and is neither closed nor finished while
   it does. Do not widen `_discord_is_down` to "not ready" or "no heartbeat
   ack": the router dropping for ten minutes would then restart a bot that was
-  about to recover, in a loop, for as long as the outage lasts.
+  about to recover, in a loop, for as long as the outage lasts. The start
+  deadline is no exception: it ends at the first "ready" and leaves out outages.
 
 Harness: `python scripts/test_sd_watchdog.py`

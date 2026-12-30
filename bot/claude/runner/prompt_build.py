@@ -49,7 +49,7 @@ def _peer_link_note(store, instance: Instance) -> str:
         return ""
     if instance_confined(store, instance):
         return ""
-    return config.PEER_LINK_NOTE.format(script=Path(config._PROJECT_ROOT) / "scripts" / "peer.py")
+    return config.PEER_LINK_NOTE.format(script=Path(config.CHECKOUT_ROOT) / "scripts" / "peer.py")
 
 
 def _live_page_note(store, instance: Instance) -> str:
@@ -60,7 +60,7 @@ def _live_page_note(store, instance: Instance) -> str:
         return ""
     if instance_confined(store, instance) or not anybody_paired(config.APP_DEVICES_FILE):
         return ""
-    return config.LIVE_PAGE_NOTE.format(script=Path(config._PROJECT_ROOT) / "scripts" / "live_page.py")
+    return config.LIVE_PAGE_NOTE.format(script=Path(config.CHECKOUT_ROOT) / "scripts" / "live_page.py")
 
 
 def _build_secrets_block(instance: Instance) -> str:
@@ -740,7 +740,7 @@ class PromptMixin:
                 from bot.services.outlook import COM_AVAILABLE
 
                 if COM_AVAILABLE:
-                    script = config._PROJECT_ROOT / "bot" / "services" / "outlook.py"
+                    script = config.CHECKOUT_ROOT / "bot" / "services" / "outlook.py"
                     parts.append(
                         f"\n\n--- Outlook Integration ---\n"
                         f"You can read the user's Outlook email and calendar. Commands:\n"

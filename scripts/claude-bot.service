@@ -1,8 +1,8 @@
-# Claude Code Discord bot — systemd *user* service.
+# Claude Code Discord bot, a systemd *user* service.
 #
-# Install (adjust the four absolute paths below if the bot lives elsewhere):
-#     mkdir -p ~/.config/systemd/user
-#     cp scripts/claude-bot.service ~/.config/systemd/user/
+# Install, with the paths below filled in for this checkout and this user:
+#     python3 scripts/install_unit.py             # shows what would change
+#     python3 scripts/install_unit.py --install   # --undo puts the old one back
 #     sudo loginctl enable-linger "$USER"   # REQUIRED: start at boot, before login
 #     systemctl --user daemon-reload
 #     systemctl --user enable --now claude-bot.service
@@ -16,8 +16,7 @@
 # would stop again when you log out.
 #
 # Paths are absolute rather than %h because the bot used to live on a separate
-# NTFS volume, not under $HOME. It moved to /home/quincy/Programming; adjust the
-# four paths if it lives somewhere else.
+# NTFS volume, not under $HOME.
 #
 #     journalctl --user -u claude-bot -f      # follow the log
 #     systemctl --user restart claude-bot     # restart
@@ -25,19 +24,27 @@
 Description=Claude Code Discord bot
 Documentation=https://github.com/quincy/claude-telegram-bot
 # NOTE: this is a *user* unit, so it cannot order itself against system units
-# (network-online.target, the NTFS .mount unit) — those names are invisible to
+# (network-online.target, the NTFS .mount unit): those names are invisible to
 # the user manager and would be silently ignored. The waiting is done by
 # ExecStartPre + an unlimited restart loop instead.
 # Never give up: a boot where the disk is slow to mount must not exhaust a burst
-# limit and leave the bot permanently down.
+# limit and leave the bot permanently down. A version that keeps failing is the
+# launcher's business (ExecStart below), which also never gives up.
 StartLimitIntervalSec=0
 
 [Service]
 Type=simple
 
-# The four absolute paths below must match where the bot actually lives.
 WorkingDirectory=/home/quincy/Programming/claude-telegram-bot
-ExecStart=/home/quincy/Programming/claude-telegram-bot/.venv/bin/python3 -m bot
+# The launcher starts the bot in this checkout, or the last version that ran well
+# when the one here failed three times in a row (docs/design/way-back.md). It is a
+# copy outside the checkout, so no merge can break it, and it becomes the bot by
+# exec: same pid, so the watchdog and exit status 3 below work as without it.
+# When the launcher is missing or cannot run, the bot starts without it.
+ExecStart=/usr/bin/bash -c 'if [ "$(/usr/bin/python3 -I "/home/quincy/.local/share/claude-bot/way_back.py" ok)" = ok ]; then exec /usr/bin/python3 -I "/home/quincy/.local/share/claude-bot/way_back.py" start "/home/quincy/Programming/claude-telegram-bot"; fi; exec "/home/quincy/Programming/claude-telegram-bot/.venv/bin/python3" -m bot'
+# How that start ended. systemd runs this after every end, a crash included.
+ExecStopPost=-/usr/bin/python3 -I "/home/quincy/.local/share/claude-bot/way_back.py" stopped "/home/quincy/Programming/claude-telegram-bot"
+SyslogIdentifier=claude-bot
 
 # At boot the user manager can start before the NTFS volume is mounted. Wait for
 # the interpreter to actually exist (up to 2 min) rather than failing instantly.

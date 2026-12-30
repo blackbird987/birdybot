@@ -9,10 +9,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from bot.procutil import NOWND, install_root  # noqa: F401  -- re-exported
+from bot.procutil import NOWND, checkout_root, install_root  # noqa: F401  -- re-exported
 
-# Load .env from project root
+# Where the running code is.
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# The checkout that is meant when code says "the bot's own repo". The same folder,
+# except when this is a kept version under data/way-back/ (docs/design/way-back.md):
+# that one is code only, and git run from inside it acts on the checkout around it.
+CHECKOUT_ROOT = checkout_root(_PROJECT_ROOT)
 
 
 def _env_root() -> Path:
@@ -31,10 +35,10 @@ def _env_root() -> Path:
     subprocess, hence the fast path first: a normal checkout has its own
     `.env` and never shells out.
     """
-    if (_PROJECT_ROOT / ".env").is_file():
-        return _PROJECT_ROOT
-    root = install_root(_PROJECT_ROOT)
-    return root if (root / ".env").is_file() else _PROJECT_ROOT
+    if (CHECKOUT_ROOT / ".env").is_file():
+        return CHECKOUT_ROOT
+    root = install_root(CHECKOUT_ROOT)
+    return root if (root / ".env").is_file() else CHECKOUT_ROOT
 
 
 _ENV_ROOT = _env_root()
@@ -51,6 +55,15 @@ _OVERLAY = _ENV_ROOT / f".env.{_PLATFORM_ENV}"
 if _OVERLAY.is_file():
     load_dotenv(_OVERLAY, override=True)
 
+# The start check and the state reader (bot/start_check.py) run this code beside a
+# live bot and may never touch its data. A working directory is not enough for that:
+# `.env` can name the data folder absolutely, is loaded with override=True, and an
+# unset one means the checkout's own. So this one wins over all three. Read after
+# both files, so neither can set it aside, and before the folders are made below.
+# `python -m bot` refuses to start with it (bot/__main__.py).
+SCRATCH_DATA_DIR_VAR = "BOT_SCRATCH_DATA_DIR"
+SCRATCH_DATA_DIR = os.getenv(SCRATCH_DATA_DIR_VAR, "").strip()
+
 # Path portability. `.env` and `data/state.json` are shared verbatim between
 # machines (they live on the drive both boot from), so the absolute paths in
 # them can only ever be correct for one of those machines. `paths.translate()`
@@ -65,14 +78,14 @@ if _OVERLAY.is_file():
 from bot import paths as _paths  # noqa: E402
 
 _paths.init(
-    data_dir=_PROJECT_ROOT / "data",
+    data_dir=CHECKOUT_ROOT / "data",
     account_hints=[
         p.strip() for p in os.getenv("CLAUDE_ACCOUNTS", "").split(",") if p.strip()
     ],
     # Where the code itself is sitting. Lets the root be identified by walking
     # up to an existing marker, which is the only detection that survives a
     # mount point no configuration predicted (a live USB, a relabelled drive).
-    here=_PROJECT_ROOT,
+    here=CHECKOUT_ROOT,
 )
 
 
@@ -240,6 +253,10 @@ SD_WATCHDOG_ENABLED: bool = os.getenv(
 SD_WATCHDOG_DOWN_GRACE_SECS: float = float(
     os.getenv("SD_WATCHDOG_DOWN_GRACE_SECS", "300")
 )
+# How long a start may take before it is ready, under the launcher that can go back
+# to the last good version (docs/design/way-back.md). A normal one takes seconds. Time
+# without a connection to Discord does not count.
+START_DEADLINE_SECS: float = float(os.getenv("START_DEADLINE_SECS", "300"))
 
 # --- Result delivery sizing ---
 #
@@ -1441,7 +1458,9 @@ LOG_TRIAGE_MODEL: str = os.getenv("LOG_TRIAGE_MODEL", "claude-haiku-4-5-20251001
 
 # Data directory
 DATA_DIR: Path = Path(
-    _paths.translate(os.getenv("DATA_DIR")) or str(_PROJECT_ROOT / "data")
+    SCRATCH_DATA_DIR
+    or _paths.translate(os.getenv("DATA_DIR"))
+    or str(CHECKOUT_ROOT / "data")
 ).resolve()
 RESULTS_DIR: Path = DATA_DIR / "results"
 LOGS_DIR: Path = DATA_DIR / "logs"
@@ -1484,7 +1503,7 @@ MERGE_ASIDE_DIR: Path = Path(
 # fails silently, which is the one failure mode a nudge cannot have.
 NUDGES_FILE: Path = Path(
     _paths.translate(os.getenv("NUDGES_FILE"))
-    or str(_PROJECT_ROOT / "config" / "nudges.json")
+    or str(CHECKOUT_ROOT / "config" / "nudges.json")
 ).resolve()
 
 # Base directory for new repos (optional — falls back to sibling of active repo)
@@ -3349,7 +3368,7 @@ COMMIT_PROMPT = (
     'an [Unreleased] header. Do not create version-numbered headers.\n\n'
     'If this work established or ruled out something a later session would '
     'waste work without, record it in the same commit: '
-    f'`python3 {_PROJECT_ROOT / "scripts" / "study" / "study.py"} new --title ... '
+    f'`python3 {CHECKOUT_ROOT / "scripts" / "study" / "study.py"} new --title ... '
     '--question ...`, running `init` first if the repo has no study/config.toml. '
     'Skip this when it established nothing.\n\n'
     'At the very end of your response, output a structured summary block '

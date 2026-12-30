@@ -11,15 +11,16 @@ import asyncio
 import logging
 from pathlib import Path
 
-from bot import chain_again, config, paths, reboot_requests, replay_queue
+from bot import chain_again, config, fsutil, paths, reboot_requests, replay_queue, way_back
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
 from bot.claude.types import InstanceOrigin
 from bot.engine import cut_off, limit_wait
 from bot.engine.pending import PendingPrompt
 from bot.platform.base import ButtonSpec, NotificationService
+from bot.platform.formatting import redact_secrets
 from bot.store.state import StateStore
-from bot.textutil import parse_iso_utc
+from bot.textutil import parse_iso_utc, quoted
 
 log = logging.getLogger(__name__)
 
@@ -482,6 +483,10 @@ async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
     # Always broadcast "back online" to The Ark (persistent — no TTL)
     reason = reboot_data.get("message", "")
     back_msg = f"✅ {config.PC_NAME} back online."
+    if way_back.running_old():
+        reboot_data = _news_instead(reboot_data)
+        back_msg = (f"↩️ {config.PC_NAME} back online on the last good version: "
+                    f"`{way_back.bad().get('identity', '')[:12]}` does not start.")
     if reason:
         back_msg += f" ({reason})"
     await notifier.broadcast(back_msg)
@@ -502,6 +507,38 @@ async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
         config.REBOOT_MSG_FILE.unlink(missing_ok=True)
     except Exception:
         pass
+
+
+_NEWS = "The restart you asked for did not bring your version live."
+
+
+def _news_instead(note: dict) -> dict:
+    """The resume prompts were written for the new version, which is not what runs.
+
+    Each session gets that news with its own prompt quoted. On disk first:
+    ``drop_from_note`` finds a prompt by its text.
+    """
+    bad = way_back.bad()
+    asked = reboot_requests.asks(note)
+    for ask in asked:
+        prompt = ask["resume_prompt"]
+        if not prompt or prompt.startswith(_NEWS):
+            continue
+        why = redact_secrets("\n".join(bad.get("lines") or [])) or "none found"
+        ask["resume_prompt"] = (
+            f"{_NEWS} Version {bad.get('identity', '')[:12]} in the main checkout does not start, "
+            f"so the bot runs the last good one ({bad.get('good', '')[:12]}) from a copy. Nothing "
+            f"in the checkout was changed. The last lines of the version that failed:\n\n{why}\n\n"
+            "Find the cause and repair it in a new commit; the next planned restart then tries "
+            "that version. Do not treat your change as live. For after the restart you had left "
+            f"this for yourself, which does not apply yet:\n\n{quoted(prompt)}")
+    news = reboot_requests.note_of(asked)
+    news["message"] = note.get("message", "")
+    try:
+        fsutil.atomic_write_json(config.REBOOT_MSG_FILE, news)
+    except OSError:
+        log.exception("Could not write the news into the reboot note")
+    return news
 
 
 async def post_oom_notice(discord_bot, orphans: list, oom_reason: str | None) -> None:
@@ -579,6 +616,62 @@ def state_notice_text(notice: dict) -> str:
     if kept:
         text += f" The damaged file is kept as {kept}."
     return text
+
+
+_way_back_lock = asyncio.Lock()
+
+
+def way_back_text(bad: dict, packages: list[str]) -> str:
+    """Which version did not start, why, what runs now and how to go on."""
+    if bad.get("why") == "state":
+        how = "It could not read the saved state, and the last good version can."
+    else:
+        how = f"It ended {bad.get('times', 0)} times before it had run well for ten minutes."
+    text = (f"⚠️ **Version `{str(bad.get('identity', ''))[:12]}` does not start, so I went back "
+            f"to `{str(bad.get('good', ''))[:12]}`.** {how}\n")
+    lines = redact_secrets("\n".join(bad.get("lines") or [])).replace("```", "``").strip()
+    if lines:
+        text += f"```\n{lines[-900:]}\n```"
+    kept = f"`{Path(str(bad.get('aside', ''))).name}` in `data/way-back`"
+    if bad.get("state") == "before":
+        text += ("The last good version could not read the newest saved state, so it uses the one "
+                 f"from before the restart. What came after that is missing. The newer one is kept in {kept}.")
+    else:
+        text += f"The saved state goes on as it was, with a copy in {kept}."
+    if packages:
+        more = f" and {len(packages) - 8} more" if len(packages) > 8 else ""
+        text += f"\nInstalled packages are not put back, these differ: {', '.join(packages[:8])}{more}."
+    return text + ("\nNothing in the checkout was changed. Repair it there and restart as usual: "
+                   "another version is tried again then.")
+
+
+async def post_way_back_notice(discord_bot) -> None:
+    """Tell The Ark and whoever asked for the restart that the old version runs.
+
+    Kept on the disk until The Ark has it, like ``post_state_notice``.
+    """
+    if discord_bot is None or not way_back.active() or _way_back_lock.locked():
+        return
+    async with _way_back_lock:
+        found = way_back.notice()
+        lobby_id = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
+        if not found or not lobby_id:
+            return
+        text = way_back_text(found, await asyncio.to_thread(way_back.changed_packages))
+        for place in dict.fromkeys([lobby_id, *way_back.who_asked()]):
+            if place in found.get("told", []):
+                continue
+            sent = None
+            try:
+                async with asyncio.timeout(_NOTICE_SEND_SECS):
+                    sent = await discord_bot.messenger.send_text(place, text)
+            except Exception:
+                log.exception("Could not say in %s that the old version runs", place)
+            if sent:
+                way_back.told(found, place)
+            elif place == lobby_id:
+                return      # no connection yet: all of it again in a minute
+        way_back.all_told()
 
 
 async def post_state_notice(store: StateStore, discord_bot) -> None:

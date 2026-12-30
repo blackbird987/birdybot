@@ -60,6 +60,10 @@ unit's `RestartPreventExitStatus`, so systemd tries again every ten seconds and 
 bot is back by itself once a readable file is there. Moving both files away starts
 with nothing, which is a decision for a person and never the bot's.
 
+When the version that cannot read the state is a new one, the launcher first lets the last
+good version look at a copy of it. That one can read it: it runs instead, with the same
+files. It cannot either: everything stays as described here (`way-back.md`, "The state").
+
 ## Writing
 
 Temp file, `fsync`, rename, `fsync` of the folder. A failure at any point leaves

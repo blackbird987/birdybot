@@ -93,7 +93,7 @@ def own_repo(bot: ClaudeBot) -> tuple[str, str] | None:
     view) is right here: the bot's own repo may perfectly well be hidden.
     """
     try:
-        here = Path(config._PROJECT_ROOT).resolve()
+        here = Path(config.CHECKOUT_ROOT).resolve()
     except OSError:
         return None
     for name, path in bot._store.list_repos().items():
@@ -137,7 +137,7 @@ async def run_review(bot: ClaudeBot, days: int | None = None) -> str:
     if repo is None:
         return (
             "Prompt review needs this bot's own checkout registered as a repo "
-            f"(`{config._PROJECT_ROOT}`). Register it with `/repo add`."
+            f"(`{config.CHECKOUT_ROOT}`). Register it with `/repo add`."
         )
     repo_name, repo_path = repo
 

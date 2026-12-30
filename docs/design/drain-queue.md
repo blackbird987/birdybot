@@ -196,6 +196,12 @@ endless. Both kinds of drain end what runs through one method, `runner._stop_for
 marks the stop as planned, sets "stopping", ends the runs, gives them a moment to be written
 down as cut off, and only then clears what is left and fires the reboot.
 
+**Nobody's run is ended for a version that does not start.** Under the launcher
+`_stop_for_reboot` first asks the start check, and `app._execute_pending_reboots` asks it
+again (it remembers a pass). A no clears the requests, which ends the drain: what was held
+starts, and the askers hear why. Once "stopping" is set there is no way back, so from there on
+neither the check nor an error in the note keeps the restart from coming (`way-back.md`).
+
 ## What a stop cuts off
 
 On 2026-12-28 every session on the machine was stopped in the same moment as the bot. Not

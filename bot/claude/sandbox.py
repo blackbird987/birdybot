@@ -40,7 +40,9 @@ REFUSAL_PHRASE = "Session sandbox refused this run"
 
 DEFAULT_HOSTS = ["github.com", "api.github.com"]
 
-_HOOKS_DIR = Path(__file__).parent / "hooks"
+# The checkout's, also when a kept version runs (docs/design/way-back.md): what is
+# written into a worktree outlives the folder this code is in.
+_HOOKS_DIR = config.CHECKOUT_ROOT / "bot" / "claude" / "hooks"
 _HOOK_SCRIPT = _HOOKS_DIR / "sandbox_paths.py"
 
 # Zero-byte mount points the CLI's bwrap leaves in the working directory while
@@ -260,7 +262,8 @@ def validate_hosts(hosts: list[str]) -> list[str]:
 
 
 def _bot_roots() -> list[str]:
-    roots = {str(config._PROJECT_ROOT), str(config._ENV_ROOT), str(config.DATA_DIR)}
+    roots = {str(config._PROJECT_ROOT), str(config.CHECKOUT_ROOT),
+             str(config._ENV_ROOT), str(config.DATA_DIR)}
     return sorted(roots)
 
 

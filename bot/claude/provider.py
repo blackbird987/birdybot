@@ -92,11 +92,10 @@ class _ClaudeProvider(ProviderConfig):
         this run has it already or has no use for it."""
         import json
         import sys
-        from pathlib import Path
 
         from bot import config
 
-        script = Path(__file__).resolve().parent / "hooks" / "worktree_guard.py"
+        script = config.CHECKOUT_ROOT / "bot" / "claude" / "hooks" / "worktree_guard.py"
         if (
             instance.worktree_path  # type: ignore[attr-defined]
             or instance.bash_policy == "none"  # type: ignore[attr-defined]

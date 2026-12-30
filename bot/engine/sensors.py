@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from bot import config
 from bot.fsutil import read_repo_config
 
 log = logging.getLogger(__name__)
@@ -40,7 +41,7 @@ _DEFAULT_TIMEOUT_S = 180
 _CLEANUP_TIMEOUT_S = 30
 _WARNING_TEXT_CAP = 900
 _STUDY_TIMEOUT_S = 60
-_SHARED_STUDY_TOOL = Path(__file__).resolve().parents[2] / "scripts" / "study" / "study.py"
+_SHARED_STUDY_TOOL = config.CHECKOUT_ROOT / "scripts" / "study" / "study.py"
 # The repo's own test suite (``.claude/test.json``). Long by default: a full
 # suite is minutes where a linter is seconds, and the whole step is still
 # capped by SENSOR_TOTAL_BUDGET_SECS.
@@ -438,7 +439,6 @@ async def _run_cleanup(spec: dict, cwd: str) -> None:
 
 def _lock_applies(repo_path: str | None) -> bool:
     """Whether the shared test lock is in force for this repo."""
-    from bot import config
     from bot.claude.hooks import test_mutex
 
     if not repo_path or not config.TEST_MUTEX_ENABLED:
@@ -641,7 +641,6 @@ async def run_sensors(
     fit the remaining budget are marked skipped. ``instance_id`` names the
     cgroup scope the test suite runs in; without one it runs unscoped.
     """
-    from bot import config
 
     if total_budget_s is None:
         total_budget_s = float(config.SENSOR_TOTAL_BUDGET_SECS)

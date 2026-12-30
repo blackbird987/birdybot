@@ -415,3 +415,8 @@ def is_quoted_example(scan: str, pos: int) -> bool:
     if scan.count("```", 0, pos) % 2 == 1:
         return True
     return pos > 0 and scan[pos - 1] == "`"
+
+
+def quoted(text: str) -> str:
+    """*text* as a markdown quote."""
+    return "\n".join(f"> {line}" for line in text.splitlines())

@@ -241,6 +241,30 @@ def check_gate() -> None:
     _check("gate: a new outage restarts the grace", gate())
 
 
+def check_start_deadline() -> None:
+    now, ready, excused = [0.0], [False], [False]
+    gate = sd_watchdog.StartDeadline(
+        lambda: ready[0], lambda: excused[0], 300, clock=lambda: now[0])
+    now[0] = 299
+    _check("start: not ready yet, inside the deadline", gate())
+    now[0] = 301
+    _check("start: a loop that is alive and never ready is unhealthy", not gate())
+    excused[0] = True
+    _check("start: not while Discord cannot be reached", gate())
+    now[0] = 5000
+    _check("start: however long that takes", gate())
+    excused[0] = False
+    now[0] = 5200
+    _check("start: the time runs from when it is back", gate())
+    now[0] = 5400
+    _check("start: and then it ends", not gate())
+    ready[0] = True
+    _check("start: ready is healthy", gate())
+    ready[0] = False
+    now[0] = 99999
+    _check("start: once ready it is over for good", gate())
+
+
 class _FakeBot:
     def __init__(self, closed: bool, task_done: bool | None) -> None:
         self._closed = closed
@@ -271,6 +295,11 @@ def check_structure() -> None:
     keys = [ln.strip() for ln in unit.splitlines() if not ln.lstrip().startswith("#")]
     _check("unit sets WatchdogSec", any(k.startswith("WatchdogSec=") for k in keys))
     _check("unit sets NotifyAccess=main", "NotifyAccess=main" in keys)
+    # What the way back leans on. docs/design/way-back.md
+    _check("unit keeps trying for ever", {"StartLimitIntervalSec=0", "Restart=always"} <= set(keys))
+    _check("unit has the launcher at both ends",
+           any(k.startswith("ExecStart=") and " start " in k for k in keys)
+           and any(k.startswith("ExecStopPost=-") and " stopped " in k for k in keys))
 
 
 def main() -> int:
@@ -278,6 +307,7 @@ def main() -> int:
     check_interval()
     check_loop()
     check_gate()
+    check_start_deadline()
     check_discord_down()
     check_structure()
     if _failures:
