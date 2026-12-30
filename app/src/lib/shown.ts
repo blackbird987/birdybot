@@ -10,7 +10,7 @@ import { mayHaveWorker } from "./worker";
  * in the Inbox and `data` what is below. One without that is a test, and stays.
  */
 
-/** The tag of the one that says how many there are. */
+/** The tag of the one that says how many there are, as in public/worker.js. */
 const COUNT = "inbox";
 
 interface About {

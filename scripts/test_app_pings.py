@@ -754,6 +754,33 @@ async def test_restarts() -> None:
             answer(s, tid)
             check(tags(await bot.go()) == [tid], "  and what comes next is told")
 
+        print("\nA disk that refuses")
+        real = pings_mod.atomic_write_json
+
+        def full(*_args: object, **_more: object) -> None:
+            raise OSError(28, "No space left on device")
+
+        async def go_on(secs: float) -> list[dict]:
+            """Like the loop, which goes on after a look that failed."""
+            before = len(bot.service.pings)
+            for _ in range(int(secs / 10)):
+                with contextlib.suppress(OSError):
+                    await bot.go(10)
+            return bot.read(before)
+
+        pings_mod.atomic_write_json = full
+        try:
+            sent = []
+            for tid_ in (tid, late):
+                answer(s, tid_)
+                sent += await go_on(3 * MIN)
+            check(tags(sent) == [tid, late], "each is told, and once", sent)
+        finally:
+            pings_mod.atomic_write_json = real
+        await bot.go(10)
+        bot.start()
+        check(await bot.go(3 * MIN) == [], "and written down once the disk takes it again")
+
         print("\nA stop in the middle")
         phone.on("slow")
         await bot.go(10)

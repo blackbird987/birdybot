@@ -569,8 +569,9 @@ class World:
                 id_ = f"deploy:{item.repo}" if item.kind == "deploy" else item.key
                 news = News(item, max(item.since, item.back_at or 0) if item.since is not None else None)
                 found.setdefault(id_, Place(id_, id_, None, "notice", news, news, None))
-            elif group == "needs_you" or (tid not in self._live and tid not in waits_for_others):
-                found.setdefault(tid, self._place(item, tid, group or "", tid in waits_for_others))
+            elif group == "needs_you" or (
+                    group == "your_turn" and tid not in self._live and tid not in waits_for_others):
+                found.setdefault(tid, self._place(item, tid, group, tid in waits_for_others))
         return list(found.values())
 
     def _place(self, item: WaitingItem, tid: str, group: str, waits: bool) -> Place:

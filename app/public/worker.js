@@ -4,8 +4,9 @@
  * with this one. It never answers for a page or a file of the app, so it can't
  * show an old version of either, and it never touches the login or `api/`.
  *
- * It is sent as it is, without the build. The names here that the page uses too
- * are in src/lib/worker.ts, and src/worker.test.ts holds the two together.
+ * It is sent as it is, without the build. What it keeps for the page is read by
+ * src/lib/worker.ts, and src/worker.test.ts holds the two together. The page takes
+ * notifications away too, in src/lib/shown.ts.
  */
 
 /** Used to keep a few things and never to answer a request. */
@@ -48,7 +49,10 @@ async function noteArrival(id, shown) {
   for (const old of all.slice(0, -MAX_ARRIVED)) await store.delete(old);
 }
 
-/** The tag of the one that says how many there are. Any other tag is a place in the Inbox. */
+/**
+ * The tag of the one that says how many there are. Any other tag is a place in the Inbox.
+ * Also in src/lib/shown.ts and in bot/app_server/pings.py.
+ */
 const COUNT = "inbox";
 
 async function showing(which) {

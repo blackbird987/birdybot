@@ -239,8 +239,8 @@ no way around the policy.
 - **An answered one leaves the phone at the next ping or when the app opens there.** A push that only cleans up is not
   possible: Chrome shows a line of its own for a push that shows nothing.
 - Notices ping too (a signed-out account, an update, a deploy that waits), also with "only what asks something".
-- More than three at once are one ping with how many. After quiet hours there is one that says how many are still in the
-  Inbox, not how many came in, and when that is exactly one it comes as itself.
+- More than three at once are one ping with how many. After quiet hours there is one that says how many of what
+  came in are still in the Inbox, and when that is exactly one it comes as itself.
 - Something put off pings when its time is over, not when it comes back because the list is short or by the owner's hand.
 - **No `Topic`** (finding `2026-12-30-google-keeps-four-pings-with-a-topic-and-a-push`), and the push service keeps a ping 12 hours.
 

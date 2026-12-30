@@ -61,8 +61,8 @@ for a call the bot can make. Harness: `scripts/test_quiet_hours.py`. Finding:
   midnight), `/quiet off`, `/quiet default`. Owner only. Stored in
   platform_state `quiet`, with `owner_seen`.
 - **The own app sends no pings then.** The first look after the window, or after the owner was
-  seen, tells how many are in the Inbox (`app-server.md`, "Which pings, and when"). `/quiet off`
-  holds nothing. Discord's own notifications do not go by this window.
+  seen, tells how many of what came in are still in the Inbox (`app-server.md`, "Which pings,
+  and when"). `/quiet off` holds nothing. Discord's own notifications do not go by this window.
 
 ## What this does not establish
 

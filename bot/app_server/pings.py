@@ -63,6 +63,7 @@ SHOWN_SECS = 600.0
 STOP_SECS = 1.0
 TITLE_CHARS = 120
 BODY_CHARS = 300
+# The tag of that one. Also in app/public/worker.js and app/src/lib/shown.ts.
 COUNT_TAG = "inbox"
 
 
@@ -207,8 +208,10 @@ class Pings:
         quiet = self._quiet()
         # One that does not answer holds up no other.
         ends = await asyncio.gather(*(self._serve(d, world, places, quiet) for d in devices), return_exceptions=True)
-        await self._save()
+        # Before the file: a disk that refuses is not a gap in the looks, and as one
+        # it would keep every place from settling.
         self._looked_until = self._clock()
+        await self._save()
         for end in ends:
             if isinstance(end, BaseException):
                 raise end

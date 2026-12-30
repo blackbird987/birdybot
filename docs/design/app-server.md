@@ -563,7 +563,8 @@ pings on. `scripts/test_app_pings.py` holds these.
    not count: a tab left open on the PC would keep the phone silent.
 7. **More than three sessions at once are one ping** with how many, and a session with what it
    started counts as one. During quiet hours nothing goes out, and the first look after them
-   tells how many are in the Inbox then: none is no ping, and exactly one comes as itself.
+   tells how many of what came in are still in the Inbox: none is no ping, and exactly one
+   comes as itself.
 8. **A second change within the same turn makes no sound.** It replaces the one that is there.
 9. **A push service that does not answer** is tried again after 30 seconds, 2, 10 and 30 minutes
    and then every hour while something is due. One that refuses gets those four and then
