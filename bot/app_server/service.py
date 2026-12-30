@@ -23,6 +23,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.builds import Builds
 from bot.app_server.inbox import Inbox
+from bot.app_server.push import Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import LOOPBACK, Tailnet, TailnetDown
 from bot.app_server.web import SHUTDOWN_SECS, SILENT_LOG, Api, Files
@@ -44,12 +45,14 @@ class AppServer:
 
     def __init__(self, *, access: Access, source: Source, inbox: Inbox, builds: Builds,
                  files: Files, port: int, host: str = "",
-                 tell_owner: Callable[[str], Awaitable[None]] | None = None) -> None:
+                 tell_owner: Callable[[str], Awaitable[None]] | None = None,
+                 push: Pusher | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
         self._builds = builds
-        self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired)
+        self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired,
+                        push=push)
         self._tell_owner = tell_owner
         self._telling: set[asyncio.Task] = set()
         self._port = port
@@ -310,4 +313,5 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
                       pictures=picture_store.current() or picture_store.PictureStore(config.PICTURES_DIR)),
         inbox=inbox,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
-        port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner)
+        port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner,
+        push=Pusher(config.APP_PUSH_KEY_FILE))

@@ -6,6 +6,7 @@ import { createClient } from "./lib/client";
 import { DataContext } from "./lib/data";
 import { listenForInstall } from "./lib/install";
 import { createDevice, LoginContext } from "./lib/login";
+import { startWorker } from "./lib/notifications";
 
 // The pages put you back where you were, they know when their content is in.
 history.scrollRestoration = "manual";
@@ -18,6 +19,7 @@ async function source(app: ReactNode): Promise<ReactNode> {
     return <DataContext value={fixtureData}>{app}</DataContext>;
   }
   const { data, login } = createClient(createDevice());
+  startWorker(login.device);
   return (
     <LoginContext value={login}>
       <DataContext value={data}>{app}</DataContext>

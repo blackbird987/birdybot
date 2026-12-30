@@ -1452,6 +1452,9 @@ APP_PORT: int = int(os.getenv("APP_PORT", "8082"))
 APP_HOST: str = os.getenv("APP_HOST", "").strip()
 APP_DIR: Path = DATA_DIR / "app"
 APP_DEVICES_FILE: Path = DATA_DIR / "app_devices.json"
+# What the bot signs its pings with (bot/app_server/push.py). Made when the first
+# device asks. Without it every device has to turn its notifications on again.
+APP_PUSH_KEY_FILE: Path = DATA_DIR / "app_push_key.json"
 LOG_FILE: Path = LOGS_DIR / "bot.log"
 
 # Where pasted secrets live (bot/vault.py). Per machine and outside data/, which

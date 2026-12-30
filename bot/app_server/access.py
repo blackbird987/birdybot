@@ -14,6 +14,10 @@ A device keeps a 256-bit random token. Here only its sha256 is stored, in
 nobody gets in, and that nothing overwrites it. Neither a code nor a token is
 ever logged.
 
+Where a device wants its pings is part of the device, so whatever ends a device
+ends that too. It is a secret like the others: it never leaves this file but to
+send.
+
 Everything here is synchronous and guarded by one lock, so the web handlers on
 the loop and the slash commands can share it.
 """
@@ -29,7 +33,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import NamedTuple
 
@@ -51,6 +55,14 @@ SENDS_SECS = 60.0
 # Codes one device can ask for. Each one is void again at the next.
 CODES = 5
 CODES_SECS = 300.0
+# Test pings one device can ask for, and only for itself.
+TESTS = 5
+TESTS_SECS = 300.0
+# Google can say that it does not know an address it has only just made, or take
+# a ping for it and lose it (study/findings, 2026-12-30). So a ping waits until
+# an address is SETTLE_SECS old, and "gone" is not believed before NEW_SECS.
+SETTLE_SECS = 5.0
+NEW_SECS = 60.0
 
 MAX_DEVICES = 10
 UNUSED_SECS = 90 * 86400.0
@@ -97,6 +109,17 @@ class Offer:
 
 
 @dataclass(frozen=True)
+class Push:
+    """What a browser hands out to be pinged on: an address at its push service
+    and the keys to encrypt with. Whoever has it can tell the device apart, so
+    none of it shows when it is printed."""
+    endpoint: str = field(repr=False)
+    p256dh: str = field(repr=False)
+    auth: str = field(repr=False)
+    since: float = 0.0      # when it was stored here
+
+
+@dataclass(frozen=True)
 class Device:
     name: str
     hash: str           # sha256 of the token, hex
@@ -106,6 +129,7 @@ class Device:
     # called then. Empty when the code came from Discord.
     added_by: str = ""
     added_by_name: str = ""
+    push: Push | None = field(default=None, repr=False)
 
     @property
     def id(self) -> str:
@@ -209,6 +233,7 @@ class Access:
         self._tries: deque[tuple[float, str]] = deque()   # (when, who)
         self._sends: dict[str, Pace] = {}            # by the device's hash
         self._codes: dict[str, Pace] = {}
+        self._tests: dict[str, Pace] = {}
 
     # --- The file ---
 
@@ -231,7 +256,7 @@ class Access:
                 Device(name=str(d["name"]), hash=_checked_hash(d["hash"]),
                        created_at=float(d["created_at"]), last_seen_at=float(d["last_seen_at"]),
                        added_by=_checked_hash(d["added_by"]) if d.get("added_by") else "",
-                       added_by_name=str(d.get("added_by_name", "")))
+                       added_by_name=str(d.get("added_by_name", "")), push=_push_in(d))
                 for d in raw["devices"]
             ]
         except (KeyError, TypeError, ValueError) as exc:
@@ -365,6 +390,53 @@ class Access:
         with self._lock:
             self._sends.setdefault(device, Pace(SENDS, SENDS_SECS, self._clock)).take()
 
+    def count_test(self, device: str) -> None:
+        """One more test ping for this device. Raises ``TooManyTries``."""
+        with self._lock:
+            self._tests.setdefault(device, Pace(TESTS, TESTS_SECS, self._clock)).take()
+
+    # --- Where the pings go ---
+
+    def push_of(self, device: str) -> Push | None:
+        """Raises ``DevicesUnreadable``."""
+        with self._lock:
+            return next((d.push for d in self._load() if d.hash == device), None)
+
+    def set_push(self, device: str, push: Push) -> None:
+        """This device can be pinged there from now on, and no other one is: a phone
+        that is paired again keeps its address, and would get everything twice.
+
+        Raises ``NotPaired`` when it was forgotten since its request came in,
+        ``DevicesUnreadable``, and ``OSError`` when it could not be saved."""
+        with self._lock:
+            devices = self._load()
+            if not any(d.hash == device for d in devices):
+                raise NotPaired
+            self._save([
+                replace(d, push=replace(push, since=self._clock())) if d.hash == device
+                else replace(d, push=None) if d.push is not None and d.push.endpoint == push.endpoint
+                else d for d in devices])
+
+    def settles_in(self, push: Push) -> float:
+        """How many seconds to wait before a ping to this address."""
+        return min(SETTLE_SECS, max(0.0, push.since + SETTLE_SECS - self._clock()))
+
+    def drop_push(self, device: str, endpoint: str) -> bool:
+        """The push service says that it does not know this address. False when
+        that is not believed yet, or when the device has a newer one by now.
+        Raises ``DevicesUnreadable``, and ``OSError`` when it could not be saved."""
+        with self._lock:
+            devices = self._load()
+            for at, device_ in enumerate(devices):
+                push = device_.push
+                if device_.hash != device or push is None or push.endpoint != endpoint:
+                    continue
+                if 0 <= self._clock() - push.since < NEW_SECS:
+                    return False
+                self._save([*devices[:at], replace(device_, push=None), *devices[at + 1:]])
+                return True
+            return False
+
     def save_seen(self) -> None:
         """Write "last seen", at most once an hour for each device. Does disk
         work: call it off the loop."""
@@ -417,3 +489,19 @@ def _checked_hash(value: object) -> str:
     if len(text) != 64 or not all(c in "0123456789abcdef" for c in text):
         raise ValueError("not a sha256")
     return text
+
+
+def _push_in(device: dict) -> Push | None:
+    """A damaged one only means that this device gets no pings. It must not lock
+    everybody out, like the rest of the file does."""
+    raw = device.get("push")
+    if raw is None:
+        return None
+    try:
+        parts = [raw[name] for name in ("endpoint", "p256dh", "auth")]
+        if all(isinstance(part, str) and part for part in parts):
+            return Push(*parts, since=float(raw.get("since", 0)))
+    except (KeyError, TypeError, ValueError, AttributeError):
+        pass
+    log.warning("App devices: a place for pings can't be read, so that device gets none")
+    return None

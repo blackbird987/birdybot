@@ -1,8 +1,8 @@
 import type {
   ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  PairRequest, PairResponse, PickRequest, RepoResponse, SayRequest, SentResponse, SettingsRequest, SnoozeRequest,
-  StartRequest, StartResponse, ThreadResponse,
+  PairRequest, PairResponse, PickRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, RepoResponse,
+  SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
@@ -22,6 +22,8 @@ const SEND_TIMEOUT = 30_000;
 export const UPLOAD_TIMEOUT = 400_000;
 /** The bot reads these in Discord, and gives up before this does. */
 const OLDER_TIMEOUT = 30_000;
+/** The bot can wait a few seconds before it sends a test, and then the push service takes its time. */
+const PUSH_TIMEOUT = 30_000;
 /** A large one over a slow line, and one that the bot first has to get from Discord. */
 const PICTURE_TIMEOUT = 90_000;
 /** Answers to keep, so the server can say that nothing changed. */
@@ -232,6 +234,21 @@ export function createClient(device: Device): { data: AppData; login: Login } {
           device.drop(token);
         }
         return gone;
+      },
+      async pushKey() {
+        const answer = await get<PushKeyResponse>("push");
+        if (!answer) throw new Error("This bot sends no notifications");
+        return answer.key;
+      },
+      async setPush(address: PushRequest) {
+        const response = await post("push", address, askAsDevice);
+        if (!response.ok) throw await refusal(response);
+      },
+      async testPush(endpoint) {
+        const body: PushTestRequest = { endpoint };
+        const response = await post("push/test", body, askAsDevice, PUSH_TIMEOUT);
+        if (!response.ok) throw await refusal(response);
+        return (await response.json()) as PushTestResponse;
       },
       outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`), answerHeld),
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),

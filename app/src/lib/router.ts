@@ -33,6 +33,8 @@ export type Route =
   | { page: "thread"; id: string; family: boolean; picture: PicturePlace | null }
   /** Who is let in, and how to add one more. */
   | { page: "devices" }
+  /** What another app shared with this one. `again`: it came before the app could take it. */
+  | { page: "share"; again: boolean }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
   | { page: "pair" }
   | { page: "unknown" };
@@ -81,6 +83,7 @@ export function parseRoute(hash: string): Route {
   if (page === undefined) return { page: "home", sample: params.get("sample") === "empty" ? "empty" : "busy" };
   if (page === "pair") return { page: "pair" };
   if (page === "devices" && arg === undefined) return { page: "devices" };
+  if (page === "share" && rest.length === 0 && (arg === undefined || arg === "again")) return { page: "share", again: arg === "again" };
   if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
     return { page: "thread", id: arg, family: params.has("family"), picture: pictureIn(params) };
   }
@@ -107,6 +110,7 @@ export const familyHref = (id: string): string => `${threadHref(id)}?family`;
 export const pictureHref = (id: string, { event, at }: PicturePlace): string =>
   `${threadHref(id)}?picture=${typeof event === "string" ? `old-${event}` : event}.${at}`;
 export const devicesHref = (): string => "#/devices";
+export const shareHref = (again = false): string => (again ? "#/share/again" : "#/share");
 export const pairHref = (): string => "#/pair";
 
 /** One address per page, whatever is open on top of it. Null where there is no page. */
@@ -127,6 +131,8 @@ export function pageAddress(route: Route): string | null {
       return threadHref(route.id);
     case "devices":
       return devicesHref();
+    case "share":
+      return shareHref(route.again);
     case "pair":
       return pairHref();
     case "unknown":

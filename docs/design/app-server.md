@@ -27,6 +27,8 @@ that shows these pages has a note of its own (`shells.md`).
 - `live_page.py`: what a project itself puts out (`live-page.md`). Not the runs that
   are going on, those are `live` in a thread.
 - `builds.py`: keeps the served app as new as the bot.
+- `push.py`: one ping to a device: the key pair, which addresses are allowed, encrypting,
+  signing, sending. `app/public/worker.js` is what receives it in the browser.
 - `inbox.py`: what the server needs from whoever takes a message in. The real one
   is `bot/discord/app_inbox.py`, so this package imports no Discord code.
 - `bot/discord/mirror.py`: the copy in the Discord thread, and whose words it is.
@@ -39,6 +41,8 @@ that shows these pages has a note of its own (`shells.md`).
 - `scripts/test_app_server.py` with `scripts/_app_world.py`, the invented bot, and
   `scripts/test_app_inbox.py` for what happens to a message. `scripts/test_app_actions.py`
   and `scripts/test_taps.py` for the buttons, `scripts/test_older_messages.py`.
+- `scripts/test_app_push.py` with `scripts/_push_service.py`, a scripted push service on
+  this machine, for the pings.
 - `scripts/app_https.py` with `scripts/test_app_https.py`: https in front of it all.
 
 ## Use
@@ -99,13 +103,14 @@ All three commands are owner-only and only the owner sees the answer.
     stay. Bodies from the log are filtered again on the way out, for a key the
     bot learned about later. Error texts from old history lines are not sent,
     because those were cut first.
-12. **Thirteen requests change something: the pairing, a message, a pick, an action on a
+12. **Fifteen requests change something: the pairing, a message, a pick, an action on a
     session, one on an item, the answer to a held message, a snooze, the settings of a
     session, a new session, a message and a new session with voice or pictures, a code for
-    one more device, and forgetting one.** They take JSON
-    only, and only from a page of this server (`_sent_json`). The two with voice or
+    one more device, forgetting one, where this device's pings go, and a test ping.** They
+    take JSON only, and only from a page of this server (`_sent_json`). The two with voice or
     pictures are the exception: those are forms, and keep the same checks (see "Voice and
-    pictures"). Everything else is GET. No CORS headers. The policy in `HEADERS` allows
+    pictures"). One more POST changes nothing and has no login, `/share` (see "The share
+    address"). Everything else is GET. No CORS headers. The policy in `HEADERS` allows
     this server and nothing else, and what the page itself holds: sound it recorded
     (`media-src blob:`) and pictures it fetched (`img-src blob:`). The browser check of 2026-12-23 found no
     violation with `style-src 'self'`, so there was no reason to widen it.
@@ -277,7 +282,9 @@ Whoever holds the owner's phone unlocked can do everything above: read all sessi
 them to do anything, merge, approve a deploy command and start it, give a project a key
 the bot has stored, and update the bot. The app asks to confirm the ones that cannot be
 taken back, and that is there against a slip, not against a person. They cannot see
-the value of a key, or log in a Claude account. **The answer is to forget the device in
+the value of a key, or log in a Claude account. They can turn on pings for that phone and
+send it a test, five times in five minutes. That makes the bot call a push service, but
+only one it knows, and never an address in the house. **The answer is to forget the device in
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
 Each new button is a decision about this paragraph, so it changes with it.
 
@@ -361,6 +368,89 @@ merged or discarded, with the instance to name and whether that is already going
    (https://web.dev/articles/manifest-updates). Nothing private belongs in them. The CSP allows them with
    `manifest-src 'self'`: without that line it falls back to `default-src 'none'`, the
    browser drops the manifest and nothing on the page says so.
+9. **Where a device's pings go is part of the device** (`Device.push`). So it ends in every
+   way a device ends: forgotten here or in Discord, along with the one that added it, or 90
+   days unused. Two more are its own. The push service says the address is gone (404 or
+   410), or another device hands in the same address: a phone that is paired again keeps
+   its address and would get everything twice. A damaged one is left out when the file is
+   read, and locks nobody out.
+
+## Pings: rules that must hold
+
+`GET /api/v1/push` gives the bot's public key, `POST /api/v1/push` stores where the pings of
+this device go, `POST /api/v1/push/test` sends it one. There is no other ping yet: which ones
+there will be, and when, is build 3 of `leave-discord.md`.
+
+1. **A device can only do this for itself.** No request names a device. The test sends
+   the address the page has along, and when the bot has another one or none it is `stale`,
+   so the page offers "Turn on notifications" again.
+2. **The bot only calls push services it knows** (`push.HOSTS`): https, the normal port, no
+   IP address, no name and password in it, and a host of Chrome, Firefox, Edge or Safari.
+   Otherwise a lost phone could make the bot call addresses inside the house. It is checked
+   when it is stored and again before each send, by the same parser that sends. No redirect
+   is followed, no proxy setting is read, everything together takes 8 seconds at most, and of
+   the answer only the status is read. A host that is not on the list is named in the message,
+   so nobody takes it for the phone saying no.
+   Microsoft
+   (https://learn.microsoft.com/en-us/windows/apps/develop/notifications/push-notifications/wns-overview)
+   and Apple
+   (https://developer.apple.com/documentation/usernotifications/sending-web-push-notifications-in-web-apps-and-browsers)
+   name their domains themselves, and Chrome its host on its blog
+   (https://developer.chrome.com/blog/web-push-interop-wins). The one of Firefox comes from a
+   public list of push services and not from a page of Mozilla.
+3. **An address like that is a secret**, because it tells the device apart. It is never in
+   a log, an event, an error or an answer, and neither are its keys. `/api/v1/devices` says
+   only whether pings are on. httpx logs whole addresses on its own, `bot/app.py` silences
+   that, and `push.py` does not lean on it.
+4. **The key pair is made once** and is in `data/app_push_key.json`, readable by the bot's
+   user only. A file that cannot be read is an error and is never written over: with
+   another key every device would have to turn its pings on again.
+5. **A new address gets 5 seconds before its first ping, and "gone" is not believed in its
+   first minute** (`SETTLE_SECS`, `NEW_SECS`). Google said 410 to addresses less than a
+   second old that worked a moment later
+   (finding `2026-12-30-google-takes-a-ping-without-a-contact-and-is-not`).
+6. **The page shows what is true on the phone and not what the bot remembers**: permission,
+   a subscription, made with the bot's key of now, and the bot having it. When one of them is
+   missing it offers "Turn on notifications".
+7. **"Not sent" and "sent and not shown" are two things.** The push service's answer comes
+   from the bot. That one arrived comes from the worker, which writes down each ping and
+   whether the browser took the notification. What the phone then does with it nobody can
+   read, so the page says "if you saw nothing, your phone hid it". And "taken" proves little:
+   Google still took pings for an address that had just been given up.
+8. **The worker handles a ping, a tap on one and the share address**, and nothing else. It
+   never answers for a page, a file or `/api/`, so it cannot show an old app, and it never
+   touches the login. A tap only opens an address that starts with `#/`, in the app itself.
+   It needs https, so on the plain address the page says where to go instead.
+
+### What leaves the house
+
+The push service of the browser (Google for Chrome) sees the address it made itself, the
+time, this machine's internet address, the bot's public key, that a ping may wait 10 minutes
+and that it is urgent. It does not see the text, and not how long that is: every body is 2151
+bytes, whatever is in it. A text that does not fit is an error and never a larger ping.
+
+RFC 8292 has a field for a contact, `sub`. The bot leaves it out, so no name, mail, project
+or tailnet address goes along. The RFC allows that and Google takes it (the finding in rule
+5). It was not tried with Apple, Mozilla or Microsoft. When one of them refuses it, a neutral
+value goes in there, never the owner's.
+
+## The share address
+
+The manifest gives the app a place in the phone's share menu (`share_target`). What is shared
+there goes as a form to `./share`, and the worker takes that in on the phone. The page shows
+it back and does nothing with it yet.
+
+1. **It has no login, because it cannot have one.** The browser sends it by itself, and the
+   login is in the storage of the page, where the worker cannot and should not reach it.
+2. **When the worker is not there it reaches the server, which does not read it.** Nothing is
+   parsed, kept or logged. The answer sends the phone to the app, which says to share it once
+   more. The checks on tailnet, host and Funnel hold here too.
+3. **Any website can send something to this address**, and the worker cannot tell it from the
+   share menu. So it is shown as plain text, no link in it is opened, and it never does
+   anything by itself. Limits: 10,000 characters per text, 10 pictures of 8 MB, and only the
+   last share is kept. Whoever makes it send something has to ask first.
+4. **What the worker keeps goes when the device logs out or is forgotten and the page notices
+   that**, and with "Remove".
 
 ## Voice and pictures: rules that must hold
 
@@ -566,6 +656,9 @@ python scripts/test_app_server.py --serve 8092 --grow --app-dir /tmp/app-check
 
 Serves the invented bot on 127.0.0.1, which a browser takes for a secure page, so the
 microphone works there. The words of a clip are invented too: no sound leaves the machine.
+Pings go to a push service of its own on this machine: it prints a made-up `Subscription:`
+to hand to the page and a line `Pushed:` with the text of each ping. Never call the
+browser's real `subscribe()` in a test, that contacts Google.
 It prints a pairing link. `--grow` lets one
 thread get new events. Stop it with Ctrl+C or `kill -TERM`. Messages and taps work
 there too: the invented session takes them and never answers. A text with "a likely
@@ -584,7 +677,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 
 ## Known limits
 
-- The plain address has no microphone, and no address has push or works offline.
+- The plain address has no microphone and no pings, and no address works offline.
+- The only ping is the test. Whether one shows on the owner's phone, and whether the app is
+  in its share menu, only that phone can say. A phone's policy may let a ping in and hide it.
+- Forgetting a device ends its pings on the bot's side at once. The phone gives up its
+  address when the app is opened there again.
 - Without any paired device and without Discord nobody can get in: codes live in the
   bot's memory and there is no command on this machine that asks for one yet
   (`own-app.md`, section 5).
@@ -607,7 +704,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - A chain that is paused keeps its branch out of the app, because merging past it skips
   what it was still going to check. The app offers to continue the chain or to close.
 - Not in the app: Steer (Stop does it, and the message that waits is next), slash commands,
-  search and notifications.
+  search, and notifications other than the test.
 - Only in Discord: logging in a Claude account (`/auth`), the first device, and getting
   back in after the last one is lost (`/app pair`).
 - The card of an update and the one of a parked run stay as they are in Discord after a tap

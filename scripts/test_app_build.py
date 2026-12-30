@@ -231,6 +231,14 @@ def test_manifest() -> None:
           and not manifest.get("prefer_related_applications"), str(manifest))
     check("on any path, and without an address in it",
           manifest["id"] == manifest["start_url"] == manifest["scope"] == "./" and "://" not in json.dumps(manifest))
+    target = manifest["share_target"]
+    params = target["params"]
+    check("another app can share a text, a link and pictures with it", target["action"] == "./share" and target["method"] == "POST"
+          and target["enctype"] == "multipart/form-data" and all(params[name] == name for name in ("title", "text", "url"))
+          and params["files"] == [{"name": "pictures", "accept": ["image/*"]}], str(target))
+    worker = (public / "worker.js").read_text(encoding="utf-8")
+    check("and the worker takes exactly that", 'here("share")' in worker and 'getAll("pictures")' in worker
+          and all(f'text("{name}")' in worker for name in ("title", "text", "url")))
     [colour] = re.findall(r'<meta name="theme-color" content="([^"]+)"', page)
     check("in the colours of the page", manifest["theme_color"] == manifest["background_color"] == colour, colour)
     icons = {f"app/public/{icon['src']}": icon for icon in manifest["icons"]}
@@ -471,7 +479,7 @@ def test_app(npm: str, out: Path) -> None:
         return  # the build failed, and that was said above
     check("the built page still points to the manifest by its own name",
           MANIFEST_LINK in (out / "index.html").read_text(encoding="utf-8"))
-    for name in ("app.webmanifest", *(Path(icon).name for icon in ICONS)):
+    for name in ("app.webmanifest", "worker.js", *(Path(icon).name for icon in ICONS)):
         built = out / name
         check(f"{name} came along as it is", built.is_file() and built.read_bytes() == (APP / "public" / name).read_bytes())
 

@@ -42,7 +42,7 @@ const gone = (ids: readonly string[]) => {
   bot = { ...bot, devices: bot.devices.filter(({ id }) => !ids.includes(id)) };
 };
 const newcomer = (name: string): KnownDevice => ({
-  id: "e".repeat(16), name, created_at: NOW, last_seen_at: NOW, this: false, added_by: "Android Chrome", added: [],
+  id: "e".repeat(16), name, created_at: NOW, last_seen_at: NOW, this: false, added_by: "Android Chrome", added: [], push: false,
 });
 
 async function answer(path: string, init: RequestInit & { headers: Record<string, string> }): Promise<Answer> {

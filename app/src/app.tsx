@@ -16,6 +16,7 @@ import { HomeScreen } from "./screens/home";
 import { RowScreen } from "./screens/live";
 import { PairScreen } from "./screens/pair";
 import { RepoScreen } from "./screens/repo";
+import { ShareScreen } from "./screens/share";
 import { ThreadScreen } from "./screens/thread";
 
 function screenOf(route: Route): ReactNode {
@@ -34,6 +35,8 @@ function screenOf(route: Route): ReactNode {
       return <ThreadScreen id={route.id} family={route.family} picture={route.picture} />;
     case "devices":
       return <DevicesScreen />;
+    case "share":
+      return <ShareScreen again={route.again} />;
     // With sample data there is nothing to connect to.
     case "pair":
     case "unknown":

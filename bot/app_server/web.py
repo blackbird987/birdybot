@@ -5,8 +5,10 @@ Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
 merge, a stop or another action, the answer to what is on hold, a setting, a new
-session, a device to add or forget, the pairing) must also come from a page of this
-server and be JSON, or a form for a message with voice or pictures in it.
+session, a device to add or forget, where to send this device's pings, a test ping,
+the pairing) must also come from a page of this server and be JSON, or a form for a
+message with voice or pictures in it. The one exception is ``/share``, which changes
+nothing and reads nothing.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -20,9 +22,11 @@ from __future__ import annotations
 import asyncio
 import gzip
 import hashlib
+import hmac
 import json
 import logging
 import re
+import secrets
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -34,7 +38,7 @@ from aiohttp.http_exceptions import BadHttpMessage
 
 from bot.app_server import live_page
 from bot.app_server.access import (
-    Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired,
+    Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
     TooManyTries, with_added,
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
@@ -45,6 +49,7 @@ from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
 from bot.app_server.older import Older, Unreachable
 from bot.app_server.pictures import Gone, NotNow, Pictures
+from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
@@ -480,7 +485,7 @@ class Files:
 class Api:
     def __init__(self, access: Access, source: Source, inbox: Inbox, files: Files,
                  hosts: Callable[[], frozenset[str]], *, offer: Callable[[str], Awaitable[Offer]],
-                 paired: Callable[[Paired], None]) -> None:
+                 paired: Callable[[Paired], None], push: Pusher | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
@@ -488,6 +493,7 @@ class Api:
         self._hosts = hosts
         self._offer = offer     # a code for one more device, asked for by this one
         self._paired = paired   # told of each device that came in
+        self._push = push       # None: this bot sends no pings
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
         self._pictures = Pictures(source, inbox)
@@ -512,6 +518,7 @@ class Api:
             "/api/v1/threads/{id}/events/{event}/pictures/{at}": self.picture,
             "/api/v1/sends/{id}": self.send_state,
             "/api/v1/devices": self.devices,
+            "/api/v1/push": self.push_key,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
         app.router.add_post("/api/v1/pair", self.pair)
@@ -527,6 +534,9 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/settings", self.change_settings)
         app.router.add_post("/api/v1/devices", self.add_device)
         app.router.add_post("/api/v1/devices/{id}/forget", self.forget_device)
+        app.router.add_post("/api/v1/push", self.set_push)
+        app.router.add_post("/api/v1/push/test", self.test_push)
+        app.router.add_post("/share", self.shared)
         app.router.add_get("/shells/own-app.apk", self.apk, allow_head=False)
         app.router.add_get("/{file:(?!api/).*}", self.file, allow_head=False)
         return app
@@ -937,6 +947,8 @@ class Api:
                     "this": d.hash == request["device"],
                     "added_by": d.added_by_name or None,
                     "added": [other.id for other in with_added(d, known)[1:]],
+                    # Only whether. Where to is a secret.
+                    "push": d.push is not None,
                 } for d in known],
                 "android": self._files.android(),
             }
@@ -985,6 +997,83 @@ class Api:
             raise Refused(404, "not_found", "That device was forgotten already.")
         log.info("App: %d of the devices forgotten from the app", len(gone.gone))
         return web.json_response({"gone": len(gone.gone)}, headers={"Cache-Control": "no-store"})
+
+    # --- Pings ---
+
+    def _pusher(self) -> Pusher:
+        if self._push is None:
+            raise Refused(503, "unavailable", "This bot sends no notifications.")
+        return self._push
+
+    async def push_key(self, _request: web.Request) -> web.Response:
+        """What the browser needs before it makes an address for this bot."""
+        try:
+            key = await self._pusher().public_key()
+        except NoKey as exc:
+            raise Refused(503, "unavailable", str(exc)) from None
+        return web.json_response({"key": key}, headers={"Cache-Control": "no-store"})
+
+    async def set_push(self, request: web.Request) -> web.Response:
+        """Where the device that asks wants its pings. No request can say this
+        for another device."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        parts = [asked.get(name) for name in ("endpoint", "p256dh", "auth")]
+        if not all(isinstance(part, str) for part in parts):
+            raise Refused(400, "bad_request", "Send an address and its keys.")
+        push = Push(*parts)
+        try:
+            self._access.count_send(request["device"])
+            self._pusher().check(push)
+            await self._source.run(self._access.set_push, request["device"], push)
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot at once. Wait a moment.", exc.retry_after) from None
+        except BadAddress as exc:
+            raise Refused(400, "bad_request", str(exc)) from None
+        except NotPaired:
+            raise _not_paired() from None
+        except DevicesUnreadable:
+            raise Refused(503, "unavailable", _NO_LIST) from None
+        except OSError:
+            raise Refused(503, "unavailable", "The bot could not save this, so notifications are not on.") from None
+        return web.json_response({"push": True}, headers={"Cache-Control": "no-store"})
+
+    async def test_push(self, request: web.Request) -> web.Response:
+        """A ping to the device that asks, and what its push service said."""
+        endpoint = (await _sent_json(request, PAIR_BYTES)).get("endpoint")
+        if not isinstance(endpoint, str):
+            raise Refused(400, "bad_request", "Send the address of this device.")
+        device, pusher = request["device"], self._pusher()
+        try:
+            push = await self._source.run(self._access.push_of, device)
+            if push is None or not hmac.compare_digest(
+                    push.endpoint.encode("utf-8", "surrogatepass"), endpoint.encode("utf-8", "surrogatepass")):
+                raise Refused(409, "stale", "The bot has no notifications for this device any more. Turn them on again.")
+            self._access.count_test(device)
+            # Only the worker of the app reads this, see app/public/worker.js.
+            await asyncio.sleep(self._access.settles_in(push))
+            id_ = secrets.token_urlsafe(12)
+            sent = await pusher.send(push, {
+                "v": 1, "id": id_, "title": "Test", "body": "Notifications reach this device.", "to": "#/devices"})
+            outcome = sent.outcome
+            if outcome == "gone" and not await self._source.run(self._access.drop_push, device, push.endpoint):
+                outcome = "refused"     # the address stays, so another try can work
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot of tests. Wait a moment.", exc.retry_after) from None
+        except (BadAddress, NoKey) as exc:
+            raise Refused(503, "unavailable", str(exc)) from None
+        except DevicesUnreadable:
+            raise Refused(503, "unavailable", _NO_LIST) from None
+        except OSError:
+            raise Refused(503, "unavailable", "The bot could not save that this address no longer works.") from None
+        return web.json_response(
+            {"id": id_, "outcome": outcome, "status": sent.status}, headers={"Cache-Control": "no-store"})
+
+    async def shared(self, _request: web.Request) -> web.Response:
+        """Something shared from another app, when the worker that takes it on the
+        phone is not there. This comes without a login, because that lives in the
+        page, so what was shared is not even read here. The app says to do it
+        once more."""
+        return web.Response(status=303, headers={"Location": "./#/share/again", "Cache-Control": "no-store"})
 
     async def apk(self, _request: web.Request) -> web.StreamResponse:
         """The Android app, for a browser on the phone. It is sent from the disk
