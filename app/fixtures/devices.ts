@@ -4,7 +4,7 @@ import { minutesAgo } from "./build";
 const DAY = 24 * 60;
 const device = (id: string, name: string, paired: number, seen: number, more: Partial<KnownDevice> = {}): KnownDevice => ({
   id: id.repeat(16), name, created_at: minutesAgo(paired), last_seen_at: minutesAgo(seen), this: false, added_by: null,
-  added: [], push: false, ...more,
+  added: [], push: false, pings: "all", ...more,
 });
 
 /** A phone that let two others in, and a computer that came in through Discord. */

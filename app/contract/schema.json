@@ -4420,6 +4420,14 @@
       "additionalProperties": false,
       "description": "The answer comes once. The server keeps only a hash of the token."
     },
+    "Pings": {
+      "type": "string",
+      "enum": [
+        "all",
+        "asks"
+      ],
+      "description": "What a device wants notifications about: everything that comes into the Inbox, or only what asks something."
+    },
     "KnownDevice": {
       "type": "object",
       "properties": {
@@ -4457,6 +4465,10 @@
         "push": {
           "type": "boolean",
           "description": "Whether the bot knows where to send its notifications. Not where: that is a secret."
+        },
+        "pings": {
+          "$ref": "#/definitions/Pings",
+          "description": "What about, now or the next time they are on."
         }
       },
       "required": [
@@ -4467,7 +4479,8 @@
         "this",
         "added_by",
         "added",
-        "push"
+        "push",
+        "pings"
       ],
       "additionalProperties": false,
       "description": "A device that is let in. Nothing in here can let another one in."
@@ -4597,6 +4610,10 @@
         },
         "auth": {
           "type": "string"
+        },
+        "pings": {
+          "$ref": "#/definitions/Pings",
+          "description": "Without it the device goes on getting what it got."
         }
       },
       "required": [
@@ -4619,6 +4636,20 @@
         "push"
       ],
       "additionalProperties": false
+    },
+    "PushOffResponse": {
+      "type": "object",
+      "properties": {
+        "push": {
+          "type": "boolean",
+          "const": false
+        }
+      },
+      "required": [
+        "push"
+      ],
+      "additionalProperties": false,
+      "description": "`POST push/off`: no more notifications to the device that asks."
     },
     "PushTestRequest": {
       "type": "object",

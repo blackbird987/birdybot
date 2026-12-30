@@ -12426,6 +12426,9 @@
     "status": 403
    }
   ],
+  "off": {
+   "push": false
+  },
   "key": {
    "key": "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8"
   }
@@ -12448,7 +12451,8 @@
     "added": [
      "0000000000000002"
     ],
-    "push": true
+    "push": true,
+    "pings": "asks"
    },
    {
     "id": "0000000000000002",
@@ -12458,7 +12462,8 @@
     "this": false,
     "added_by": "Phone",
     "added": [],
-    "push": false
+    "push": false,
+    "pings": "all"
    }
   ],
   "android": null

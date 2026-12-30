@@ -13,7 +13,7 @@ import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
   type HomeResponse, isKnownEvent, type LatestResponse, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type PushKeyResponse,
-  type PushResponse, type PushTestResponse, type PutOffResponse, type RepoResponse,
+  type PushOffResponse, type PushResponse, type PushTestResponse, type PutOffResponse, type RepoResponse,
   type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
 
@@ -47,7 +47,7 @@ interface Answers {
   offer: CodeResponse;
   devices: DevicesResponse;
   /** Where one of them wants its notifications, and a test the push service took and one it refused. */
-  push: { key: PushKeyResponse; on: PushResponse; tests: PushTestResponse[] };
+  push: { key: PushKeyResponse; on: PushResponse; off: PushOffResponse; tests: PushTestResponse[] };
   /** Sessions that wait for a time, a job, a limit or each other, and some that asked long ago. */
   with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
   with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
@@ -104,6 +104,7 @@ describe("the server's answers", () => {
     expect(answers.devices.devices.filter((device) => device.push)).toHaveLength(1);
     expect(errorsOf("PushKeyResponse", answers.push.key)).toEqual([]);
     expect(errorsOf("PushResponse", answers.push.on)).toEqual([]);
+    expect(errorsOf("PushOffResponse", answers.push.off)).toEqual([]);
     for (const test of answers.push.tests) expect(errorsOf("PushTestResponse", test)).toEqual([]);
     expect(answers.push.tests.map(({ outcome, status }) => [outcome, status])).toEqual([["taken", 201], ["refused", 403]]);
   });

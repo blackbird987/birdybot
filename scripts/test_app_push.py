@@ -111,6 +111,9 @@ async def test_a_ping(service: PushService, pusher: Pusher) -> None:
     head = got[-1].headers
     check((head["ttl"], head["urgency"], head["content-encoding"], head["content-type"], head["content-length"])
           == ("600", "high", "aes128gcm", "application/octet-stream", "2151"), "the headers are right", head)
+    await pusher.send(push(browser), {}, ttl=12 * 3600)
+    longer = service.pings[-1].headers
+    check(longer["ttl"] == "43200" and set(longer) == set(head), "one that has to wait longer says so, and is otherwise the same", longer)
     check("topic" not in head and set(head) <= {
         "host", "accept", "accept-encoding", "connection", "user-agent", "content-length", "authorization", "ttl",
         "urgency", "content-encoding", "content-type"}, "and there are no others", sorted(head))

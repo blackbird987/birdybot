@@ -1,8 +1,12 @@
 """Regression test for the pings of the own app (docs/design/app-server.md).
 
-Pinned here: what is new in the inbox, kind by kind, and what is not.
+Pinned here: what is new in the inbox, kind by kind, and what is not; what each
+device is told of it, once, and when; what a refusal, a restart, quiet hours and a
+device that has the session open change about that.
 
-The bot in it is invented (``_app_world.py``), on a frozen clock.
+The bot in it is invented (``_app_world.py``), on a clock that only moves when a
+test moves it, and so is the push service (``_push_service.py``). Nothing leaves
+this machine.
 
 Run:  python scripts/test_app_pings.py             exit 0 = all pass
 """
@@ -13,9 +17,12 @@ import _bootstrap  # noqa: F401
 
 import asyncio
 import contextlib
+import json
 import shutil
+import stat
 import sys
 import tempfile
+import time
 import traceback
 from collections.abc import Callable
 from pathlib import Path
@@ -30,9 +37,14 @@ config.VAULT_DIR = TMP / "vault"
 config.CLAUDE_ACCOUNTS = []
 
 from _app_world import DAY, HOUR, MIN, Stage, iso  # noqa: E402
+from _push_service import Browser, PushService  # noqa: E402
 
 from bot import auto_update, vault  # noqa: E402
-from bot.app_server.model import NOTICES, World  # noqa: E402
+from bot.app_server import pings as pings_mod, push as push_mod  # noqa: E402
+from bot.app_server.access import NEW_SECS, Access, Push  # noqa: E402
+from bot.app_server.model import INBOX_FOR, NOTICES, World  # noqa: E402
+from bot.app_server.pings import Pings  # noqa: E402
+from bot.app_server.push import TEXT_BYTES, Pusher, Sent  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
 from bot.discord import orchestrator  # noqa: E402
 from bot.engine import owner_marks, peer_questions, snooze, waiting  # noqa: E402
@@ -343,9 +355,602 @@ async def test_places() -> None:
               "a notice stays for as long as it lasts, with the same time", later)
 
 
+# --- What a device is told ----------------------------------------------------
+
+
+class Phone:
+    """A device that is paired, and the browser it has its pings in."""
+
+    def __init__(self, bot: Bot, name: str) -> None:
+        self.bot, self.name = bot, name
+        self.browser: Browser | None = None
+
+    @property
+    def device(self):  # noqa: ANN201
+        return next(d for d in self.bot.access.devices() if d.name == self.name)
+
+    def on(self, says: str = "201", pings: str | None = None) -> None:
+        self.browser = self.bot.service.browser(says)
+        self.set(pings)
+
+    def set(self, pings: str | None) -> None:
+        self.bot.access.set_push(self.device.hash, Push(**self.browser.told()), pings)
+
+    async def off(self) -> None:
+        self.bot.access.turn_off(self.device.hash)
+        await self.bot.pings.off(self.device.id)
+
+    def sees(self, tid: str) -> None:
+        """Its page got the session as it is now."""
+        self.bot.pings.seen(self.device.hash, tid, self.bot.s.now)
+
+
+class Bot:
+    """The part of the bot that sends pings. ``go`` lets the time pass."""
+
+    def __init__(self, s: Stage, service: PushService) -> None:
+        self.s, self.service = s, service
+        self.folder = Path(tempfile.mkdtemp(dir=TMP))
+        self.file = self.folder / "pings.json"
+        self.access = Access(self.folder / "devices.json", clock=lambda: s.now)
+        self.pusher = Pusher(self.folder / "key.json", hosts=(service.host,), tls=service.trusts)
+        self.ready, self.quiet = True, False
+        self.start()
+
+    def start(self) -> None:
+        """Also a restart: only the files are left."""
+        self.s.sources.append(self.s.source())
+        self.pings = Pings(self.access, self.s.sources[-1], self.pusher, self.file,
+                           ready=lambda: self.ready, quiet=lambda: self.quiet, clock=lambda: self.s.now)
+
+    def phone(self, name: str = "Phone", says: str = "201", pings: str | None = None) -> Phone:
+        self.access._tries.clear()
+        self.access.redeem(self.access.new_code(""), name, name)
+        phone = Phone(self, name)
+        phone.on(says, pings)
+        return phone
+
+    async def go(self, secs: float = 30, step: float = 10, each: Callable[[], object] = lambda: None) -> list[dict]:
+        """Every ping that went out meanwhile, as the phone reads it."""
+        before = len(self.service.pings)
+        end = self.s.now + secs
+        while self.s.now < end:
+            self.s.now += step
+            each()
+            await self.pings.look()
+        return self.read(before)
+
+    def read(self, before: int) -> list[dict]:
+        found = []
+        for ping in self.service.pings[before:]:
+            for phone in PHONES:
+                if phone.browser and phone.browser.endpoint.endswith(ping.path):
+                    found.append(json.loads(phone.browser.open(ping.body)) | {"for": phone.name})
+        return found
+
+    def kept(self) -> dict:
+        return json.loads(self.file.read_text(encoding="utf-8"))["devices"]
+
+
+PHONES: list[Phone] = []
+
+
+def works(s: Stage, tid: str) -> None:
+    s.live(s.run(tid, "running", ago=0, id="q-910"), tid, 0)
+
+
+def rests(s: Stage) -> None:
+    """That run never was."""
+    s.runner.tracked_ids = frozenset()
+    s.store._instances.pop("q-910")
+
+
+@contextlib.asynccontextmanager
+async def pinging(says: str = "201", pings: str | None = None):  # noqa: ANN201
+    """A bot, a phone that turned pings on a while ago, and what stands there is dealt with."""
+    PHONES.clear()
+    service = PushService(Path(tempfile.mkdtemp(dir=TMP)))
+    async with service.running():
+        with stage() as s:
+            bot = Bot(s, service)
+            PHONES.append(bot.phone(says=says, pings=pings))
+            yield s, bot, PHONES[0]
+
+
+async def settled(bot: Bot) -> None:
+    """Long enough after the start for a new answer to be told soon."""
+    await bot.go(70)
+
+
+def tags(sent: list[dict]) -> list[str]:
+    return [ping["tag"] for ping in sent]
+
+
+async def test_each_kind_is_told() -> None:
+    print("\nA ping for every kind")
+    # What a kind makes can hang together with what was made before, so each has a bot of its own.
+    for kind, make in (*KINDS.items(), ("account", login_ends)):
+        async with pinging() as (s, bot, _phone):
+            tid = session(s)
+            await settled(bot)
+            make(s, tid)
+            standing = (await world(s)).home()["inbox_places"]
+            sent = await bot.go(90)
+            check(len(sent) == 1 and tags(sent) == standing, f"{kind}: one", sent)
+            if len(sent) == 1:
+                ping = sent[0]
+                check(ping["to"] == ("#/" if kind in NOTICES else f"#/thread/{tid}") and ping["title"] and ping["sound"] is True
+                      and ping["open"] == standing and ping["v"] == 1 and ping["at"] <= s.now, "  it says where, and what stands there", ping)
+            check(await bot.go(5 * MIN, 50) == [], "  and no second one")
+            if kind == "secret_request":
+                check("SHOP_TOKEN" in str(sent), "  with the name of the key", sent)
+
+
+async def test_what_is_new() -> None:
+    print("\nOnce, and again when there is something new")
+    async with pinging() as (s, bot, phone):
+        tid, old = session(s, "Quay 1"), session(s, "Quay 2")
+        answer(s, old)
+        s.now += MIN
+        check(await bot.go(3 * MIN) == [], "what stood there when it was turned on is not told")
+        answer(s, tid, "Start with the three nearest.\nThen the rest.")
+        check(await bot.go(10) == [], "an answer is not told the moment it is there")
+        sent = await bot.go(10)
+        check(tags(sent) == [tid] and sent[0]["title"] == "harbor \u00b7 Quay 1" and sent[0]["body"].startswith("Start with the three nearest."), "but ten seconds later", sent)
+        check(set(sent[0]["open"]) == {tid, old} and sent[0]["at"] == s.now, "with everything that stands there", sent)
+        check(await bot.go(20 * MIN, 50) == [], "and never again")
+        answer(s, tid, "And the fourth.")
+        sent = await bot.go()
+        check(tags(sent) == [tid] and sent[0]["body"] == "And the fourth.", "the next answer in the same session is told as well", sent)
+        works(s, tid)
+        check(tid not in await places(s) and await bot.go(2 * MIN) == [], "not while it works")
+        rests(s)
+        check(tid in await places(s) and await bot.go(3 * MIN) == [], "one that comes back with what it had is not new")
+
+    async with pinging() as (s, bot, _phone):
+        tid = session(s)
+        merge_held(s, tid)
+        check(len(await bot.go(90)) == 0, "a merge that waits was there first")
+        answer(s, tid, "The other one is done as well.")
+        sent = await bot.go()
+        check(tags(sent) == [tid] and sent[0]["body"] == "The other one is done as well.", "a new answer behind an older merge is told", sent)
+        s.store._scheduled_merges.clear()
+        s.git("harbor", "merge", "-q", f"claude-bot/t-{BUILDS}")
+        check(await bot.go(3 * MIN) == [], "an older one that surfaces is not")
+
+    async with pinging() as (s, bot, _phone):
+        tid = session(s)
+        await settled(bot)
+        answer(s, tid)
+        check(len(await bot.go()) == 1, "an answer")
+        # It started to wait for the owner's yes with the time of its build, long ago.
+        inst = s.run(tid, ago=HOUR, id="t-911", origin=InstanceOrigin.BUILD, **s.branch("harbor", "t-911", 0))
+        s.store.set_pending_merge("t-911", session_id=inst.session_id, channel_id=tid, repo_name="harbor", message="", branch=inst.branch, target="master")
+        s.store._pending_merges["t-911"]["created_at"] = iso(s.now - HOUR)
+        sent = await bot.go()
+        check(tags(sent) == [tid] and await bot.go(5 * MIN, 50) == [], "one that asks something now and did not is told, once, however old that is", sent)
+
+    async with pinging() as (s, bot, _phone):
+        head = session(s, "A calendar for a phone")
+        one, two = (session(s, name, 4 * DAY, branched_from=head) for name in ("Weeks", "Months"))
+        await settled(bot)
+        answer(s, one)
+        s.now += 1
+        answer(s, two)
+        check(tags(await bot.go()) == [one, two], "two of one family are told one by one")
+        deploy(s)
+        check(tags(await bot.go(90)) == ["deploy:harbor"], "a project that can be deployed")
+        deploy(s, ref="c3")
+        check(await bot.go(2 * MIN) == [], "a newer version of it is the same news")
+        s.store.set_deploy_state("harbor", DeployState())
+        check(await bot.go(30 * MIN, 50) == [], "gone")
+        await bot.go(45 * MIN, 50)
+        deploy(s, ref="d4")
+        check(tags(await bot.go(90)) == ["deploy:harbor"], "and an hour later it is new")
+
+
+async def test_no_ping() -> None:
+    print("\nWhat is not told")
+    async with pinging() as (s, bot, phone):
+        checks, wake, parent, closed, chain, later = (session(s, f"Quay {n}") for n in range(6))
+        await settled(bot)
+        s.check(checks, "q-920", 0, "Still nothing.")
+        for tid in (wake, parent, closed, chain, later):
+            answer(s, tid, **({"id": "t-920", "origin": InstanceOrigin.BUILD} if tid == chain else {}))
+        s.wake(wake, HOUR, "The paint has to dry")
+        child = session(s, "Which slates", 0, parent_thread_id=parent)
+        s.live(s.run(child, "running", ago=0), child, 0)
+        s.track("chain:t-920")
+        await bot.pings.look()
+        owner_marks.put(s.store, closed, closed_at=s.now + 1)
+        snooze.put_off(s.store, later, s.now + HOUR, now=s.now + 1)
+        check(await bot.go(5 * MIN) == [], "a check with nothing new, one that waits, works or is between two steps, one that is closed or put off")
+
+    async with pinging() as (s, bot, phone):
+        tids = own, tapped, short = tuple(session(s, f"Quay {n}") for n in range(3))
+        for tid in tids:
+            answer(s, tid)
+        for tid in tids:
+            snooze.put_off(s.store, tid, s.now + 30 * MIN, now=s.now + 1)
+        await settled(bot)
+        snooze.take_back(s.store, tapped, now=s.now)
+        snooze.come_back(s.store, short, now=s.now)
+        check(await bot.go(5 * MIN) == [], "back from Later by a tap, or because the list was short")
+        answer(s, tapped)
+        check(tags(await bot.go()) == [tapped], "a new answer in one of those is")
+        sent = await bot.go(26 * MIN)
+        check(tags(sent) == [own], "and so is one that came back on its own time", sent)
+
+    print("\nWhat it has on its screen")
+    async with pinging() as (s, bot, phone):
+        other = bot.phone("Other")
+        PHONES.append(other)
+        tid = session(s)
+        await settled(bot)
+        answer(s, tid)
+        sent = await bot.go(each=lambda: phone.sees(tid))
+        check([p["for"] for p in sent] == ["Other"], "the device that has the session open needs no ping, another one does", sent)
+        check(await bot.go(2 * MIN) == [], "also not once it is closed")
+        phone.sees(tid)
+        answer(s, tid, "And the fourth.")
+        check(len(await bot.go()) == 2, "one that was open before the answer came is told")
+        s.now += 1
+        answer(s, tid, "And the fifth.")
+        sent = await bot.go(each=lambda: phone.sees(other.name))
+        check(len(sent) == 2, "and so is one that has another session open")
+
+
+async def test_setting() -> None:
+    print("\nOnly what asks something")
+    async with pinging(pings="asks") as (s, bot, phone):
+        other = bot.phone("Other")
+        PHONES.append(other)
+        done, asks = session(s, "Quay 1"), session(s, "Quay 2")
+        await settled(bot)
+        answer(s, done)
+        check([p["for"] for p in await bot.go()] == ["Other"], "a finished turn is for the one that wants everything")
+        answer(s, asks, needs_input=True)
+        check(sorted(p["for"] for p in await bot.go()) == ["Other", "Phone"], "a question is for both")
+        account(s, "")
+        check(sorted(p["for"] for p in await bot.go(90)) == ["Other", "Phone"], "and so is a notice")
+        phone.set("all")
+        check(await bot.go(3 * MIN) == [], "wanting everything from now on does not bring what was before that")
+        answer(s, done)
+        check(len(await bot.go()) == 2, "but what comes after it")
+        phone.set(None)
+        check(phone.device.pings == "all", "and a page that does not say leaves it as it is")
+
+        print("\nOff")
+        await phone.off()
+        answer(s, done)
+        check([p["for"] for p in await bot.go()] == ["Other"] and set(bot.kept()) == {other.device.id}, "off is off, and nothing of it is kept", bot.kept().keys())
+        phone.on()
+        check(await bot.go(3 * MIN) == [], "on again: nothing of what came meanwhile")
+        answer(s, asks)
+        check(len(await bot.go()) == 2, "and then as before")
+        bot.access.forget("Other")
+        await bot.go(10)
+        check(set(bot.kept()) == {phone.device.id}, "one that was forgotten leaves nothing behind")
+
+
+async def test_many() -> None:
+    print("\nMany at once")
+    async with pinging() as (s, bot, _phone):
+        tids = [session(s, f"Quay {n}") for n in range(5)]
+        await settled(bot)
+        for tid in tids[:3]:
+            answer(s, tid)
+        check(sorted(tags(await bot.go())) == sorted(tids[:3]), "three are three")
+        tids = [session(s, f"Quay {n}") for n in range(5)]
+        for n, tid in enumerate(tids):
+            s.now += 0.1
+            answer(s, tid, f"Answer {n}")
+        sent = await bot.go()
+        check(tags(sent) == ["inbox"] and sent[0]["title"] == "5 new in the Inbox" and sent[0]["to"] == "#/" and sorted(sent[0]["places"]) == sorted(tids), "five are one that says how many", sent)
+        check(sent[0]["body"].splitlines() == ["harbor \u00b7 Quay 4", "harbor \u00b7 Quay 3", "harbor \u00b7 Quay 2", "and 2 more"], "and which came last", sent[0]["body"])
+        check(await bot.go(3 * MIN) == [], "and each of them is told by that")
+        head = session(s, "A calendar for a phone")
+        family = [session(s, f"Weeks {n}", 4 * DAY, branched_from=head) for n in range(4)]
+        for tid in family:
+            answer(s, tid)
+        check(sorted(tags(await bot.go())) == sorted(family), "a family counts as one")
+
+    print("\nWhat fits")
+    small = {"v": 1, "title": "A", "body": "B", "open": ["9" * 20] * 20, "places": ["9" * 20] * 4}
+    check(pings_mod._fitting(small) == small, "what fits stays whole")
+    big = pings_mod._fitting(small | {"open": ["9" * 20] * 200})
+    check("open" not in big and big["places"] == small["places"], "a long list is left out and never cut", big)
+    long = pings_mod._fitting(small | {"body": "\U0001f600" * 900})
+    check(len(json.dumps(long, ensure_ascii=False, separators=(",", ":")).encode()) <= TEXT_BYTES and long["body"], "and then the text gets shorter")
+
+
+async def test_sound() -> None:
+    print("\nSound")
+    async with pinging() as (s, bot, _phone):
+        tid = session(s)
+        await settled(bot)
+        run = answer(s, tid)
+        check([p["sound"] for p in await bot.go()] == [True], "an answer sounds")
+        s.store.put_choice_offer(tid, {"instance_id": run.id, "msg_id": "41", "labels": ["Red", "White"], "repo": "harbor", "offered_at": s.now})
+        sent = await bot.go()
+        check([p["sound"] for p in sent] == [False], "the buttons under it a moment later do not", sent)
+        answer(s, tid)
+        check([p["sound"] for p in await bot.go()] == [True], "the next turn does")
+
+
+async def test_settling() -> None:
+    print("\nHow long it has to stand there")
+    async with pinging() as (s, bot, _phone):
+        parent = session(s)
+        await settled(bot)
+        answer(s, parent)
+        child = session(s, "Which slates", 0, parent_thread_id=parent)
+        works(s, child)
+        check(await bot.go(5 * MIN) == [], "a parent that waits for a child")
+        rests(s)
+        check(await bot.go(50) == [], "nothing in the gap between the child's end and its own next turn")
+        check(tags(await bot.go(30)) == [parent], "without a next turn its old answer is told after a minute")
+
+    async with pinging() as (s, bot, _phone):
+        tid = session(s)
+        await settled(bot)
+        sent = []
+        for n in range(6):
+            answer(s, tid, f"Step {n}")
+            sent += await bot.go(10)
+            works(s, tid)
+            sent += await bot.go(10)
+            rests(s)
+        check(sent == [], "nothing between the steps of something that goes on", sent)
+
+
+async def test_restarts() -> None:
+    print("\nA restart")
+    async with pinging() as (s, bot, phone):
+        tid, late, down = (session(s, f"Quay {n}") for n in range(3))
+        account(s, "")
+        await settled(bot)
+        answer(s, tid)
+        check(len(await bot.go()) == 1, "told")
+        answer(s, late)
+        await bot.pings.look()
+        s.now += 5 * MIN
+        answer(s, down)
+        s.now += 5 * MIN
+        bot.start()
+        bot.ready = False
+        check(await bot.go(3 * MIN) == [], "nothing before the bot knows its sessions")
+        bot.ready = True
+        check(await bot.go(50) == [], "nor in the first minute after that")
+        sent = await bot.go(30)
+        check(sorted(tags(sent)) == sorted([late, down]), "then what came shortly before it and during it, and nothing twice", sent)
+        bot.start()
+        check(await bot.go(3 * MIN) == [], "after another one nothing")
+        kept = bot.file.read_bytes()
+        if sys.platform != "win32":
+            check(stat.S_IMODE(bot.file.stat().st_mode) == 0o600, "the file is for this user only")
+        check(b"Quay" not in kept and b"nearest" not in kept and phone.browser.endpoint.encode() not in kept and phone.device.hash.encode() not in kept, "and holds ids and times only")
+        at = bot.file.stat().st_mtime_ns
+        await bot.go(5 * MIN)
+        check(bot.file.stat().st_mtime_ns == at, "it is written when something changed, and not at every look")
+
+        print("\nA version back and forward")
+        # The old one leaves the file alone, and knows nothing of the setting.
+        answer(s, tid)
+        s.now += HOUR
+        bot.start()
+        sent = await bot.go(90)
+        check(tags(sent) == [tid], "what came meanwhile once, and nothing twice", sent)
+
+        print("\nA file that is gone or damaged")
+        for broken in (None, "{", "[]", '{"version":1,"devices":{"x":5}}', '{"version":1,"devices":{"x":{"held":false,"marks":{"y":[1]}}}}'):
+            if broken is None:
+                bot.file.unlink()
+            else:
+                bot.file.write_text(broken, encoding="utf-8")
+            answer(s, tid)
+            bot.start()
+            check(await bot.go(90) == [], f"what stands there counts as told ({str(broken)[:20]})")
+            answer(s, tid)
+            check(tags(await bot.go()) == [tid], "  and what comes next is told")
+
+        print("\nA stop in the middle")
+        phone.on("slow")
+        await bot.go(10)
+        answer(s, tid)
+        before = len(bot.service.pings)
+        bot.pings.start()
+        for _ in range(500):
+            if len(bot.service.pings) > before:
+                break
+            await asyncio.sleep(0.01)
+        check(len(bot.service.pings) == before + 1, "the push service has it and says nothing")
+        began = time.monotonic()
+        await bot.pings.stop()
+        check(time.monotonic() - began < pings_mod.STOP_SECS + 0.5, "the stop does not wait for it")
+        phone.browser.endpoint = phone.browser.endpoint.replace("/slow/", "/201/")
+        phone.set(None)
+        bot.start()
+        check(tags(await bot.go(90)) == [tid], "and it is still due")
+
+
+async def test_long_standing() -> None:
+    print("\nWhat stands there for days")
+    async with pinging() as (s, bot, _phone):
+        lost = "90000000000000001"
+        await settled(bot)
+        account(s, "")
+        update_ready(s, "")
+        open_items(s, lost)
+        check(len(await bot.go(90)) == 3, "an account, an update and one whose thread is gone: one each")
+        again = []
+        for _ in range(int(6 * DAY / (6 * HOUR))):
+            s.now += 6 * HOUR       # the PC slept
+            again += await bot.go(2 * MIN, 50)
+        check("account:/somewhere/main" in (await places(s)) and again == [], "for six days no second one", again)
+        bot.start()
+        check(await bot.go(3 * HOUR, 50) == [], "nor after a restart, once pruning is on again")
+        check("account:/somewhere/main" in next(iter(bot.kept().values()))["marks"], "its mark is still there")
+
+    print("\nWhat is gone for a while")
+    async with pinging() as (s, bot, phone):
+        tid = session(s)
+        await settled(bot)
+        account(s, "")
+        await bot.go(90)
+        alert = s.store._account_alerts.pop("/somewhere/main")
+
+        def marks() -> dict:
+            return bot.kept()[phone.device.id]["marks"]
+
+        await bot.go(2 * HOUR, 50)
+        check("account:/somewhere/main" in marks(), "its mark stays")
+        s.store._account_alerts["/somewhere/main"] = alert
+        check(await bot.go(3 * MIN) == [] and marks()["account:/somewhere/main"][2] is None, "back with the same moment it is not new")
+        s.store._account_alerts.clear()
+        await bot.go(20)
+        s.now += INBOX_FOR + 2 * DAY
+        await bot.go(50 * MIN, 50)
+        check("account:/somewhere/main" in marks(), "not dropped in the hour after a gap, however long it was gone")
+        await bot.go(20 * MIN, 50)
+        check("account:/somewhere/main" not in marks(), "and then it is", marks())
+        assert tid
+
+
+async def test_quiet() -> None:
+    print("\nQuiet hours")
+    async with pinging() as (s, bot, _phone):
+        one, two, three = (session(s, f"Quay {n}") for n in range(3))
+        await settled(bot)
+        bot.quiet = True
+        for tid in (one, two, three):
+            answer(s, tid)
+        check(await bot.go(10 * MIN, 50) == [], "nothing goes out")
+        owner_marks.put(s.store, three, closed_at=s.now)
+        bot.start()
+        await bot.go(2 * MIN)
+        bot.quiet = False
+        sent = await bot.go()
+        check(tags(sent) == ["inbox"] and sent[0]["title"] == "2 new in the Inbox", "after it one that says how many are left, also after a restart", sent)
+        check(await bot.go(3 * MIN) == [], "and that was it")
+        bot.quiet = True
+        answer(s, one, "And the fourth.")
+        await bot.go()
+        bot.quiet = False
+        sent = await bot.go()
+        check(tags(sent) == [one] and sent[0]["body"] == "And the fourth.", "exactly one comes as itself", sent)
+        bot.quiet = True
+        answer(s, one)
+        await bot.go()
+        owner_marks.put(s.store, one, closed_at=s.now)
+        bot.quiet = False
+        check(await bot.go(3 * MIN) == [], "none left is none")
+        answer(s, two)
+        s.now += 1
+        answer(s, three)
+        check(sorted(tags(await bot.go())) == sorted([two, three]), "and by day two are two again")
+
+
+async def test_refusals() -> None:
+    print("\nNobody there")
+    async with pinging() as (s, bot, phone):
+        tid, other = session(s, "Quay 1"), session(s, "Quay 2")
+        await settled(bot)
+        real, tried = bot.pusher.send, []
+
+        async def away(*_args: object, **_more: object):  # noqa: ANN202
+            tried.append(s.now)
+            return Sent("unreachable")
+
+        bot.pusher.send = away
+        answer(s, tid)
+        await bot.go(3 * HOUR)
+        gaps = [round(b - a) for a, b in zip(tried, tried[1:])]
+        check(gaps[:5] == [30, 120, 600, 1800, 3600], "tried again after longer and longer, and then every hour", gaps)
+        answer(s, other)
+        await bot.go(5 * MIN)
+        owner_marks.put(s.store, tid, closed_at=s.now)
+        bot.pusher.send = real
+        sent = await bot.go(HOUR + 10)
+        check(tags(sent) == [other], "what is still open is told when it works again, and what was dealt with is not", sent)
+
+    print("\nRefused")
+    async with pinging("403") as (s, bot, phone):
+        tid = session(s)
+        await settled(bot)
+        answer(s, tid)
+        before = len(bot.service.pings)
+        await bot.go(4 * HOUR, 50)
+        check(len(bot.service.pings) - before == 5, "tried again four times and no more", len(bot.service.pings) - before)
+        answer(s, tid)
+        await bot.go(2 * HOUR, 50)
+        check(len(bot.service.pings) - before == 6, "and once for the next one that is new", len(bot.service.pings) - before)
+        phone.on()
+        sent = await bot.go()
+        check(tags(sent) == [tid], "a new address is not held up by that", sent)
+
+    print("\nGone")
+    async with pinging("410") as (s, bot, phone):
+        tid = session(s)
+        await settled(bot)
+        answer(s, tid)
+        await bot.go()
+        check(phone.device.push is None, "an address that is gone turns them off")
+        await bot.go(10)
+        check(bot.kept() == {}, "and takes the marks along")
+        phone.on("410")
+        await bot.go(10)
+        answer(s, tid)
+        await bot.go(20)
+        check(phone.device.push is not None, "that is not believed of a fresh one")
+        await bot.go(NEW_SECS + 30)
+        check(phone.device.push is None, "but a minute later")
+
+    print("\nA device that does not answer")
+    async with pinging("slow") as (s, bot, _phone):
+        other = bot.phone("Other")
+        PHONES.append(other)
+        tid = session(s)
+        await settled(bot)
+        answer(s, tid)
+        whole, push_mod.SEND_SECS = push_mod.SEND_SECS, 0.3
+        try:
+            sent = await bot.go(20)
+        finally:
+            push_mod.SEND_SECS = whole
+        check("Other" in [p["for"] for p in sent], "holds up no other", sent)
+
+
+async def test_what_leaves() -> None:
+    print("\nWhat leaves the house")
+    async with pinging() as (s, bot, _phone):
+        tid = session(s)
+        await settled(bot)
+        answer(s, tid)
+        before = len(bot.service.pings)
+        await bot.go()
+        [ping] = bot.service.pings[before:]
+        check(ping.headers["ttl"] == str(12 * 3600) and "topic" not in ping.headers, "it waits 12 hours for a phone that is off, and has no topic", ping.headers)
+        check(len(ping.body) == 2151, "it has the size of every other one", len(ping.body))
+
+        async def fetched() -> list:
+            fetched.times += 1
+            return []
+
+        fetched.times = 0
+        s.read_usage = fetched
+        s.sources[-1].stop()
+        bot.start()
+        await bot.go(HOUR, 50)
+        check(fetched.times == 0, "the looks fetch no usage figures")
+        await s.sources[-1].ask(lambda w: None)
+        check(fetched.times == 1, "a page does")
+
+
 # --- Every test ---------------------------------------------------------------
 
-TESTS = [test_kinds, test_places]
+TESTS = [test_kinds, test_places, test_each_kind_is_told, test_what_is_new, test_no_ping, test_setting, test_many,
+         test_sound, test_settling, test_restarts, test_long_standing, test_quiet, test_refusals, test_what_leaves]
 
 
 def main() -> int:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from pathlib import Path
 
 from bot import chain_again, config, fsutil, paths, reboot_requests, replay_queue, way_back
@@ -183,8 +184,12 @@ async def cleanup_orphan_messages(
 
 async def resume_interrupted_chains(
     store, discord_bot, drain_callback_channel_ids: set[str],
+    *, started: Callable[[], None] = lambda: None,
 ) -> None:
     """Find autopilot chains that were interrupted by restart and resume them.
+
+    It returns when the last of them ended, which can take hours. ``started`` is
+    called when all of them are on their way.
 
     Skips sessions whose thread already has a callback entry in the drain queue
     (that callback will replay the equivalent work).  Text-only drain entries
@@ -396,10 +401,12 @@ async def resume_interrupted_chains(
             await chain_again.run_step_again(
                 discord_bot, ctx, session_id, source, run, dashboard=False)
 
-    outcomes = await asyncio.gather(
+    chains = asyncio.gather(
         *(_stop_one(*entry) for entry in twice),
         *(_resume_one(*entry) for entry in ready), return_exceptions=True,
     )
+    started()
+    outcomes = await chains
     for entry, outcome in zip(twice + ready, outcomes):
         if isinstance(outcome, BaseException):
             log.error(
