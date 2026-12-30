@@ -1751,10 +1751,16 @@ async def _send_quietly(ctx: RequestContext, inst: Instance, text: str) -> None:
         "result", ctx.channel_id, text, instance_id=inst.id, source=ctx.source,
         data=_result_event_data(inst, {}, [], True, None) | {"shape": "quiet"},
     ) as sent:
-        for piece in ctx.messenger.chunk_message(ctx.messenger.markdown_to_markup(shown)):
-            msg_id = await ctx.messenger.send_text(ctx.channel_id, piece, None, True)
-            sent.ids.append(msg_id)
-            inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
+        try:
+            for piece in ctx.messenger.chunk_message(ctx.messenger.markdown_to_markup(shown)):
+                msg_id = await ctx.messenger.send_text(ctx.channel_id, piece, None, True)
+                sent.ids.append(msg_id)
+                inst.message_ids.setdefault(ctx.platform, []).append(msg_id)
+        except Exception:
+            # What the caller does next must not hang on this line: the wake or
+            # watch that makes it look again is still to be planned.
+            log.exception("Failed to say that %s found nothing new", inst.id)
+            sent.data |= {"delivered": False}
     ctx.store.update_instance(inst)
 
 

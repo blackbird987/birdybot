@@ -277,6 +277,33 @@ async def test_name_given_up_on() -> None:
         check(second.name == "Newer", "and follows")
 
 
+async def test_sleep_mark_survives_a_failed_edit() -> None:
+    print("\nA sleep mark that Discord did not take")
+    async with running():
+        bot, _inbox, _ = world()
+        post = Post(T, "Tides")
+        in_discord(bot, post)
+        with patched(post, edit=AsyncMock(side_effect=OSError("no network"))):
+            try:
+                await thread_names.write(bot, post, sleeping=True)
+                check(False, "whoever asked hears of it")
+            except OSError:
+                check(not bot._name_editing, "whoever asked hears of it")
+        await thread_names.settle(bot)
+        check(len(post.names) == 1 and post.name != "Tides", "it follows on the minute", post.names)
+        await thread_names.settle(bot)
+        check(len(post.names) == 1 and not thread_names._late, "once")
+
+        in_discord(bot, slow := Post(T, "Tides"))
+        slow.gate = asyncio.Event()
+        edit = asyncio.create_task(thread_names.write(bot, slow, sleeping=True))
+        await settle()
+        await thread_names.write(bot, slow, sleeping=False)
+        edit.cancel()
+        await asyncio.gather(edit, return_exceptions=True)
+        check(thread_names._late == {T: False}, "what was asked for during the edit is newer", thread_names._late)
+
+
 async def test_name_wins() -> None:
     print("\nThe owner's name wins")
     async with running():
@@ -326,7 +353,8 @@ async def test_shared_budget() -> None:
 
 TESTS = [
     test_pin, test_no_word, test_full_disk, test_name, test_a_key_is_no_name, test_name_on_a_full_disk,
-    test_name_gets_to_discord, test_name_given_up_on, test_name_wins, test_shared_budget,
+    test_name_gets_to_discord, test_name_given_up_on,
+    test_sleep_mark_survives_a_failed_edit, test_name_wins, test_shared_budget,
 ]
 
 

@@ -247,6 +247,26 @@ async def every_event_of_a_check_is_left_out(w: World) -> None:
     check("one is the verdict", [r[0] for r in rows].count(nothing_new.EVENT) == 1, rows)
 
 
+@case
+async def discord_that_refuses_the_line_ends_no_timer(w: World) -> None:
+    await start(w)
+    before, real = lists(w), w.messenger.send_text
+
+    async def refuses(channel_id, text, *a, **kw):
+        if "Checked, nothing new" in str(text):
+            raise RuntimeError("Discord is down")
+        return await real(channel_id, text, *a, **kw)
+
+    w.messenger.send_text = refuses
+    got = await wake(w, [["say", f"Nothing yet.\n{MARK}\n{AGAIN}"]])
+    timers = w.store.one_shot_wakes(T)
+    check("the run is quiet all the same", got.nothing_new, got.to_dict())
+    check("and the next look is planned", len(timers) == 1, timers)
+    for timer in timers:
+        w.store.delete_schedule(timer.id)
+    same(before, lists(w), "after it")
+
+
 # --- The verdict --------------------------------------------------------------
 
 def _verdict(text: str, *, result: dict | None = None, **run) -> bool:

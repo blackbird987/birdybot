@@ -562,13 +562,21 @@ async def run() -> int | None:
                         log.info("Auto-pruned %d old instances", pruned)
                 # Refresh the .bak backup here (not on every hot-path save).
                 store.save_if_dirty(backup=True)
+            except Exception:
+                log.exception("Auto-save failed")
+            # Each on its own: a disk that is full or a notice that fails must not
+            # hold up what the owner closed or renamed in the app.
+            if app_inbox is not None:
+                try:
+                    app_inbox.tick()
+                except Exception:
+                    log.exception("The app's work of this minute failed")
+            try:
                 # Until it lands: at the start The Ark may not be there yet.
                 await boot_recovery.post_state_notice(store, discord_bot)
                 await boot_recovery.post_way_back_notice(discord_bot)
-                if app_inbox is not None:
-                    app_inbox.tick()
             except Exception:
-                log.exception("Auto-save failed")
+                log.exception("Could not post what the start left to say")
 
     # Signal handling
     def signal_handler(sig, frame):

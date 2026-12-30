@@ -74,10 +74,10 @@ async def write(bot: ClaudeBot, thread: discord.Thread, *, topic: str | None = N
         _note_late(tid, sleeping)
         return False
     bot._name_editing.add(tid)
+    asleep, shown = channels.parse_thread_name(thread.name)
+    want = _late.pop(tid, asleep) if sleeping is None else sleeping
+    _late.pop(tid, None)
     try:
-        asleep, shown = channels.parse_thread_name(thread.name)
-        want = _late.pop(tid, asleep) if sleeping is None else sleeping
-        _late.pop(tid, None)
         lookup = bot._forums.thread_to_project(tid)
         owners = owner_marks.of(store, tid).name
         name = await compose(store, lookup[0] if lookup else None, tid, topic or shown, sleeping=want)
@@ -90,6 +90,10 @@ async def write(bot: ClaudeBot, thread: discord.Thread, *, topic: str | None = N
                 await bot._forums._rename_thread_keeping_sleep(thread, name)
             else:
                 await thread.edit(name=name)
+    except BaseException:   # also one that was given up on, which is a CancelledError
+        if tid not in _late:   # what was asked for during the edit is newer
+            _note_late(tid, want if want != asleep else None)
+        raise
     finally:
         bot._name_editing.discard(tid)
     marks = owner_marks.of(store, tid)
