@@ -174,7 +174,10 @@ class Thread(discord.Thread):
         return self.messages[-1]
 
     def get_partial_message(self, id_: int) -> Message:
-        return next(m for m in self.messages if m.id == id_)
+        if found := next((m for m in self.messages if m.id == id_), None):
+            return found
+        gone = discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Message")
+        return SimpleNamespace(delete=AsyncMock(side_effect=gone))
 
     async def fetch_message(self, id_: int) -> Message:
         self.fetched = [*getattr(self, "fetched", []), id_]
@@ -1962,6 +1965,38 @@ async def test_waiting() -> None:
         s.done.set()
         await turn
         check(s.ran[-1] == "from the app", "the session gets the new ones", s.ran)
+
+    print("\nChanged, with more in Discord than its words")
+    many = [Picture(b"GIF89a" + bytes([n]) * 60, "gif") for n in range(5)]
+    async with at_work() as s:
+        thread = s.bot.threads[T]
+        with patched(images, MAX_MESSAGE_BYTES=200):
+            entry = await waits(s, "old words", *many)
+        for n, text in enumerate((f"{long}\nthe end of one", f"{long}\nthe end of two", "three", f"{long}\nthe end of four", "five"), 1):
+            await s.inbox.change(T, new_id(), entry.id, entry.revision, text)
+            await asyncio.sleep(0.05)
+            shown = [m for m in thread.messages[1:] if m.content]
+            want = [t.strip() for t in mirror.pieces(text)]
+            check([m.content.strip() for m in shown] == want, f"change {n}: Discord has these words and no older ones", [m.content[-40:] for m in thread.messages])
+            check(sum(len(m.attachments) for m in thread.messages) == 5, "and all pictures")
+            check(entry.own.post_ids and set(entry.own.post_ids) == {str(m.id) for m in thread.messages[1:]}, "and it knows its posts", entry.own.post_ids)
+        await thread.messages[1].delete()
+        await s.inbox.change(T, new_id(), entry.id, entry.revision, "six")
+        await asyncio.sleep(0.05)
+        check(sum("six" in t for t in thread.said()) == 1 and "Discord" not in str(s.bot.posts.sent), "a post that somebody deleted is no reason to fail", (thread.said(), s.bot.posts.sent))
+        await s.inbox.act(T, new_id(), "cancel_waiting", entry.id)
+        await asyncio.sleep(0.05)
+        check(len(thread.messages) == 1, "cancelled, all of it goes", thread.said())
+    async with at_work() as s:
+        thread = s.bot.threads[T]
+        thread.guild.filesize_limit = 10
+        entry = await waits(s, "look at this", files=[File(make_pdf(), "berths.pdf")])
+        [line] = [t for t in thread.said()[-1].split("\n") if t.startswith(mirror.NOT_HERE)]
+        for text in ("look at that", ""):
+            await s.inbox.change(T, new_id(), entry.id, entry.revision, text)
+            await asyncio.sleep(0.05)
+            check(thread.said()[-1].split("\n") == [mirror.MARKER, *filter(None, [text]), line], f"changed to {text!r}, it still says which file is not in the copy", thread.said())
+        check("Discord" not in str(s.bot.posts.sent), "and Discord took it", s.bot.posts.sent)
 
     print("\nChanged into something that may be a key")
     for choice in ("no", "yes", "nobody", "cancelled first"):

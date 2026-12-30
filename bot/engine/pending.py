@@ -57,6 +57,8 @@ class Own:
     # from the app, the person's own message otherwise.
     post_ids: list[str] = field(default_factory=list)
     posted_by_bot: bool = False
+    # The bot's own lines in that copy, about files that are not in it.
+    not_here: list[str] = field(default_factory=list)
     # The words cannot be taken out of the prompt, so they are for showing only.
     fixed: bool = False
 

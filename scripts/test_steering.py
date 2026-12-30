@@ -18,6 +18,7 @@ import asyncio
 import sys
 from functools import partial, update_wrapper
 from pathlib import Path
+from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -28,6 +29,7 @@ from test_cut_off_chains import (  # noqa: E402
 
 from bot import boot_recovery, replay_queue  # noqa: E402
 from bot.claude.types import InstanceOrigin, InstanceStatus, KillOutcome  # noqa: E402
+from bot.discord import interactions  # noqa: E402
 from bot.engine import cmd_state, pending, steering  # noqa: E402
 from bot.engine.pending import STEER_HEADER, Own  # noqa: E402
 from bot.engine.turn_lock import HELD, TurnLock  # noqa: E402
@@ -122,6 +124,43 @@ async def sent_now_stops_what_runs_and_goes_once(w: World) -> None:
           (w.journal()[1]["resume"], w.journal()[0]["session"]))
     check("the thread kept its session", w.bot.info(T).session_id == w.journal()[0]["session"])
     quiet(w)
+
+
+async def _the_card_after_steer(may: bool, w: World) -> None:
+    """The button in Discord. The chain can get to its merge while the tap is on its way."""
+    [one] = await at_work(w, "the second")
+    w.cli(SAY)
+    said: list[str] = []
+
+    async def say_to_them(text, **_kw) -> None:
+        said.append(text)
+    tap = SimpleNamespace(followup=SimpleNamespace(send=say_to_them), message=None)
+    card, looks = one.message_id, 0
+
+    def may_interrupt(*_a):
+        nonlocal looks
+        looks += 1
+        return steering.Interrupt(may or looks == 1, "" if may else "It is merging.")
+    real, steering.may_interrupt = steering.may_interrupt, may_interrupt
+    try:
+        await interactions._handle_pending_action(w.bot, tap, "steer", one.id)
+    finally:
+        steering.may_interrupt = real
+    if may:
+        await w.idle()
+        check("it went", ran(w) == ["the first", "the second"] and not said, (ran(w), said))
+    else:
+        check("the card keeps its words and its buttons",
+              w.messenger.shown[card] == steering.QUEUED_TEXT and w.messenger.buttons[card],
+              (w.messenger.shown[card], w.messenger.buttons[card]))
+        check("and they hear why", said == ["It is merging."], said)
+        await steering.cancel(tapper(w), one.id)
+        for run in list(w.runner.tracked_ids):
+            await w.runner.kill_and_wait(run, reason="kill")
+        await w.idle()
+
+
+many(_the_card_after_steer, (True,), (False,))
 
 
 @case
@@ -528,6 +567,7 @@ async def a_restart_in_between_loses_nothing(w: World) -> None:
 @case
 async def a_held_message_does_not_start_after_a_restart(w: World) -> None:
     [one] = await at_work(w, "the second")
+    one.own.attachments = [{"name": "berths.pdf"}]
     steering.hold(one.id, 0)
     w.store.save()
     await w.crash()
@@ -540,6 +580,7 @@ async def a_held_message_does_not_start_after_a_restart(w: World) -> None:
     check("the thread gives the words back, once",
           len([t for t in w.messenger.shown.values() if t.endswith("It said:\nthe second")]) == 1,
           list(w.messenger.shown.values()))
+    check("and names what has to be added again", w.messenger.says("again: berths.pdf."))
 
 
 @case

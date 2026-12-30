@@ -679,7 +679,7 @@ async def run_instance(
                 if inst.origin in _FINALIZE_ORIGINS:
                     status = finalize_status(result.result_text) or status
             origin_label = _origin_label(inst.origin)
-            prefix = f"{icon.strip()} " if icon else ""
+            prefix = f"{icon} " if icon else ""
             try:
                 await edit_progress(
                     ctx.messenger, handle,
@@ -866,7 +866,7 @@ def killed_words(result: RunResult) -> tuple[str, str, str]:
     when another message takes its place: a plain stop is a stop."""
     if result.kill_reason == "steer":
         return "", "steered", "steered"
-    return "⏹ ", "stopped", "killed"
+    return "⏹", "stopped", "killed"
 
 
 async def edit_progress(

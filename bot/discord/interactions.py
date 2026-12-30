@@ -614,28 +614,30 @@ async def _handle_pending_action(
     only what shows on the card. The message itself is run by whoever waits with it."""
     steer_bot = steering.Bot(bot._store, bot._runner, bot.messenger)
     entry = pending_mod.get(pending_id)
-    can = None
+    lost: tuple[str, ...] = ()
     if entry is not None and action == "steer":
         if entry.steered:
             return  # second tap
-        can = steering.may_interrupt(steer_bot, entry.channel_id, entry.session_id)
-        if can.allowed:
+        lost = steering.may_interrupt(steer_bot, entry.channel_id, entry.session_id).lost
+        # Before the card changes: a tap that is refused has to leave the buttons there.
+        answer = steering.put_first(steer_bot, pending_id)
+        if answer.done and entry.message_id:
             try:
-                if entry.message_id:
-                    await bot.messenger.edit_text(
-                        entry.channel_id, entry.message_id, "Steering current run…", None,
-                    )
+                await bot.messenger.edit_text(
+                    entry.channel_id, entry.message_id, "Steering current run…", None,
+                )
             except Exception:
                 log.debug("Could not edit the queued card", exc_info=True)
-        answer = await steering.send_now(steer_bot, pending_id)
+        if answer.stopping is not None:
+            await asyncio.shield(answer.stopping)
     else:
         answer = await steering.cancel(
             steer_bot, pending_id, actor=person(bot._is_owner(interaction.user.id)))
         if answer.done and answer.entry is not None:
             await copies.cancelled(bot, answer.entry)
     if answer.done:
-        if can and can.lost:
-            await interaction.followup.send("\n".join(can.lost), ephemeral=True)
+        if lost:
+            await interaction.followup.send("\n".join(lost), ephemeral=True)
         return
     if answer.why:
         await interaction.followup.send(answer.why, ephemeral=True)

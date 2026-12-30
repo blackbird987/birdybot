@@ -32,6 +32,13 @@ def pieces(text: str, marker: str = MARKER) -> list[str]:
     return [f"{marker}\n{chunks[0]}", *chunks[1:]] if chunks else []
 
 
+def copy_of(text: str, not_here: list[str], *, files: bool) -> list[str]:
+    """The whole copy of a message from the app. One without words still says where
+    it comes from, above its ``files`` or the lines about those that are ``not_here``."""
+    texts = pieces(text) or ([MARKER] if files or not_here else [])
+    return with_lines(texts, not_here) if not_here else texts
+
+
 def with_lines(texts: list[str], lines: list[str]) -> list[str]:
     """``texts`` with the bot's own ``lines`` under the last one."""
     under = "\n".join(lines)

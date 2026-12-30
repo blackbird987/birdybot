@@ -73,6 +73,7 @@ class Said:
     client_id: str | None = None
     post_ids: list[str] = field(default_factory=list)
     files: list[dict] = field(default_factory=list)
+    not_here: list[str] = field(default_factory=list)  # see ``pending.Own``
     # Stop what runs instead of waiting for it.
     interrupt: bool = False
 
@@ -107,6 +108,7 @@ def own_words(said: Said, prompt: str, tweets: str = "") -> pending.Own:
         client_id=said.client_id,
         post_ids=list(said.post_ids) or [m for m in [said.message_id] if m],
         posted_by_bot=bool(said.post_ids),
+        not_here=list(said.not_here),
     )
 
 

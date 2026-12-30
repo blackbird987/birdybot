@@ -2007,6 +2007,16 @@ def test_purge() -> None:
         check([rows_of(with_files)[n][8] for n in (1, 2, 3)] == ["", "", "an archive"], "and no other event is touched", rows_of(with_files))
         code, _, _ = run_purge(with_files, event=4)
         check(code == purge.DONE and names_in(here) == set(), "a file that is no text goes by the event", names_in(here))
+        (here / f"{alone.id}.txt").write_bytes(log_text)
+        real, looks = purge._matches, []
+
+        def one_event_left(*args):
+            looks.append(args)
+            return real(*args) if len(looks) == 1 else [args]
+        with patched(purge, _matches=one_event_left):
+            code, out, err = run_purge(with_files, secret="PLAIN")
+        check(code == purge.LEFT_OVER and "1 file(s) that belong to no event removed" in out and "the events" in err and names_in(here) == set(),
+              "what is left is an event, and it says so and not that a file stayed", (out, err))
         check(late.id not in json.dumps([list(r) for r in rows_of(with_files)]) and alone.id not in json.dumps([list(r) for r in rows_of(with_files)]),
               "(neither was ever named)")
 

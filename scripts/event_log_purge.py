@@ -342,9 +342,10 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: boo
             if path.stem in alone:
                 with contextlib.suppress(OSError):
                     path.unlink()
-        left += len(_files_that_hold(db.parent / FILES, value))
-        print(f"{len(alone)} file(s) that belong to no event removed" if not left else
-              "A copy of a file could not be removed.")
+        stayed = len(_files_that_hold(db.parent / FILES, value))
+        left += stayed
+        print("A copy of a file could not be removed." if stayed else
+              f"{len(alone)} file(s) that belong to no event removed")
     # Only now: opening and closing the file by hand drops SQLite's lock on it.
     files = _found_in_files(db, value) if value is not None else []
     if left or files:

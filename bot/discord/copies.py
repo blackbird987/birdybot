@@ -10,6 +10,7 @@ gets. When Discord refuses, the thread says so, and that shows in the app too.
 from __future__ import annotations
 
 import logging
+from itertools import zip_longest
 from typing import TYPE_CHECKING, Any
 
 import discord
@@ -42,8 +43,8 @@ async def cancelled(bot: ClaudeBot, entry: PendingPrompt) -> None:
         await _say(bot, entry, STILL_THERE, exc)
 
 
-async def changed(bot: ClaudeBot, entry: PendingPrompt, before: str, now: str, change_id: str) -> None:
-    """Show the new words in Discord. ``before`` is what the posts said."""
+async def changed(bot: ClaudeBot, entry: PendingPrompt, now: str, change_id: str) -> None:
+    """Show the new words in Discord."""
     own = entry.own
     if own is None:
         return
@@ -51,7 +52,7 @@ async def changed(bot: ClaudeBot, entry: PendingPrompt, before: str, now: str, c
         channel = await _channel(bot, entry)
         with event_log.covered():
             if own.posted_by_bot:
-                await _rewrite(bot, channel, entry, before, now)
+                await _rewrite(bot, channel, entry, now)
             else:
                 posts = [await _post(channel, piece) for piece in mirror.pieces(now, mirror.CHANGED)]
                 # These are the owner's words as much as the ones above them.
@@ -60,23 +61,25 @@ async def changed(bot: ClaudeBot, entry: PendingPrompt, before: str, now: str, c
         await _say(bot, entry, STILL_OLD, exc)
 
 
-async def _rewrite(bot: ClaudeBot, channel: Any, entry: PendingPrompt, before: str, now: str) -> None:
+async def _rewrite(bot: ClaudeBot, channel: Any, entry: PendingPrompt, now: str) -> None:
+    """Which posts hold words is read from the posts: after a change there can be
+    words behind the pictures, and a post with only pictures between two with words."""
     own = entry.own
-    posts, pieces = list(own.post_ids), mirror.pieces(now)
-    # Of the posts, the last ones can be pictures alone. They stay as they are.
-    worded = min(len(posts), max(1, len(mirror.pieces(before))))
-    for at, post in enumerate(posts[:worded]):
-        if at < len(pieces):
-            await _message(channel, post).edit(content=pieces[at], allowed_mentions=discord.AllowedMentions.none())
-        elif own.attachments and at == worded - 1:
-            # The first pictures are in the post with the last words.
-            await _message(channel, post).edit(content="")
+    shown = [post for post in [await _look_up(channel, id_) for id_ in own.post_ids] if post]
+    worded = [post for post in shown if post.content]
+    texts = mirror.copy_of(now, own.not_here, files=any(post.attachments for post in shown))
+    before = list(own.post_ids)
+    for post, text in zip_longest(worded, texts):
+        if post is None:
+            own.post_ids.append(await _post(channel, text))
+        elif text is not None:
+            await post.edit(content=text, allowed_mentions=discord.AllowedMentions.none())
+        elif post.attachments:
+            await post.edit(content="")
         else:
-            await _delete(channel, post)
-            own.post_ids.remove(post)
-    more = [await _post(channel, piece) for piece in pieces[worded:]]
-    if more and own.client_id:
-        own.post_ids += more
+            await _delete(channel, str(post.id))
+            own.post_ids.remove(str(post.id))
+    if own.client_id and own.post_ids != before:
         bot._store.put_app_send(own.client_id, entry.channel_id, own.post_ids)
 
 
@@ -85,13 +88,16 @@ async def _channel(bot: ClaudeBot, entry: PendingPrompt) -> Any:
     return bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
 
 
-def _message(channel: Any, message_id: str) -> Any:
-    return channel.get_partial_message(int(message_id))
+async def _look_up(channel: Any, message_id: str) -> Any | None:
+    try:
+        return await channel.fetch_message(int(message_id))
+    except discord.NotFound:
+        return None  # somebody deleted it
 
 
 async def _delete(channel: Any, message_id: str) -> None:
     try:
-        await _message(channel, message_id).delete()
+        await channel.get_partial_message(int(message_id)).delete()
     except discord.NotFound:
         pass  # somebody did that already
 

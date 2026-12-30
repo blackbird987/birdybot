@@ -84,8 +84,12 @@ async def read_reboot_note(notifier: NotificationService) -> dict | None:
 async def _give_back(messenger, p: PendingPrompt) -> None:
     """A message the restart caught while its words were being changed. Neither the
     old words nor the new ones run by themselves, so the thread gets the old ones."""
-    text = ("The bot restarted while you were changing this message, so it was not sent. "
-            f"It said:\n{p.own.words if p.own else p.prompt_text}")
+    words = p.own.words if p.own else p.prompt_text
+    text = "The bot restarted while you were changing this message, so it was not sent."
+    if names := [str(a.get("name")) for a in (p.own.attachments if p.own else []) if a.get("name")]:
+        text += f" Add what came with it again: {', '.join(names)}."
+    if words:
+        text += f" It said:\n{words}"
     try:
         if p.message_id:
             await messenger.edit_text(p.channel_id, p.message_id, "Not sent, see below.", None)

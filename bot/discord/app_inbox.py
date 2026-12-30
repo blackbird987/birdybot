@@ -516,7 +516,7 @@ class AppInbox(AppClosing):
             | ({"pictures": kept} if kept else {})
             | ({"env_summary": words.env_summary} if words.env_summary else {}),
         )
-        self._start_turn(self._run(send, client_id, channel, words, message_ids, prompt, paths, names))
+        self._start_turn(self._run(send, client_id, channel, words, message_ids, not_here, prompt, paths, names))
         return SENT
 
     async def _post(self, channel: Any, text: str, uploads: Sequence[_Upload],
@@ -524,9 +524,7 @@ class AppInbox(AppClosing):
         """The Discord copy: all of it or none of it. What was added comes with the
         last words, and only a message without any words starts with it. The lines
         in ``not_here`` are about files that are not in it."""
-        texts = mirror.pieces(text) or ([mirror.MARKER] if uploads or not_here else [])
-        if not_here:
-            texts = mirror.with_lines(texts, list(not_here))
+        texts = mirror.copy_of(text, list(not_here), files=bool(uploads))
         packs = [[discord.File(io.BytesIO(u.data), u.name) for u in pack] for pack in pack_messages(uploads)]
         posts: list[tuple[str, list[discord.File]]] = [(piece, []) for piece in texts]
         if packs:
@@ -553,7 +551,8 @@ class AppInbox(AppClosing):
         return [str(message.id) for message in posted]
 
     async def _run(self, send: _Send, client_id: str, channel: Any, words: _Words,
-                   message_ids: list[str], prompt: str, paths: list[str], names: Sequence[str]) -> None:
+                   message_ids: list[str], not_here: list[str], prompt: str, paths: list[str],
+                   names: Sequence[str]) -> None:
         lookup = self._bot._forums.thread_to_project(send.thread_id)
         if lookup is None:  # deleted while this was on its way
             raise LookupError("the thread is gone")
@@ -562,7 +561,7 @@ class AppInbox(AppClosing):
                 channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
                 access=OWNER, text=prompt, note=send.note, image_paths=paths,
                 typed=words.typed, spoken=words.spoken, message_id=message_ids[0], logged=True,
-                client_id=client_id, post_ids=message_ids, interrupt=send.interrupt,
+                client_id=client_id, post_ids=message_ids, not_here=not_here, interrupt=send.interrupt,
                 env_summary=words.env_summary,
                 files=[{"name": name, "size": len(p.data), "kind": "picture"}
                        for name, p in zip(names, send.pictures)] + [f.said for f in send.files],
@@ -625,11 +624,9 @@ class AppInbox(AppClosing):
         tweets = plain.removesuffix(words)
         if self._stopping:
             raise NotSent("unavailable")
-        entry = pending.get(message)
-        before = entry.own and (entry.own.marked or entry.own.words) if entry else None
         with self._stored(client_id, send.thread_id):
             entry = self._steered(send.thread_id, "change", message, steering.change(message, words, tweets))
-        self._start_turn(copies.changed(self._bot, entry, before or "", words, client_id))
+        self._start_turn(copies.changed(self._bot, entry, words, client_id))
         return SENT
 
     async def _never_changed(self, entry: pending.PendingPrompt) -> None:

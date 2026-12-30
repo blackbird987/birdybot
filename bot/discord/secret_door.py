@@ -1120,8 +1120,8 @@ async def screen_app(
     Returns what to go on with (``text``, ``transcripts`` by the clip's place, and
     ``sanitized`` by a file's id), or None when it is now on hold: the owner settles
     that in Discord or in the app (``app_question``, by ``app_id``), one question after
-    the other, and ``resume`` or ``on_drop`` is called once. Anything raised means nothing may be
-    sent, and ``Unreadable`` says why in words for the owner.
+    the other, and ``resume`` or ``on_drop`` is called once. Anything raised means
+    nothing may be sent, and ``Unreadable`` says why in words for the owner.
     """
     # Every scan before anything is done about one: a scan that raises must not
     # leave a key stored or a line posted.
@@ -1145,7 +1145,9 @@ async def screen_app(
     asks = _open_asks(typed)
     door.text = await _take_certain(text, typed, is_owner, report, channel_id)
     for file_id, findings in bodies.items():
-        asks.extend(a for a in _open_asks(findings) if a.value not in {x.value for x in asks})
+        # One question for a value, also when it is in two places.
+        known = {a.value for a in asks}
+        asks += [a for a in _open_asks(findings) if a.value not in known]
         door.sanitized[file_id] = await _take_certain(
             door.sanitized[file_id], findings, is_owner, report, channel_id,
         )

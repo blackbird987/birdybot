@@ -401,7 +401,7 @@ def may_interrupt(bot: Bot, thread_id: str, session_id: str | None) -> Interrupt
         lost.append(f"{name} ends at {step.replace('_', ' ')} and does not go on by itself.")
     if any(thread_id in inst.spawn_dispatched_thread_ids and not inst.spawn_wave_released
            for inst in store.list_instances(all_=True)):
-        lost.append("Another session waits for this one and gets told that it was stopped.")
+        lost.append("Another session waits for this one, and gets what it does after your message instead.")
     lock = _channel_locks.get(thread_id)
     if lock is not None and lock.holder is not None and lock.holder.source == "wake":
         lost.append("The check it is doing now is not done again.")

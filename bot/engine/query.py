@@ -425,15 +425,15 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
 
         # Update thinking message to show completion
         elapsed_str = format_elapsed(asyncio.get_event_loop().time() - start_time)
-        shown = ("✅ ", "done", "finished")
+        shown = ("✅", "done", "finished")
         if result.killed_intentionally:
             shown = lifecycle.killed_words(result)
         elif result.is_error:
-            shown = ("❌ ", "done", "failed")
+            shown = ("❌", "done", "failed")
         icon, word, state = shown
         try:
             await lifecycle.edit_progress(
-                ctx.messenger, handle, f"{icon}{escaped} {word} ({elapsed_str})",
+                ctx.messenger, handle, f"{icon} {escaped} {word} ({elapsed_str})".lstrip(),
                 state, inst.id,
             )
         except Exception:

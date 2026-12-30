@@ -220,8 +220,9 @@ new one may stop what runs.
   button has none.
 - **Discord follows after the answer** (`bot/discord/copies.py`): the bot's own posts are
   edited or deleted, and what somebody typed in Discord stays, with the new words in a post
-  under it. When Discord refuses, a line in the thread says so. What the session gets does
-  not depend on any of it.
+  under it. Which posts hold words is read from Discord and never counted from the old text:
+  a long message has several, and posts with only pictures among them. When Discord refuses,
+  a line in the thread says so. What the session gets does not depend on any of it.
 
 ## Mode, effort and model: rules that must hold
 
