@@ -228,6 +228,8 @@ restart.
 - What the new version already did in its short life stays done.
 - The start check does not connect. An error in what Discord is asked at the start is the
   launcher's to catch.
+- The start check looks up every name that is imported (`from bot.x import name`), not one that
+  is only reached through its module (`x.name`). That one fails when the line runs.
 - A state that both versions can read and that is wrong in what it says is not seen.
 
 ## Harnesses
