@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.72, A run that cannot get stuck (2026-12-30)
+
 ### Added
 - **The bot goes back to its last good version when a new one does not start.** After three failed starts in a row, or at once when the new version cannot read what the old one can, the last version that ran well for ten minutes takes over, with the same sessions and threads. It says so in The Ark and in the thread that asked for the restart, with the reason. Nothing in the checkout is changed, and a repaired version starts at the next restart. A late disk, an outage of Discord, a power cut and a normal restart do not count as failed.
 - **A new version is tried before the restart.** It starts next to the running bot on a copy of the state and has to find every project, session and thread. If it cannot, there is no restart, no session is stopped for it, and the session that asked gets the reason.
