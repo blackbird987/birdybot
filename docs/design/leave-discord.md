@@ -88,10 +88,22 @@ scripted push service receives and decrypts the test ping. Then the owner's two 
    `app_actions._on_offer` does.
 3. **A first post to Discord that fails** leaves the run marked as working for ever (`query.py` around 466,
    `step_spawn.py` around 322 and 420). The run goes on, or ends as failed, but never stays.
+4. **A restart request belongs to the thread that wrote it.** `lifecycle.check_reboot_request` gives it the thread of
+   whichever session ends first after the file is there. On 30 December the note of this run came back in another
+   project's thread that way. Until this is in, the one who asks writes `channel_id` and `platform` into the file itself,
+   which the bot keeps.
+5. **A restart does not hold everything for hours.** On 30 December new work was held from 01:03 to 04:01 for one long
+   build. Six other chains stood still between two steps and a message the owner typed waited 23 minutes. While a long run
+   is still going, what the owner types is answered as usual. After about 45 minutes of holding, what still runs is
+   stopped and goes on by itself after the start, the way a cut-off run does since v0.102.68. A run whose own job in the
+   background would be lost with it is the hard case: decide it in the build. First read in the log how the three runs did
+   that the freeze of 29 December cut off. Until this is in: as few restarts as possible, one for builds that land close
+   together.
 
 Done when: a version that crashes, one that hangs and one that cannot read the state each end with the old version up and
 the state file whole, in a scratch folder with a stand-in for systemd's part. Then once by hand on the live unit, only
-its settings read back, no crash provoked.
+its settings read back, no crash provoked. A request written while another session ends first comes back to its writer, and a
+run that outlasts the wait goes on after the start without a word from the owner.
 
 ## Build 2. A list that's right, and quick to work through
 
