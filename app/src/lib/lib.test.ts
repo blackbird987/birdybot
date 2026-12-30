@@ -192,7 +192,7 @@ describe("the sample client pages like the server will", () => {
 
 describe("a line under a notice", () => {
   const notice = (kind: string, title: string, detail: string): WaitingItem => ({
-    key: kind, kind, repo: "harbor", thread_id: null, title, detail, since: null, back_at: null, hidden: false,
+    key: kind, kind, repo: "harbor", thread_id: null, title, detail, since: null, back_at: null, target: null, hidden: false,
     actions: [], stamp: null, busy: false, about: [],
   });
 

@@ -83,11 +83,16 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
     if not in_flight:
         can |= _next_step(cap, runs)
         if not wait:
-            # A check without news leaves what is on the screen, so also what Close is about.
-            last = next((r for r in runs if not r.nothing_new), None)
-            can["close"] = last.id if last else tid
+            can["close"] = close_target(runs, tid)
     left = (cap.recaps.get(tid) or {}).get("open_items") or ()
     return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), answers)
+
+
+def close_target(runs: Iterable[Run], tid: str) -> str:
+    """What a Close is about: the last answer that somebody could read. ``runs``
+    are those of the thread's session, newest first. A check without news leaves
+    what is on the screen, so also this."""
+    return next((r.id for r in runs if not r.nothing_new), tid)
 
 
 # Why a session stays as it is, in words for the owner.

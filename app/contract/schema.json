@@ -47,6 +47,13 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Goes back when its session is closed from a list, see `ToClose`. Null where there is no session."
+        },
         "actions": {
           "type": "array",
           "items": {
@@ -83,6 +90,7 @@
         "since",
         "back_at",
         "hidden",
+        "target",
         "actions",
         "about",
         "stamp",
@@ -218,6 +226,13 @@
           "type": "boolean",
           "description": "Its repo is hidden."
         },
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Goes back when its session is closed from a list, see `ToClose`. Null where there is no session."
+        },
         "actions": {
           "type": "array",
           "items": {
@@ -263,6 +278,7 @@
         "repo",
         "since",
         "stamp",
+        "target",
         "thread_id",
         "title",
         "until",
@@ -629,6 +645,10 @@
           ],
           "description": "Since when. The one pinned first goes on top."
         },
+        "target": {
+          "type": "string",
+          "description": "Goes back when it is closed from a list, see `ToClose`."
+        },
         "parent": {
           "anyOf": [
             {
@@ -649,6 +669,7 @@
         "last_activity_at",
         "pinned",
         "pinned_at",
+        "target",
         "parent"
       ],
       "additionalProperties": false
@@ -4757,7 +4778,7 @@
         },
         "target": {
           "type": "string",
-          "description": "What its `close` was offered for."
+          "description": "What its `close` was offered for, or the `target` of its row."
         },
         "confirmed": {
           "type": "boolean",

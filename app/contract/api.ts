@@ -23,6 +23,8 @@ export interface WaitingItem {
   back_at: number | null;
   /** Its repo is hidden. */
   hidden: boolean;
+  /** Goes back when its session is closed from a list, see `ToClose`. Null where there is no session. */
+  target: string | null;
   /**
    * What can be done about it from here. Only for what is not a session: what can
    * be done to one is in its `ThreadActions`.
@@ -197,6 +199,8 @@ export interface ThreadSummary {
   pinned: boolean;
   /** Since when. The one pinned first goes on top. */
   pinned_at: number | null;
+  /** Goes back when it is closed from a list, see `ToClose`. */
+  target: string;
   parent: ParentLink | null;
 }
 
@@ -785,7 +789,7 @@ export interface CloseRequest {
 
 export interface ToClose {
   thread: string;
-  /** What its `close` was offered for. */
+  /** What its `close` was offered for, or the `target` of its row. */
   target: string;
   /** The owner was told that its branch is still open. Without it such a session stays. */
   confirmed?: boolean;

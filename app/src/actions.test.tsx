@@ -115,7 +115,7 @@ const wake: RestingItem = {
   since: NOW - 600, until: NOW + 1200, count: 0, can: ["start_now", "stop_waiting"],
 };
 const item = (kind: string, change: Partial<WaitingItem> = {}): WaitingItem => ({
-  kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, hidden: false,
+  kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, target: null, hidden: false,
   actions: [], about: [], stamp: null, busy: false, ...change,
 });
 

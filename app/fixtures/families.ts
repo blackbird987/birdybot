@@ -16,7 +16,7 @@ export const thread = (
   more: Partial<Pick<ThreadSummary, "pinned" | "pinned_at" | "parent">> = {},
 ): ThreadSummary => ({
   id: fakeId(n), title, repo, state, last_line: lastLine, last_activity_at: last,
-  pinned: false, pinned_at: null, parent: null, ...more,
+  pinned: false, pinned_at: null, target: `q-${n}`, parent: null, ...more,
 });
 
 /** Its page holds an answer with everything an answer can hold. */

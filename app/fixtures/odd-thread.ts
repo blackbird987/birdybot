@@ -90,6 +90,7 @@ export const oddThread: ThreadResponse = {
     last_activity_at: minutesAgo(530),
     pinned: false,
     pinned_at: null,
+    target: "q-318",
     parent: null,
   },
   events: r.events,

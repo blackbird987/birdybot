@@ -1,7 +1,8 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, use, useId } from "react";
 import type { LiveSession, Outcome, RestingItem, SnoozedItem, WaitingItem } from "../../contract";
 import { useData } from "../lib/data";
 import { backWhen } from "../lib/later";
+import { listOf, PickContext, type Picked, PickListContext, useFrozen } from "../lib/picking";
 import { restText } from "../lib/resting";
 import { askedAt, type Entry, type Groups, noticesText, restingText, workingText } from "../lib/sessions";
 import { noticeText, waitingText } from "../lib/waiting";
@@ -14,6 +15,7 @@ import { More } from "./more";
 import { FoldArrow, Slide, Unfold, useFold } from "./motion";
 import { NotSent, useStuck } from "./not-sent";
 import { Panel, Section } from "./panel";
+import { SelectButton } from "./picking";
 import { Row, type RowProps, type RowTo, startedElsewhere } from "./row";
 import { type Status, statusOf, StatusIcon, waitingStatus } from "./status";
 
@@ -35,8 +37,8 @@ const saying = (to: RowTo, of: Member, text: string): string =>
 /** The session that asks can be put off, and in a family that is only the one member. */
 const asking = ({ thread_id: id, title }: WaitingItem): PutOff | null => (id === null ? null : { id, title, until: null, short: false });
 
-/** How an entry reads as a row. */
-export function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
+/** How an entry reads as a row. One that works or goes on by itself can not be closed or put off, so it is not one to pick. */
+export function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> & { pick?: Picked } {
   const { waiting: [item, ...more], live, resting, family, thread } = entry;
   const from = family ? null : startedElsewhere(thread);
   if (item) {
@@ -44,6 +46,7 @@ export function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
     const member = family !== null && item.thread_id !== family.parent.id;
     const said = waitingText(item, now);
     const session = asking(item);
+    const { thread_id: id, title, target } = item;
     return {
       status: waitingStatus(item.kind),
       to: member ? { id: item.thread_id, title: item.title, repo: item.repo } : about(entry, item),
@@ -51,6 +54,7 @@ export function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
       time: askedAt(entry),
       from: member ? family.parent : from,
       side: session && <LaterButton session={session} className="-my-2 -me-3" />,
+      ...(id !== null && target !== null && { pick: { id, title, target } }),
     };
   }
   const own = (s: Member) => s.thread_id === family?.parent.id;
@@ -80,18 +84,28 @@ export function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
     line: shown?.last_line,
     time: shown?.last_activity_at,
     from,
+    ...(shown && { pick: { id: shown.id, title: shown.title, target: shown.target } }),
   };
 }
 
-/** One entry in its own panel, with its family under it. */
-const EntryPanel = ({ entry, children }: { entry: Entry; children: ReactNode }) => (
-  <Slide>
-    <Panel>
-      {children}
-      {entry.family && <FamilyFold family={entry.family} />}
-    </Panel>
-  </Slide>
-);
+/** One entry in its own panel, with its family under it. That is left alone while you pick. */
+function EntryPanel({ entry, children }: { entry: Entry; children: ReactNode }) {
+  const list = use(PickListContext);
+  const at = use(PickContext).now?.at;
+  const picking = list !== null && at === list;
+  return (
+    <Slide>
+      <Panel>
+        {children}
+        {entry.family && (
+          <div inert={picking} className={picking ? "opacity-40" : undefined}>
+            <FamilyFold family={entry.family} />
+          </div>
+        )}
+      </Panel>
+    </Slide>
+  );
+}
 
 /** As rows. Those next to each other share a panel, a family has its own. */
 export function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string | undefined }) {
@@ -279,7 +293,9 @@ const Lines = ({ children }: { children: ReactNode }) => <div className="space-y
 export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }) {
   const { inbox, working, resting, pinned, snoozed, notices, outcomes } = groups;
   const now = useData().now();
-  const stuck = useStuck(here);
+  const list = listOf(here);
+  // The groups are kept as they were by who has the whole answer.
+  const stuck = useFrozen(list, useStuck(here));
   const heading = useId();
   const line = (name: string, status: Status, title: string, entries: readonly Entry[]) =>
     entries.length > 0 && (
@@ -290,7 +306,7 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
       </Folded>
     );
   return (
-    <>
+    <PickListContext value={list}>
       <NotSent messages={stuck} />
       <Lines>
         {line("working", statusOf("running"), workingText(working), working)}
@@ -308,6 +324,7 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
             <h2 id={heading} className="sr-only">
               Inbox
             </h2>
+            <SelectButton list={list} />
             <More name="inbox" items={inbox} first={INBOX_ROWS}>
               {(shown) => <EntryRows entries={shown} here={here} />}
             </More>
@@ -316,6 +333,7 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
       )}
       {here !== undefined && pinned.length > 0 && (
         <Section title="Pinned" count={pinned.length}>
+          {inbox.length === 0 && <SelectButton list={list} />}
           <More name="pinned" items={pinned} first={ROWS}>
             {(shown) => <EntryRows entries={shown} here={here} />}
           </More>
@@ -330,6 +348,6 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
           </Folded>
         </Lines>
       )}
-    </>
+    </PickListContext>
   );
 }

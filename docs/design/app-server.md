@@ -375,7 +375,9 @@ one session or many, and answers `{closed, stayed: [{thread, title, why}], undo_
 3. **Each session is asked again as with every tap** (`offers.why_open`), with no await up
    to the store. With several, one that works, goes on by itself or has a branch that is not
    merged stays open and is named with the reason. One alone may be `confirmed`, because the
-   app asked first. Open items on an end card do not keep a session open.
+   app asked first. Open items on an end card do not keep a session open. The `target` of
+   each comes with the lists (`offers.close_target`), so picking several needs no extra
+   request, and it stays the same through a check that found nothing new.
 4. **No timer per close.** The groups are in `platform_state["discord"]["closings"]`, and the
    loop that saves every 60 seconds looks for one whose minute is over. That is a task of its
    own and never two at once, so a slow Discord cannot hold up a save. It waits until the bot

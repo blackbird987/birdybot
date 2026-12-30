@@ -161,10 +161,12 @@ export type Direction = "forward" | "back" | "replace";
 interface Entry {
   at: number;
   from: string | null;
+  /** Not another page: something that is on at this one, and that Back ends. See `addStep`. */
+  step?: true;
 }
 const entry = (): Entry | null => {
   const state = history.state as Partial<Entry> | null;
-  return typeof state?.at === "number" ? { at: state.at, from: state.from ?? null } : null;
+  return typeof state?.at === "number" ? { at: state.at, from: state.from ?? null, ...(state.step && { step: true }) } : null;
 };
 
 /** Where we were before the change that is coming in. */
@@ -174,7 +176,8 @@ let drawAs: Direction | null = null;
 
 /** Goes to another address without leaving the current one behind. */
 export function replaceAddress(href: string, direction: Direction = "replace"): void {
-  history.replaceState(history.state, "", href);
+  const now = entry();
+  history.replaceState(now && { at: now.at, from: now.from }, "", href);
   drawAs = direction;
   window.dispatchEvent(new Event("hashchange"));
 }
@@ -191,6 +194,17 @@ export function closeTo(href: string): void {
   else replaceAddress(href);
 }
 
+/** For something on this page that Back should end, without another address: that is a `popstate` and no `hashchange`. */
+export function addStep(): void {
+  here = { at: here.at + 1, hash: window.location.hash };
+  history.pushState({ at: here.at, from: here.hash || homeHref(), step: true } satisfies Entry, "");
+}
+
+/** It ended some other way, so Back has nothing left to do here. */
+export function dropStep(): void {
+  if (entry()?.step) history.back();
+}
+
 /** Notes where in the history we are now, and how we got here. */
 function arrive(): Direction {
   const before = here;
@@ -201,6 +215,8 @@ function arrive(): Direction {
   here = { at, hash: window.location.hash };
   const direction = drawAs ?? (at === before.at ? "replace" : at > before.at ? "forward" : "back");
   drawAs = null;
+  // Back on a page where something was on when you left it. It is not on any more.
+  if (known?.step && direction === "back") history.back();
   return direction;
 }
 
@@ -238,11 +254,18 @@ export function useAddress(): Address {
   useEffect(() => {
     if (!entry()) history.replaceState({ at: 0, from: null } satisfies Entry, "");
     here = { at: entry()?.at ?? 0, hash: window.location.hash };
+    // The page was loaded again while something was on.
+    dropStep();
     // A swipe back is drawn by the browser itself. A second animation on top
     // of that would show the page change twice.
     let drawn = false;
     const onPop = (event: PopStateEvent) => {
       drawn = event.hasUAVisualTransition ?? false;
+      // The end of a step. The address is the same, so nothing else is going to say so.
+      if (window.location.hash === here.hash) {
+        here.at = entry()?.at ?? here.at;
+        drawn = false;
+      }
     };
     const onChange = () => {
       const next = takeAddress();

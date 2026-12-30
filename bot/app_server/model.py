@@ -130,6 +130,10 @@ class World:
         self._bodies = bodies
         self._usage = usage or []
         self._run_by_id = {r.id: r for r in cap.runs}
+        self._runs_of: dict[str, list[Run]] = {}    # newest first, by session
+        for run in cap.runs:
+            if run.session_id:
+                self._runs_of.setdefault(run.session_id, []).append(run)
         self._titles: dict[str, str] = {}
         self._lines: dict[str, str] = {}
         self._families: dict[str, dict] = {}
@@ -412,6 +416,9 @@ class World:
                 line = plain_line(record.summary, LINE_CHARS)
             self._lines[tid] = line
 
+    def _target(self, tid: str) -> str:
+        return offers.close_target(self._runs_of.get(self._threads[tid].session_id or "", ()), tid)
+
     def _summary(self, tid: str) -> dict:
         self._load_lines([tid])
         up = self._up.get(tid)
@@ -419,7 +426,7 @@ class World:
             "id": tid, "title": self.title(tid), "repo": self._repo_of(tid),
             "state": self._states[tid], "last_line": self._lines[tid],
             "last_activity_at": self._activity[tid],
-            "pinned": tid in self._pinned, "pinned_at": self._pinned.get(tid),
+            "pinned": tid in self._pinned, "pinned_at": self._pinned.get(tid), "target": self._target(tid),
             "parent": None if up is None else {
                 "thread_id": up, "title": self.title(up), "repo": self._repo_of(up),
                 "link": "spawn" if self._threads[tid].parent_thread_id else "branch",
@@ -442,6 +449,7 @@ class World:
             "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
             "detail": plain_line(item.detail, LINE_CHARS),
             "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
+            "target": self._target(tid) if tid in self._threads else None,
         } | self._item_offer(item.key)
 
     def _item_offer(self, key: str) -> dict:

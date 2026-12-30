@@ -2181,9 +2181,18 @@ async def test_closing() -> None:
             async def waiting_ones() -> set[str]:
                 return {i["thread_id"] for i in (await phone.get("home"))[1]["waiting"]}
 
+            rows = [(i["thread_id"], i["target"]) for i in (await phone.get("home"))[1]["waiting"]]
+            asks = [(tid, target) for tid, target in rows if tid]
+            check({t["turn"], t["question"]} <= {tid for tid, _ in asks} and all(target is None for tid, target in rows if not tid),
+                  "every session in the list says what closing it is about, and what is no session does not", rows)
+            for tid, target in asks:
+                can = (await phone.get(f"threads/{tid}"))[1]["actions"]["can"]
+                check(can.get("close") in (None, target), "and it is what the session itself offers", (tid, target, can))
+            listed = dict(asks)
+
             to, undo = "sessions/close", "sessions/close/undo"
             turn, question, held, busy = t["turn"], t["question"], t["act_held"], t["busy_child"]
-            threads = [{"thread": tid, "target": await close_of(name)} for name, tid in (("turn", turn), ("question", question), ("act_held", held))]
+            threads = [{"thread": tid, "target": listed.get(tid) or await close_of(name)} for name, tid in (("turn", turn), ("question", question), ("act_held", held))]
             threads.append({"thread": busy, "target": "q-1"})
             body = {"id": "close-0000000001", "threads": threads}
             for path in (to, undo):
@@ -3049,6 +3058,7 @@ async def test_nothing_new() -> None:
         check(row["since"] == NOW - 100 * MIN and "three nearest" in before._summary(asks)["last_line"],
               "the question is as old as it was, and still the last line", (row, before._summary(asks)))
         can = before.thread(asks, EventReader(s.log_file).page(asks))["actions"]
+        check(row["target"] == before._summary(asks)["target"] == "q-50", "nor does what closing it is about change", row)
         check("q-50" in json.dumps(can) and "q-51" not in json.dumps(can), "and no button is about the check", can)
 
         # The verdict comes after what it is about, so a reader can have read that already.

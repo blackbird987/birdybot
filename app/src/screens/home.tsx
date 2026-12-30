@@ -11,6 +11,7 @@ import { TabLink, Tabs } from "../components/tabs";
 import { fullestWeek, UsageAccount } from "../components/usage";
 import { useData, useHome } from "../lib/data";
 import { layOverHome } from "../lib/overlay";
+import { INBOX_LIST, useFrozen } from "../lib/picking";
 import { devicesHref, homeHref, type HomeView, projectsHref, type Sample } from "../lib/router";
 import { emptyInbox, groupSessions, noticesText } from "../lib/sessions";
 import { useSidebar } from "../lib/wide";
@@ -63,8 +64,9 @@ function Apart({ home }: { home: HomeResponse }) {
   );
 }
 
-function Inbox({ home }: { home: HomeResponse }) {
+function Inbox({ home: answer }: { home: HomeResponse }) {
   useNewOrder();
+  const home = useFrozen(INBOX_LIST, answer);
   const groups = groupSessions(home);
   const empty = emptyInbox(groups, useStuck().length);
   return (

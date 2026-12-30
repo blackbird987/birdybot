@@ -11,7 +11,7 @@ import {
 
 const thread = (id: string, state: ThreadState = "completed", more: Partial<ThreadSummary> = {}): ThreadSummary => ({
   id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW,
-  pinned: false, pinned_at: null, parent: null, ...more,
+  pinned: false, pinned_at: null, target: `q-${id}`, parent: null, ...more,
 });
 const child = (id: string, round: number | null, state?: ThreadState, repo = "harbor"): ThreadSummary => {
   const link: ParentLink["link"] = round === null ? "branch" : "spawn";
@@ -19,7 +19,7 @@ const child = (id: string, round: number | null, state?: ThreadState, repo = "ha
 };
 const waits = (threadId: string | null, kind: string, ago = 60): WaitingItem => ({
   kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "",
-  since: NOW - ago, back_at: null, hidden: false, actions: [], about: [], stamp: null, busy: false,
+  since: NOW - ago, back_at: null, target: null, hidden: false, actions: [], about: [], stamp: null, busy: false,
 });
 const runs = (threadId: string, ago = 60, headline = ""): LiveSession => ({
   instance_id: `q-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, headline, activity: "",

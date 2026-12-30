@@ -440,6 +440,16 @@ strip was recorded.
   from what the device knows already, is chosen once and does not change under a finger,
   and is not there when nothing waits. The app never goes there by itself. Such a note
   stays 10 seconds.
+- **Several at once.** Hold a row of the inbox or of a project for half a second and it is
+  picked, and from then on a tap picks. "Select" above the list does the same for a mouse or
+  a keyboard, and every row is a checkbox then. The bar at the bottom has how many,
+  Later, Close and Cancel, and it all goes in one request with one Undo.
+  - Only what asks for the owner, or is pinned and quiet, can be picked. What works, waits
+    for a time or is not a session is dimmed and does nothing.
+  - The list stands still while you pick, and is up to date again right after.
+  - Back and Escape end the picking first, and so does another page. Nothing is kept of it.
+  - A finger that moves scrolls and picks nothing. The click after holding does nothing,
+    and the browser's own menu stays away from a finger, not from a mouse.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
   (09:00), each with the time it means, in the time of the phone, a time of your own up to
   14 days ahead, and "When my list is short": then it comes back one at a time once 3 things

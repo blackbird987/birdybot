@@ -2,6 +2,7 @@ import { type ReactNode, use, useCallback, useEffect, useRef, useState } from "r
 import { GlideScope, PageMotion } from "./components/motion";
 import { NoteScope } from "./components/note";
 import { UnknownRoute } from "./components/page";
+import { PickBar, PickScope } from "./components/picking";
 import { Sidebar } from "./components/sidebar";
 import { buttonVariants } from "./components/ui/button";
 import { HomeContext, useAskHome } from "./lib/data";
@@ -119,13 +120,16 @@ function Frame({ route, children }: { route: Route; children: ReactNode }) {
     <HomeContext value={home}>
       <NoteScope at={route.page === "thread" ? route.id : null}>
         {(note) => (
-          <div className={sidebar ? "flex" : undefined}>
-            {list}
-            <div ref={column} className="min-w-0 flex-1 outline-none">
-              <PageMotion key={address}>{children}</PageMotion>
-              {note}
+          <PickScope>
+            <div className={sidebar ? "flex" : undefined}>
+              {list}
+              <div ref={column} className="min-w-0 flex-1 outline-none">
+                <PageMotion key={address}>{children}</PageMotion>
+                <PickBar />
+                {note}
+              </div>
             </div>
-          </div>
+          </PickScope>
         )}
       </NoteScope>
     </HomeContext>

@@ -123,6 +123,7 @@ export const mainThread: ThreadResponse = {
     last_activity_at: minutesAgo(1),
     pinned: false,
     pinned_at: null,
+    target: "q-317",
     parent: branched(BOOKLET),
   },
   events: r.events,

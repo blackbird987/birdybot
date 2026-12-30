@@ -17,6 +17,7 @@ import { TabLink, Tabs } from "../components/tabs";
 import { type Loaded, useData, usePaged, useRepo } from "../lib/data";
 import { shortAgo } from "../lib/format";
 import { layOver, type OnItsWay } from "../lib/overlay";
+import { listOf, useFrozen } from "../lib/picking";
 import { liveHref, repoHref, type Tab } from "../lib/router";
 import { emptyInbox, groupSessions } from "../lib/sessions";
 import { cn } from "../lib/utils";
@@ -145,7 +146,8 @@ function activeIn(page: RepoResponse) {
   return { groups, active: new Set([...shown, ...quiet]) };
 }
 
-function Repo({ page }: { page: RepoResponse }) {
+function Repo({ page: answer }: { page: RepoResponse }) {
+  const page = useFrozen(listOf(answer.repo.name), answer);
   const { repo, branches, archive, live_page: live } = page;
   const { groups, active } = activeIn(page);
   const stuck = useStuck(repo.name).length;

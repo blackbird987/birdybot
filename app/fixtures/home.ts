@@ -87,6 +87,7 @@ export const summaries: ThreadSummary[] = [
       last_activity_at: w.since ?? NOW,
       pinned: w.title === "Ferry times in spring",
       pinned_at: w.title === "Ferry times in spring" ? daysAgo(9) : null,
+      target: w.target!,
       parent: w.title === "Moon phase on the chart" ? branched(BOOKLET) : null,
     })),
   ...resting.filter(({ why }) => why !== "others").map(({ thread_id, repo, title, what, since }) =>

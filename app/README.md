@@ -76,14 +76,14 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   something was not sent, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
   `later.ts` when "tonight" is, `next.ts` finds what comes next in the inbox, `several.ts`
-  names the sessions that stayed, `shell.ts` knows whether the page runs in an installed app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
+  names the sessions that stayed, `picking.ts` picks rows and tells holding one from scrolling, `shell.ts` knows whether the page runs in an installed app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
   page until somebody taps the button, `newest.ts` says what in a session is worth coming
   back for, `gallery.ts` which pictures go together and what each one is called, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
   `notifications.ts` starts the worker, turns pings on
   and says what is true about them on this device, `worker.ts` reads what the worker wrote
   down, `note.ts` holds the short note at the bottom, `pages.ts` is the small memory that makes
-  going back instant, `router.ts` the addresses. `live.ts` says how old a result is and
+  going back instant, `router.ts` the addresses, and the one step back that ends the picking. `live.ts` says how old a result is and
   `chart.ts` works out where the bars and lines of a chart go.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
@@ -99,7 +99,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `later.tsx` the menu to put a session off, `not-sent.tsx` what did not get out,
   `entries.tsx` the list itself and the thin lines above it, `sidebar.tsx` that list next to
   a page on a computer. `projects.tsx` the projects on home, which open in their place, and
-  `tabs.tsx` the switch above a page with sides. `sheet.tsx` is what slides up from the bottom, for every menu here,
+  `tabs.tsx` the switch above a page with sides. `picking.tsx` is the bar and the button for
+  picking several. `sheet.tsx` is what slides up from the bottom, for every menu here,
   `settings.tsx` mode, effort and model, `new-session.tsx` the way to a new session with
   the list of projects. `live/` draws the Live
   page: `blocks.tsx` has one component per kind of block, `card.tsx` is the section
