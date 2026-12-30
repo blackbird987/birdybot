@@ -42,7 +42,7 @@ from bot.discord import inbound
 from bot.discord import interactions as interactions_mod
 from bot.discord import monitoring as monitoring_mod
 from bot.discord import slash_commands as slash_commands_mod
-from bot.discord import spawn_colors
+from bot.discord import thread_names
 from bot.discord.startup import StartupMixin
 from bot.discord import tags as tags_mod
 from bot.discord.forums import ForumManager, ThreadInfo
@@ -53,6 +53,7 @@ from bot.discord import memes
 from bot.discord import peer_turns
 from bot.discord import secret_door
 from bot.engine import commands
+from bot.engine import owner_marks
 from bot.engine import quiet as quiet_mod
 from bot.engine import recap
 from bot.platform.base import RequestContext, delete_after
@@ -956,7 +957,9 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
             lookup = self._forums.thread_to_project(thread_id)
             if not lookup:
                 return
-            forum_project, info = lookup
+            _, info = lookup
+            if owner_marks.of(self._store, thread_id).name:
+                info._title_generated = True   # it has the name the owner gave it
             if info._title_generated:
                 return
 
@@ -986,27 +989,15 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 info._title_generated = False
                 return
 
-            base = channels.build_title_name(title)
-
-            if thread_id in self._name_editing:
+            # Keeps the spawn color that links the thread to its family, and
+            # writes the owner's name when they gave it one in the meantime.
+            if not await thread_names.write(self, thread, topic=channels.build_title_name(title)):
                 info._title_generated = False
                 return
-            self._name_editing.add(thread_id)
-            try:
-                new_name = channels.build_thread_name(base)
-                # Preserve any spawn-color prefix (load-bearing — without this,
-                # smart-title would strip the dot/square that links this thread
-                # to its family).
-                new_name = await spawn_colors.compose_name(
-                    thread_id, new_name, forum_project, self._store,
-                )
-                await thread.edit(name=new_name)
-            finally:
-                self._name_editing.discard(thread_id)
 
-            info.topic = title
+            info.topic = owner_marks.of(self._store, thread_id).name or title
             self._forums.save_forum_map()
-            log.info("Smart title for thread %s: %s", thread_id, new_name)
+            log.info("Smart title for thread %s: %s", thread_id, info.topic)
         except Exception:
             log.warning("Smart title generation failed for thread %s", thread.id, exc_info=True)
             if info is not None:

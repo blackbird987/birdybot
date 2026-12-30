@@ -80,6 +80,9 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
   branch: { label: "New session from here", asking: "Asking for a new session", going: "Making a new session" },
 };
 
+/** Opens a field for it, so nothing is said while it is done. */
+export const RENAME: Words = { label: "Rename", asking: "", going: "" };
+
 /** Only for the owner's own lists. The bot does not offer them one by one, they can always be done. */
 export const MARK = {
   pin: { label: "Pin", asking: "Pinning", going: "Pinned" },

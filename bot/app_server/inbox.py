@@ -228,6 +228,10 @@ class Inbox(Protocol):
         """Keep a session at hand, or not any more. Only the app shows it, nothing
         is posted and no turn starts. Raises ``NotSent``."""
 
+    async def rename(self, thread_id: str, client_id: str, name: str) -> State:
+        """Give a session a name of the owner's. Discord follows later, nothing
+        is posted and no turn starts. Raises ``NotSent``."""
+
     async def start(self, repo: str, client_id: str,
                     find: Callable[[], Awaitable[Start]]) -> tuple[State, str]:
         """Open a session in a project and send it what ``find`` gives. That is

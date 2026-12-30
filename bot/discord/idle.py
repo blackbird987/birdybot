@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from bot.discord import channels, spawn_colors
+from bot.discord import thread_names
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -164,39 +164,8 @@ async def set_thread_sleeping(
     bot: ClaudeBot,
     channel: discord.abc.GuildChannel | discord.Thread | None,
 ) -> None:
-    """Add 💤 prefix to thread name (idle > 5 min).
-
-    Thread name edits have a harsh 2-per-10-min rate limit.
-    We budget one edit for sleep, one for wake.
-    """
-    if not isinstance(channel, discord.Thread):
-        return
-    is_sleeping, topic = channels.parse_thread_name(channel.name)
-    if is_sleeping:
-        return
-    tid = str(channel.id)
-    if tid in bot._name_editing:
-        return
-    bot._name_editing.add(tid)
-    try:
-        sleeping_base = channels.build_sleeping_thread_name(topic)
-        # Re-apply the family color (if any) so the spawn category prefix
-        # survives going idle — composes to "🟧 💤 | topic".
-        lookup = bot._forums.thread_to_project(tid)
-        if lookup is not None:
-            forum_project, _info = lookup
-            new_name = await spawn_colors.compose_name(
-                tid, sleeping_base, forum_project, bot._store,
-            )
-        else:
-            new_name = sleeping_base
-        try:
-            await channel.edit(name=new_name)
-            log.debug("Thread %s now sleeping", channel.id)
-        except Exception:
-            log.debug("Failed to set thread sleeping", exc_info=True)
-    finally:
-        bot._name_editing.discard(tid)
+    """Add 💤 prefix to thread name (idle > 5 min)."""
+    await _write_sleep(bot, channel, True)
 
 
 async def clear_thread_sleeping(
@@ -204,29 +173,16 @@ async def clear_thread_sleeping(
     channel: discord.abc.GuildChannel | discord.Thread | None,
 ) -> None:
     """Remove 💤 prefix from thread name (processing started)."""
+    await _write_sleep(bot, channel, False)
+
+
+async def _write_sleep(
+    bot: ClaudeBot, channel: discord.abc.GuildChannel | discord.Thread | None, sleeping: bool,
+) -> None:
     if not isinstance(channel, discord.Thread):
         return
-    is_sleeping, topic = channels.parse_thread_name(channel.name)
-    if not is_sleeping:
-        return
-    tid = str(channel.id)
-    if tid in bot._name_editing:
-        return
-    bot._name_editing.add(tid)
     try:
-        # Restore the family color (if any) on wake; sleep had replaced it.
-        lookup = bot._forums.thread_to_project(tid)
-        if lookup is not None:
-            forum_project, _info = lookup
-            new_name = await spawn_colors.compose_name(
-                tid, channels.build_thread_name(topic), forum_project, bot._store,
-            )
-        else:
-            new_name = channels.build_thread_name(topic)
-        try:
-            await channel.edit(name=new_name)
-            log.debug("Thread %s woke up", channel.id)
-        except Exception:
-            log.debug("Failed to clear thread sleep", exc_info=True)
-    finally:
-        bot._name_editing.discard(tid)
+        if await thread_names.write(bot, channel, sleeping=sleeping):
+            log.debug("Thread %s %s", channel.id, "now sleeping" if sleeping else "woke up")
+    except Exception:
+        log.debug("Failed to write the sleep mark", exc_info=True)

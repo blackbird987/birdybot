@@ -24,7 +24,7 @@ from bot import test_webhook_gate as webhook_gate
 from bot.procutil import run_capture
 from bot.discord import channels
 from bot.discord import mirror
-from bot.discord import spawn_colors
+from bot.discord import thread_names
 from bot.discord import access as access_mod
 from bot.discord.access import load_access_config
 from bot.discord.titles import is_limit_message_title, read_ai_title
@@ -68,6 +68,9 @@ def control_digest(embed: discord.Embed, view: discord.ui.View | None) -> str:
 # Gap between renames when repairing old titles, so a batch of them stays well
 # clear of Discord's limit on channel edits.
 REPAIR_TITLE_PACE_SECS = 1.0
+
+# For putting an old post back to sleep after a rename that did not go through.
+BACK_TO_SLEEP_SECS = 20
 
 
 # --- Data structures ---
@@ -1094,14 +1097,13 @@ class ForumManager:
         # re-apply the active family color (or sleep marker) on rebuild,
         # otherwise this would strip live spawn colors every boot.
         is_sleeping, topic = channels.parse_thread_name(thread.name)
-        build = (channels.build_sleeping_thread_name if is_sleeping
-                 else channels.build_thread_name)
-        clean_name = await spawn_colors.compose_name(
-            str(thread.id), build(topic), proj, self._store,
+        clean_name = await thread_names.compose(
+            self._store, proj, str(thread.id), topic, sleeping=is_sleeping,
         )
         if clean_name == thread.name:
             return False
         try:
+            thread_names.count_edit(str(thread.id))
             await thread.edit(name=clean_name)
             log.info("Normalized thread name: %s", thread.id)
             return True
@@ -1427,8 +1429,8 @@ class ForumManager:
         )
 
         def settle(topic: str) -> None:
-            info.topic = topic
-            info._title_generated = topic != "new-session"
+            info.topic = owner_marks.of(self._store, tid).name or topic
+            info._title_generated = info.topic != "new-session"
 
         # A thread that is gone can never be renamed, so its saved topic is what
         # has to change, or it costs a fetch on every boot from here on.
@@ -1453,11 +1455,8 @@ class ForumManager:
         name_editing.add(tid)
         try:
             base = channels.build_title_name(title) if title else "new-session"
-            plain = (
-                channels.build_sleeping_thread_name(base) if is_sleeping
-                else channels.build_thread_name(base)
-            )
-            new_name = await spawn_colors.compose_name(tid, plain, proj, self._store)
+            new_name = await thread_names.compose(self._store, proj, tid, base, sleeping=is_sleeping)
+            thread_names.count_edit(tid)
             try:
                 await self._rename_thread_keeping_sleep(thread, new_name)
             except discord.NotFound:
@@ -1482,10 +1481,12 @@ class ForumManager:
             await thread.edit(name=name, archived=True)
         except discord.NotFound:
             raise
-        except Exception:
-            # Do not leave an old post awake in the sidebar over a failed rename.
+        except BaseException:
+            # Do not leave an old post awake in the sidebar over a failed rename,
+            # nor over one that was given up on, which is a CancelledError.
             try:
-                await thread.edit(archived=True)
+                async with asyncio.timeout(BACK_TO_SLEEP_SECS):
+                    await thread.edit(archived=True)
             except Exception:
                 log.debug("Could not put thread %s back to sleep", thread.id, exc_info=True)
             raise
@@ -2546,7 +2547,7 @@ class ForumManager:
         if lookup:
             _, info = lookup
             if info.session_id:
-                info.topic = prompt
+                info.topic = owner_marks.of(self._store, thread_id).name or prompt
                 self.save_forum_map()
             else:
                 for inst in self._store.list_instances()[:10]:
@@ -2558,7 +2559,7 @@ class ForumManager:
                             except (discord.NotFound, discord.HTTPException):
                                 continue
                             info.session_id = inst.session_id
-                            info.topic = prompt
+                            info.topic = owner_marks.of(self._store, thread_id).name or prompt
                             self.save_forum_map()
                             log.info("Finalized pending thread %s -> session %s (fallback)",
                                      thread_id, inst.session_id)

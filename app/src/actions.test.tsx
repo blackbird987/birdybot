@@ -393,6 +393,65 @@ describe("closing a session", () => {
   });
 });
 
+describe("a name", () => {
+  const field = async () => {
+    await enter();
+    tap("More");
+    const sheet = within(screen.getByRole("dialog"));
+    fireEvent.click(sheet.getByRole("button", { name: "Rename" }));
+    return sheet;
+  };
+  const type = (sheet: ReturnType<typeof within>, name: string) => {
+    fireEvent.change(sheet.getByLabelText("Name"), { target: { value: name } });
+    fireEvent.submit(sheet.getByLabelText("Name"));
+  };
+
+  it("starts from what it is called now, and is sent as one line", async () => {
+    const sheet = await field();
+    const input = sheet.getByLabelText("Name") as HTMLInputElement;
+    expect(input.value).toBe(TALK.title);
+    expect(document.activeElement).toBe(input);
+    type(sheet, "  Tides   of 2027 ");
+    await says("It is called Tides of 2027 now");
+    expect(told).toEqual([{ path: `threads/${TALK.id}/name`, id: ID, name: "Tides of 2027" }]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
+  it("does nothing without a name, or with the one it has", async () => {
+    const sheet = await field();
+    type(sheet, "   ");
+    expect((sheet.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
+    type(sheet, TALK.title);
+    expect(told).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("starts empty for one without a title", async () => {
+    page = { thread: { ...TALK, title: "Untitled session" } };
+    const sheet = await field();
+    expect((sheet.getByLabelText("Name") as HTMLInputElement).value).toBe("");
+  });
+
+  it("says why it was refused and keeps what was typed", async () => {
+    answer = () => {
+      throw new Refused(400, "bad_request", "That looks like a key.", null);
+    };
+    const sheet = await field();
+    type(sheet, "something");
+    await waitFor(() => expect(sheet.getByRole("alert").textContent).toBe("That looks like a key."));
+    expect((sheet.getByLabelText("Name") as HTMLInputElement).value).toBe("something");
+  });
+
+  it("is the options again the next time the menu opens", async () => {
+    const sheet = await field();
+    fireEvent.click(sheet.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    tap("More");
+    expect(within(screen.getByRole("dialog")).getByRole("button", { name: "Rename" })).toBeTruthy();
+  });
+});
+
 describe("a pin", () => {
   const menu = async () => {
     await enter();

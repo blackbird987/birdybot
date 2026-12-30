@@ -151,7 +151,7 @@ def _smart_title_bot(runner, info: ThreadInfo) -> SimpleNamespace:
 
 
 class _SmartThread:
-    id = 7
+    id, name = 7, "new-session"
 
     def __init__(self):
         self.renamed: list[str] = []

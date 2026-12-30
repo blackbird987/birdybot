@@ -7,6 +7,7 @@
 - **Closing a session that started others can close those too.** The app asks "And the 12 sessions it started that are finished", with their titles and projects, and one Undo brings them all back. Whatever still works, waits, failed or has a branch is left alone.
 - **Later has two more choices: a time of your own, up to 14 days ahead, and "When my list is short".** The second brings a session back once three things or fewer are left in your Inbox, one at a time and without a ping, and after 14 days at the latest.
 - **Sessions can be pinned in the app.** Pin is in the menu of a session. Pinned ones stand together on the page of their project, in the order you pinned them, and never move to the archive. Discord's own pins are not touched.
+- **Sessions can be renamed in the app.** Rename is in the menu of a session. The bot never changes a name of yours again, and Discord follows within a few minutes (it allows two name changes per thread in ten minutes). A name that looks like a key is refused and not kept.
 
 ### Fixed
 - **A session you close leaves the list.** Closing one, or merging or discarding its work with nothing else open, takes it out of "Needs you" everywhere: the app, The Ark, the Control Rooms and `/list attention`. That goes for a failure and a question too, and also without an end card. It comes back when something new happens in it.

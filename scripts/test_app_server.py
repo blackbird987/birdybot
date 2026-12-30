@@ -2127,6 +2127,25 @@ async def test_pins() -> None:
         owner_marks.put(s.store, "5", pinned_at=NOW)
         check([x["id"] for x in (await world(s)).home()["pinned"]] == [t["question"]], "nor one that is gone")
 
+    print("\nA name of the owner's")
+    with stage() as (s, t):
+        owner_marks.put(s.store, t["turn"], name="Mine", name_due=NOW)
+        w = await world(s)
+        check(w.thread(t["turn"], page())["thread"]["title"] == "Mine", "goes over the title")
+        inbox = Postbox(s)
+        async with serving(s, access=Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=Clock()), inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+            to, asked = f"{t['turn']}/name", {"id": "name-00000000001", "name": "Tides of 2027"}
+            check((await Phone(server).send(to, asked))[0] == 401, "not without a token")
+            check((await phone.send(to, asked, Origin="http://evil.example"))[0] == 403, "not from another site's page")
+            for bad in ({}, {"id": asked["id"]}, asked | {"id": "short"}, asked | {"name": 1}, asked | {"name": None}, asked | {"name": " "}):
+                status, got = await phone.send(to, bad)
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {bad}", got)
+            check((await phone.send("5/name", asked))[0] == 404 and inbox.got == [], "a session that is not there")
+            check((await phone.send(to, asked))[0] == 200, "taken")
+            status, got = await phone.get(f"threads/{t['turn']}")
+            check(got["thread"]["title"] == "Tides of 2027", "and the next answer has it", got)
+
     print("\nKept at hand: the request")
     with stage() as (s, t):
         access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=Clock())

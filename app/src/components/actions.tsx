@@ -2,7 +2,7 @@ import { Ellipsis, GitMerge, Hourglass, Split, Square } from "lucide-react";
 import { createContext, type ReactNode, type Ref, use, useEffect, useRef, useState } from "react";
 import type { BranchAction, ItemAction, MoreAction, RestingItem, SessionAction, ThreadActions, WaitingItem } from "../../contract";
 import { askAgain, type ThreadView, useData } from "../lib/data";
-import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, MARK, SESSION } from "../lib/doing";
+import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, MARK, RENAME, SESSION } from "../lib/doing";
 import { LoginContext, onlySample } from "../lib/login";
 import { NoteContext, useHere, useLeave } from "../lib/note";
 import { expectRestart } from "../lib/restart";
@@ -15,6 +15,7 @@ import { type Act, type Acting, attemptOf, CARD, isGoing, NEED, type Offer, type
 import { AlsoClose, type Closable, useClose } from "./closing";
 import { ItemFacts } from "./item-facts";
 import type { Heading } from "./links";
+import { Rename } from "./rename";
 import { Sheet, useSheet } from "./sheet";
 import { type Status, StatusIcon, statusOf, waitingStatus } from "./status";
 import { Button } from "./ui/button";
@@ -374,7 +375,7 @@ export function BranchFrom({ message }: { message: string }) {
 }
 
 /** What opens a sheet with more to do, at the end of a row or a header. */
-function MoreButton<A extends string>({ sheet, label, title, line, acting, options, className }: {
+function MoreButton<A extends string>({ sheet, label, title, line, acting, options, className, children }: {
   sheet: ReturnType<typeof useSheet>;
   label: string;
   title: string;
@@ -382,6 +383,8 @@ function MoreButton<A extends string>({ sheet, label, title, line, acting, optio
   acting: Acting<A>;
   options: readonly Option<A>[];
   className?: string;
+  /** In place of the options, for the one that opened it. */
+  children?: ReactNode;
 }) {
   return (
     <>
@@ -396,9 +399,7 @@ function MoreButton<A extends string>({ sheet, label, title, line, acting, optio
         <Ellipsis aria-hidden />
       </Button>
       <Sheet dialog={sheet.dialog} title={title} line={line} close={sheet.close}>
-        {sheet.opened > 0 && (
-          <Options key={sheet.opened} acting={acting} options={options} rows />
-        )}
+        {sheet.opened > 0 && (children || <Options key={sheet.opened} acting={acting} options={options} rows />)}
       </Sheet>
     </>
   );
@@ -410,7 +411,9 @@ const leftOpen = ({ open, branch }: ThreadActions): string[] => [
   ...open,
 ];
 
-type MenuAction = SessionAction | keyof typeof MARK;
+type Mark = keyof typeof MARK;
+type MenuAction = SessionAction | Mark | "rename";
+const isMark = (action: MenuAction): action is Mark => action in MARK;
 
 /** What can be done to a whole session, whatever is going on in it. */
 export function SessionMenu({ session, pinned, actions, refresh }: {
@@ -425,13 +428,17 @@ export function SessionMenu({ session, pinned, actions, refresh }: {
   const { id: thread, title } = session;
   const { started } = actions;
   const [along, setAlong] = useState(true);
+  /** The opening of the sheet in which it is given a name. The next one starts with the options. */
+  const [naming, setNaming] = useState(0);
   const left = leftOpen(actions);
   const also = along ? started.map(({ thread: id, target, title }) => ({ id, target, title })) : [];
   const toSession = useSessionAct(session, { refresh, closing: { left: left.length > 0, also } });
   const mark = pinned ? "unpin" : "pin";
   const act: Act<MenuAction> = async (tap, option) => {
     const { action } = option;
-    if (action !== "pin" && action !== "unpin") return toSession(tap, { ...option, action });
+    // That one is done from its own field.
+    if (action === "rename") return;
+    if (!isMark(action)) return toSession(tap, { ...option, action });
     if (!login) return onlySample();
     await login.pin(thread, tap, action === "pin").finally(() => {
       refresh?.();
@@ -444,8 +451,8 @@ export function SessionMenu({ session, pinned, actions, refresh }: {
   const acting = useActing<MenuAction>(act, {
     // The pin is not part of what can be done, so that alone does not say it changed.
     said: `${pinned}:${JSON.stringify(actions)}`,
-    busy: (action) => action !== "pin" && action !== "unpin" && offer.busy(action),
-    target: (action, from) => (action === "pin" || action === "unpin" ? (action === mark ? thread : null) : offer.target(action, from)),
+    busy: (action) => action !== "rename" && !isMark(action) && offer.busy(action),
+    target: (action, from) => (action === "rename" || isMark(action) ? (action === mark ? thread : null) : offer.target(action, from)),
   });
   const can = offered(actions.can, { branch: SESSION.branch, close: SESSION.close }).map((option) =>
     option.action === "close" && left.length + started.length > 0
@@ -472,9 +479,25 @@ export function SessionMenu({ session, pinned, actions, refresh }: {
         }
       : option,
   );
-  const options: Option<MenuAction>[] = [{ action: mark, target: thread, words: MARK[mark] }, ...can];
+  const options: Option<MenuAction>[] = [
+    { action: mark, target: thread, words: MARK[mark] },
+    { action: "rename", target: thread, words: RENAME, open: () => setNaming(sheet.opened) },
+    ...can,
+  ];
   return (
-    <MoreButton sheet={sheet} label="More" title={title} line={session.repo} acting={acting} options={options} className="-me-2" />
+    <MoreButton sheet={sheet} label="More" title={title} line={session.repo} acting={acting} options={options} className="-me-2">
+      {naming > 0 && naming === sheet.opened && (
+        <Rename
+          id={thread}
+          title={title}
+          onDone={() => {
+            refresh?.();
+            sheet.close();
+          }}
+          onCancel={sheet.close}
+        />
+      )}
+    </MoreButton>
   );
 }
 

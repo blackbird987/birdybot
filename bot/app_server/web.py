@@ -564,6 +564,7 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
         app.router.add_post("/api/v1/threads/{id}/settings", self.change_settings)
         app.router.add_post("/api/v1/threads/{id}/pin", self.pin)
+        app.router.add_post("/api/v1/threads/{id}/name", self.rename)
         app.router.add_post("/api/v1/devices", self.add_device)
         app.router.add_post("/api/v1/devices/{id}/forget", self.forget_device)
         app.router.add_post("/api/v1/push", self.set_push)
@@ -889,6 +890,17 @@ class Api:
 
         async def send(client_id: str) -> dict:
             return self._sent(client_id, await self._inbox.pin(tid, client_id, pinned))
+
+        return await self._send(request, asked, send)
+
+    async def rename(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, PAIR_BYTES)
+        if not isinstance(name := asked.get("name"), str):
+            raise Refused(400, "bad_request", "Send a name.")
+        tid = request.match_info["id"]
+
+        async def send(client_id: str) -> dict:
+            return self._sent(client_id, await self._inbox.rename(tid, client_id, name))
 
         return await self._send(request, asked, send)
 

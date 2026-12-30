@@ -246,6 +246,27 @@ pinned on top, and pinning it again leaves it in its place. Here:
    session is sent also when it is quiet, and it is not in the archive. A family whose head
    is pinned is sent whole.
 
+## A name of the owner's: rules that must hold
+
+`POST /api/v1/threads/{id}/name` with `{id, name}` gives a session a name
+(`app_marks.py`), and `bot/discord/thread_names.py` brings it to Discord. Here:
+
+1. **The owner's name wins everywhere**, for good. Whatever writes a title looks the name up
+   right before the edit in Discord and again before it writes the topic: the title the bot
+   makes, the first prompt, the repair of old titles, the family color, sleep and wake.
+2. **Every edit of a thread's name goes through `thread_names`.** Discord takes two in ten
+   minutes per thread, and discord.py answers the third by waiting, minutes long. So they
+   are counted there together. Without room a name or a sleep mark is tried again each
+   minute, a title at the next turn, and no turn, wake or close waits for one.
+3. **Only the newest name is sent**, from the tick, and `name_due` on the mark says it still
+   has to be. That holds through a restart. A post that is put away is woken for it and put
+   away again, also when Discord took too long.
+4. **What looks like a key is refused** before anything is stored, and neither the answer nor
+   the log repeats it.
+5. **A name changed by hand in Discord is not taken over.** The app keeps showing the
+   name given in the app, or else the bot's title. A name given in the app goes over it at
+   the next edit there, and without one the sleep mark leaves it as it is.
+
 ## The two doors for a button: rules that must hold
 
 `POST /api/v1/threads/{id}/action` with `{id, action, target, message_id?}` is for what
@@ -320,6 +341,9 @@ Each new button is a decision about this paragraph, so it changes with it:
   it comes back by itself, and what is new in a session brings it back sooner.
 - **Pin** (2026-12-30): they could move sessions to the top of the owner's own pages. Nobody
   else sees it, and Unpin is in the same place.
+- **Rename** (2026-12-30): they could call sessions something else, in the app and in Discord,
+  80 characters at most. That can mislead, but nothing in the session changes and it starts
+  no turn. The name before it is not kept: the owner gives it a new one.
 
 ## Closing with Undo: rules that must hold
 

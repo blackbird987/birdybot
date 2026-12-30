@@ -5055,6 +5055,27 @@
       "additionalProperties": false,
       "description": "Changes how a session works from its next turn on. Nothing is posted."
     },
+    "NameRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "name": {
+          "type": "string",
+          "description": "One line of at most 80 characters. What looks like a key is refused.",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "Gives a session a name of the owner's. The bot never changes it again, and Discord follows within minutes."
+    },
     "PinRequest": {
       "type": "object",
       "properties": {

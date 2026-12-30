@@ -394,7 +394,9 @@ class World:
 
     def title(self, tid: str) -> str:
         if tid not in self._titles:
-            self._titles[tid] = plain_line(self._threads[tid].topic, TITLE_CHARS) or "Untitled session"
+            # The owner's own name over whatever a title made of it.
+            name = self._cap.marks.get(tid, owner_marks.NONE).name
+            self._titles[tid] = plain_line(name or self._threads[tid].topic, TITLE_CHARS) or "Untitled session"
         return self._titles[tid]
 
     def _load_lines(self, ids: Iterable[str]) -> None:

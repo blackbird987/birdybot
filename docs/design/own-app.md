@@ -413,6 +413,8 @@ strip was recorded.
   in the inbox group above it, so it is there once. Home's inbox and the sidebar have no such
   group. Pin and Unpin are the first line of the menu of a session. A pin stays when the
   session is closed or put off, until the owner takes it away.
+- **Rename** is under it in that menu: a field in the same sheet with the name as it is now,
+  selected, so typing replaces it. A name of the owner's is never changed by the bot again.
 - After sending you are back where you came from, and the session is gone from the inbox
   until it answers. That holds for text, a tapped choice and a session started from a Live
   page. On a computer you go to home, with the list where it was. A choice leaves only once

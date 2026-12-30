@@ -1,7 +1,7 @@
 import type {
   ActionRequest, ArchivePage, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
+  NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
   RepoResponse, SayRequest, SentResponse, SettingsRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
@@ -119,7 +119,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     path: string,
     body:
       | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | PutOffRequest | SettingsRequest | StartRequest
-      | CloseRequest | UndoCloseRequest | PinRequest,
+      | CloseRequest | UndoCloseRequest | PinRequest | NameRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -261,6 +261,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       putOff: (id, threads, { until, short }) =>
         tell<PutOffResponse>("sessions/snooze", { id, threads: [...threads], until, ...(short && { when_short: true }) }),
       set: (threadId, id, settings) => tell(`threads/${threadId}/settings`, { id, ...settings }),
+      rename: (threadId, id, name) => tell(`threads/${threadId}/name`, { id, name }),
       pin: (threadId, id, pinned) => tell(`threads/${threadId}/pin`, { id, pinned }),
     },
   };

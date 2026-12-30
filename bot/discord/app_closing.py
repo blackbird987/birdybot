@@ -24,11 +24,13 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
+from functools import partial
 from typing import TYPE_CHECKING
 
 from bot.app_server import offers, resting
 from bot.app_server.inbox import SENT, Action, Closed, NotSent, State, Stayed, ToClose
 from bot.app_server.model import INBOX_FOR
+from bot.discord import thread_names
 from bot.discord.app_actions import _ANY_BRANCH, _STALE
 from bot.discord.app_later import GONE, MANY_MAX, TAKEN
 from bot.discord.app_marks import AppMarks
@@ -131,7 +133,11 @@ class AppClosing(AppMarks):
         at a time: Discord can take as long as it likes."""
         if self._stopping or not self._bot._ready_event.is_set() or not self._bot.is_ready():
             return   # before that every thread looks as if it were gone
-        for name, work in (("closing sessions", self._carry_out), ("bringing one back", self._bring_back)):
+        for name, work in (
+            ("closing sessions", self._carry_out),
+            ("bringing one back", self._bring_back),
+            ("names in Discord", partial(thread_names.settle, self._bot)),
+        ):
             if name not in self._each_minute:
                 task = self._each_minute[name] = asyncio.create_task(work(), name=name)
                 task.add_done_callback(self._minute_over)

@@ -23,6 +23,8 @@ export interface Option<A extends string> {
   from?: string;
   /** Asked first, in place of what the words say. Null: nothing is asked. */
   confirm?: (Question & { more?: ReactNode }) | null;
+  /** For what needs more than a tap: opens that, and nothing is done yet. */
+  open?: () => void;
 }
 
 /** Does it. `id` is of the tap itself. Rejects when it did not count. */
@@ -199,6 +201,7 @@ export function Options<A extends string>({ acting, options, need = false, rows 
     acting.start(option);
   };
   const tap = (option: Option<A>) => {
+    if (option.open) return option.open();
     const asks = option.confirm === undefined ? option.words.confirm : option.confirm;
     if (asks) confirm.ask(nameOf(option));
     else go(option);

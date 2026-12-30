@@ -872,6 +872,20 @@ export interface SettingsRequest extends ChosenSettings {
   id: string;
 }
 
+/** Gives a session a name of the owner's. The bot never changes it again, and Discord follows within minutes. */
+export interface NameRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  /**
+   * One line of at most 80 characters. What looks like a key is refused.
+   * @minLength 1
+   */
+  name: string;
+}
+
 /** Keeps a session at hand, or not any more. Only the app shows it. */
 export interface PinRequest {
   /**

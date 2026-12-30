@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
-from bot import auto_update, config, vault
+from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import (
@@ -36,6 +36,7 @@ from bot.app_server.inbox import (
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
+from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
@@ -520,6 +521,15 @@ class Postbox:
             self._take(tid, client_id, "pin" if pinned else "unpin")
             now = self._stage.now - self._stage.ago()
             owner_marks.put(self._stage.store, tid, pinned_at=now if pinned else None)
+        return SENT
+
+    async def rename(self, tid: str, client_id: str, name: str) -> State:
+        self._check(tid, client_id)
+        if client_id not in self.taken:
+            if secret_detect.scan(name) or not 0 < len(shown := plain_line(name, 81)) <= 80:
+                raise NotSent("bad_request", "That can't be its name.")
+            self._take(tid, client_id, "name")
+            owner_marks.put(self._stage.store, tid, name=shown)
         return SENT
 
     async def close(self, client_id: str, asked: Sequence[ToClose]) -> Closed:
