@@ -791,7 +791,7 @@ class ClaudeRunner(
             if instance.worktree_path != known and self._store:
                 # On disk before the CLI starts. A build a crash cuts off goes
                 # on in its own worktree, and this is what says which one.
-                self._store.update_instance(instance, critical=True)
+                self._store.update_instance(instance, wait=True)
 
         # Use worktree as cwd if available (file isolation)
         working_dir = instance.worktree_path or instance.repo_path or None

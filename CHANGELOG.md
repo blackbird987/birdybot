@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+### Changed
+- **What the bot remembers survives a power cut.** Sessions, threads, timers and waiting messages are now forced onto the disk at every save, not only handed to the system. A thread of its own does the slow part, so the bot does not stand still for a busy disk.
+- **Steps that must not happen twice wait until they are written down**: starting a cut-off run or a planned retry again, reporting spawned sessions back, answering the other machine, and a message sent from the own app.
+
+### Fixed
+- **A damaged state file no longer means starting with nothing.** The bot goes back to its last good copy, keeps the damaged file, and says in The Ark how old the copy is and what is missing. Until now it started empty and wrote that over the real one.
+- When no copy can be read the bot does not start, changes nothing on disk and says in the log what is wrong with which file. It is back by itself once a readable file is there.
+- One entry that does not read, for example after going back to an older version, no longer costs all the others.
+- A half-written edit of the state file from outside no longer ends up half in memory.
+- `scripts/schedule.py` and `scripts/instances.py` say in one line that the state cannot be read, and never write over it.
+
 ## v0.102.70, A test ping to the phone, and a place in its share menu (2026-12-30)
 
 ### Added

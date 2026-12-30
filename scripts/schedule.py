@@ -21,36 +21,37 @@ from __future__ import annotations
 import json
 import re
 import sys
-import os
-import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from bot.textutil import read_duration  # noqa: E402  -- standard library only
+from bot.fsutil import atomic_write_json  # noqa: E402  -- both standard library only
+from bot.textutil import read_duration  # noqa: E402
 
 STATE_FILE = Path(__file__).parent.parent / "data" / "state.json"
 
 
 def load_state() -> dict:
-    if not STATE_FILE.exists():
-        return {"schedules": [], "schedule_counter": 0}
-    return json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    """The state, or an exit with nothing written.
+
+    Going on from an empty one would write a state file with only a schedule in it
+    over everything the bot knows.
+    """
+    try:
+        data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise SystemExit(f"No state file at {STATE_FILE}. Nothing was changed. "
+                         "Start the bot once, it makes one.") from None
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"{STATE_FILE} cannot be read ({exc}). Nothing was changed.") from None
+    if not isinstance(data, dict):
+        raise SystemExit(f"{STATE_FILE} is not a JSON object. Nothing was changed.")
+    return data
 
 
 def save_state(data: dict) -> None:
-    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_path = tempfile.mkstemp(dir=str(STATE_FILE.parent), suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2)
-        if STATE_FILE.exists():
-            STATE_FILE.unlink()
-        Path(tmp_path).rename(STATE_FILE)
-    except Exception:
-        Path(tmp_path).unlink(missing_ok=True)
-        raise
+    atomic_write_json(STATE_FILE, data)
 
 
 def _span(s: str) -> int | None:

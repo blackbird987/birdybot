@@ -440,7 +440,9 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     inst.replay_entry = replay_entry
     cut_off.carry(ctx, inst)
     cut_off.forget(ctx)
-    ctx.store.update_instance(inst, critical=True)
+    # What a restart left waiting is out of its queue file by now, so this run is
+    # all there is of it.
+    ctx.store.update_instance(inst, critical=True, wait=ctx.source == "replay")
 
     if resume_session:
         label = "resuming..."

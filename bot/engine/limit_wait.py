@@ -131,7 +131,7 @@ def take_up(ctx: RequestContext, session_id: str, *, by_hand: bool = False) -> I
         session_id, "running", stopped_run=run.id if run else None, tries=tries)
     if run is not None:
         store.drop_planned_retry(run)
-    store.save()
+    store.save(wait=True)
     waiting.notify_changed()
     ctx.cut_off_id = run.id if run else None
     ctx.cut_off_told = False

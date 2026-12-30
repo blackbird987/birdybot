@@ -189,7 +189,12 @@ class Registry:
     def __init__(self) -> None:
         if not STATE_FILE.exists():
             raise SystemExit(f"No state file at {STATE_FILE}")
-        raw = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        try:
+            raw = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"{STATE_FILE} cannot be read: {exc}") from None
+        if not isinstance(raw, dict):
+            raise SystemExit(f"{STATE_FILE} is not a JSON object")
         self.state_mtime = STATE_FILE.stat().st_mtime
 
         self.instances: dict[str, Instance] = {}

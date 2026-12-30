@@ -80,7 +80,7 @@ from bot.claude.types import (  # noqa: E402
     Watch,
 )
 from bot.store.records import AutoFixState, DeployState  # noqa: E402
-from bot.store.state import StateStore  # noqa: E402
+from bot.store.state import StateStore, StateUnreadable  # noqa: E402
 
 _failures: list[str] = []
 _checks = 0
@@ -112,6 +112,7 @@ def _short(value, limit: int = 160) -> str:
 # The one place the persisted top-level key set is written down. If this fails
 # because a key was added or removed on purpose, update the list below.
 EXPECTED_KEYS = frozenset({
+    "state_notice",
     "peer_asked",
     "peer_received",
     "peer_cursors",
@@ -485,6 +486,10 @@ def fixture_state() -> dict:
         "app_sends": {"client-1": {
             "thread_id": "chan-choice", "message_ids": ["msg-910", "msg-911"],
             "at": 1760000000.125}},
+        "state_notice": {
+            "what": "unreadable", "at": 1790000600.0, "copy_at": 1790000000.0,
+            "kept": ["state.json.corrupt-20260930T120000000000Z"], "left_out": [],
+        },
         "snoozes": {"chan-choice": {
             "until": 1760003600.5, "at": 1760000000.375, "before": 1759990000.0, "undo": None}},
         "recaps": {"chan-card": {
@@ -615,6 +620,7 @@ def _check_fixture_getters(store: StateStore) -> None:
     _eq("choice offers", store.list_choice_offers(), fx["choice_offers"])
     _eq("messages sent from the app", store.list_app_sends(), fx["app_sends"])
     _eq("sessions put off until later", store.list_snoozes(), fx["snoozes"])
+    _eq("what the last start had to do", store.state_notice, fx["state_notice"])
     _eq("end card records", store.list_recaps(), fx["recaps"])
     _eq("hidden notes", store.get_hidden_note("chan-note"),
         fx["hidden_notes"]["chan-note"])
@@ -766,6 +772,8 @@ def _populate_through_api(store: StateStore) -> None:
     store.put_recap("chan-card", {"msg_id": "m-2", "posted_at": time.time(),
                                   "open_items": ["A"], "held": False})
     store.put_app_send("client-1", "chan-choice", ["m-910"])
+    # Only a start that had to go back to a copy sets this (test_state_recovery.py).
+    store._state_notice = {"what": "missing", "at": 1.0, "copy_at": 1.0, "kept": [], "left_out": []}
     store.put_snooze("chan-later", {"until": time.time() + 3600, "at": time.time(), "before": None}, now=time.time())
     store.put_hidden_note("chan-note", {"hits": ["password"], "at": time.time()})
     store.set_account_alert(work, "logged_out", "2026-10-10T00:00:00+00:00",
@@ -1027,14 +1035,21 @@ def _check_old_shaped_inner() -> None:
     _eq("re-saved legacy file has exactly the expected keys",
         set(resaved), set(EXPECTED_KEYS))
 
-    # 4. No file, and a corrupt file: both come up empty, neither raises.
+    # 4. No file comes up empty. A corrupt one with no copy does not: the first
+    #    save would write over it. The rest of that is in test_state_recovery.py.
     f = TMP / "old-missing" / "state.json"
     f.parent.mkdir()
     _assert_defaults("missing file", _store(f))
     f = TMP / "old-corrupt" / "state.json"
     f.parent.mkdir()
     f.write_text("{this is not json", encoding="utf-8")
-    _assert_defaults("corrupt file", _store(f))
+    try:
+        _store(f)
+        refused = False
+    except StateUnreadable:
+        refused = True
+    _check("a corrupt file with no copy is refused", refused)
+    _eq("and is left as it was", f.read_text(encoding="utf-8"), "{this is not json")
 
 
 def main() -> int:

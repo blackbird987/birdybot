@@ -859,7 +859,7 @@ async def release_wave(
     wave_inst.spawn_wave_left = {
         c.thread_id: c.state for c in children if not c.settled
     }
-    bot._store.update_instance(wave_inst, critical=True)
+    bot._store.update_instance(wave_inst, wait=True)
 
     post_body, resume_prompt = _render_wave(
         children, partial=partial, waited_min=_wave_age_min(bot, wave_inst),
@@ -1052,7 +1052,7 @@ async def _deliver_late_child(
         return
     # No await since the look above, so two callers cannot both report it.
     wave.spawn_late_reported_thread_ids.append(child_thread_id)
-    bot._store.update_instance(wave, critical=True)
+    bot._store.update_instance(wave, wait=True)
 
     siblings = [
         _child_state(bot, tid) for tid in wave.spawn_dispatched_thread_ids

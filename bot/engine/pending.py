@@ -208,7 +208,7 @@ def _persist() -> None:
 
 def load_from_disk() -> list[PendingPrompt]:
     """Read persisted entries.  Does NOT populate the registry: the caller
-    decides what becomes of each one.  A file that is not JSON is moved aside,
+    decides what becomes of each one.  A file that is not a JSON list is moved aside,
     because the next prompt to wait would overwrite it.
     """
     try:
@@ -221,13 +221,13 @@ def load_from_disk() -> list[PendingPrompt]:
     try:
         data = _json.loads(raw)
     except _json.JSONDecodeError:
+        data = None
+    if not isinstance(data, list):
         try:
-            log.error("pending_prompts.json is not valid JSON, moved to %s",
+            log.error("pending_prompts.json is not a JSON list, moved to %s",
                       set_aside_corrupt(config.PENDING_PROMPTS_FILE))
         except OSError:
-            log.exception("pending_prompts.json is not valid JSON and could not be moved aside")
-        return []
-    if not isinstance(data, list):
+            log.exception("pending_prompts.json is not a JSON list and could not be moved aside")
         return []
     out: list[PendingPrompt] = []
     for item in data:
