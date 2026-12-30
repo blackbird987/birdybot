@@ -260,7 +260,9 @@ What each one may do:
   turn failed or was stopped, a chain is paused, a parent has a card to pick its wave up, a
   merge is pending.
 - **Close** closes a thread through the end card's own gate (`session-recap.md`). What it
-  would leave undone is in `open`, and the app shows it before it asks.
+  would leave undone is in `open`, and the app shows it before it asks. It has a request
+  of its own, see "Closing with Undo". `action: close` is for a page from before that and
+  goes the same way, as a list of one that was asked already.
 - **Branch** starts a second session from one answer. `answers` says which ones can. The
   new thread and the copy of the conversation are made by the function `/branch` uses.
 - **Allow, Deny** (a key a session asks for): the app shows the name of the key, the
@@ -286,7 +288,40 @@ the value of a key, or log in a Claude account. They can turn on pings for that 
 send it a test, five times in five minutes. That makes the bot call a push service, but
 only one it knows, and never an address in the house. **The answer is to forget the device in
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
-Each new button is a decision about this paragraph, so it changes with it.
+Each new button is a decision about this paragraph, so it changes with it:
+
+- **Close, also many at once** (2026-12-30): they could empty the owner's list in one go, up
+  to 400 sessions. Nothing is lost by it: a closed session is in the archive of its project,
+  its work is untouched, one with a branch stays open, Undo works for a minute, and a word
+  in it opens it again.
+
+## Closing with Undo: rules that must hold
+
+`POST /api/v1/sessions/close` with `{id, threads: [{thread, target, confirmed?}]}` closes
+one session or many, and answers `{closed, stayed: [{thread, title, why}], undo_until}`.
+`POST /api/v1/sessions/close/undo` with `{id}` takes it back. `bot/discord/app_closing.py`
+
+1. **The list and Discord hear of it at different moments.** The owner's mark
+   (`needs-you.md`, "Closed by the owner") is set at once, so every list is right with the
+   answer. Discord's own Close is pressed after the minute for Undo, with the moment of the
+   tap. So nothing has to be opened again in Discord for an Undo.
+2. **One request is one id, one save and one Undo**, however many sessions are in it. The
+   marks, the group and the id are written together before the answer. The answer is kept a
+   day, and the id as long as any other, so a request that comes twice closes nothing twice.
+3. **Each session is asked again as with every tap** (`offers.why_open`), with no await up
+   to the store. With several, one that works, goes on by itself or has a branch that is not
+   merged stays open and is named with the reason. One alone may be `confirmed`, because the
+   app asked first. Open items on an end card do not keep a session open.
+4. **No timer per close.** The groups are in `platform_state["discord"]["closings"]`, and the
+   loop that saves every 60 seconds looks for one whose minute is over. That is a task of its
+   own and never two at once, so a slow Discord cannot hold up a save. It waits until the bot
+   knows its threads, and so a restart in between changes nothing.
+5. **At that moment it is asked once more.** A turn with news or a word of a person since the
+   tap: it stays open. A run or a merge that is going on: next minute. Closed in Discord in
+   the meantime: done. A session is taken off the group after it was closed and not before,
+   so a restart right there closes it twice, which does nothing, and never not at all.
+6. **Undo puts back what was there**, also an earlier close. It is too late once the first
+   session of the group is being closed in Discord, and then it says so.
 
 ## Merge, discard and stop: rules that must hold
 

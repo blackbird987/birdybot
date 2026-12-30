@@ -272,12 +272,16 @@ def test_previous_version(tmp: Path) -> None:
           "every mark is whole", after["platform_state"]["discord"].keys())
     again = StateStore(w.path, data / "results")
     check(owner_marks.read(again) == owner_marks.read(w.store), "and this version reads them as they were")
+    check(owner_marks.closings(again) == owner_marks.closings(w.store) != {}, "with the closes that wait out their minute")
 
 
 def fill(w: World) -> None:
     """Everything this version keeps that the one before does not know."""
     owner_marks.put(w.store, T, closed_at=w.now, pinned_at=w.now - 5, name="Tides", name_due=w.now)
     owner_marks.put(w.store, OTHER, pinned_at=w.now - 9)
+    owner_marks.put_closing(w.store, "close-0000000001", {
+        "at": w.now, "due": w.now + 60, "state": "waiting", "threads": {T: w.now - 50, OTHER: None}, "left": [T, OTHER],
+        "stayed": [], "confirmed": [T]})
 
 
 TESTS = [test_marks, test_close, test_branch, test_turn_end, test_previous_version]

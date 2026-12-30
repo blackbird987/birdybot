@@ -545,6 +545,8 @@ async def run() -> int | None:
         # already swallows config errors, so reaching here means a real bug.
         log.exception("Nudge reconciliation failed")
 
+    app_inbox = None   # what the own app sends, once there is one
+
     # Background tasks
     async def auto_save_loop():
         tick = 0
@@ -563,6 +565,8 @@ async def run() -> int | None:
                 # Until it lands: at the start The Ark may not be there yet.
                 await boot_recovery.post_state_notice(store, discord_bot)
                 await boot_recovery.post_way_back_notice(discord_bot)
+                if app_inbox is not None:
+                    app_inbox.tick()
             except Exception:
                 log.exception("Auto-save failed")
 
@@ -758,8 +762,9 @@ async def run() -> int | None:
         try:
             from bot.app_server import service as app_service
             from bot.discord.app_inbox import AppInbox
+            app_inbox = AppInbox(discord_bot)
             app_server = discord_bot._app_server = app_service.for_bot(
-                discord_bot, store, runner, AppInbox(discord_bot), discord_bot._alert_owner)
+                discord_bot, store, runner, app_inbox, discord_bot._alert_owner)
             _bg_tasks.append(asyncio.create_task(app_server.run()))
         except Exception as exc:
             log.warning("App: the server could not be made (%s)", type(exc).__name__)

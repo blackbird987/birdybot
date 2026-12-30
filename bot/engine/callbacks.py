@@ -439,7 +439,7 @@ async def handle_callback(
         await _on_mode(ctx, _MODE_ACTIONS[action], instance_id, source_msg_id)
 
     elif action == recap.CLOSE_ACTION:
-        await recap.on_close_tap(ctx, instance_id, source_msg_id)
+        await recap.on_close_tap(ctx, instance_id, source_msg_id, at=ctx.tapped_at)
 
     elif action == "missed_kind":
         await missed.on_missed_kind(ctx, instance_id, source_msg_id)

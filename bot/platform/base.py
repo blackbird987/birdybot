@@ -420,6 +420,8 @@ class RequestContext:
     # A person's button, slash command or form started this. ``source`` stays
     # "system" for most of those, because its readers ask other questions.
     by_person: bool = False
+    # When that was, for one that is carried out later (a close with Undo).
+    tapped_at: float | None = None
     # The first step of this chain is behind us, so what comes next starts by
     # itself, whoever tapped the chain (bot/engine/chain_runner.py).
     chain_goes_on: bool = False

@@ -414,6 +414,10 @@ strip was recorded.
   the bot took it, and so does a tap that gets the session to work or closes it. Merge,
   discard and stop stay where they are. "New session" is the exception: that opens the
   session it made.
+- **Closing has an Undo** in the note that follows. The note stays 10 seconds, or longer
+  while it is held, and the bot takes an Undo for a minute. One that closed several
+  names what stayed open, with the reason. The question before it is only there when
+  something would be left undone.
 - "Later" is on everything that waits: in 1 hour, tonight (20:00), tomorrow morning
   (09:00), each with the time it means, in the time of the phone. In a family it is for
   the member that asks. Undo is in the note that follows.

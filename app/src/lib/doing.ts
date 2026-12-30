@@ -76,7 +76,7 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
     done: "resolves its merge",
     works: true,
   },
-  close: { label: "Close this session", asking: "Asking to close", going: "Closing", done: "is closed" },
+  close: { label: "Close this session", asking: "Asking to close", going: "Closing" },
   branch: { label: "New session from here", asking: "Asking for a new session", going: "Making a new session" },
 };
 

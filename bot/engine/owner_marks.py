@@ -1,13 +1,14 @@
 """What the owner decided about a session thread: closed, pinned, named.
 
-The only reader and writer of ``platform_state["discord"]["owner_marks"]``:
+The only reader and writer of two keys of ``platform_state["discord"]``:
 
-    {thread_id: {"closed_at", "pinned_at", "name", "name_due"}}
+    owner_marks  {thread_id: {"closed_at", "pinned_at", "name", "name_due"}}
+    closings     {request_id: {"at", "due", "threads", "left", "stayed", "state"}}
 
-It is a key of its own next to ``forum_projects``, and not a field on
+They are keys of their own next to ``forum_projects``, and not a field on
 ``ThreadInfo``, because the bot can go back to an earlier version by itself
 (docs/design/way-back.md). An earlier version drops a field and a top-level key
-it does not know when it writes the state, and keeps this one whole.
+it does not know when it writes the state, and keeps these whole.
 
 ``closed_at`` is the moment the OWNER closed the session. The bot's own closes
 never write it (docs/design/session-recap.md). Everything that was there by
@@ -21,6 +22,7 @@ from dataclasses import dataclass
 
 PLATFORM = "discord"
 KEY = "owner_marks"
+CLOSINGS = "closings"
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,9 +51,9 @@ def _marks(raw) -> Marks:  # noqa: ANN001
     )
 
 
-def _raw(store) -> dict:  # noqa: ANN001
+def _raw(store, key: str = KEY) -> dict:  # noqa: ANN001
     state = store.get_platform_state(PLATFORM)
-    raw = state.get(KEY) if isinstance(state, dict) else None
+    raw = state.get(key) if isinstance(state, dict) else None
     return raw if isinstance(raw, dict) else {}
 
 
@@ -92,3 +94,22 @@ def is_closed(closed_at: float | None, *moments: float | None) -> bool:
     """Closed, and nothing of ``moments`` came after it. The one comparison the
     waiting list and the app's states both use."""
     return closed_at is not None and all(m is None or m <= closed_at for m in moments)
+
+
+# --- closes that can still be undone (bot/discord/app_closing.py has the rules) ---
+
+def closings(store) -> dict[str, dict]:  # noqa: ANN001
+    """Copied, oldest first, without what is not a record of one."""
+    return {str(k): dict(r) for k, r in _raw(store, CLOSINGS).items()
+            if isinstance(r, dict) and _num(r.get("at")) is not None and _num(r.get("due")) is not None
+            and isinstance(r.get("threads"), dict) and isinstance(r.get("left"), list) and r.get("state")}
+
+
+def put_closing(store, request_id: str, record: dict | None, *, persist: bool = True) -> None:  # noqa: ANN001
+    """None takes it away. ``persist=False`` is for a caller that saves itself."""
+    state = store.get_platform_state(PLATFORM)
+    known = {k: r for k, r in _raw(store, CLOSINGS).items() if k != request_id}
+    if record is not None:
+        known[request_id] = record
+    state[CLOSINGS] = known
+    store.set_platform_state(PLATFORM, state, persist=persist)

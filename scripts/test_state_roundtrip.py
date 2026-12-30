@@ -442,6 +442,8 @@ def fixture_state() -> dict:
                 "orch_resume_payloads": {"tok-1": "resume prompt one",
                                          "tok-2": "resume prompt two"},
                 "ark_channel_id": "ark-1",
+                "owner_marks": {"th-1": {"closed_at": 1760000000.25, "pinned_at": 1760000001.5, "name": "Tides"}},
+                "closings": {"close-1": {"at": 1760000000.25, "due": 1760000060.25, "threads": {"th-1": None}}},
             },
             "telegram": {"offset": 99, "chats": ["c1", "c2"]},
         },
@@ -794,6 +796,8 @@ def _populate_through_api(store: StateStore) -> None:
         "forum_projects": {"alpha": {"forum_channel_id": "f-1"}},
         "orch_resume_payloads": {"tok-1": "resume prompt one"},
         "ark_channel_id": "ark-1",
+        "owner_marks": {"th-1": {"closed_at": 1760000000.25, "pinned_at": 1760000001.5, "name": "Tides"}},
+        "closings": {"close-1": {"at": 1760000000.25, "due": 1760000060.25, "threads": {"th-1": None}}},
     })
     store.set_platform_state("telegram", {"offset": 99})
     store.save()
@@ -890,7 +894,9 @@ def _check_api_populated() -> None:
          store2.get_platform_state("telegram")),
         ({"forum_projects": {"alpha": {"forum_channel_id": "f-1"}},
           "orch_resume_payloads": {"tok-1": "resume prompt one"},
-          "ark_channel_id": "ark-1"}, {"offset": 99}))
+          "ark_channel_id": "ark-1",
+          "owner_marks": {"th-1": {"closed_at": 1760000000.25, "pinned_at": 1760000001.5, "name": "Tides"}},
+          "closings": {"close-1": {"at": 1760000000.25, "due": 1760000060.25, "threads": {"th-1": None}}}}, {"offset": 99}))
 
 
 # ---------------------------------------------------------------------------

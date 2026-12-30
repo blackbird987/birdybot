@@ -146,6 +146,9 @@ list at once, whatever kind it was: a question, a failure, an answer nobody repl
   gone and nothing else is open (`recap.owner_finished`: open items, a held branch, a
   question or a choice that stands). Never the bot's own close, a chain's merge or a
   guest's tap.
+- **From the own app the mark comes first**, and Discord's Close a minute later, because
+  the app has an Undo (`app-server.md`, "Closing with Undo"). Undo puts the earlier mark
+  back, or none.
 - **An unmerged branch does not get lost with it.** Close still warns about one first, and
   the project page still lists it.
 - **A turn ends when its run ended** (`forums.note_turn_finished`), not when the thread is

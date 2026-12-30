@@ -1,8 +1,9 @@
 import type {
-  ActionRequest, ArchivePage, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  ActionRequest, ArchivePage, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
   PairRequest, PairResponse, PickRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, RepoResponse,
   SayRequest, SentResponse, SettingsRequest, SnoozeRequest, StartRequest, StartResponse, ThreadResponse,
+  UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
@@ -114,10 +115,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     );
 
   /** Asking again with the same id is safe, but only the owner does that. */
-  async function tell<T extends SentResponse>(
+  async function tell<T extends object>(
     path: string,
     body:
-      | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | SnoozeRequest | SettingsRequest | StartRequest,
+      | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | SnoozeRequest | SettingsRequest | StartRequest
+      | CloseRequest | UndoCloseRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -254,6 +256,8 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),
       actOn: (key, id, action, stamp) => tell("items/action", { id, key, action, stamp }),
+      close: (id, threads) => tell<CloseResponse>("sessions/close", { id, threads }),
+      undoClose: (id) => tell<UndoCloseResponse>("sessions/close/undo", { id }),
       snooze: (threadId, id, until) => tell(`threads/${threadId}/snooze`, { id, until }),
       set: (threadId, id, settings) => tell(`threads/${threadId}/settings`, { id, ...settings }),
     },

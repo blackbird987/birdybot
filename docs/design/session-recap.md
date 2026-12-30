@@ -215,7 +215,8 @@ takes the picture the recap names, without a line.
   before it, so the only Close is on the newest card, whose record it
   empties. Close acts on the thread, not on one card. The own app offers it too, also in a
   thread without a card, through the same function (`recap.on_close_tap`), and shows what
-  would be left undone before it asks.
+  would be left undone before it asks. It presses it after the minute for Undo, with the
+  moment of the tap (`app-server.md`, "Closing with Undo").
 - **Close empties the record, it does not drop it.** The open items and the
   hold are cleared and the thread is archived, but the card is still known as
   the card: Close takes only its own row off (it sits alone for that reason,

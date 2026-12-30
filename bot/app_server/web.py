@@ -44,7 +44,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, Inbox, NotSent, Picture, Settings, Start, State, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
@@ -68,6 +68,7 @@ LIVE_PAGE_SCRIPT = config.CHECKOUT_ROOT / "scripts" / "live_page.py"
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
+MANY_BYTES = 64 * 1024   # a list of sessions
 # A long message in a script that takes four bytes for each character, and JSON.
 SAY_CHARS = 16_000
 SAY_BYTES = 80_000
@@ -390,6 +391,21 @@ def _settings(asked: dict) -> Settings:
     return chosen
 
 
+def _to_close(sent: Any) -> list[ToClose]:
+    """The sessions of a request to close, each with what its Close was offered for."""
+    asked = []
+    for one in sent if isinstance(sent, list) else ():
+        thread, target, confirmed = (
+            (one.get("thread"), one.get("target"), one.get("confirmed", False)) if isinstance(one, dict)
+            else (None, None, None))
+        if not (isinstance(thread, str) and isinstance(target, str) and isinstance(confirmed, bool)):
+            raise Refused(400, "bad_request", "Send the sessions to close.")
+        asked.append(ToClose(thread, target, confirmed))
+    if not asked:
+        raise Refused(400, "bad_request", "Send the sessions to close.")
+    return asked
+
+
 def _live_page(world: World, repo: str) -> dict | None:
     path = world.repo_path(repo)
     return live_page.count(path) if path else None
@@ -529,6 +545,8 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/voice/{send}", self.say_with)
         app.router.add_post("/api/v1/threads/{id}/choice", self.pick)
         app.router.add_post("/api/v1/threads/{id}/action", self.act)
+        app.router.add_post("/api/v1/sessions/close", self.close)
+        app.router.add_post("/api/v1/sessions/close/undo", self.undo_close)
         app.router.add_post("/api/v1/items/action", self.item)
         app.router.add_post("/api/v1/sends/{id}/answer", self.answer)
         app.router.add_post("/api/v1/threads/{id}/snooze", self.snooze)
@@ -766,6 +784,26 @@ class Api:
 
         async def send(client_id: str) -> dict:
             return self._started(client_id, await self._inbox.act(tid, client_id, action, target, message_id))
+
+        return await self._send(request, asked, send)
+
+    async def close(self, request: web.Request) -> web.Response:
+        """Some sessions at once, or one. What of that stays open is in the answer."""
+        asked = await _sent_json(request, MANY_BYTES)
+        wanted = _to_close(asked.get("threads"))
+
+        async def send(client_id: str) -> dict:
+            done = await self._inbox.close(client_id, wanted)
+            return {"closed": list(done.closed), "undo_until": done.undo_until,
+                    "stayed": [{"thread": s.thread_id, "title": s.title, "why": s.why} for s in done.stayed]}
+
+        return await self._send(request, asked, send)
+
+    async def undo_close(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, PAIR_BYTES)
+
+        async def send(client_id: str) -> dict:
+            return {"back": list(await self._inbox.undo_close(client_id))}
 
         return await self._send(request, asked, send)
 

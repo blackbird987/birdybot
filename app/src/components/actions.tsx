@@ -11,6 +11,7 @@ import { threadHref } from "../lib/router";
 import { cn } from "../lib/utils";
 import { waitingText } from "../lib/waiting";
 import { type Act, type Acting, attemptOf, CARD, isGoing, NEED, type Offer, type Option, Options, useActing } from "./acting";
+import { useClose } from "./closing";
 import { ItemFacts } from "./item-facts";
 import type { Heading } from "./links";
 import { Sheet, useSheet } from "./sheet";
@@ -61,9 +62,15 @@ export function useSessionAct(session: Heading | null, page?: OwnPage): Act<Sess
   const show = use(NoteContext);
   const here = useHere();
   const leave = useLeave();
-  return async (tap, { action, target, from, words }) => {
+  const close = useClose();
+  return async (tap, { action, target, from, words, confirm }) => {
     if (!login || !session) return onlySample();
     const { id, title, repo } = session;
+    if (action === "close") {
+      await close([{ id, title, target, confirmed: Boolean(confirm) }], tap).finally(() => page?.refresh?.());
+      if (page) leave();
+      return;
+    }
     const { thread_id: to, at } = await login.act(id, tap, { action, target, from: from ?? null }).finally(() => {
       page?.refresh?.();
       askAgain();
@@ -74,7 +81,7 @@ export function useSessionAct(session: Heading | null, page?: OwnPage): Act<Sess
       return;
     }
     if (words.works) login.outbox.went({ threadId: id, title, repo, at });
-    const over = words.works === true || action === "queue" || action === "close";
+    const over = words.works === true || action === "queue";
     if (words.done !== undefined && (over || !page)) show({ text: `${title || "This session"} ${words.done}`, href: threadHref(id) });
     if (over && page) leave();
   };

@@ -743,6 +743,45 @@ export interface ActionRequest {
   message_id?: string | null;
 }
 
+/** Closes sessions, one or several, as one tap that can be undone as one. */
+export interface CloseRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  threads: ToClose[];
+}
+
+export interface ToClose {
+  thread: string;
+  /** What its `close` was offered for. */
+  target: string;
+  /** The owner was told that its branch is still open. Without it such a session stays. */
+  confirmed?: boolean;
+}
+
+export interface CloseResponse {
+  closed: string[];
+  /** Those that stay open, and why, in words for the owner. */
+  stayed: { thread: string; title: string; why: string }[];
+  /** Until when `UndoCloseRequest` takes it back. Null when nothing was closed, or that is over. */
+  undo_until: number | null;
+}
+
+/** Takes back the close with this id: every session in it is as it was. */
+export interface UndoCloseRequest {
+  /**
+   * Of the `CloseRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+}
+
+export interface UndoCloseResponse {
+  back: string[];
+}
+
 /** What a `WaitingItem` offers. */
 export interface ItemActionRequest {
   /**

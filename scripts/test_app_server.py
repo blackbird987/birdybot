@@ -2058,6 +2058,55 @@ async def test_snoozing() -> None:
             check((await phone.get(f"threads/{t['question']}"))[1]["events"] == events, "the conversation has nothing about it")
 
 
+async def test_closing() -> None:
+    print("\nClosing with Undo: the request")
+    with stage() as (s, t):
+        with_actions(s, t)
+        clock = Clock()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=60) as server:
+            phone = await paired(server)
+
+            async def close_of(name: str) -> str:
+                return (await phone.get(f"threads/{t[name]}"))[1]["actions"]["can"]["close"]
+
+            async def waiting_ones() -> set[str]:
+                return {i["thread_id"] for i in (await phone.get("home"))[1]["waiting"]}
+
+            to, undo = "sessions/close", "sessions/close/undo"
+            turn, question, held, busy = t["turn"], t["question"], t["act_held"], t["busy_child"]
+            threads = [{"thread": tid, "target": await close_of(name)} for name, tid in (("turn", turn), ("question", question), ("act_held", held))]
+            threads.append({"thread": busy, "target": "q-1"})
+            body = {"id": "close-0000000001", "threads": threads}
+            for path in (to, undo):
+                check((await Phone(server).post(path, body))[0] == 401, f"{path}: not without a token")
+                for label, headers in {"another site's page": {"Origin": "http://evil.example"}, "no origin": {"Origin": ""}}.items():
+                    check((await phone.post(path, body, **headers))[0] == 403, f"not from {label}")
+                check((await phone.post(path, body, Content_Type="text/plain"))[0] == 415, "it is JSON")
+                check((await phone.post(path, body | {"id": "short"}))[0] == 400, "with an id")
+            one = threads[0]
+            for bad in (None, [], {}, "all", [turn], [one, None], [one | {"thread": 5}], [one | {"target": None}], [one | {"confirmed": 1}]):
+                status, got = await phone.post(to, body | {"threads": bad})
+                check(status == 400 and got["error"]["code"] == "bad_request", f"refused: {str(bad)[:80]}", got)
+            check(inbox.closings == {}, "and nothing was closed")
+
+            before = await waiting_ones()
+            status, got = await phone.post(to, body)
+            check(status == 200 and got["closed"] == [turn, question] and got["undo_until"] == NOW + 60, "two are closed, with a minute for Undo", got)
+            check([(x["thread"], bool(x["title"]), x["why"]) for x in got["stayed"]] ==
+                  [(held, True, "Its branch is not merged yet"), (busy, True, "It is working")], "two stay, by name and with why", got["stayed"])
+            check(await waiting_ones() == before - {turn, question}, "Home has them no more, at once")
+            check((await phone.get(f"threads/{turn}"))[1]["thread"]["state"] == "closed", "and the session says it is closed")
+            check(await phone.post(to, body) == (200, got) and len(inbox.closings) == 1, "the same request again: the same answer")
+            check(await phone.post(undo, {"id": body["id"]}) == (200, {"back": [turn, question]}) and await waiting_ones() == before, "Undo brings both back")
+            status, got = await phone.post(undo, {"id": "close-0000000009"})
+            check(status == 409 and got["error"]["code"] == "stale", "an Undo of nothing", got)
+            many = {"id": "close-0000000002", "threads": [{"thread": str(10**18 + n), "target": "q-1"} for n in range(400)]}
+            status, got = await phone.post(to, many)
+            check(status == 200 and not got["closed"] and len(got["stayed"]) == 400, "a list of 400 fits", status)
+
+
 async def test_actions() -> None:
     print("\nMerge, discard and stop: what is offered")
     with stage() as (s, t):
@@ -3270,7 +3319,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

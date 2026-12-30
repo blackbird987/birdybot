@@ -100,7 +100,10 @@ write that failed is logged and tried again at the next tick, and the caller goe
 because a full disk must not stop the bot from answering. It is for a caller whose next step cannot be taken back and would happen twice, or be lost,
 without this save:
 
-- `put_app_send` and `put_snooze`: the app gets its answer after it
+- `put_app_send` and `put_snooze`: the app gets its answer after it. A close from the app
+  is in that same save, with all its marks
+- `AppClosing.undo_close`: the app says it is undone, and without the save a restart would
+  close it after all
 - `cut_off.carry` and `taken_over`, `limit_wait.take_up`, the planned retry in
   `app.py`: a run would start a second time
 - a run in `query.py` that no person started just now: a message that waited in a

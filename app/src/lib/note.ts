@@ -8,8 +8,12 @@ export interface Note {
   text: string;
   /** Where to see it. */
   href?: string;
+  /** What more there is to say, one line each. */
+  more?: readonly string[];
   /** Takes it back. The note goes when it is used. */
   undo?: () => void;
+  /** For how long that can still be done, in milliseconds from now. */
+  undoFor?: number;
 }
 
 /** Shows a note in place of the one that is there. */

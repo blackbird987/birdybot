@@ -4645,6 +4645,127 @@
       "additionalProperties": false,
       "description": "What `ThreadActions` offers. Answered with a `StartResponse`: `branch` gives the new session."
     },
+    "CloseRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ToClose"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "threads"
+      ],
+      "additionalProperties": false,
+      "description": "Closes sessions, one or several, as one tap that can be undone as one."
+    },
+    "ToClose": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string",
+          "description": "What its `close` was offered for."
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "The owner was told that its branch is still open. Without it such a session stays."
+        }
+      },
+      "required": [
+        "thread",
+        "target"
+      ],
+      "additionalProperties": false
+    },
+    "CloseResponse": {
+      "type": "object",
+      "properties": {
+        "closed": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "stayed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thread": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "why": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "thread",
+              "title",
+              "why"
+            ],
+            "additionalProperties": false
+          },
+          "description": "Those that stay open, and why, in words for the owner."
+        },
+        "undo_until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Until when `UndoCloseRequest` takes it back. Null when nothing was closed, or that is over."
+        }
+      },
+      "required": [
+        "closed",
+        "stayed",
+        "undo_until"
+      ],
+      "additionalProperties": false
+    },
+    "UndoCloseRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Of the `CloseRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "Takes back the close with this id: every session in it is as it was."
+    },
+    "UndoCloseResponse": {
+      "type": "object",
+      "properties": {
+        "back": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "back"
+      ],
+      "additionalProperties": false
+    },
     "ItemActionRequest": {
       "type": "object",
       "properties": {

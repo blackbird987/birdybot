@@ -90,6 +90,17 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
     return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), answers)
 
 
+def why_open(offered: ThreadOffers, *, busy: bool, target: str) -> str | None:
+    """Why a session is not closed now, for whoever asked. None: it can be."""
+    if busy:
+        return "It is working"
+    if "close" not in offered.can:
+        # A start or a wait that is still to come, or its branch on the way in.
+        return "It goes on by itself" if "stop_waiting" in offered.can or "start_now" in offered.can else (
+            "Its branch is being merged or discarded")
+    return None if offered.can["close"] == target else "Something changed in it in the meantime"
+
+
 def _next_step(cap: Capture, runs: Iterable[Run]) -> dict[More, str]:
     found: dict[More, str] = {}
     if merge := next((r.id for r in runs if r.id in cap.pending_merges), None):

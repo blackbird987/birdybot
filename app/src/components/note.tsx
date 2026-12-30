@@ -3,6 +3,9 @@ import { type Note, NoteContext } from "../lib/note";
 import { Button, buttonVariants } from "./ui/button";
 
 const STAYS = 6_000;
+/** With something to tap that is only here. */
+const STAYS_WITH_UNDO = 10_000;
+const STAYS_WITH_MORE = 25_000;
 
 /**
  * Shows notes under the page: `children` gets the bar, to put it there. It
@@ -21,9 +24,17 @@ export function NoteScope({ children }: { children: (bar: ReactNode) => ReactNod
   }, []);
   useEffect(() => {
     if (!note || held) return;
-    const timer = window.setTimeout(() => setNote(null), STAYS);
+    const stays = note.more?.length ? STAYS_WITH_MORE : note.undo ? STAYS_WITH_UNDO : STAYS;
+    const timer = window.setTimeout(() => setNote(null), stays);
     return () => window.clearTimeout(timer);
   }, [note, held]);
+  // You can keep the note open for longer than it can be undone.
+  useEffect(() => {
+    if (note?.undoFor === undefined) return;
+    const { undo: _, undoFor, ...rest } = note;
+    const timer = window.setTimeout(() => setNote(rest), undoFor);
+    return () => window.clearTimeout(timer);
+  }, [note]);
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--note", `${note ? (bar.current?.offsetHeight ?? 0) : 0}px`);
   }, [note]);
@@ -46,6 +57,15 @@ export function NoteScope({ children }: { children: (bar: ReactNode) => ReactNod
         {/* Always there: a screen reader only says what changes in it. */}
         <p role="status" className={note ? "min-w-0 flex-1 ps-2 text-[0.9375rem]" : "sr-only"}>
           {note && <span className="line-clamp-2 wrap-anywhere">{note.text}</span>}
+          {note?.more?.length ? (
+            <span className="block max-h-32 overflow-y-auto pb-1 text-sm text-medium">
+              {note.more.map((line, n) => (
+                <span key={n} className="block wrap-anywhere">
+                  {line}
+                </span>
+              ))}
+            </span>
+          ) : null}
         </p>
         {note?.undo && (
           <Button

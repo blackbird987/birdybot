@@ -20,7 +20,8 @@ A new session (``start``) is an empty thread and then the same four steps in it.
 Its clips are written out before that thread is made, and its mode, effort and
 model are on the thread before the first turn reads them.
 
-What the owner taps instead of says is in app_actions.py, on which this is built.
+What the owner taps instead of says is in app_actions.py and app_closing.py, on
+which this is built.
 
 Up to step 3 a failure leaves nothing behind: posts are taken back, a thread that
 was made for it is removed, and the id is free again. Text is never written to
@@ -48,7 +49,8 @@ from bot.app_server.inbox import (
     State,
 )
 from bot.discord import attachments, inbound, mirror, older, secret_door
-from bot.discord.app_actions import OWNER, AppActions, _seen, _Send
+from bot.discord.app_actions import OWNER, _seen, _Send
+from bot.discord.app_closing import AppClosing
 from bot.engine import quiet, snooze, waiting
 from bot.engine.directives import choices
 from bot.engine.images import pack_messages
@@ -102,7 +104,7 @@ class _Words:
         return "\n\n".join(filter(None, (self.typed, *(f"[Voice message] {w}" for w in self.spoken))))
 
 
-class AppInbox(AppActions):
+class AppInbox(AppClosing):
     """What the app says, on top of what it taps."""
 
     def __init__(self, bot: ClaudeBot) -> None:

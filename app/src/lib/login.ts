@@ -1,7 +1,7 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  ChosenSettings, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, SentResponse, SessionAction,
-  StartResponse,
+  ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, SentResponse,
+  SessionAction, StartResponse, ToClose, UndoCloseResponse,
 } from "../../contract";
 import type { Outbox } from "./outbox";
 import { Unsendable } from "./refused";
@@ -102,6 +102,10 @@ export interface Login {
   act(threadId: string, id: string, doing: Doing): Promise<StartResponse>;
   /** The same for what waits and is not a session. `stamp`: what it said about the command it showed. */
   actOn(key: string, id: string, action: ItemAction, stamp: string | null): Promise<SentResponse>;
+  /** Closes these sessions as one tap. What stays open is in the answer. `id` and rejecting like with `pick`. */
+  close(id: string, sessions: ToClose[]): Promise<CloseResponse>;
+  /** Takes the close with that id back. Rejects when it is too late. */
+  undoClose(id: string): Promise<UndoCloseResponse>;
   /** Puts a session off until then (unix seconds), or takes that back with null. `id` and rejecting like with `pick`. */
   snooze(threadId: string, id: string, until: number | null): Promise<SentResponse>;
   /** For what comes next in a session, null for the default. `id` and rejecting like with `pick`. */

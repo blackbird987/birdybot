@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **Undo after closing a session in the app.** The session leaves the list at once, and Undo in the note under the page brings it back exactly as it was. Discord follows a minute later. A restart in between changes nothing.
+
 ### Fixed
 - **A session you close leaves the list.** Closing one, or merging or discarding its work with nothing else open, takes it out of "Needs you" everywhere: the app, The Ark, the Control Rooms and `/list attention`. That goes for a failure and a question too, and also without an end card. It comes back when something new happens in it.
 - **A check that finds nothing new no longer brings its session back.** A timer or watch that looks and has nothing to report leaves every list as it was: an open question, a choice, a failure and a closed session stay just like that. The app shows it as one line, "Checked, nothing new", and Discord as one line of small print. As soon as a check changes, asks or finds something it is news, as before.

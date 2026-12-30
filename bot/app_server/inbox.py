@@ -116,6 +116,33 @@ class Question:
     choices: tuple[HoldChoice, ...]
 
 
+@dataclass(frozen=True)
+class ToClose:
+    """One session of a request to close, and the run its Close was offered for."""
+
+    thread_id: str
+    target: str
+    confirmed: bool = False   # they were told what it leaves undone
+
+
+@dataclass(frozen=True)
+class Stayed:
+    """One that was not closed, and why, in words for the owner."""
+
+    thread_id: str
+    title: str
+    why: str
+
+
+@dataclass(frozen=True)
+class Closed:
+    """What came of a request to close some sessions."""
+
+    closed: tuple[str, ...]
+    stayed: tuple[Stayed, ...] = ()
+    undo_until: float | None = None   # None: there is nothing to take back any more
+
+
 class NotSent(Exception):
     """Nothing was sent and nothing was started, so the same id may be used
     again. ``code`` is an ``ErrorCode`` of app/contract/api.ts."""
@@ -150,6 +177,15 @@ class Inbox(Protocol):
         for (a run, a wake, an entry of the queue), and ``stale`` is raised when that
         is no longer what this would act on. ``message_id`` is the answer to branch
         from. Gives the thread too, a new one for a branch. Raises ``NotSent``."""
+
+    async def close(self, client_id: str, asked: Sequence[ToClose]) -> Closed:
+        """Close these sessions, all in one go. They leave the lists at once, and
+        until ``undo_until`` it can be taken back. One that can't be closed stays,
+        with the reason. The same id gets the same answer. Raises ``NotSent``."""
+
+    async def undo_close(self, client_id: str) -> tuple[str, ...]:
+        """Take the close with this id back, as if it never was. Gives its sessions.
+        ``stale`` when it is too late. Raises ``NotSent``."""
 
     async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None) -> State:
         """The same for what waits for the owner next to the sessions, by the key of

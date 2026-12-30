@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  ActionRequest, ActiveSessions, ItemActionRequest, MoreAction, RestingItem, ThreadActions, ThreadResponse, WaitingItem,
+  ActionRequest, ActiveSessions, CloseResponse, ItemActionRequest, MoreAction, RestingItem, ThreadActions, ThreadResponse, ToClose, WaitingItem,
 } from "../contract";
 import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
 import { busyHome, summaries } from "../fixtures/home";
@@ -24,7 +24,7 @@ const NEW = fakeId(398);
 const ANSWER = fakeId(903);
 const ID = expect.stringMatching(/^[0-9a-f]{32}$/) as string;
 
-type Told = { path: string } & Partial<Omit<ActionRequest, "action"> & Omit<ItemActionRequest, "action"> & { action: string }>;
+type Told = { path: string } & Partial<Omit<ActionRequest, "action"> & Omit<ItemActionRequest, "action"> & { action: string; threads: ToClose[] }>;
 let told: Told[];
 let home: ActiveSessions;
 let page: Partial<ThreadResponse>;
@@ -44,6 +44,7 @@ function talk(): ThreadResponse {
 }
 
 const sent = () => ({ state: "sent", at: NOW, question: null, thread_id: TALK.id });
+const closed = (more: Partial<CloseResponse> = {}): CloseResponse => ({ closed: [TALK.id], stayed: [], undo_until: NOW + 60, ...more });
 const stale = (message: string) => () => {
   throw new Refused(409, "stale", message, null);
 };
@@ -267,15 +268,59 @@ describe("closing a session", () => {
 
   it("takes one tap when nothing is open", async () => {
     page = { actions: can({ close: "q-1" }) };
+    answer = () => closed();
     const sheet = await menu();
     fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
     await isAt(homeHref());
-    expect(told).toEqual([{ path, id: ID, action: "close", target: "q-1", message_id: null }]);
+    expect(told).toEqual([{ path: "sessions/close", id: ID, threads: [{ thread: TALK.id, target: "q-1" }] }]);
     await says(`${TALK.title} is closed`);
+  });
+
+  it("can be undone from where you went", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = (path) => (path.endsWith("/undo") ? { back: [TALK.id] } : closed());
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    await isAt(homeHref());
+    await says(`${TALK.title} is closed`);
+    tap("Undo");
+    await says(`${TALK.title} is open again`);
+    expect(told[1]).toEqual({ path: "sessions/close/undo", id: told[0]!.id });
+    noButton("Undo");
+  });
+
+  it("says so when that is too late", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = (path) => (path.endsWith("/undo") ? stale("It is too late to undo that.")() : closed());
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    await says(`${TALK.title} is closed`);
+    tap("Undo");
+    await says("It is too late to undo that.");
+  });
+
+  it("offers no Undo once the time for it is over", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = () => closed({ undo_until: NOW + 0.05 });
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    await says(`${TALK.title} is closed`);
+    await waitFor(() => noButton("Undo"));
+    await says(`${TALK.title} is closed`);
+  });
+
+  it("stays, and says why, when it could not be closed", async () => {
+    page = { actions: can({ close: "q-1" }) };
+    answer = () => closed({ closed: [], stayed: [{ thread: TALK.id, title: TALK.title, why: "It is working" }], undo_until: null });
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    expect(await sheet.findByText("It is working. It is still open.")).toBeTruthy();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
   });
 
   it("says what is still open first", async () => {
     const branch = { instance_id: "t-90", name: "work/t-90", into: "main", busy: false };
+    answer = () => closed();
     page = { actions: can({ close: "q-1" }, { branch, open: ["Try it on a phone"] }) };
     const sheet = await menu();
     fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
@@ -285,7 +330,7 @@ describe("closing a session", () => {
     expect(document.activeElement).toBe(sheet.getByRole("button", { name: "Cancel" }));
     expect(told).toEqual([]);
     fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
-    await waitFor(() => expect(told).toMatchObject([{ action: "close", target: "q-1" }]));
+    await waitFor(() => expect(told).toMatchObject([{ threads: [{ thread: TALK.id, target: "q-1", confirmed: true }] }]));
   });
 
   it("is not offered when it can't be done, and then there is no menu", async () => {

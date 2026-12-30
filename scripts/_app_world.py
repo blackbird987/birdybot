@@ -31,15 +31,15 @@ from bot import auto_update, config, vault
 from bot.app_server import capture, offers
 from bot.app_server.events import Page, PictureRef
 from bot.app_server.inbox import (
-    ACTIONS, HELD, SENT, Action, Clip, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, Question, Settings,
-    Start, State, Who,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, Question,
+    Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, peer_questions, snooze
+from bot.engine import live_state, owner_marks, peer_questions, snooze
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
@@ -341,6 +341,7 @@ class Postbox:
         self.old: dict[str, list[OldMessage]] = {}
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.old_secs = 0.0                                  # how long one page takes
+        self.closings: dict[str, tuple[Closed, dict[str, float | None]]] = {}   # and closed_at before
 
     def _check(self, tid: str, client_id: str) -> None:
         if self.stopped:
@@ -490,6 +491,52 @@ class Postbox:
             for name, value in chosen.items():
                 setattr(info, name, value)
         return SENT
+
+    async def close(self, client_id: str, asked: Sequence[ToClose]) -> Closed:
+        async with self._one_act:
+            if self.stopped:
+                raise NotSent("unavailable")
+            if client_id in self.closings:
+                return self.closings[client_id][0]
+            if client_id in self.taken:
+                raise NotSent("bad_request")
+            s, now = self._stage, self._stage.now - self._stage.ago()
+            closed, stayed, cap = {}, [], s.look()
+            source = s.source()
+            for one in asked:
+                try:
+                    page = await source.ask(lambda w, tid=one.thread_id: w.thread(tid, Page([], 0, False, False, 0)))
+                except KeyError:
+                    page = None
+                if page is None:
+                    stayed.append(Stayed(one.thread_id, "", "It is not there any more"))
+                    continue
+                can = page["actions"]
+                why = offers.why_open(offers.ThreadOffers(can["can"]), busy=offers.is_busy(cap, one.thread_id), target=one.target)
+                if why is None and can["branch"] and not one.confirmed:
+                    why = "Its branch is not merged yet"
+                if why:
+                    stayed.append(Stayed(one.thread_id, page["thread"]["title"], why))
+                    continue
+                closed[one.thread_id] = owner_marks.of(s.store, one.thread_id).closed_at
+                owner_marks.put(s.store, one.thread_id, closed_at=now)
+            source.stop()
+            until = now + snooze.UNDO_SECS if closed else None
+            done = Closed(tuple(closed), tuple(stayed), until)
+            if closed:
+                self._take(next(iter(closed)), client_id, f"close {len(closed)}")
+                self.closings[client_id] = (done, closed)
+            return done
+
+    async def undo_close(self, client_id: str) -> tuple[str, ...]:
+        if self.stopped:
+            raise NotSent("unavailable")
+        done, before = self.closings.get(client_id, (None, {}))
+        if done is None or self._stage.now - self._stage.ago() > done.undo_until:
+            raise NotSent("stale", "It is too late to undo that.")
+        for tid, was in before.items():
+            owner_marks.put(self._stage.store, tid, closed_at=was)
+        return tuple(before)
 
     async def act(self, tid: str, client_id: str, action: Action, target: str,
                   message_id: str | None = None) -> tuple[State, str]:
