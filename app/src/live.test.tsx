@@ -330,7 +330,7 @@ function talk() {
   const page = (more: Partial<ThreadResponse> = {}): ThreadResponse => ({
     thread: TALK, events: [...r.events], next_after: r.events.at(-1)!.id, has_more: false, has_earlier: false,
     latest_id: r.events.at(-1)!.id, log_started_at: null, live: null, resting: null,
-    actions: NO_ACTIONS, item: null, family: null, live_page: false, voice: true, settings: settings(), ...more,
+    actions: NO_ACTIONS, item: null, family: null, waiting: [], interrupt: null, live_page: false, voice: true, settings: settings(), ...more,
   });
   return { r, page };
 }

@@ -15,9 +15,11 @@ from typing import Any, Literal
 
 from bot import auto_update, replay_queue, vault
 from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import live_state, owner_marks, peer_questions, usage_brake
+from bot.engine import live_state, owner_marks, peer_questions, pending, steering, usage_brake
 from bot.engine.branch_actions import branches_in_flight
+from bot.engine.cmd_state import _channel_locks
 from bot.engine.owner_marks import Marks
+from bot.engine.steering import Interrupt
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
 from bot.engine.watches import label_of
 from bot.platform.base import HUMAN_SOURCES
@@ -59,6 +61,24 @@ class Held:
     asked_at: float
     until: float | None = None    # when it goes, where that is known
     asks: bool = False            # not before the owner said when, on its card
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    """One that waits until the thread is free: what a person said, a button they
+    pressed, or something of the bot's own."""
+    id: str
+    thread_id: str
+    since: float
+    revision: int
+    words: str                    # their own, never what the bot put around them
+    button: str | None            # the action behind it
+    attachments: tuple[dict, ...]  # name, size and kind
+    client_id: str | None         # when it came from the app
+    by: str | None                # the name of somebody else than the owner
+    changing: bool
+    sent_now: bool                # it goes as soon as what runs has stopped
+    can_change: bool              # its words can be taken out of the prompt
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +161,9 @@ class Capture:
     tracked: frozenset[str] = frozenset()
     held: list[Held] = field(default_factory=list)
     waits: list[Wait] = field(default_factory=list)
+    messages: list[Message] = field(default_factory=list)    # as they go, the next one first
+    # Threads that are taken by a turn, and whether that may be interrupted.
+    interrupts: dict[str, Interrupt] = field(default_factory=dict)
     brake: Brake = Brake()
     runs: list[Run] = field(default_factory=list)     # newest first
     recaps: dict[str, dict] = field(default_factory=dict)
@@ -230,6 +253,29 @@ def _cut_off(instances: list[Any], now: float) -> list[Held]:
         for i in instances if i.cut_off == "waiting" and i.channel_id]
 
 
+def _messages() -> list[Message]:
+    def message(e: pending.PendingPrompt) -> Message:
+        own = e.own
+        return Message(
+            id=e.id, thread_id=e.channel_id, since=e.created_at, revision=e.revision,
+            words=own.words if own else "", button=e.callback_action,
+            attachments=tuple(map(dict, own.attachments)) if own else (),
+            client_id=own.client_id if own else None,
+            by=None if e.is_owner else e.user_name or "Somebody else",
+            changing=e.state == pending.HELD, sent_now=e.steered,
+            can_change=steering.can_change(e))
+
+    # As the lock has it (``TurnLock.poke``): sent now before the others.
+    return [message(e) for e in sorted(pending.everything(), key=lambda e: (-e.first, e.created_at))
+            if e.state in (pending.WAITING, pending.HELD)]
+
+
+def _interrupts(store: Any, runner: Any, threads: ThreadIndex) -> dict[str, Interrupt]:
+    bot = steering.Bot(store, runner, None)
+    return {tid: steering.may_interrupt(bot, tid, threads.threads[tid].session_id)
+            for tid, lock in list(_channel_locks.items()) if lock.locked() and tid in threads.threads}
+
+
 def _waits(store: Any) -> list[Wait]:
     """The watch of a thread goes before its wake: when it fires, it is one."""
     def job(watch: Any) -> str:
@@ -274,13 +320,16 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
     instances = store.list_instances(all_=True)
     brake = _brake(store)
     carded = auto_update.carded_sha(store)
+    threads = thread_index(forum_projects)
     return Capture(
         now=now,
-        threads=thread_index(forum_projects),
+        threads=threads,
         live=live_state.snapshot(runner),
         tracked=frozenset(runner.tracked_ids),
         held=_held(now, brake) + _parked(store, instances, now, brake) + _cut_off(instances, now),
         waits=_waits(store),
+        messages=_messages(),
+        interrupts=_interrupts(store, runner, threads),
         brake=brake,
         runs=[_run(i) for i in instances],
         recaps={str(k): dict(v) for k, v in store.list_recaps().items() if isinstance(v, dict)},

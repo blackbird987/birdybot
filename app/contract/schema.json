@@ -1574,6 +1574,137 @@
       ],
       "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone."
     },
+    "WaitingMessage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Goes back with everything that is done to it."
+        },
+        "revision": {
+          "type": "integer",
+          "description": "Goes back with a change, so that nobody changes words they have not seen."
+        },
+        "since": {
+          "type": "number"
+        },
+        "text": {
+          "type": "string",
+          "description": "What the person said, and nothing the bot added to it. Empty for files alone, a button or something of the bot's own."
+        },
+        "button": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "It is a press on this button in Discord, by the name in the tap events."
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AttachmentInfo"
+          }
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Who sent it, when that was not the owner."
+        },
+        "client_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The id this app sent it under."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "next",
+            "changing"
+          ],
+          "description": "`next`: it was sent now and goes when what runs has stopped. `changing`: it stays until its new words are in."
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "send_now",
+              "cancel_waiting",
+              "change"
+            ]
+          }
+        }
+      },
+      "required": [
+        "id",
+        "revision",
+        "since",
+        "text",
+        "button",
+        "attachments",
+        "by",
+        "client_id",
+        "state",
+        "can"
+      ],
+      "additionalProperties": false,
+      "description": "A message that waits until the session is done with what it does now. Never one that waits for a usage limit, the brake or a restart: those are in `resting`."
+    },
+    "AttachmentInfo": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "size": {
+          "type": "integer"
+        },
+        "kind": {
+          "type": "string",
+          "description": "`picture`, `voice` or `file`. Another one is legal and shown as a file."
+        }
+      },
+      "required": [
+        "name",
+        "size",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "InterruptOffer": {
+      "type": "object",
+      "properties": {
+        "allowed": {
+          "type": "boolean"
+        },
+        "why": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "When it may not: why, in words for the owner."
+        },
+        "lost": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "When it may: what ends with it, a sentence each."
+        }
+      },
+      "required": [
+        "allowed",
+        "why",
+        "lost"
+      ],
+      "additionalProperties": false,
+      "description": "Whether a new message may stop what the session does now."
+    },
     "ThreadResponse": {
       "type": "object",
       "properties": {
@@ -1658,6 +1789,24 @@
           "$ref": "#/definitions/Settings",
           "description": "What it is set to from its next turn on."
         },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/WaitingMessage"
+          },
+          "description": "The next one to go first."
+        },
+        "interrupt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/InterruptOffer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when nothing has the session, so a message goes right away."
+        },
         "live_page": {
           "type": "boolean",
           "description": "Whether its project has a Live page."
@@ -1681,6 +1830,8 @@
         "actions",
         "family",
         "settings",
+        "waiting",
+        "interrupt",
         "live_page",
         "voice"
       ],

@@ -105,6 +105,8 @@ export const oddThread: ThreadResponse = {
   item: null,
   family: null,
   live_page: false,
+  waiting: [],
+  interrupt: null,
   voice: true,
   settings: settings({ effort: "xhigh", model: "opus" }),
 };

@@ -17,15 +17,21 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, get_args
 
-from bot.app_server.capture import Capture, Run
+from bot.app_server.capture import Capture, Message, Run
 from bot.app_server.resting import Rests
 from bot.claude.types import InstanceStatus
 from bot.engine.waiting import _NOT_A_TURN, WaitingItem
 
 More = Literal["start_now", "stop_waiting", "queue", "retry", "continue", "resume", "resolve", "close", "branch"]
+# What can be done about a message that waits for the thread to be free.
+OnMessage = Literal["send_now", "cancel_waiting", "change"]
 ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline"]
 ITEM_ACTIONS: tuple[ItemAction, ...] = get_args(ItemAction)
 About = Literal["key", "project", "reason", "command", "changes", "last_try", "commits", "question"]
+
+# As much of a waiting message as the app gets. A longer one cannot be changed there,
+# because the rest of it would be lost.
+MESSAGE_CHARS = 16_000
 
 _FAILED = (InstanceStatus.FAILED, InstanceStatus.KILLED)
 
@@ -86,6 +92,19 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
             can["close"] = close_target(runs, tid)
     left = (cap.recaps.get(tid) or {}).get("open_items") or ()
     return ThreadOffers(can, tuple(str(x) for x in left if str(x).strip()), answers)
+
+
+def for_message(cap: Capture, message: Message) -> tuple[OnMessage, ...]:
+    """``send_now`` only while there is something to interrupt that may be."""
+    if message.changing:
+        return ("cancel_waiting",)
+    now = cap.interrupts.get(message.thread_id)
+    found: list[OnMessage] = []
+    if now and now.allowed and not message.sent_now:
+        found.append("send_now")
+    if message.can_change and len(message.words) <= MESSAGE_CHARS:
+        found.append("change")
+    return (*found, "cancel_waiting")
 
 
 def close_target(runs: Iterable[Run], tid: str) -> str:

@@ -197,7 +197,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const { after, before, limit } = { after: undefined, before: undefined, ...request };
         const newest = after === undefined && before === undefined;
         const thread = await get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
-        if (thread) thread.actions.started ??= [];
+        if (!thread) return null;
+        // The same, for a bot from before these.
+        thread.actions.started ??= [];
+        thread.waiting ??= [];
+        thread.interrupt ??= null;
         return thread;
       },
       older: (id, before) => get<OlderResponse>(`threads/${id}/older${query({ before })}`, false, false, OLDER_TIMEOUT),

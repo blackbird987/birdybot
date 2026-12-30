@@ -79,7 +79,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
     thread: summary, events, next_after: latest, has_more: false, has_earlier: false,
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
     resting, item,
-    family: null, live_page: false, voice: true, settings: settings(),
+    family: null, waiting: [], interrupt: null, live_page: false, voice: true, settings: settings(),
   };
 }
 

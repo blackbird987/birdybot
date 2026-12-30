@@ -2870,6 +2870,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -3094,6 +3096,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -3193,6 +3197,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -3294,6 +3300,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -3438,6 +3446,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -3662,6 +3672,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -3763,6 +3775,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": true,
    "voice": true
   }
@@ -4799,6 +4813,8 @@
     ]
    }
   },
+  "waiting": [],
+  "interrupt": null,
   "live_page": false,
   "voice": true
  },
@@ -4836,7 +4852,7 @@
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000198",
+     "message_id": "9000000000000000201",
      "instance_id": "t-90",
      "body": "Two strands can have a colour of their own.",
      "data": {
@@ -4904,7 +4920,7 @@
     },
     "open": [],
     "answers": {
-     "9000000000000000198": "t-90"
+     "9000000000000000201": "t-90"
     }
    },
    "settings": {
@@ -4971,6 +4987,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -5172,6 +5190,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -5329,6 +5349,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -5492,6 +5514,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -5662,6 +5686,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -5828,6 +5854,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -5959,6 +5987,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   }
@@ -6036,7 +6066,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000203",
+     "thread_id": "9000000000000000206",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -6149,7 +6179,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000203",
+       "id": "9000000000000000206",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -6674,7 +6704,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000203",
+     "thread_id": "9000000000000000206",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -6909,7 +6939,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000203",
+       "id": "9000000000000000206",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -7130,7 +7160,7 @@
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000200",
+      "message_id": "9000000000000000203",
       "instance_id": "q-77",
       "body": "The first coat is on.",
       "data": {
@@ -7255,6 +7285,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -7279,7 +7311,7 @@
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000199",
+      "message_id": "9000000000000000202",
       "instance_id": null,
       "body": "Test the horn all night, please.",
       "data": {}
@@ -7291,7 +7323,7 @@
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000208",
+      "message_id": "9000000000000000211",
       "instance_id": "q-78",
       "body": "The long test runs.",
       "data": {
@@ -7416,6 +7448,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -7577,6 +7611,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -7738,6 +7774,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -7774,7 +7812,7 @@
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000201",
+      "message_id": "9000000000000000204",
       "instance_id": "q-81",
       "body": "Two helpers look at it.",
       "data": {
@@ -7843,7 +7881,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000203",
+       "id": "9000000000000000206",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -7875,7 +7913,7 @@
      "later": null,
      "started": [
       {
-       "thread": "9000000000000000204",
+       "thread": "9000000000000000207",
        "target": "q-83",
        "title": "How many slates",
        "repo": "lighthouse"
@@ -7951,6 +7989,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -8115,6 +8155,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -8279,6 +8321,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -8428,6 +8472,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -8579,6 +8625,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -8728,6 +8776,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -8878,6 +8928,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -9027,9 +9079,519 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    }
+  }
+ },
+ "with_messages": {
+  "msg_two": {
+   "thread": {
+    "id": "9000000000000000198",
+    "title": "Which pilot is free",
+    "repo": "pilot-boat",
+    "state": "running",
+    "last_line": "Make a list of who is free tonight.",
+    "last_activity_at": 1799999640.0,
+    "pinned": false,
+    "pinned_at": null,
+    "target": "q-93",
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 60,
+     "ts": 1799999640.0,
+     "thread_id": "9000000000000000198",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000212",
+     "instance_id": null,
+     "body": "Make a list of who is free tonight.",
+     "data": {}
+    }
+   ],
+   "next_after": 62,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 62,
+   "log_started_at": null,
+   "live": {
+    "instance_id": "q-93",
+    "thread_id": "9000000000000000198",
+    "repo": "pilot-boat",
+    "title": "Which pilot is free",
+    "headline": "Make a list of who is free tonight.",
+    "activity": "Reading the tide table",
+    "started_at": 1799999640.0,
+    "context_pct": 23,
+    "state": "running"
+   },
+   "resting": null,
+   "item": null,
+   "family": null,
+   "actions": {
+    "stop": "q-93",
+    "branch": null,
+    "later": null,
+    "started": [],
+    "can": {},
+    "open": [],
+    "answers": {}
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "waiting": [
+    {
+     "id": "1a",
+     "revision": 0,
+     "since": 1799999760.0,
+     "text": "Leave out the ones on holiday.",
+     "button": null,
+     "attachments": [
+      {
+       "name": "plan.pdf",
+       "size": 48213,
+       "kind": "file"
+      },
+      {
+       "name": "quay.jpg",
+       "size": 91004,
+       "kind": "picture"
+      }
+     ],
+     "by": null,
+     "client_id": "message-0000000041",
+     "state": "waiting",
+     "can": [
+      "send_now",
+      "change",
+      "cancel_waiting"
+     ]
+    },
+    {
+     "id": "1b",
+     "revision": 0,
+     "since": 1799999880.0,
+     "text": "And sort them by name.",
+     "button": null,
+     "attachments": [],
+     "by": null,
+     "client_id": null,
+     "state": "waiting",
+     "can": [
+      "send_now",
+      "change",
+      "cancel_waiting"
+     ]
+    }
+   ],
+   "interrupt": {
+    "allowed": true,
+    "why": null,
+    "lost": []
+   },
+   "live_page": false,
+   "voice": true
+  },
+  "msg_chain": {
+   "thread": {
+    "id": "9000000000000000199",
+    "title": "A rota for the winter",
+    "repo": "pilot-boat",
+    "state": "running",
+    "last_line": "Build it.",
+    "last_activity_at": 1799999640.0,
+    "pinned": false,
+    "pinned_at": null,
+    "target": "q-95",
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 61,
+     "ts": 1799999640.0,
+     "thread_id": "9000000000000000199",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000213",
+     "instance_id": null,
+     "body": "Build it.",
+     "data": {}
+    }
+   ],
+   "next_after": 62,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 62,
+   "log_started_at": null,
+   "live": {
+    "instance_id": "q-95",
+    "thread_id": "9000000000000000199",
+    "repo": "pilot-boat",
+    "title": "A rota for the winter",
+    "headline": "Build it.",
+    "activity": "Reading the tide table",
+    "started_at": 1799999640.0,
+    "context_pct": 23,
+    "state": "running"
+   },
+   "resting": null,
+   "item": null,
+   "family": null,
+   "actions": {
+    "stop": "q-95",
+    "branch": null,
+    "later": null,
+    "started": [],
+    "can": {},
+    "open": [],
+    "answers": {}
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "waiting": [
+    {
+     "id": "2a",
+     "revision": 0,
+     "since": 1799999820.0,
+     "text": "Use the colours of the harbor.",
+     "button": null,
+     "attachments": [],
+     "by": null,
+     "client_id": null,
+     "state": "next",
+     "can": [
+      "change",
+      "cancel_waiting"
+     ]
+    },
+    {
+     "id": "2b",
+     "revision": 0,
+     "since": 1799999700.0,
+     "text": "Print it as well?",
+     "button": null,
+     "attachments": [],
+     "by": "Robin",
+     "client_id": null,
+     "state": "waiting",
+     "can": [
+      "send_now",
+      "cancel_waiting"
+     ]
+    },
+    {
+     "id": "2d",
+     "revision": 0,
+     "since": 1799999760.0,
+     "text": "One page for a month.",
+     "button": null,
+     "attachments": [],
+     "by": null,
+     "client_id": null,
+     "state": "changing",
+     "can": [
+      "cancel_waiting"
+     ]
+    },
+    {
+     "id": "2c",
+     "revision": 0,
+     "since": 1799999940.0,
+     "text": "",
+     "button": "review_code",
+     "attachments": [],
+     "by": null,
+     "client_id": null,
+     "state": "waiting",
+     "can": [
+      "send_now",
+      "cancel_waiting"
+     ]
+    }
+   ],
+   "interrupt": {
+    "allowed": true,
+    "why": null,
+    "lost": [
+     "Autopilot ends at review code and does not go on by itself."
+    ]
+   },
+   "live_page": false,
+   "voice": true
+  },
+  "msg_release": {
+   "thread": {
+    "id": "9000000000000000200",
+    "title": "The first real rota",
+    "repo": "pilot-boat",
+    "state": "running",
+    "last_line": "Release it.",
+    "last_activity_at": 1799999640.0,
+    "pinned": false,
+    "pinned_at": null,
+    "target": "q-97",
+    "parent": null
+   },
+   "events": [
+    {
+     "id": 62,
+     "ts": 1799999640.0,
+     "thread_id": "9000000000000000200",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "user_message",
+     "message_id": "9000000000000000214",
+     "instance_id": null,
+     "body": "Release it.",
+     "data": {}
+    }
+   ],
+   "next_after": 62,
+   "has_more": false,
+   "has_earlier": false,
+   "latest_id": 62,
+   "log_started_at": null,
+   "live": {
+    "instance_id": "q-97",
+    "thread_id": "9000000000000000200",
+    "repo": "pilot-boat",
+    "title": "The first real rota",
+    "headline": "Release it.",
+    "activity": "Reading the tide table",
+    "started_at": 1799999640.0,
+    "context_pct": 23,
+    "state": "running"
+   },
+   "resting": null,
+   "item": null,
+   "family": null,
+   "actions": {
+    "stop": "q-97",
+    "branch": null,
+    "later": null,
+    "started": [],
+    "can": {},
+    "open": [],
+    "answers": {}
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "waiting": [
+    {
+     "id": "3a",
+     "revision": 0,
+     "since": 1799999940.0,
+     "text": "Add the names of the boats later.",
+     "button": null,
+     "attachments": [],
+     "by": null,
+     "client_id": null,
+     "state": "waiting",
+     "can": [
+      "change",
+      "cancel_waiting"
+     ]
+    }
+   ],
+   "interrupt": {
+    "allowed": false,
+    "why": "It is finishing up and may be making a release. That is not stopped halfway, so your message waits until it is done.",
+    "lost": []
+   },
+   "live_page": false,
+   "voice": true
   }
  },
  "with_items": {
@@ -9046,7 +9608,7 @@
      "since": 1799998800.0,
      "back_at": null,
      "hidden": false,
-     "target": "q-93",
+     "target": "q-98",
      "actions": [
       "allow",
       "deny"
@@ -9292,7 +9854,7 @@
      "since": 1799998200.0,
      "back_at": null,
      "hidden": false,
-     "target": "q-95",
+     "target": "q-99",
      "actions": [],
      "stamp": null,
      "busy": false,
@@ -9483,6 +10045,39 @@
      "state": "running"
     },
     {
+     "instance_id": "q-93",
+     "thread_id": "9000000000000000198",
+     "repo": "pilot-boat",
+     "title": "Which pilot is free",
+     "headline": "Make a list of who is free tonight.",
+     "activity": "Reading the tide table",
+     "started_at": 1799999640.0,
+     "context_pct": 23,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-95",
+     "thread_id": "9000000000000000199",
+     "repo": "pilot-boat",
+     "title": "A rota for the winter",
+     "headline": "Build it.",
+     "activity": "Reading the tide table",
+     "started_at": 1799999640.0,
+     "context_pct": 23,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-97",
+     "thread_id": "9000000000000000200",
+     "repo": "pilot-boat",
+     "title": "The first real rota",
+     "headline": "Release it.",
+     "activity": "Reading the tide table",
+     "started_at": 1799999640.0,
+     "context_pct": 23,
+     "state": "running"
+    },
+    {
      "instance_id": "q-8",
      "thread_id": "9000000000000000174",
      "repo": "orchard",
@@ -9508,7 +10103,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000203",
+     "thread_id": "9000000000000000206",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -9743,7 +10338,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000203",
+       "id": "9000000000000000206",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -9871,6 +10466,14 @@
      "last_activity_at": 1799999280.0
     },
     {
+     "name": "pilot-boat",
+     "description": "Who brings which ship in, and when.",
+     "hidden": false,
+     "running": 3,
+     "waiting": 0,
+     "last_activity_at": 1799999640.0
+    },
+    {
      "name": "foundry",
      "description": "Bells, from the wax to the first ring.",
      "hidden": false,
@@ -9972,14 +10575,14 @@
      "last_activity_at": 1799998800.0,
      "pinned": false,
      "pinned_at": null,
-     "target": "q-93",
+     "target": "q-98",
      "parent": null
     },
     "events": [],
-    "next_after": 59,
+    "next_after": 62,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 59,
+    "latest_id": 62,
     "log_started_at": null,
     "live": null,
     "resting": null,
@@ -9993,7 +10596,7 @@
      "since": 1799998800.0,
      "back_at": null,
      "hidden": false,
-     "target": "q-93",
+     "target": "q-98",
      "actions": [
       "allow",
       "deny"
@@ -10031,7 +10634,7 @@
      },
      "started": [],
      "can": {
-      "close": "q-93"
+      "close": "q-98"
      },
      "open": [],
      "answers": {}
@@ -10100,6 +10703,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    },
@@ -10113,14 +10718,14 @@
      "last_activity_at": 1799994600.0,
      "pinned": false,
      "pinned_at": null,
-     "target": "q-95",
+     "target": "q-99",
      "parent": null
     },
     "events": [],
-    "next_after": 59,
+    "next_after": 62,
     "has_more": false,
     "has_earlier": false,
-    "latest_id": 59,
+    "latest_id": 62,
     "log_started_at": null,
     "live": null,
     "resting": null,
@@ -10134,7 +10739,7 @@
      "since": 1799998200.0,
      "back_at": null,
      "hidden": false,
-     "target": "q-95",
+     "target": "q-99",
      "actions": [],
      "stamp": null,
      "busy": false,
@@ -10151,7 +10756,7 @@
      "started": [],
      "can": {
       "resume": "r1",
-      "close": "q-95"
+      "close": "q-99"
      },
      "open": [],
      "answers": {}
@@ -10220,6 +10825,8 @@
       ]
      }
     },
+    "waiting": [],
+    "interrupt": null,
     "live_page": false,
     "voice": true
    }
@@ -10265,7 +10872,7 @@
      "since": 1799998800.0,
      "back_at": null,
      "hidden": false,
-     "target": "q-93",
+     "target": "q-98",
      "actions": [
       "allow",
       "deny"
@@ -10458,7 +11065,7 @@
      "since": 1799998200.0,
      "back_at": null,
      "hidden": false,
-     "target": "q-95",
+     "target": "q-99",
      "actions": [],
      "stamp": null,
      "busy": false,
@@ -10617,6 +11224,39 @@
      "state": "running"
     },
     {
+     "instance_id": "q-93",
+     "thread_id": "9000000000000000198",
+     "repo": "pilot-boat",
+     "title": "Which pilot is free",
+     "headline": "Make a list of who is free tonight.",
+     "activity": "Reading the tide table",
+     "started_at": 1799999640.0,
+     "context_pct": 23,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-95",
+     "thread_id": "9000000000000000199",
+     "repo": "pilot-boat",
+     "title": "A rota for the winter",
+     "headline": "Build it.",
+     "activity": "Reading the tide table",
+     "started_at": 1799999640.0,
+     "context_pct": 23,
+     "state": "running"
+    },
+    {
+     "instance_id": "q-97",
+     "thread_id": "9000000000000000200",
+     "repo": "pilot-boat",
+     "title": "The first real rota",
+     "headline": "Release it.",
+     "activity": "Reading the tide table",
+     "started_at": 1799999640.0,
+     "context_pct": 23,
+     "state": "running"
+    },
+    {
      "instance_id": "q-8",
      "thread_id": "9000000000000000174",
      "repo": "orchard",
@@ -10642,7 +11282,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000203",
+     "thread_id": "9000000000000000206",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -10941,7 +11581,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000203",
+       "id": "9000000000000000206",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -11063,6 +11703,14 @@
      "running": 0,
      "waiting": 1,
      "last_activity_at": 1799999280.0
+    },
+    {
+     "name": "pilot-boat",
+     "description": "Who brings which ship in, and when.",
+     "hidden": false,
+     "running": 3,
+     "waiting": 0,
+     "last_activity_at": 1799999640.0
     },
     {
      "name": "foundry",
@@ -11287,10 +11935,10 @@
      }
     }
    ],
-   "next_after": 59,
+   "next_after": 62,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 59,
+   "latest_id": 62,
    "log_started_at": null,
    "live": null,
    "resting": null,
@@ -11393,6 +12041,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   }
@@ -11402,7 +12052,7 @@
    "state": "sent",
    "at": 1800000000.0,
    "question": null,
-   "thread_id": "9000000000000000209"
+   "thread_id": "9000000000000000215"
   },
   {
    "state": "held",
@@ -11415,7 +12065,7 @@
      "not_secret"
     ]
    },
-   "thread_id": "9000000000000000210"
+   "thread_id": "9000000000000000216"
   }
  ],
  "with_pictures": {
@@ -11433,7 +12083,7 @@
   },
   "events": [
    {
-    "id": 63,
+    "id": 66,
     "ts": 1799740800.0,
     "thread_id": "9000000000000000131",
     "kind": "inbound",
@@ -11462,7 +12112,7 @@
     }
    },
    {
-    "id": 64,
+    "id": 67,
     "ts": 1799741100.0,
     "thread_id": "9000000000000000131",
     "kind": "result",
@@ -11476,18 +12126,18 @@
     }
    },
    {
-    "id": 65,
+    "id": 68,
     "ts": 1799998200.0,
     "thread_id": "9000000000000000131",
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
-    "message_id": "9000000000000000202",
+    "message_id": "9000000000000000205",
     "instance_id": null,
     "body": "Here are the new ones. Is this the blue it should be?",
     "data": {
      "message_ids": [
-      "9000000000000000202"
+      "9000000000000000205"
      ],
      "attachments": [
       "picture-1.png",
@@ -11508,13 +12158,13 @@
     }
    },
    {
-    "id": 66,
+    "id": 69,
     "ts": 1799998260.0,
     "thread_id": "9000000000000000131",
     "kind": "progress",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000205",
+    "message_id": "9000000000000000208",
     "instance_id": null,
     "body": "Comparing the two with the recipe",
     "data": {
@@ -11522,18 +12172,18 @@
     }
    },
    {
-    "id": 67,
+    "id": 70,
     "ts": 1799998740.0,
     "thread_id": "9000000000000000131",
     "kind": "file",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000206",
+    "message_id": "9000000000000000209",
     "instance_id": null,
     "body": "The same glaze at four temperatures",
     "data": {
      "message_ids": [
-      "9000000000000000206"
+      "9000000000000000209"
      ],
      "files": [
       {
@@ -11582,13 +12232,13 @@
     }
    },
    {
-    "id": 68,
+    "id": 71,
     "ts": 1799998800.0,
     "thread_id": "9000000000000000131",
     "kind": "result",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000207",
+    "message_id": "9000000000000000210",
     "instance_id": null,
     "body": "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
     "data": {
@@ -11596,10 +12246,10 @@
     }
    }
   ],
-  "next_after": 68,
+  "next_after": 71,
   "has_more": false,
   "has_earlier": false,
-  "latest_id": 68,
+  "latest_id": 71,
   "log_started_at": 1799965800.0,
   "live": null,
   "resting": null,
@@ -11698,6 +12348,8 @@
     ]
    }
   },
+  "waiting": [],
+  "interrupt": null,
   "live_page": false,
   "voice": true
  },
@@ -11716,10 +12368,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 70,
+   "next_after": 73,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 70,
+   "latest_id": 73,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -11800,6 +12452,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },
@@ -11818,7 +12472,7 @@
    },
    "events": [
     {
-     "id": 69,
+     "id": 72,
      "ts": 1799985602.0,
      "thread_id": "9000000000000000121",
      "kind": "inbound",
@@ -11834,7 +12488,7 @@
      }
     },
     {
-     "id": 70,
+     "id": 73,
      "ts": 1799989200.0,
      "thread_id": "9000000000000000121",
      "kind": "result",
@@ -11848,10 +12502,10 @@
      }
     }
    ],
-   "next_after": 70,
+   "next_after": 73,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 70,
+   "latest_id": 73,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -11950,6 +12604,8 @@
      ]
     }
    },
+   "waiting": [],
+   "interrupt": null,
    "live_page": false,
    "voice": true
   },

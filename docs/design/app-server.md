@@ -187,6 +187,23 @@ key. For the buttons see "The two doors for a button".
     With more than one doubtful value the next question follows, with a new `hold`, so a
     slow second tap cannot answer a question nobody saw.
 
+## Messages that wait: rules that must hold
+
+What is said to a session at work waits until that is done (`kill-steer.md`).
+`waiting` in the thread's answer lists those messages, `interrupt` says whether a
+new one may stop what runs.
+
+- **They are read from the entries themselves,** copied on the loop with the rest
+  of the capture, in the order the lock hands out. Nothing about them is kept.
+- **Only the person's own words are shown.** The notes the bot put around them,
+  tweets, and the paths of files stay behind. A key is taken out before the text
+  is cut. A text that is longer than the app gets cannot be changed there.
+- **A message is in one list.** One that waits for a usage limit, the brake or a
+  restart is in `resting` and never here as well.
+- **`interrupt` and Discord's Steer ask the same function**
+  (`steering.may_interrupt`). It is null when nothing has the thread. Then a
+  message simply goes.
+
 ## Mode, effort and model: rules that must hold
 
 `POST /api/v1/threads/{id}/settings` with `{id}` and any of `mode`, `effort` and `model`.

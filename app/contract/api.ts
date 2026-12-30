@@ -465,6 +465,50 @@ export interface LaterAction {
   when_short: boolean;
 }
 
+/**
+ * A message that waits until the session is done with what it does now. Never one
+ * that waits for a usage limit, the brake or a restart: those are in `resting`.
+ */
+export interface WaitingMessage {
+  /** Goes back with everything that is done to it. */
+  id: string;
+  /**
+   * Goes back with a change, so that nobody changes words they have not seen.
+   * @asType integer
+   */
+  revision: number;
+  since: number;
+  /** What the person said, and nothing the bot added to it. Empty for files alone, a button or something of the bot's own. */
+  text: string;
+  /** It is a press on this button in Discord, by the name in the tap events. */
+  button: string | null;
+  attachments: AttachmentInfo[];
+  /** Who sent it, when that was not the owner. */
+  by: string | null;
+  /** The id this app sent it under. */
+  client_id: string | null;
+  /** `next`: it was sent now and goes when what runs has stopped. `changing`: it stays until its new words are in. */
+  state: "waiting" | "next" | "changing";
+  can: ("send_now" | "cancel_waiting" | "change")[];
+}
+
+export interface AttachmentInfo {
+  name: string;
+  /** @asType integer */
+  size: number | null;
+  /** `picture`, `voice` or `file`. Another one is legal and shown as a file. */
+  kind: string;
+}
+
+/** Whether a new message may stop what the session does now. */
+export interface InterruptOffer {
+  allowed: boolean;
+  /** When it may not: why, in words for the owner. */
+  why: string | null;
+  /** When it may: what ends with it, a sentence each. */
+  lost: string[];
+}
+
 export interface ThreadResponse {
   thread: ThreadSummary;
   /** Oldest first, with the gaps that fall inside the page's id range. */
@@ -493,6 +537,10 @@ export interface ThreadResponse {
   family: FamilySummary | null;
   /** What it is set to from its next turn on. */
   settings: Settings;
+  /** The next one to go first. */
+  waiting: WaitingMessage[];
+  /** Null when nothing has the session, so a message goes right away. */
+  interrupt: InterruptOffer | null;
   /** Whether its project has a Live page. */
   live_page: boolean;
   /** Whether the bot can write out voice clips. */

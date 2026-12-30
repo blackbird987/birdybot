@@ -69,6 +69,7 @@ from _app_world import (  # noqa: E402
     png,
     with_actions,
     with_items,
+    with_messages,
     with_older,
     with_pictures,
     with_waits,
@@ -78,7 +79,7 @@ from _push_service import PushService, from64  # noqa: E402
 
 from bot.app_server import access as access_mod  # noqa: E402
 from bot.app_server import builds as builds_mod  # noqa: E402
-from bot.app_server import model  # noqa: E402
+from bot.app_server import model, offers  # noqa: E402
 from bot.app_server import older as older_mod  # noqa: E402
 from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import pings as pings_mod  # noqa: E402
@@ -2798,6 +2799,60 @@ async def test_waits() -> None:
         check((w._states[two], w._states[t["wait_late"]]) == ("resting", "snoozed"), "and a late one can be put off", w._states[t["wait_late"]])
 
 
+async def test_waiting_messages() -> None:
+    print("\nMessages that wait for a session at work")
+    with stage() as (s, t):
+        with_messages(s, t)
+        w = await world(s)
+
+        def thread(name: str) -> dict:
+            return w.thread(t[name], page())
+
+        two = thread("msg_two")
+        check([m["text"] for m in two["waiting"]] == ["Leave out the ones on holiday.", "And sort them by name."],
+              "in the order they came, with the words of the person and nothing around them", two["waiting"])
+        first, second = two["waiting"]
+        check(first["attachments"] == [{"name": "plan.pdf", "size": 48_213, "kind": "file"},
+                                       {"name": "quay.jpg", "size": 91_004, "kind": "picture"}],
+              "what came with it, by name and size", first["attachments"])
+        check(first["client_id"] == "message-0000000041" and second["client_id"] is None, "the id the app sent it under")
+        check((first["since"], first["state"], first["by"], first["button"]) == (NOW - 4 * MIN, "waiting", None, None),
+              "since when, and how it stands", first)
+        check(first["can"] == ["send_now", "change", "cancel_waiting"], "everything can be done with the owner's own", first["can"])
+        text = json.dumps(two)
+        check("/somewhere/private" not in text and "Quoted from a page" not in text, "no path and no note of the bot")
+        check(two["interrupt"] == {"allowed": True, "why": None, "lost": []}, "what runs may be interrupted", two["interrupt"])
+        check(two["resting"] is None, "it is not shown as a wait for something else as well", two["resting"])
+
+        chain = thread("msg_chain")
+        check([m["id"] for m in chain["waiting"]] == ["2a", "2b", "2d", "2c"], "the one that was sent now goes first",
+              [m["id"] for m in chain["waiting"]])
+        by = {m["id"]: m for m in chain["waiting"]}
+        check(by["2a"]["state"] == "next" and by["2a"]["can"] == ["change", "cancel_waiting"], "which is not offered twice", by["2a"])
+        check(by["2b"]["by"] == "Robin" and by["2b"]["can"] == ["send_now", "cancel_waiting"],
+              "a guest's message is not the owner's to change", by["2b"])
+        check(by["2c"]["button"] == "review_code" and not by["2c"]["text"] and "change" not in by["2c"]["can"],
+              "a press on a button goes by its name", by["2c"])
+        check(by["2d"]["state"] == "changing" and by["2d"]["can"] == ["cancel_waiting"], "one that is being changed", by["2d"])
+        check(chain["interrupt"]["allowed"] and len(chain["interrupt"]["lost"]) == 1 and "review code" in chain["interrupt"]["lost"][0],
+              "what an interrupt breaks is said", chain["interrupt"])
+
+        release = thread("msg_release")
+        check(not release["interrupt"]["allowed"] and "release" in release["interrupt"]["why"] and not release["interrupt"]["lost"],
+              "a release is not interrupted, and why", release["interrupt"])
+        check(release["waiting"][0]["can"] == ["change", "cancel_waiting"], "so nothing can be sent now", release["waiting"][0]["can"])
+        check(w.thread(t["turn"], page())["interrupt"] is None and not w.thread(t["turn"], page())["waiting"],
+              "with nothing at work there is nothing to interrupt")
+
+        # A secret is taken out before anything is cut, or half of one gets through.
+        long = "x" * (offers.MESSAGE_CHARS - 20) + " " + KEY
+        s.waits(t["msg_two"], long, MIN, pending_id="1c")
+        w = await world(s)
+        got = next(m for m in thread("msg_two")["waiting"] if m["id"] == "1c")
+        check(len(got["text"]) <= offers.MESSAGE_CHARS and KEY[:7] not in got["text"], "a key is taken out before the cut", got["text"][-40:])
+        check("change" not in got["can"], "one that does not fit is not changed, its end would be lost", got["can"])
+
+
 async def test_families() -> None:
     print("\nFamilies")
     with stage() as (s, t):
@@ -3521,6 +3576,9 @@ async def answers() -> str:
                                    "threads": {name: await get(f"threads/{t[name]}") for name in t if name.startswith("wait_")}}
             value["errors"].append((await phone.send(f"{t['act_gone']}/action", {"id": "act-000000000001", "action": "merge", "target": "t-95"}))[1])
             value["sent"].append((await phone.send(f"{t['act_held']}/action", {"id": "act-000000000002", "action": "merge", "target": "t-90"}))[1])
+            with_messages(s, t)
+            server._source.drop()
+            value["with_messages"] = {name: await get(f"threads/{t[name]}") for name in t if name.startswith("msg_")}
             with_items(s, t)
             server._source.drop()
             value["with_items"] = {"home": await get("home"), "threads": [await get(f"threads/{t[name]}") for name in ("items_key", "items_resume")]}
@@ -3600,7 +3658,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

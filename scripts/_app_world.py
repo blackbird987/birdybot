@@ -40,10 +40,12 @@ from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, owner_marks, peer_questions, snooze, waiting
+from bot.engine import live_state, owner_marks, peer_questions, pending, snooze, waiting
 from bot.engine.branch_actions import announce_branch_action
+from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.directives import choices
 from bot.engine.plan_usage import AccountUsage
+from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log
 from bot.store.picture_store import PictureStore
@@ -64,7 +66,9 @@ class Stage:
         self.folder, self.now = folder, now
         self.store = StateStore(folder / "state.json", folder / "results")
         self.projects: dict[str, ForumProject] = {}
-        self.runner = SimpleNamespace(tracked_ids=frozenset())
+        self.runner = SimpleNamespace(
+            tracked_ids=frozenset(), provider=SimpleNamespace(supports_steer=True),
+            active_instance_for_channel=lambda _tid: None, active_instance_for_session=lambda _sid: None)
         self.history_file = folder / "history.jsonl"
         self.log_file = folder / "events.db"
         self.pictures = PictureStore(folder / "pictures")
@@ -77,6 +81,9 @@ class Stage:
         self._announced: list[Callable[[], None]] = []
         self._old_queue = config.USAGE_QUEUE_FILE
         config.USAGE_QUEUE_FILE = folder / "queue.json"
+        self._old_waiting = config.PENDING_PROMPTS_FILE
+        config.PENDING_PROMPTS_FILE = folder / "waiting.json"
+        self._nobody_waits()
         self._old_vault = config.VAULT_DIR
         config.VAULT_DIR = folder / "vault"
         # Else the list has what this machine runs. Two of these are one model.
@@ -94,8 +101,16 @@ class Stage:
         event_log.stop()
         self.pictures.stop()
         live_state._entries.clear()
+        self._nobody_waits()
         config.USAGE_QUEUE_FILE, config.VAULT_DIR = self._old_queue, self._old_vault
+        config.PENDING_PROMPTS_FILE = self._old_waiting
         config.MODEL_CHOICES, config.CHECKOUT_ROOT = self._old_models, self._old_root
+
+    @staticmethod
+    def _nobody_waits() -> None:
+        pending._by_id.clear()
+        pending._by_channel.clear()
+        _channel_locks.clear()
 
     # --- Building blocks ---
 
@@ -211,6 +226,18 @@ class Stage:
         if stalled:
             live_state.stalled(inst.id)
         live_state._entries[inst.id].started_at = self.now - ago
+
+    def takes(self, tid: str, source: str = "user_message") -> None:
+        """A turn has the thread, so a message to it waits."""
+        _get_channel_lock(tid).holder = Holder(source=source)
+
+    def waits(self, tid: str, words: str, ago: float, **fields: object) -> pending.PendingPrompt:
+        """A message behind that turn. ``own`` for more of what is known about it."""
+        own = pending.Own(words, **fields.pop("own", {}))
+        entry = pending.register(tid, self.info(tid)[1].session_id, own.prompt, own=own, repo_name=self.info(tid)[0],
+                                 **{"user_name": "owner", "source": "user_message"} | fields)
+        entry.created_at = self.now - ago
+        return entry
 
     def in_flight(self, inst: Instance) -> None:
         """A merge or discard of its branch that goes on for as long as the stage does."""
@@ -966,6 +993,39 @@ def with_waits(s: Stage, t: dict[str, str]) -> None:
     answered("wait_old_failure", "Measure the tide", 2.5 * DAY, "The tide table is gone.", status="failed", error="The tide table is gone.")
     s.store.put_choice_offer(answered("wait_old_pick", "A colour for the tower", 4 * DAY, "Red or white?"), {
         "instance_id": "q-1", "msg_id": "42", "labels": ["Red", "White"], "repo": "lighthouse", "offered_at": s.now - 4 * DAY})
+
+
+def with_messages(s: Stage, t: dict[str, str]) -> None:
+    """One more project, whose sessions are at work while messages wait for them."""
+    s.project("pilot-boat", "Who brings which ship in, and when.")
+
+    def at_work(key: str, topic: str, said: str, source: str = "user_message") -> str:
+        tid = t[key] = s.thread("pilot-boat", topic, HOUR, turn=30 * MIN, human=6 * MIN)
+        s.say(tid, "inbound", said, 6 * MIN, actor="owner", source="user_message", message_id=s.id_at(6 * MIN))
+        s.live(s.run(tid, "running", ago=6 * MIN, prompt=said), tid, 6 * MIN, "Reading the tide table", 23)
+        s.takes(tid, source)
+        return tid
+
+    two = at_work("msg_two", "Which pilot is free", "Make a list of who is free tonight.")
+    s.waits(two, "Leave out the ones on holiday.", 4 * MIN, pending_id="1a",
+            own={"before": "[Quoted from a page] The names of all pilots", "after": "\n\nRead it at /somewhere/private/plan.pdf",
+                 "client_id": "message-0000000041",
+                 "attachments": [{"name": "plan.pdf", "size": 48_213, "kind": "file"}, {"name": "quay.jpg", "size": 91_004, "kind": "picture"}]})
+    s.waits(two, "And sort them by name.", 2 * MIN, pending_id="1b")
+
+    chain = at_work("msg_chain", "A rota for the winter", "Build it.")
+    s.store.set_autopilot_chain(s.info(chain)[1].session_id, ["review_code", "verify", "release", "merge"])
+    first = s.waits(chain, "Use the colours of the harbor.", 3 * MIN, pending_id="2a")
+    first.steered, first.first = True, 1
+    s.waits(chain, "Print it as well?", 5 * MIN, pending_id="2b", is_owner=False, user_name="Robin")
+    press = s.waits(chain, "", MIN, pending_id="2c", callback_action="review_code")
+    press.own = None
+    change = s.waits(chain, "One page for a month.", 4 * MIN, pending_id="2d")
+    change.state = pending.HELD
+
+    release = at_work("msg_release", "The first real rota", "Release it.", source="callback_resume")
+    s.store.set_autopilot_chain(s.info(release)[1].session_id, ["release", "merge"])
+    s.waits(release, "Add the names of the boats later.", MIN, pending_id="3a")
 
 
 def with_items(s: Stage, t: dict[str, str]) -> None:

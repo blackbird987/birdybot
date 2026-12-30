@@ -147,6 +147,15 @@ export const mainThread: ThreadResponse = {
   actions: { ...NO_ACTIONS, stop: "t-906" },
   item: null,
   family: null,
+  waiting: [{
+    id: "5b1c", revision: 0, since: minutesAgo(4), text: "Leave the wind term out for the harbors behind the dyke.", button: null,
+    attachments: [{ name: "dyke-map.pdf", size: 212_400, kind: "file" }], by: null, client_id: null,
+    state: "waiting", can: ["send_now", "change", "cancel_waiting"],
+  }, {
+    id: "5b1d", revision: 0, since: minutesAgo(2), text: "And run the comparison over last winter too.", button: null,
+    attachments: [], by: null, client_id: null, state: "waiting", can: ["send_now", "change", "cancel_waiting"],
+  }],
+  interrupt: { allowed: true, why: null, lost: ["Build & ship ends at build and does not go on by itself."] },
   live_page: true,
   voice: true,
   settings: settings({ mode: "build" }),
