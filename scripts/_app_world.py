@@ -40,7 +40,7 @@ from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, owner_marks, peer_questions, pending, snooze, steering, waiting
+from bot.engine import live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.directives import choices
@@ -685,6 +685,16 @@ class Postbox:
             now = (await source.ask(lambda w: w.thread(tid, Page([], 0, False, False, 0))))["actions"]
         finally:
             source.stop()
+        if action in offers.KINDS or action == "missed":
+            marks = now["missed"]
+            if action == "missed" and marks.get(instance_id, "none") is None:
+                missed.note(s.store.get_instance(instance_id), tid)
+            elif action != "missed" and any(m and m["id"] == instance_id and m["kind"] is None for m in marks.values()):
+                missed.amend_kind(instance_id, offers.KINDS[action])
+            else:
+                raise NotSent("stale", "That changed in the meantime. Nothing was done.")
+            self._take(tid, client_id, f"{action}:{instance_id}")
+            return
         if action not in self.ACTS:
             offered = now["answers"].get(message_id) if message_id else now["can"].get(action)
             if offered != instance_id:
