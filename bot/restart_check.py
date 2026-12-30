@@ -21,7 +21,7 @@ from pathlib import Path
 
 from bot import config, reboot_requests, start_check, way_back
 from bot.platform.formatting import redact_secrets
-from bot.textutil import quoted
+from bot.textutil import code_block, quoted
 
 log = logging.getLogger(__name__)
 
@@ -179,7 +179,7 @@ class RestartCheck:
             return
         version = verdict.identity[:12]
         text = (f"⚠️ **No restart: version `{version}` does not start.** This version goes on, "
-                f"and what was waiting starts again.\n```\n{verdict.why[-1200:]}\n```"
+                f"and what was waiting starts again.\n{code_block(verdict.why[-1200:])}"
                 "Restart anyway: `systemctl --user restart claude-bot` on the machine.")
         places = [str(bot._lobby_channel_id or "")]
         places += [a["channel_id"] for a in asked if a["platform"] in ("", "discord")]

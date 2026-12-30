@@ -58,7 +58,7 @@ install script refuses a `DATA_DIR` elsewhere):
 - `bad.json`: the version that did not start. As long as it is there, the good one runs.
 - `state-before.json`, `aside-*/`: copies of the state, see below.
 - `notice.json`, `asked.json`: what the owner still has to hear, and who asked for the
-  restart.
+  restart. A notice that could not be sent before the repair is sent after it, and says so.
 
 By hand: `way_back.py status <checkout>` shows them, `way_back.py forget <checkout>`
 makes the next start take the checkout again.
@@ -95,7 +95,9 @@ Not counted:
 
 Ten minutes after "Bot ready", with Discord connected. The code of that commit is then
 put in `data/way-back/<sha>/` with `git archive`, and the export before it goes. Never with
-uncommitted changes in the code: that could not be exported from git. A planned restart
+uncommitted changes in the code: that could not be exported from git. Such a version stays
+"not good yet", but ten good minutes set its count of failed starts back to zero, so three
+crashes spread over weeks are not three in a row. A planned restart
 within the ten minutes makes a version neither good nor bad.
 
 ### Once it is back

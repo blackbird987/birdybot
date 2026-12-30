@@ -143,6 +143,9 @@ async def watch(is_ready: Callable[[], bool], is_connected: Callable[[], bool]) 
     while not is_connected():
         await asyncio.sleep(_POLL_SECS)
     try:
+        # It ran well, so what comes after this is not "in a row" with what came
+        # before. Counts for a version that cannot be kept, which is never good.
+        launcher.drop(config.CHECKOUT_ROOT, "failures")
         kept = await asyncio.to_thread(keep_this_version)
     except Exception:
         log.exception("Could not keep a copy of this version, the last good one stays")

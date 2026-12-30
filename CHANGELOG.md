@@ -9,7 +9,7 @@
 
 ### Changed
 - **You get an answer while a restart waits.** What you type or tap, in Discord or the app, now starts right away. Only work that starts by itself, such as timers and the next steps of a build, is held until after the restart.
-- **A waiting restart ends after 45 minutes at most.** What still runs then is stopped and goes on by itself after the start. It waits up to two hours for a background job or a half-finished release or merge, because those would be lost.
+- **A waiting restart has an end.** It waits 15 minutes for a quiet moment, then holds work that starts by itself for 45 minutes at most. What still runs then is stopped and goes on by itself after the start. It waits up to two hours for a background job or a half-finished release or merge, because those would be lost.
 
 ### Fixed
 - **A start that gets stuck halfway no longer leaves a bot that is up and answers nothing.** An error while it gets ready, or five minutes without getting there while Discord can be reached, now ends that start.

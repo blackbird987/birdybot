@@ -1171,10 +1171,11 @@ async def _start_discord(store, runner, notifier, stop_event):
     failed = asyncio.create_task(bot._start_failed.wait())
     ready = asyncio.create_task(bot._ready_event.wait())
     await asyncio.wait({ready, failed}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
-    if failed.done():
-        raise RuntimeError("the bot could not get ready")
     if not ready.done():
         ready.cancel()
+    if failed.done():
+        raise RuntimeError("the bot could not get ready")
+    if not bot._ready_event.is_set():
         log.warning("Discord bot timed out waiting for ready")
     # From here on the bot is running, and it stops the way it always does.
     failed.add_done_callback(lambda _: stop_event.set())

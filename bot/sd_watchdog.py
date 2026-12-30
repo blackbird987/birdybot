@@ -115,7 +115,7 @@ class StartDeadline:
     For a loop that is alive in a bot that will never answer: something at the
     start waits for ever. Once ready it is healthy for good, whatever Discord
     does after that is ``DownGate``'s. While *is_excused* says that something
-    outside keeps it from being ready, the time does not run.
+    outside keeps it from being ready, the time starts over.
     """
 
     def __init__(

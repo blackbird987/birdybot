@@ -17,6 +17,7 @@ run, never that the version is bad. docs/design/way-back.md
 import ast
 import asyncio
 import importlib
+import importlib.util
 import json
 import os
 import pkgutil

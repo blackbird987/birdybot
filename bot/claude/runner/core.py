@@ -2288,7 +2288,9 @@ class ClaudeRunner(
     async def _drain_timeout(self) -> None:
         """A forced reboot: stop what is still running after a short wait.
 
-        Never later than the limit of a wait this one took over from.
+        Not later than the limit of a wait this one took over from. When that
+        limit has passed already (it waited on for work that would be lost), the
+        short wait is what that work still gets.
         """
         left = config.REBOOT_HOLD_MAX_SECS - self._held_for()
         wait = float(config.REBOOT_DRAIN_TIMEOUT_SECS)

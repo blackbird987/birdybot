@@ -299,9 +299,13 @@ def becomes_good() -> None:
             check("a planned stop is written down", c.read("attempt")["planned"] is True)
         c.records.joinpath("good.json").unlink()
         (c.repo / "bot/__init__.py").write_text("# edited\n")
+        c.write("failures", {"identity": sha + "+abc", "count": 2})
         with as_the_bot(c, identity=sha + "+abc"):
+            asyncio.run(follow(lambda: False, lambda: True))
+            check("a start that is not ready keeps the count", c.read("failures")["count"] == 2)
             asyncio.run(follow(lambda: True, lambda: True, 5))
             check("a version with uncommitted code is never kept", not c.read("good"))
+            check("but ten good minutes end its row of failed starts", not c.read("failures"))
         with as_the_bot(c, pid=1):
             check("without the launcher nothing is written",
                   not way_back.active() and way_back.planned_stop() is None
@@ -358,7 +362,7 @@ def telling() -> None:
         text = bot.sent[0][1]
         check("which version, what runs, why, the state and the packages",
               all(part in text for part in ("bbbbbbbbbbbb", "aaaaaaaaaaaa", "Traceback", "aside-1", "left-pad"))
-              and "Zq9" not in text and len(text) < 2000, text)
+              and "Zq9" not in text and "Repair it there" in text and len(text) < 2000, text)
 
         note = reboot_requests.note_of([
             {"channel_id": THREAD, "platform": "discord", "message": "new", "resume_prompt": "check it\nlive"}])
@@ -383,6 +387,10 @@ def telling() -> None:
             asyncio.run(go(c))
     check("the state from before: said so", "from before the restart" in
           boot_recovery.way_back_text({**bad, "state": "before"}, []))
+    late = boot_recovery.way_back_text({**bad, "lines": ["a ``` b ```` c"]}, [], over=True)
+    check("told after the repair: it says that it is over",
+          "That is over" in late and "Repair it there" not in late, late)
+    check("nothing in the output closes the code block", late.count("```") == 2, late)
 
 
 # --- The real code from a copy ---

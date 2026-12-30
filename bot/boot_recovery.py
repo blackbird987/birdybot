@@ -20,7 +20,7 @@ from bot.engine.pending import PendingPrompt
 from bot.platform.base import ButtonSpec, NotificationService
 from bot.platform.formatting import redact_secrets
 from bot.store.state import StateStore
-from bot.textutil import parse_iso_utc, quoted
+from bot.textutil import code_block, parse_iso_utc, quoted
 
 log = logging.getLogger(__name__)
 
@@ -621,17 +621,21 @@ def state_notice_text(notice: dict) -> str:
 _way_back_lock = asyncio.Lock()
 
 
-def way_back_text(bad: dict, packages: list[str]) -> str:
-    """Which version did not start, why, what runs now and how to go on."""
+def way_back_text(bad: dict, packages: list[str], *, over: bool = False) -> str:
+    """Which version did not start, why, what runs now and how to go on.
+
+    *over*: nobody could be told while the old version ran, and by now another
+    one took its place.
+    """
     if bad.get("why") == "state":
         how = "It could not read the saved state, and the last good version can."
     else:
         how = f"It ended {bad.get('times', 0)} times before it had run well for ten minutes."
     text = (f"⚠️ **Version `{str(bad.get('identity', ''))[:12]}` does not start, so I went back "
             f"to `{str(bad.get('good', ''))[:12]}`.** {how}\n")
-    lines = redact_secrets("\n".join(bad.get("lines") or [])).replace("```", "``").strip()
+    lines = redact_secrets("\n".join(bad.get("lines") or [])).strip()
     if lines:
-        text += f"```\n{lines[-900:]}\n```"
+        text += code_block(lines[-900:])
     kept = f"`{Path(str(bad.get('aside', ''))).name}` in `data/way-back`"
     if bad.get("state") == "before":
         text += ("The last good version could not read the newest saved state, so it uses the one "
@@ -641,6 +645,8 @@ def way_back_text(bad: dict, packages: list[str]) -> str:
     if packages:
         more = f" and {len(packages) - 8} more" if len(packages) > 8 else ""
         text += f"\nInstalled packages are not put back, these differ: {', '.join(packages[:8])}{more}."
+    if over:
+        return text + "\nThat is over: the checkout has another version now, and that one runs."
     return text + ("\nNothing in the checkout was changed. Repair it there and restart as usual: "
                    "another version is tried again then.")
 
@@ -657,7 +663,8 @@ async def post_way_back_notice(discord_bot) -> None:
         lobby_id = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
         if not found or not lobby_id:
             return
-        text = way_back_text(found, await asyncio.to_thread(way_back.changed_packages))
+        text = way_back_text(found, await asyncio.to_thread(way_back.changed_packages),
+                             over=not way_back.running_old())
         for place in dict.fromkeys([lobby_id, *way_back.who_asked()]):
             if place in found.get("told", []):
                 continue
