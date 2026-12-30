@@ -6,6 +6,7 @@
 - **One long timer no longer holds up all the others.** Each due timer, schedule and watch starts on its own, a few seconds apart and never twice. On 30 December two timers waited hours for the night work of another project. A timer for a thread whose chain is between two steps tries again a minute later.
 - A schedule that is deleted or changed while it runs stays that way. One whose run breaks off no longer starts again every 30 seconds.
 - **A session whose first post in Discord fails no longer says it is working for ever.** When Discord or the network has a hiccup the session goes on without its progress card. Any other error ends it as failed, with the reason.
+- **A restart a session asks for comes back to that session.** Whichever session ended first used to take the request, so its check afterwards ran in the wrong thread. When several ask for one, each gets its own check back instead of one thread getting them all.
 
 ## v0.102.71, What the bot remembers survives a power cut (2026-12-30)
 

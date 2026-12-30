@@ -613,7 +613,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             # Check reboot request BEFORE end_task so it's queued when end_task
             # checks for pending reboots on idle.  Safe because check_reboot_request
             # just queues (no waiting): the actual reboot fires from end_task.
-            await lifecycle.check_reboot_request(ctx)
+            await lifecycle.check_reboot_request(ctx, inst)
             # Self-wake: schedule a thread-bound resume if this turn emitted a
             # [BOT_CMD: /wake] or /watch directive; else reset the runaway counter.
             # The raw result text is passed so the directive can be parsed, and so

@@ -10,7 +10,15 @@ import sys
 import time
 from logging.handlers import RotatingFileHandler
 
-from bot import auto_update, autonomy, boot_recovery, config, replay_queue, sd_watchdog
+from bot import (
+    auto_update,
+    autonomy,
+    boot_recovery,
+    config,
+    reboot_requests,
+    replay_queue,
+    sd_watchdog,
+)
 from bot.claude.auth_health import (
     REASON_NO_DIR,
     relogin_command,
@@ -188,28 +196,14 @@ async def _execute_pending_reboots(runner, stop_event: asyncio.Event) -> None:
         return
 
     try:
-        last = reboots[-1]
-        reason = last.get("message", "reboot requested")
-
         # Reboot notification removed: control room embed already shows
         # drain/reboot state, and ephemeral ack is sent by the button handler.
         # Sending messages here created orphaned clutter in control rooms
         # since _deploy_status_msgs is lost on restart.
 
-        # Merge resume prompts from all requesters
-        resume_parts = [r["resume_prompt"] for r in reboots if r.get("resume_prompt")]
-        merged_prompt = "\n---\n".join(resume_parts) if resume_parts else None
-
-        reboot_data = {
-            "channel_id": last.get("channel_id", ""),
-            "platform": last.get("platform", ""),
-            "message": reason,
-        }
-        if merged_prompt:
-            reboot_data["resume_prompt"] = merged_prompt
-
         log.info("Executing coalesced reboot (%d requests merged)", len(reboots))
-        _write_reboot_msg_and_relaunch(reboot_data)
+        _write_reboot_msg_and_relaunch(
+            reboot_requests.note_of([*reboot_requests.undelivered(), *reboots]))
         runner.clear_reboots()
         # No await since the line above: a message arriving from here on is
         # queued for the next process, not started and then killed.

@@ -234,7 +234,9 @@ class Registry:
         self._history_by_thread: dict[str, list[str]] | None = None
         self._raw = raw
         self._queue = _read_json(QUEUE_FILE, [])
-        self._reboots = [_read_json(path, {}) for path in REBOOT_FILES]
+        # One request can carry several threads, see bot/reboot_requests.py.
+        self._reboots = [ask for path in REBOOT_FILES for request in [_read_json(path, {})]
+                         for ask in request.get("requests") or [request]]
 
     # -- history (lazy: 13 MB of JSONL, only some commands need it) ---------
 

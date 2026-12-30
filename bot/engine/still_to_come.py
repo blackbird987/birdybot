@@ -14,11 +14,11 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
 
-from bot import config, replay_queue
+from bot import config, reboot_requests, replay_queue
 from bot.claude.types import CHAIN_ONLY_ORIGINS, InstanceStatus
 from bot.engine import peer_questions, usage_brake, waiting, watches
 from bot.engine.cmd_state import _channel_locks
@@ -154,20 +154,12 @@ def _restart(runner, thread_id: str) -> list[Coming]:
     Queued on the runner, put off until the others are done, or on its way: the
     note of a restart stays until its resume went out.
     """
-    asked = [_put_off_reboot(), _read(config.REBOOT_MSG_FILE)]
+    asked = [reboot_requests.put_off(), _read(config.REBOOT_MSG_FILE)]
     if runner is not None:
         asked += runner.pending_reboots()
-    if any(r.get("resume_prompt") and str(r.get("channel_id")) == thread_id for r in asked):
+    if any(reboot_requests.wants_work_after(request, thread_id) for request in asked):
         return [Coming("its work after the restart of the bot that it asked for", live=True)]
     return []
-
-
-def _put_off_reboot() -> dict:
-    request = _read(config.REBOOT_REQUEST_DEFERRED_FILE)
-    since = parse_iso_utc(request.get("blocked_at"))
-    limit = timedelta(seconds=config.REBOOT_DEFERRED_TTL_SECS)
-    # Older than that it is dropped at the next look.
-    return request if since and datetime.now(timezone.utc) - since <= limit else {}
 
 
 def _read(path: Path) -> dict:

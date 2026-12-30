@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 if TYPE_CHECKING:
     from bot.store.state import StateStore
 
-from bot import config, replay_queue, vault
+from bot import config, reboot_requests, replay_queue, vault
 from bot.textutil import parse_iso_utc
 from bot.claude.auth_health import account_label
 from bot.claude import cgroups, kill_guard, memory, sandbox, usage_pacing
@@ -967,6 +967,10 @@ class ClaudeRunner(
             # the bot or this session itself. A sandbox has process numbers of
             # its own, in which none of those exists.
             kill_guard.apply_env(env)
+        # Only who may restart the bot gets a place to ask for it.
+        may_ask = (not sandbox_run and instance.is_owner_session
+                   and instance.bash_policy != "none")
+        reboot_requests.apply_env(env, instance.id if may_ask else None)
         if account_dir:
             env[provider.config_dir_env] = account_dir
 
@@ -1899,10 +1903,10 @@ class ClaudeRunner(
 
         If any task other than ``current_iid`` is active and ``force`` is
         False, defers instead — writes a fresh ``reboot_request.deferred.json``
-        from ``data`` (the original ``reboot_request.json`` was already
+        from ``data`` (the file it came from was already
         unlinked by the caller), does NOT set ``_draining`` or start the
         drain timer, and returns ``RebootResult.DEFERRED``. The deferred
-        file is auto-promoted to ``reboot_request.json`` at the next idle
+        file is taken up again at the next idle
         session-end (within ``REBOOT_DEFERRED_TTL_SECS``); after that it
         is dropped as stale.
 
@@ -1926,7 +1930,7 @@ class ClaudeRunner(
         that happen on time even when no session ends at the right moment.
 
         A request that arrives while a reboot is already queued joins it
-        (the resume prompts are merged at execution) instead of deferring
+        (each thread keeps its own resume prompt) instead of deferring
         separately.
 
         Atomicity: this function is sync and runs on the asyncio event loop.
@@ -1938,13 +1942,17 @@ class ClaudeRunner(
             self._maybe_fire_idle_reboot()
             return RebootResult.QUEUED
 
+        # One that already waits is taken along, with everyone who asked for it.
+        waiting = reboot_requests.put_off()
+        data = {**data, "requests": reboot_requests.asks(waiting, data)}
+
         other_active = [] if force else [
             iid for iid in self._active_tasks
             if current_iid is None or iid != current_iid
         ]
         if other_active:
             now = datetime.now(timezone.utc)
-            first = self._first_deferred_at(data, now)
+            first = self._first_deferred_at(data, waiting, now)
             waited = (now - first).total_seconds()
             if waited < config.REBOOT_DEFER_GRACE_SECS:
                 try:
@@ -1985,29 +1993,17 @@ class ClaudeRunner(
         return RebootResult.QUEUED
 
     @staticmethod
-    def _first_deferred_at(data: dict, now: datetime) -> datetime:
+    def _first_deferred_at(data: dict, waiting: dict, now: datetime) -> datetime:
         """When the bot first started waiting to reboot, for this request.
 
         The earlier of the request's own ``first_deferred_at`` (a promoted
-        deferral carries it) and the one on a deferred record still on disk
-        (a newer request replaces that record but not how long the bot has
-        already been waiting). A record past ``REBOOT_DEFERRED_TTL_SECS`` is
-        not counted: it is about to be dropped as stale, and its clock would
-        start a drain for a request that has not waited at all. Never later
-        than ``now``.
+        deferral carries it) and the one on the deferred record *waiting* (a
+        newer request replaces that record but not how long the bot has already
+        been waiting). A stale record is not counted, its clock would start a
+        drain for a request that has not waited at all. Never later than ``now``.
         """
-        candidates = [parse_iso_utc(data.get("first_deferred_at"))]
-        try:
-            on_disk = _json_mod.loads(
-                config.REBOOT_REQUEST_DEFERRED_FILE.read_text(encoding="utf-8"),
-            )
-        except (OSError, ValueError):
-            on_disk = None
-        if isinstance(on_disk, dict):
-            blocked_at = parse_iso_utc(on_disk.get("blocked_at"))
-            if (blocked_at is not None
-                    and (now - blocked_at).total_seconds() <= config.REBOOT_DEFERRED_TTL_SECS):
-                candidates.append(parse_iso_utc(on_disk.get("first_deferred_at")))
+        candidates = [parse_iso_utc(data.get("first_deferred_at")),
+                      parse_iso_utc(waiting.get("first_deferred_at"))]
         known = [c for c in candidates if c is not None]
         return min([now, *known])
 

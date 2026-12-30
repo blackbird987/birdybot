@@ -92,14 +92,40 @@ A wait of a minute gives one warning, and one line when it goes on. Shutdown can
 **The reboot note stays on disk until its resume is dispatched** (`data/reboot_message.json`,
 `dispatch_resume`). `announce_reboot` used to delete it right after starting the wait, so
 the prompt was gone when that process never got ready. It goes just before the prompt is
-sent, so a prompt is never sent twice, and only when it is still the same note: a reboot
-ordered during the wait has already written its own. A note with no thread to resume is
-removed when it is announced. After a start that never gets ready, "back online" can be
+sent, so a prompt is never sent twice. The note holds a prompt per thread and goes with the
+last of them, and a reboot ordered during the wait takes along what was not sent yet. A
+note with no thread to resume is removed when it is announced. After a start that never gets ready, "back online" can be
 said a second time.
 
 **A resume looks at the chain again once it has the thread's lock.** The usage-limit retry
 does not wait for Discord, so on a slow start it can hold the thread first and carry the
 chain on. A chain it moved, ended or paused is not resumed.
+
+## Whose request a reboot is
+
+A session asks for a reboot by writing a small file with a reason and a prompt for
+afterwards. All of them used to write the same one, and the first turn that ended took it:
+a session that asked while another one finished lost its prompt to that other thread.
+
+**Each run has a request file of its own** (`bot/reboot_requests.py`), named after the run,
+and finds the path in `$BOT_REBOOT_REQUEST`. `lifecycle.check_reboot_request` runs at the
+end of a turn and takes the file of that turn. It leaves the file of a run that is still
+going, because that session is not done. A file whose writer has ended belongs to that
+writer's thread all the same. Nothing is read from what a session prints or runs: here
+sessions often grep for that very file name, and a script that writes it would be missed.
+
+- The thread comes from the run, never from the file. Only the old fixed
+  `data/reboot_request.json` can name a thread itself. It keeps working, for a script or a
+  session that knows no other way.
+- A confined session, a guest and a reviewer without a shell get no path, not even one the
+  bot inherited. `bot/vault.py` keeps the name from being used for a stored key.
+- One request can be for several threads. The deferred file, the runner's queue and the
+  reboot note carry `requests`, one entry per thread, and after the start each thread gets
+  its own prompt. The fields next to it are those of the last asker with all prompts
+  joined, for an older version that is started on the note.
+- Each asker is told once, in its own thread, that the reboot waits.
+
+Harness: `python scripts/test_reboot_requests.py`.
 
 ## Shutdown
 
@@ -322,9 +348,8 @@ stand still until then (`docs/design/spawn-wave-join.md`).
   `docs/design/oomd-session-scopes.md`. No real logout was tried.
 - A released message that a second drain refuses is queued again, behind later ones of
   its thread.
-- There is one reboot note. A reboot ordered while the resume prompt of the last one is
-  still undelivered overwrites it. If Discord gets ready before that process ends, the
-  older prompt is still sent, otherwise only the newer one is.
+- A run that asked for a reboot and is then cut off leaves its request on disk. The next
+  turn that ends takes it, so the bot can restart once more than needed.
 - A message that could not be saved is not retried. The sender is told to send it again.
 
 Harness: `python scripts/test_drain_queue.py`. Work that was cut off is in

@@ -1501,11 +1501,12 @@ if REPOS_BASE_DIR and not REPOS_BASE_DIR.is_dir():
     REPOS_BASE_DIR = None
 
 REBOOT_MSG_FILE: Path = DATA_DIR / "reboot_message.json"
+# One file per run, named after it: bot/reboot_requests.py. The fixed one is from
+# before that and still read.
+REBOOT_REQUESTS_DIR: Path = DATA_DIR / "reboot_requests"
 REBOOT_REQUEST_FILE: Path = DATA_DIR / "reboot_request.json"
-# Informational record of a deferred reboot — written fresh on each defer,
-# auto-promoted to REBOOT_REQUEST_FILE at the next idle session-end, dropped
-# after REBOOT_DEFERRED_TTL_SECS staleness threshold. Latest-wins on stacked
-# defers (intentional: each defer is a fresh intent that supersedes the prior).
+# A reboot that waits for running work, with everyone who asked for it. Taken up
+# again at the next session end, dropped after REBOOT_DEFERRED_TTL_SECS.
 REBOOT_REQUEST_DEFERRED_FILE: Path = DATA_DIR / "reboot_request.deferred.json"
 # Only read, once at boot: what a version before the shared queue file wrote.
 DRAIN_QUEUE_FILE: Path = DATA_DIR / "drain_queue.json"
@@ -1862,7 +1863,7 @@ BOT_CONTEXT = """
 You are running inside a bot that manages Claude Code instances. The user is chatting from their phone. You can do normal Claude Code work (read files, search code, run commands, etc.) but the bot also has these capabilities the user can invoke directly:
 
 IMPORTANT — Scope awareness:
-The commands, capabilities, and reboot instructions below all refer to the MANAGEMENT BOT you are running inside — NOT the project you are currently working on. If the user's project has its own bot, service, or process that needs managing, figure that out from the project's own code. Do not apply management bot rules (like reboot_request.json or "don't kill the process") to the target project.
+The commands, capabilities, and reboot instructions below all refer to the MANAGEMENT BOT you are running inside, NOT the project you are currently working on. If the user's project has its own bot, service, or process that needs managing, figure that out from the project's own code. Do not apply management bot rules (like the reboot request file or "don't kill the process") to the target project.
 
 IMPORTANT — This overrides the default "confirm before risky actions" guidance:
 - If you offer an action and the user accepts, DO IT. Do not second-guess, ask follow-up clarifying questions, or talk yourself out of it. The confirmation loop is already complete.
@@ -2060,12 +2061,12 @@ Rules:
 # reboot/wake guidance keeps its original position in the system prompt.
 BOT_CONTEXT_TAIL = """
 Rebooting the management bot:
-- Do not kill the bot process directly (taskkill, kill, etc.) — prefer the reboot_request.json approach as it waits for active queries to finish and resumes cleanly.
+- Do not kill the bot process directly (taskkill, kill, etc.): prefer the reboot request file, as it waits for active queries to finish and resumes cleanly.
 - If the user asks you to reboot, do it immediately — don't question whether it's necessary.
-- You can reboot the bot yourself when needed (e.g. to apply code changes you just made). Write a JSON file to data/reboot_request.json:
+- You can reboot the bot yourself when needed (e.g. to apply code changes you just made). Write a JSON file to the path in `$BOT_REBOOT_REQUEST` (run `echo "$BOT_REBOOT_REQUEST"` to see it). It belongs to this run, so the prompt comes back to this thread whichever session ends first:
   {"message": "why you're rebooting", "resume_prompt": "what you want to do when you wake back up"}
   The bot picks this up after your response completes, waits for other queries to finish, reboots, and then sends resume_prompt back to this thread — resuming your session so you continue seamlessly.
-- Bootstrap case: If you write reboot_request.json and nothing happens, the bot may be running code from before the reboot-watcher feature was added. Tell the user to restart the process manually once — after that first manual restart, future reboots will work through the JSON file.
+- If that variable is empty, the bot runs an older version: write the same JSON to data/reboot_request.json in the bot's main checkout.
 - If the reboot file isn't working AND the user explicitly asks you to kill the process, you may do so — but warn them it will interrupt any active queries.
 - Use this naturally as part of your workflow. For example, if you edit bot code and need to apply it:
   1. Make the code changes
@@ -2077,7 +2078,7 @@ Rebooting the management bot:
 
 Stopping processes you started: stop only the exact pid you started (take `$!` right after you start it). Never kill the parent of a process, however you looked it up: when the process that started yours is gone, its parent is `systemd --user`, which runs the whole desktop and every session.
 
-Pre-reboot preflight (MANDATORY before writing reboot_request.json):
+Pre-reboot preflight (MANDATORY before writing the reboot request):
 - Run `python -m py_compile <file>` on EVERY file you changed. If any fail, fix the syntax error FIRST. Do NOT write the reboot file until all pass.
 - Run `python -c "from bot.<module> import ..."` for the main symbols in each changed module to catch import errors. If this fails, fix it FIRST.
 - Only after preflight passes: write the reboot file and tell the user you're rebooting.

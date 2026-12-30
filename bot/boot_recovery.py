@@ -11,7 +11,7 @@ import asyncio
 import logging
 from pathlib import Path
 
-from bot import chain_again, config, paths, replay_queue
+from bot import chain_again, config, paths, reboot_requests, replay_queue
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
 from bot.claude.types import InstanceOrigin
@@ -465,7 +465,7 @@ def log_orphan_git(store: StateStore, runner) -> None:
 
 
 async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
-    """Say the bot is back, and resume the thread the reboot note names.
+    """Say the bot is back, and resume the threads the reboot note names.
 
     No-op on a boot that was not preceded by a reboot note.
     """
@@ -486,18 +486,16 @@ async def announce_reboot(notifier: NotificationService, discord_bot) -> None:
         back_msg += f" ({reason})"
     await notifier.broadcast(back_msg)
 
-    # Additionally resume a specific thread if channel_id was set
-    _resume_channel = reboot_data.get("channel_id")
-    _resume_platform = reboot_data.get("platform")
-    _resume_prompt = reboot_data.get("resume_prompt")
-
-    if _resume_channel and _resume_platform == "discord" and discord_bot:
+    # Every thread that asked goes on with its own prompt.
+    waiting = reboot_requests.resumes(reboot_data) if discord_bot else []
+    for ask in waiting:
         asyncio.create_task(discord_bot.dispatch_resume(
-            _resume_channel, _resume_prompt or "", announce=None,
+            ask["channel_id"], ask["resume_prompt"], announce=None,
         ))
-        log.info("Post-reboot resume waits for discord channel %s", _resume_channel)
-        # dispatch_resume removes the note once Discord is ready. Removing it
-        # here lost the prompt whenever this process never got that far.
+        log.info("Post-reboot resume waits for discord channel %s", ask["channel_id"])
+    if waiting:
+        # dispatch_resume takes each out of the note once Discord is ready.
+        # Removing it here lost the prompts whenever this process never got that far.
         return
 
     try:
