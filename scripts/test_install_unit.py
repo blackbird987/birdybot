@@ -58,9 +58,10 @@ def main() -> int:
         check("--install writes the unit and the launcher",
               done.returncode == 0 and launcher.read_text() == (HERE / "way_back.py").read_text()
               and str(launcher) in text and str(repo) in text, done.stderr)
-        rest = text.replace(str(launcher), "").replace(str(repo), "").replace(str(home), "")
-        check("with this machine's paths and no other",
-              "/home/" not in rest and f"/run/user/{os.getuid()}" in text, rest)
+        shipped = (HERE / "claude-bot.service").read_text()
+        theirs = shipped.split("WorkingDirectory=")[1].splitlines()[0]
+        check("with this machine's paths and none of the ones it was written with",
+              str(Path(theirs).parent.parent) not in text and f"/run/user/{os.getuid()}" in text, text)
         check("the old unit is next to it", (units / "claude-bot.service.old").read_text()
               == before[".config/systemd/user/claude-bot.service"])
         check("it says what is next, and names the drop-in it left alone",

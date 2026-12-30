@@ -16,6 +16,7 @@ Why the launcher is a copy: docs/design/way-back.md
 import argparse
 import difflib
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -25,22 +26,24 @@ sys.path.insert(0, str(HERE.parent))
 from bot.procutil import read_dotenv  # noqa: E402  -- standard library only
 
 UNIT = "claude-bot.service"
-# What the unit in the repo is written for.
-_REPO, _HOME, _UID = "/home/quincy/Programming/claude-telegram-bot", "/home/quincy", "/run/user/1000"
+LAUNCHER = ".local/share/claude-bot/way_back.py"
 _SHOW = ("ExecStart,ExecStopPost,Restart,RestartPreventExitStatus,StartLimitIntervalUSec,"
          "WatchdogUSec,NotifyAccess,KillMode,NeedDaemonReload")
 
 
 def unit_text(repo: Path, home: Path) -> str:
+    """The unit in the repo, with this machine's paths for the ones it was written with."""
     text = (HERE / UNIT).read_text(encoding="utf-8")
+    was_repo = re.search(r"^WorkingDirectory=(.+)$", text, re.M)[1]
+    was_home = re.search(rf'"([^"]+)/{re.escape(LAUNCHER)}"', text)[1]
     # The repo first: its path starts with the home folder.
-    text = text.replace(_REPO, "\0repo").replace(_HOME, str(home)).replace("\0repo", str(repo))
-    return text.replace(_UID, f"/run/user/{os.getuid()}")
+    text = text.replace(was_repo, "\0repo").replace(was_home, str(home)).replace("\0repo", str(repo))
+    return re.sub(r"/run/user/\d+", f"/run/user/{os.getuid()}", text)
 
 
 def targets(repo: Path, home: Path) -> dict[Path, str]:
     """The files and what belongs in them. The launcher first: the unit needs it."""
-    return {home / ".local/share/claude-bot/way_back.py":
+    return {home / LAUNCHER:
                 (HERE / "way_back.py").read_text(encoding="utf-8"),
             home / ".config/systemd/user" / UNIT: unit_text(repo, home)}
 

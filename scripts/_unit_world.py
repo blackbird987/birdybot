@@ -18,6 +18,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import install_unit
+
 ROOT = Path(__file__).resolve().parent.parent
 STATE = {"note": "what the bot remembers", "form": 1}
 
@@ -168,10 +170,9 @@ class Systemd:
         self.socket.settimeout(0.05)
 
     def unit(self) -> str:
-        text = (ROOT / "scripts/claude-bot.service").read_text(encoding="utf-8")
-        return text.replace(
-            "/home/quincy/.local/share/claude-bot/way_back.py", str(self.c.launcher)
-        ).replace("/home/quincy/Programming/claude-telegram-bot", str(self.c.repo))
+        home = self.c.repo.parent / "home"
+        return install_unit.unit_text(self.c.repo, home).replace(
+            str(home / install_unit.LAUNCHER), str(self.c.launcher))
 
     def _env(self, **more: str) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items()

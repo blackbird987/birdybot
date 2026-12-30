@@ -101,6 +101,8 @@ class _Store:
 
 
 class _Runner:
+    stop_is_planned = False
+
     def __init__(self, outcome) -> None:  # noqa: ANN001
         self.outcome = outcome
         self.ended: list[str] = []
@@ -111,7 +113,7 @@ class _Runner:
     def end_task(self, instance_id: str) -> None:
         self.ended.append(instance_id)
 
-    def check_spawn_allowed(self) -> None:
+    def check_spawn_allowed(self, by_person: bool = False) -> None:
         return None
 
     async def run(self, instance, **kw):  # noqa: ANN001, ANN003
