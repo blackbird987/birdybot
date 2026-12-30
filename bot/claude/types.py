@@ -312,7 +312,8 @@ class Instance:
     # bot/engine/cut_off.py and docs/design/drain-queue.md
     cut_off: str = ""
     live_session_id: str | None = None     # The session the CLI said it is in, written down at once for a crash that leaves no result. session_id only follows at the end, the recovery steps read it
-    continues: str | None = None           # The cut-off run this one carries on. A run that has this set and is cut off too does not go on again
+    continues: str | None = None           # The cut-off run this one carries on
+    crash_cut: bool = False                # A crash or a stop from outside cut this run off, or one before it in the line it carries on. A second one ends the line; a restart the bot planned never does
     channel_id: str | None = None          # The thread this run was started in. A first turn has no session on its thread yet, so nothing else leads back to it
     # The message behind a typed turn as a restart queue entry, kept while the
     # run is going on and dropped when it ends normally. ``prompt`` holds the
@@ -464,18 +465,21 @@ class Instance:
         return [tid for tid in self.spawn_wave_left
                 if tid not in self.spawn_late_reported_thread_ids]
 
-    def mark_cut_off(self) -> None:
+    def mark_cut_off(self, *, planned: bool = False) -> None:
         """A stop or a crash of the bot ended this run. Decide if it goes on.
 
         At most once in a row: a session whose own work takes the bot down
-        would otherwise do that again after every start. A scheduled job has no
-        thread to go on in, and a repeating one comes back by itself.
+        would otherwise do that again after every start. A restart that the bot
+        planned itself (*planned*) says nothing about the run, so it does not
+        count. A scheduled job has no thread to go on in, and a repeating one
+        comes back by itself.
         """
         ends = (
-            self.continues
+            (self.crash_cut and not planned)
             or self.origin in CUT_OFF_ENDS_ORIGINS
             or self.instance_type == InstanceType.SCHEDULED
         )
+        self.crash_cut = self.crash_cut or not planned
         self.cut_off = "stopped" if ends else "waiting"
 
     def display_id(self) -> str:
@@ -569,6 +573,7 @@ class Instance:
             "cut_off": self.cut_off,
             "live_session_id": self.live_session_id,
             "continues": self.continues,
+            "crash_cut": self.crash_cut,
             "channel_id": self.channel_id,
             "replay_entry": self.replay_entry,
             "api_fallback": self.api_fallback,
@@ -667,6 +672,8 @@ class Instance:
             cut_off=d.get("cut_off", ""),
             live_session_id=d.get("live_session_id"),
             continues=d.get("continues"),
+            # Before this field every cut counted, so a stored one still does.
+            crash_cut=bool(d.get("crash_cut", d.get("cut_off") or d.get("continues"))),
             channel_id=d.get("channel_id"),
             replay_entry=d.get("replay_entry"),
             api_fallback=d.get("api_fallback", False),

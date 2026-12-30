@@ -287,6 +287,7 @@ def full_instance() -> Instance:
         cut_off="waiting",
         live_session_id="sess-live-2222",
         continues="t-498",
+        crash_cut=True,
         channel_id="chan-own",
         replay_entry={"channel_id": "chan-own", "prompt": "do the thing"},
     )

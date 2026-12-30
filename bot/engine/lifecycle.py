@@ -837,7 +837,7 @@ async def run_instance(
 def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
     """Record a run that shutdown cancelled before it produced a result."""
     inst.session_id = inst.live_session_id or inst.session_id
-    inst.mark_cut_off()
+    inst.mark_cut_off(planned=ctx.runner.stop_is_planned)
     inst.status = InstanceStatus.FAILED
     inst.error = ORPHANED_MESSAGE
     inst.finished_at = datetime.now(timezone.utc).isoformat()
@@ -1058,7 +1058,7 @@ DECIDED_AWAY_MARKER = "decided while you were away"
 def finalize_run(ctx: RequestContext, inst: Instance, result: RunResult) -> None:
     """Apply RunResult to Instance and persist."""
     if result.interrupted:
-        inst.mark_cut_off()
+        inst.mark_cut_off(planned=ctx.runner.stop_is_planned)
         if cut_off.cut_twice(inst):
             result.error_message = cut_off.STOPPED_TEXT
     if inst.cut_off != "waiting":
@@ -2008,15 +2008,17 @@ async def check_reboot_request(ctx: RequestContext, inst: Instance | None = None
     # Only who asks now is told, in the thread that asked. A deferral is tried
     # again at every session end, and each used to post the same notice.
     grace_min = max(1, round(config.REBOOT_DEFER_GRACE_SECS / 60))
+    most_min = reboot_requests.longest_wait_min()
     for ask in reboot_requests.asks(*new):
         try:
             await ctx.messenger.send_text(
                 ask["channel_id"],
                 f"Reboot waiting: {', '.join(blocked_by) or 'another session'} still running "
-                "on another thread. It goes ahead as soon as they finish. If that takes "
-                f"over {grace_min} min, the bot stops starting new work until "
-                "they do, and new messages are replayed after the restart. "
-                "Running work is not killed.",
+                "on another thread. It goes ahead as soon as they finish. After "
+                f"{grace_min} min schedules and the next steps of chains wait for the "
+                f"restart, and what you send still starts. After {most_min} min the bot "
+                "restarts anyway, and what still runs goes on by itself after it. Only a "
+                "background job, a release or a merge gets longer, up to two hours.",
                 silent=True,
             )
         except Exception:

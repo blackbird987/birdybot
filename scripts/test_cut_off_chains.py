@@ -429,6 +429,56 @@ async def reboot_drain_lets_the_step_finish(w: World) -> None:
 
 
 @case
+async def chain_started_while_a_reboot_waits(w: World) -> None:
+    """The owner says go: the first step starts, the later ones are for the next bot."""
+    w.cli([["gate"]])
+    w.say("101", "a long job")
+    await w.hanging()
+    over = w.reboot_waits(20)
+    w.cli(plan(), CHECK)
+    w.say("100", "ship it")
+    for _ in range(500):
+        if len(w.journal("end")) >= 2:
+            break
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(0.5)
+    steps = [r.origin for r in w.runs() if r.channel_id == "100"]
+    check("what was typed and the first step ran, and no more", steps == [O.DIRECT, O.PLAN_CHECK], steps)
+    w.open_gate()
+    await asyncio.wait_for(over.wait(), 15)
+    await w.stop()
+    (w.dir / "gate").unlink()
+    before = len(w.journal())
+    w.boot()
+    check("the chain is kept", len(chains(w)) == 1, chains(w))
+    check("and nobody was asked for anything", not complaints(w), complaints(w))
+    w.cli(*after("plan_check"))
+    await w.resume_chains()
+    await w.idle()
+    check("the next bot does the rest", len(w.journal()) - before == len(after("plan_check")),
+          len(w.journal()) - before)
+    merged_once(w)
+
+
+chain_started_while_a_reboot_waits.threads = {"100": None, "101": None}
+
+
+@case
+async def step_that_outlasts_the_wait(w: World) -> None:
+    """A step still at work at the limit is stopped, and runs on after the start."""
+    await ship(w, CHECK, [["write", "half.txt", "half\n"], HANG])
+    await asyncio.wait_for(w.reboot_waits(0.1).wait(), 15)
+    await w.stop()
+    w.boot()
+    check("the build waits", w.runs()[-1].cut_off == "waiting", w.runs()[-1].error)
+    w.cli(STEPS["build"], *after("build"))
+    await w.resume_chains()
+    await w.idle()
+    check("nobody was asked for anything", not complaints(w), complaints(w))
+    merged_once(w)
+
+
+@case
 async def step_that_dies_in_a_cancelled_drain(w: World) -> None:
     """Nothing stopped this bot, so a dead run is a failure as ever."""
     await ship(w, CHECK, [HANG])

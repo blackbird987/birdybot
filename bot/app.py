@@ -207,7 +207,7 @@ async def _execute_pending_reboots(runner, stop_event: asyncio.Event) -> None:
         runner.clear_reboots()
         # No await since the line above: a message arriving from here on is
         # queued for the next process, not started and then killed.
-        runner.hold_new_work()
+        runner.hold_new_work(planned=True)
         stop_event.set()
     except Exception:
         log.exception("Reboot executor failed, resetting for retry")

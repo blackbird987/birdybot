@@ -100,11 +100,11 @@ def _queue_held(qid: str) -> Tap:
 
 
 def _run_held(bot: ClaudeBot, qid: str) -> Tap:
-    if bot._runner.is_draining and any(
+    if bot._runner.holds(by_person=True) and any(
         e.get("qid") == qid and replay_queue.is_brake(e) for e in replay_queue.read_queue()
     ):
-        # A restart is waiting for the sessions to end and would refuse this
-        # start. The entry is safe in the file.
+        # The bot is stopping and would refuse this start. The entry is safe in
+        # the file.
         return Tap("refused", "The bot is about to restart. Try it again after that.")
     entry = replay_queue.take(qid)
     if entry is None:
@@ -326,7 +326,7 @@ async def branch_session(
     asyncio.create_task(bot._send_redirect(thread))
     ctx = bot._ctx(
         thread_id, session_id=session_id, repo_name=repo_name or None,
-        thread_info=info, access_result=access,
+        thread_info=info, access_result=access, by_person=True,
     )
     ctx.user_id = str(user_id)
     ctx.user_name = user_name

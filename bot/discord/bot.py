@@ -458,7 +458,7 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         lookup = self._forums.thread_to_project(channel_id)
         info = lookup[1] if lookup else None
         ar = self._check_access(interaction.user.id, channel_id=channel_id)
-        ctx = self._ctx(channel_id, thread_info=info, access_result=ar)
+        ctx = self._ctx(channel_id, thread_info=info, access_result=ar, by_person=True)
         ctx.user_id = str(interaction.user.id)
         ctx.user_name = interaction.user.display_name
         # Auto-delete responses sent to the lobby (keep it clean)

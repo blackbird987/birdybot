@@ -228,6 +228,7 @@ class ThreadContextMixin:
         thread_info: ThreadInfo | None = None,
         access_result: AccessResult | None = None,
         source: str = "system",
+        by_person: bool = False,
     ) -> RequestContext:
         ctx = RequestContext(
             messenger=self.messenger,
@@ -238,6 +239,7 @@ class ThreadContextMixin:
             session_id=session_id,
             repo_name=repo_name,
             source=source,
+            by_person=by_person,
         )
         if thread_info:
             ctx.thread_had = {name: getattr(thread_info, name) for name in THREAD_SETTINGS}

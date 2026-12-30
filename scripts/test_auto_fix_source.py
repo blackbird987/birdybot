@@ -110,8 +110,9 @@ class _Messenger:
 class _Ctx:
     def __init__(self):
         self.messenger = _Messenger()
-        self.runner = SimpleNamespace(is_draining=False)
+        self.runner = SimpleNamespace(is_draining=False, holds=lambda *_a: self.runner.is_draining)
         self.is_owner = False
+        self.started_by_person = False
 
 
 class _Bot:

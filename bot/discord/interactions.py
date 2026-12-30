@@ -723,7 +723,7 @@ async def _handle_pending_action(
                    session_id=t_info.session_id if t_info else pending.session_id,
                    repo_name=repo_name,
                    thread_info=t_info, access_result=run_access,
-                   source=pending.source or "system")
+                   source=pending.source or "system", by_person=True)
     ctx.user_id = pending.user_id or str(interaction.user.id)
     ctx.user_name = pending.user_name or interaction.user.display_name
     if t_info:
@@ -1013,7 +1013,7 @@ async def _handle_sess_resume(
             str(thread.id), session_id=session_id,
             repo_name=repo_name if repo_name != "_default" else None,
             thread_info=ti,
-            access_result=btn_access,
+            access_result=btn_access, by_person=True,
         )
         ctx.user_id = str(interaction.user.id)
         ctx.user_name = interaction.user.display_name

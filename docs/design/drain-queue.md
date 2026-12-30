@@ -1,7 +1,9 @@
 # Restart queue: what waits through a reboot is never lost
 
-While the bot drains for a reboot it starts no new session. A typed message or a
-button press that arrives then is saved and runs after the restart.
+While the bot drains for a reboot it starts nothing by itself, and once it is stopping it
+starts nothing at all. A typed message or a button press it cannot start is saved and runs
+after the restart. What still starts while a reboot only waits is under "What starts while
+a restart waits".
 
 Until 2026-12-22 it was saved in `data/drain_queue.json`. Boot read that file,
 deleted it, and then awaited each replay in turn. A second restart, or Discord not
@@ -135,9 +137,64 @@ again after `stop_event.wait()` for a signal or an update. Without it a message 
 seconds started a session that was killed with the process.
 
 `hold_new_work()` also says that the stop is certain (`runner.is_stopping`). `is_draining`
-does not: it is true as well while a reboot waits for running work, which can take long,
-ends nothing and can be cancelled. What a run does with its own death goes by
-`is_stopping` only.
+does not: it is true as well while a reboot waits for running work, which can be cancelled.
+What a run does with its own death goes by `is_stopping` only.
+
+## What starts while a restart waits
+
+A reboot a session asks for waits 15 minutes for a quiet moment (`REBOOT_DEFER_GRACE_SECS`)
+and then begins to hold new work, a soft drain. Until 2026-12-30 it held everything, for as
+long as the longest run took. The owner's own messages stood in a queue for hours.
+
+`runner.holds(by_person)` is the one question, and `check_spawn_allowed(by_person)` asks it
+for a session. What a person starts goes ahead while the reboot waits
+(`ctx.started_by_person`: typed, a tapped choice or button in Discord, the app, `/bg` and
+the like). It cannot hold the reboot up, because the wait has an end. A guest is a person
+too. Work that starts by itself is held. A **forced** reboot (`/reboot`, the Reboot button)
+holds both, as before, and once the bot is stopping nothing starts, whoever asks.
+
+Every place that asks, and what it decides:
+
+- **Goes by who started it**: `query.on_text`, both starts in `step_spawn`, the plan check
+  and its apply turn, a step-back, an end card, `cut_off.goes_on`.
+- **Counts as a person**: Run now on a held entry (`taps._run_held`), Run once on a question
+  from the other machine (`peer_turns`).
+- **Always held**: due schedules and wakes (they stay due), the delivery of an answer from
+  the other machine, the judge, and the releaser of this queue. What waits in the queue
+  already waits for something else, and it is safe there through the start.
+- **Goes by `is_stopping`**: retries and rescue steps inside a run, admission, and settling
+  a released entry.
+- **Its own rule**: a deploy the owner taps forces its reboot, so it only refuses when one is
+  already in progress.
+
+**A chain the owner taps starts its first step.** After that step the chain goes on by
+itself (`ctx.chain_goes_on`), so the next one is held and `resume_interrupted_chains` runs it
+after the start. `cut_off.goes_on` reads a refused step as "the next start runs it", with the
+same question, so the two cannot disagree.
+
+## A waiting restart has an end
+
+`REBOOT_HOLD_MAX_SECS` (45 minutes) after new work was first held, everything that still
+runs is stopped and goes on after the start, also what started in that time. Nothing moves
+that moment: not a new run, not a second request, not a forced reboot late in the wait. The
+earlier rule, "running work is never killed", came from a time when a killed run was lost.
+Since v0.102.68 a run that is cut off goes on by itself, so the wait buys only convenience.
+
+**Longer, up to `BACKGROUND_TIMEOUT_MAX_SECS` (2 hours) from that same moment**, while a stop
+would lose something (`runner._would_be_lost`, looked at every 30 seconds):
+
+- A run has a background job. The CLI starts it as its own child, so it dies with the
+  session, and nothing starts it again. Two hours is the longest such a job may take.
+- A commit, done, release or resolve-merge step is going on, or git work holds a repo's lock.
+  Half a release needs somebody to look at it.
+
+A `/watch` needs no extra time. It only looks at a process that lives outside the session,
+it is stored, and the next bot goes on looking.
+
+If that question itself fails the answer is "nothing", so an error cannot make the wait
+endless. Both kinds of drain end what runs through one method, `runner._stop_for_reboot`: it
+marks the stop as planned, sets "stopping", ends the runs, gives them a moment to be written
+down as cut off, and only then clears what is left and fires the reboot.
 
 ## What a stop cuts off
 
@@ -184,7 +241,11 @@ message that never started.
 
 **At most once in a row.** A run that carries on another has `continues` set
 (`cut_off.carry`). Cut off as well, it stays `stopped` and the thread says why: it may be
-what stops the bot, as it was on 2026-12-28. This also holds for a message that was sent
+what stops the bot, as it was on 2026-12-28. **The bot's own restart does not count**
+(`runner.stop_is_planned`): a long build would otherwise be over after the second reboot any
+session asks for. `Instance.crash_cut` remembers whether an ending in the line was not
+planned, and only a second such ending stops it. A signal from outside counts as unplanned,
+because a session can have sent it. The rule also holds for a message that was sent
 again in full. Later steps of a chain are new work and have their own turn. A phase and a
 release that needs a look stay paused with Continue, any other step ends its chain, as a
 failed step does.

@@ -144,7 +144,7 @@ class _Runner:
         self.draining = draining
         self.active = active
 
-    def check_spawn_allowed(self):
+    def check_spawn_allowed(self, by_person=False):
         return "Reboot in progress" if self.draining else None
 
     def active_instance_for_channel(self, _cid):  # noqa: ANN001

@@ -64,7 +64,7 @@ class QuickTaskModal(discord.ui.Modal):
         lookup = bot._forums.thread_to_project(thread_id)
         t_info = lookup[1] if lookup else None
         ctx = bot._ctx(thread_id, repo_name=self._repo_name, thread_info=t_info,
-                       access_result=self._access)
+                       access_result=self._access, by_person=True)
         ctx.user_id = str(interaction.user.id)
         ctx.user_name = interaction.user.display_name
         if t_info:

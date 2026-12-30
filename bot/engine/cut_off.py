@@ -89,8 +89,8 @@ def carry(ctx: RequestContext, new_inst: Instance) -> None:
     from here on, also when the new one fails.
 
     A run that a usage limit stopped is handed over the same way, but
-    ``continues`` stays empty for it: a run that has it set does not go on again
-    after a restart, and nothing was cut off here yet.
+    ``continues`` and ``crash_cut`` stay empty for it, because nothing was cut
+    off here yet.
     """
     new_inst.channel_id = ctx.channel_id
     if ctx.step_tries:
@@ -100,6 +100,7 @@ def carry(ctx: RequestContext, new_inst: Instance) -> None:
         return
     if old.cut_off:
         new_inst.continues = old.id
+        new_inst.crash_cut = old.crash_cut
     # Who waits for it did not change. The request that replays a step has no
     # source that says so.
     new_inst.unattended = new_inst.unattended or old.unattended
@@ -163,9 +164,11 @@ def goes_on(ctx: RequestContext, result: Instance | None) -> bool:
     """Did a stop of the bot end this step of a chain, so that the next start runs it again?
 
     No result here means that the stopping or draining bot refused the spawn, so
-    nothing ran at all.
+    nothing ran at all. Asked with the words ``spawn_from`` refuses by.
     """
-    return ctx.runner.is_draining if result is None else result.goes_on_by_itself
+    if result is None:
+        return ctx.runner.holds(ctx.started_by_person)
+    return result.goes_on_by_itself
 
 
 def forget(ctx: RequestContext) -> None:

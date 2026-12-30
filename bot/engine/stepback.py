@@ -77,7 +77,7 @@ async def on_stepback_command(ctx: RequestContext, repo_name: str) -> None:
         return
     # A slash command takes no channel lock, and a second run would take over the
     # running one's Kill button.
-    spawn_err = ctx.runner.check_spawn_allowed()
+    spawn_err = ctx.runner.check_spawn_allowed(ctx.started_by_person)
     if spawn_err or ctx.runner.active_instance_for_channel(ctx.channel_id):
         await ctx.messenger.send_text(
             ctx.channel_id,

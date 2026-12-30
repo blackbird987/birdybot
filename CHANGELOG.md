@@ -2,7 +2,12 @@
 
 ## [Unreleased]
 
+### Changed
+- **You get an answer while a restart waits.** What you type or tap, in Discord or the app, now starts right away. Only work that starts by itself, such as timers and the next steps of a build, is held until after the restart.
+- **A waiting restart ends after 45 minutes at most.** What still runs then is stopped and goes on by itself after the start. It waits up to two hours for a background job or a half-finished release or merge, because those would be lost.
+
 ### Fixed
+- A session that is cut off by the bot's own restarts goes on every time. Only being cut off twice in a row by something else still ends it.
 - **One long timer no longer holds up all the others.** Each due timer, schedule and watch starts on its own, a few seconds apart and never twice. On 30 December two timers waited hours for the night work of another project. A timer for a thread whose chain is between two steps tries again a minute later.
 - A schedule that is deleted or changed while it runs stays that way. One whose run breaks off no longer starts again every 30 seconds.
 - **A session whose first post in Discord fails no longer says it is working for ever.** When Discord or the network has a hiccup the session goes on without its progress card. Any other error ends it as failed, with the reason.

@@ -62,6 +62,9 @@ class Channel:
 class Runner:
     is_draining = is_stopping = is_soft_draining = is_busy = False
 
+    def holds(self, by_person=False):
+        return self.is_draining
+
     def __init__(self) -> None:
         self.reboots: list[dict] = []
 

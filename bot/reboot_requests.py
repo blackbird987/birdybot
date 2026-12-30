@@ -61,6 +61,13 @@ def put_off() -> dict:
     return waiting if since and datetime.now(timezone.utc) - since <= limit else {}
 
 
+def longest_wait_min() -> int:
+    """Minutes until a deferred reboot goes ahead whatever still runs, for the
+    texts that tell somebody. A run that would lose its work gets longer."""
+    return max(1, round(
+        (config.REBOOT_DEFER_GRACE_SECS + config.REBOOT_HOLD_MAX_SECS) / 60))
+
+
 def _add(known: str, more: str, between: str) -> str:
     parts = known.split(between) if known else []
     return between.join([*parts, *(p for p in more.split(between) if p and p not in parts)])

@@ -595,7 +595,7 @@ async def run_recap_turn(ctx, final: Instance, facts: Facts) -> Recap | None:
     # skipped quietly, and the card goes out with the bot's facts alone.
     try:
         from bot.engine import cmd_state
-        if ctx.runner.check_spawn_allowed():
+        if ctx.runner.check_spawn_allowed(ctx.started_by_person):
             # A drain would queue it as a button replay with no handler.
             return None
         if ctx.channel_id is not None and ctx.runner.active_instance_for_channel(

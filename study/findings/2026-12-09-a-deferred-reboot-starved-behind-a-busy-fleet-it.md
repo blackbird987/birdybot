@@ -2,9 +2,10 @@
 id = "2026-12-09-a-deferred-reboot-starved-behind-a-busy-fleet-it"
 title = "A deferred reboot starved behind a busy fleet; it now drains after 15 minutes"
 date = "2026-12-09"
-status = "stands"
+status = "superseded"
 question = "Why did a session-requested reboot on 2026-12-09 wait more than 90 minutes, and what makes it land?"
 verdict = "It only fired at a moment with nothing running, which a busy fleet never reaches. After REBOOT_DEFER_GRACE_SECS (900) it now drains: new work is held for the restart, running work is never killed."
+superseded_by = ["2026-12-30-a-waiting-restart-ends-after-45-minutes-and"]
 +++
 On 2026-12-09 a session asked for a reboot to switch the bot to claude-bot.service (afe4ab8). bot.log shows it deferred 37 times between 17:57:21 and 19:31:27, still pending at 19:38. A session-requested reboot that finds other tasks running writes reboot_request.deferred.json and is re-submitted at the next session end, queuing only if that end left nothing running. With ten or more sessions in parallel, each end found another still running (four at 19:08). Every re-defer reposted the same notice.
 

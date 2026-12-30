@@ -482,6 +482,7 @@ async def _start_retry(
         # Someone asked for this one, whatever started the original.
         new_inst.unattended = False
         new_inst.continues = None
+        new_inst.crash_cut = False
         cut_off.taken_over(ctx.store, inst)
     sandbox.stamp_guest(new_inst, ctx, source=inst)
     if pay_per_use:

@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING
 
 import discord
 
-from bot import config
+from bot import config, reboot_requests
 from bot.procutil import run_capture
 from bot.claude.types import Instance, InstanceStatus
 from bot.engine import usage_brake
@@ -419,16 +419,13 @@ async def _deploy_and_verify(
             "platform": "discord",
         })
         if result is RebootResult.DEFERRED:
-            # Deferred = other work active; safe to send a follow-up. After
-            # REBOOT_DEFER_GRACE_SECS the runner stops starting new work so
-            # the reboot lands once the running sessions finish. The verify
+            # Deferred = other work active; safe to send a follow-up. The verify
             # set is saved and fires at the next boot either way.
-            grace_min = max(1, round(config.REBOOT_DEFER_GRACE_SECS / 60))
             await _say(
                 bot, origin,
                 f"⏳ **{repo_name}**: reboot deferred until current work "
-                f"finishes. After {grace_min} min the bot holds new work so "
-                f"it can land. Tap Reboot in the control room to force it. "
+                f"finishes, at most {reboot_requests.longest_wait_min()} min. What still runs then goes "
+                f"on after the restart. Tap Reboot in the control room to force it. "
                 f"The verify prompts are saved and fire at the next boot.",
             )
         return  # boot-time drain_pending_verify handles the rest

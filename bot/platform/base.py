@@ -309,6 +309,14 @@ class Messenger(Protocol):
 # Both reset the spawn-wave cap and count as the human re-engaging.
 HUMAN_SOURCES: frozenset[str] = frozenset({"user_message", "choice_tap"})
 
+# Sources that are a tap, although the turn itself is the bot's own text. Only
+# asked while a restart waits (``RequestContext.started_by_person``).
+_TAP_SOURCES: frozenset[str] = frozenset({
+    "callback_resume",        # Resume parent
+    "secret_allow",           # Allow on a session's request for a key
+    "prompt_review_approve",  # Approve on the weekly prompt review
+})
+
 # Sources of a turn nobody is waiting for. The weekly brake holds these
 # (bot/engine/usage_brake.py) and nothing else. "cooldown" is not here: a retry
 # is as attended as the run it repeats (``Instance.unattended``). A new source
@@ -404,6 +412,12 @@ class RequestContext:
     source: str = "system"
     # The owner tapped Run now on held work: attended, whatever ``source`` says.
     owner_started: bool = False
+    # A person's button, slash command or form started this. ``source`` stays
+    # "system" for most of those, because its readers ask other questions.
+    by_person: bool = False
+    # The first step of this chain is behind us, so what comes next starts by
+    # itself, whoever tapped the chain (bot/engine/chain_runner.py).
+    chain_goes_on: bool = False
     # The run a restart cut off, or a usage limit stopped, that this request
     # carries on, and whether a session was told so already. Every run started
     # from here until the work is done gets the id, so it is not carried on a
@@ -459,6 +473,18 @@ class RequestContext:
     # cap the auto-nudge loop that re-invokes a dead-ended unattended turn.
     bump_nudge_count: Callable[[], int] | None = None
     reset_nudge_count: Callable[[], None] | None = None
+
+    @property
+    def started_by_person(self) -> bool:
+        """Did somebody type or tap this just now?
+
+        That starts while a restart waits, and the rest is held until after it
+        (``ClaudeRunner.holds``). A guest counts too: nothing that starts in that
+        time moves the restart.
+        """
+        return not self.chain_goes_on and (
+            self.by_person or self.owner_started
+            or self.source in HUMAN_SOURCES or self.source in _TAP_SOURCES)
 
     @property
     def effective_mode(self) -> str:

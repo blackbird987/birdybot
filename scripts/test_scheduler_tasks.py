@@ -53,6 +53,7 @@ class Runner:
 
     def __init__(self) -> None:
         self.is_draining = False
+        self.stop_is_planned = False
         self.slots = 99
         self.active: set[str] = set()
         self.runs: list = []

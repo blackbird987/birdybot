@@ -148,13 +148,11 @@ async def spawn_from(
     # Block spawns during reboot drain. Same-session overlap is allowed —
     # the channel lock + Queued embed serialize it visibly.
     #
-    # check_session is read only by the drain branch below.  It used to be
-    # computed for check_spawn_allowed as well, and was deleted along with
-    # that argument (42907fd), which left the drain branch raising NameError.
+    # Only the drain branch below reads check_session.
     # Not gated on resume_session: the plan check is a fresh session inside a
     # chain, and queueing it would make boot recovery skip the whole chain.
     check_session = source.session_id
-    spawn_err = ctx.runner.check_spawn_allowed()
+    spawn_err = ctx.runner.check_spawn_allowed(ctx.started_by_person)
     if spawn_err:
         if ctx.runner.is_draining:
             # If this session has an active autopilot chain, don't queue the
@@ -361,7 +359,7 @@ async def spawn_resolver_detached(
             )
             return None
 
-    spawn_err = ctx.runner.check_spawn_allowed()
+    spawn_err = ctx.runner.check_spawn_allowed(ctx.started_by_person)
     if spawn_err:
         await ctx.messenger.send_text(ctx.channel_id, spawn_err)
         return None

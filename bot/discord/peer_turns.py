@@ -110,7 +110,7 @@ def tap(bot: ClaudeBot, action: str, qid: str, thread_id: str) -> Tap:
         return Tap("done", "Declined. Nothing was read.")
     if _answering:
         return Tap("refused", "Another question is being answered. Tap again when it has finished.")
-    if bot._runner.check_spawn_allowed():
+    if bot._runner.check_spawn_allowed(by_person=True):
         return Tap("refused", "The bot is not starting sessions right now. Tap again in a few minutes.")
     _answering = True  # No await between the check and this line.
     record = peer_questions.mark_running(store, qid, peer_questions.now_secs())

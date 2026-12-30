@@ -764,12 +764,17 @@ REBOOT_DRAIN_TIMEOUT_SECS: int = int(os.getenv("REBOOT_DRAIN_TIMEOUT_SECS", "600
 # the deferred file is dropped with an ERROR log line instead.
 REBOOT_DEFERRED_TTL_SECS: int = int(os.getenv("REBOOT_DEFERRED_TTL_SECS", "3600"))
 # How long a deferred reboot waits for a moment with nothing running before it
-# makes one: past this, the bot stops starting new work (messages, buttons and
-# schedules wait for the restart) and reboots once the running sessions finish.
-# Running sessions are never killed for it. Without this a busy fleet starves a
+# makes one: past this, the bot holds work that starts by itself (schedules,
+# wakes, the next step of a chain) and reboots once the running sessions finish.
+# What a person types or taps still starts. Without this a busy fleet starves a
 # deferred reboot indefinitely: on 2026-12-09 one was deferred 37 times between
 # 17:57 and 19:31, because each session that ended found another running.
 REBOOT_DEFER_GRACE_SECS: int = int(os.getenv("REBOOT_DEFER_GRACE_SECS", "900"))
+# The longest that holding may take. Then the bot stops what still runs, and that
+# goes on after the start (docs/design/drain-queue.md, "A waiting restart has an
+# end"). Nothing that starts in the meantime moves it. Only work that a stop would
+# lose buys more, up to BACKGROUND_TIMEOUT_MAX_SECS from the same moment.
+REBOOT_HOLD_MAX_SECS: int = int(os.getenv("REBOOT_HOLD_MAX_SECS", "2700"))
 # During that waiting drain, task records left with no session process at all
 # for this long are cleared so leaked bookkeeping cannot hold the reboot
 # forever. Longer than the ordinary drain's 600 s on purpose: a chain step with
@@ -2065,7 +2070,7 @@ Rebooting the management bot:
 - If the user asks you to reboot, do it immediately — don't question whether it's necessary.
 - You can reboot the bot yourself when needed (e.g. to apply code changes you just made). Write a JSON file to the path in `$BOT_REBOOT_REQUEST` (run `echo "$BOT_REBOOT_REQUEST"` to see it). It belongs to this run, so the prompt comes back to this thread whichever session ends first:
   {"message": "why you're rebooting", "resume_prompt": "what you want to do when you wake back up"}
-  The bot picks this up after your response completes, waits for other queries to finish, reboots, and then sends resume_prompt back to this thread — resuming your session so you continue seamlessly.
+  The bot picks this up after your response completes, waits for other sessions to finish (at most about an hour; what still runs then is stopped and goes on after the start), reboots, and then sends resume_prompt back to this thread, resuming your session so you continue seamlessly.
 - If that variable is empty, the bot runs an older version: write the same JSON to data/reboot_request.json in the bot's main checkout.
 - If the reboot file isn't working AND the user explicitly asks you to kill the process, you may do so — but warn them it will interrupt any active queries.
 - Use this naturally as part of your workflow. For example, if you edit bot code and need to apply it:

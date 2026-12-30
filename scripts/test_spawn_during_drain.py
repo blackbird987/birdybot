@@ -7,7 +7,7 @@ chain (queueing the single step as well would make the chain resume skip the
 thread).  Telling those apart needs the session id, held in ``check_session``.
 
 42907fd (2026-09-09) deleted ``check_session`` together with the
-``check_spawn_allowed`` argument it used to feed, and the drain branch went on
+argument of ``check_spawn_allowed`` it used to feed, and the drain branch went on
 reading it: every button pressed during a drain raised NameError, so the press
 was neither queued nor answered.  Nothing noticed, because a drain lasts
 seconds and only happens around a reboot.
@@ -69,8 +69,8 @@ class _Runner:
     def active_instance_for_channel(self, _cid):
         return None
 
-    def check_spawn_allowed(self):
-        return "Reboot in progress — try again shortly."
+    def check_spawn_allowed(self, by_person=False):
+        return "Reboot in progress. Try again shortly."
 
     def queue_for_replay(self, item: dict) -> None:
         self.replayed.append(item)
@@ -94,6 +94,7 @@ class _Ctx:
     user_id: str | None = None
     user_name: str | None = None
     cut_off_id: str = ""
+    started_by_person: bool = False
 
 
 def _cfg(resume_session: bool) -> workflows.SpawnConfig:

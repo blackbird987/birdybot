@@ -187,12 +187,15 @@ class _Forums:
 
 
 class _Runner:
-    """``usage_slot_free``, ``is_draining`` and ``is_stopping`` are all the queue asks a runner."""
+    """All the queue asks a runner."""
 
     def __init__(self) -> None:
         self.is_draining = self.is_stopping = False
         self.free: bool | str = True   # "raise" makes the check fail
         self.asked = 0
+
+    def holds(self, by_person: bool = False) -> bool:
+        return self.is_draining
 
     async def usage_slot_free(self, instance=None) -> bool:
         self.asked += 1

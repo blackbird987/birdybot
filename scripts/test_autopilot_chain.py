@@ -161,7 +161,10 @@ class FakeRunner:
         self.discarded: list[str] = []
         self.is_draining = False
 
-    def check_spawn_allowed(self) -> str | None:
+    def holds(self, by_person=False):
+        return self.is_draining
+
+    def check_spawn_allowed(self, by_person=False) -> str | None:
         # The end card's recap turn is a real spawn; the harness skips it the
         # way a reboot drain does, so the card falls back to the bot's facts.
         return "harness: no recap turn"

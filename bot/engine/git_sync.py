@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from bot import config
+from bot import reboot_requests
 from bot.claude.runner import RebootResult, git_fail_reason
 from bot.procutil import run_capture
 
@@ -96,8 +96,8 @@ async def _sync(store, runner, repo_name: str, repo_path: str,  # noqa: ANN001
         # No force=True: this path does NOT call wait_until_idle, so an
         # active build on another thread should NOT be force-killed. If
         # the busy-check defers, lifecycle.py re-submits the deferred file
-        # at each session end, and after REBOOT_DEFER_GRACE_SECS the runner
-        # holds new work until the running sessions finish.
+        # at each session end, and the wait has a fixed end
+        # (REBOOT_DEFER_GRACE_SECS plus REBOOT_HOLD_MAX_SECS).
         if ds and ds.self_managed:
             result = runner.request_reboot({
                 "message": f"Sync Git: pulled {behind} commit(s)",
@@ -105,10 +105,9 @@ async def _sync(store, runner, repo_name: str, repo_path: str,  # noqa: ANN001
                 "platform": "discord",
             })
             if result is RebootResult.DEFERRED:
-                grace_min = max(1, round(config.REBOOT_DEFER_GRACE_SECS / 60))
                 parts.append(
-                    "reboot deferred until current work finishes (after "
-                    f"{grace_min} min the bot holds new work so it can land)"
+                    "reboot deferred until current work finishes, at most "
+                    f"{reboot_requests.longest_wait_min()} min"
                 )
             else:
                 parts.append("reboot queued")

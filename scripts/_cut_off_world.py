@@ -31,7 +31,7 @@ import subprocess
 import sys
 import tempfile
 import traceback
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -295,7 +295,7 @@ _PATCHED = (
     (config, "CLAUDE_BINARY"), (config, "USAGE_QUEUE_FILE"), (config, "DRAIN_QUEUE_FILE"),
     (config, "PENDING_PROMPTS_FILE"), (config, "DATA_DIR"), (config, "MEM_ADMISSION_ENABLED"),
     (config, "REBOOT_REQUESTS_DIR"), (config, "REBOOT_REQUEST_FILE"),
-    (config, "REBOOT_REQUEST_DEFERRED_FILE"), (config, "REBOOT_MSG_FILE"),
+    (config, "REBOOT_REQUEST_DEFERRED_FILE"), (config, "REBOOT_MSG_FILE"), (config, "REBOOT_HOLD_MAX_SECS"),
     (cgroups, "ensure_scope_support"), (runner_core, "STOP_SIGNAL_GRACE_SECS"),
     # From DATA_DIR, but only once, at their import. Two harnesses at the same time
     # number their runs alike, so with one folder each reads the other's results.
@@ -395,6 +395,24 @@ class World:
                 self.runner.force_clear_tasks()
         await self._tasks_end()
         self.store.save()
+
+    def reboot_waits(self, limit: float) -> asyncio.Event:
+        """A session asked for a reboot long ago, and new work is held from here on.
+
+        *limit* stands for the 45 minutes. The event is set when the wait is
+        over; ``stop`` and ``boot`` are what app.py does after that.
+        """
+        config.REBOOT_HOLD_MAX_SECS = limit
+        over = asyncio.Event()
+
+        async def execute() -> None:
+            self.runner.hold_new_work(planned=True)
+            self.runner.clear_reboots()
+            over.set()
+        self.runner.set_on_idle_reboot(execute)
+        asked = datetime.now(timezone.utc) - timedelta(hours=1)
+        self.runner.request_reboot({"message": "new code", "first_deferred_at": asked.isoformat()})
+        return over
 
     @staticmethod
     def _at_work() -> list[asyncio.Task]:

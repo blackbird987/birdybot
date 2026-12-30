@@ -263,7 +263,7 @@ async def _check(
     ), source_msg_id=source_msg_id)
 
     if review is None:
-        if ctx.runner.is_draining:
+        if ctx.runner.holds(ctx.started_by_person):
             _halt(out, row, None, "reboot drain")
             return
         row["outcome"], row["reason"] = COULD_NOT_CHECK, "could not start"
@@ -331,7 +331,7 @@ async def _apply(
     ))
 
     if author is None:
-        if ctx.runner.is_draining:
+        if ctx.runner.holds(ctx.started_by_person):
             _halt(out, row, None, "reboot drain")
             return
         row["outcome"], row["reason"] = KEPT, "author could not start"

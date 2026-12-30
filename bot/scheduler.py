@@ -258,7 +258,7 @@ class Scheduler:
 
         if result.interrupted:
             # The bot is stopping. The row stays due, so the next start runs it.
-            instance.mark_cut_off()
+            instance.mark_cut_off(planned=self._runner.stop_is_planned)
             instance.status = InstanceStatus.FAILED
             instance.error = ORPHANED_MESSAGE
             self._store.update_instance(instance, critical=True)

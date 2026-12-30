@@ -109,7 +109,10 @@ class Runner:
     def active_instance_for_channel(self, channel_id):
         return None
 
-    def check_spawn_allowed(self):
+    def holds(self, by_person=False):
+        return self.is_draining
+
+    def check_spawn_allowed(self, by_person=False):
         return "Reboot in progress." if self.is_draining else None
 
     def queue_for_replay(self, item):
