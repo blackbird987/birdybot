@@ -58,7 +58,7 @@ export function recorder(threadId: string, firstId: number) {
 }
 
 /** What can be done to a session when that is nothing. */
-export const NO_ACTIONS: ThreadActions = { stop: null, branch: null, later: null, can: {}, open: [], answers: {} };
+export const NO_ACTIONS: ThreadActions = { stop: null, branch: null, later: null, can: {}, open: [], started: [], answers: {} };
 
 export const choices = (run: string, ...labels: string[]): Button[] =>
   labels.map((label, n) => ({ label, data: `choice:${run}:${n}` }));

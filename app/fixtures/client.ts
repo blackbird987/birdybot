@@ -4,7 +4,7 @@ import { roundIn } from "../src/lib/sessions";
 import { answerEvents } from "./answer-thread";
 import { choices, fakeId, LOG_STARTED, NO_ACTIONS, NOW, recorder } from "./build";
 import { devices } from "./devices";
-import { ANSWER_THREAD } from "./families";
+import { ANSWER_THREAD, members } from "./families";
 import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summaries, threads } from "./home";
 import { livePage, livePageCount, liveRow } from "./live";
 import { older, olderPicture } from "./older";
@@ -38,6 +38,10 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
     stop: live && live.state !== "queued" ? live.instance_id : null,
     later: put ? { until: put.until } : item ? { until: null } : null,
     can: canDo(item, resting, live !== null),
+    // The moss pages work on, so only this one has any to close along with it.
+    started: members
+      .filter(({ parent, state }) => parent?.link === "spawn" && parent.thread_id === summary.id && state === "completed")
+      .map(({ id, title, repo }) => ({ thread: id, target: "q-990", title, repo })),
     open: item?.kind === "open_items" ? ["Which price per metre?", "The last day of the season"] : [],
     answers: live ? {} : { [fakeId(3)]: "q-990" },
   };

@@ -2675,6 +2675,55 @@ async def test_families() -> None:
         check(entry["family"]["counts"]["done"] == 33, "a family at rest is one line in the archive")
 
 
+async def test_closing_a_family() -> None:
+    print("\nClosing the head of a family")
+    with stage() as (s, _):
+        head = s.thread("harbor", "Three signs", 5 * HOUR, turn=4 * MIN, human=5 * MIN)
+        s.run(head, ago=4 * MIN)
+
+        def child(title: str, repo: str = "harbor", ago: float = HOUR, **more) -> str:  # noqa: ANN003
+            tid = s.thread(repo, title, ago + 5 * MIN, turn=ago, **{"parent_thread_id": head} | more)
+            return tid
+
+        old, there = child("The first sign", ago=2 * HOUR), child("One in another project", "orchard")
+        for tid in (old, there):
+            s.run(tid, ago=HOUR)
+        failed, busy, shut, branched = child("It failed"), child("At work"), child("Closed before"), child("With a branch")
+        s.run(failed, "failed", HOUR, error="No")
+        s.run(busy, "running", 2 * MIN)
+        s.run(shut, ago=HOUR)
+        owner_marks.put(s.store, shut, closed_at=NOW - MIN)
+        s.run(branched, ago=HOUR, **s.branch("harbor", "signs", HOUR))
+        off = s.thread("harbor", "Branched off it", HOUR, turn=50 * MIN, branched_from=head)
+        s.run(off, ago=50 * MIN)
+        deep = s.thread("harbor", "Started by the first sign", HOUR, turn=50 * MIN, parent_thread_id=old)
+        s.run(deep, ago=50 * MIN)
+
+        async with serving(s, inbox=Postbox(s), world_secs=0) as server:
+            phone = await paired(server)
+            actions = (await phone.get(f"threads/{head}"))[1]["actions"]
+            check([(x["title"], x["repo"]) for x in actions["started"]] ==
+                  [("One in another project", "orchard"), ("The first sign", "harbor")],
+                  "offered along: what it started itself and is finished, in every project", actions["started"])
+            check((await phone.get(f"threads/{there}"))[1]["actions"]["started"] == [], "one that started nothing offers nothing")
+            check((await phone.get(f"threads/{busy}"))[1]["actions"]["started"] == [], "nor does one at work")
+            those = [{"thread": head, "target": actions["can"]["close"]}] + [
+                {"thread": x["thread"], "target": x["target"]} for x in actions["started"]]
+            status, got = await phone.post("sessions/close", {"id": "close-0000000009", "threads": those})
+            check(status == 200 and set(got["closed"]) == {head, old, there} and got["stayed"] == [], "one request closes them all", got)
+            status, got = await phone.post("sessions/close/undo", {"id": "close-0000000009"})
+            check(status == 200 and set(got["back"]) == {head, old, there}, "and one Undo brings them all back", got)
+
+        for n in range(300):
+            tid = child(f"Helper {n}", ("harbor", "orchard")[n % 2], ago=3 * HOUR)
+            s.run(tid, ago=3 * HOUR)
+        w = await world(s)
+        began = time.perf_counter()
+        started = w.thread(head, page())["actions"]["started"]
+        took = time.perf_counter() - began
+        check(len(started) == 302 and took < 1.0, f"300 helpers more: {took * 1000:.0f} ms")
+
+
 def live_id(s: Stage, tid: str) -> str:
     """The run that is going on in a thread."""
     return next(e.instance_id for e in live_state._entries.values() if e.thread_id == tid)
@@ -3319,7 +3368,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_closing_a_family, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

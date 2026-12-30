@@ -1,8 +1,8 @@
 import { Ellipsis, GitMerge, Hourglass, Split, Square } from "lucide-react";
-import { createContext, type ReactNode, type Ref, use, useEffect, useRef } from "react";
+import { createContext, type ReactNode, type Ref, use, useEffect, useRef, useState } from "react";
 import type { BranchAction, ItemAction, MoreAction, RestingItem, SessionAction, ThreadActions, WaitingItem } from "../../contract";
 import { askAgain, type ThreadView, useData } from "../lib/data";
-import { CLOSE_ANYWAY, HELD_START, ITEM, SESSION } from "../lib/doing";
+import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, SESSION } from "../lib/doing";
 import { LoginContext, onlySample } from "../lib/login";
 import { NoteContext, useHere, useLeave } from "../lib/note";
 import { expectRestart } from "../lib/restart";
@@ -11,7 +11,7 @@ import { threadHref } from "../lib/router";
 import { cn } from "../lib/utils";
 import { waitingText } from "../lib/waiting";
 import { type Act, type Acting, attemptOf, CARD, isGoing, NEED, type Offer, type Option, Options, useActing } from "./acting";
-import { useClose } from "./closing";
+import { AlsoClose, type Closable, useClose } from "./closing";
 import { ItemFacts } from "./item-facts";
 import type { Heading } from "./links";
 import { Sheet, useSheet } from "./sheet";
@@ -51,6 +51,8 @@ export const sessionOffer = (actions: ThreadActions): Offer<SessionAction> => ({
 /** The page of a session, for `useSessionAct`. A list has none: there you stay where you are. */
 interface OwnPage {
   refresh: (() => void) | undefined;
+  /** For closing it. `left`: something is left undone by that, and it was said. `also`: go along with it. */
+  closing?: { left: boolean; also: readonly Closable[] };
 }
 
 /**
@@ -63,12 +65,13 @@ export function useSessionAct(session: Heading | null, page?: OwnPage): Act<Sess
   const here = useHere();
   const leave = useLeave();
   const close = useClose();
-  return async (tap, { action, target, from, words, confirm }) => {
+  return async (tap, { action, target, from, words }) => {
     if (!login || !session) return onlySample();
     const { id, title, repo } = session;
     if (action === "close") {
-      await close([{ id, title, target, confirmed: Boolean(confirm) }], tap).finally(() => page?.refresh?.());
-      if (page) leave();
+      const { left = false, also = [] } = page?.closing ?? {};
+      const closed = await close([{ id, title, target, confirmed: left }, ...also], tap).finally(() => page?.refresh?.());
+      if (page && closed.includes(id)) leave();
       return;
     }
     const { thread_id: to, at } = await login.act(id, tap, { action, target, from: from ?? null }).finally(() => {
@@ -408,23 +411,31 @@ const leftOpen = ({ open, branch }: ThreadActions): string[] => [
 
 /** What can be done to a whole session, whatever is going on in it. */
 export function SessionMenu({ session, actions, refresh }: { session: Heading; actions: ThreadActions; refresh: (() => void) | undefined }) {
-  const act = useSessionAct(session, { refresh });
-  const acting = useActing(act, sessionOffer(actions));
+  const { started } = actions;
+  const [along, setAlong] = useState(true);
   const left = leftOpen(actions);
+  const also = along ? started.map(({ thread: id, target, title }) => ({ id, target, title })) : [];
+  const act = useSessionAct(session, { refresh, closing: { left: left.length > 0, also } });
+  const acting = useActing(act, sessionOffer(actions));
   const options = offered(actions.can, { branch: SESSION.branch, close: SESSION.close }).map((option) =>
-    option.action === "close" && left.length > 0
+    option.action === "close" && left.length + started.length > 0
       ? {
           ...option,
           confirm: {
-            ...CLOSE_ANYWAY,
+            ...(left.length > 0 ? CLOSE_ANYWAY : CLOSE_FAMILY),
             more: (
               <>
-                <p>This is still open:</p>
-                <ul className="list-disc space-y-1 ps-5">
-                  {left.map((line, n) => (
-                    <li key={n}>{line}</li>
-                  ))}
-                </ul>
+                {left.length > 0 && (
+                  <>
+                    <p>This is still open:</p>
+                    <ul className="list-disc space-y-1 ps-5">
+                      {left.map((line, n) => (
+                        <li key={n}>{line}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                {started.length > 0 && <AlsoClose started={started} checked={along} onChange={setAlong} />}
               </>
             ),
           },

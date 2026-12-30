@@ -406,8 +406,19 @@ export interface ThreadActions {
   can: { [action in MoreAction]?: string };
   /** What closing it would leave undone. */
   open: string[];
+  /** The finished sessions it started, the newest first. They can be closed in the same request. */
+  started: StartedSession[];
   /** The answers a new session can go on from: `message_id` of the event to the target. */
   answers: { [message_id: string]: string };
+}
+
+/** One to close along with the session that started it. */
+export interface StartedSession {
+  thread: string;
+  /** Send this back with it. */
+  target: string;
+  title: string;
+  repo: string;
 }
 
 /**

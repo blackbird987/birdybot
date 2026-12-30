@@ -1412,6 +1412,13 @@
           },
           "description": "What closing it would leave undone."
         },
+        "started": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/StartedSession"
+          },
+          "description": "The finished sessions it started, the newest first. They can be closed in the same request."
+        },
         "answers": {
           "type": "object",
           "additionalProperties": {
@@ -1426,6 +1433,7 @@
         "later",
         "can",
         "open",
+        "started",
         "answers"
       ],
       "additionalProperties": false,
@@ -1447,6 +1455,32 @@
       ],
       "additionalProperties": false,
       "description": "To put a session off, or to have it back."
+    },
+    "StartedSession": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string",
+          "description": "Send this back with it."
+        },
+        "title": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "thread",
+        "target",
+        "title",
+        "repo"
+      ],
+      "additionalProperties": false,
+      "description": "One to close along with the session that started it."
     },
     "MoreAction": {
       "type": "string",

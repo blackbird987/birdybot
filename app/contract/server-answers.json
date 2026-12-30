@@ -2388,6 +2388,26 @@
     "stop": null,
     "branch": null,
     "later": null,
+    "started": [
+     {
+      "thread": "9000000000000000183",
+      "target": "q-4",
+      "title": "Swipe between weeks",
+      "repo": "harbor"
+     },
+     {
+      "thread": "9000000000000000146",
+      "target": "9000000000000000146",
+      "title": "How the photo page does its swiping",
+      "repo": "orchard"
+     },
+     {
+      "thread": "9000000000000000143",
+      "target": "9000000000000000143",
+      "title": "What the harbor master asks for",
+      "repo": "harbor"
+     }
+    ],
     "can": {
      "close": "q-1"
     },
@@ -2605,6 +2625,7 @@
     "stop": "q-7",
     "branch": null,
     "later": null,
+    "started": [],
     "can": {},
     "open": [],
     "answers": {}
@@ -2701,6 +2722,7 @@
     "stop": null,
     "branch": null,
     "later": null,
+    "started": [],
     "can": {},
     "open": [],
     "answers": {}
@@ -2797,6 +2819,7 @@
     "stop": null,
     "branch": null,
     "later": null,
+    "started": [],
     "can": {
      "close": "9000000000000000005"
     },
@@ -2936,6 +2959,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "close": "q-10"
     },
@@ -3151,6 +3175,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "close": "q-50"
     },
@@ -3253,6 +3278,7 @@
     "stop": null,
     "branch": null,
     "later": null,
+    "started": [],
     "can": {
      "close": "9000000000000000117"
     },
@@ -4280,6 +4306,7 @@
    "later": {
     "until": null
    },
+   "started": [],
    "can": {
     "close": "q-50"
    },
@@ -4448,6 +4475,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "branch": "t-90",
      "close": "q-90"
@@ -4643,6 +4671,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "branch": "t-91",
      "resolve": "t-91",
@@ -4799,6 +4828,7 @@
     "stop": "q-92",
     "branch": null,
     "later": null,
+    "started": [],
     "can": {
      "branch": "t-92"
     },
@@ -4955,6 +4985,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "branch": "t-93",
      "continue": "t-93",
@@ -5122,6 +5153,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "branch": "t-94"
     },
@@ -5282,6 +5314,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "branch": "t-95",
      "close": "t-95"
@@ -5411,6 +5444,7 @@
     "stop": null,
     "branch": null,
     "later": null,
+    "started": [],
     "can": {
      "start_now": "q-96",
      "stop_waiting": "q-96"
@@ -6631,6 +6665,7 @@
      "stop": null,
      "branch": null,
      "later": null,
+     "started": [],
      "can": {
       "start_now": "sch-001",
       "stop_waiting": "sch-001"
@@ -6736,7 +6771,7 @@
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000207",
+      "message_id": "9000000000000000208",
       "instance_id": "q-78",
       "body": "The long test runs.",
       "data": {
@@ -6788,6 +6823,7 @@
      "stop": null,
      "branch": null,
      "later": null,
+     "started": [],
      "can": {
       "start_now": "w-001",
       "stop_waiting": "w-001"
@@ -6945,6 +6981,7 @@
      "stop": null,
      "branch": null,
      "later": null,
+     "started": [],
      "can": {
       "start_now": "u1",
       "stop_waiting": "u1"
@@ -7102,6 +7139,7 @@
      "stop": null,
      "branch": null,
      "later": null,
+     "started": [],
      "can": {
       "start_now": "b1",
       "stop_waiting": "b1"
@@ -7301,6 +7339,14 @@
      "stop": null,
      "branch": null,
      "later": null,
+     "started": [
+      {
+       "thread": "9000000000000000204",
+       "target": "q-83",
+       "title": "How many slates",
+       "repo": "lighthouse"
+      }
+     ],
      "can": {
       "close": "q-81"
      },
@@ -7459,6 +7505,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "start_now": "sch-003",
       "stop_waiting": "sch-003"
@@ -7618,6 +7665,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "start_now": "sch-004",
       "stop_waiting": "sch-004"
@@ -7763,6 +7811,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "close": "q-86"
      },
@@ -7907,6 +7956,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "start_now": "p1",
       "queue": "p1",
@@ -8053,6 +8103,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "close": "q-88"
      },
@@ -8197,6 +8248,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "retry": "q-89",
       "close": "q-89"
@@ -8342,6 +8394,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "close": "q-91"
      },
@@ -9356,6 +9409,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "close": "q-93"
      },
@@ -9470,6 +9524,7 @@
      "later": {
       "until": null
      },
+     "started": [],
      "can": {
       "resume": "r1",
       "close": "q-95"
@@ -10566,6 +10621,7 @@
     "later": {
      "until": 1800010800.0
     },
+    "started": [],
     "can": {
      "close": "q-50"
     },
@@ -10649,7 +10705,7 @@
    "state": "sent",
    "at": 1800000000.0,
    "question": null,
-   "thread_id": "9000000000000000208"
+   "thread_id": "9000000000000000209"
   },
   {
    "state": "held",
@@ -10662,7 +10718,7 @@
      "not_secret"
     ]
    },
-   "thread_id": "9000000000000000209"
+   "thread_id": "9000000000000000210"
   }
  ],
  "with_pictures": {
@@ -10759,7 +10815,7 @@
     "kind": "progress",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000204",
+    "message_id": "9000000000000000205",
     "instance_id": null,
     "body": "Comparing the two with the recipe",
     "data": {
@@ -10773,12 +10829,12 @@
     "kind": "file",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000205",
+    "message_id": "9000000000000000206",
     "instance_id": null,
     "body": "The same glaze at four temperatures",
     "data": {
      "message_ids": [
-      "9000000000000000205"
+      "9000000000000000206"
      ],
      "files": [
       {
@@ -10833,7 +10889,7 @@
     "kind": "result",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000206",
+    "message_id": "9000000000000000207",
     "instance_id": null,
     "body": "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
     "data": {
@@ -10870,6 +10926,7 @@
    "later": {
     "until": null
    },
+   "started": [],
    "can": {
     "close": "9000000000000000131"
    },
@@ -10969,6 +11026,7 @@
     "stop": null,
     "branch": null,
     "later": null,
+    "started": [],
     "can": {
      "close": "9000000000000000059"
     },
@@ -11114,6 +11172,7 @@
     "later": {
      "until": null
     },
+    "started": [],
     "can": {
      "close": "9000000000000000121"
     },

@@ -333,6 +333,60 @@ describe("closing a session", () => {
     await waitFor(() => expect(told).toMatchObject([{ threads: [{ thread: TALK.id, target: "q-1", confirmed: true }] }]));
   });
 
+  const helpers = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ thread: `9000000000000008${i + 10}`, target: `q-${i + 10}`, title: `Helper ${i + 1}`, repo: "kettle" }));
+  const toClose = ({ thread, target }: { thread: string; target: string }) => ({ thread, target });
+
+  it("closes the finished ones it started along with it, with one Undo", async () => {
+    const started = helpers(3);
+    page = { actions: can({ close: "q-1" }, { started }) };
+    const all = [TALK.id, ...started.map((s) => s.thread)];
+    answer = (path) => (path.endsWith("/undo") ? { back: all } : closed({ closed: all }));
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    expect(told).toEqual([]);
+    expect(sheet.getByRole<HTMLInputElement>("checkbox", { name: "And the 3 sessions it started that are finished" }).checked).toBe(true);
+    expect(sheet.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Helper 1 kettle", "Helper 2 kettle", "Helper 3 kettle"]);
+    fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
+    await isAt(homeHref());
+    expect(told).toEqual([{ path: "sessions/close", id: ID, threads: [{ thread: TALK.id, target: "q-1" }, ...started.map(toClose)] }]);
+    await says("4 sessions closed");
+    tap("Undo");
+    await says("4 sessions open again");
+  });
+
+  it("closes it alone when the others are left out", async () => {
+    page = { actions: can({ close: "q-1" }, { started: helpers(1) }) };
+    answer = () => closed();
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    fireEvent.click(sheet.getByRole("checkbox", { name: "And the session it started that is finished" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
+    await isAt(homeHref());
+    expect(told).toMatchObject([{ threads: [{ thread: TALK.id, target: "q-1" }] }]);
+    await says(`${TALK.title} is closed`);
+  });
+
+  it("shows eight of them first", async () => {
+    page = { actions: can({ close: "q-1" }, { started: helpers(11) }) };
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    expect(sheet.getAllByRole("listitem")).toHaveLength(8);
+    fireEvent.click(sheet.getByRole("button", { name: "and 3 more" }));
+    expect(sheet.getAllByRole("listitem")).toHaveLength(11);
+  });
+
+  it("stays on the page when only the others were closed", async () => {
+    const started = helpers(1);
+    page = { actions: can({ close: "q-1" }, { started }) };
+    answer = () => closed({ closed: [started[0]!.thread], stayed: [{ thread: TALK.id, title: TALK.title, why: "It is working" }] });
+    const sheet = await menu();
+    fireEvent.click(sheet.getByRole("button", { name: "Close this session" }));
+    fireEvent.click(sheet.getByRole("button", { name: "Close it" }));
+    await says("1 session closed, 1 session stays open");
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
   it("is not offered when it can't be done, and then there is no menu", async () => {
     await enter();
     noButton("More");

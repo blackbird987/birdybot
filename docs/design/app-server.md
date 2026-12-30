@@ -323,6 +323,12 @@ one session or many, and answers `{closed, stayed: [{thread, title, why}], undo_
 6. **Undo puts back what was there**, also an earlier close. It is too late once the first
    session of the group is being closed in Discord, and then it says so.
 
+7. **What the head of a family started can go along.** `actions.started` lists it: sessions
+   it started itself (never a branch of it), in every project, that are finished and have
+   nothing left: at work, waiting, failed, stopped, closed or with a branch means not on the
+   list. Each has its own `target` and goes in the same request, so there is one Undo. The
+   app shows them by title and project with one box for all, which is on.
+
 ## Merge, discard and stop: rules that must hold
 
 In `actions`, `stop` is the run that can be stopped, and `branch` the branch that can be

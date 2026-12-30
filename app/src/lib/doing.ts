@@ -110,6 +110,9 @@ export function tappedName(callback: string): string | null {
 /** What closing leaves undone, as a question. */
 export const CLOSE_ANYWAY: Question = { title: "Close it all the same?", yes: "Close it" };
 
+/** Closing one that started others. */
+export const CLOSE_FAMILY: Question = { title: "Close this session?", yes: "Close it" };
+
 export const ITEM: { readonly [action in ItemAction]: Words } = {
   allow: {
     label: "Allow",

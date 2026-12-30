@@ -118,7 +118,7 @@ describe("the server's answers", () => {
     const actions = Object.fromEntries(Object.entries(answers.with_actions).map(([name, page]) => [name, page.actions]));
     const later = { until: null };
     const branch = (id: string, busy = false) => ({ instance_id: id, name: `claude-bot/${id}`, into: "master", busy });
-    const none = { stop: null, branch: null, later, open: [] };
+    const none = { stop: null, branch: null, later, open: [], started: [] };
     expect(actions).toEqual(
       Object.fromEntries(
         Object.entries({

@@ -29,7 +29,7 @@ from bot.app_server.resting import Rest, Rests
 from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
 from bot.engine import owner_marks, recap, waiting
-from bot.engine.chain_git import branch_offer
+from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
 from bot.platform.formatting import short_model_label
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY
@@ -567,14 +567,8 @@ class World:
         """What can be done in this thread now. From the state of the bot and
         never from the buttons in the log: most old ones are about branches that
         are long gone. The inbox asks the same again when one is tapped."""
-        cap = self._cap
-        offer = branch_offer(
-            self._threads[tid].session_id, instances=cap.runs, chained=cap.chained,
-            running=cap.tracked, pending=cap.pending_merges,
-            card_instance=recap.card_instance_id(cap.recaps.get(tid)), in_flight=cap.in_flight,
-            # A git that cannot answer offers nothing.
-            ahead=lambda path, base, branch: self._git.ahead(path, base, branch) or 0,
-        )
+        offer = self._branch_of(tid)
+        more = self._more(tid)
         return {
             "stop": self._stoppable.get(tid),
             "branch": offer and {
@@ -582,7 +576,30 @@ class World:
                 "into": offer.inst.original_branch, "busy": offer.busy,
             },
             "later": self._later(tid),
-        } | self._more(tid)
+            "started": self._started(tid) if "close" in more["can"] else [],
+        } | more
+
+    def _branch_of(self, tid: str) -> BranchOffer | None:
+        cap = self._cap
+        return branch_offer(
+            self._threads[tid].session_id, instances=cap.runs, chained=cap.chained,
+            running=cap.tracked, pending=cap.pending_merges,
+            card_instance=recap.card_instance_id(cap.recaps.get(tid)), in_flight=cap.in_flight,
+            # A git that cannot answer offers nothing.
+            ahead=lambda path, base, branch: self._git.ahead(path, base, branch) or 0,
+        )
+
+    def _started(self, tid: str) -> list[dict]:
+        """What this one started that can be closed along with it: it is finished, and
+        nothing in it is left to do. A branch of it is a session of its own."""
+        found = []
+        for other in reversed(self._members.get(self._root[tid], ())):
+            if self._threads[other].parent_thread_id != tid or self._states[other] != "completed":
+                continue
+            target = offers.for_thread(self._cap, self._rests, other, self._item_of.get(other)).can.get("close")
+            if target and self._branch_of(other) is None:
+                found.append({"thread": other, "target": target, "title": self.title(other), "repo": self._repo_of(other)})
+        return found
 
     def _more(self, tid: str) -> dict:
         found = offers.for_thread(self._cap, self._rests, tid, self._item_of.get(tid))
