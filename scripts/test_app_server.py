@@ -111,7 +111,7 @@ from bot.app_server.builds import Builds  # noqa: E402
 from bot.app_server.events import EventReader, LogUnavailable, public_event  # noqa: E402
 from bot.app_server.history import HistoryReader  # noqa: E402
 from bot.app_server.inbox import HEAR_SECS, Clip, NotSent, Picture, Start  # noqa: E402
-from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
+from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, LATEST, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.push import Pusher  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
@@ -939,7 +939,7 @@ async def test_doors() -> None:
             phone = Phone(server)
             status, got = await phone.get("home")
             check(status == 401 and got["error"]["code"] == "unauthorized", "no token, no answer", got)
-            for path in ("home", "repos/harbor", "repos/harbor/archive", "repos/magpie/live", "repos/magpie/live/scans/scan-1", f"threads/{t['parent']}", f"threads/{t['parent']}/family", "nothing"):
+            for path in ("home", "repos/harbor", "repos/harbor/archive", "repos/harbor/latest", "repos/magpie/live", "repos/magpie/live/scans/scan-1", f"threads/{t['parent']}", f"threads/{t['parent']}/family", "nothing"):
                 check((await Phone(server, "wrong").get(path))[0] == 401, f"a wrong token gets a 401: {path.split('/')[0]}/...")
             answer = await phone.raw(
                 f"GET /api/v1/home HTTP/1.1\r\nHost: {HOST}\r\nAuthorization: Bearer \xff\xfe\r\nConnection: close\r\n\r\n")
@@ -2503,7 +2503,7 @@ async def test_questions() -> None:
         async with serving(s) as server:
             phone = await paired(server)
             for path, want in {
-                "repos/none": 404, "repos/none/archive": 404, "repos/none/live": 404, "repos/none/live/scans/scan-1": 404,
+                "repos/none": 404, "repos/none/archive": 404, "repos/none/latest": 404, "repos/none/live": 404, "repos/none/live/scans/scan-1": 404,
                 "repos/magpie/live/scans/none": 404, "repos/magpie/live/none/scan-1": 404, "repos/magpie/live/scans": 404,
                 "repos/magpie/live/..%2Fsecret/scan-1": 404, "repos/magpie/live/torn/x": 404, "repos/harbor/live": 200, "threads/5": 404, "threads/5/family": 404, "threads/x": 404,
                 f"threads/{t['question']}/family": 404, "repos/harbor/archive?cursor=x": 400, "repos/harbor/archive?cursor=nan~x": 400,
@@ -2849,6 +2849,43 @@ def all_archive(w, name: str) -> list[dict]:  # noqa: ANN001
         cursor = got["cursor"]
         if cursor is None:
             return entries
+
+
+async def test_latest() -> None:
+    print("\nA project that is opened on Home")
+    with stage() as (s, t):
+        # Five projects with the same mix: more than fits, some of it active and older than what fits.
+        made: dict[str, dict[str, str]] = {}
+        for n in range(5):
+            name = f"field-{n}"
+            s.project(name)
+            own = made[name] = {}
+            for k in range(7):
+                own[f"quiet-{k}"] = s.thread(name, f"Plot {n}.{k}", (k + 2) * HOUR, turn=(k + 2) * HOUR, human=(k + 2) * HOUR)
+                s.run(own[f"quiet-{k}"], ago=(k + 2) * HOUR)
+                owner_marks.put(s.store, own[f"quiet-{k}"], closed_at=NOW)
+            own["asks"] = s.thread(name, f"Which seed {n}", 30 * HOUR, turn=30 * HOUR, human=31 * HOUR)
+            s.run(own["asks"], ago=30 * HOUR, needs_input=True)
+            own["pinned"] = s.thread(name, f"Map {n}", HOUR, turn=HOUR, human=HOUR)
+            owner_marks.put(s.store, own["pinned"], pinned_at=NOW)
+            own["part"] = s.thread(name, f"Row {n}", 90 * MIN, turn=90 * MIN, parent_thread_id=own["quiet-0"])
+            s.run(own["part"], ago=90 * MIN)
+            owner_marks.put(s.store, own["part"], closed_at=NOW)
+        w = await world(s)
+        for name, own in made.items():
+            got = w.latest(name)["threads"]
+            check([x["id"] for x in got] == [own[f"quiet-{k}"] for k in range(LATEST)] + [own["asks"]],
+                  f"{name}: the newest first, and an older one that asks", [x["title"] for x in got])
+        everywhere = {x["id"] for name in made for x in w.latest(name)["threads"]}
+        check(not everywhere & {own[x] for own in made.values() for x in ("pinned", "part")}, "a pinned one is above it, a quiet part is behind the one that started it")
+        check(w.latest("none") is None, "a project that is not there")
+        for name in s.projects:
+            got = w.latest(name)["threads"]
+            ids = {x["id"] for x in got}
+            busy = {i["thread_id"] for i in (*w.home()["waiting"], *w.home()["running"], *w.home()["resting"], *w.home()["snoozed"])} - w._pinned.keys()
+            check({i for i in busy if i and w._repo_of(i) == name} <= ids, f"{name}: all that is active is in it")
+            times = [x["last_activity_at"] for x in got]
+            check(times == sorted(times, reverse=True), f"{name}: in the order of what happened last")
 
 
 async def test_archive() -> None:
@@ -3379,6 +3416,7 @@ async def answers() -> str:
                 "home": await get("home"),
                 "repos": {name: await get(f"repos/{name}") for name in s.projects},
                 "archive": pages,
+                "latest": {name: await get(f"repos/{name}/latest") for name in s.projects},
                 "families": {t["parent"]: await get(f"threads/{t['parent']}/family"), t["family"]: await get(f"threads/{t['family']}/family")},
                 "threads": [await get(f"threads/{t[name]}") for name in ("parent", "busy_child", "closed", "no_record", "turn", "question", "with_results")],
                 "live": {name: await get(f"repos/{name}/live") for name in ("magpie", "driftwood", "harbor")},
@@ -3478,7 +3516,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_closing_a_family, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_pictures_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

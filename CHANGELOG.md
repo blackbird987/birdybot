@@ -8,6 +8,7 @@
 - **Later has two more choices: a time of your own, up to 14 days ahead, and "When my list is short".** The second brings a session back once three things or fewer are left in your Inbox, one at a time and without a ping, and after 14 days at the latest.
 - **Sessions can be pinned in the app.** Pin is in the menu of a session. Pinned ones stand together on the page of their project, in the order you pinned them, and never move to the archive. Discord's own pins are not touched.
 - **Sessions can be renamed in the app.** Rename is in the menu of a session. The bot never changes a name of yours again, and Discord follows within a few minutes (it allows two name changes per thread in ten minutes). A name that looks like a key is refused and not kept.
+- **Home in the app has a second side: Projects.** Tap a project and it opens in its place with its five latest sessions, everything that is active and a way to all of them. Your pinned sessions stand on top. What is open stays open, nothing changes place while you look, and projects that are quiet for 14 days or hidden are behind one line. On a computer the projects stand next to the inbox, as before, and open the same way.
 
 ### Fixed
 - **A session you close leaves the list.** Closing one, or merging or discarding its work with nothing else open, takes it out of "Needs you" everywhere: the app, The Ark, the Control Rooms and `/list attention`. That goes for a failure and a question too, and also without an end card. It comes back when something new happens in it.

@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
+  ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
   ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
@@ -18,6 +18,8 @@ export interface AppData {
   repo(name: string): Promise<RepoResponse | null>;
   /** The archive after `cursor`. Null when there is no such project. */
   archive(name: string, cursor: string): Promise<ArchivePage | null>;
+  /** What a project shows when it is opened on Home. Null when there is no such project. */
+  latest(name: string): Promise<LatestResponse | null>;
   /** What a project puts out. Null when there is no such project. */
   livePage(name: string): Promise<LivePageResponse | null>;
   /** Null when that row is not there, or not any more. */
@@ -175,6 +177,19 @@ export const useHome = (): Loaded<HomeResponse> => use(HomeContext);
 export function useRepo(name: string): Loaded<RepoResponse | null> {
   const data = useData();
   return usePage("repo", useCallback(() => data.repo(name), [data, name]), data.every?.page ?? null)[0];
+}
+
+/**
+ * What an opened project shows on Home. It does not ask by itself every so many
+ * seconds: `news` is what Home knows of the project, and when that changes it
+ * asks again. The second is for when it did not work.
+ */
+export function useLatest(name: string, news: string): [Loaded<LatestResponse | null>, () => void] {
+  const data = useData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- `news` is there to ask again
+  const load = useCallback(() => data.latest(name), [data, name, news]);
+  const [loaded, , refresh] = usePage(`latest:${name}`, load, null);
+  return [loaded, refresh];
 }
 
 export function useLivePage(name: string): Loaded<LivePageResponse | null> {

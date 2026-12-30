@@ -3,9 +3,9 @@ import type {
   ActiveSessions, FamilySummary, LiveSession, ParentLink, RestingItem, SnoozedItem, ThreadState, ThreadSummary, WaitingItem,
 } from "../../contract";
 import { NOW } from "../../fixtures/build";
-import { doneMembers, repoPage } from "../../fixtures/home";
+import { doneMembers, repoPage, summaries } from "../../fixtures/home";
 import {
-  doneByRepo, emptyInbox, type Entry, familyRounds, familyText, groupSessions, INBOX_FOR, isFamilyActive, noticesText, restingText,
+  doneByRepo, emptyInbox, type Entry, entryOf, familyRounds, familyText, groupSessions, INBOX_FOR, isFamilyActive, noticesText, restingText,
   roundIn, sortMembers, workingText,
 } from "./sessions";
 
@@ -276,4 +276,20 @@ it.each(["tide-tables", "harbor", "moss-atlas", "copper-fox", "paper-lantern", "
   const inFamily = rows.flatMap((e) => (e.family ? [...e.family.active, ...doneMembers(e.family)] : [])).map((t) => t.id);
   const ids = [...rows.map((e) => e.key), ...inFamily, ...page.archive.map((e) => e.thread.id)];
   expect(ids.filter((id, n) => ids.indexOf(id) !== n)).toEqual([]);
+});
+
+describe("one session by itself", () => {
+  it("is the same row as in the list, for one without a family", () => {
+    const page = repoPage("harbor")!;
+    const { inbox, working, resting } = groupSessions(page);
+    let checked = 0;
+    for (const entry of [...inbox, ...working, ...resting]) {
+      const thread = summaries.find(({ id }) => id === entry.key);
+      if (!thread || entry.family) continue;
+      const { waiting, live, resting: later } = entryOf(page, thread);
+      expect({ waiting, live, resting: later }).toEqual({ waiting: entry.waiting, live: entry.live, resting: entry.resting });
+      checked += 1;
+    }
+    expect(checked).toBeGreaterThan(1);
+  });
 });

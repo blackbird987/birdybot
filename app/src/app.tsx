@@ -22,7 +22,7 @@ import { ThreadScreen } from "./screens/thread";
 function screenOf(route: Route): ReactNode {
   switch (route.page) {
     case "home":
-      return <HomeScreen />;
+      return <HomeScreen sample={route.sample} view={route.view} />;
     case "repo":
       return <RepoScreen name={route.name} tab={route.tab} />;
     case "row":

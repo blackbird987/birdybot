@@ -161,6 +161,24 @@ export function groupSessions(
   return groups;
 }
 
+/** One session by itself, also when it is one of a family: how it stands, by the same rules as above. */
+export function entryOf({ generated_at: now, waiting, running, resting, families }: ActiveSessions, thread: ThreadSummary): Entry {
+  const { id } = thread;
+  const own = <T extends { thread_id: string | null }>(items: readonly T[]) => items.filter((item) => item.thread_id === id);
+  const live = own(running);
+  const family = families.find(({ parent, active }) => parent.id === id || active.some((member) => member.id === id)) ?? null;
+  const items = sortWaiting(own(waiting));
+  const turns = live.length > 0 || waitsForOthers(family, id) ? [] : items.filter((item) => waitingGroup(item, now) === "your_turn");
+  return {
+    key: id,
+    waiting: [...items.filter((item) => waitingGroup(item, now) === "needs_you"), ...turns],
+    live,
+    resting: own(resting),
+    family: null,
+    thread,
+  };
+}
+
 /** `3 working, 1 stalled, 1 queued`: what is behind the folded line, session by session. */
 export function workingText(working: readonly Entry[]): string {
   const counts = { running: 0, stalled: 0, queued: 0 };

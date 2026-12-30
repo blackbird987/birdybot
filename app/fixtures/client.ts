@@ -92,6 +92,7 @@ function pageOf<T>(all: readonly T[], cursor: string | null | undefined, size: n
 
 const ARCHIVE_PAGE = 20;
 const FAMILY_PAGE = 30;
+const LATEST = 5;
 
 /** The sample data behind the interface the real client has. */
 export const fixtureData: AppData = {
@@ -109,6 +110,15 @@ export const fixtureData: AppData = {
     if (!page) return null;
     const { items, cursor } = pageOf(page.archive, from, ARCHIVE_PAGE);
     return { entries: items, cursor };
+  },
+  async latest(name) {
+    const page = repoPage(name);
+    if (!page) return null;
+    const active = new Set([...page.waiting, ...page.running, ...page.resting, ...page.snoozed].map((item) => item.thread_id));
+    const rows = summaries
+      .filter((t) => t.repo === name && !t.pinned && (active.has(t.id) || t.parent?.link !== "spawn" || t.parent.repo !== name))
+      .sort((a, b) => b.last_activity_at - a.last_activity_at);
+    return { threads: rows.filter((t, at) => at < LATEST || active.has(t.id)) };
   },
   livePage: async (name) => (repoPage(name) ? livePage(name) : null),
   liveRow: async (name, place) => liveRow(name, place),

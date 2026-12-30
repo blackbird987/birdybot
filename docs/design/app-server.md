@@ -246,6 +246,20 @@ pinned on top, and pinning it again leaves it in its place. Here:
    session is sent also when it is quiet, and it is not in the archive. A family whose head
    is pinned is sent whole.
 
+## The latest of a project: rules that must hold
+
+`GET /api/v1/repos/{name}/latest` is what an opened project on Home shows: its five
+sessions something happened in last, and all others that are active (`World.latest`). Here:
+
+1. **It is a light read**: no git, no archive, nothing of what is not shown. On a copy of the
+   real state with 37 projects (2026-12-30) the heaviest took 4 ms and 7 kB, 3 kB as it is
+   sent. Home itself is 34 ms and 56 kB, 13 kB as it is sent.
+2. **Nobody polls it.** The app asks when a row opens, and again only when Home's summary of
+   that project says something else.
+3. **One that another session of the same project started is only in it while it is active.**
+   Otherwise the head of the family stands for it. A pinned one is left out: it stands in
+   Pinned, above the projects.
+
 ## A name of the owner's: rules that must hold
 
 `POST /api/v1/threads/{id}/name` with `{id, name}` gives a session a name

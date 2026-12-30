@@ -20,6 +20,9 @@ export function projectColor(name: string): ProjectColor {
 export const byRecent = (repos: readonly RepoSummary[]): RepoSummary[] =>
   [...repos].sort((a, b) => Number(a.hidden) - Number(b.hidden) || (b.last_activity_at ?? 0) - (a.last_activity_at ?? 0));
 
+/** Nothing happened in it for this long, in seconds: then it stands under the others. */
+export const QUIET_AFTER = 14 * 86_400;
+
 const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 /** Those whose name has it in it. Spaces, dashes and capitals make no difference. */
 export const named = (repos: readonly RepoSummary[], text: string): RepoSummary[] =>

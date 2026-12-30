@@ -404,6 +404,15 @@ strip was recorded.
   session beside it. It keeps its own scroll place, marks what is open, and is the same
   list as home on a phone. Home then shows projects, usage and what waits outside a
   session. The list is drawn once per page, so it is never read out twice.
+- **On a phone Home has two sides: Inbox and Projects**, with an address each
+  (`#/?view=projects`). A project opens in its place: its five latest sessions, whatever is
+  active, and "All sessions" to its page. Pinned sessions of all projects stand above the
+  projects, and an opened project says how many of its own are there. Which ones are open is
+  kept on the device. **Nothing changes place while one is open**: the order is made again
+  when all are closed and the bot answers, or when the owner comes back from the Inbox side.
+  A project where nothing happened for 14 days, and a hidden one, is behind one line at the
+  bottom. Usage and the devices are on the Inbox side. A computer has no switch, because the
+  inbox is next to the page: there all of it is one page.
 - Active sessions stay above finished work. The owner did not want them pushed down.
 - What runs is folded away, so an answer comes before it: a family is in the list
   when one member answered, also while another works. The exception is a session that

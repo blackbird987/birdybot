@@ -1643,6 +1643,193 @@
   ],
   "orchard": []
  },
+ "latest": {
+  "harbor": {
+   "threads": [
+    {
+     "id": "9000000000000000160",
+     "title": "Tides in the berth list",
+     "repo": "harbor",
+     "state": "running",
+     "last_line": "Built.",
+     "last_activity_at": 1799999880.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000140",
+     "title": "Print the week on one page",
+     "repo": "harbor",
+     "state": "resting",
+     "last_line": "The page is too wide for A4.",
+     "last_activity_at": 1799999700.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000142",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "state": "resting",
+     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "last_activity_at": 1799998800.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000148",
+     "title": "Which harbors come first",
+     "repo": "harbor",
+     "state": "waiting",
+     "last_line": "Start with the three nearest ones, or with all of them?",
+     "last_activity_at": 1799994000.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000001",
+     "title": "Quay 24 on the map",
+     "repo": "harbor",
+     "state": "closed",
+     "last_line": "Quay 24 is drawn.",
+     "last_activity_at": 1799974800.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000138",
+     "title": "Ships that arrive at night",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "Wait, show me the moon first.",
+     "last_activity_at": 1799969400.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000141",
+     "title": "Ships by length",
+     "repo": "harbor",
+     "state": "waiting",
+     "last_line": "Ships can be sorted by length.",
+     "last_activity_at": 1799935200.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    }
+   ]
+  },
+  "orchard": {
+   "threads": [
+    {
+     "id": "9000000000000000187",
+     "title": "One date picker for both projects",
+     "repo": "orchard",
+     "state": "running",
+     "last_line": "First half done: the picker is one component now.",
+     "last_activity_at": 1799999760.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": {
+      "thread_id": "9000000000000000142",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "link": "spawn",
+      "round": 2
+     }
+    },
+    {
+     "id": "9000000000000000174",
+     "title": "Count apples behind leaves",
+     "repo": "orchard",
+     "state": "running",
+     "last_line": "",
+     "last_activity_at": 1799997600.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000146",
+     "title": "How the photo page does its swiping",
+     "repo": "orchard",
+     "state": "completed",
+     "last_line": "It uses the browser's own scrolling.",
+     "last_activity_at": 1799972640.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": {
+      "thread_id": "9000000000000000142",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "link": "spawn",
+      "round": 1
+     }
+    },
+    {
+     "id": "9000000000000000139",
+     "title": "Photos from the drone",
+     "repo": "orchard",
+     "state": "failed",
+     "last_line": "",
+     "last_activity_at": 1799902800.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    },
+    {
+     "id": "9000000000000000137",
+     "title": "A page for the harvest",
+     "repo": "orchard",
+     "state": "your_turn",
+     "last_line": "The harvest page is live.",
+     "last_activity_at": 1799823600.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    }
+   ]
+  },
+  "lantern": {
+   "threads": [
+    {
+     "id": "9000000000000000016",
+     "title": "Follow the sun in winter",
+     "repo": "lantern",
+     "state": "completed",
+     "last_line": "It works down to a sun of ten degrees.",
+     "last_activity_at": 1797494400.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    }
+   ]
+  },
+  "magpie": {
+   "threads": [
+    {
+     "id": "9000000000000000117",
+     "title": "Sell sooner when a coin falls",
+     "repo": "magpie",
+     "state": "completed",
+     "last_line": "It sells at a loss of eight percent.",
+     "last_activity_at": 1799395200.0,
+     "pinned": false,
+     "pinned_at": null,
+     "parent": null
+    }
+   ]
+  },
+  "driftwood": {
+   "threads": []
+  }
+ },
  "families": {
   "9000000000000000142": {
    "members": [

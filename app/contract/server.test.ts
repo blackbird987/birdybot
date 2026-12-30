@@ -11,7 +11,7 @@ import { type Entry, type Groups, groupSessions, isFamilyActive, waitingGroup } 
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
   type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
-  type HomeResponse, isKnownEvent, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type PushKeyResponse,
+  type HomeResponse, isKnownEvent, type LatestResponse, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type PushKeyResponse,
   type PushResponse, type PushTestResponse, type PutOffResponse, type RepoResponse,
   type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
@@ -25,6 +25,8 @@ interface Answers {
   home: HomeResponse;
   repos: Record<string, RepoResponse>;
   archive: Record<string, ArchivePage[]>;
+  /** What a project shows when it is opened on Home. */
+  latest: Record<string, LatestResponse>;
   families: Record<string, FamilyPage>;
   threads: ThreadResponse[];
   errors: ErrorResponse[];
@@ -77,6 +79,7 @@ describe("the server's answers", () => {
     for (const [name, pages] of Object.entries(answers.archive)) {
       for (const page of pages) expect(errorsOf("ArchivePage", page), name).toEqual([]);
     }
+    for (const [name, page] of Object.entries(answers.latest)) expect(errorsOf("LatestResponse", page), name).toEqual([]);
     for (const [id, page] of Object.entries(answers.families)) expect(errorsOf("FamilyPage", page), id).toEqual([]);
     const invented = [answers.with_actions, answers.with_waits.threads, answers.with_items.threads].flatMap((pages) => Object.values(pages));
     for (const page of [...answers.threads, answers.after_sending, answers.snoozed.thread, ...invented]) {

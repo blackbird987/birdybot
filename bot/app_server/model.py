@@ -41,6 +41,7 @@ HEADLINE_CHARS = 100
 ABOUT_CHARS = 2000    # a line of what is shown before a tap, which is best not cut
 ARCHIVE_PAGE = 20
 FAMILY_PAGE = 30
+LATEST = 5
 # Helpers that were started within this time of each other are one round.
 ROUND_GAP_SECS = 60.0
 # A close is written just before or after the end of the turn that did it.
@@ -547,6 +548,22 @@ class World:
             # A project the bot no longer has can still have sessions.
             "settings": self._settings() if name in self._cap.repos else None,
         }
+
+    def latest(self, name: str) -> dict | None:
+        """What an open project on Home shows: the newest ``LATEST`` in it, and
+        everything else that is active. Light on purpose, without git and without
+        the archive. The pinned ones stand above the projects there. What a session
+        in here started is behind that one, until something is going on in it."""
+        if not self._has_repo(name):
+            return None
+
+        def has_a_row(tid: str) -> bool:
+            root = self._root[tid]
+            return tid not in self._pinned and (
+                tid in self._asking or root == tid or self._repo_of(root) != name)
+
+        rows = [t for t in self._by_repo.get(name, ()) if has_a_row(t)]
+        return {"threads": self._summaries(rows[:LATEST] + [t for t in rows[LATEST:] if t in self._asking])}
 
     def archive(self, name: str, cursor: str | None) -> dict | None:
         return self._archive_page(self._archive(name), cursor) if self._has_repo(name) else None

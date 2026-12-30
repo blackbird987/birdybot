@@ -298,6 +298,15 @@ export interface ArchivePage {
   cursor: string | null;
 }
 
+/**
+ * A project that is opened on Home: the newest sessions in it, and everything
+ * else that is active. Without the pinned ones, those come with Home itself.
+ */
+export interface LatestResponse {
+  /** Newest first, by what happened in them last. */
+  threads: ThreadSummary[];
+}
+
 /** A branch with work in it, or one that was merged. */
 export interface BranchEntry {
   name: string;

@@ -3,6 +3,9 @@ import { addTransitionType, startTransition, useEffect, useState } from "react";
 /** Which sample the home screen shows. Real data has only one home. */
 export type Sample = "busy" | "empty";
 
+/** The two sides of home, on a phone. The list of sessions is next to the page on a computer. */
+export type HomeView = "inbox" | "projects";
+
 /** The two sides of a project: what is worked on, and what it puts out. */
 export type Tab = "sessions" | "live";
 
@@ -22,7 +25,7 @@ export interface PicturePlace {
 }
 
 export type Route =
-  | { page: "home"; sample: Sample }
+  | { page: "home"; sample: Sample; view: HomeView }
   | { page: "repo"; name: string; tab: Tab }
   | ({ page: "row"; name: string } & RowPlace)
   /** Starts a session about a project's Live page, or about one row of it. */
@@ -80,7 +83,13 @@ export function parseRoute(hash: string): Route {
     parts = parts.slice(parts[1] === "home" ? 2 : 1);
   }
   const [page, arg, ...rest] = parts;
-  if (page === undefined) return { page: "home", sample: params.get("sample") === "empty" ? "empty" : "busy" };
+  if (page === undefined) {
+    return {
+      page: "home",
+      sample: params.get("sample") === "empty" ? "empty" : "busy",
+      view: params.get("view") === "projects" ? "projects" : "inbox",
+    };
+  }
   if (page === "pair") return { page: "pair" };
   if (page === "devices" && arg === undefined) return { page: "devices" };
   if (page === "share" && rest.length === 0 && (arg === undefined || arg === "again")) return { page: "share", again: arg === "again" };
@@ -96,6 +105,7 @@ export function parseRoute(hash: string): Route {
 }
 
 export const homeHref = (sample: Sample = "busy"): string => (sample === "empty" ? "#/?sample=empty" : "#/");
+export const projectsHref = (sample: Sample = "busy"): string => `#/?view=projects${sample === "empty" ? "&sample=empty" : ""}`;
 export const repoHref = (name: string): string => `#/repo/${encodeURIComponent(name)}`;
 export const liveHref = (name: string): string => `${repoHref(name)}/live`;
 export const rowHref = (name: string, { card, row }: RowPlace): string =>
@@ -116,9 +126,9 @@ export const pairHref = (): string => "#/pair";
 /** One address per page, whatever is open on top of it. Null where there is no page. */
 export function pageAddress(route: Route): string | null {
   switch (route.page) {
+    // Both views, and both tabs of a project: they have the same header, and only what is under it changes.
     case "home":
       return homeHref(route.sample);
-    // Both tabs: they have the same header, and only what is under it changes.
     case "repo":
       return repoHref(route.name);
     case "row":

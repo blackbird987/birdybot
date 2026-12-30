@@ -1073,6 +1073,23 @@
       "additionalProperties": false,
       "description": "Newest first."
     },
+    "LatestResponse": {
+      "type": "object",
+      "properties": {
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          },
+          "description": "Newest first, by what happened in them last."
+        }
+      },
+      "required": [
+        "threads"
+      ],
+      "additionalProperties": false,
+      "description": "A project that is opened on Home: the newest sessions in it, and everything else that is active. Without the pinned ones, those come with Home itself."
+    },
     "BranchEntry": {
       "type": "object",
       "properties": {

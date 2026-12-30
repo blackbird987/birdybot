@@ -537,6 +537,7 @@ class Api:
             "/api/v1/home": self.home,
             "/api/v1/repos/{name}": self.repo,
             "/api/v1/repos/{name}/archive": self.archive,
+            "/api/v1/repos/{name}/latest": self.latest,
             "/api/v1/repos/{name}/live": self.live_page,
             "/api/v1/repos/{name}/live/{card}/{row}": self.live_row,
             "/api/v1/threads/{id}": self.thread,
@@ -638,6 +639,10 @@ class Api:
             return found and found | {"live_page": _live_page(world, name), "voice": self._inbox.hears}
 
         return await self._ask(request, question)
+
+    async def latest(self, request: web.Request) -> web.Response:
+        name = request.match_info["name"]
+        return await self._ask(request, lambda world: world.latest(name))
 
     async def archive(self, request: web.Request) -> web.Response:
         name, cursor = request.match_info["name"], request.query.get("cursor")

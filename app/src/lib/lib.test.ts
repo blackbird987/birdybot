@@ -10,7 +10,7 @@ import { foldThread } from "./fold";
 import { ago, bytes, duration, headline, minutes, shortAgo } from "./format";
 import { safeUrl } from "./links";
 import { PROJECT_COLORS, projectColor } from "./project";
-import { askHref, familyHref, homeHref, liveHref, newHref, pageAddress, parseRoute, repoHref, rowHref, threadHref } from "./router";
+import { askHref, familyHref, homeHref, liveHref, newHref, pageAddress, parseRoute, projectsHref, repoHref, rowHref, threadHref } from "./router";
 import { asksOwner } from "./turns";
 import { noticeText, sortWaiting, WAITING_KINDS, waitingLabel, waitingText } from "./waiting";
 
@@ -65,9 +65,11 @@ it("only opens http and https addresses", () => {
 
 describe("addresses", () => {
   it("leads there and back", () => {
-    expect(parseRoute("")).toEqual({ page: "home", sample: "busy" });
-    expect(parseRoute(homeHref())).toEqual({ page: "home", sample: "busy" });
-    expect(parseRoute(homeHref("empty"))).toEqual({ page: "home", sample: "empty" });
+    expect(parseRoute("")).toEqual({ page: "home", sample: "busy", view: "inbox" });
+    expect(parseRoute(homeHref())).toEqual({ page: "home", sample: "busy", view: "inbox" });
+    expect(parseRoute(homeHref("empty"))).toEqual({ page: "home", sample: "empty", view: "inbox" });
+    expect(parseRoute(projectsHref())).toEqual({ page: "home", sample: "busy", view: "projects" });
+    expect(parseRoute(projectsHref("empty"))).toEqual({ page: "home", sample: "empty", view: "projects" });
     expect(parseRoute(threadHref("12"))).toEqual({ page: "thread", id: "12", family: false, picture: null });
     expect(parseRoute(familyHref("12"))).toEqual({ page: "thread", id: "12", family: true, picture: null });
   });

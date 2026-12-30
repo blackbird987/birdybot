@@ -1,6 +1,6 @@
 import type {
   ActionRequest, ArchivePage, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
-  HoldAnswerRequest, HoldChoice, HomeResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
+  HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
   NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
   RepoResponse, SayRequest, SentResponse, SettingsRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
@@ -184,6 +184,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       },
       repo: (name) => get<RepoResponse>(repoPath(name), true, true),
       archive: (name, cursor) => get<ArchivePage>(`${repoPath(name)}/archive${query({ cursor })}`),
+      latest: (name) => get<LatestResponse>(`${repoPath(name)}/latest`, true),
       livePage: (name) => get<LivePageResponse>(`${repoPath(name)}/live`, true),
       liveRow: (name, { card, row }) =>
         get<LiveRowResponse>(`${repoPath(name)}/live/${encodeURIComponent(card)}/${encodeURIComponent(row)}`, true),

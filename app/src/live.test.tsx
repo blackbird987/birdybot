@@ -144,9 +144,11 @@ describe("the client", () => {
     await data.family("12", { round: null });
     await data.family("12", { round: 2, cursor: "17.5~9" });
     await data.archive("a/b c", "17.5~9");
+    await data.latest("a/b c");
     expect(calls.map((c) => c.path)).toEqual([
       "threads/12?limit=300", "threads/12?before=40&limit=300", "threads/12/family?round=none",
       "threads/12/family?round=2&cursor=17.5%7E9", "repos/a%2Fb%20c/archive?cursor=17.5%7E9",
+      "repos/a%2Fb%20c/latest",
     ]);
   });
 

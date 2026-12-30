@@ -36,7 +36,7 @@ const saying = (to: RowTo, of: Member, text: string): string =>
 const asking = ({ thread_id: id, title }: WaitingItem): PutOff | null => (id === null ? null : { id, title, until: null, short: false });
 
 /** How an entry reads as a row. */
-function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
+export function rowOf(entry: Entry, now: number): Omit<RowProps, "place"> {
   const { waiting: [item, ...more], live, resting, family, thread } = entry;
   const from = family ? null : startedElsewhere(thread);
   if (item) {
@@ -94,7 +94,7 @@ const EntryPanel = ({ entry, children }: { entry: Entry; children: ReactNode }) 
 );
 
 /** As rows. Those next to each other share a panel, a family has its own. */
-function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string | undefined }) {
+export function EntryRows({ entries, here }: { entries: readonly Entry[]; here?: string | undefined }) {
   const now = useData().now();
   const panels: Entry[][] = [];
   for (const entry of entries) {
@@ -205,8 +205,16 @@ const ROWS = 6;
 const INBOX_ROWS = 12;
 
 /** A group with nothing to do in it now: one line, until you want to see it. */
-function Folded({ name, status, title, children }: { name: string; status: Status; title: string; children: ReactNode }) {
-  const [open, toggle] = useFold(name);
+export function Folded({ name, status, title, fold, children }: {
+  name: string;
+  status?: Status;
+  title: string;
+  /** From who has to know whether it is open. */
+  fold?: ReturnType<typeof useFold>;
+  children: ReactNode;
+}) {
+  const own = useFold(name);
+  const [open, toggle] = fold ?? own;
   return (
     <Slide>
       <section>
@@ -217,7 +225,7 @@ function Folded({ name, status, title, children }: { name: string; status: Statu
             onClick={toggle}
             className="flex min-h-12 w-full items-center gap-[0.8125rem] rounded-[1.125rem] border px-4 py-2.5 text-start text-[0.9375rem] font-medium text-medium hover:bg-muted"
           >
-            <StatusIcon status={status} hidden />
+            {status && <StatusIcon status={status} hidden />}
             <span className="min-w-0 flex-1">{title}</span>
             <FoldArrow open={open} />
           </button>

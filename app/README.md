@@ -98,7 +98,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   message, `item-facts.tsx` what a decision is about (a command, a key's name, commits),
   `later.tsx` the menu to put a session off, `not-sent.tsx` what did not get out,
   `entries.tsx` the list itself and the thin lines above it, `sidebar.tsx` that list next to
-  a page on a computer. `sheet.tsx` is what slides up from the bottom, for every menu here,
+  a page on a computer. `projects.tsx` the projects on home, which open in their place, and
+  `tabs.tsx` the switch above a page with sides. `sheet.tsx` is what slides up from the bottom, for every menu here,
   `settings.tsx` mode, effort and model, `new-session.tsx` the way to a new session with
   the list of projects. `live/` draws the Live
   page: `blocks.tsx` has one component per kind of block, `card.tsx` is the section
@@ -120,7 +121,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
 
 Addresses:
 
-- `#/` is home, `#/?sample=empty` the same with nothing in it
+- `#/` is home with the inbox, `#/?view=projects` its other side on a phone, and
+  `#/?sample=empty` the same with nothing in it
 - `#/repo/<name>` is a project, `#/repo/<name>/live` its Live tab and
   `#/repo/<name>/live/<card>/<row>` one result
 - `#/repo/<name>/new` starts a session in that project
