@@ -27,7 +27,6 @@ from bot.platform.recording import buttons_data, one_event
 from bot.platform.formatting import (
     action_button_specs,
     format_instance_list_md,
-    running_button_specs,
 )
 
 from bot.claude.runner import ClaudeRunner
@@ -503,13 +502,7 @@ async def _start_retry(
         else f"⏳ {escaped} carrying on..." if by_itself
         else f"⏳ {escaped} retrying..."
     )
-    handle = await ctx.messenger.send_thinking(
-        ctx.channel_id, label, buttons=running_button_specs(new_inst.id),
-    )
-    if handle.get("message_id"):
-        new_inst.message_ids.setdefault(ctx.platform, []).append(handle.get("message_id"))
-        ctx.store.update_instance(new_inst)
-    return new_inst, handle
+    return new_inst, await lifecycle.first_card(ctx, new_inst, label)
 
 
 async def on_retry(ctx: RequestContext, text: str) -> None:

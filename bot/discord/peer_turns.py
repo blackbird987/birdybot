@@ -23,7 +23,6 @@ from bot.claude.types import InstanceStatus
 from bot.discord.taps import Tap
 from bot.engine import lifecycle, peer_questions, waiting
 from bot.engine.cmd_state import _get_channel_lock
-from bot.platform.buttons import running_button_specs
 from bot.platform.formatting import collapse_bot_directives
 from bot.platform.recording import one_event
 from bot.textutil import match_name
@@ -229,10 +228,8 @@ async def _run_delivery(bot, record, thread_id, info, session_id, repo_name, rep
         except Exception:
             log.debug("Wake-on-work check failed for %s", repo_name, exc_info=True)
         inst = peer_questions.delivery_instance(ctx, record, session_id, repo_name or "", repo_path)
-        handle = await ctx.messenger.send_thinking(
-            thread_id, f"⏳ An answer came back from the other machine about {record['repo']}",
-            buttons=running_button_specs(inst.id),
-        )
+        handle = await lifecycle.first_card(
+            ctx, inst, f"⏳ An answer came back from the other machine about {record['repo']}")
         task = asyncio.create_task(lifecycle.run_instance(ctx, inst, handle=handle))
         done, _ = await asyncio.wait({task}, timeout=peer_questions.DELIVERY_TIMEOUT_SECS)
         if not done:

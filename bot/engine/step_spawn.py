@@ -18,7 +18,6 @@ from bot.platform.base import RequestContext
 from bot.platform.modes import cap_mode
 from bot.platform.formatting import (
     action_button_specs,
-    running_button_specs,
 )
 
 from bot.engine.step_policy import resolve_spawn_model
@@ -319,16 +318,7 @@ async def spawn_from(
     # Send thinking message
     escaped = ctx.messenger.escape(new_inst.display_id())
     escaped_status = ctx.messenger.escape(cfg.status_text.lower())
-    handle = await ctx.messenger.send_thinking(
-        ctx.channel_id, f"⏳ {escaped} {escaped_status}",
-        buttons=running_button_specs(new_inst.id),
-    )
-    # Track the thinking message
-    if handle.get("message_id"):
-        new_inst.message_ids.setdefault(ctx.platform, []).append(
-            handle.get("message_id")
-        )
-        ctx.store.update_instance(new_inst)
+    handle = await lifecycle.first_card(ctx, new_inst, f"⏳ {escaped} {escaped_status}")
 
     await lifecycle.run_instance(ctx, new_inst, handle=handle, silent=cfg.silent)
     return new_inst
@@ -417,15 +407,7 @@ async def spawn_resolver_detached(
 
     escaped = ctx.messenger.escape(new_inst.display_id())
     escaped_status = ctx.messenger.escape(status_text.lower())
-    handle = await ctx.messenger.send_thinking(
-        ctx.channel_id, f"⏳ {escaped} {escaped_status}",
-        buttons=running_button_specs(new_inst.id),
-    )
-    if handle.get("message_id"):
-        new_inst.message_ids.setdefault(ctx.platform, []).append(
-            handle.get("message_id"),
-        )
-        ctx.store.update_instance(new_inst)
+    handle = await lifecycle.first_card(ctx, new_inst, f"⏳ {escaped} {escaped_status}")
 
     task = asyncio.create_task(
         lifecycle.run_instance(ctx, new_inst, handle=handle, silent=False),

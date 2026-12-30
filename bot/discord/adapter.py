@@ -7,6 +7,7 @@ import io
 import logging
 from pathlib import Path
 
+import aiohttp
 import discord
 
 from bot.discord import formatter as discord_fmt
@@ -263,17 +264,27 @@ class DiscordMessenger:
         self, channel_id: str, text: str,
         buttons: list[list[ButtonSpec]] | None = None,
     ) -> MessageHandle:
-        """Send a thinking/progress message as a blue-sidebar embed."""
-        channel = await self._resolve_channel(channel_id)
-        if not channel:
-            return MessageHandle(platform="discord", _data={})
+        """Send a thinking/progress message as a blue-sidebar embed.
+
+        A fault of Discord or the network gives the same empty handle as a
+        channel that is gone: the card is decoration and the run goes on without
+        it. The event log sees the missing id and says it was not delivered.
+        """
+        nothing = MessageHandle(platform="discord", _data={})
 
         embed = discord.Embed(
             description=_safe(text),
             color=discord.Color.blurple(),
         )
         view = _buttons_to_view(self._shown(channel_id, buttons))
-        msg = await channel.send(embed=embed, view=view)
+        try:
+            channel = await self._resolve_channel(channel_id)
+            if not channel:
+                return nothing
+            msg = await channel.send(embed=embed, view=view)
+        except (discord.DiscordException, aiohttp.ClientError, OSError, asyncio.TimeoutError) as exc:
+            log.warning("No progress card in %s: %s: %s", channel_id, type(exc).__name__, exc)
+            return nothing
         return MessageHandle(
             platform="discord",
             _data={"channel_id": channel_id, "message_id": str(msg.id)},

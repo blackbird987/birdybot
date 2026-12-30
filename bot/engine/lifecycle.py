@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import re
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING
@@ -589,46 +590,45 @@ async def run_instance(
     silent: bool = False,
 ) -> None:
     """Run an instance with optional live progress via handle."""
-    inst.status = InstanceStatus.RUNNING
-    # Reset per-run context warning flag + clear any leftover near-limit tag
-    # from a previous run in the same thread.  Fire-and-forget on tag clear —
-    # the thread may not be a forum thread.
-    inst.warning_pinned = False
-    inst.channel_id = ctx.channel_id
-    if inst.origin not in _NOT_A_TURN_ORIGINS:  # the tag belongs to the thread's own session
-        asyncio.create_task(_try_apply_near_limit(ctx, inst, False))
-    ctx.store.update_instance(inst, critical=True)
-    if inst.origin not in _NOT_A_TURN_ORIGINS:
-        _take_hidden_note(ctx, inst)
-
-    on_progress = None
-    on_stall = None
-    on_recovery = None
-    on_context_reset = None
+    on_progress = on_stall = on_recovery = on_context_reset = heartbeat = None
     heartbeat_task = None
-    if handle:
-        (
-            on_progress, on_stall, heartbeat, on_recovery, on_context_reset,
-        ) = make_progress_callbacks(
-            ctx, inst, handle, ctx.effective_verbose,
+    async with starting(ctx, inst, handle):
+        inst.status = InstanceStatus.RUNNING
+        # Reset per-run context warning flag + clear any leftover near-limit tag
+        # from a previous run in the same thread.  Fire-and-forget on tag clear —
+        # the thread may not be a forum thread.
+        inst.warning_pinned = False
+        inst.channel_id = ctx.channel_id
+        if inst.origin not in _NOT_A_TURN_ORIGINS:  # the tag belongs to the thread's own session
+            asyncio.create_task(_try_apply_near_limit(ctx, inst, False))
+        ctx.store.update_instance(inst, critical=True)
+        if inst.origin not in _NOT_A_TURN_ORIGINS:
+            _take_hidden_note(ctx, inst)
+
+        if handle:
+            (
+                on_progress, on_stall, heartbeat, on_recovery, on_context_reset,
+            ) = make_progress_callbacks(
+                ctx, inst, handle, ctx.effective_verbose,
+            )
+
+        sibling_ctx = get_sibling_summary(ctx.store, inst)
+
+        start_time = asyncio.get_event_loop().time()
+        result = None
+        finalized = False
+        if inst.origin not in _KEEPS_CHOICE_OFFER_ORIGINS:
+            # A workflow step, chain step or wake is a turn in the thread too, so
+            # it retires the open /choices offer (a judge, plan check or TL;DR
+            # does not).
+            source = ctx.source if ctx.source != "system" else inst.origin.value
+            await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(source))
+        ctx.runner.begin_task(
+            inst.id, session_id=inst.session_id,
+            channel_id=None if inst.origin in _NOT_A_TURN_ORIGINS else ctx.channel_id,
         )
+    if heartbeat:
         heartbeat_task = asyncio.create_task(heartbeat())
-
-    sibling_ctx = get_sibling_summary(ctx.store, inst)
-
-    start_time = asyncio.get_event_loop().time()
-    result = None
-    finalized = False
-    if inst.origin not in _KEEPS_CHOICE_OFFER_ORIGINS:
-        # A workflow step, chain step or wake is a turn in the thread too, so
-        # it retires the open /choices offer (a judge, plan check or TL;DR
-        # does not).
-        source = ctx.source if ctx.source != "system" else inst.origin.value
-        await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(source))
-    ctx.runner.begin_task(
-        inst.id, session_id=inst.session_id,
-        channel_id=None if inst.origin in _NOT_A_TURN_ORIGINS else ctx.channel_id,
-    )
     live_state.begin(ctx.runner, inst, ctx.channel_id)
     try:
         try:
@@ -901,6 +901,45 @@ async def fail_unfinalized(
             )
         except Exception:
             pass
+
+
+@asynccontextmanager
+async def starting(
+    ctx: RequestContext, inst: Instance, handle: MessageHandle | None = None,
+) -> AsyncIterator[None]:
+    """Around whatever comes between "this run exists" and ``begin_task``.
+
+    From ``begin_task`` on the turn's own ``try`` settles the run. Before it
+    nothing did, so one failed Discord call left a run that says it is working
+    for ever, with nothing behind it.
+    """
+    try:
+        yield
+    except asyncio.CancelledError:
+        mark_interrupted(ctx, inst)
+        await edit_interrupted_card(ctx, handle, inst.id, goes_on=inst.goes_on_by_itself)
+        raise
+    except Exception as exc:
+        await fail_unfinalized(ctx, inst, handle, exc, started=False)
+        log.error("run %s could not start", inst.id, exc_info=True)
+        raise
+
+
+async def first_card(ctx: RequestContext, inst: Instance, text: str) -> MessageHandle:
+    """Post the card a run shows its progress on, and remember its message.
+
+    A messenger that cannot reach Discord returns a handle without a message,
+    and everything after it accepts one: the run goes on without a card. Any
+    other error ends the run as failed and is raised.
+    """
+    async with starting(ctx, inst):
+        handle = await ctx.messenger.send_thinking(
+            ctx.channel_id, text, buttons=running_button_specs(inst.id),
+        )
+        if handle.get("message_id"):
+            inst.message_ids.setdefault(ctx.platform, []).append(handle.get("message_id"))
+            ctx.store.update_instance(inst)
+    return handle
 
 
 def _repo_has_changes(repo_path: str) -> bool:

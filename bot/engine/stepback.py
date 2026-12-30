@@ -14,7 +14,6 @@ from collections import Counter
 from bot.claude.types import InstanceOrigin
 from bot.engine import cmd_state, judge, lifecycle, missed
 from bot.platform.base import RequestContext
-from bot.platform.formatting import running_button_specs
 
 log = logging.getLogger(__name__)
 
@@ -101,10 +100,8 @@ async def on_stepback_command(ctx: RequestContext, repo_name: str) -> None:
     inst = judge.readonly_instance(ctx, InstanceOrigin.STEPBACK, prompt, repo_name, repo_path)
 
     escaped = ctx.messenger.escape(inst.display_id())
-    handle = await ctx.messenger.send_thinking(
-        ctx.channel_id, f"⏳ {escaped} stepping back from {ctx.messenger.escape(repo_name)}...",
-        buttons=running_button_specs(inst.id),
-    )
+    handle = await lifecycle.first_card(
+        ctx, inst, f"⏳ {escaped} stepping back from {ctx.messenger.escape(repo_name)}...")
     await lifecycle.run_instance(ctx, inst, handle=handle)
     # A follow-up in a sessionless thread can then pick the report up.
     await lifecycle.backfill_thread_session(ctx, inst)

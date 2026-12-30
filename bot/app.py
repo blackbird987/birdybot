@@ -969,7 +969,6 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
     """Inner cooldown retry body, run while holding the channel lock."""
     from bot import chain_again
     from bot.engine import lifecycle, limit_wait
-    from bot.platform.formatting import running_button_specs
 
     if not inst.cooldown_retry_at:
         log.info("Retry of %s was taken away while it waited for its thread", inst.id)
@@ -1058,13 +1057,8 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
     store.save(wait=True)
 
     escaped = ctx.messenger.escape(new_inst.display_id())
-    handle = await ctx.messenger.send_thinking(
-        channel_id, f"⏳ {escaped} auto-retrying after cooldown...",
-        buttons=running_button_specs(new_inst.id),
-    )
-    if handle.get("message_id"):
-        new_inst.message_ids.setdefault(ctx.platform, []).append(handle.get("message_id"))
-        store.update_instance(new_inst)
+    handle = await lifecycle.first_card(
+        ctx, new_inst, f"⏳ {escaped} auto-retrying after cooldown...")
 
     log.info("Cooldown retry: %s → %s in channel %s", inst.id, new_inst.id, channel_id)
     try:

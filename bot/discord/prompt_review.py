@@ -189,17 +189,12 @@ async def _run_review_locked(bot, days, repo_name, repo_path, thread) -> str:
     ctx.maybe_prime_briefing = None
 
     from bot.engine import lifecycle
-    from bot.platform.formatting import running_button_specs
 
-    handle = await ctx.messenger.send_thinking(
-        channel_id,
+    handle = await lifecycle.first_card(
+        ctx, inst,
         f"🔍 {ctx.messenger.escape(inst.display_id())} reviewing the last "
         f"{days}d of evals...",
-        buttons=running_button_specs(inst.id),
     )
-    if handle.get("message_id"):
-        inst.message_ids.setdefault("discord", []).append(handle.get("message_id"))
-        store.update_instance(inst)
 
     await lifecycle.run_instance(ctx, inst, handle=handle)
 
