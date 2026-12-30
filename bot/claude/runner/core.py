@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING, Awaitable, Callable
 if TYPE_CHECKING:
     from bot.store.state import StateStore
 
-from bot import config, replay_queue, vault
+from bot import config, reboot_requests, replay_queue, vault
 from bot.textutil import parse_iso_utc
 from bot.claude.auth_health import account_label
 from bot.claude import cgroups, kill_guard, memory, sandbox, usage_pacing
@@ -77,6 +77,14 @@ from bot.claude.runner.recovery import (
 from bot.claude.runner.watchdog import _Watchdog
 
 log = logging.getLogger(__name__)
+
+
+# Steps that leave something half done when they are cut off: a commit without
+# its tag, a merge without its push.
+_HALF_STEP_ORIGINS = frozenset({
+    InstanceOrigin.COMMIT, InstanceOrigin.DONE,
+    InstanceOrigin.RELEASE, InstanceOrigin.RESOLVE_MERGE,
+})
 
 
 def _lower_priority(pid: int) -> None:
@@ -144,13 +152,13 @@ class _SpawnSpec:
 class RebootResult(enum.Enum):
     """Outcome of ``Runner.request_reboot``.
 
-    - ``QUEUED``: reboot accepted; will fire on idle (or be force-killed
-      after ``REBOOT_DRAIN_TIMEOUT_SECS``).
+    - ``QUEUED``: reboot accepted; will fire on idle, or after
+      ``REBOOT_DRAIN_TIMEOUT_SECS`` when what still runs is stopped.
     - ``DEFERRED``: another non-self task was active; ``reboot_request.deferred.json``
       written for diagnostics. Auto-promoted at the next idle session-end (within
       ``REBOOT_DEFERRED_TTL_SECS``); dropped after that. Once it has waited
       ``REBOOT_DEFER_GRACE_SECS`` it is queued instead, as a drain that holds
-      new work but never kills running work.
+      new work and waits much longer (``REBOOT_HOLD_MAX_SECS``).
     """
     QUEUED = "queued"
     DEFERRED = "deferred"
@@ -289,8 +297,8 @@ class ClaudeRunner(
         self._draining = False
 
         # The stop is certain and running work is about to be cut off. Not the
-        # same as _draining, which is also true while a reboot waits (for hours
-        # if need be) for running work and can still be cancelled: a run that
+        # same as _draining, which is also true while a reboot waits for running
+        # work and can still be cancelled: a run that
         # dies in that time is an ordinary failure and may still recover. An
         # event, so the waits before a spawn end at once. See
         # docs/design/drain-queue.md, "A run that is cut off".
@@ -308,11 +316,21 @@ class ClaudeRunner(
         self._reboot_requests: list[dict] = []
         self._reboot_executing = False
         self._on_idle_callback: Callable[[], Awaitable[None]] | None = None
+        self._restart_check: Callable[[], Awaitable[bool]] | None = None
         self._idle_loop: asyncio.AbstractEventLoop | None = None
         self._drain_timer_task: asyncio.Task | None = None
         # True while the running drain timer is the waiting kind (a deferred
-        # reboot that used up its grace), which never kills running work.
+        # reboot that used up its grace). What a person starts goes ahead then.
         self._drain_timer_soft = False
+        # When new work was first held for the reboot that waits now (monotonic).
+        # The limit on that wait counts from here, whatever starts or asks later.
+        self._holding_since: float | None = None
+        # The bot chose the moment of this stop itself. A run it cuts off is then
+        # no sign that the run's own work takes the bot down.
+        self._planned_stop = False
+        # The watchdog of every run that has a process, for what a stop would
+        # lose: it knows the run and its background jobs.
+        self._watchdogs: dict[str, _Watchdog] = {}
         # Fires when a deferred reboot's grace runs out, so the drain starts
         # on time even if no session happens to end at that moment.
         self._defer_escalation: asyncio.TimerHandle | None = None
@@ -967,6 +985,10 @@ class ClaudeRunner(
             # the bot or this session itself. A sandbox has process numbers of
             # its own, in which none of those exists.
             kill_guard.apply_env(env)
+        # Only who may restart the bot gets a place to ask for it.
+        may_ask = (not sandbox_run and instance.is_owner_session
+                   and instance.bash_policy != "none")
+        reboot_requests.apply_env(env, instance.id if may_ask else None)
         if account_dir:
             env[provider.config_dir_env] = account_dir
 
@@ -1309,6 +1331,7 @@ class ClaudeRunner(
         # silent past its limit after the turn ended.
         end_of_turn_done = False
         stall_check_task = asyncio.create_task(watchdog.run())
+        self._watchdogs[instance.id] = watchdog
 
         try:
             assert proc.stdout is not None
@@ -1453,6 +1476,7 @@ class ClaudeRunner(
                         if ask_question_input is not None:
                             break
         finally:
+            self._watchdogs.pop(instance.id, None)
             if stall_check_task:
                 stall_check_task.cancel()
                 try:
@@ -1836,14 +1860,25 @@ class ClaudeRunner(
 
     @property
     def is_draining(self) -> bool:
-        """Whether a reboot is pending and no new work should start."""
+        """Whether a reboot is pending. Work that starts by itself is held."""
         return self._draining
 
     @property
     def is_soft_draining(self) -> bool:
-        """Draining for a deferred reboot that waits for running work and
-        kills nothing, so a forced reboot is still worth asking for."""
-        return self._draining and self._drain_timer_soft
+        """Draining for a reboot that still waits for running work, so a forced
+        reboot is still worth asking for."""
+        return self._draining and self._drain_timer_soft and not self.is_stopping
+
+    def holds(self, by_person: bool = False) -> bool:
+        """Is a start held for after the reboot?
+
+        *by_person*: somebody typed or tapped it (``ctx.started_by_person``).
+        That still starts while a reboot waits. It cannot hold the reboot up,
+        because the wait has a fixed end. Every reader and what it decides is
+        listed in docs/design/drain-queue.md, "What starts while a restart
+        waits".
+        """
+        return self._draining and not (by_person and self.is_soft_draining)
 
     def is_session_active(self, session_id: str | None) -> bool:
         """Check if a task is currently running for this session."""
@@ -1868,17 +1903,15 @@ class ClaudeRunner(
             return None
         return self._active_channels.get(str(channel_id))
 
-    def check_spawn_allowed(self) -> str | None:
+    def check_spawn_allowed(self, by_person: bool = False) -> str | None:
         """Return an error message if spawning is blocked, or None if OK.
 
-        Took a session_id until the active-session rejection was removed: the
-        per-channel lock in ``bot.engine.commands._get_channel_lock``
-        serializes same-channel spawns cleanly and the Queued-embed UX handles
-        it visibly.  We only reject during reboot drain, which no caller can
-        influence, so the argument had no reader left.
+        Only a reboot blocks (``holds``). Two runs in one channel do not: the
+        per-channel lock in ``bot.engine.commands._get_channel_lock`` serializes
+        those and the Queued embed shows it.
         """
-        if self._draining:
-            return "Reboot in progress — try again shortly."
+        if self.holds(by_person):
+            return "Reboot in progress. Try again shortly."
         return None
 
     async def wait_until_idle(self, timeout: float = 300) -> bool:
@@ -1899,10 +1932,10 @@ class ClaudeRunner(
 
         If any task other than ``current_iid`` is active and ``force`` is
         False, defers instead — writes a fresh ``reboot_request.deferred.json``
-        from ``data`` (the original ``reboot_request.json`` was already
+        from ``data`` (the file it came from was already
         unlinked by the caller), does NOT set ``_draining`` or start the
         drain timer, and returns ``RebootResult.DEFERRED``. The deferred
-        file is auto-promoted to ``reboot_request.json`` at the next idle
+        file is taken up again at the next idle
         session-end (within ``REBOOT_DEFERRED_TTL_SECS``); after that it
         is dropped as stale.
 
@@ -1922,11 +1955,12 @@ class ClaudeRunner(
         through every re-defer, and once it is ``REBOOT_DEFER_GRACE_SECS``
         old the request is queued anyway, as a waiting drain: new work is
         held for after the restart, and the reboot fires when the running
-        sessions finish. Running work is never killed for it. A timer makes
-        that happen on time even when no session ends at the right moment.
+        sessions finish. That wait ends too, after ``REBOOT_HOLD_MAX_SECS``
+        (``_soft_drain_watch``). A timer makes the drain start on time even when
+        no session ends at the right moment.
 
         A request that arrives while a reboot is already queued joins it
-        (the resume prompts are merged at execution) instead of deferring
+        (each thread keeps its own resume prompt) instead of deferring
         separately.
 
         Atomicity: this function is sync and runs on the asyncio event loop.
@@ -1938,13 +1972,17 @@ class ClaudeRunner(
             self._maybe_fire_idle_reboot()
             return RebootResult.QUEUED
 
+        # One that already waits is taken along, with everyone who asked for it.
+        waiting = reboot_requests.put_off()
+        data = {**data, "requests": reboot_requests.asks(waiting, data)}
+
         other_active = [] if force else [
             iid for iid in self._active_tasks
             if current_iid is None or iid != current_iid
         ]
         if other_active:
             now = datetime.now(timezone.utc)
-            first = self._first_deferred_at(data, now)
+            first = self._first_deferred_at(data, waiting, now)
             waited = (now - first).total_seconds()
             if waited < config.REBOOT_DEFER_GRACE_SECS:
                 try:
@@ -1979,35 +2017,25 @@ class ClaudeRunner(
         self._cancel_defer_escalation()
 
         self._draining = True
+        if self._holding_since is None:
+            self._holding_since = time.monotonic()
         self._reboot_requests.append(data)
         self._maybe_fire_idle_reboot()
         self._start_drain_timer(soft=bool(other_active))
         return RebootResult.QUEUED
 
     @staticmethod
-    def _first_deferred_at(data: dict, now: datetime) -> datetime:
+    def _first_deferred_at(data: dict, waiting: dict, now: datetime) -> datetime:
         """When the bot first started waiting to reboot, for this request.
 
         The earlier of the request's own ``first_deferred_at`` (a promoted
-        deferral carries it) and the one on a deferred record still on disk
-        (a newer request replaces that record but not how long the bot has
-        already been waiting). A record past ``REBOOT_DEFERRED_TTL_SECS`` is
-        not counted: it is about to be dropped as stale, and its clock would
-        start a drain for a request that has not waited at all. Never later
-        than ``now``.
+        deferral carries it) and the one on the deferred record *waiting* (a
+        newer request replaces that record but not how long the bot has already
+        been waiting). A stale record is not counted, its clock would start a
+        drain for a request that has not waited at all. Never later than ``now``.
         """
-        candidates = [parse_iso_utc(data.get("first_deferred_at"))]
-        try:
-            on_disk = _json_mod.loads(
-                config.REBOOT_REQUEST_DEFERRED_FILE.read_text(encoding="utf-8"),
-            )
-        except (OSError, ValueError):
-            on_disk = None
-        if isinstance(on_disk, dict):
-            blocked_at = parse_iso_utc(on_disk.get("blocked_at"))
-            if (blocked_at is not None
-                    and (now - blocked_at).total_seconds() <= config.REBOOT_DEFERRED_TTL_SECS):
-                candidates.append(parse_iso_utc(on_disk.get("first_deferred_at")))
+        candidates = [parse_iso_utc(data.get("first_deferred_at")),
+                      parse_iso_utc(waiting.get("first_deferred_at"))]
         known = [c for c in candidates if c is not None]
         return min([now, *known])
 
@@ -2070,6 +2098,8 @@ class ClaudeRunner(
         """
         self._reboot_requests.clear()
         self._draining = False
+        self._holding_since = None
+        self._planned_stop = False
         self._stopping.clear()
         self._cancel_defer_escalation()
         if self._drain_timer_task and not self._drain_timer_task.done():
@@ -2077,15 +2107,24 @@ class ClaudeRunner(
             self._drain_timer_task = None
         self._drain_timer_soft = False
 
-    def hold_new_work(self) -> None:
+    def hold_new_work(self, *, planned: bool = False) -> None:
         """Queue everything from here on: shutdown is certain.
 
         No timer and no way back, unlike a reboot drain, which can still fail.
         From here a run that is killed was cut off and is no failure, and no
         attempt of any run starts any more.
+
+        *planned* is for the bot's own restart. A signal is not: a session can
+        have sent it, and one that does so after every start has to end.
         """
         self._draining = True
+        self._planned_stop = self._planned_stop or planned
         self._stopping.set()
+
+    @property
+    def stop_is_planned(self) -> bool:
+        """Is the bot stopping at a moment of its own choice?"""
+        return self._planned_stop and self.is_stopping
 
     def queue_for_replay(self, entry: dict) -> bool:
         """Save a refused message or button press to run after the reboot.
@@ -2111,6 +2150,11 @@ class ClaudeRunner(
         self._on_idle_callback = callback
         self._idle_loop = asyncio.get_running_loop()
 
+    def set_restart_check(self, check: Callable[[], Awaitable[bool]]) -> None:
+        """Register what is asked before anything is stopped for a reboot. False
+        means there is none, and the check has cleared the requests itself."""
+        self._restart_check = check
+
     def _maybe_fire_idle_reboot(self) -> None:
         """Schedule the reboot callback if idle + reboots pending + not already running."""
         if (self._on_idle_callback
@@ -2127,13 +2171,12 @@ class ClaudeRunner(
     def _start_drain_timer(self, *, soft: bool = False) -> None:
         """Start the background timer that ends a drain.
 
-        The ordinary drain force-kills what is still running after
+        The ordinary drain stops what is still running after
         ``REBOOT_DRAIN_TIMEOUT_SECS``. A ``soft`` drain (a deferred reboot
-        that used up its grace) never kills: it waits for running sessions
-        to finish, and only clears leftover task records once no session
-        process has run for ``REBOOT_SOFT_DRAIN_ORPHAN_SECS``. A forced reboot arriving during a
-        soft drain switches it to the ordinary timer; a soft request never
-        weakens an ordinary drain.
+        that used up its grace) waits for running sessions much longer and lets
+        what a person starts go ahead (``_soft_drain_watch``). A forced reboot
+        arriving during a soft drain switches it to the ordinary timer; a soft
+        request never weakens an ordinary drain.
         """
         if self._drain_timer_task and not self._drain_timer_task.done():
             if soft or not self._drain_timer_soft:
@@ -2145,28 +2188,59 @@ class ClaudeRunner(
         self._drain_timer_soft = soft
         if soft:
             log.info(
-                "Reboot drain started: holding new work until running sessions "
-                "finish; nothing will be killed",
+                "Reboot drain started: holding work that starts by itself until "
+                "running sessions finish, at most %d minutes",
+                config.REBOOT_HOLD_MAX_SECS // 60,
             )
             self._drain_timer_task = self._idle_loop.create_task(self._soft_drain_watch())
             return
         log.info(
-            "Reboot drain started — will force-kill in %ds if not idle",
+            "Reboot drain started, stops what still runs in %ds",
             config.REBOOT_DRAIN_TIMEOUT_SECS,
         )
         self._drain_timer_task = self._idle_loop.create_task(self._drain_timeout())
 
-    async def _soft_drain_watch(self, poll_secs: float = 30.0) -> None:
-        """Wait out a soft drain without killing anything.
+    def _held_for(self) -> float:
+        """Seconds since new work was first held for the reboot that waits now."""
+        if self._holding_since is None:
+            return 0.0
+        return time.monotonic() - self._holding_since
 
-        The reboot itself fires from ``end_task`` when the last task ends.
-        This only covers task records that outlive their process (the
-        orphans the ordinary drain clears after killing): once no session
-        process has run for ``REBOOT_SOFT_DRAIN_ORPHAN_SECS`` straight, the
-        leftover records are cleared so the reboot is not held forever by
-        bookkeeping. A session that keeps running holds the drain until it
-        ends or the lifetime watchdog reaps it; a forced reboot ends it
-        sooner. Logs what it is waiting on every ten minutes.
+    def _would_be_lost(self) -> str | None:
+        """What a stop at this moment would lose, or None.
+
+        A run that is cut off goes on after the start, with what it had written.
+        Its background job does not come back, and a commit, release or merge
+        that stops halfway needs a person. A ``/watch`` is neither: it only looks
+        at a process outside the session, and it is stored.
+        """
+        try:
+            for iid, dog in self._watchdogs.items():
+                if dog.background_tasks:
+                    return f"a background job of {iid}"
+                if dog.instance.origin in _HALF_STEP_ORIGINS:
+                    return f"the {dog.instance.origin.value} step {iid}"
+            for path, lock in [*self._repo_locks.items(), *self._release_locks.items()]:
+                if lock.locked():
+                    return f"git work in {Path(path).name}"
+        except Exception:  # an error here must not make the wait endless
+            log.exception("Could not tell what a stop would lose; assuming nothing")
+        return None
+
+    async def _soft_drain_watch(self, poll_secs: float = 30.0) -> None:
+        """Wait for running work before a reboot, up to a fixed limit.
+
+        The reboot itself fires from ``end_task`` when the last task ends. The
+        wait ends after ``REBOOT_HOLD_MAX_SECS`` from the moment new work was
+        first held, which nothing that starts or asks later moves. Then
+        everything that still runs is stopped, and goes on after the start. Only
+        what a stop would lose (``_would_be_lost``) buys more time, up to
+        ``BACKGROUND_TIMEOUT_MAX_SECS`` from that same moment.
+
+        Task records that outlive their process (the orphans the ordinary drain
+        clears after killing) go sooner: once no session process has run for
+        ``REBOOT_SOFT_DRAIN_ORPHAN_SECS`` straight. Logs what it is waiting on
+        every ten minutes.
         """
         quiet_since: float | None = None
         last_note = time.monotonic()
@@ -2186,14 +2260,23 @@ class ClaudeRunner(
                     self.force_clear_tasks()
                     self._maybe_fire_idle_reboot()
                     return
+                left = config.REBOOT_HOLD_MAX_SECS - self._held_for()
+                lost = self._would_be_lost() if left <= 0 else None
+                if left <= 0 and (
+                        lost is None or self._held_for() >= config.BACKGROUND_TIMEOUT_MAX_SECS):
+                    await self._stop_for_reboot(
+                        f"new work was held for {self._held_for() / 60:.0f} minutes"
+                        + (f", {lost} is lost" if lost else ""))
+                    return
                 if now - last_note >= 600:
                     last_note = now
                     log.info(
-                        "Reboot drain still waiting on %d task(s), %d process(es): %s",
+                        "Reboot drain still waiting on %d task(s), %d process(es): %s%s",
                         len(self._active_tasks), len(self._processes),
                         list(self._active_tasks),
+                        f" (past the limit, for {lost})" if lost else "",
                     )
-                await asyncio.sleep(poll_secs)
+                await asyncio.sleep(min(poll_secs, left) if left > 0 else poll_secs)
             # Idle now. end_task fired the reboot if a task ended last, but a
             # run with no task record (a scheduled job) ends without it.
             self._maybe_fire_idle_reboot()
@@ -2203,9 +2286,18 @@ class ClaudeRunner(
             log.exception("Soft drain watch error")
 
     async def _drain_timeout(self) -> None:
-        """Wait for drain timeout, then force-kill remaining processes and tasks."""
+        """A forced reboot: stop what is still running after a short wait.
+
+        Not later than the limit of a wait this one took over from. When that
+        limit has passed already (it waited on for work that would be lost), the
+        short wait is what that work still gets.
+        """
+        left = config.REBOOT_HOLD_MAX_SECS - self._held_for()
+        wait = float(config.REBOOT_DRAIN_TIMEOUT_SECS)
+        if 0 < left < wait:
+            wait = left
         try:
-            await asyncio.sleep(config.REBOOT_DRAIN_TIMEOUT_SECS)
+            await asyncio.sleep(wait)
             if not self._reboot_requests:
                 return  # Reboot already executed normally
             if not self._active_tasks and not self._processes:
@@ -2213,25 +2305,35 @@ class ClaudeRunner(
                 # ends without calling end_task, so nothing fired the reboot.
                 self._maybe_fire_idle_reboot()
                 return
-            log.warning(
-                "Reboot drain timed out after %ds — killing %d tasks, %d processes",
-                config.REBOOT_DRAIN_TIMEOUT_SECS,
-                len(self._active_tasks),
-                len(self._processes),
-            )
-            # Only this forced end is a stop. The waiting kind of drain never
-            # gets here, and running work finishes in it as usual.
-            self._stopping.set()
-            await self.kill_all()
-            # The runs that were cut off need a moment to be written down as
-            # that. Cleared first, they would look like plain orphans.
-            await self.wait_until_idle(STOP_SETTLE_SECS)
-            self.force_clear_tasks()
-            self._maybe_fire_idle_reboot()
+            await self._stop_for_reboot(f"the forced reboot waited {wait:.0f}s")
         except asyncio.CancelledError:
             pass
         except Exception:
             log.exception("Drain timeout error")
+
+    async def _stop_for_reboot(self, why: str) -> None:
+        """End everything that still runs, so that the reboot can go ahead.
+
+        The one road to a forced end, for both kinds of drain. From the first
+        line on nothing starts any more, also not what a person asks for. Before
+        that the version that takes over is looked at (``bot/restart_check.py``):
+        nobody's work is cut off for one that does not start.
+        """
+        if self._restart_check is not None and not await self._restart_check():
+            return
+        if not self._reboot_requests or self._reboot_executing:
+            return  # what still ran has ended meanwhile, and the reboot is on its way
+        log.warning("Reboot: stopping %d task(s) and %d process(es), %s: %s",
+                    len(self._active_tasks), len(self._processes), why,
+                    list(self._active_tasks))
+        self._planned_stop = True
+        self._stopping.set()
+        await self.kill_all()
+        # The runs that were cut off need a moment to be written down as
+        # that. Cleared first, they would look like plain orphans.
+        await self.wait_until_idle(STOP_SETTLE_SECS)
+        self.force_clear_tasks()
+        self._maybe_fire_idle_reboot()
 
     def force_clear_tasks(self) -> int:
         """Clear all active tasks regardless of process state. Returns count cleared.

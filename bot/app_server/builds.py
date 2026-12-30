@@ -16,12 +16,13 @@ import shutil
 import sys
 from pathlib import Path
 
+from bot import config
 from bot.claude import cgroups
 from bot.procutil import NOWND, run_capture
 
 log = logging.getLogger(__name__)
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = config.CHECKOUT_ROOT
 GIT_SECS = 10.0
 BUILD_SECS = 20 * 60.0
 STOP_SECS = 2.0

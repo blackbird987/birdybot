@@ -93,7 +93,7 @@ def own_repo(bot: ClaudeBot) -> tuple[str, str] | None:
     view) is right here: the bot's own repo may perfectly well be hidden.
     """
     try:
-        here = Path(config._PROJECT_ROOT).resolve()
+        here = Path(config.CHECKOUT_ROOT).resolve()
     except OSError:
         return None
     for name, path in bot._store.list_repos().items():
@@ -137,7 +137,7 @@ async def run_review(bot: ClaudeBot, days: int | None = None) -> str:
     if repo is None:
         return (
             "Prompt review needs this bot's own checkout registered as a repo "
-            f"(`{config._PROJECT_ROOT}`). Register it with `/repo add`."
+            f"(`{config.CHECKOUT_ROOT}`). Register it with `/repo add`."
         )
     repo_name, repo_path = repo
 
@@ -189,17 +189,12 @@ async def _run_review_locked(bot, days, repo_name, repo_path, thread) -> str:
     ctx.maybe_prime_briefing = None
 
     from bot.engine import lifecycle
-    from bot.platform.formatting import running_button_specs
 
-    handle = await ctx.messenger.send_thinking(
-        channel_id,
+    handle = await lifecycle.first_card(
+        ctx, inst,
         f"🔍 {ctx.messenger.escape(inst.display_id())} reviewing the last "
         f"{days}d of evals...",
-        buttons=running_button_specs(inst.id),
     )
-    if handle.get("message_id"):
-        inst.message_ids.setdefault("discord", []).append(handle.get("message_id"))
-        store.update_instance(inst)
 
     await lifecycle.run_instance(ctx, inst, handle=handle)
 

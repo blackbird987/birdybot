@@ -41,7 +41,7 @@ from bot.engine import lifecycle, peer_questions as pq  # noqa: E402
 from bot.engine.directives import ask_machine  # noqa: E402
 from bot.engine import images as images_mod  # noqa: E402
 from bot.engine.directives import dispatch as dispatch_mod  # noqa: E402
-from bot.platform.base import RequestContext  # noqa: E402
+from bot.platform.base import MessageHandle, RequestContext  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
@@ -239,7 +239,7 @@ class FakeMessenger:
 
     async def send_thinking(self, channel, text, **_kw):
         self.thinking.append((channel, text))
-        return MagicMock()
+        return MessageHandle(platform="discord")
 
     def chunk_message(self, text):
         return [text]

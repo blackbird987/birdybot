@@ -138,7 +138,7 @@ def new_runner(run) -> ClaudeRunner:
     """The real runner's tracking, with ``run`` in place of the CLI."""
     runner = ClaudeRunner()
     runner.run = run
-    runner.check_spawn_allowed = lambda: None
+    runner.check_spawn_allowed = lambda *_a: None
     return runner
 
 
@@ -408,7 +408,7 @@ async def test_harmless() -> None:
         def __init__(self) -> None:
             self.ended: list[str] = []
         run = staticmethod(one_run)
-        check_spawn_allowed = staticmethod(lambda: None)
+        check_spawn_allowed = staticmethod(lambda *_a: None)
 
         def begin_task(self, *_a, **_kw):
             pass
@@ -423,7 +423,7 @@ async def test_harmless() -> None:
         __setitem__ = get = pop = __iter__ = boom
 
     def mocked():
-        return MagicMock(run=one_run, check_spawn_allowed=lambda: None)
+        return MagicMock(run=one_run, check_spawn_allowed=lambda *_a: None)
 
     def real():
         return new_runner(one_run)

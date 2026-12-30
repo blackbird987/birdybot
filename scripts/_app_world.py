@@ -79,7 +79,7 @@ class Stage:
         self._old_vault = config.VAULT_DIR
         config.VAULT_DIR = folder / "vault"
         # Else the list has what this machine runs. Two of these are one model.
-        self._old_root = config._PROJECT_ROOT
+        self._old_root = config.CHECKOUT_ROOT
         self._old_models = config.MODEL_CHOICES
         config.MODEL_CHOICES = ["opus", "sonnet", "claude-haiku-4-5", "claude-haiku-4-5-20251001"]
         self.store.mode, self.store.effort = "plan", "high"
@@ -94,7 +94,7 @@ class Stage:
         self.pictures.stop()
         live_state._entries.clear()
         config.USAGE_QUEUE_FILE, config.VAULT_DIR = self._old_queue, self._old_vault
-        config.MODEL_CHOICES, config._PROJECT_ROOT = self._old_models, self._old_root
+        config.MODEL_CHOICES, config.CHECKOUT_ROOT = self._old_models, self._old_root
 
     # --- Building blocks ---
 
@@ -905,7 +905,7 @@ def with_items(s: Stage, t: dict[str, str]) -> None:
     s.git("own", "init", "-q", "-b", "master")
     s.git("own", "commit", "-q", "--allow-empty", "-m", "Start", ago=DAY)
     newer = s.git("own", "commit-tree", "-p", "HEAD", "-m", "A louder bell", "HEAD^{tree}", ago=HOUR).strip()
-    config._PROJECT_ROOT = s.folder / "own"
+    config.CHECKOUT_ROOT = s.folder / "own"
     auto_update._record_carded(s.store, newer, ["c1a2b3c A louder bell", "d4e5f6a The clapper stays on"])
     s.store.set_platform_state(auto_update._STATE_KEY, s.store.get_platform_state(auto_update._STATE_KEY) | {"carded_at": s.now - HOUR})
     parent = t["items_resume"] = s.thread("foundry", "A bell for the town hall", 3 * HOUR, turn=90 * MIN, human=2 * HOUR)

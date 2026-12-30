@@ -840,6 +840,8 @@ async def _run_autopilot_chain(
             if completed_steps:
                 # The step that was cut off is behind us. The rest is new work.
                 cut_off.forget(ctx)
+                # Nobody tapped this one, so a waiting restart holds it.
+                ctx.chain_goes_on = True
 
             # Update remaining steps in session state for resume, with the run
             # this one starts from: whoever runs it again needs that one.

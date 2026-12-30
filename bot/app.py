@@ -10,7 +10,16 @@ import sys
 import time
 from logging.handlers import RotatingFileHandler
 
-from bot import auto_update, autonomy, boot_recovery, config, replay_queue, sd_watchdog
+from bot import (
+    auto_update,
+    autonomy,
+    boot_recovery,
+    config,
+    reboot_requests,
+    replay_queue,
+    sd_watchdog,
+    way_back,
+)
 from bot.claude.auth_health import (
     REASON_NO_DIR,
     relogin_command,
@@ -34,6 +43,7 @@ from bot.procutil import (
     is_process_alive,
     stop_was_requested,
 )
+from bot.restart_check import RestartCheck
 from bot.scheduler import Scheduler
 from bot.store import event_log, picture_store
 from bot.store.state import StateStore, StateUnreadable
@@ -85,6 +95,10 @@ ALREADY_RUNNING_EXIT_CODE = 3
 # purpose: a retry every ten seconds changes nothing on disk, and the bot is back
 # by itself once somebody has put a readable file there.
 STATE_UNREADABLE_EXIT_CODE = 4
+
+# Exit status when the bot cannot get ready and never will. It was 0, or no exit at
+# all: a bot that stayed up without Discord.
+START_FAILED_EXIT_CODE = 5
 
 
 def _acquire_pid_lock() -> bool:
@@ -173,49 +187,60 @@ def _write_reboot_msg_and_relaunch(reboot_data: dict) -> None:
         config.REBOOT_MSG_FILE.write_text(json.dumps(reboot_data), encoding="utf-8")
     except Exception:
         log.warning("Failed to write reboot message file", exc_info=True)
-    launcher = config._PROJECT_ROOT / "scripts" / "relaunch.py"
+    launcher = config.CHECKOUT_ROOT / "scripts" / "relaunch.py"
     subprocess.Popen(
-        [sys.executable, str(launcher), str(config._PROJECT_ROOT)],
+        [sys.executable, str(launcher), str(config.CHECKOUT_ROOT)],
         **detached_kwargs(),
     )
 
 
-async def _execute_pending_reboots(runner, stop_event: asyncio.Event) -> None:
+async def _execute_pending_reboots(
+    runner, stop_event: asyncio.Event, check: RestartCheck | None = None,
+) -> None:
     """Called by runner when idle + reboots pending. Runs at most once."""
+    # First of all, because it takes a while. Who asked is read after it, and from
+    # there to the stop there is no await: a request that joins is never lost.
+    if check is not None and not await check():
+        runner._reboot_executing = False
+        return
     reboots = runner.pending_reboots()
     if not reboots:
         runner._reboot_executing = False
         return
+    if check is not None and runner.is_busy and not runner.is_stopping:
+        log.info("Something started during the start check, the reboot waits for it")
+        runner._reboot_executing = False
+        runner._start_drain_timer(soft=runner._drain_timer_soft)
+        return
 
     try:
-        last = reboots[-1]
-        reason = last.get("message", "reboot requested")
-
         # Reboot notification removed: control room embed already shows
         # drain/reboot state, and ephemeral ack is sent by the button handler.
         # Sending messages here created orphaned clutter in control rooms
         # since _deploy_status_msgs is lost on restart.
 
-        # Merge resume prompts from all requesters
-        resume_parts = [r["resume_prompt"] for r in reboots if r.get("resume_prompt")]
-        merged_prompt = "\n---\n".join(resume_parts) if resume_parts else None
-
-        reboot_data = {
-            "channel_id": last.get("channel_id", ""),
-            "platform": last.get("platform", ""),
-            "message": reason,
-        }
-        if merged_prompt:
-            reboot_data["resume_prompt"] = merged_prompt
-
         log.info("Executing coalesced reboot (%d requests merged)", len(reboots))
-        _write_reboot_msg_and_relaunch(reboot_data)
+        note = reboot_requests.note_of([*reboot_requests.undelivered(), *reboots])
+        if check is not None and check.doubt:
+            note["message"] = (note["message"] + "; " if note["message"] else "") + (
+                "the start check could not run: " + check.doubt.splitlines()[-1][:200])
+        way_back.remember_who_asked(
+            [a["channel_id"] for a in reboot_requests.resumes(note)])
+        _write_reboot_msg_and_relaunch(note)
         runner.clear_reboots()
         # No await since the line above: a message arriving from here on is
         # queued for the next process, not started and then killed.
-        runner.hold_new_work()
+        runner.hold_new_work(planned=True)
         stop_event.set()
     except Exception:
+        if way_back.active() and runner.is_stopping:
+            # Runs were ended for this. They go on after a start, and the unit
+            # starts the bot again whatever became of the note.
+            log.exception("The reboot note failed, restarting without it")
+            runner.clear_reboots()
+            runner.hold_new_work(planned=True)
+            stop_event.set()
+            return
         log.exception("Reboot executor failed, resetting for retry")
         # Ends the drain, so what was queued meanwhile replays in this process.
         runner.clear_reboots()
@@ -308,12 +333,16 @@ async def run() -> int | None:
     # `discord_bot` late, which is why it is declared here and not where
     # Discord starts. See docs/design/sd-watchdog.md.
     discord_bot = None
+    is_reachable = sd_watchdog.DownGate(
+        lambda: _discord_is_down(discord_bot), config.SD_WATCHDOG_DOWN_GRACE_SECS)
+    # Only under the launcher: without one a restart is all a deadline could do.
+    is_in_time = sd_watchdog.StartDeadline(
+        lambda: not way_back.active() or (
+            discord_bot is not None and discord_bot._ready_event.is_set()),
+        lambda: bool(way_back.attempt().get("outside")),
+        config.START_DEADLINE_SECS)
     sd_watchdog_task = asyncio.create_task(sd_watchdog.watchdog_loop(
-        sd_watchdog.DownGate(
-            lambda: _discord_is_down(discord_bot),
-            config.SD_WATCHDOG_DOWN_GRACE_SECS,
-        ),
-    ))
+        lambda: is_reachable() and is_in_time()))
 
     # Initialize shared store
     try:
@@ -411,7 +440,7 @@ async def run() -> int | None:
     # Capture deploy state baselines for all repos, then register the deploy
     # config each repo implies.
     from bot.engine.deploy import auto_register_deploy_configs, capture_boot_baselines
-    capture_boot_baselines(store, str(config._PROJECT_ROOT))
+    capture_boot_baselines(store, str(config.CHECKOUT_ROOT))
     auto_register_deploy_configs(store)
 
     # Emergency signal handler for Windows Ctrl+Break (SIGBREAK): save state
@@ -452,7 +481,11 @@ async def run() -> int | None:
     # Reboot coalescing: register idle callback that executes pending reboots
     # after all tasks finish. Multiple autopilots requesting reboots produce
     # a single reboot instead of racing.
-    runner.set_on_idle_reboot(lambda: _execute_pending_reboots(runner, stop_event))
+    # Before one of them the version that takes over is looked at.
+    restart_check = RestartCheck(store, runner, lambda: discord_bot)
+    runner.set_restart_check(restart_check)
+    runner.set_on_idle_reboot(
+        lambda: _execute_pending_reboots(runner, stop_event, restart_check))
 
     # Schedule result callback
     async def on_schedule_result(instance, result, changed):
@@ -470,44 +503,14 @@ async def run() -> int | None:
                 silent=True, ttl=15,
             )
 
-    # Self-wake callback — resumes a thread's session for a thread-bound wake.
+    # Self-wake callback: resumes a thread's session for a thread-bound wake.
     # `discord_bot` is assigned later in this function; the closure binds it
     # late (only ever called at runtime on the 30s tick, well after startup).
+    waking: set[str] = set()
+
     async def on_self_wake(channel_id: str, prompt: str, *, owner_started: bool = False) -> str:
-        if discord_bot is None:
-            return "drop"          # Discord disabled — nothing will ever resume it
-        # Not ready yet (bot still connecting / forum map not loaded). A persisted
-        # overdue wake can come due on the first tick before this is true — re-arm
-        # rather than drop it, since thread_to_project returns None for ALL
-        # channels until the map loads (indistinguishable from "thread gone").
-        if not discord_bot._ready_event.is_set() or not discord_bot._forums.forum_projects:
-            return "busy"
-        lookup = discord_bot._forums.thread_to_project(channel_id)
-        if lookup is None:
-            log.info("Self-wake: thread %s gone, dropping", channel_id)
-            return "drop"          # dead/merged/closed thread — don't resurface
-        if not lookup[1].session_id:
-            # Thread is alive but has no session bound. Used to be lumped in
-            # with "gone" and dropped — which is how three overnight runs
-            # finished their work and then vanished in silence (2026-08-27).
-            # A wake body is written to stand on its own ("read the log tail,
-            # report the numbers"), so dispatching cold into the right thread
-            # beats saying nothing: _replay_to_thread starts a fresh session
-            # there. The bind fixes above make this a rare last resort.
-            log.warning(
-                "Self-wake: thread %s is alive but sessionless — dispatching "
-                "cold rather than dropping", channel_id,
-            )
-        if runner.active_instance_for_channel(channel_id):
-            return "busy"          # mid-turn — scheduler re-arms instead of colliding
-        # A fired wake runs unattended. Append the end-of-turn protocol so this
-        # turn knows to finish with [TURN_COMPLETE] or schedule a fresh wake —
-        # otherwise check_wake_request auto-nudges it. (The nudge prompt already
-        # says this; the extra copy is harmless reinforcement.)
-        wake_prompt = prompt + config.UNATTENDED_TURN_PROTOCOL
-        ok = await discord_bot._replay_to_thread(
-            channel_id, wake_prompt, source="wake", owner_started=owner_started)
-        return "done" if ok else "drop"
+        return await _self_wake(
+            discord_bot, runner, waking, channel_id, prompt, owner_started=owner_started)
 
     def _watch_messenger():
         # Late-bound like on_self_wake above: discord_bot is assigned further
@@ -559,6 +562,7 @@ async def run() -> int | None:
                 store.save_if_dirty(backup=True)
                 # Until it lands: at the start The Ark may not be there yet.
                 await boot_recovery.post_state_notice(store, discord_bot)
+                await boot_recovery.post_way_back_notice(discord_bot)
             except Exception:
                 log.exception("Auto-save failed")
 
@@ -597,7 +601,7 @@ async def run() -> int | None:
 
     if not platform_tasks:
         log.error("No platforms started successfully!")
-        return
+        return START_FAILED_EXIT_CODE
 
     # Cooldown retry loop — auto-retries instances that hit usage limits
     _cooldown_retrying: set[str] = set()
@@ -773,6 +777,10 @@ async def run() -> int | None:
         config.PC_NAME, cli_version,
         ", ".join(name for name, _ in platform_tasks),
     )
+    if discord_bot:
+        _bg_tasks.append(asyncio.create_task(way_back.watch(
+            discord_bot._ready_event.is_set,
+            lambda: discord_bot.is_ready() and not discord_bot.is_closed())))
 
     # Announce the restart and resume the thread that asked for it, if a
     # reboot note was left behind.
@@ -816,6 +824,7 @@ async def run() -> int | None:
 
     await boot_recovery.post_oom_notice(discord_bot, orphans, oom_reason)
     await boot_recovery.post_state_notice(store, discord_bot)
+    await boot_recovery.post_way_back_notice(discord_bot)
 
     # The "Queued" cards of prompts that were waiting behind a busy thread:
     # say which will still run and which are lost.
@@ -826,6 +835,9 @@ async def run() -> int | None:
 
     # Wait for shutdown
     await stop_event.wait()
+    start_failed = discord_bot is not None and discord_bot._start_failed.is_set()
+    if not start_failed:
+        way_back.planned_stop()
     # A signal or an update gets here without a reboot drain before it.
     runner.hold_new_work()
 
@@ -871,8 +883,65 @@ async def run() -> int | None:
     # costs the timeout, not the shutdown.
     picture_store.stop()
     await asyncio.to_thread(event_log.stop, 5.0)
+    if not start_failed:
+        await asyncio.to_thread(way_back.copy_state, config.STATE_FILE)
     _release_pid_lock()
     log.info("Shutdown complete")
+    return START_FAILED_EXIT_CODE if start_failed else None
+
+
+async def _self_wake(
+    discord_bot, runner, waking: set[str], channel_id: str, prompt: str,
+    *, owner_started: bool = False,
+) -> str:
+    """Resume a thread's session for a due wake, and say how that went.
+
+    "busy" makes the scheduler try again a minute later, "done" and "drop" settle
+    the wake. *waking* holds the threads a wake is starting in right now.
+    """
+    if discord_bot is None:
+        return "drop"          # Discord disabled, nothing will ever resume it
+    # Not ready yet (bot still connecting / forum map not loaded). A persisted
+    # overdue wake can come due on the first tick before this is true: re-arm
+    # rather than drop it, since thread_to_project returns None for ALL
+    # channels until the map loads (indistinguishable from "thread gone").
+    if not discord_bot._ready_event.is_set() or not discord_bot._forums.forum_projects:
+        return "busy"
+    lookup = discord_bot._forums.thread_to_project(channel_id)
+    if lookup is None:
+        log.info("Self-wake: thread %s gone, dropping", channel_id)
+        return "drop"          # dead/merged/closed thread, don't resurface
+    if not lookup[1].session_id:
+        # Thread is alive but has no session bound. Used to be lumped in
+        # with "gone" and dropped, which is how three overnight runs
+        # finished their work and then vanished in silence (2026-08-27).
+        # A wake body is written to stand on its own ("read the log tail,
+        # report the numbers"), so dispatching cold into the right thread
+        # beats saying nothing: _replay_to_thread starts a fresh session
+        # there. The bind fixes above make this a rare last resort.
+        log.warning(
+            "Self-wake: thread %s is alive but sessionless, dispatching "
+            "cold rather than dropping", channel_id,
+        )
+    # Mid-turn, or a chain that is between two of its steps: then only the thread's
+    # lock is held, and waiting for it kept the wake in flight until the chain ended.
+    # The last one is a second wake of this thread that has not reached the lock yet.
+    if (runner.active_instance_for_channel(channel_id)
+            or engine_commands._get_channel_lock(str(channel_id)).locked()
+            or channel_id in waking):
+        return "busy"
+    waking.add(channel_id)
+    try:
+        # A fired wake runs unattended. Append the end-of-turn protocol so this
+        # turn knows to finish with [TURN_COMPLETE] or schedule a fresh wake,
+        # otherwise check_wake_request auto-nudges it. (The nudge prompt already
+        # says this; the extra copy is harmless reinforcement.)
+        ok = await discord_bot._replay_to_thread(
+            channel_id, prompt + config.UNATTENDED_TURN_PROTOCOL,
+            source="wake", owner_started=owner_started)
+    finally:
+        waking.discard(channel_id)
+    return "done" if ok else "drop"
 
 
 async def _drop_cooldown_retry(store, inst, discord_bot):
@@ -945,7 +1014,6 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
     """Inner cooldown retry body, run while holding the channel lock."""
     from bot import chain_again
     from bot.engine import lifecycle, limit_wait
-    from bot.platform.formatting import running_button_specs
 
     if not inst.cooldown_retry_at:
         log.info("Retry of %s was taken away while it waited for its thread", inst.id)
@@ -1034,13 +1102,8 @@ async def _do_cooldown_retry_locked(store, runner, inst, discord_bot, channel_id
     store.save(wait=True)
 
     escaped = ctx.messenger.escape(new_inst.display_id())
-    handle = await ctx.messenger.send_thinking(
-        channel_id, f"⏳ {escaped} auto-retrying after cooldown...",
-        buttons=running_button_specs(new_inst.id),
-    )
-    if handle.get("message_id"):
-        new_inst.message_ids.setdefault(ctx.platform, []).append(handle.get("message_id"))
-        store.update_instance(new_inst)
+    handle = await lifecycle.first_card(
+        ctx, new_inst, f"⏳ {escaped} auto-retrying after cooldown...")
 
     log.info("Cooldown retry: %s → %s in channel %s", inst.id, new_inst.id, channel_id)
     try:
@@ -1092,8 +1155,12 @@ async def _start_discord(store, runner, notifier, stop_event):
     async def _run_discord():
         try:
             await bot.start(config.DISCORD_BOT_TOKEN)
-        except Exception:
+        except Exception as exc:
             log.exception("Discord bot crashed")
+            if way_back.is_outside(exc):
+                way_back.outside("Discord cannot be reached")
+            elif way_back.active() and not bot._ready_event.is_set():
+                bot._start_failed.set()
 
     # Kept on the bot, not fire-and-forget: asyncio holds only a weak reference
     # to a task, and _discord_is_down reads this one to tell a client that
@@ -1101,10 +1168,18 @@ async def _start_discord(store, runner, notifier, stop_event):
     bot._start_task = asyncio.create_task(_run_discord())
 
     # Wait for on_ready to finish (auto-provisions category/lobby)
-    try:
-        await asyncio.wait_for(bot._ready_event.wait(), timeout=30)
-    except asyncio.TimeoutError:
+    failed = asyncio.create_task(bot._start_failed.wait())
+    ready = asyncio.create_task(bot._ready_event.wait())
+    await asyncio.wait({ready, failed}, timeout=30, return_when=asyncio.FIRST_COMPLETED)
+    if not ready.done():
+        ready.cancel()
+    if failed.done():
+        raise RuntimeError("the bot could not get ready")
+    if not bot._ready_event.is_set():
         log.warning("Discord bot timed out waiting for ready")
+    # From here on the bot is running, and it stops the way it always does.
+    failed.add_done_callback(lambda _: stop_event.set())
+    bot._start_failed_task = failed
 
     # Register with notifier (lobby_channel_id may have been set in on_ready)
     if bot._lobby_channel_id:

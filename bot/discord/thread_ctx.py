@@ -9,13 +9,12 @@ queued prompt. Moved out of bot.py unchanged.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Mapping
 
 import discord
 
-from bot import config
+from bot import config, reboot_requests
 from bot.discord import channels
 from bot.discord.access import AccessResult, load_access_config
 from bot.discord import idle as idle_mod
@@ -229,6 +228,7 @@ class ThreadContextMixin:
         thread_info: ThreadInfo | None = None,
         access_result: AccessResult | None = None,
         source: str = "system",
+        by_person: bool = False,
     ) -> RequestContext:
         ctx = RequestContext(
             messenger=self.messenger,
@@ -239,6 +239,7 @@ class ThreadContextMixin:
             session_id=session_id,
             repo_name=repo_name,
             source=source,
+            by_person=by_person,
         )
         if thread_info:
             ctx.thread_had = {name: getattr(thread_info, name) for name in THREAD_SETTINGS}
@@ -663,8 +664,8 @@ class ThreadContextMixin:
     ) -> None:
         """Dispatch a query to a forum thread after reboot, resuming the session.
 
-        The reboot note stays on disk until the wait is over, so a process that
-        never gets ready leaves the prompt to the next one. It goes before the
+        The prompt stays in the reboot note until the wait is over, so a process
+        that never gets ready leaves it to the next one. It goes before the
         prompt is sent, so no later start can send it again.
         """
         await self._wait_for_ready("dispatch_resume")
@@ -672,7 +673,7 @@ class ThreadContextMixin:
         if announce:
             asyncio.create_task(self._send_temp_lobby_msg(announce, delay=10))
 
-        self._remove_reboot_note(channel_id, prompt)
+        reboot_requests.drop_from_note(channel_id, prompt)
 
         if not prompt:
             return
@@ -680,20 +681,6 @@ class ThreadContextMixin:
         log.info("Resuming post-reboot in thread %s: %s", channel_id, prompt[:80])
         if await self._replay_to_thread(channel_id, prompt):
             asyncio.create_task(self._refresh_dashboard())
-
-    @staticmethod
-    def _remove_reboot_note(channel_id: str, prompt: str) -> None:
-        """Delete the note this resume came from, not one a newer reboot wrote."""
-        try:
-            note = json.loads(config.REBOOT_MSG_FILE.read_text(encoding="utf-8"))
-            if (note.get("channel_id"), note.get("resume_prompt") or "") != (channel_id, prompt):
-                log.info("The reboot note on disk is a newer one, left for the next start")
-                return
-            config.REBOOT_MSG_FILE.unlink()
-        except FileNotFoundError:
-            pass
-        except Exception:
-            log.warning("Could not remove the reboot note", exc_info=True)
 
     def _entry_ctx(self, entry: dict) -> RequestContext | None:
         """The context a queued button press or chain runs with, as who asked.

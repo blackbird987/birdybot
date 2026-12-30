@@ -109,6 +109,39 @@ class DownGate:
         return now - self._down_since < self._grace
 
 
+class StartDeadline:
+    """Healthy until a start has taken ``grace_secs`` without becoming ready.
+
+    For a loop that is alive in a bot that will never answer: something at the
+    start waits for ever. Once ready it is healthy for good, whatever Discord
+    does after that is ``DownGate``'s. While *is_excused* says that something
+    outside keeps it from being ready, the time starts over.
+    """
+
+    def __init__(
+        self,
+        is_ready: Callable[[], bool],
+        is_excused: Callable[[], bool],
+        grace_secs: float,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._is_ready = is_ready
+        self._is_excused = is_excused
+        self._grace = grace_secs
+        self._clock = clock
+        self._since = clock()
+        self._was_ready = False
+
+    def __call__(self) -> bool:
+        if self._was_ready or self._is_ready():
+            self._was_ready = True
+            return True
+        now = self._clock()
+        if self._is_excused():
+            self._since = now
+        return now - self._since < self._grace
+
+
 async def watchdog_loop(is_healthy: Callable[[], bool]) -> None:
     """Ping systemd's watchdog while ``is_healthy()`` holds. Runs until cancelled."""
     if not config.SD_WATCHDOG_ENABLED:

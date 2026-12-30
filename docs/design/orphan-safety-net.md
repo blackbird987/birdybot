@@ -119,3 +119,20 @@ already cumulative, while `num_turns` and `duration_ms` are per `result` and are
 summed. The wait is in neither, so a run's duration is its working time.
 
 Harness: `python scripts/test_runner_watchdog.py`
+
+## Before there is a process
+
+Nothing above sees a run whose CLI never started. Between "this run exists" and
+`begin_task` a run is only a record in state, and until December 2026 one failed
+call to Discord there (the first card, or closing an open choice) left it marked
+as working for ever: the turn's own `try` begins after `begin_task`.
+
+- **The card is decoration.** `DiscordMessenger.send_thinking` gives a handle
+  without a message for a fault of Discord or the network, the same as for a
+  channel that is gone. Everything after it accepts one. The event log sees the
+  missing id and writes `delivered: false`.
+- **Any other error ends the run.** `lifecycle.starting` goes around everything
+  between the two and settles the run as failed, stored, and raises on. Every
+  caller posts its card through `lifecycle.first_card`, which does this.
+
+Harness: `python scripts/test_first_post.py`

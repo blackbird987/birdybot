@@ -821,7 +821,8 @@ def setup(bot: ClaudeBot) -> None:
         asyncio.create_task(bot._refresh_dashboard())
 
         ar = bot._check_access(interaction.user.id, channel_id=channel_id)
-        ctx = bot._ctx(channel_id, session_id=info.session_id, thread_info=info, access_result=ar)
+        ctx = bot._ctx(channel_id, session_id=info.session_id, thread_info=info,
+                       access_result=ar, by_person=True)
         ctx.user_id = str(interaction.user.id)
         ctx.user_name = interaction.user.display_name
         bot._forums.attach_session_callbacks(ctx, info, channel_id)

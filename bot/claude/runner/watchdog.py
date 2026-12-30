@@ -51,7 +51,7 @@ class _Watchdog:
     def __init__(self, runner: Any, instance: Instance, proc: Any,
                  events: list[dict], on_progress, on_stall) -> None:
         self._runner = runner
-        self._instance = instance
+        self.instance = instance
         self._proc = proc
         self._events = events
         self._on_progress = on_progress
@@ -154,7 +154,7 @@ class _Watchdog:
 
     async def _reap(self, headline: str, detail: str) -> None:
         await self._runner._reap_session(
-            self._instance, self._proc, self._on_progress, headline, detail,
+            self.instance, self._proc, self._on_progress, headline, detail,
         )
 
     async def _check_lifetime(self, now: float, elapsed_since_start: float,
@@ -195,7 +195,7 @@ class _Watchdog:
                         "Past lifetime age for %s (%ds) but still "
                         "producing output %ds ago \u2014 letting it work "
                         "(reap after %ds silent)",
-                        self._instance.id, int(elapsed_since_start),
+                        self.instance.id, int(elapsed_since_start),
                         int(elapsed_since_output),
                         int(silence_limit),
                     )
@@ -207,7 +207,7 @@ class _Watchdog:
                 log.warning(
                     "Lifetime limit for %s \u2014 running for %ds, "
                     "silent for %ds%s",
-                    self._instance.id, int(elapsed_since_start),
+                    self.instance.id, int(elapsed_since_start),
                     int(elapsed_since_output),
                     " (hard cap)" if hit_hard_cap else "",
                 )
@@ -247,7 +247,7 @@ class _Watchdog:
             except Exception:
                 # A sampler that can end a session is worse than no
                 # sampler. Skip this tick and try again on the next.
-                log.debug("Memory sample failed for %s", self._instance.id)
+                log.debug("Memory sample failed for %s", self.instance.id)
                 tree = None
 
             # The cgroup is the honest number when there is one. The
@@ -264,7 +264,7 @@ class _Watchdog:
             # larger of two honest numbers is the safe one. Also
             # keeps the offender label, which memory.current has no
             # way to produce.
-            session_cg = self._runner._session_cgroups.get(self._instance.id)
+            session_cg = self._runner._session_cgroups.get(self.instance.id)
             if tree is not None and session_cg is not None:
                 try:
                     charged = await asyncio.to_thread(
@@ -290,7 +290,7 @@ class _Watchdog:
                 # No one session can answer "am I the largest", and
                 # that is exactly the question a machine-wide crunch
                 # asks.
-                self._runner._tree_samples[self._instance.id] = tree
+                self._runner._tree_samples[self.instance.id] = tree
                 if kill_mb > 0 and tree.total_mb >= kill_mb:
                     self.memory_kill = tree
                     self.memory_kill_avail_mb = await asyncio.to_thread(
@@ -308,7 +308,7 @@ class _Watchdog:
                         "Memory limit for %s \u2014 %s over the %.1fGB "
                         "ceiling; machine has %s free, cgroup anon "
                         "%s of %s. Reaping the tree.",
-                        self._instance.id, tree.summary(), kill_mb / 1024,
+                        self.instance.id, tree.summary(), kill_mb / 1024,
                         f"{self.memory_kill_avail_mb / 1024:.1f}GB"
                         if self.memory_kill_avail_mb is not None else "?",
                         f"{cg.anon_mb / 1024:.1f}GB"
@@ -339,7 +339,7 @@ class _Watchdog:
                 # throttle watermark, crossed routinely, and on its own
                 # it means the cgroup is working as designed.
                 fleet_verdict = await self._runner._fleet_arbitration(
-                    self._instance.id, tree,
+                    self.instance.id, tree,
                 )
                 if fleet_verdict is not None:
                     self.memory_kill = tree
@@ -349,7 +349,7 @@ class _Watchdog:
                         "Machine out of memory (%s) \u2014 %s is the "
                         "largest of %d live sessions at %s. Reaping "
                         "it rather than leaving the kernel to choose.",
-                        fleet_verdict.summary(), self._instance.id,
+                        fleet_verdict.summary(), self.instance.id,
                         sum(1 for iid in self._runner._tree_samples
                             if iid in self._runner._processes),
                         tree.summary(),
@@ -365,7 +365,7 @@ class _Watchdog:
                     log.warning(
                         "Memory warning for %s \u2014 %s (warn at %.1fGB, "
                         "kill at %.1fGB)",
-                        self._instance.id, tree.summary(), warn_mb / 1024,
+                        self.instance.id, tree.summary(), warn_mb / 1024,
                         kill_mb / 1024 if kill_mb > 0 else 0,
                     )
                     # Told to the session, not just the log: while it is
@@ -398,7 +398,7 @@ class _Watchdog:
                 )
                 log.warning(
                     "Stall %s: elapsed=%ds since_output=%ds | %s",
-                    self._instance.id, int(elapsed_since_start),
+                    self.instance.id, int(elapsed_since_start),
                     int(elapsed_since_output), snapshot.summary_line(),
                 )
                 self._stall_last_logged = now
@@ -406,7 +406,7 @@ class _Watchdog:
                     self.stall_warned = True
                     if self._on_stall:
                         try:
-                            await self._on_stall(self._instance.id, snapshot)
+                            await self._on_stall(self.instance.id, snapshot)
                         except Exception:
                             log.exception("Stall callback error")
 

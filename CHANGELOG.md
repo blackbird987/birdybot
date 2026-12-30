@@ -2,6 +2,25 @@
 
 ## [Unreleased]
 
+## v0.102.72, A run that cannot get stuck (2026-12-30)
+
+### Added
+- **The bot goes back to its last good version when a new one does not start.** After three failed starts in a row, or at once when the new version cannot read what the old one can, the last version that ran well for ten minutes takes over, with the same sessions and threads. It says so in The Ark and in the thread that asked for the restart, with the reason. Nothing in the checkout is changed, and a repaired version starts at the next restart. A late disk, an outage of Discord, a power cut and a normal restart do not count as failed.
+- **A new version is tried before the restart.** It starts next to the running bot on a copy of the state and has to find every project, session and thread. If it cannot, there is no restart, no session is stopped for it, and the session that asked gets the reason.
+- `scripts/install_unit.py` shows, installs and undoes the changed service file. Without it installed, everything works as before.
+
+### Changed
+- **You get an answer while a restart waits.** What you type or tap, in Discord or the app, now starts right away. Only work that starts by itself, such as timers and the next steps of a build, is held until after the restart.
+- **A waiting restart has an end.** It waits 15 minutes for a quiet moment, then holds work that starts by itself for 45 minutes at most. What still runs then is stopped and goes on by itself after the start. It waits up to two hours for a background job or a half-finished release or merge, because those would be lost.
+
+### Fixed
+- **A start that gets stuck halfway no longer leaves a bot that is up and answers nothing.** An error while it gets ready, or five minutes without getting there while Discord can be reached, now ends that start.
+- A session that is cut off by the bot's own restarts goes on every time. Only being cut off twice in a row by something else still ends it.
+- **One long timer no longer holds up all the others.** Each due timer, schedule and watch starts on its own, a few seconds apart and never twice. On 30 December two timers waited hours for the night work of another project. A timer for a thread whose chain is between two steps tries again a minute later.
+- A schedule that is deleted or changed while it runs stays that way. One whose run breaks off no longer starts again every 30 seconds.
+- **A session whose first post in Discord fails no longer says it is working for ever.** When Discord or the network has a hiccup the session goes on without its progress card. Any other error ends it as failed, with the reason.
+- **A restart a session asks for comes back to that session.** Whichever session ended first used to take the request, so its check afterwards ran in the wrong thread. When several ask for one, each gets its own check back instead of one thread getting them all.
+
 ## v0.102.71, What the bot remembers survives a power cut (2026-12-30)
 
 ### Changed

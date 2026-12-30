@@ -399,7 +399,7 @@ async def _drive_chat(result: RunResult, *, source: str, after: dict | None = No
         is_owner=True,
         source=source,
     )
-    ctx.runner.check_spawn_allowed = lambda: None  # type: ignore[attr-defined]
+    ctx.runner.check_spawn_allowed = lambda *_a: None  # type: ignore[attr-defined]
     ctx.notify_parent_on_finalize = _notify
 
     directives, reboot, wake = (

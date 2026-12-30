@@ -1,18 +1,23 @@
-"""A deferred reboot cannot starve: after a grace it drains, and kills nothing.
+"""A deferred reboot cannot starve: after a grace it drains, up to a fixed limit.
 
 A reboot a session asks for defers while other sessions run, and used to be
 retried only when one ended and found nothing else running. In a busy fleet that
 moment never comes: on 2026-12-09 one was deferred 37 times between 17:57 and
 19:31, posting the same notice each time. Now the time the bot first started
 waiting travels with the request, and once it is ``REBOOT_DEFER_GRACE_SECS`` old
-the request is queued as a soft drain: new work is held for the restart, the
-reboot fires when the running sessions end, and nothing is killed. A timer makes
+the request is queued as a soft drain: work that starts by itself is held for
+the restart, and the reboot fires when the running sessions end. A timer makes
 that happen on time even if no session ends then.
+
+That wait has an end of its own since 2026-12-30: ``REBOOT_HOLD_MAX_SECS`` after
+new work was first held, whatever still runs is stopped (it goes on after the
+start). A background job or half a release buys more, up to
+``BACKGROUND_TIMEOUT_MAX_SECS``. What a person starts meanwhile goes ahead.
 
 Covers the runner (defer, clock carried through re-defers, escalation by a
 session ending and by the timer, joining a queued reboot, a forced reboot
 upgrading a soft drain, a stale record's clock ignored, the soft watch clearing
-only process-less leftovers), the scheduler holding due schedules during a
+only process-less leftovers, the limit and what moves it), the scheduler holding due schedules during a
 drain, and the session-end path announcing only the first deferral.
 
 Run: python scripts/test_reboot_defer_grace.py   (exit 0 on pass)
@@ -57,13 +62,15 @@ class _Env:
         self.dir = Path(tempfile.mkdtemp(prefix="reboot-grace-"))
         self.saved = {
             k: getattr(config, k) for k in (
-                "REBOOT_REQUEST_DEFERRED_FILE", "REBOOT_REQUEST_FILE",
+                "REBOOT_REQUEST_DEFERRED_FILE", "REBOOT_REQUEST_FILE", "REBOOT_REQUESTS_DIR",
                 "USAGE_QUEUE_FILE", "REBOOT_DEFER_GRACE_SECS",
                 "REBOOT_DRAIN_TIMEOUT_SECS", "REBOOT_SOFT_DRAIN_ORPHAN_SECS",
+                "REBOOT_HOLD_MAX_SECS", "BACKGROUND_TIMEOUT_MAX_SECS",
             )
         }
         config.REBOOT_REQUEST_DEFERRED_FILE = self.dir / "reboot_request.deferred.json"
         config.REBOOT_REQUEST_FILE = self.dir / "reboot_request.json"
+        config.REBOOT_REQUESTS_DIR = self.dir / "reboot_requests"
         config.USAGE_QUEUE_FILE = self.dir / "usage_queue.json"
         config.REBOOT_DEFER_GRACE_SECS = grace
         config.REBOOT_DRAIN_TIMEOUT_SECS = drain
@@ -297,6 +304,145 @@ async def test_soft_watch_fires_after_taskless_run() -> None:
         env.close()
 
 
+def _waiting(*running: str) -> tuple[ClaudeRunner, list[str]]:
+    """A runner whose reboot has begun to hold new work while *running* go on.
+
+    Its stand-in for ``kill_all`` ends the runs, as the real one does.
+    """
+    r, fired = _runner()
+
+    async def kill_all() -> None:
+        r._test_kills.append(sorted(r._active_tasks))  # type: ignore[attr-defined]
+        r._processes.clear()
+        for iid in list(r._active_tasks):
+            r.end_task(iid)
+
+    r.kill_all = kill_all  # type: ignore[method-assign]
+    for iid in running:
+        r.begin_task(iid)
+        r._processes[iid] = object()  # type: ignore[assignment]
+    r.request_reboot({"message": "a", "first_deferred_at": _iso(
+        datetime.now(timezone.utc) - timedelta(hours=1))})
+    return r, fired
+
+
+def _watch(r: ClaudeRunner) -> asyncio.Task:
+    """The runner's own watch, looking more often than every 30 seconds."""
+    r._drain_timer_task.cancel()  # type: ignore[union-attr]
+    r._drain_timer_soft = True
+    return asyncio.ensure_future(r._soft_drain_watch(poll_secs=0.05))
+
+
+async def test_who_may_start_while_it_waits() -> None:
+    print("while a reboot waits a person's work starts and other work is held")
+    env = _Env()
+    try:
+        r, fired = _waiting("q-a")
+        _check(r.is_soft_draining, "the reboot waits")
+        _check(r.check_spawn_allowed(True) is None, "typed or tapped: starts")
+        _check(r.check_spawn_allowed() is not None, "by itself: held")
+        _check(r.holds() and not r.holds(by_person=True), "holds() says the same")
+        r.request_reboot({"message": "now"}, force=True)
+        _check(r.check_spawn_allowed(True) is not None, "a forced reboot holds a person's work too")
+        r.clear_reboots()
+        _check(r.check_spawn_allowed() is None, "nothing is held once it is off")
+        _check(fired == [], "and it never fired")
+    finally:
+        env.close()
+
+
+async def test_limit_stops_what_runs() -> None:
+    print("the wait ends at its limit, whatever starts or asks meanwhile")
+    env = _Env()
+    config.REBOOT_HOLD_MAX_SECS = 0.6
+    try:
+        r, fired = _waiting("q-a")
+        watch = r._drain_timer_task
+        began = asyncio.get_running_loop().time()
+        await asyncio.sleep(0.3)
+        _check(r._test_kills == [], "nothing is stopped before it")  # type: ignore[attr-defined]
+        _check(not r.stop_is_planned, "and the bot is not stopping yet")
+        r.begin_task("q-typed")
+        r._processes["q-typed"] = object()  # type: ignore[assignment]
+        r.request_reboot({"message": "b"}, "q-typed")
+        _check(len(r._reboot_requests) == 2, "a second request joins the first")
+        _check(r._drain_timer_task is watch, "and does not start the wait again")
+        await asyncio.wait_for(watch, 3)
+        took = asyncio.get_running_loop().time() - began
+        _check(took < 0.6 + 0.4, f"neither moves the limit (took {took:.2f}s)")
+        _check(r._test_kills == [["q-a", "q-typed"]], "both runs stopped, once")  # type: ignore[attr-defined]
+        await asyncio.sleep(0.05)
+        _check(fired == ["reboot"], f"the reboot fired once (got {fired})")
+        _check(r.stop_is_planned, "the runs can see that the stop was planned")
+        _check(r.check_spawn_allowed(True) is not None, "and now nothing starts any more")
+        r.clear_reboots()
+        _check(r._holding_since is None, "the next reboot has a clock of its own")
+    finally:
+        env.close()
+
+
+async def test_what_buys_more_time() -> None:
+    print("a background job, half a release or git work buys more, up to a second limit")
+    from bot.claude.types import InstanceOrigin
+
+    def dog(origin, jobs=()):  # noqa: ANN001, ANN202
+        return SimpleNamespace(background_tasks=list(jobs), instance=SimpleNamespace(origin=origin))
+
+    env = _Env()
+    config.REBOOT_HOLD_MAX_SECS = 0.2
+    config.BACKGROUND_TIMEOUT_MAX_SECS = 60
+    try:
+        r, fired = _waiting("q-a")
+        r._watchdogs["q-a"] = dog(InstanceOrigin.DIRECT, ["sleep"])
+        watch = _watch(r)
+        await asyncio.sleep(0.6)
+        _check(r._test_kills == [], "a run with a background job is left alone")  # type: ignore[attr-defined]
+        r._watchdogs["q-a"].background_tasks.clear()
+        await asyncio.wait_for(watch, 3)
+        _check(len(r._test_kills) == 1, "until that job is done")  # type: ignore[attr-defined]
+        r.clear_reboots()
+
+        for origin in (InstanceOrigin.COMMIT, InstanceOrigin.DONE,
+                       InstanceOrigin.RELEASE, InstanceOrigin.RESOLVE_MERGE):
+            r, fired = _waiting("q-a")
+            r._watchdogs["q-a"] = dog(origin)
+            _check(r._would_be_lost() is not None, f"a {origin.value} step is waited for")
+            r.clear_reboots()
+        r, fired = _waiting("q-a")
+        r._watchdogs["q-a"] = dog(InstanceOrigin.BUILD)
+        _check(r._would_be_lost() is None, "a build is not: it goes on in its own folder")
+        async with r._get_repo_lock("/tmp/90000000"):
+            _check(r._would_be_lost() is not None, "git work under the repo lock is")
+        r.clear_reboots()
+
+        config.BACKGROUND_TIMEOUT_MAX_SECS = 0.5
+        r, fired = _waiting("q-a")
+        r._watchdogs["q-a"] = dog(InstanceOrigin.DIRECT, ["sleep"])
+        await asyncio.wait_for(_watch(r), 3)
+        await asyncio.sleep(0.05)
+        _check(len(r._test_kills) == 1 and fired == ["reboot"],  # type: ignore[attr-defined]
+               "past the second limit it is stopped all the same")
+        r.clear_reboots()
+    finally:
+        env.close()
+
+
+async def test_forced_late_in_a_wait() -> None:
+    print("a reboot forced late in a wait does not start a new ten minutes")
+    env = _Env(drain=30)
+    config.REBOOT_HOLD_MAX_SECS = 0.5
+    try:
+        r, fired = _waiting("q-a")
+        await asyncio.sleep(0.2)
+        r.request_reboot({"message": "now"}, force=True)
+        await asyncio.sleep(0.6)
+        _check(len(r._test_kills) == 1 and fired == ["reboot"],  # type: ignore[attr-defined]
+               "stopped at the limit of the wait it took over")
+        r.clear_reboots()
+    finally:
+        env.close()
+
+
 async def test_scheduler_holds_during_drain() -> None:
     print("scheduler leaves due schedules alone during a drain")
     from bot.scheduler import Scheduler
@@ -365,6 +511,10 @@ async def main() -> int:
         test_stale_record_clock_ignored,
         test_soft_watch_only_clears_processless_leftovers,
         test_soft_watch_fires_after_taskless_run,
+        test_who_may_start_while_it_waits,
+        test_limit_stops_what_runs,
+        test_what_buys_more_time,
+        test_forced_late_in_a_wait,
         test_scheduler_holds_during_drain,
         test_notice_only_on_first_deferral,
     ):

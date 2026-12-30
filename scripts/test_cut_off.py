@@ -581,6 +581,90 @@ async def drain_that_waits(w: World) -> None:
 drain_that_waits.threads = {"100": None, "101": None}
 
 
+# --- A reboot that waits, and the end of that wait ---------------------------
+
+@case
+async def typed_while_a_reboot_waits(w: World) -> None:
+    """The owner gets an answer, and the reboot does not come any later for it."""
+    w.cli(WORK, DONE, WORK, DONE, DONE)
+    w.say("100", "a long job")
+    await w.hanging()
+    began = asyncio.get_running_loop().time()
+    over = w.reboot_waits(1.5)
+    await w.say("101", "and this?")
+    check("a typed message is answered", w.runs()[-1].status == COMPLETED
+          and w.messenger.says("Finished."), (w.runs()[-1].error, w.messenger.shown))
+    check("nothing is queued for it", not w.queue(), w.queue())
+    w.say("101", "and one more")
+    await w.hanging(2)
+    held = len(w.runs())
+    await w.say("102", "look again", source="wake")
+    check("a wake is held", len(w.journal()) == 3 and len(w.runs()) == held, len(w.journal()))
+    check("nothing is stopped yet", not over.is_set() and not w.runner.is_stopping)
+    await asyncio.wait_for(over.wait(), 15)
+    took = asyncio.get_running_loop().time() - began
+    check("the limit did not move", took < 1.5 + 5, took)
+    await w.stop()
+    cut = {r.channel_id: r.cut_off for r in w.runs() if r.cut_off}
+    check("both runs were cut off, not failed", cut == {"100": "waiting", "101": "waiting"}, cut)
+    check("nobody is told that something failed", not w.messenger.says("Exit code"), w.messenger.shown)
+    w.boot()
+    await w.release_all()
+    check("and both go on without a word from the owner",
+          sorted(r.channel_id for r in w.runs() if r.continues and r.status == COMPLETED)
+          == ["100", "101"], [(r.channel_id, r.status, r.error) for r in w.runs()])
+
+
+typed_while_a_reboot_waits.threads = {"100": None, "101": None, "102": None}
+
+
+async def _planned_reboot(w: World) -> None:
+    """The wait runs out, app.py stops and the next bot starts."""
+    await asyncio.wait_for(w.reboot_waits(0.1).wait(), 15)
+    await w.stop()
+    w.boot()
+
+
+@case
+async def planned_reboots_do_not_use_it_up(w: World) -> None:
+    """At most once in a row is for a bot that goes down, not for its own restarts."""
+    w.cli(WORK, WORK, WORK, DONE)
+    w.say("100", "do the thing")
+    await w.hanging()
+    for count in (2, 3):
+        await _planned_reboot(w)
+        check(f"it waits to go on, time {count - 1}", len(w.queue()) == 1
+              and w.runs()[-1].cut_off == "waiting", (w.queue(), w.runs()[-1].error))
+        await w.release_one()
+        await w.hanging(count)
+    await _planned_reboot(w)
+    await w.release_all()
+    check("and it gets to its end", w.runs()[-1].status == COMPLETED, w.runs()[-1].error)
+    check("in one conversation", len({j["session"] for j in w.journal()}) == 1)
+
+
+@case
+async def crash_then_planned_then_crash(w: World) -> None:
+    """A planned restart in between does not wipe out what the crashes counted."""
+    w.cli(WORK, WORK, WORK)
+    w.say("100", "do the thing")
+    await w.hanging()
+    w.store.save()
+    await w.crash()
+    w.boot()
+    await w.release_one()
+    await w.hanging(2)
+    await _planned_reboot(w)
+    check("after a crash a planned restart does not end it", len(w.queue()) == 1, w.runs()[-1].error)
+    await w.release_one()
+    await w.hanging(3)
+    w.store.save()
+    await w.crash()
+    w.boot()
+    check("the second crash does", not w.queue() and w.runs()[-1].cut_off == "stopped",
+          (w.queue(), w.runs()[-1].cut_off))
+
+
 @case
 async def run_in_a_drain_may_still_recover(w: World) -> None:
     """The session file is gone: the runner starts a fresh one, drain or not."""
@@ -707,7 +791,8 @@ async def helper_runs_do_not_go_on(w: World) -> None:
     check("and does not say that it goes on", not w.messenger.says(cut_off.GOES_ON_TEXT))
     for origin in (InstanceOrigin.RECAP, InstanceOrigin.JUDGE, InstanceOrigin.PEER_ANSWER,
                    InstanceOrigin.PEER_DELIVERY, InstanceOrigin.STEPBACK, InstanceOrigin.PROMPT_REVIEW):
-        inst = SimpleNamespace(origin=origin, continues=None, instance_type=None, cut_off="")
+        inst = SimpleNamespace(origin=origin, continues=None, instance_type=None, cut_off="",
+                               crash_cut=False)
         type(tldr).mark_cut_off(inst)
         check(f"nor does {origin.value}", inst.cut_off == "stopped", inst.cut_off)
 

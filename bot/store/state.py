@@ -1083,6 +1083,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         new_inst.channel_id = inst.channel_id
         # Still the same piece of work. A tapped retry starts it anew.
         new_inst.continues = inst.continues
+        new_inst.crash_cut = inst.crash_cut
         if inst.session_id:
             new_inst.session_id = inst.session_id
         if inst.branch:

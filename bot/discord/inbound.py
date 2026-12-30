@@ -280,7 +280,7 @@ async def run_action(bot: ClaudeBot, pressed: Pressed) -> None:
     lookup = bot._forums.thread_to_project(channel_id)
     t_info = lookup[1] if lookup else None
     ctx = bot._ctx(channel_id, session_id=t_info.session_id if t_info else None,
-                   thread_info=t_info, access_result=pressed.access)
+                   thread_info=t_info, access_result=pressed.access, by_person=True)
     ctx.user_id = str(pressed.user_id)
     ctx.user_name = pressed.user_name
     if t_info:
@@ -305,7 +305,7 @@ async def run_starting_action(bot: ClaudeBot, pressed: Pressed, channel: Any) ->
     t_info = lookup[1] if lookup else None
     # Before the gate, which wants to know whose start it is.
     ctx = bot._ctx(channel_id, session_id=t_info.session_id if t_info else None,
-                   thread_info=t_info, access_result=pressed.access)
+                   thread_info=t_info, access_result=pressed.access, by_person=True)
     ctx.user_id = str(pressed.user_id)
     ctx.user_name = pressed.user_name
 

@@ -82,11 +82,7 @@ step "Installing systemd user service"
 if ! command -v systemctl >/dev/null; then
     warn "systemd not present — skipping. Start the bot with ./start.sh instead."
 else
-    mkdir -p ~/.config/systemd/user
-    # %h in the unit resolves to $HOME, but only if the repo really lives at
-    # the path the unit assumes. Rewrite it to wherever we actually are.
-    sed "s|%h/Desktop/Programming/claude-telegram-bot|$REPO|g" \
-        scripts/claude-bot.service > ~/.config/systemd/user/claude-bot.service
+    python3 scripts/install_unit.py --install --repo "$REPO"
     systemctl --user daemon-reload
     ok "unit installed (WorkingDirectory=$REPO)"
 

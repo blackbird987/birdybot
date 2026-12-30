@@ -51,6 +51,7 @@ _DENIED_EXACT = frozenset({
 _DENIED_GLOBS = (
     "LD_*", "DYLD_*", "PYTHON*", "NODE_*", "GIT_*", "GH_*", "SSH_*", "CLAUDE_*",
     "CLAUDECODE*", "ANTHROPIC_*", "CURSOR_*", "XDG_*", "BOT_KILL_GUARD*",
+    "BOT_REBOOT_REQUEST",
 )
 
 # Guards read-modify-write. Plain reads do not need it, because a write replaces

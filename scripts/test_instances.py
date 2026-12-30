@@ -405,6 +405,12 @@ mod.REBOOT_FILES[0].write_text(json.dumps({"channel_id": "reboot"}), encoding="u
 check("a restart with nothing to do after it is not still to come",
       mod.Registry().still_to_come("reboot", "s-reboot") == [])
 
+mod.REBOOT_FILES[0].write_text(json.dumps({"channel_id": "other", "resume_prompt": "x", "requests": [
+    {"channel_id": "reboot", "resume_prompt": "check it"},
+    {"channel_id": "other", "resume_prompt": "x"}]}), encoding="utf-8")
+check("every thread a restart is for is seen, not only the last",
+      mod.Registry().still_to_come("reboot", "s-reboot") == [COMING["reboot"]])
+
 from bot import replay_queue  # noqa: E402
 from bot.engine import peer_questions  # noqa: E402
 check("the words for the queue are the ones the bot writes",

@@ -109,6 +109,17 @@ the state file whole, in a scratch folder with a stand-in for systemd's part. Th
 its settings read back, no crash provoked. A request written while another session ends first comes back to its writer, and a
 run that outlasts the wait goes on after the start without a word from the owner.
 
+**As built (30 December), where it differs from the above:**
+- **No `StartLimitBurst`, no `OnFailure=`, no rescue unit.** A disk that mounts late would use that limit up, exit 3 would
+  set `OnFailure` off, and a limit gives up while this has to keep trying. One small launcher in front of the bot does it,
+  from a copy outside the checkout (`way-back.md`).
+- "Ten minutes up" says when a version is good, not when a failed start counts: a hang takes longer than that to be ended.
+- The start check also runs before anything is stopped for a restart, and it needed a scratch data folder of its own.
+- A restart holds only what starts by itself, for 45 minutes at most, or two hours while a background job or a
+  half-finished release or merge would be lost (`drain-queue.md`).
+- The unit is not installed by the merge. `scripts/install_unit.py` does that, and there is no way back until a version
+  has run well for ten minutes under it.
+
 ## Build 2. A list that's right, and quick to work through
 
 Cause of "closed sessions stay": the list shows any thread whose last answer is newer than the owner's last message

@@ -139,10 +139,13 @@ class _Runner:
     def end_task(self, *_a, **_kw):
         pass
 
-    def check_spawn_allowed(self):
+    is_draining = False
+
+    def check_spawn_allowed(self, by_person=False):
         return None
 
-    is_draining = False
+    def holds(self, by_person=False):
+        return self.is_draining
 
     def active_instance_for_session(self, _sid):  # noqa: ANN001
         return "q-run"

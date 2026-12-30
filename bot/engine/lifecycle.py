@@ -5,13 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import re
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from bot import config
+from bot import config, reboot_requests
 from bot.procutil import run_capture
 from bot.claude.models import context_tokens_from_usage
 from bot.claude import sandbox
@@ -589,46 +590,45 @@ async def run_instance(
     silent: bool = False,
 ) -> None:
     """Run an instance with optional live progress via handle."""
-    inst.status = InstanceStatus.RUNNING
-    # Reset per-run context warning flag + clear any leftover near-limit tag
-    # from a previous run in the same thread.  Fire-and-forget on tag clear —
-    # the thread may not be a forum thread.
-    inst.warning_pinned = False
-    inst.channel_id = ctx.channel_id
-    if inst.origin not in _NOT_A_TURN_ORIGINS:  # the tag belongs to the thread's own session
-        asyncio.create_task(_try_apply_near_limit(ctx, inst, False))
-    ctx.store.update_instance(inst, critical=True)
-    if inst.origin not in _NOT_A_TURN_ORIGINS:
-        _take_hidden_note(ctx, inst)
-
-    on_progress = None
-    on_stall = None
-    on_recovery = None
-    on_context_reset = None
+    on_progress = on_stall = on_recovery = on_context_reset = heartbeat = None
     heartbeat_task = None
-    if handle:
-        (
-            on_progress, on_stall, heartbeat, on_recovery, on_context_reset,
-        ) = make_progress_callbacks(
-            ctx, inst, handle, ctx.effective_verbose,
+    async with starting(ctx, inst, handle):
+        inst.status = InstanceStatus.RUNNING
+        # Reset per-run context warning flag + clear any leftover near-limit tag
+        # from a previous run in the same thread.  Fire-and-forget on tag clear:
+        # the thread may not be a forum thread.
+        inst.warning_pinned = False
+        inst.channel_id = ctx.channel_id
+        if inst.origin not in _NOT_A_TURN_ORIGINS:  # the tag belongs to the thread's own session
+            asyncio.create_task(_try_apply_near_limit(ctx, inst, False))
+        ctx.store.update_instance(inst, critical=True)
+        if inst.origin not in _NOT_A_TURN_ORIGINS:
+            _take_hidden_note(ctx, inst)
+
+        if handle:
+            (
+                on_progress, on_stall, heartbeat, on_recovery, on_context_reset,
+            ) = make_progress_callbacks(
+                ctx, inst, handle, ctx.effective_verbose,
+            )
+
+        sibling_ctx = get_sibling_summary(ctx.store, inst)
+
+        start_time = asyncio.get_event_loop().time()
+        result = None
+        finalized = False
+        if inst.origin not in _KEEPS_CHOICE_OFFER_ORIGINS:
+            # A workflow step, chain step or wake is a turn in the thread too, so
+            # it retires the open /choices offer (a judge, plan check or TL;DR
+            # does not).
+            source = ctx.source if ctx.source != "system" else inst.origin.value
+            await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(source))
+        ctx.runner.begin_task(
+            inst.id, session_id=inst.session_id,
+            channel_id=None if inst.origin in _NOT_A_TURN_ORIGINS else ctx.channel_id,
         )
+    if heartbeat:
         heartbeat_task = asyncio.create_task(heartbeat())
-
-    sibling_ctx = get_sibling_summary(ctx.store, inst)
-
-    start_time = asyncio.get_event_loop().time()
-    result = None
-    finalized = False
-    if inst.origin not in _KEEPS_CHOICE_OFFER_ORIGINS:
-        # A workflow step, chain step or wake is a turn in the thread too, so
-        # it retires the open /choices offer (a judge, plan check or TL;DR
-        # does not).
-        source = ctx.source if ctx.source != "system" else inst.origin.value
-        await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(source))
-    ctx.runner.begin_task(
-        inst.id, session_id=inst.session_id,
-        channel_id=None if inst.origin in _NOT_A_TURN_ORIGINS else ctx.channel_id,
-    )
     live_state.begin(ctx.runner, inst, ctx.channel_id)
     try:
         try:
@@ -781,7 +781,7 @@ async def run_instance(
             # Check reboot request BEFORE end_task so it's queued when end_task
             # checks for pending reboots on idle.  Safe because check_reboot_request
             # just queues (no waiting): the actual reboot fires from end_task.
-            await check_reboot_request(ctx)
+            await check_reboot_request(ctx, inst)
             # Self-wake: convert a [BOT_CMD: /wake] directive in this turn's output
             # (or the legacy wake file) into a thread-bound one-shot schedule, else
             # reset the runaway counter. Pass the raw result text so the directive
@@ -837,7 +837,7 @@ async def run_instance(
 def mark_interrupted(ctx: RequestContext, inst: Instance) -> None:
     """Record a run that shutdown cancelled before it produced a result."""
     inst.session_id = inst.live_session_id or inst.session_id
-    inst.mark_cut_off()
+    inst.mark_cut_off(planned=ctx.runner.stop_is_planned)
     inst.status = InstanceStatus.FAILED
     inst.error = ORPHANED_MESSAGE
     inst.finished_at = datetime.now(timezone.utc).isoformat()
@@ -901,6 +901,45 @@ async def fail_unfinalized(
             )
         except Exception:
             pass
+
+
+@asynccontextmanager
+async def starting(
+    ctx: RequestContext, inst: Instance, handle: MessageHandle | None = None,
+) -> AsyncIterator[None]:
+    """Around whatever comes between "this run exists" and ``begin_task``.
+
+    From ``begin_task`` on the turn's own ``try`` settles the run. Before it
+    nothing did, so one failed Discord call left a run that says it is working
+    for ever, with nothing behind it.
+    """
+    try:
+        yield
+    except asyncio.CancelledError:
+        mark_interrupted(ctx, inst)
+        await edit_interrupted_card(ctx, handle, inst.id, goes_on=inst.goes_on_by_itself)
+        raise
+    except Exception as exc:
+        await fail_unfinalized(ctx, inst, handle, exc, started=False)
+        log.error("run %s could not start", inst.id, exc_info=True)
+        raise
+
+
+async def first_card(ctx: RequestContext, inst: Instance, text: str) -> MessageHandle:
+    """Post the card a run shows its progress on, and remember its message.
+
+    A messenger that cannot reach Discord returns a handle without a message,
+    and everything after it accepts one: the run goes on without a card. Any
+    other error ends the run as failed and is raised.
+    """
+    async with starting(ctx, inst):
+        handle = await ctx.messenger.send_thinking(
+            ctx.channel_id, text, buttons=running_button_specs(inst.id),
+        )
+        if handle.get("message_id"):
+            inst.message_ids.setdefault(ctx.platform, []).append(handle.get("message_id"))
+            ctx.store.update_instance(inst)
+    return handle
 
 
 def _repo_has_changes(repo_path: str) -> bool:
@@ -1019,7 +1058,7 @@ DECIDED_AWAY_MARKER = "decided while you were away"
 def finalize_run(ctx: RequestContext, inst: Instance, result: RunResult) -> None:
     """Apply RunResult to Instance and persist."""
     if result.interrupted:
-        inst.mark_cut_off()
+        inst.mark_cut_off(planned=ctx.runner.stop_is_planned)
         if cut_off.cut_twice(inst):
             result.error_message = cut_off.STOPPED_TEXT
     if inst.cut_off != "waiting":
@@ -1851,171 +1890,139 @@ async def send_result(
     return str(button_msg_id) if (choices and button_msg_id) else None
 
 
-def _promote_deferred_reboot_if_eligible() -> None:
-    """Promote a deferred reboot to a fresh request if eligible.
+def _drop_stale_reboot() -> None:
+    """Remove a deferred reboot nobody took up within ``REBOOT_DEFERRED_TTL_SECS``.
 
-    Auto-promotion runs at the top of every ``check_reboot_request`` call.
-    A deferred file becomes a fresh ``REBOOT_REQUEST_FILE`` iff:
-      * the deferred file exists and is parseable
-      * its ``blocked_at`` is within ``REBOOT_DEFERRED_TTL_SECS`` of now
-
-    Stale deferrals (older than the TTL) are unlinked with an ERROR log so
-    the dropped intent is auditable. Failures are logged and swallowed —
-    the existing read+unlink+request flow handles whatever lands in
-    ``REBOOT_REQUEST_FILE`` regardless of how it got there.
+    With an error in the log, so a dropped intent can be traced. One without a
+    readable time goes as well: nothing can be said about its age.
     """
-    deferred_path = config.REBOOT_REQUEST_DEFERRED_FILE
-    if not deferred_path.exists():
-        return
-    # If a fresh request file already exists, defer to it — don't clobber.
-    # The deferred file remains on disk and gets a chance to promote on the
-    # next idle session-end (or ages out via the TTL).
-    if config.REBOOT_REQUEST_FILE.exists():
-        return
+    path = config.REBOOT_REQUEST_DEFERRED_FILE
     try:
-        deferred = json.loads(deferred_path.read_text(encoding="utf-8"))
-    except Exception:
-        log.warning("Malformed deferred reboot file, removing", exc_info=True)
-        try:
-            deferred_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return
-
-    blocked_at = parse_iso_utc(deferred.get("blocked_at"))
-    if blocked_at is None:
-        # Missing/unparseable timestamp — treat as stale to avoid resurrecting
-        # a record we can't reason about.
-        log.error(
-            "Deferred reboot has missing/unparseable blocked_at; dropping. message=%s",
-            deferred.get("message", "?"),
-        )
-        try:
-            deferred_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return
-
-    age_secs = (datetime.now(timezone.utc) - blocked_at).total_seconds()
-    if age_secs > config.REBOOT_DEFERRED_TTL_SECS:
-        log.error(
-            "Dropping stale deferred reboot (age=%.0fs, ttl=%ds, message=%s)",
-            age_secs, config.REBOOT_DEFERRED_TTL_SECS,
-            deferred.get("message", "?"),
-        )
-        try:
-            deferred_path.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return
-
-    # Atomic rename — REBOOT_REQUEST_FILE is guaranteed not to exist here
-    # (the early-return above ensures it). The next read in check_reboot_request
-    # picks up the promoted file.
-    try:
-        os.replace(deferred_path, config.REBOOT_REQUEST_FILE)
-        log.info(
-            "Promoted deferred reboot (age=%.0fs, message=%s)",
-            age_secs, deferred.get("message", "?"),
-        )
-    except OSError:
-        log.exception("Failed to promote deferred reboot file")
-
-
-async def check_reboot_request(ctx: RequestContext) -> None:
-    """Check if a Claude Code instance wrote a reboot request file.
-
-    If found, queue the reboot on the runner. The actual reboot executes
-    after all active tasks finish (coalesced — multiple autopilots requesting
-    reboots produce a single reboot).
-
-    Also auto-promotes any prior deferred reboot at the top of the call so
-    a Sync-Git or auto-update reboot that deferred while another session was
-    active gets retried automatically once the bot returns to idle.
-    """
-    _promote_deferred_reboot_if_eligible()
-
-    try:
-        raw = config.REBOOT_REQUEST_FILE.read_text(encoding="utf-8")
+        waiting = json.loads(path.read_text(encoding="utf-8"))
+        since = parse_iso_utc(waiting.get("blocked_at"))
     except FileNotFoundError:
         return
     except Exception:
-        log.warning("Failed to read reboot request file", exc_info=True)
+        log.warning("Malformed deferred reboot file, removing", exc_info=True)
+        path.unlink(missing_ok=True)
         return
-    try:
-        data = json.loads(raw)
-    except Exception:
-        log.warning("Malformed reboot request file, removing", exc_info=True)
-        config.REBOOT_REQUEST_FILE.unlink(missing_ok=True)
-        return
+    age = None if since is None else (datetime.now(timezone.utc) - since).total_seconds()
+    if age is None or age > config.REBOOT_DEFERRED_TTL_SECS:
+        log.error("Dropping stale deferred reboot (blocked_at=%s, ttl=%ds, message=%s)",
+                  waiting.get("blocked_at"), config.REBOOT_DEFERRED_TTL_SECS,
+                  waiting.get("message", "?"))
+        path.unlink(missing_ok=True)
 
-    # Delete file immediately to prevent re-reads by concurrent instances
+
+def _take_reboot_file(path: Path) -> dict | None:
+    """Read a request and remove it, so that nobody else reads it again."""
     try:
-        config.REBOOT_REQUEST_FILE.unlink()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("not an object")
+    except FileNotFoundError:
+        return None
     except OSError:
-        pass
+        log.warning("Could not read the reboot request %s", path.name, exc_info=True)
+        return None
+    except ValueError:
+        log.warning("Malformed reboot request %s, removing", path.name, exc_info=True)
+        data = None
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        log.warning("Could not remove the reboot request %s", path.name, exc_info=True)
+    return data
 
-    # Attach channel context so the reboot executor knows where to notify.
-    # setdefault, not assignment: an auto-promoted deferred request already
-    # carries the original requester's channel_id from a different thread —
-    # don't hijack the resume_prompt routing to whichever thread happened to
-    # trigger the promotion.
-    data.setdefault("channel_id", ctx.channel_id)
-    data.setdefault("platform", ctx.platform)
 
-    # Derive the requesting instance so request_reboot's busy-check excludes
-    # it (just-finished iid is already absent from _active_tasks via end_task,
-    # but the filter is correct either way — safety belt).
-    current_iid = (
+def _new_reboot_requests(ctx: RequestContext, inst: Instance | None) -> list[dict]:
+    """The requests that can be taken now, each with its writer's thread.
+
+    A run that is still going keeps its file: it is not done with its turn. One
+    whose writer is gone was written after its end, or by a run that never got
+    here, and still belongs to that writer.
+    """
+    found = []
+    try:
+        paths = sorted(config.REBOOT_REQUESTS_DIR.glob("*.json"))
+    except OSError:
+        paths = []
+    for path in paths:
+        if inst is not None and path.stem == inst.id:
+            thread, platform = ctx.channel_id, ctx.platform
+        elif path.stem in ctx.runner.tracked_ids:
+            continue
+        else:
+            writer = ctx.store.get_instance(path.stem)
+            thread = writer.channel_id if writer else None
+            platform = writer.origin_platform if writer else ""
+        data = _take_reboot_file(path)
+        if data is None:
+            continue
+        if not thread:
+            log.error("Dropping a reboot request: nothing known about its writer %s "
+                      "(message=%s)", path.stem, data.get("message", "?"))
+            continue
+        found.append({**data, "channel_id": thread, "platform": platform})
+
+    data = _take_reboot_file(config.REBOOT_REQUEST_FILE)
+    if data is not None:
+        # The one file without a writer. It can name its own thread.
+        data.setdefault("channel_id", ctx.channel_id)
+        data.setdefault("platform", ctx.platform)
+        found.append(data)
+    return found
+
+
+async def check_reboot_request(ctx: RequestContext, inst: Instance | None = None) -> None:
+    """Take up what sessions wrote to have the bot restarted. *inst* just ended.
+
+    Queues the reboot on the runner, which executes it once nothing runs any
+    more, one reboot for everyone who asked. Also tries a deferred one again.
+    """
+    _drop_stale_reboot()
+    new = _new_reboot_requests(ctx, inst)
+    waiting = reboot_requests.put_off()
+    if not new and not waiting:
+        return
+
+    data = dict(new[-1] if new else waiting)
+    data.pop("blocked_by", None)
+    data.pop("blocked_at", None)
+    data["requests"] = reboot_requests.asks(waiting, *new)
+
+    # The run that just ended does not hold up its own request.
+    current_iid = inst.id if inst is not None else (
         ctx.runner.active_instance_for_session(ctx.session_id)
         or ctx.runner.active_instance_for_channel(ctx.channel_id)
     )
-
-    # A promoted deferral carries first_deferred_at; only a request's first
-    # deferral is announced. Re-defers happen at every session end while the
-    # fleet is busy, and each used to post the same notice again.
-    first_deferral = "first_deferred_at" not in data
     result = ctx.runner.request_reboot(data, current_iid=current_iid)
-    if result is RebootResult.DEFERRED:
-        blocked_by: list[str] = []
-        try:
-            deferred_raw = config.REBOOT_REQUEST_DEFERRED_FILE.read_text(encoding="utf-8")
-            blocked_by = json.loads(deferred_raw).get("blocked_by", []) or []
-        except Exception:
-            pass
-        blocked_str = ", ".join(blocked_by) if blocked_by else "another session"
-        # Route the notice to the ORIGINAL requester's channel. On the
-        # auto-promote-then-re-defer path, ctx.channel_id is whatever thread
-        # triggered the promote, not the user who requested the reboot.
-        # data["channel_id"] was filled in via setdefault above and is always
-        # populated for both fresh and auto-promoted requests.
-        notice_channel = data.get("channel_id") or ctx.channel_id
-        if first_deferral:
-            grace_min = max(1, round(config.REBOOT_DEFER_GRACE_SECS / 60))
-            try:
-                await ctx.messenger.send_text(
-                    notice_channel,
-                    f"Reboot waiting: {blocked_str} still running on another "
-                    "thread. It goes ahead as soon as they finish. If that takes "
-                    f"over {grace_min} min, the bot stops starting new work until "
-                    "they do, and new messages are replayed after the restart. "
-                    "Running work is not killed.",
-                    silent=True,
-                )
-            except Exception:
-                log.exception("Failed to send deferred-reboot notice")
-        log.info(
-            "Reboot deferred (reason: %s, blocked_by: %s)",
-            data.get("message", "reboot requested"),
-            blocked_by,
-        )
+    if result is not RebootResult.DEFERRED:
+        log.info("Queued reboot request (reason: %s, total pending: %d)",
+                 data.get("message", "reboot requested"), len(ctx.runner.pending_reboots()))
         return
 
-    log.info(
-        "Queued reboot request (reason: %s, total pending: %d)",
-        data.get("message", "reboot requested"),
-        len(ctx.runner.pending_reboots()),
-    )
+    blocked_by = reboot_requests.put_off().get("blocked_by") or []
+    log.info("Reboot deferred (reason: %s, blocked_by: %s)",
+             data.get("message", "reboot requested"), blocked_by)
+    # Only who asks now is told, in the thread that asked. A deferral is tried
+    # again at every session end, and each used to post the same notice.
+    grace_min = max(1, round(config.REBOOT_DEFER_GRACE_SECS / 60))
+    most_min = reboot_requests.longest_wait_min()
+    for ask in reboot_requests.asks(*new):
+        try:
+            await ctx.messenger.send_text(
+                ask["channel_id"],
+                f"Reboot waiting: {', '.join(blocked_by) or 'another session'} still running "
+                "on another thread. It goes ahead as soon as they finish. After "
+                f"{grace_min} min schedules and the next steps of chains wait for the "
+                f"restart, and what you send still starts. After {most_min} min the bot "
+                "restarts anyway, and what still runs goes on by itself after it. Only a "
+                "background job, a release or a merge gets longer, up to two hours.",
+                silent=True,
+            )
+        except Exception:
+            log.exception("Failed to send deferred-reboot notice")
 
 
 def _wake_schedule_at(data: dict) -> tuple[str, int] | None:

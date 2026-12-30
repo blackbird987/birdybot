@@ -568,7 +568,7 @@ async def _test_proof_line(
             def wrap(cmd: list[str]) -> list[str]:
                 return cgroups.wrap_command(cmd, scope_id, cgroups.new_scope_unit(scope_id))
         python = test_proof.find_python(
-            inst.repo_path, config.install_root(Path(config.__file__).resolve().parents[1]),
+            inst.repo_path, config.install_root(config.CHECKOUT_ROOT),
         )
         res = await asyncio.to_thread(
             test_proof.run_proof, cwd,

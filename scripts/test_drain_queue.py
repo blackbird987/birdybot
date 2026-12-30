@@ -600,7 +600,7 @@ def _query_ctx(runner, sent: list[str], **extra) -> RequestContext:
         "runner": runner, "channel_id": "111", "platform": "discord", "repo_name": "Repo",
         "user_id": "u1", "user_name": "someone", "is_owner": True, "source": "user_message",
         "owner_started": False, "pending_image_paths": ["/tmp/shot.png"],
-        "cut_off_id": None, "cut_off_told": False,
+        "cut_off_id": None, "cut_off_told": False, "started_by_person": True,
         "messenger": SimpleNamespace(send_text=send_text), **extra})
 
 

@@ -215,15 +215,31 @@ def install_root(script_root: Path) -> Path:
     return root if (root / "bot" / "__main__.py").exists() else script_root
 
 
-def read_dotenv(root: Path) -> dict[str, str]:
-    """The KEY=value pairs in *root*/.env, without importing bot.config.
+def checkout_root(code_root: Path) -> Path:
+    """The checkout *code_root* belongs to: itself, except for a kept version.
+
+    After a version that will not start, `scripts/way_back.py` runs the last good
+    one from ``<checkout>/data/way-back/<sha>/``. That folder holds code and
+    nothing else: the `.env`, the data, the git repo and everything a session is
+    pointed at are the checkout's. Read from the place alone, so there is no
+    setting that could be wrong. A build worktree stays what it is.
+    docs/design/way-back.md
+    """
+    kept = code_root.parent
+    if kept.name == "way-back" and kept.parent.name == "data":
+        return kept.parent.parent
+    return code_root
+
+
+def read_dotenv(root: Path, name: str = ".env") -> dict[str, str]:
+    """The KEY=value pairs in *root*/.env (or *name*), without importing bot.config.
 
     Plain parsing only: blank lines and ``#`` comments are skipped and one
     layer of quotes is stripped. A missing or unreadable file reads as empty.
     """
     env: dict[str, str] = {}
     try:
-        text = (Path(root) / ".env").read_text(encoding="utf-8")
+        text = (Path(root) / name).read_text(encoding="utf-8")
     except OSError:
         return env
     for line in text.splitlines():

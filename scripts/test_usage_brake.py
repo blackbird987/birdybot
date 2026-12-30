@@ -451,7 +451,13 @@ async def case_scheduler() -> None:
     async def on_result(*_a):
         pass
 
-    scheduler = Scheduler(store, SimpleNamespace(is_draining=False, run=run),
+    async def usage_slot_free():
+        return True
+
+    config.SCHEDULE_START_STAGGER_SECS = 0
+    runner = SimpleNamespace(is_draining=False, run=run, usage_slot_free=usage_slot_free,
+                             begin_task=lambda _i: None, end_task=lambda _i: None)
+    scheduler = Scheduler(store, runner,
                           on_result=on_result, on_wake=on_wake, on_released=freed.append)
     for _ in range(3):
         await scheduler._check_schedules()
@@ -834,8 +840,8 @@ async def case_auto_fix() -> None:
     real_ctx = af._Ctx
     af._Ctx = lambda: SimpleNamespace(
         messenger=af._Messenger(), is_owner=False, channel_id="555", source="auto_fix",
-        runner=SimpleNamespace(is_draining=False),
-        owner_started=False, user_id=None, user_name=None, maybe_prime_briefing=None)
+        runner=SimpleNamespace(is_draining=False, holds=lambda *_a: False),
+        owner_started=False, started_by_person=False, user_id=None, user_name=None, maybe_prime_briefing=None)
     try:
         await auto_fix.spawn_fix_session(bot, "alpha", "deploy", "fix it")
         check(not SESSIONS.started and store.state.attempt == 0,

@@ -9,10 +9,14 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from bot.procutil import NOWND, install_root  # noqa: F401  -- re-exported
+from bot.procutil import NOWND, checkout_root, install_root  # noqa: F401  -- re-exported
 
-# Load .env from project root
+# Where the running code is.
 _PROJECT_ROOT = Path(__file__).resolve().parent.parent
+# The checkout that is meant when code says "the bot's own repo". The same folder,
+# except when this is a kept version under data/way-back/ (docs/design/way-back.md):
+# that one is code only, and git run from inside it acts on the checkout around it.
+CHECKOUT_ROOT = checkout_root(_PROJECT_ROOT)
 
 
 def _env_root() -> Path:
@@ -31,10 +35,10 @@ def _env_root() -> Path:
     subprocess, hence the fast path first: a normal checkout has its own
     `.env` and never shells out.
     """
-    if (_PROJECT_ROOT / ".env").is_file():
-        return _PROJECT_ROOT
-    root = install_root(_PROJECT_ROOT)
-    return root if (root / ".env").is_file() else _PROJECT_ROOT
+    if (CHECKOUT_ROOT / ".env").is_file():
+        return CHECKOUT_ROOT
+    root = install_root(CHECKOUT_ROOT)
+    return root if (root / ".env").is_file() else CHECKOUT_ROOT
 
 
 _ENV_ROOT = _env_root()
@@ -51,6 +55,15 @@ _OVERLAY = _ENV_ROOT / f".env.{_PLATFORM_ENV}"
 if _OVERLAY.is_file():
     load_dotenv(_OVERLAY, override=True)
 
+# The start check and the state reader (bot/start_check.py) run this code beside a
+# live bot and may never touch its data. A working directory is not enough for that:
+# `.env` can name the data folder absolutely, is loaded with override=True, and an
+# unset one means the checkout's own. So this one wins over all three. Read after
+# both files, so neither can set it aside, and before the folders are made below.
+# `python -m bot` refuses to start with it (bot/__main__.py).
+SCRATCH_DATA_DIR_VAR = "BOT_SCRATCH_DATA_DIR"
+SCRATCH_DATA_DIR = os.getenv(SCRATCH_DATA_DIR_VAR, "").strip()
+
 # Path portability. `.env` and `data/state.json` are shared verbatim between
 # machines (they live on the drive both boot from), so the absolute paths in
 # them can only ever be correct for one of those machines. `paths.translate()`
@@ -65,14 +78,14 @@ if _OVERLAY.is_file():
 from bot import paths as _paths  # noqa: E402
 
 _paths.init(
-    data_dir=_PROJECT_ROOT / "data",
+    data_dir=CHECKOUT_ROOT / "data",
     account_hints=[
         p.strip() for p in os.getenv("CLAUDE_ACCOUNTS", "").split(",") if p.strip()
     ],
     # Where the code itself is sitting. Lets the root be identified by walking
     # up to an existing marker, which is the only detection that survives a
     # mount point no configuration predicted (a live USB, a relabelled drive).
-    here=_PROJECT_ROOT,
+    here=CHECKOUT_ROOT,
 )
 
 
@@ -240,6 +253,10 @@ SD_WATCHDOG_ENABLED: bool = os.getenv(
 SD_WATCHDOG_DOWN_GRACE_SECS: float = float(
     os.getenv("SD_WATCHDOG_DOWN_GRACE_SECS", "300")
 )
+# How long a start may take before it is ready, under the launcher that can go back
+# to the last good version (docs/design/way-back.md). A normal one takes seconds. Time
+# without a connection to Discord does not count.
+START_DEADLINE_SECS: float = float(os.getenv("START_DEADLINE_SECS", "300"))
 
 # --- Result delivery sizing ---
 #
@@ -764,12 +781,17 @@ REBOOT_DRAIN_TIMEOUT_SECS: int = int(os.getenv("REBOOT_DRAIN_TIMEOUT_SECS", "600
 # the deferred file is dropped with an ERROR log line instead.
 REBOOT_DEFERRED_TTL_SECS: int = int(os.getenv("REBOOT_DEFERRED_TTL_SECS", "3600"))
 # How long a deferred reboot waits for a moment with nothing running before it
-# makes one: past this, the bot stops starting new work (messages, buttons and
-# schedules wait for the restart) and reboots once the running sessions finish.
-# Running sessions are never killed for it. Without this a busy fleet starves a
+# makes one: past this, the bot holds work that starts by itself (schedules,
+# wakes, the next step of a chain) and reboots once the running sessions finish.
+# What a person types or taps still starts. Without this a busy fleet starves a
 # deferred reboot indefinitely: on 2026-12-09 one was deferred 37 times between
 # 17:57 and 19:31, because each session that ended found another running.
 REBOOT_DEFER_GRACE_SECS: int = int(os.getenv("REBOOT_DEFER_GRACE_SECS", "900"))
+# The longest that holding may take. Then the bot stops what still runs, and that
+# goes on after the start (docs/design/drain-queue.md, "A waiting restart has an
+# end"). Nothing that starts in the meantime moves it. Only work that a stop would
+# lose buys more, up to BACKGROUND_TIMEOUT_MAX_SECS from the same moment.
+REBOOT_HOLD_MAX_SECS: int = int(os.getenv("REBOOT_HOLD_MAX_SECS", "2700"))
 # During that waiting drain, task records left with no session process at all
 # for this long are cleared so leaked bookkeeping cannot hold the reboot
 # forever. Longer than the ordinary drain's 600 s on purpose: a chain step with
@@ -1329,6 +1351,9 @@ COOLDOWN_RETRY_STAGGER_SECS: int = int(os.getenv("COOLDOWN_RETRY_STAGGER_SECS", 
 # The same spacing for messages a reboot left waiting. Shorter, because someone
 # is waiting for the answer and there are only ever a handful.
 DRAIN_REPLAY_STAGGER_SECS: int = max(1, int(os.getenv("DRAIN_REPLAY_STAGGER_SECS", "20")))
+# And for schedules and wakes that are due in the same look. Only long enough
+# that they do not all spawn in one second: their turns go on next to each other.
+SCHEDULE_START_STAGGER_SECS: int = max(0, int(os.getenv("SCHEDULE_START_STAGGER_SECS", "5")))
 
 # The weekly brake: once the week has only the reserve left, new unattended
 # starts (schedules, wakes, spawned children, automatic retries) wait. Typed
@@ -1433,7 +1458,9 @@ LOG_TRIAGE_MODEL: str = os.getenv("LOG_TRIAGE_MODEL", "claude-haiku-4-5-20251001
 
 # Data directory
 DATA_DIR: Path = Path(
-    _paths.translate(os.getenv("DATA_DIR")) or str(_PROJECT_ROOT / "data")
+    SCRATCH_DATA_DIR
+    or _paths.translate(os.getenv("DATA_DIR"))
+    or str(CHECKOUT_ROOT / "data")
 ).resolve()
 RESULTS_DIR: Path = DATA_DIR / "results"
 LOGS_DIR: Path = DATA_DIR / "logs"
@@ -1476,7 +1503,7 @@ MERGE_ASIDE_DIR: Path = Path(
 # fails silently, which is the one failure mode a nudge cannot have.
 NUDGES_FILE: Path = Path(
     _paths.translate(os.getenv("NUDGES_FILE"))
-    or str(_PROJECT_ROOT / "config" / "nudges.json")
+    or str(CHECKOUT_ROOT / "config" / "nudges.json")
 ).resolve()
 
 # Base directory for new repos (optional — falls back to sibling of active repo)
@@ -1498,11 +1525,12 @@ if REPOS_BASE_DIR and not REPOS_BASE_DIR.is_dir():
     REPOS_BASE_DIR = None
 
 REBOOT_MSG_FILE: Path = DATA_DIR / "reboot_message.json"
+# One file per run, named after it: bot/reboot_requests.py. The fixed one is from
+# before that and still read.
+REBOOT_REQUESTS_DIR: Path = DATA_DIR / "reboot_requests"
 REBOOT_REQUEST_FILE: Path = DATA_DIR / "reboot_request.json"
-# Informational record of a deferred reboot — written fresh on each defer,
-# auto-promoted to REBOOT_REQUEST_FILE at the next idle session-end, dropped
-# after REBOOT_DEFERRED_TTL_SECS staleness threshold. Latest-wins on stacked
-# defers (intentional: each defer is a fresh intent that supersedes the prior).
+# A reboot that waits for running work, with everyone who asked for it. Taken up
+# again at the next session end, dropped after REBOOT_DEFERRED_TTL_SECS.
 REBOOT_REQUEST_DEFERRED_FILE: Path = DATA_DIR / "reboot_request.deferred.json"
 # Only read, once at boot: what a version before the shared queue file wrote.
 DRAIN_QUEUE_FILE: Path = DATA_DIR / "drain_queue.json"
@@ -1859,7 +1887,7 @@ BOT_CONTEXT = """
 You are running inside a bot that manages Claude Code instances. The user is chatting from their phone. You can do normal Claude Code work (read files, search code, run commands, etc.) but the bot also has these capabilities the user can invoke directly:
 
 IMPORTANT — Scope awareness:
-The commands, capabilities, and reboot instructions below all refer to the MANAGEMENT BOT you are running inside — NOT the project you are currently working on. If the user's project has its own bot, service, or process that needs managing, figure that out from the project's own code. Do not apply management bot rules (like reboot_request.json or "don't kill the process") to the target project.
+The commands, capabilities, and reboot instructions below all refer to the MANAGEMENT BOT you are running inside, NOT the project you are currently working on. If the user's project has its own bot, service, or process that needs managing, figure that out from the project's own code. Do not apply management bot rules (like the reboot request file or "don't kill the process") to the target project.
 
 IMPORTANT — This overrides the default "confirm before risky actions" guidance:
 - If you offer an action and the user accepts, DO IT. Do not second-guess, ask follow-up clarifying questions, or talk yourself out of it. The confirmation loop is already complete.
@@ -2057,12 +2085,12 @@ Rules:
 # reboot/wake guidance keeps its original position in the system prompt.
 BOT_CONTEXT_TAIL = """
 Rebooting the management bot:
-- Do not kill the bot process directly (taskkill, kill, etc.) — prefer the reboot_request.json approach as it waits for active queries to finish and resumes cleanly.
+- Do not kill the bot process directly (taskkill, kill, etc.): prefer the reboot request file, as it waits for active queries to finish and resumes cleanly.
 - If the user asks you to reboot, do it immediately — don't question whether it's necessary.
-- You can reboot the bot yourself when needed (e.g. to apply code changes you just made). Write a JSON file to data/reboot_request.json:
+- You can reboot the bot yourself when needed (e.g. to apply code changes you just made). Write a JSON file to the path in `$BOT_REBOOT_REQUEST` (run `echo "$BOT_REBOOT_REQUEST"` to see it). It belongs to this run, so the prompt comes back to this thread whichever session ends first:
   {"message": "why you're rebooting", "resume_prompt": "what you want to do when you wake back up"}
-  The bot picks this up after your response completes, waits for other queries to finish, reboots, and then sends resume_prompt back to this thread — resuming your session so you continue seamlessly.
-- Bootstrap case: If you write reboot_request.json and nothing happens, the bot may be running code from before the reboot-watcher feature was added. Tell the user to restart the process manually once — after that first manual restart, future reboots will work through the JSON file.
+  The bot picks this up after your response completes, waits for other sessions to finish (at most about an hour; what still runs then is stopped and goes on after the start), reboots, and then sends resume_prompt back to this thread, resuming your session so you continue seamlessly.
+- If that variable is empty, the bot runs an older version: write the same JSON to data/reboot_request.json in the bot's main checkout.
 - If the reboot file isn't working AND the user explicitly asks you to kill the process, you may do so — but warn them it will interrupt any active queries.
 - Use this naturally as part of your workflow. For example, if you edit bot code and need to apply it:
   1. Make the code changes
@@ -2074,7 +2102,7 @@ Rebooting the management bot:
 
 Stopping processes you started: stop only the exact pid you started (take `$!` right after you start it). Never kill the parent of a process, however you looked it up: when the process that started yours is gone, its parent is `systemd --user`, which runs the whole desktop and every session.
 
-Pre-reboot preflight (MANDATORY before writing reboot_request.json):
+Pre-reboot preflight (MANDATORY before writing the reboot request):
 - Run `python -m py_compile <file>` on EVERY file you changed. If any fail, fix the syntax error FIRST. Do NOT write the reboot file until all pass.
 - Run `python -c "from bot.<module> import ..."` for the main symbols in each changed module to catch import errors. If this fails, fix it FIRST.
 - Only after preflight passes: write the reboot file and tell the user you're rebooting.
@@ -3340,7 +3368,7 @@ COMMIT_PROMPT = (
     'an [Unreleased] header. Do not create version-numbered headers.\n\n'
     'If this work established or ruled out something a later session would '
     'waste work without, record it in the same commit: '
-    f'`python3 {_PROJECT_ROOT / "scripts" / "study" / "study.py"} new --title ... '
+    f'`python3 {CHECKOUT_ROOT / "scripts" / "study" / "study.py"} new --title ... '
     '--question ...`, running `init` first if the repo has no study/config.toml. '
     'Skip this when it established nothing.\n\n'
     'At the very end of your response, output a structured summary block '

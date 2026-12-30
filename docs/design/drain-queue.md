@@ -1,7 +1,9 @@
 # Restart queue: what waits through a reboot is never lost
 
-While the bot drains for a reboot it starts no new session. A typed message or a
-button press that arrives then is saved and runs after the restart.
+While the bot drains for a reboot it starts nothing by itself, and once it is stopping it
+starts nothing at all. A typed message or a button press it cannot start is saved and runs
+after the restart. What still starts while a reboot only waits is under "What starts while
+a restart waits".
 
 Until 2026-12-22 it was saved in `data/drain_queue.json`. Boot read that file,
 deleted it, and then awaited each replay in turn. A second restart, or Discord not
@@ -92,14 +94,40 @@ A wait of a minute gives one warning, and one line when it goes on. Shutdown can
 **The reboot note stays on disk until its resume is dispatched** (`data/reboot_message.json`,
 `dispatch_resume`). `announce_reboot` used to delete it right after starting the wait, so
 the prompt was gone when that process never got ready. It goes just before the prompt is
-sent, so a prompt is never sent twice, and only when it is still the same note: a reboot
-ordered during the wait has already written its own. A note with no thread to resume is
-removed when it is announced. After a start that never gets ready, "back online" can be
+sent, so a prompt is never sent twice. The note holds a prompt per thread and goes with the
+last of them, and a reboot ordered during the wait takes along what was not sent yet. A
+note with no thread to resume is removed when it is announced. After a start that never gets ready, "back online" can be
 said a second time.
 
 **A resume looks at the chain again once it has the thread's lock.** The usage-limit retry
 does not wait for Discord, so on a slow start it can hold the thread first and carry the
 chain on. A chain it moved, ended or paused is not resumed.
+
+## Whose request a reboot is
+
+A session asks for a reboot by writing a small file with a reason and a prompt for
+afterwards. All of them used to write the same one, and the first turn that ended took it:
+a session that asked while another one finished lost its prompt to that other thread.
+
+**Each run has a request file of its own** (`bot/reboot_requests.py`), named after the run,
+and finds the path in `$BOT_REBOOT_REQUEST`. `lifecycle.check_reboot_request` runs at the
+end of a turn and takes the file of that turn. It leaves the file of a run that is still
+going, because that session is not done. A file whose writer has ended belongs to that
+writer's thread all the same. Nothing is read from what a session prints or runs: here
+sessions often grep for that very file name, and a script that writes it would be missed.
+
+- The thread comes from the run, never from the file. Only the old fixed
+  `data/reboot_request.json` can name a thread itself. It keeps working, for a script or a
+  session that knows no other way.
+- A confined session, a guest and a reviewer without a shell get no path, not even one the
+  bot inherited. `bot/vault.py` keeps the name from being used for a stored key.
+- One request can be for several threads. The deferred file, the runner's queue and the
+  reboot note carry `requests`, one entry per thread, and after the start each thread gets
+  its own prompt. The fields next to it are those of the last asker with all prompts
+  joined, for an older version that is started on the note.
+- Each asker is told once, in its own thread, that the reboot waits.
+
+Harness: `python scripts/test_reboot_requests.py`.
 
 ## Shutdown
 
@@ -109,9 +137,70 @@ again after `stop_event.wait()` for a signal or an update. Without it a message 
 seconds started a session that was killed with the process.
 
 `hold_new_work()` also says that the stop is certain (`runner.is_stopping`). `is_draining`
-does not: it is true as well while a reboot waits for running work, which can take long,
-ends nothing and can be cancelled. What a run does with its own death goes by
-`is_stopping` only.
+does not: it is true as well while a reboot waits for running work, which can be cancelled.
+What a run does with its own death goes by `is_stopping` only.
+
+## What starts while a restart waits
+
+A reboot a session asks for waits 15 minutes for a quiet moment (`REBOOT_DEFER_GRACE_SECS`)
+and then begins to hold new work, a soft drain. Until 2026-12-30 it held everything, for as
+long as the longest run took. The owner's own messages stood in a queue for hours.
+
+`runner.holds(by_person)` is the one question, and `check_spawn_allowed(by_person)` asks it
+for a session. What a person starts goes ahead while the reboot waits
+(`ctx.started_by_person`: typed, a tapped choice or button in Discord, the app, `/bg` and
+the like). It cannot hold the reboot up, because the wait has an end. A guest is a person
+too. Work that starts by itself is held. A **forced** reboot (`/reboot`, the Reboot button)
+holds both, as before, and once the bot is stopping nothing starts, whoever asks.
+
+Every place that asks, and what it decides:
+
+- **Goes by who started it**: `query.on_text`, both starts in `step_spawn`, the plan check
+  and its apply turn, a step-back, an end card, `cut_off.goes_on`.
+- **Counts as a person**: Run now on a held entry (`taps._run_held`), Run once on a question
+  from the other machine (`peer_turns`).
+- **Always held**: due schedules and wakes (they stay due), the delivery of an answer from
+  the other machine, the judge, and the releaser of this queue. What waits in the queue
+  already waits for something else, and it is safe there through the start.
+- **Goes by `is_stopping`**: retries and rescue steps inside a run, admission, and settling
+  a released entry.
+- **Its own rule**: a deploy the owner taps forces its reboot, so it only refuses when one is
+  already in progress.
+
+**A chain the owner taps starts its first step.** After that step the chain goes on by
+itself (`ctx.chain_goes_on`), so the next one is held and `resume_interrupted_chains` runs it
+after the start. `cut_off.goes_on` reads a refused step as "the next start runs it", with the
+same question, so the two cannot disagree.
+
+## A waiting restart has an end
+
+`REBOOT_HOLD_MAX_SECS` (45 minutes) after new work was first held, everything that still
+runs is stopped and goes on after the start, also what started in that time. Nothing moves
+that moment: not a new run, not a second request, not a forced reboot late in the wait. The
+earlier rule, "running work is never killed", came from a time when a killed run was lost.
+Since v0.102.68 a run that is cut off goes on by itself, so the wait buys only convenience.
+
+**Longer, up to `BACKGROUND_TIMEOUT_MAX_SECS` (2 hours) from that same moment**, while a stop
+would lose something (`runner._would_be_lost`, looked at every 30 seconds):
+
+- A run has a background job. The CLI starts it as its own child, so it dies with the
+  session, and nothing starts it again. Two hours is the longest such a job may take.
+- A commit, done, release or resolve-merge step is going on, or git work holds a repo's lock.
+  Half a release needs somebody to look at it.
+
+A `/watch` needs no extra time. It only looks at a process that lives outside the session,
+it is stored, and the next bot goes on looking.
+
+If that question itself fails the answer is "nothing", so an error cannot make the wait
+endless. Both kinds of drain end what runs through one method, `runner._stop_for_reboot`: it
+marks the stop as planned, sets "stopping", ends the runs, gives them a moment to be written
+down as cut off, and only then clears what is left and fires the reboot.
+
+**Nobody's run is ended for a version that does not start.** Under the launcher
+`_stop_for_reboot` first asks the start check, and `app._execute_pending_reboots` asks it
+again (it remembers a pass). A no clears the requests, which ends the drain: what was held
+starts, and the askers hear why. Once "stopping" is set there is no way back, so from there on
+neither the check nor an error in the note keeps the restart from coming (`way-back.md`).
 
 ## What a stop cuts off
 
@@ -158,7 +247,11 @@ message that never started.
 
 **At most once in a row.** A run that carries on another has `continues` set
 (`cut_off.carry`). Cut off as well, it stays `stopped` and the thread says why: it may be
-what stops the bot, as it was on 2026-12-28. This also holds for a message that was sent
+what stops the bot, as it was on 2026-12-28. **The bot's own restart does not count**
+(`runner.stop_is_planned`): a long build would otherwise be over after the second reboot any
+session asks for. `Instance.crash_cut` remembers whether an ending in the line was not
+planned, and only a second such ending stops it. A signal from outside counts as unplanned,
+because a session can have sent it. The rule also holds for a message that was sent
 again in full. Later steps of a chain are new work and have their own turn. A phase and a
 release that needs a look stay paused with Continue, any other step ends its chain, as a
 failed step does.
@@ -322,9 +415,8 @@ stand still until then (`docs/design/spawn-wave-join.md`).
   `docs/design/oomd-session-scopes.md`. No real logout was tried.
 - A released message that a second drain refuses is queued again, behind later ones of
   its thread.
-- There is one reboot note. A reboot ordered while the resume prompt of the last one is
-  still undelivered overwrites it. If Discord gets ready before that process ends, the
-  older prompt is still sent, otherwise only the newer one is.
+- A run that asked for a reboot and is then cut off leaves its request on disk. The next
+  turn that ends takes it, so the bot can restart once more than needed.
 - A message that could not be saved is not retried. The sender is told to send it again.
 
 Harness: `python scripts/test_drain_queue.py`. Work that was cut off is in

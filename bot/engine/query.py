@@ -26,7 +26,6 @@ from bot.platform.formatting import (
     format_elapsed,
     queued_button_specs,
     resolver_running_button_specs,
-    running_button_specs,
     strip_verify_blocks,
 )
 from bot.engine.cmd_state import (
@@ -240,7 +239,7 @@ def _replay_entry(ctx: RequestContext, prompt: str) -> dict:
 async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # Block spawns during reboot drain. Active-session overlap is no longer
     # rejected here — the per-channel lock + Queued embed handle it visibly.
-    spawn_err = ctx.runner.check_spawn_allowed()
+    spawn_err = ctx.runner.check_spawn_allowed(ctx.started_by_person)
     if spawn_err:
         if ctx.runner.is_draining:
             saved = ctx.runner.queue_for_replay({
@@ -436,13 +435,14 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         ctx.spawn_depth_inherit = 0
     if resume_session:
         inst.session_id = resume_session
-    inst.status = InstanceStatus.RUNNING
-    inst.replay_entry = replay_entry
-    cut_off.carry(ctx, inst)
-    cut_off.forget(ctx)
-    # Words a person just sent are still in the channel. Anything else (a message
-    # that waited in a queue file, a wake) is only in this run by now.
-    ctx.store.update_instance(inst, critical=True, wait=ctx.source not in HUMAN_SOURCES)
+    async with lifecycle.starting(ctx, inst):
+        inst.status = InstanceStatus.RUNNING
+        inst.replay_entry = replay_entry
+        cut_off.carry(ctx, inst)
+        cut_off.forget(ctx)
+        # Words a person just sent are still in the channel. Anything else (a message
+        # that waited in a queue file, a wake) is only in this run by now.
+        ctx.store.update_instance(inst, critical=True, wait=ctx.source not in HUMAN_SOURCES)
 
     if resume_session:
         label = "resuming..."
@@ -465,26 +465,19 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     else:
         label = "processing..."
     escaped = ctx.messenger.escape(inst.display_id())
-    handle = await ctx.messenger.send_thinking(
-        ctx.channel_id, f"⏳ {escaped} {label}",
-        buttons=running_button_specs(inst.id),
-    )
-    if handle.get("message_id"):
-        inst.message_ids.setdefault(ctx.platform, []).append(handle.get("message_id"))
-        ctx.store.update_instance(inst)
-
-    (
-        on_progress, on_stall, heartbeat, on_recovery, on_context_reset,
-    ) = lifecycle.make_progress_callbacks(
-        ctx, inst, handle, ctx.effective_verbose,
-    )
-
+    handle = await lifecycle.first_card(ctx, inst, f"⏳ {escaped} {label}")
+    async with lifecycle.starting(ctx, inst, handle):
+        (
+            on_progress, on_stall, heartbeat, on_recovery, on_context_reset,
+        ) = lifecycle.make_progress_callbacks(
+            ctx, inst, handle, ctx.effective_verbose,
+        )
+        start_time = asyncio.get_event_loop().time()
+        # Any turn starting here retires the thread's open /choices offer: a typed
+        # message is its answer, anything else moved the conversation on.
+        await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(ctx.source))
+        ctx.runner.begin_task(inst.id, session_id=inst.session_id, channel_id=ctx.channel_id)
     heartbeat_task = asyncio.create_task(heartbeat())
-    start_time = asyncio.get_event_loop().time()
-    # Any turn starting here retires the thread's open /choices offer: a typed
-    # message is its answer, anything else moved the conversation on.
-    await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(ctx.source))
-    ctx.runner.begin_task(inst.id, session_id=inst.session_id, channel_id=ctx.channel_id)
     live_state.begin(ctx.runner, inst, ctx.channel_id)
     result = None
     finalized = False
@@ -620,7 +613,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
             # Check reboot request BEFORE end_task so it's queued when end_task
             # checks for pending reboots on idle.  Safe because check_reboot_request
             # just queues (no waiting): the actual reboot fires from end_task.
-            await lifecycle.check_reboot_request(ctx)
+            await lifecycle.check_reboot_request(ctx, inst)
             # Self-wake: schedule a thread-bound resume if this turn emitted a
             # [BOT_CMD: /wake] or /watch directive; else reset the runaway counter.
             # The raw result text is passed so the directive can be parsed, and so
