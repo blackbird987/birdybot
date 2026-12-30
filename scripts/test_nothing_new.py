@@ -109,7 +109,7 @@ def model(w: World):
     w.bot._forums.save_forum_map()
     src = source.Source(
         capture=lambda: None, store=w.store, history_file=w.dir / "history.jsonl",
-        events_file=w.dir / "events.db", pictures=None, usage=no_usage)
+        events_file=w.dir / "events.db", pictures=None, files=None, usage=no_usage)
     try:
         return src._build(capture.take(store=w.store, runner=w.runner, now=time.time(),
                                        forum_projects=w.bot._forums._forum_projects), [])

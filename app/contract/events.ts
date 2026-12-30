@@ -169,6 +169,12 @@ export interface FileInfo {
   name: string;
   /** Bytes. */
   size?: number;
+  /**
+   * There where the app can get it, from `threads/{id}/events/{event}/files/{at}`
+   * (`at` counts from 0 in `files`). `text` is one to read in the app, always as
+   * plain text. Without it there is only the name.
+   */
+  open?: "text" | "save";
 }
 
 /** Files the bot shared. The body is the caption. */

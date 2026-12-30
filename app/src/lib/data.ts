@@ -33,6 +33,8 @@ export interface AppData {
   older(id: string, before: string | null): Promise<OlderResponse | null>;
   /** Rejects with what is wrong when it can't be had, see lib/gallery.ts. */
   picture(threadId: string, place: PicturePlace): Promise<Blob>;
+  /** A file the bot sent, by its place in `files`. Rejects like `picture`. */
+  file(threadId: string, place: PicturePlace): Promise<Blob>;
   devices(): Promise<DevicesResponse>;
 }
 

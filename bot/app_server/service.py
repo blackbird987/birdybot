@@ -311,7 +311,7 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
     from bot import config
     from bot.app_server import capture
     from bot.engine import plan_usage, quiet
-    from bot.store import history, picture_store
+    from bot.store import file_store, history, picture_store
 
     def look() -> capture.Capture:
         return capture.take(
@@ -323,7 +323,8 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
                     events_file=config.EVENT_LOG_FILE, usage=plan_usage.get_plan_usage,
                     # The one the bot writes to, because reading has to know when
                     # it puts a small one in the place of an old one.
-                    pictures=picture_store.current() or picture_store.PictureStore(config.PICTURES_DIR))
+                    pictures=picture_store.current() or picture_store.PictureStore(config.PICTURES_DIR),
+                    files=file_store.current() or file_store.FileStore(config.FILES_DIR))
     push = Pusher(config.APP_PUSH_KEY_FILE)
     return AppServer(
         access=access, source=source, inbox=inbox,

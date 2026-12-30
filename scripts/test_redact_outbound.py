@@ -339,22 +339,22 @@ async def adapter_checks() -> None:
     await m.send_file("c", str(blobby), "dump.bin")
     check(ch.sent[-1].kw["_bytes"][0] == blobby.read_bytes(), "an unknown binary file passes untouched")
 
-    import bot.discord.adapter as adapter_mod
+    from bot.platform import outgoing
     big = _TMP / "big.out"
     big.write_text(("x" * 99 + "\n") * 1000 + "k " + HEX + "\n", encoding="utf-8")
-    old_max = adapter_mod._TEXT_UPLOAD_MAX
-    adapter_mod._TEXT_UPLOAD_MAX = 200_000
+    old_max = outgoing.TEXT_MAX
+    outgoing.TEXT_MAX = 200_000
     try:
         await m.send_file("c", str(big), "big.out")
         up = ch.sent[-1].kw["_bytes"][0]
         check(HEX.encode() not in up, "unknown-suffix text past the sniff sample is filtered")
-        adapter_mod._TEXT_UPLOAD_MAX = 50_000
+        outgoing.TEXT_MAX = 50_000
         await m.send_file("c", str(big), "big.out")
         up = ch.sent[-1].kw["_bytes"][0]
         check(b"cut here by the bot" in up and len(up) < 60_000,
               "an oversized text file is cut, never sent unfiltered")
     finally:
-        adapter_mod._TEXT_UPLOAD_MAX = old_max
+        outgoing.TEXT_MAX = old_max
 
 
 asyncio.run(adapter_checks())

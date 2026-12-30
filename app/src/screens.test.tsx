@@ -612,7 +612,7 @@ describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
   const broken: AppData = {
     every: null, now: () => NOW, home: down, repo: down, latest: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
-    devices: down, picture: down, older: down,
+    devices: down, picture: down, file: down, older: down,
   };
   const row = { card: "stations", row: "station-1" };
   it.each([

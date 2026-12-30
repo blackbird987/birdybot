@@ -27,6 +27,8 @@ const OLDER_TIMEOUT = 30_000;
 const PUSH_TIMEOUT = 30_000;
 /** A large one over a slow line, and one that the bot first has to get from Discord. */
 const PICTURE_TIMEOUT = 90_000;
+/** One of 25 MB over a phone's connection. */
+const FILE_TIMEOUT = 300_000;
 /** Answers to keep, so the server can say that nothing changed. */
 const KEEP = 24;
 /** The Date header counts in whole seconds, so less than this is no difference. */
@@ -215,6 +217,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const from = typeof event === "string" ? `older/${event}` : `events/${event}/pictures`;
         const path = `threads/${threadId}/${from}/${at}`;
         const response = await askAsDevice(path, { cache: "default" }, PICTURE_TIMEOUT);
+        if (!response.ok) throw await refusal(response);
+        return response.blob();
+      },
+      async file(threadId, { event, at }) {
+        const response = await askAsDevice(`threads/${threadId}/events/${event}/files/${at}`, {}, FILE_TIMEOUT);
         if (!response.ok) throw await refusal(response);
         return response.blob();
       },

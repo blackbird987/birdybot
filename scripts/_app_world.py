@@ -29,7 +29,7 @@ from types import SimpleNamespace
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
-from bot.app_server.events import Page, PictureRef
+from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Settings, Start, State, Stayed, ToClose, Who,
@@ -48,6 +48,7 @@ from bot.engine.plan_usage import AccountUsage
 from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
 from bot.store import event_log
+from bot.store.file_store import FileStore
 from bot.store.picture_store import PictureStore
 from bot.store.records import DeployState
 from bot.store.state import StateStore
@@ -72,6 +73,7 @@ class Stage:
         self.history_file = folder / "history.jsonl"
         self.log_file = folder / "events.db"
         self.pictures = PictureStore(folder / "pictures")
+        self.files = FileStore(folder / "files")
         self.usage: list[AccountUsage] = []
         self.desk = capture.Desk()   # what the Discord layer would say of itself
         self._ids = 0
@@ -102,6 +104,7 @@ class Stage:
             over()
         event_log.stop()
         self.pictures.stop()
+        self.files.stop()
         live_state._entries.clear()
         self._nobody_waits()
         config.USAGE_QUEUE_FILE, config.VAULT_DIR = self._old_queue, self._old_vault
@@ -217,6 +220,10 @@ class Stage:
         """``data.pictures`` of an event: a copy of each, with its place in the event."""
         return [kept.data(at) for at, data in pictures if (kept := self.pictures.keep(data))]
 
+    def keep_files(self, *files: tuple[int, bytes]) -> list[dict]:
+        """``data.copies``, the same for files that are no picture."""
+        return [kept.data(at) for at, data in files if (kept := self.files.keep(data))]
+
     def track(self, *ids: str) -> None:
         self.runner.tracked_ids |= frozenset(ids)
 
@@ -300,7 +307,7 @@ class Stage:
 
     def source(self, world_secs: float = 0.0) -> Source:
         return Source(capture=self.look, store=self.store, history_file=self.history_file,
-                      events_file=self.log_file, usage=self.read_usage, pictures=self.pictures,
+                      events_file=self.log_file, usage=self.read_usage, pictures=self.pictures, files=self.files,
                       world_secs=world_secs)
 
 
@@ -372,7 +379,7 @@ class Postbox:
         self._acts: set[asyncio.Task] = set()
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
-        self.asked: list[tuple[str, PictureRef | str]] = []        # each time it was asked
+        self.asked: list[tuple[str, FileRef | str]] = []        # each time it was asked
         self.discord_down = False
         # What was said in a thread before the log, oldest first.
         self.old: dict[str, list[OldMessage]] = {}
@@ -502,7 +509,7 @@ class Postbox:
         steering.change(message, text)
         return SENT
 
-    async def picture(self, tid: str, ref: PictureRef) -> bytes | None:
+    async def attachment(self, tid: str, ref: FileRef) -> bytes | None:
         self.asked.append((tid, ref))
         await asyncio.sleep(0)
         if self.discord_down:
@@ -1148,6 +1155,33 @@ def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
                           (4, png(1000, 700, clay))))
     s.say(tid, "result", "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
           20 * MIN, message_id=s.id_at(20 * MIN), status="completed")
+
+
+A_LOG = "09:14:02 warp 12 set\n09:14:40 tension 1.8 N\n09:15:11 thread broke at row 212\n"
+A_DIFF = "--- a/pattern.txt\n+++ b/pattern.txt\n@@ -1,2 +1,2 @@\n-over two, under two\n+over two, under one\n row 213\n"
+A_PAGE = "<!doctype html><title>Report</title><script>alert(1)</script><p>Row 212</p>"
+
+
+def with_files(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
+    """One more project, with files that came out of a session. One is from
+    before the bot kept copies."""
+    s.project("loom", "Weaving patterns, one row at a time.")
+    tid = t["files"] = s.thread("loom", "The thread breaks at row 212", 2 * DAY, turn=10 * MIN, human=40 * MIN)
+    before = s.id_at(2 * DAY)
+    inbox.in_discord[before, 0] = b"row,tension\n211,1.7\n212,2.6\n"
+    s.say(tid, "file", "The tension of last week", 2 * DAY, message_id=before, message_ids=[before],
+          files=[{"name": "tension.csv", "size": 27}])
+    s.say(tid, "inbound", "Why does it break there every time?", 40 * MIN, actor="owner", source="user_message",
+          message_id=s.id_at(40 * MIN), message_ids=[s.id_at(40 * MIN)])
+    posted = s.id_at(12 * MIN)
+    s.say(tid, "file", "The log, the change and the report", 12 * MIN, message_id=posted, message_ids=[posted],
+          files=[{"name": "loom.log", "size": len(A_LOG)}, {"name": "pattern.diff", "size": len(A_DIFF)},
+                 {"name": "report.html", "size": len(A_PAGE)}, {"name": "row-212.png", "size": 8_211},
+                 {"name": "pattern.zip", "size": 11}],
+          copies=s.keep_files((0, A_LOG.encode()), (1, A_DIFF.encode()), (2, A_PAGE.encode()), (4, b"PK\x03\x04\x00\xff\xfe\x00abc")),
+          pictures=s.keep((3, png(800, 500, (120, 90, 60)))))
+    s.say(tid, "result", "The tension jumps at row 212. The pattern goes over one thread too many there, and the change takes that out.",
+          10 * MIN, message_id=s.id_at(10 * MIN), status="completed")
 
 
 def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:

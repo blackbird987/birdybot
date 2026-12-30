@@ -21,8 +21,8 @@ that shows these pages has a note of its own (`shells.md`).
 - `offers.py`: what can be done now about a session or an item. Pure. The server asks
   it to show a button and the inbox asks it again when one is tapped.
 - `history.py`, `events.py`, `branches.py`, `text.py`: the readers and the filter.
-- `pictures.py`: the bytes of a picture in a conversation, from the bot's own copy or once
-  from Discord.
+- `pictures.py`: the bytes of a picture or a file in a conversation, from the bot's own copy
+  or once from Discord.
 - `older.py` with `bot/discord/older.py`: what was said before the event log was there.
 - `live_page.py`: what a project itself puts out (`live-page.md`). Not the runs that
   are going on, those are `live` in a thread.
@@ -421,6 +421,10 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Send documents and code** (2026-12-30): they could give a session files to work with, and
   words could do that already. A file goes past the check for keys and is read by the session,
   the bot itself never runs or opens one.
+- **Read the files a session sent** (2026-12-30): logs, diffs, transcripts and reports, on
+  top of the conversation they could read already. Keys the bot knows are out of the texts, as
+  in Discord. A PDF or a zip is handed over as it is. What the owner uploaded cannot be
+  fetched, and a file on the bot's machine that was never sent cannot either.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
 
@@ -799,6 +803,26 @@ events have one, with width and height when they are known, so the app keeps the
    hour. When Discord cannot be reached it is 503, and the app tries again on a tap.
 5. **Reading and shrinking never meet**: see `event-log.md`, "Pictures".
 
+## Files in a conversation: rules that must hold
+
+`GET /api/v1/threads/{id}/events/{event}/files/{at}`, for what the bot sent that is not a
+picture. The page of a thread says per file whether it opens in the app (`open: "text"`),
+can only be saved (`"save"`), or is just a name (no `open`).
+
+1. **By thread, event and place, with the token**, like a picture. The path has no name in it
+   and the answer has no name or id of the copy either: the app names the download itself.
+2. **Two types and no others**: `text/plain` and `application/octet-stream`, always with
+   `nosniff`, `Content-Disposition: attachment` and `no-store`. A file never says what it is, so
+   a page or a drawing with a script in it cannot run on the app's own address.
+3. **What opens is text, shown as text.** Markdown and diffs too. HTML, SVG and XML can only be
+   saved, also when their name says `.txt` and also when they came from a session of the owner's.
+4. **A text is filtered again on the way out** (`file_store.read`), with the keys of now.
+5. **From before the copies, Discord is asked once**, with the same road, limits and answers as
+   for a picture (rule 4 above). What a person uploaded, and what was said before the event
+   log, is a name and nothing to tap.
+6. **Saving needs a browser.** The installed apps are a window without downloads, so there the
+   app says to open the bot in the browser. Reading and copying a text work there too.
+
 ## Https
 
 A browser gives a page the microphone only on a secure page, so voice needs https. The
@@ -937,8 +961,9 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 ## Known limits
 
 - The plain address has no microphone and no pings, and no address works offline.
-- Whether a ping shows on the owner's phone, and whether the app is in its share menu, only
-  that phone can say. A phone's policy may let a ping in and hide it.
+- A ping shows on the owner's phone (they said so on 2026-12-30). Whether the app is in its
+  share menu only that phone can say, and sending what was shared waits for that answer. On
+  another phone a policy may let a ping in and hide it.
 - A ping comes 10 to 20 seconds after an answer, and up to a minute later right after a restart.
 - A notification of something that was answered on another device stays until the next ping
   or until the app opens. Only reading it on another device does not take it away at all,
@@ -967,8 +992,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   Discord. Tapping them there only says that it is merged already.
 - A chain that is paused keeps its branch out of the app, because merging past it skips
   what it was still going to check. The app offers to continue the chain or to close.
-- Not in the app: Steer (Stop does it, and the message that waits is next), slash commands
-  and search.
+- Not in the app: slash commands and search. What else is only in Discord, and which build
+  takes it, is the list in `scripts/test_app_parity.py`.
 - Only in Discord: logging in a Claude account (`/auth`), the first device, and getting
   back in after the last one is lost (`/app pair`).
 - The card of an update and the one of a parked run stay as they are in Discord after a tap
@@ -988,6 +1013,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   shows the message, on home and on the project, and at once when it is opened again or an
   answer to it was refused. It then says "not sent" with the reason and keeps the words,
   the clips and Try again. While no such page is open, nothing tells the owner.
+- A file the owner sent along cannot be opened from the conversation, only its name is there.
+- The installed apps cannot save a file. Reading and copying a text work there.
+- A PDF, a Word file or a zip a session sends is not looked into, so a key in it is not hidden
+  (the same as in Discord).
 - A picture from before the bot kept copies has no width and height, so the page can move
   once when it comes in. One that is gone from Discord too shows as "No picture".
 - The bot does not look into a picture, so a key on a screenshot is not held (the same as in
@@ -997,7 +1026,6 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - Voice needs the https address and a page that stays on the screen: a phone that locks
   or a call ends the clip, and what was said until then is kept.
 - Clips that were not sent are in the browser of that one device.
-- The app sends no slash commands, and no files other than pictures. Text that starts with a slash
-  is treated like the same text typed in Discord.
+- The app sends no slash commands. Text that starts with a slash is treated like the same text typed in Discord.
 - The ids of a copy are kept for 90 days, 2,000 at most. After that a copy reads as
   the bot's own message.

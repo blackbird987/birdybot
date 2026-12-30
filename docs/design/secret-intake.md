@@ -220,10 +220,11 @@ exit point. Harness: `scripts/test_redact_outbound.py`.
 
 - **One exit point.** Every `DiscordMessenger` send and edit redacts: text, cards,
   embeds (title, description, fields, footer), the thinking card and uploads. A text
-  upload (`.md .txt .log .diff .patch .json .html .csv`, or a file that decodes as
+  upload (`bot/platform/outgoing.py`: `.md .txt .log .diff .patch .json .html .csv`, or a file that decodes as
   UTF-8) goes up redacted from memory under the same name; the file on disk is never
   changed, a text file past 25 MB is cut and never sent unfiltered, and binary
-  files pass untouched. The few direct sends that skip the
+  files pass untouched. The copy the own app shows goes through the same function, and once
+  more when it is asked for (`event-log.md`, "Files"). The few direct sends that skip the
   adapter are listed, with the reason for each, in the comment at the top of
   `bot/discord/adapter.py`. The older per-call-site `redact_secrets` calls stay; the
   filter is idempotent.

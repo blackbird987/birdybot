@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
 from bot.app_server.capture import Desk
-from bot.app_server.events import PictureRef
+from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
 from bot.pictures import Kind
 
@@ -281,8 +281,8 @@ class Inbox(Protocol):
         that is being opened and for what is about no session, None when nothing
         with this id is known."""
 
-    async def picture(self, thread_id: str, ref: PictureRef) -> bytes | None:
-        """A picture out of a message in Discord, or None when it is not there
+    async def attachment(self, thread_id: str, ref: FileRef) -> bytes | None:
+        """A picture or a file out of a message in Discord, or None when it is not there
         any more. Raises when Discord could not be asked."""
 
     async def older(self, thread_id: str, before: int) -> OldPage:

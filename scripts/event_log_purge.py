@@ -13,13 +13,15 @@ up in the shell history and in the process list. Store it first (paste it in a
 thread, or ``/secret add``) and name it here. No value is ever printed.
 
 What it does: empties the text of each event, keeps its place in the thread
-(id, time, kind, message id), removes the bot's copies of its pictures, notes the
+(id, time, kind, message id), removes the bot's copies of its pictures and files, notes the
 removal as a ``removed`` event, rewrites the file so the old bytes are gone from
 it, and then looks for the value in the raw files. It can be run again: an
 interrupted run is finished by the next one.
 
-A key that is only visible in a picture is not found by name: nothing here reads
-pictures. Give the event's id for that one.
+With a name it also looks inside the copies of files the bot sent, and an event
+whose file holds the value is emptied like the others. A copy that no event names
+any more goes too. A key that is only visible in a picture, or in a file that is
+no text, is not found by name. Give the event's id for that one.
 
 Exit 0 done, 1 not confirmed, 2 refused (nothing changed), 3 something is left:
 read the message. Limits, and what else may hold a copy: the "Purge" section of
@@ -61,7 +63,8 @@ KEPT_KEYS = frozenset({
     "silent", "state", "status", "shape", "origin", "prompt", "untrusted", "unattributed",
     "test_webhook", "stale", "text_unchanged", "dropped", "events", "count", "purged",
 })
-PICTURES = "pictures"  # the folder next to the log (config.PICTURES_DIR)
+PICTURES = "pictures"  # the folders next to the log (config.PICTURES_DIR, config.FILES_DIR)
+FILES = "files"
 LISTED_IDS = 100    # ids named in the ``removed`` event; the count is always there
 SHOWN = 50          # lines printed before the question
 CHUNK = 1 << 20
@@ -69,8 +72,8 @@ CHUNK = 1 << 20
 CLOSING = """\
 Also check, because this only cleaned the event log:
 - Revoke or replace the key anyway. The disk is btrfs, so old blocks and snapshots can outlive this.
-- A search index over the log, and the copy a phone keeps, need clearing too. A phone can hold a picture for a day.
-- A key in a picture is not found by its name. If it was in a screenshot, run this again with --event for that one.
+- A search index over the log, and the copy a phone keeps, need clearing too. A phone can hold a picture for a day, and a file it saved for good.
+- A key in a picture, or in a file that is no text, is not found by its name. If it was in a screenshot, run this again with --event for that one.
 - Not touched: the bot's logs, saved results, session transcripts, and Discord itself.
 - Do this before /secret forget, and before storing a new value under the same name. After that only --event can reach what is left."""
 
@@ -119,9 +122,15 @@ def _is_purged(row: sqlite3.Row) -> bool:
     return not row["body"] and (_parsed(row["data"]) or {}).get("purged") is True
 
 
+def _files_that_hold(folder: Path, value: str) -> frozenset[str]:
+    """The ids of the copies of files with the value in them."""
+    return frozenset(p.stem for p in (folder.iterdir() if folder.is_dir() else ())
+            if not p.name.startswith(".") and p.is_file() and _file_holds(p, value))
+
+
 def _matches(conn: sqlite3.Connection, holds: Callable[[str], bool],
-             event: int | None) -> list[sqlite3.Row]:
-    """The rows to empty, without their text."""
+             event: int | None, files: frozenset[str] = frozenset()) -> list[sqlite3.Row]:
+    """The rows to empty, without their text. ``files``: copies that hold it."""
     if event is not None:
         row = conn.execute("SELECT * FROM events WHERE id = ?", (event,)).fetchone()
         if row is None:
@@ -129,7 +138,7 @@ def _matches(conn: sqlite3.Connection, holds: Callable[[str], bool],
         found = [] if _is_purged(row) else [row["id"]]
     else:
         found = [r["id"] for r in conn.execute("SELECT id, body, data FROM events ORDER BY id")
-                 if _holds(r, holds)]
+                 if _holds(r, holds) or not files.isdisjoint(_copy_ids(r["id"], r["data"], "copies"))]
     return [conn.execute("SELECT id, ts, thread_id, kind FROM events WHERE id = ?", (i,)).fetchone()
             for i in found]
 
@@ -147,25 +156,25 @@ def _matcher(forms: list[str]) -> Callable[[str], bool]:
     return lambda text: any(m(text) for m in matchers)
 
 
-def _found_in_files(db: Path, value: str) -> list[str]:
-    """Names of the raw files that still hold the value."""
+def _file_holds(path: Path, value: str) -> bool:
     # latin-1 maps every byte to one character, so the same rule works on bytes.
     raw = [f.encode("utf-8", "replace").decode("latin-1") for f in _forms(value)]
     holds = _matcher(raw)
     overlap = max(map(len, raw)) + 2
-    hits = []
-    for path in (db, *(Path(f"{db}{end}") for end in ("-wal", "-shm", "-journal"))):
-        if not path.exists():
-            continue
-        with path.open("rb") as f:
-            tail = ""
-            while chunk := f.read(CHUNK):
-                text = tail + chunk.decode("latin-1")
-                if holds(text):
-                    hits.append(path.name)
-                    break
-                tail = text[-overlap:]
-    return hits
+    with path.open("rb") as f:
+        tail = ""
+        while chunk := f.read(CHUNK):
+            text = tail + chunk.decode("latin-1")
+            if holds(text):
+                return True
+            tail = text[-overlap:]
+    return False
+
+
+def _found_in_files(db: Path, value: str) -> list[str]:
+    """Names of the raw files that still hold the value."""
+    return [path.name for path in (db, *(Path(f"{db}{end}") for end in ("-wal", "-shm", "-journal")))
+            if path.exists() and _file_holds(path, value)]
 
 
 # --- Changing -----------------------------------------------------------------
@@ -208,18 +217,23 @@ def _open_alone(db: Path) -> sqlite3.Connection:
     return conn
 
 
-def _picture_ids(data: str) -> list[str]:
-    """The ids of the bot's own copies, as the event names them."""
-    named = (_parsed(data) or {}).get("pictures")
-    return [str(p["id"]) for p in named if isinstance(p, dict) and "id" in p] if isinstance(named, list) else []
+def _copy_ids(event: int, data: str, of: str) -> list[str]:
+    """The ids of the bot's own copies, as the event names them, and the ones it
+    has for a file that was fetched later. ``of``: ``pictures`` or ``copies``."""
+    from bot.store.event_copies import fetched_id
+
+    parsed = _parsed(data) or {}
+    named, files = parsed.get(of), parsed.get("files")
+    return ([str(p["id"]) for p in named if isinstance(p, dict) and "id" in p] if isinstance(named, list) else []) + [
+        fetched_id(event, at) for at in range(len(files) if isinstance(files, list) else 0)]
 
 
 def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str], bool],
-                secret: str | None, pictures: Path) -> int:
-    """One transaction: all of it or none, the trigger included. The pictures go
+                secret: str | None, data_dir: Path) -> int:
+    """One transaction: all of it or none, the trigger included. The copies go
     before the event forgets their ids, so a file that stays stops all of it and
     the next run finds it again. How many went."""
-    from bot.store import event_log, picture_store
+    from bot.store import event_copies, event_log
 
     gone = 0
     note: dict = {"count": len(ids)}
@@ -232,7 +246,8 @@ def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str],
         conn.execute("DROP TRIGGER events_no_update")
         for i in ids:
             data = conn.execute("SELECT data FROM events WHERE id = ?", (i,)).fetchone()["data"]
-            gone += picture_store.remove_of_event(pictures, i, _picture_ids(data))
+            for folder, of in ((PICTURES, "pictures"), (FILES, "copies")):
+                gone += event_copies.remove_of_event(data_dir / folder, i, _copy_ids(i, data, of))
             conn.execute("UPDATE events SET body = '', data = ? WHERE id = ?",
                          (_reduced(data, holds), i))
         conn.execute(event_log.NO_UPDATE_TRIGGER)
@@ -292,7 +307,8 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: boo
 
     with contextlib.closing(_open_alone(db)) as conn:
         try:
-            rows = _matches(conn, holds, event)
+            files = _files_that_hold(db.parent / FILES, value) if value is not None else frozenset()
+            rows = _matches(conn, holds, event, files)
             print(f"{len(rows)} event(s) to empty")
             for r in rows[:SHOWN]:
                 when = datetime.fromtimestamp(r["ts"]).strftime("%Y-%m-%d %H:%M")
@@ -304,13 +320,13 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: boo
                 return DECLINED
             conn.execute("PRAGMA secure_delete = ON")
             if rows:
-                gone = _empty_rows(conn, [r["id"] for r in rows], holds, secret, db.parent / PICTURES)
+                gone = _empty_rows(conn, [r["id"] for r in rows], holds, secret, db.parent)
                 if gone:
-                    print(f"{gone} picture(s) removed")
+                    print(f"{gone} picture(s) or file(s) removed")
         except sqlite3.Error as e:
             raise Refused(f"The log could not be changed ({e}). No text was removed.") from None
         except OSError as e:
-            raise Refused(f"A picture could not be removed ({type(e).__name__}). "
+            raise Refused(f"A picture or file could not be read or removed ({type(e).__name__}). "
                           "No text was removed. Run this again.") from None
         try:
             # With nothing to empty as well: that finishes an interrupted run.
@@ -320,6 +336,15 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: boo
             print(f"The events are emptied, but the file still holds old copies ({e}). "
                   "Run this again.", file=sys.stderr)
             return LEFT_OVER
+    if value is not None and (alone := _files_that_hold(db.parent / FILES, value)):
+        # Its event was emptied before, or was never written.
+        for path in (db.parent / FILES).iterdir():
+            if path.stem in alone:
+                with contextlib.suppress(OSError):
+                    path.unlink()
+        left += len(_files_that_hold(db.parent / FILES, value))
+        print(f"{len(alone)} file(s) that belong to no event removed" if not left else
+              "A copy of a file could not be removed.")
     # Only now: opening and closing the file by hand drops SQLite's lock on it.
     files = _found_in_files(db, value) if value is not None else []
     if left or files:

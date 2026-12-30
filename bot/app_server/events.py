@@ -26,7 +26,7 @@ from urllib.parse import quote
 from bot.pictures import KINDS
 from bot.platform.redact import redact_secrets
 from bot.store.event_log import SCHEMA_VERSION
-from bot.store.picture_store import fetched_id
+from bot.store.event_copies import fetched_id
 
 TIMEOUT_SECS = 5.0
 # The verdict on a run (bot/engine/nothing_new.py), and the runs it is about.
@@ -43,6 +43,12 @@ _SENT = _SPOKEN | {"file"}
 _FIRST_ONES = 50
 # What an event calls a picture when the bot has no copy that says so.
 _PICTURE_ENDINGS = frozenset({".jpeg", *(f".{kind}" for kind in KINDS)})
+# What the app opens as plain text. Not a page or a drawing: what is worth seeing
+# of those is not how they are written. Those can be saved, like everything else.
+_READ_ENDINGS = frozenset({
+    ".md", ".txt", ".log", ".diff", ".patch", ".json", ".jsonl", ".csv", ".yaml", ".yml", ".toml",
+    ".py", ".sh", ".js", ".ts", ".tsx", ".css", ".sql", ".ini", ".cfg", ".cs", ".rs", ".go", ".java",
+})
 _COLUMNS = "id, ts, thread_id, kind, actor, source, message_id, instance_id, body, data"
 
 
@@ -108,8 +114,8 @@ class Begin:
 
 
 @dataclass(frozen=True)
-class PictureRef:
-    """One picture of one event, and what is needed to find it."""
+class FileRef:
+    """One picture or other file of one event, and what is needed to find it."""
     event_id: int
     at: int
     ts: float
@@ -156,9 +162,10 @@ def _names(kind: str, facts: dict) -> list[str]:
     return [str(facts["image"])] if kind == "card" and facts.get("image") else []
 
 
-def _copies(facts: dict, count: int) -> dict[int, dict]:
-    """The copies the log names, by their place."""
-    kept = facts.get("pictures")
+def _copies(facts: dict, count: int, of: str = "pictures") -> dict[int, dict]:
+    """The copies the log names, by their place. ``of``: ``copies`` has those of
+    the files that are no picture."""
+    kept = facts.get(of)
     return {p["at"]: p for p in (kept if isinstance(kept, list) else [])
             if isinstance(p, dict) and isinstance(p.get("at"), int) and 0 <= p["at"] < count}
 
@@ -182,6 +189,25 @@ def _pictures(kind: str, facts: dict, message_id: str | None) -> list[dict]:
     return found
 
 
+def _files(facts: dict, shown: list[dict], message_id: str | None) -> list[dict]:
+    """``FileInfo`` for each file the bot sent. ``open`` says what the app can do
+    with one: nothing for a picture, which is shown, and nothing for one that never
+    got to Discord and has no copy either."""
+    files = [f for f in facts["files"] if isinstance(f, dict)]
+    copies = _copies(facts, len(files), "copies")
+    seen = {p["at"] for p in shown}
+    found = []
+    for at, file in enumerate(files):
+        name = file_name(file.get("name") or "")
+        copy = copies.get(at)
+        info = {k: v for k, v in file.items() if k != "open"} | {"name": name}
+        if at not in seen and (copy or message_id):
+            reads = PurePosixPath(name.lower()).suffix in _READ_ENDINGS and (copy or {}).get("kind") != "bin"
+            info["open"] = "text" if reads else "save"
+        found.append(info)
+    return found
+
+
 def public_event(row: tuple) -> dict:
     """One row the way ``ThreadEvent`` in app/contract/events.ts has it."""
     id_, ts, thread_id, kind, actor, source, message_id, instance_id, body, data = row
@@ -195,8 +221,8 @@ def public_event(row: tuple) -> dict:
     if facts.get("image"):
         facts["image"] = file_name(facts["image"])
     if kind == "file" and isinstance(facts.get("files"), list):
-        facts["files"] = [{**f, "name": file_name(f.get("name") or "")}
-                          for f in facts["files"] if isinstance(f, dict)]
+        facts["files"] = _files(facts, shown, message_id)
+    facts.pop("copies", None)
     return {
         "id": id_, "ts": ts, "thread_id": thread_id, "kind": kind, "actor": actor,
         "source": source, "message_id": message_id, "instance_id": instance_id,
@@ -288,8 +314,15 @@ class EventReader:
             ids.update(str(id_) for id_ in (message_id, *(more if isinstance(more, list) else [])) if id_)
         return Begin(first[0] if first else None, frozenset(ids))
 
-    def picture(self, thread_id: str, event_id: int, at: int) -> PictureRef | None:
+    def picture(self, thread_id: str, event_id: int, at: int) -> FileRef | None:
         """The picture in this place of this event, if that is in this thread."""
+        return self._ref(thread_id, event_id, at, "pictures")
+
+    def file(self, thread_id: str, event_id: int, at: int) -> FileRef | None:
+        """The same for a file the bot sent that is no picture."""
+        return self._ref(thread_id, event_id, at, "copies")
+
+    def _ref(self, thread_id: str, event_id: int, at: int, of: str) -> FileRef | None:
         with self._open() as conn:
             row = conn.execute("SELECT ts, kind, message_id, data FROM events WHERE id = ? AND thread_id = ?",
                                (event_id, thread_id)).fetchone()
@@ -297,13 +330,19 @@ class EventReader:
             return None
         ts, kind, message_id, data = row
         facts = _json(data)
-        if not any(p["at"] == at for p in _pictures(kind, facts, message_id)):
+        shown = _pictures(kind, facts, message_id)
+        if of == "pictures":
+            there = any(p["at"] == at for p in shown)
+        else:
+            files = _files(facts, shown, message_id) if kind == "file" and isinstance(facts.get("files"), list) else []
+            there = at < len(files) and "open" in files[at]
+        if not there:
             return None
-        copy = _copies(facts, at + 1).get(at, {})
+        copy = _copies(facts, at + 1, of).get(at, {})
         sent = facts.get("message_ids")
         ids = [str(id_) for id_ in sent] if isinstance(sent, list) else []
-        return PictureRef(event_id, at, ts, tuple(filter(None, (copy.get("id"), fetched_id(event_id, at)))),
-                          tuple(ids or filter(None, [message_id])), kind == "card")
+        return FileRef(event_id, at, ts, tuple(filter(None, (copy.get("id"), fetched_id(event_id, at)))),
+                       tuple(ids or filter(None, [message_id])), kind == "card")
 
     def page(self, thread_id: str, *, after: int | None = None, before: int | None = None,
              limit: int = 100) -> Page:

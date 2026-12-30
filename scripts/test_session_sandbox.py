@@ -574,6 +574,8 @@ def test_event_log_denied() -> None:
           and config.EVENT_LOG_FILE.parent.name == "data", config.EVENT_LOG_FILE)
     check("and so do the pictures", config.PICTURES_DIR.name == "pictures"
           and config.PICTURES_DIR.parent == config.EVENT_LOG_FILE.parent, config.PICTURES_DIR)
+    check("and the other files", config.FILES_DIR.name == "files"
+          and config.FILES_DIR.parent == config.EVENT_LOG_FILE.parent, config.FILES_DIR)
 
     # HOME is TMP here, so the second one is a data folder outside home.
     outside = Path(tempfile.mkdtemp(prefix="sbx-data-"))

@@ -1470,6 +1470,8 @@ STATE_FILE: Path = DATA_DIR / "state.json"
 EVENT_LOG_FILE: Path = DATA_DIR / "events.db"
 # The bot's own copies of the pictures those events name (bot/store/picture_store.py).
 PICTURES_DIR: Path = DATA_DIR / "pictures"
+# And of the other files it sent (bot/store/file_store.py).
+FILES_DIR: Path = DATA_DIR / "files"
 EVENT_LOG_ENABLED: bool = os.getenv("EVENT_LOG_ENABLED", "1").strip().lower() not in ("0", "false", "no", "off")
 # The own app's server (bot/app_server/). It listens on this machine's tailnet
 # address and on 127.0.0.1 (for `tailscale serve`), and only while a device is

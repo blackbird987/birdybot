@@ -532,6 +532,13 @@ field. `scripts/test_branched_from.py`
   the address says which one, so Back closes it.
 - A picture that is gone says so in its place, and does not send anybody to Discord.
 
+**Files a session sent** (`app/src/components/sent-files.tsx`)
+
+- A text opens over the page, as plain text with its own scroll, with "Copy all of it" and
+  "Save". A very long one shows its first 200,000 characters and says so; copying and saving
+  take all of it. Anything else has only "Save".
+- The installed apps cannot save a file, so there it says to open the bot in the browser.
+
 **Older messages** (`app/src/lib/older.ts`)
 
 - What was said before the log began is read when the owner asks, 50 at a time, above what

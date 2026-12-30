@@ -60,13 +60,13 @@ export interface NotThere {
   why: string;
 }
 
-/** Why a picture is not shown, made to be read. */
-export function whyNotThere(error: unknown): NotThere {
+/** Why a picture or a file is not there, made to be read. `otherwise`: what to say when the bot says nothing. */
+export function whyNotThere(error: unknown, otherwise = "This picture could not be loaded."): NotThere {
   if (error instanceof Refused) {
     const gone = error.status === 404 || error.status === 410;
     if (error.said !== null && (gone || error.status === 503)) return { gone, why: error.said };
   }
-  return { gone: false, why: "This picture could not be loaded." };
+  return { gone: false, why: otherwise };
 }
 
 /** It came, and it is not something the browser can draw. */

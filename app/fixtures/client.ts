@@ -130,6 +130,7 @@ export const fixtureData: AppData = {
     const { pictures } = (events.find((e) => e.id === event)?.data ?? {}) as { pictures?: PictureInfo[] };
     return sketch(pictures?.find((p) => p.at === at));
   },
+  file: async () => new Blob(["day,hour,level\n2026-10-25,02,1.84\n2026-10-25,02,1.79\n"], { type: "text/plain" }),
   async family(parentId, { round, cursor: from }) {
     const family = familyOf(parentId);
     if (!family || family.parent.id !== parentId) return null;

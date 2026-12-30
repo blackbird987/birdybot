@@ -9,6 +9,7 @@ started. See docs/design/event-log.md.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import inspect
 import logging
@@ -18,7 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from bot.platform.base import HUMAN_SOURCES, MessageHandle, Messenger
-from bot.store import event_log, picture_store
+from bot.store import event_log, file_store, picture_store
 
 if TYPE_CHECKING:
     from bot.platform.base import RequestContext
@@ -182,7 +183,7 @@ class _Event:
     body: str = ""
     data: dict = field(default_factory=dict)
     message_id: str | None = None
-    # What may be a picture: its place in the event, and where it is right now.
+    # What there may be a copy of: its place in the event, and where it is right now.
     # The path goes no further than the copy, and never into the log.
     pictures: list[tuple[int, Path]] = field(default_factory=list)
     # A send returns the id of what it posted. Everything else acts on a
@@ -353,6 +354,18 @@ class RecordingMessenger:
         return _recorded(name, attr) if name in _DESCRIBE else attr
 
 
+async def _keep_copies(event: _Event) -> None:
+    """The bot's own copy of what goes along, made before the event is written."""
+    if event.kind != "file":
+        if kept := await picture_store.copies(event.pictures):
+            event.data["pictures"] = kept
+        return
+    # Each takes what the other leaves, so they can look at the same time.
+    pictures, files = await asyncio.gather(
+        picture_store.copies(event.pictures), file_store.copies(event.pictures))
+    event.data |= {k: v for k, v in (("pictures", pictures), ("copies", files)) if v}
+
+
 def _recorded(name: str, send: Callable[..., Awaitable]) -> Callable[..., Awaitable]:
     async def call(*args: Any, **kwargs: Any) -> Any:
         if not event_log.active() or event_log.is_covered():
@@ -360,8 +373,8 @@ def _recorded(name: str, send: Callable[..., Awaitable]) -> Callable[..., Awaita
         event = _describe(name, args, kwargs)
         # Before the send, because a session may clean up its file right after it,
         # and an event cannot be added to once it is written.
-        if event is not None and event.pictures and (kept := await picture_store.copies(event.pictures)):
-            event.data["pictures"] = kept
+        if event is not None and event.pictures:
+            await _keep_copies(event)
         try:
             result = await send(*args, **kwargs)
         except BaseException as exc:

@@ -2823,6 +2823,14 @@
         "size": {
           "type": "number",
           "description": "Bytes."
+        },
+        "open": {
+          "type": "string",
+          "enum": [
+            "text",
+            "save"
+          ],
+          "description": "There where the app can get it, from `threads/{id}/events/{event}/files/{at}` (`at` counts from 0 in `files`). `text` is one to read in the app, always as plain text. Without it there is only the name."
         }
       },
       "required": [

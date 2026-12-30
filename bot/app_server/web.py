@@ -30,7 +30,7 @@ import secrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 from urllib.parse import urlsplit
 
 from aiohttp import BodyPartReader, web
@@ -49,7 +49,7 @@ from bot.app_server.inbox import (
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
 from bot.app_server.older import Older, Unreachable
-from bot.app_server.pictures import Gone, NotNow, Pictures
+from bot.app_server.pictures import Gone, NotNow, Pictures, SentFiles
 from bot.app_server.pings import Pings
 from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
@@ -60,6 +60,7 @@ from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 
 log = logging.getLogger(__name__)
+K = TypeVar("K", bound=str)
 # aiohttp puts pieces of a broken request in its messages, so it gets a logger
 # that says nothing. What goes wrong in a handler is logged here, by type.
 SILENT_LOG = logging.getLogger("bot.app_server.aiohttp")
@@ -102,6 +103,11 @@ HEADERS = {
 PICTURE_HEADERS = {
     "Cache-Control": "private, max-age=86400", "Vary": "Authorization", "Content-Disposition": "inline",
 }
+# The type is always one of these two and never what the file says it is, and it is
+# never a page: a transcript or a drawing the bot sent can hold whatever a session
+# read. Kept by nobody, because what is hidden in it can change.
+SENT_TYPES = {"txt": "text/plain; charset=utf-8", "bin": "application/octet-stream"}
+SENT_HEADERS = {"Cache-Control": "no-store", "Content-Disposition": "attachment"}
 _TYPES = {
     ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
@@ -440,17 +446,25 @@ def _live_page(world: World, repo: str) -> dict | None:
     return live_page.count(path) if path else None
 
 
-async def _shown(asked: Awaitable[tuple[bytes, Kind] | None], none: Refused) -> web.Response:
-    """The answer with a picture in it, or why there is none."""
+async def _found(asked: Awaitable[tuple[bytes, K] | None], what: str) -> tuple[bytes, K]:
+    """The bytes of one, or why there are none. ``what``: a picture or a file."""
     try:
         found = await asked
     except Gone:
-        raise Refused(410, "not_found", "The bot has no copy of this picture, and the message does not have it any more.") from None
+        raise Refused(410, "not_found", f"The bot has no copy of this {what}, and the message does not have it any more.") from None
     except NotNow:
-        raise Refused(503, "unavailable", "The bot can't get this picture right now. Try again in a moment.") from None
+        raise Refused(503, "unavailable", f"The bot can't get this {what} right now. Try again in a moment.") from None
     if found is None:
-        raise none
-    data, kind = found
+        raise _nothing(what)
+    return found
+
+
+def _nothing(what: str) -> Refused:
+    return Refused(404, "not_found", f"There is no {what} here.")
+
+
+async def _shown(asked: Awaitable[tuple[bytes, Kind] | None]) -> web.Response:
+    data, kind = await _found(asked, "picture")
     return web.Response(body=data, headers={"Content-Type": TYPES[kind], **PICTURE_HEADERS})
 
 
@@ -545,10 +559,12 @@ class Api:
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
         self._pictures = Pictures(source, inbox)
+        self._sent_files = SentFiles(source, inbox)
         self._older = Older(source, inbox)
 
     def stop(self) -> None:
         self._pictures.stop()
+        self._sent_files.stop()
 
     def make_app(self) -> web.Application:
         app = web.Application(middlewares=[self._guard], client_max_size=SAY_BYTES, logger=SILENT_LOG)
@@ -565,6 +581,7 @@ class Api:
             "/api/v1/threads/{id}/older/{message}/{at}": self.older_picture,
             "/api/v1/threads/{id}/family": self.family,
             "/api/v1/threads/{id}/events/{event}/pictures/{at}": self.picture,
+            "/api/v1/threads/{id}/events/{event}/files/{at}": self.sent_file,
             "/api/v1/sends/{id}": self.send_state,
             "/api/v1/devices": self.devices,
             "/api/v1/push": self.push_key,
@@ -710,13 +727,21 @@ class Api:
 
     async def picture(self, request: web.Request) -> web.Response:
         """One picture, by its place in the conversation and never by a name."""
+        return await _shown(self._pictures.get(*await self._place(request, "picture")))
+
+    async def sent_file(self, request: web.Request) -> web.Response:
+        """One file the bot sent, by its place like a picture. To keep and not to show."""
+        data, kind = await _found(self._sent_files.get(*await self._place(request, "file")), "file")
+        return web.Response(body=data, headers={"Content-Type": SENT_TYPES[kind], **SENT_HEADERS})
+
+    async def _place(self, request: web.Request, what: str) -> tuple[str, int, int]:
+        """The thread, the event and the place in it, of a thread the app knows."""
         tid, place = request.match_info["id"], request.match_info
         event = _whole(place, "event", low=1, high=2**63 - 1)
         at = _whole(place, "at", low=0, high=999)
-        none = Refused(404, "not_found", "There is no picture here.")
         if not await self._source.ask(lambda world: world.has_thread(tid)):
-            raise none
-        return await _shown(self._pictures.get(tid, event, at), none)
+            raise _nothing(what)
+        return tid, event, at
 
     async def older(self, request: web.Request) -> web.Response:
         """A page of what was said before the log, read from Discord right now."""
@@ -734,10 +759,9 @@ class Api:
         tid, place = request.match_info["id"], request.match_info
         message = _whole(place, "message", low=1, high=2**63 - 1)
         at = _whole(place, "at", low=0, high=999)
-        none = Refused(404, "not_found", "There is no picture here.")
         if not await self._source.ask(lambda world: world.has_thread(tid)) or not await self._older.has(tid, message):
-            raise none
-        return await _shown(self._pictures.older(tid, message, at), none)
+            raise _nothing("picture")
+        return await _shown(self._pictures.older(tid, message, at))
 
     async def live_page(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]

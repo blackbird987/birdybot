@@ -68,7 +68,8 @@ r.add(235, "result", verifyOk, {
   meta: { Cost: "$0.8815", Duration: "8m 55s", Turns: "19", Mode: "build", Branch: "work/t-902" },
 }, { msg: 1013, run: "t-904" });
 r.add(234, "file", "The day of the clock change, before and after", {
-  files: [{ name: "clock-change-before-after.png", size: 184_320 }, { name: "westkade-2026.csv", size: 61_944 }],
+  files: [{ name: "clock-change-before-after.png", size: 184_320 }, { name: "westkade-2026.csv", size: 61_944, open: "text" },
+    { name: "sluice-report.docx", size: 30_208, open: "save" }, { name: "from-before.log" }],
   pictures: sketches("wide", null),
 }, { msg: 1014 });
 

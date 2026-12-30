@@ -42,7 +42,7 @@ from urllib.parse import urlsplit
 import discord
 
 from bot import config
-from bot.app_server.events import PictureRef
+from bot.app_server.events import FileRef
 from bot.app_server.inbox import (
     HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldPage, Picture, Question,
     Settings, Start, State,
@@ -322,9 +322,9 @@ class AppInbox(AppClosing):
         except Exception as exc:
             log.warning("App: could not say what a session is about (%s)", type(exc).__name__)
 
-    # --- a picture from before the bot kept its own ---
+    # --- a picture or file from before the bot kept its own ---
 
-    async def picture(self, thread_id: str, ref: PictureRef) -> bytes | None:
+    async def attachment(self, thread_id: str, ref: FileRef) -> bytes | None:
         """See ``Inbox``. Only a message the log knows in that thread gets here."""
         channel: Any = self._bot.get_partial_messageable(int(thread_id))
         # The place counts through all messages the event went out as.

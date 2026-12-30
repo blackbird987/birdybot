@@ -7,7 +7,7 @@
     "kind": "question",
     "key": "question:q-50",
     "repo": "harbor",
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "title": "Which harbors come first",
     "detail": "",
     "since": 1799994000.0,
@@ -23,7 +23,7 @@
     "kind": "failed_run",
     "key": "failed:q-12",
     "repo": "orchard",
-    "thread_id": "9000000000000000139",
+    "thread_id": "9000000000000000141",
     "title": "Photos from the drone",
     "detail": "The drone folder is empty.",
     "since": 1799902800.0,
@@ -39,7 +39,7 @@
     "kind": "ready_to_merge",
     "key": "ready:t-80",
     "repo": "harbor",
-    "thread_id": "9000000000000000141",
+    "thread_id": "9000000000000000143",
     "title": "Ships by length",
     "detail": "claude-bot/t-80 is built, not merged",
     "since": 1799931600.0,
@@ -53,9 +53,9 @@
    },
    {
     "kind": "your_turn",
-    "key": "turn:9000000000000000138",
+    "key": "turn:9000000000000000140",
     "repo": "harbor",
-    "thread_id": "9000000000000000138",
+    "thread_id": "9000000000000000140",
     "title": "Ships that arrive at night",
     "detail": "",
     "since": 1799906400.0,
@@ -71,7 +71,7 @@
   "running": [
    {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000187",
+    "thread_id": "9000000000000000189",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -82,7 +82,7 @@
    },
    {
     "instance_id": "q-8",
-    "thread_id": "9000000000000000174",
+    "thread_id": "9000000000000000176",
     "repo": "orchard",
     "title": "Count apples behind leaves",
     "headline": "Count apples behind leaves",
@@ -93,7 +93,7 @@
    },
    {
     "instance_id": "t-70",
-    "thread_id": "9000000000000000160",
+    "thread_id": "9000000000000000162",
     "repo": "harbor",
     "title": "Tides in the berth list",
     "headline": "Between two steps",
@@ -105,8 +105,8 @@
   ],
   "resting": [
    {
-    "id": "9000000000000000142",
-    "thread_id": "9000000000000000142",
+    "id": "9000000000000000144",
+    "thread_id": "9000000000000000144",
     "repo": "harbor",
     "title": "A calendar that works on a phone",
     "why": "others",
@@ -118,7 +118,7 @@
    },
    {
     "id": "ab12",
-    "thread_id": "9000000000000000140",
+    "thread_id": "9000000000000000142",
     "repo": "harbor",
     "title": "Print the week on one page",
     "why": "restart",
@@ -134,7 +134,7 @@
   "families": [
    {
     "parent": {
-     "id": "9000000000000000142",
+     "id": "9000000000000000144",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "resting",
@@ -156,7 +156,7 @@
     },
     "active": [
      {
-      "id": "9000000000000000187",
+      "id": "9000000000000000189",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
@@ -166,7 +166,7 @@
       "pinned_at": null,
       "target": "q-7",
       "parent": {
-       "thread_id": "9000000000000000142",
+       "thread_id": "9000000000000000144",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -174,7 +174,7 @@
       }
      },
      {
-      "id": "9000000000000000188",
+      "id": "9000000000000000190",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
@@ -184,7 +184,7 @@
       "pinned_at": null,
       "target": "q-5",
       "parent": {
-       "thread_id": "9000000000000000142",
+       "thread_id": "9000000000000000144",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -218,10 +218,10 @@
   ],
   "inbox": 4,
   "inbox_places": [
-   "9000000000000000148",
-   "9000000000000000139",
+   "9000000000000000150",
    "9000000000000000141",
-   "9000000000000000138"
+   "9000000000000000143",
+   "9000000000000000140"
   ],
   "pinned": [],
   "usage": [
@@ -390,7 +390,7 @@
      "kind": "question",
      "key": "question:q-50",
      "repo": "harbor",
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "title": "Which harbors come first",
      "detail": "",
      "since": 1799994000.0,
@@ -406,7 +406,7 @@
      "kind": "ready_to_merge",
      "key": "ready:t-80",
      "repo": "harbor",
-     "thread_id": "9000000000000000141",
+     "thread_id": "9000000000000000143",
      "title": "Ships by length",
      "detail": "claude-bot/t-80 is built, not merged",
      "since": 1799931600.0,
@@ -420,9 +420,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000138",
+     "key": "turn:9000000000000000140",
      "repo": "harbor",
-     "thread_id": "9000000000000000138",
+     "thread_id": "9000000000000000140",
      "title": "Ships that arrive at night",
      "detail": "",
      "since": 1799906400.0,
@@ -438,7 +438,7 @@
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000187",
+     "thread_id": "9000000000000000189",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -449,7 +449,7 @@
     },
     {
      "instance_id": "t-70",
-     "thread_id": "9000000000000000160",
+     "thread_id": "9000000000000000162",
      "repo": "harbor",
      "title": "Tides in the berth list",
      "headline": "Between two steps",
@@ -461,8 +461,8 @@
    ],
    "resting": [
     {
-     "id": "9000000000000000142",
-     "thread_id": "9000000000000000142",
+     "id": "9000000000000000144",
+     "thread_id": "9000000000000000144",
      "repo": "harbor",
      "title": "A calendar that works on a phone",
      "why": "others",
@@ -474,7 +474,7 @@
     },
     {
      "id": "ab12",
-     "thread_id": "9000000000000000140",
+     "thread_id": "9000000000000000142",
      "repo": "harbor",
      "title": "Print the week on one page",
      "why": "restart",
@@ -490,7 +490,7 @@
    "families": [
     {
      "parent": {
-      "id": "9000000000000000142",
+      "id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "state": "resting",
@@ -512,7 +512,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000187",
+       "id": "9000000000000000189",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
@@ -522,7 +522,7 @@
        "pinned_at": null,
        "target": "q-7",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -530,7 +530,7 @@
        }
       },
       {
-       "id": "9000000000000000188",
+       "id": "9000000000000000190",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
@@ -540,7 +540,7 @@
        "pinned_at": null,
        "target": "q-5",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -582,7 +582,7 @@
    },
    "threads": [
     {
-     "id": "9000000000000000160",
+     "id": "9000000000000000162",
      "title": "Tides in the berth list",
      "repo": "harbor",
      "state": "running",
@@ -594,7 +594,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000140",
+     "id": "9000000000000000142",
      "title": "Print the week on one page",
      "repo": "harbor",
      "state": "resting",
@@ -602,11 +602,11 @@
      "last_activity_at": 1799999700.0,
      "pinned": false,
      "pinned_at": null,
-     "target": "9000000000000000140",
+     "target": "9000000000000000142",
      "parent": null
     },
     {
-     "id": "9000000000000000142",
+     "id": "9000000000000000144",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "resting",
@@ -618,7 +618,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000148",
+     "id": "9000000000000000150",
      "title": "Which harbors come first",
      "repo": "harbor",
      "state": "waiting",
@@ -630,7 +630,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000138",
+     "id": "9000000000000000140",
      "title": "Ships that arrive at night",
      "repo": "harbor",
      "state": "your_turn",
@@ -642,7 +642,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000141",
+     "id": "9000000000000000143",
      "title": "Ships by length",
      "repo": "harbor",
      "state": "waiting",
@@ -965,7 +965,7 @@
      "name": "claude-bot/t-80",
      "title": "Ships by length",
      "state": "open",
-     "thread_id": "9000000000000000141",
+     "thread_id": "9000000000000000143",
      "at": 1799931600.0
     },
     {
@@ -1081,7 +1081,7 @@
      "kind": "failed_run",
      "key": "failed:q-12",
      "repo": "orchard",
-     "thread_id": "9000000000000000139",
+     "thread_id": "9000000000000000141",
      "title": "Photos from the drone",
      "detail": "The drone folder is empty.",
      "since": 1799902800.0,
@@ -1097,7 +1097,7 @@
    "running": [
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000187",
+     "thread_id": "9000000000000000189",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -1108,7 +1108,7 @@
     },
     {
      "instance_id": "q-8",
-     "thread_id": "9000000000000000174",
+     "thread_id": "9000000000000000176",
      "repo": "orchard",
      "title": "Count apples behind leaves",
      "headline": "Count apples behind leaves",
@@ -1132,7 +1132,7 @@
    },
    "threads": [
     {
-     "id": "9000000000000000187",
+     "id": "9000000000000000189",
      "title": "One date picker for both projects",
      "repo": "orchard",
      "state": "running",
@@ -1142,7 +1142,7 @@
      "pinned_at": null,
      "target": "q-7",
      "parent": {
-      "thread_id": "9000000000000000142",
+      "thread_id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -1150,7 +1150,7 @@
      }
     },
     {
-     "id": "9000000000000000174",
+     "id": "9000000000000000176",
      "title": "Count apples behind leaves",
      "repo": "orchard",
      "state": "running",
@@ -1162,7 +1162,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000139",
+     "id": "9000000000000000141",
      "title": "Photos from the drone",
      "repo": "orchard",
      "state": "failed",
@@ -1179,7 +1179,7 @@
     "entries": [
      {
       "thread": {
-       "id": "9000000000000000146",
+       "id": "9000000000000000148",
        "title": "How the photo page does its swiping",
        "repo": "orchard",
        "state": "completed",
@@ -1187,9 +1187,9 @@
        "last_activity_at": 1799972640.0,
        "pinned": false,
        "pinned_at": null,
-       "target": "9000000000000000146",
+       "target": "9000000000000000148",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -1896,7 +1896,7 @@
   "harbor": {
    "threads": [
     {
-     "id": "9000000000000000160",
+     "id": "9000000000000000162",
      "title": "Tides in the berth list",
      "repo": "harbor",
      "state": "running",
@@ -1908,7 +1908,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000140",
+     "id": "9000000000000000142",
      "title": "Print the week on one page",
      "repo": "harbor",
      "state": "resting",
@@ -1916,11 +1916,11 @@
      "last_activity_at": 1799999700.0,
      "pinned": false,
      "pinned_at": null,
-     "target": "9000000000000000140",
+     "target": "9000000000000000142",
      "parent": null
     },
     {
-     "id": "9000000000000000142",
+     "id": "9000000000000000144",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "resting",
@@ -1932,7 +1932,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000148",
+     "id": "9000000000000000150",
      "title": "Which harbors come first",
      "repo": "harbor",
      "state": "waiting",
@@ -1956,7 +1956,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000138",
+     "id": "9000000000000000140",
      "title": "Ships that arrive at night",
      "repo": "harbor",
      "state": "your_turn",
@@ -1968,7 +1968,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000141",
+     "id": "9000000000000000143",
      "title": "Ships by length",
      "repo": "harbor",
      "state": "waiting",
@@ -1984,7 +1984,7 @@
   "orchard": {
    "threads": [
     {
-     "id": "9000000000000000187",
+     "id": "9000000000000000189",
      "title": "One date picker for both projects",
      "repo": "orchard",
      "state": "running",
@@ -1994,7 +1994,7 @@
      "pinned_at": null,
      "target": "q-7",
      "parent": {
-      "thread_id": "9000000000000000142",
+      "thread_id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -2002,7 +2002,7 @@
      }
     },
     {
-     "id": "9000000000000000174",
+     "id": "9000000000000000176",
      "title": "Count apples behind leaves",
      "repo": "orchard",
      "state": "running",
@@ -2014,7 +2014,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000146",
+     "id": "9000000000000000148",
      "title": "How the photo page does its swiping",
      "repo": "orchard",
      "state": "completed",
@@ -2022,9 +2022,9 @@
      "last_activity_at": 1799972640.0,
      "pinned": false,
      "pinned_at": null,
-     "target": "9000000000000000146",
+     "target": "9000000000000000148",
      "parent": {
-      "thread_id": "9000000000000000142",
+      "thread_id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -2032,7 +2032,7 @@
      }
     },
     {
-     "id": "9000000000000000139",
+     "id": "9000000000000000141",
      "title": "Photos from the drone",
      "repo": "orchard",
      "state": "failed",
@@ -2094,10 +2094,10 @@
   }
  },
  "families": {
-  "9000000000000000142": {
+  "9000000000000000144": {
    "members": [
     {
-     "id": "9000000000000000183",
+     "id": "9000000000000000185",
      "title": "Swipe between weeks",
      "repo": "harbor",
      "state": "completed",
@@ -2107,7 +2107,7 @@
      "pinned_at": null,
      "target": "q-4",
      "parent": {
-      "thread_id": "9000000000000000142",
+      "thread_id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -2115,7 +2115,7 @@
      }
     },
     {
-     "id": "9000000000000000191",
+     "id": "9000000000000000193",
      "title": "What if weeks start on Sunday",
      "repo": "harbor",
      "state": "completed",
@@ -2125,7 +2125,7 @@
      "pinned_at": null,
      "target": "q-6",
      "parent": {
-      "thread_id": "9000000000000000142",
+      "thread_id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "branch",
@@ -2133,7 +2133,7 @@
      }
     },
     {
-     "id": "9000000000000000143",
+     "id": "9000000000000000145",
      "title": "What the harbor master asks for",
      "repo": "harbor",
      "state": "completed",
@@ -2141,9 +2141,9 @@
      "last_activity_at": 1799973000.0,
      "pinned": false,
      "pinned_at": null,
-     "target": "9000000000000000143",
+     "target": "9000000000000000145",
      "parent": {
-      "thread_id": "9000000000000000142",
+      "thread_id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -2151,7 +2151,7 @@
      }
     },
     {
-     "id": "9000000000000000146",
+     "id": "9000000000000000148",
      "title": "How the photo page does its swiping",
      "repo": "orchard",
      "state": "completed",
@@ -2159,9 +2159,9 @@
      "last_activity_at": 1799972640.0,
      "pinned": false,
      "pinned_at": null,
-     "target": "9000000000000000146",
+     "target": "9000000000000000148",
      "parent": {
-      "thread_id": "9000000000000000142",
+      "thread_id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "link": "spawn",
@@ -2720,7 +2720,7 @@
  "threads": [
   {
    "thread": {
-    "id": "9000000000000000142",
+    "id": "9000000000000000144",
     "title": "A calendar that works on a phone",
     "repo": "harbor",
     "state": "resting",
@@ -2735,7 +2735,7 @@
     {
      "id": 2,
      "ts": 1799971200.0,
-     "thread_id": "9000000000000000142",
+     "thread_id": "9000000000000000144",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -2747,7 +2747,7 @@
     {
      "id": 3,
      "ts": 1799971220.0,
-     "thread_id": "9000000000000000142",
+     "thread_id": "9000000000000000144",
      "kind": "progress",
      "actor": "bot",
      "source": "",
@@ -2761,7 +2761,7 @@
     {
      "id": 4,
      "ts": 1799971560.0,
-     "thread_id": "9000000000000000142",
+     "thread_id": "9000000000000000144",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -2783,7 +2783,7 @@
     {
      "id": 5,
      "ts": 1799992440.0,
-     "thread_id": "9000000000000000142",
+     "thread_id": "9000000000000000144",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -2795,7 +2795,7 @@
     {
      "id": 6,
      "ts": 1799992800.0,
-     "thread_id": "9000000000000000142",
+     "thread_id": "9000000000000000144",
      "kind": "card",
      "actor": "bot",
      "source": "",
@@ -2831,7 +2831,7 @@
     {
      "id": 8,
      "ts": 1799998800.0,
-     "thread_id": "9000000000000000142",
+     "thread_id": "9000000000000000144",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -2852,8 +2852,8 @@
    "log_started_at": null,
    "live": null,
    "resting": {
-    "id": "9000000000000000142",
-    "thread_id": "9000000000000000142",
+    "id": "9000000000000000144",
+    "thread_id": "9000000000000000144",
     "repo": "harbor",
     "title": "A calendar that works on a phone",
     "why": "others",
@@ -2865,9 +2865,9 @@
    },
    "item": {
     "kind": "your_turn",
-    "key": "turn:9000000000000000142",
+    "key": "turn:9000000000000000144",
     "repo": "harbor",
-    "thread_id": "9000000000000000142",
+    "thread_id": "9000000000000000144",
     "title": "A calendar that works on a phone",
     "detail": "",
     "since": 1799998800.0,
@@ -2881,7 +2881,7 @@
    },
    "family": {
     "parent": {
-     "id": "9000000000000000142",
+     "id": "9000000000000000144",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "resting",
@@ -2903,7 +2903,7 @@
     },
     "active": [
      {
-      "id": "9000000000000000187",
+      "id": "9000000000000000189",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
@@ -2913,7 +2913,7 @@
       "pinned_at": null,
       "target": "q-7",
       "parent": {
-       "thread_id": "9000000000000000142",
+       "thread_id": "9000000000000000144",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -2921,7 +2921,7 @@
       }
      },
      {
-      "id": "9000000000000000188",
+      "id": "9000000000000000190",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
@@ -2931,7 +2931,7 @@
       "pinned_at": null,
       "target": "q-5",
       "parent": {
-       "thread_id": "9000000000000000142",
+       "thread_id": "9000000000000000144",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -2968,20 +2968,20 @@
     "later": null,
     "started": [
      {
-      "thread": "9000000000000000183",
+      "thread": "9000000000000000185",
       "target": "q-4",
       "title": "Swipe between weeks",
       "repo": "harbor"
      },
      {
-      "thread": "9000000000000000146",
-      "target": "9000000000000000146",
+      "thread": "9000000000000000148",
+      "target": "9000000000000000148",
       "title": "How the photo page does its swiping",
       "repo": "orchard"
      },
      {
-      "thread": "9000000000000000143",
-      "target": "9000000000000000143",
+      "thread": "9000000000000000145",
+      "target": "9000000000000000145",
       "title": "What the harbor master asks for",
       "repo": "harbor"
      }
@@ -3098,7 +3098,7 @@
   },
   {
    "thread": {
-    "id": "9000000000000000187",
+    "id": "9000000000000000189",
     "title": "One date picker for both projects",
     "repo": "orchard",
     "state": "running",
@@ -3108,7 +3108,7 @@
     "pinned_at": null,
     "target": "q-7",
     "parent": {
-     "thread_id": "9000000000000000142",
+     "thread_id": "9000000000000000144",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "link": "spawn",
@@ -3119,7 +3119,7 @@
     {
      "id": 9,
      "ts": 1799999640.0,
-     "thread_id": "9000000000000000187",
+     "thread_id": "9000000000000000189",
      "kind": "inbound",
      "actor": "bot",
      "source": "spawn_dispatch",
@@ -3133,7 +3133,7 @@
     {
      "id": 10,
      "ts": 1799999760.0,
-     "thread_id": "9000000000000000187",
+     "thread_id": "9000000000000000189",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -3150,7 +3150,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-7",
-    "thread_id": "9000000000000000187",
+    "thread_id": "9000000000000000189",
     "repo": "orchard",
     "title": "One date picker for both projects",
     "headline": "Move the date picker into its own part",
@@ -3163,7 +3163,7 @@
    "item": null,
    "family": {
     "parent": {
-     "id": "9000000000000000142",
+     "id": "9000000000000000144",
      "title": "A calendar that works on a phone",
      "repo": "harbor",
      "state": "resting",
@@ -3185,7 +3185,7 @@
     },
     "active": [
      {
-      "id": "9000000000000000187",
+      "id": "9000000000000000189",
       "title": "One date picker for both projects",
       "repo": "orchard",
       "state": "running",
@@ -3195,7 +3195,7 @@
       "pinned_at": null,
       "target": "q-7",
       "parent": {
-       "thread_id": "9000000000000000142",
+       "thread_id": "9000000000000000144",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -3203,7 +3203,7 @@
       }
      },
      {
-      "id": "9000000000000000188",
+      "id": "9000000000000000190",
       "title": "Berths that overlap",
       "repo": "harbor",
       "state": "failed",
@@ -3213,7 +3213,7 @@
       "pinned_at": null,
       "target": "q-5",
       "parent": {
-       "thread_id": "9000000000000000142",
+       "thread_id": "9000000000000000144",
        "title": "A calendar that works on a phone",
        "repo": "harbor",
        "link": "spawn",
@@ -3624,7 +3624,7 @@
   },
   {
    "thread": {
-    "id": "9000000000000000138",
+    "id": "9000000000000000140",
     "title": "Ships that arrive at night",
     "repo": "harbor",
     "state": "your_turn",
@@ -3639,7 +3639,7 @@
     {
      "id": 17,
      "ts": 1799967600.0,
-     "thread_id": "9000000000000000138",
+     "thread_id": "9000000000000000140",
      "kind": "closed",
      "actor": "bot",
      "source": "",
@@ -3651,7 +3651,7 @@
     {
      "id": 18,
      "ts": 1799969400.0,
-     "thread_id": "9000000000000000138",
+     "thread_id": "9000000000000000140",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -3670,9 +3670,9 @@
    "resting": null,
    "item": {
     "kind": "your_turn",
-    "key": "turn:9000000000000000138",
+    "key": "turn:9000000000000000140",
     "repo": "harbor",
-    "thread_id": "9000000000000000138",
+    "thread_id": "9000000000000000140",
     "title": "Ships that arrive at night",
     "detail": "",
     "since": 1799906400.0,
@@ -3805,7 +3805,7 @@
   },
   {
    "thread": {
-    "id": "9000000000000000148",
+    "id": "9000000000000000150",
     "title": "Which harbors come first",
     "repo": "harbor",
     "state": "waiting",
@@ -3820,7 +3820,7 @@
     {
      "id": 11,
      "ts": 1799989200.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -3832,7 +3832,7 @@
     {
      "id": 12,
      "ts": 1799994000.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -3862,7 +3862,7 @@
     {
      "id": 13,
      "ts": 1799996940.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "inbound",
      "actor": "bot",
      "source": "wake",
@@ -3876,7 +3876,7 @@
     {
      "id": 14,
      "ts": 1799996940.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "message",
      "actor": "bot",
      "source": "",
@@ -3888,7 +3888,7 @@
     {
      "id": 15,
      "ts": 1799997000.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -3904,7 +3904,7 @@
     {
      "id": 16,
      "ts": 1799997000.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "nothing_new",
      "actor": "bot",
      "source": "",
@@ -3929,7 +3929,7 @@
     "kind": "question",
     "key": "question:q-50",
     "repo": "harbor",
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "title": "Which harbors come first",
     "detail": "",
     "since": 1799994000.0,
@@ -4986,7 +4986,7 @@
    "state": "sent",
    "at": 1800000000.0,
    "question": null,
-   "thread_id": "9000000000000000189"
+   "thread_id": "9000000000000000191"
   },
   {
    "state": "sent",
@@ -4996,7 +4996,7 @@
  ],
  "after_sending": {
   "thread": {
-   "id": "9000000000000000148",
+   "id": "9000000000000000150",
    "title": "Which harbors come first",
    "repo": "harbor",
    "state": "waiting",
@@ -5011,7 +5011,7 @@
    {
     "id": 11,
     "ts": 1799989200.0,
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
@@ -5023,7 +5023,7 @@
    {
     "id": 12,
     "ts": 1799994000.0,
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "kind": "result",
     "actor": "bot",
     "source": "",
@@ -5053,7 +5053,7 @@
    {
     "id": 13,
     "ts": 1799996940.0,
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "kind": "inbound",
     "actor": "bot",
     "source": "wake",
@@ -5067,7 +5067,7 @@
    {
     "id": 14,
     "ts": 1799996940.0,
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "kind": "message",
     "actor": "bot",
     "source": "",
@@ -5079,7 +5079,7 @@
    {
     "id": 15,
     "ts": 1799997000.0,
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "kind": "result",
     "actor": "bot",
     "source": "",
@@ -5095,7 +5095,7 @@
    {
     "id": 16,
     "ts": 1799997000.0,
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "kind": "nothing_new",
     "actor": "bot",
     "source": "",
@@ -5111,7 +5111,7 @@
    {
     "id": 20,
     "ts": 1800000000.0,
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
@@ -5137,7 +5137,7 @@
    "kind": "question",
    "key": "question:q-50",
    "repo": "harbor",
-   "thread_id": "9000000000000000148",
+   "thread_id": "9000000000000000150",
    "title": "Which harbors come first",
    "detail": "",
    "since": 1799994000.0,
@@ -5275,7 +5275,7 @@
  "with_actions": {
   "act_held": {
    "thread": {
-    "id": "9000000000000000189",
+    "id": "9000000000000000191",
     "title": "Rope in two colours",
     "repo": "ropewalk",
     "state": "waiting",
@@ -5290,11 +5290,11 @@
     {
      "id": 21,
      "ts": 1799995200.0,
-     "thread_id": "9000000000000000189",
+     "thread_id": "9000000000000000191",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000194",
+     "message_id": "9000000000000000196",
      "instance_id": null,
      "body": "Rope in two colours, please.",
      "data": {}
@@ -5302,11 +5302,11 @@
     {
      "id": 22,
      "ts": 1799997000.0,
-     "thread_id": "9000000000000000189",
+     "thread_id": "9000000000000000191",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000201",
+     "message_id": "9000000000000000203",
      "instance_id": "t-90",
      "body": "Two strands can have a colour of their own.",
      "data": {
@@ -5342,7 +5342,7 @@
     "kind": "ready_to_merge",
     "key": "ready:q-90",
     "repo": "ropewalk",
-    "thread_id": "9000000000000000189",
+    "thread_id": "9000000000000000191",
     "title": "Rope in two colours",
     "detail": "claude-bot/t-90 is built, not merged",
     "since": 1799997300.0,
@@ -5374,7 +5374,7 @@
     },
     "open": [],
     "answers": {
-     "9000000000000000201": "t-90"
+     "9000000000000000203": "t-90"
     },
     "missed": {
      "t-90": null
@@ -5482,7 +5482,7 @@
   },
   "act_failed": {
    "thread": {
-    "id": "9000000000000000167",
+    "id": "9000000000000000169",
     "title": "Prices per meter",
     "repo": "ropewalk",
     "state": "waiting",
@@ -5497,11 +5497,11 @@
     {
      "id": 23,
      "ts": 1799987400.0,
-     "thread_id": "9000000000000000167",
+     "thread_id": "9000000000000000169",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000172",
+     "message_id": "9000000000000000174",
      "instance_id": null,
      "body": "Prices per meter, please.",
      "data": {}
@@ -5509,11 +5509,11 @@
     {
      "id": 24,
      "ts": 1799989200.0,
-     "thread_id": "9000000000000000167",
+     "thread_id": "9000000000000000169",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000175",
+     "message_id": "9000000000000000177",
      "instance_id": "t-91",
      "body": "Every rope has its price.",
      "data": {
@@ -5540,11 +5540,11 @@
     {
      "id": 25,
      "ts": 1799989560.0,
-     "thread_id": "9000000000000000167",
+     "thread_id": "9000000000000000169",
      "kind": "message",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000180",
+     "message_id": "9000000000000000182",
      "instance_id": null,
      "body": "The merge did not go through: a check in the project said no.",
      "data": {
@@ -5578,7 +5578,7 @@
     "kind": "ready_to_merge",
     "key": "ready:t-91",
     "repo": "ropewalk",
-    "thread_id": "9000000000000000167",
+    "thread_id": "9000000000000000169",
     "title": "Prices per meter",
     "detail": "claude-bot/t-91 is built, not merged",
     "since": 1799989200.0,
@@ -5611,7 +5611,7 @@
     },
     "open": [],
     "answers": {
-     "9000000000000000175": "t-91"
+     "9000000000000000177": "t-91"
     },
     "missed": {
      "t-91": null
@@ -5719,7 +5719,7 @@
   },
   "act_resolving": {
    "thread": {
-    "id": "9000000000000000161",
+    "id": "9000000000000000163",
     "title": "Order by phone",
     "repo": "ropewalk",
     "state": "running",
@@ -5734,11 +5734,11 @@
     {
      "id": 26,
      "ts": 1799983800.0,
-     "thread_id": "9000000000000000161",
+     "thread_id": "9000000000000000163",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000165",
+     "message_id": "9000000000000000167",
      "instance_id": null,
      "body": "Order by phone, please.",
      "data": {}
@@ -5746,11 +5746,11 @@
     {
      "id": 27,
      "ts": 1799985600.0,
-     "thread_id": "9000000000000000161",
+     "thread_id": "9000000000000000163",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000168",
+     "message_id": "9000000000000000170",
      "instance_id": "t-92",
      "body": "Orders by phone get a number.",
      "data": {
@@ -5782,7 +5782,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-92",
-    "thread_id": "9000000000000000161",
+    "thread_id": "9000000000000000163",
     "repo": "ropewalk",
     "title": "Order by phone",
     "headline": "Resolving a merge conflict",
@@ -5804,7 +5804,7 @@
     },
     "open": [],
     "answers": {
-     "9000000000000000168": "t-92"
+     "9000000000000000170": "t-92"
     },
     "missed": {
      "t-92": null
@@ -5912,7 +5912,7 @@
   },
   "act_paused": {
    "thread": {
-    "id": "9000000000000000154",
+    "id": "9000000000000000156",
     "title": "Knots with pictures",
     "repo": "ropewalk",
     "state": "waiting",
@@ -5927,11 +5927,11 @@
     {
      "id": 28,
      "ts": 1799980200.0,
-     "thread_id": "9000000000000000154",
+     "thread_id": "9000000000000000156",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000158",
+     "message_id": "9000000000000000160",
      "instance_id": null,
      "body": "Knots with pictures, please.",
      "data": {}
@@ -5939,11 +5939,11 @@
     {
      "id": 29,
      "ts": 1799982000.0,
-     "thread_id": "9000000000000000154",
+     "thread_id": "9000000000000000156",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000162",
+     "message_id": "9000000000000000164",
      "instance_id": "t-93",
      "body": "Every knot has a picture. The check did not pass.",
      "data": {
@@ -5973,9 +5973,9 @@
    "resting": null,
    "item": {
     "kind": "chain_paused",
-    "key": "chain:s-9000000000000000154",
+    "key": "chain:s-9000000000000000156",
     "repo": "ropewalk",
-    "thread_id": "9000000000000000154",
+    "thread_id": "9000000000000000156",
     "title": "Knots with pictures",
     "detail": "paused: a step failed",
     "since": 1799982000.0,
@@ -6003,7 +6003,7 @@
     },
     "open": [],
     "answers": {
-     "9000000000000000162": "t-93"
+     "9000000000000000164": "t-93"
     },
     "missed": {
      "t-93": null
@@ -6111,7 +6111,7 @@
   },
   "act_busy": {
    "thread": {
-    "id": "9000000000000000149",
+    "id": "9000000000000000151",
     "title": "Longer ropes",
     "repo": "ropewalk",
     "state": "waiting",
@@ -6126,11 +6126,11 @@
     {
      "id": 30,
      "ts": 1799976600.0,
-     "thread_id": "9000000000000000149",
+     "thread_id": "9000000000000000151",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000152",
+     "message_id": "9000000000000000154",
      "instance_id": null,
      "body": "Longer ropes, please.",
      "data": {}
@@ -6138,11 +6138,11 @@
     {
      "id": 31,
      "ts": 1799978400.0,
-     "thread_id": "9000000000000000149",
+     "thread_id": "9000000000000000151",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000155",
+     "message_id": "9000000000000000157",
      "instance_id": "t-94",
      "body": "Ropes of up to 400 meters.",
      "data": {
@@ -6178,7 +6178,7 @@
     "kind": "ready_to_merge",
     "key": "ready:q-94",
     "repo": "ropewalk",
-    "thread_id": "9000000000000000149",
+    "thread_id": "9000000000000000151",
     "title": "Longer ropes",
     "detail": "claude-bot/t-94 is built, not merged",
     "since": 1799980200.0,
@@ -6209,7 +6209,7 @@
     },
     "open": [],
     "answers": {
-     "9000000000000000155": "t-94"
+     "9000000000000000157": "t-94"
     },
     "missed": {
      "q-94": null,
@@ -6318,7 +6318,7 @@
   },
   "act_gone": {
    "thread": {
-    "id": "9000000000000000144",
+    "id": "9000000000000000146",
     "title": "Ropes for a swing",
     "repo": "ropewalk",
     "state": "your_turn",
@@ -6333,11 +6333,11 @@
     {
      "id": 32,
      "ts": 1799973000.0,
-     "thread_id": "9000000000000000144",
+     "thread_id": "9000000000000000146",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000147",
+     "message_id": "9000000000000000149",
      "instance_id": null,
      "body": "Ropes for a swing, please.",
      "data": {}
@@ -6345,11 +6345,11 @@
     {
      "id": 33,
      "ts": 1799974800.0,
-     "thread_id": "9000000000000000144",
+     "thread_id": "9000000000000000146",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000150",
+     "message_id": "9000000000000000152",
      "instance_id": "t-95",
      "body": "A swing gets a thicker rope.",
      "data": {
@@ -6383,9 +6383,9 @@
    "resting": null,
    "item": {
     "kind": "your_turn",
-    "key": "turn:9000000000000000144",
+    "key": "turn:9000000000000000146",
     "repo": "ropewalk",
-    "thread_id": "9000000000000000144",
+    "thread_id": "9000000000000000146",
     "title": "Ropes for a swing",
     "detail": "",
     "since": 1799974800.0,
@@ -6412,7 +6412,7 @@
     },
     "open": [],
     "answers": {
-     "9000000000000000150": "t-95"
+     "9000000000000000152": "t-95"
     },
     "missed": {
      "t-95": null
@@ -6520,7 +6520,7 @@
   },
   "act_parked": {
    "thread": {
-    "id": "9000000000000000145",
+    "id": "9000000000000000147",
     "title": "Weigh a rope by its length",
     "repo": "ropewalk",
     "state": "resting",
@@ -6540,7 +6540,7 @@
    "live": null,
    "resting": {
     "id": "q-96",
-    "thread_id": "9000000000000000145",
+    "thread_id": "9000000000000000147",
     "repo": "ropewalk",
     "title": "Weigh a rope by its length",
     "why": "usage",
@@ -6557,7 +6557,7 @@
     "kind": "failed_run",
     "key": "failed:q-96",
     "repo": "ropewalk",
-    "thread_id": "9000000000000000145",
+    "thread_id": "9000000000000000147",
     "title": "Weigh a rope by its length",
     "detail": "Out of usage.",
     "since": 1799999400.0,
@@ -6692,7 +6692,7 @@
      "kind": "start_pick",
      "key": "start:p1",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000151",
+     "thread_id": "9000000000000000153",
      "title": "Polish the brass",
      "detail": "Yes, all of it",
      "since": 1799999100.0,
@@ -6706,9 +6706,9 @@
     },
     {
      "kind": "late_wait",
-     "key": "late:9000000000000000177:1799997600",
+     "key": "late:9000000000000000179:1799997600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000177",
+     "thread_id": "9000000000000000179",
      "title": "Is the fog gone",
      "detail": "Fog",
      "since": 1799997600.0,
@@ -6722,9 +6722,9 @@
     },
     {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000182:1799994600",
+     "key": "wait:9000000000000000184:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000182",
+     "thread_id": "9000000000000000184",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
@@ -6738,9 +6738,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000164",
+     "key": "turn:9000000000000000166",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000164",
+     "thread_id": "9000000000000000166",
      "title": "The daily look at the lamp",
      "detail": "",
      "since": 1799985600.0,
@@ -6757,7 +6757,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000206",
+     "thread_id": "9000000000000000210",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -6772,7 +6772,7 @@
     },
     {
      "id": "w-001",
-     "thread_id": "9000000000000000195",
+     "thread_id": "9000000000000000197",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -6786,8 +6786,8 @@
      ]
     },
     {
-     "id": "9000000000000000192",
-     "thread_id": "9000000000000000192",
+     "id": "9000000000000000194",
+     "thread_id": "9000000000000000194",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -6799,7 +6799,7 @@
     },
     {
      "id": "sch-001",
-     "thread_id": "9000000000000000190",
+     "thread_id": "9000000000000000192",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -6814,7 +6814,7 @@
     },
     {
      "id": "u1",
-     "thread_id": "9000000000000000169",
+     "thread_id": "9000000000000000171",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
      "why": "usage",
@@ -6829,7 +6829,7 @@
     },
     {
      "id": "b1",
-     "thread_id": "9000000000000000156",
+     "thread_id": "9000000000000000158",
      "repo": "lighthouse",
      "title": "Compare three lamps",
      "why": "brake",
@@ -6848,7 +6848,7 @@
    "families": [
     {
      "parent": {
-      "id": "9000000000000000192",
+      "id": "9000000000000000194",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
@@ -6870,7 +6870,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000206",
+       "id": "9000000000000000210",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -6880,7 +6880,7 @@
        "pinned_at": null,
        "target": "q-82",
        "parent": {
-        "thread_id": "9000000000000000192",
+        "thread_id": "9000000000000000194",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -6907,7 +6907,7 @@
    },
    "threads": [
     {
-     "id": "9000000000000000195",
+     "id": "9000000000000000197",
      "title": "Test the horn all night",
      "repo": "lighthouse",
      "state": "resting",
@@ -6919,7 +6919,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000192",
+     "id": "9000000000000000194",
      "title": "A new roof",
      "repo": "lighthouse",
      "state": "resting",
@@ -6931,7 +6931,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000190",
+     "id": "9000000000000000192",
      "title": "Paint the door",
      "repo": "lighthouse",
      "state": "resting",
@@ -6943,7 +6943,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000182",
+     "id": "9000000000000000184",
      "title": "Order new glass",
      "repo": "lighthouse",
      "state": "your_turn",
@@ -6955,7 +6955,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000177",
+     "id": "9000000000000000179",
      "title": "Is the fog gone",
      "repo": "lighthouse",
      "state": "your_turn",
@@ -6967,7 +6967,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000169",
+     "id": "9000000000000000171",
      "title": "Count the ships of a year",
      "repo": "lighthouse",
      "state": "resting",
@@ -6979,7 +6979,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000164",
+     "id": "9000000000000000166",
      "title": "The daily look at the lamp",
      "repo": "lighthouse",
      "state": "your_turn",
@@ -6991,7 +6991,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000156",
+     "id": "9000000000000000158",
      "title": "Compare three lamps",
      "repo": "lighthouse",
      "state": "resting",
@@ -7003,7 +7003,7 @@
      "parent": null
     },
     {
-     "id": "9000000000000000151",
+     "id": "9000000000000000153",
      "title": "Polish the brass",
      "repo": "lighthouse",
      "state": "waiting",
@@ -7172,7 +7172,7 @@
      "kind": "start_pick",
      "key": "start:p1",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000151",
+     "thread_id": "9000000000000000153",
      "title": "Polish the brass",
      "detail": "Yes, all of it",
      "since": 1799999100.0,
@@ -7188,7 +7188,7 @@
      "kind": "question",
      "key": "question:q-50",
      "repo": "harbor",
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "title": "Which harbors come first",
      "detail": "",
      "since": 1799994000.0,
@@ -7202,9 +7202,9 @@
     },
     {
      "kind": "chain_paused",
-     "key": "chain:s-9000000000000000154",
+     "key": "chain:s-9000000000000000156",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000154",
+     "thread_id": "9000000000000000156",
      "title": "Knots with pictures",
      "detail": "paused: a step failed",
      "since": 1799982000.0,
@@ -7220,7 +7220,7 @@
      "kind": "failed_run",
      "key": "failed:q-12",
      "repo": "orchard",
-     "thread_id": "9000000000000000139",
+     "thread_id": "9000000000000000141",
      "title": "Photos from the drone",
      "detail": "The drone folder is empty.",
      "since": 1799902800.0,
@@ -7236,7 +7236,7 @@
      "kind": "ready_to_merge",
      "key": "ready:q-90",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000189",
+     "thread_id": "9000000000000000191",
      "title": "Rope in two colours",
      "detail": "claude-bot/t-90 is built, not merged",
      "since": 1799997300.0,
@@ -7252,7 +7252,7 @@
      "kind": "ready_to_merge",
      "key": "ready:t-91",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000167",
+     "thread_id": "9000000000000000169",
      "title": "Prices per meter",
      "detail": "claude-bot/t-91 is built, not merged",
      "since": 1799989200.0,
@@ -7268,7 +7268,7 @@
      "kind": "ready_to_merge",
      "key": "ready:q-94",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000149",
+     "thread_id": "9000000000000000151",
      "title": "Longer ropes",
      "detail": "claude-bot/t-94 is built, not merged",
      "since": 1799980200.0,
@@ -7284,7 +7284,7 @@
      "kind": "ready_to_merge",
      "key": "ready:t-80",
      "repo": "harbor",
-     "thread_id": "9000000000000000141",
+     "thread_id": "9000000000000000143",
      "title": "Ships by length",
      "detail": "claude-bot/t-80 is built, not merged",
      "since": 1799931600.0,
@@ -7298,9 +7298,9 @@
     },
     {
      "kind": "late_wait",
-     "key": "late:9000000000000000177:1799997600",
+     "key": "late:9000000000000000179:1799997600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000177",
+     "thread_id": "9000000000000000179",
      "title": "Is the fog gone",
      "detail": "Fog",
      "since": 1799997600.0,
@@ -7314,9 +7314,9 @@
     },
     {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000182:1799994600",
+     "key": "wait:9000000000000000184:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000182",
+     "thread_id": "9000000000000000184",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
@@ -7330,9 +7330,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000164",
+     "key": "turn:9000000000000000166",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000164",
+     "thread_id": "9000000000000000166",
      "title": "The daily look at the lamp",
      "detail": "",
      "since": 1799985600.0,
@@ -7346,9 +7346,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000144",
+     "key": "turn:9000000000000000146",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000144",
+     "thread_id": "9000000000000000146",
      "title": "Ropes for a swing",
      "detail": "",
      "since": 1799974800.0,
@@ -7362,9 +7362,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000138",
+     "key": "turn:9000000000000000140",
      "repo": "harbor",
-     "thread_id": "9000000000000000138",
+     "thread_id": "9000000000000000140",
      "title": "Ships that arrive at night",
      "detail": "",
      "since": 1799906400.0,
@@ -7380,7 +7380,7 @@
    "running": [
     {
      "instance_id": "q-92",
-     "thread_id": "9000000000000000161",
+     "thread_id": "9000000000000000163",
      "repo": "ropewalk",
      "title": "Order by phone",
      "headline": "Resolving a merge conflict",
@@ -7391,7 +7391,7 @@
     },
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000187",
+     "thread_id": "9000000000000000189",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -7402,7 +7402,7 @@
     },
     {
      "instance_id": "q-8",
-     "thread_id": "9000000000000000174",
+     "thread_id": "9000000000000000176",
      "repo": "orchard",
      "title": "Count apples behind leaves",
      "headline": "Count apples behind leaves",
@@ -7413,7 +7413,7 @@
     },
     {
      "instance_id": "t-70",
-     "thread_id": "9000000000000000160",
+     "thread_id": "9000000000000000162",
      "repo": "harbor",
      "title": "Tides in the berth list",
      "headline": "Between two steps",
@@ -7426,7 +7426,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000206",
+     "thread_id": "9000000000000000210",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -7441,7 +7441,7 @@
     },
     {
      "id": "w-001",
-     "thread_id": "9000000000000000195",
+     "thread_id": "9000000000000000197",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -7455,8 +7455,8 @@
      ]
     },
     {
-     "id": "9000000000000000192",
-     "thread_id": "9000000000000000192",
+     "id": "9000000000000000194",
+     "thread_id": "9000000000000000194",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -7468,7 +7468,7 @@
     },
     {
      "id": "sch-001",
-     "thread_id": "9000000000000000190",
+     "thread_id": "9000000000000000192",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -7483,7 +7483,7 @@
     },
     {
      "id": "u1",
-     "thread_id": "9000000000000000169",
+     "thread_id": "9000000000000000171",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
      "why": "usage",
@@ -7498,7 +7498,7 @@
     },
     {
      "id": "b1",
-     "thread_id": "9000000000000000156",
+     "thread_id": "9000000000000000158",
      "repo": "lighthouse",
      "title": "Compare three lamps",
      "why": "brake",
@@ -7513,7 +7513,7 @@
     },
     {
      "id": "q-96",
-     "thread_id": "9000000000000000145",
+     "thread_id": "9000000000000000147",
      "repo": "ropewalk",
      "title": "Weigh a rope by its length",
      "why": "usage",
@@ -7527,8 +7527,8 @@
      ]
     },
     {
-     "id": "9000000000000000142",
-     "thread_id": "9000000000000000142",
+     "id": "9000000000000000144",
+     "thread_id": "9000000000000000144",
      "repo": "harbor",
      "title": "A calendar that works on a phone",
      "why": "others",
@@ -7540,7 +7540,7 @@
     },
     {
      "id": "ab12",
-     "thread_id": "9000000000000000140",
+     "thread_id": "9000000000000000142",
      "repo": "harbor",
      "title": "Print the week on one page",
      "why": "restart",
@@ -7556,7 +7556,7 @@
    "families": [
     {
      "parent": {
-      "id": "9000000000000000142",
+      "id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "state": "resting",
@@ -7578,7 +7578,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000187",
+       "id": "9000000000000000189",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
@@ -7588,7 +7588,7 @@
        "pinned_at": null,
        "target": "q-7",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -7596,7 +7596,7 @@
        }
       },
       {
-       "id": "9000000000000000188",
+       "id": "9000000000000000190",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
@@ -7606,7 +7606,7 @@
        "pinned_at": null,
        "target": "q-5",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -7639,7 +7639,7 @@
     },
     {
      "parent": {
-      "id": "9000000000000000192",
+      "id": "9000000000000000194",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
@@ -7661,7 +7661,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000206",
+       "id": "9000000000000000210",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -7671,7 +7671,7 @@
        "pinned_at": null,
        "target": "q-82",
        "parent": {
-        "thread_id": "9000000000000000192",
+        "thread_id": "9000000000000000194",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -7690,19 +7690,19 @@
    ],
    "inbox": 13,
    "inbox_places": [
-    "9000000000000000151",
-    "9000000000000000148",
-    "9000000000000000154",
-    "9000000000000000139",
-    "9000000000000000189",
-    "9000000000000000167",
-    "9000000000000000149",
+    "9000000000000000153",
+    "9000000000000000150",
+    "9000000000000000156",
     "9000000000000000141",
-    "9000000000000000177",
-    "9000000000000000182",
-    "9000000000000000164",
-    "9000000000000000144",
-    "9000000000000000138"
+    "9000000000000000191",
+    "9000000000000000169",
+    "9000000000000000151",
+    "9000000000000000143",
+    "9000000000000000179",
+    "9000000000000000184",
+    "9000000000000000166",
+    "9000000000000000146",
+    "9000000000000000140"
    ],
    "pinned": [],
    "usage": [
@@ -7882,7 +7882,7 @@
   "threads": {
    "wait_wake": {
     "thread": {
-     "id": "9000000000000000190",
+     "id": "9000000000000000192",
      "title": "Paint the door",
      "repo": "lighthouse",
      "state": "resting",
@@ -7897,11 +7897,11 @@
      {
       "id": 34,
       "ts": 1799995800.0,
-      "thread_id": "9000000000000000190",
+      "thread_id": "9000000000000000192",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000196",
+      "message_id": "9000000000000000198",
       "instance_id": null,
       "body": "Paint the door, please.",
       "data": {}
@@ -7909,11 +7909,11 @@
      {
       "id": 35,
       "ts": 1799997600.0,
-      "thread_id": "9000000000000000190",
+      "thread_id": "9000000000000000192",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000203",
+      "message_id": "9000000000000000205",
       "instance_id": "q-77",
       "body": "The first coat is on.",
       "data": {
@@ -7932,7 +7932,7 @@
     "live": null,
     "resting": {
      "id": "sch-001",
-     "thread_id": "9000000000000000190",
+     "thread_id": "9000000000000000192",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -7947,9 +7947,9 @@
     },
     "item": {
      "kind": "your_turn",
-     "key": "turn:9000000000000000190",
+     "key": "turn:9000000000000000192",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000190",
+     "thread_id": "9000000000000000192",
      "title": "Paint the door",
      "detail": "",
      "since": 1799997600.0,
@@ -8080,7 +8080,7 @@
    },
    "wait_watch": {
     "thread": {
-     "id": "9000000000000000195",
+     "id": "9000000000000000197",
      "title": "Test the horn all night",
      "repo": "lighthouse",
      "state": "resting",
@@ -8095,11 +8095,11 @@
      {
       "id": 36,
       "ts": 1799997480.0,
-      "thread_id": "9000000000000000195",
+      "thread_id": "9000000000000000197",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000202",
+      "message_id": "9000000000000000204",
       "instance_id": null,
       "body": "Test the horn all night, please.",
       "data": {}
@@ -8107,11 +8107,11 @@
      {
       "id": 37,
       "ts": 1799999280.0,
-      "thread_id": "9000000000000000195",
+      "thread_id": "9000000000000000197",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000211",
+      "message_id": "9000000000000000215",
       "instance_id": "q-78",
       "body": "The long test runs.",
       "data": {
@@ -8130,7 +8130,7 @@
     "live": null,
     "resting": {
      "id": "w-001",
-     "thread_id": "9000000000000000195",
+     "thread_id": "9000000000000000197",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -8145,9 +8145,9 @@
     },
     "item": {
      "kind": "your_turn",
-     "key": "turn:9000000000000000195",
+     "key": "turn:9000000000000000197",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000195",
+     "thread_id": "9000000000000000197",
      "title": "Test the horn all night",
      "detail": "",
      "since": 1799999280.0,
@@ -8278,7 +8278,7 @@
    },
    "wait_usage": {
     "thread": {
-     "id": "9000000000000000169",
+     "id": "9000000000000000171",
      "title": "Count the ships of a year",
      "repo": "lighthouse",
      "state": "resting",
@@ -8293,11 +8293,11 @@
      {
       "id": 38,
       "ts": 1799987400.0,
-      "thread_id": "9000000000000000169",
+      "thread_id": "9000000000000000171",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000173",
+      "message_id": "9000000000000000175",
       "instance_id": null,
       "body": "Count the ships of a year, please.",
       "data": {}
@@ -8305,11 +8305,11 @@
      {
       "id": 39,
       "ts": 1799989200.0,
-      "thread_id": "9000000000000000169",
+      "thread_id": "9000000000000000171",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000176",
+      "message_id": "9000000000000000178",
       "instance_id": "q-79",
       "body": "Say the word and I count them.",
       "data": {
@@ -8328,7 +8328,7 @@
     "live": null,
     "resting": {
      "id": "u1",
-     "thread_id": "9000000000000000169",
+     "thread_id": "9000000000000000171",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
      "why": "usage",
@@ -8343,9 +8343,9 @@
     },
     "item": {
      "kind": "your_turn",
-     "key": "turn:9000000000000000169",
+     "key": "turn:9000000000000000171",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000169",
+     "thread_id": "9000000000000000171",
      "title": "Count the ships of a year",
      "detail": "",
      "since": 1799989200.0,
@@ -8475,7 +8475,7 @@
    },
    "wait_brake": {
     "thread": {
-     "id": "9000000000000000156",
+     "id": "9000000000000000158",
      "title": "Compare three lamps",
      "repo": "lighthouse",
      "state": "resting",
@@ -8490,11 +8490,11 @@
      {
       "id": 40,
       "ts": 1799980200.0,
-      "thread_id": "9000000000000000156",
+      "thread_id": "9000000000000000158",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000159",
+      "message_id": "9000000000000000161",
       "instance_id": null,
       "body": "Compare three lamps, please.",
       "data": {}
@@ -8502,11 +8502,11 @@
      {
       "id": 41,
       "ts": 1799982000.0,
-      "thread_id": "9000000000000000156",
+      "thread_id": "9000000000000000158",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000163",
+      "message_id": "9000000000000000165",
       "instance_id": "q-80",
       "body": "Two of them are on paper.",
       "data": {
@@ -8525,7 +8525,7 @@
     "live": null,
     "resting": {
      "id": "b1",
-     "thread_id": "9000000000000000156",
+     "thread_id": "9000000000000000158",
      "repo": "lighthouse",
      "title": "Compare three lamps",
      "why": "brake",
@@ -8540,9 +8540,9 @@
     },
     "item": {
      "kind": "your_turn",
-     "key": "turn:9000000000000000156",
+     "key": "turn:9000000000000000158",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000156",
+     "thread_id": "9000000000000000158",
      "title": "Compare three lamps",
      "detail": "",
      "since": 1799982000.0,
@@ -8672,7 +8672,7 @@
    },
    "wait_others": {
     "thread": {
-     "id": "9000000000000000192",
+     "id": "9000000000000000194",
      "title": "A new roof",
      "repo": "lighthouse",
      "state": "resting",
@@ -8687,11 +8687,11 @@
      {
       "id": 42,
       "ts": 1799996400.0,
-      "thread_id": "9000000000000000192",
+      "thread_id": "9000000000000000194",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000197",
+      "message_id": "9000000000000000199",
       "instance_id": null,
       "body": "A new roof, please.",
       "data": {}
@@ -8699,11 +8699,11 @@
      {
       "id": 43,
       "ts": 1799998200.0,
-      "thread_id": "9000000000000000192",
+      "thread_id": "9000000000000000194",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000204",
+      "message_id": "9000000000000000208",
       "instance_id": "q-81",
       "body": "Two helpers look at it.",
       "data": {
@@ -8721,8 +8721,8 @@
     "log_started_at": null,
     "live": null,
     "resting": {
-     "id": "9000000000000000192",
-     "thread_id": "9000000000000000192",
+     "id": "9000000000000000194",
+     "thread_id": "9000000000000000194",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -8734,9 +8734,9 @@
     },
     "item": {
      "kind": "your_turn",
-     "key": "turn:9000000000000000192",
+     "key": "turn:9000000000000000194",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000192",
+     "thread_id": "9000000000000000194",
      "title": "A new roof",
      "detail": "",
      "since": 1799998200.0,
@@ -8750,7 +8750,7 @@
     },
     "family": {
      "parent": {
-      "id": "9000000000000000192",
+      "id": "9000000000000000194",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
@@ -8772,7 +8772,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000206",
+       "id": "9000000000000000210",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -8782,7 +8782,7 @@
        "pinned_at": null,
        "target": "q-82",
        "parent": {
-        "thread_id": "9000000000000000192",
+        "thread_id": "9000000000000000194",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -8804,7 +8804,7 @@
      "later": null,
      "started": [
       {
-       "thread": "9000000000000000207",
+       "thread": "9000000000000000211",
        "target": "q-83",
        "title": "How many slates",
        "repo": "lighthouse"
@@ -8922,7 +8922,7 @@
    },
    "wait_late": {
     "thread": {
-     "id": "9000000000000000177",
+     "id": "9000000000000000179",
      "title": "Is the fog gone",
      "repo": "lighthouse",
      "state": "your_turn",
@@ -8937,11 +8937,11 @@
      {
       "id": 44,
       "ts": 1799991000.0,
-      "thread_id": "9000000000000000177",
+      "thread_id": "9000000000000000179",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000181",
+      "message_id": "9000000000000000183",
       "instance_id": null,
       "body": "Is the fog gone, please.",
       "data": {}
@@ -8949,11 +8949,11 @@
      {
       "id": 45,
       "ts": 1799992800.0,
-      "thread_id": "9000000000000000177",
+      "thread_id": "9000000000000000179",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000184",
+      "message_id": "9000000000000000186",
       "instance_id": "q-84",
       "body": "I look again in an hour.",
       "data": {
@@ -8972,7 +8972,7 @@
     "live": null,
     "resting": {
      "id": "sch-003",
-     "thread_id": "9000000000000000177",
+     "thread_id": "9000000000000000179",
      "repo": "lighthouse",
      "title": "Is the fog gone",
      "why": "wake",
@@ -8987,9 +8987,9 @@
     },
     "item": {
      "kind": "late_wait",
-     "key": "late:9000000000000000177:1799997600",
+     "key": "late:9000000000000000179:1799997600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000177",
+     "thread_id": "9000000000000000179",
      "title": "Is the fog gone",
      "detail": "Fog",
      "since": 1799997600.0,
@@ -9123,7 +9123,7 @@
    },
    "wait_owner": {
     "thread": {
-     "id": "9000000000000000182",
+     "id": "9000000000000000184",
      "title": "Order new glass",
      "repo": "lighthouse",
      "state": "your_turn",
@@ -9138,11 +9138,11 @@
      {
       "id": 46,
       "ts": 1799992800.0,
-      "thread_id": "9000000000000000182",
+      "thread_id": "9000000000000000184",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000185",
+      "message_id": "9000000000000000187",
       "instance_id": null,
       "body": "Order new glass, please.",
       "data": {}
@@ -9150,11 +9150,11 @@
      {
       "id": 47,
       "ts": 1799994600.0,
-      "thread_id": "9000000000000000182",
+      "thread_id": "9000000000000000184",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000193",
+      "message_id": "9000000000000000195",
       "instance_id": "q-85",
       "body": "It needs your login first.",
       "data": {
@@ -9173,7 +9173,7 @@
     "live": null,
     "resting": {
      "id": "sch-004",
-     "thread_id": "9000000000000000182",
+     "thread_id": "9000000000000000184",
      "repo": "lighthouse",
      "title": "Order new glass",
      "why": "wake",
@@ -9188,9 +9188,9 @@
     },
     "item": {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000182:1799994600",
+     "key": "wait:9000000000000000184:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000182",
+     "thread_id": "9000000000000000184",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
@@ -9324,7 +9324,7 @@
    },
    "wait_nudge": {
     "thread": {
-     "id": "9000000000000000164",
+     "id": "9000000000000000166",
      "title": "The daily look at the lamp",
      "repo": "lighthouse",
      "state": "your_turn",
@@ -9339,11 +9339,11 @@
      {
       "id": 48,
       "ts": 1799983800.0,
-      "thread_id": "9000000000000000164",
+      "thread_id": "9000000000000000166",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000166",
+      "message_id": "9000000000000000168",
       "instance_id": null,
       "body": "The daily look at the lamp, please.",
       "data": {}
@@ -9351,11 +9351,11 @@
      {
       "id": 49,
       "ts": 1799985600.0,
-      "thread_id": "9000000000000000164",
+      "thread_id": "9000000000000000166",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000170",
+      "message_id": "9000000000000000172",
       "instance_id": "q-86",
       "body": "The lamp is fine.",
       "data": {
@@ -9375,9 +9375,9 @@
     "resting": null,
     "item": {
      "kind": "your_turn",
-     "key": "turn:9000000000000000164",
+     "key": "turn:9000000000000000166",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000164",
+     "thread_id": "9000000000000000166",
      "title": "The daily look at the lamp",
      "detail": "",
      "since": 1799985600.0,
@@ -9510,7 +9510,7 @@
    },
    "wait_pick": {
     "thread": {
-     "id": "9000000000000000151",
+     "id": "9000000000000000153",
      "title": "Polish the brass",
      "repo": "lighthouse",
      "state": "waiting",
@@ -9525,11 +9525,11 @@
      {
       "id": 50,
       "ts": 1799976600.0,
-      "thread_id": "9000000000000000151",
+      "thread_id": "9000000000000000153",
       "kind": "inbound",
       "actor": "owner",
       "source": "user_message",
-      "message_id": "9000000000000000153",
+      "message_id": "9000000000000000155",
       "instance_id": null,
       "body": "Polish the brass, please.",
       "data": {}
@@ -9537,11 +9537,11 @@
      {
       "id": 51,
       "ts": 1799978400.0,
-      "thread_id": "9000000000000000151",
+      "thread_id": "9000000000000000153",
       "kind": "result",
       "actor": "bot",
       "source": "",
-      "message_id": "9000000000000000157",
+      "message_id": "9000000000000000159",
       "instance_id": "q-87",
       "body": "Shall I?",
       "data": {
@@ -9563,7 +9563,7 @@
      "kind": "start_pick",
      "key": "start:p1",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000151",
+     "thread_id": "9000000000000000153",
      "title": "Polish the brass",
      "detail": "Yes, all of it",
      "since": 1799999100.0,
@@ -10256,7 +10256,7 @@
  "with_messages": {
   "msg_two": {
    "thread": {
-    "id": "9000000000000000198",
+    "id": "9000000000000000200",
     "title": "Which pilot is free",
     "repo": "pilot-boat",
     "state": "running",
@@ -10271,11 +10271,11 @@
     {
      "id": 60,
      "ts": 1799999640.0,
-     "thread_id": "9000000000000000198",
+     "thread_id": "9000000000000000200",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000212",
+     "message_id": "9000000000000000218",
      "instance_id": null,
      "body": "Make a list of who is free tonight.",
      "data": {}
@@ -10288,7 +10288,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-93",
-    "thread_id": "9000000000000000198",
+    "thread_id": "9000000000000000200",
     "repo": "pilot-boat",
     "title": "Which pilot is free",
     "headline": "Make a list of who is free tonight.",
@@ -10462,7 +10462,7 @@
   },
   "msg_chain": {
    "thread": {
-    "id": "9000000000000000199",
+    "id": "9000000000000000201",
     "title": "A rota for the winter",
     "repo": "pilot-boat",
     "state": "running",
@@ -10477,11 +10477,11 @@
     {
      "id": 61,
      "ts": 1799999640.0,
-     "thread_id": "9000000000000000199",
+     "thread_id": "9000000000000000201",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000213",
+     "message_id": "9000000000000000219",
      "instance_id": null,
      "body": "Build it.",
      "data": {}
@@ -10494,7 +10494,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-95",
-    "thread_id": "9000000000000000199",
+    "thread_id": "9000000000000000201",
     "repo": "pilot-boat",
     "title": "A rota for the winter",
     "headline": "Build it.",
@@ -10688,7 +10688,7 @@
   },
   "msg_release": {
    "thread": {
-    "id": "9000000000000000200",
+    "id": "9000000000000000202",
     "title": "The first real rota",
     "repo": "pilot-boat",
     "state": "running",
@@ -10703,11 +10703,11 @@
     {
      "id": 62,
      "ts": 1799999640.0,
-     "thread_id": "9000000000000000200",
+     "thread_id": "9000000000000000202",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000214",
+     "message_id": "9000000000000000220",
      "instance_id": null,
      "body": "Release it.",
      "data": {}
@@ -10720,7 +10720,7 @@
    "log_started_at": null,
    "live": {
     "instance_id": "q-97",
-    "thread_id": "9000000000000000200",
+    "thread_id": "9000000000000000202",
     "repo": "pilot-boat",
     "title": "The first real rota",
     "headline": "Release it.",
@@ -10872,7 +10872,7 @@
      "kind": "secret_request",
      "key": "secret:1",
      "repo": "foundry",
-     "thread_id": "9000000000000000186",
+     "thread_id": "9000000000000000188",
      "title": "Order more tin",
      "detail": "wants key TIN_SHOP_TOKEN",
      "since": 1799998800.0,
@@ -11070,7 +11070,7 @@
      "kind": "start_pick",
      "key": "start:p1",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000151",
+     "thread_id": "9000000000000000153",
      "title": "Polish the brass",
      "detail": "Yes, all of it",
      "since": 1799999100.0,
@@ -11086,7 +11086,7 @@
      "kind": "question",
      "key": "question:q-50",
      "repo": "harbor",
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "title": "Which harbors come first",
      "detail": "",
      "since": 1799994000.0,
@@ -11100,9 +11100,9 @@
     },
     {
      "kind": "chain_paused",
-     "key": "chain:s-9000000000000000154",
+     "key": "chain:s-9000000000000000156",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000154",
+     "thread_id": "9000000000000000156",
      "title": "Knots with pictures",
      "detail": "paused: a step failed",
      "since": 1799982000.0,
@@ -11118,7 +11118,7 @@
      "kind": "resume_parent",
      "key": "resume:r1",
      "repo": "foundry",
-     "thread_id": "9000000000000000178",
+     "thread_id": "9000000000000000180",
      "title": "A bell for the town hall",
      "detail": "a child is waiting, tap Resume parent",
      "since": 1799998200.0,
@@ -11134,7 +11134,7 @@
      "kind": "failed_run",
      "key": "failed:q-12",
      "repo": "orchard",
-     "thread_id": "9000000000000000139",
+     "thread_id": "9000000000000000141",
      "title": "Photos from the drone",
      "detail": "The drone folder is empty.",
      "since": 1799902800.0,
@@ -11150,7 +11150,7 @@
      "kind": "ready_to_merge",
      "key": "ready:t-91",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000167",
+     "thread_id": "9000000000000000169",
      "title": "Prices per meter",
      "detail": "claude-bot/t-91 is built, not merged",
      "since": 1799989200.0,
@@ -11166,7 +11166,7 @@
      "kind": "ready_to_merge",
      "key": "ready:q-94",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000149",
+     "thread_id": "9000000000000000151",
      "title": "Longer ropes",
      "detail": "claude-bot/t-94 is built, not merged",
      "since": 1799980200.0,
@@ -11182,7 +11182,7 @@
      "kind": "ready_to_merge",
      "key": "ready:t-80",
      "repo": "harbor",
-     "thread_id": "9000000000000000141",
+     "thread_id": "9000000000000000143",
      "title": "Ships by length",
      "detail": "claude-bot/t-80 is built, not merged",
      "since": 1799931600.0,
@@ -11196,9 +11196,9 @@
     },
     {
      "kind": "late_wait",
-     "key": "late:9000000000000000177:1799997600",
+     "key": "late:9000000000000000179:1799997600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000177",
+     "thread_id": "9000000000000000179",
      "title": "Is the fog gone",
      "detail": "Fog",
      "since": 1799997600.0,
@@ -11212,9 +11212,9 @@
     },
     {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000182:1799994600",
+     "key": "wait:9000000000000000184:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000182",
+     "thread_id": "9000000000000000184",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
@@ -11228,9 +11228,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000189",
+     "key": "turn:9000000000000000191",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000189",
+     "thread_id": "9000000000000000191",
      "title": "Rope in two colours",
      "detail": "",
      "since": 1799997000.0,
@@ -11244,9 +11244,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000164",
+     "key": "turn:9000000000000000166",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000164",
+     "thread_id": "9000000000000000166",
      "title": "The daily look at the lamp",
      "detail": "",
      "since": 1799985600.0,
@@ -11260,9 +11260,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000144",
+     "key": "turn:9000000000000000146",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000144",
+     "thread_id": "9000000000000000146",
      "title": "Ropes for a swing",
      "detail": "",
      "since": 1799974800.0,
@@ -11276,9 +11276,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000138",
+     "key": "turn:9000000000000000140",
      "repo": "harbor",
-     "thread_id": "9000000000000000138",
+     "thread_id": "9000000000000000140",
      "title": "Ships that arrive at night",
      "detail": "",
      "since": 1799906400.0,
@@ -11294,7 +11294,7 @@
    "running": [
     {
      "instance_id": "q-92",
-     "thread_id": "9000000000000000161",
+     "thread_id": "9000000000000000163",
      "repo": "ropewalk",
      "title": "Order by phone",
      "headline": "Resolving a merge conflict",
@@ -11305,7 +11305,7 @@
     },
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000187",
+     "thread_id": "9000000000000000189",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -11316,7 +11316,7 @@
     },
     {
      "instance_id": "q-93",
-     "thread_id": "9000000000000000198",
+     "thread_id": "9000000000000000200",
      "repo": "pilot-boat",
      "title": "Which pilot is free",
      "headline": "Make a list of who is free tonight.",
@@ -11327,7 +11327,7 @@
     },
     {
      "instance_id": "q-95",
-     "thread_id": "9000000000000000199",
+     "thread_id": "9000000000000000201",
      "repo": "pilot-boat",
      "title": "A rota for the winter",
      "headline": "Build it.",
@@ -11338,7 +11338,7 @@
     },
     {
      "instance_id": "q-97",
-     "thread_id": "9000000000000000200",
+     "thread_id": "9000000000000000202",
      "repo": "pilot-boat",
      "title": "The first real rota",
      "headline": "Release it.",
@@ -11349,7 +11349,7 @@
     },
     {
      "instance_id": "q-8",
-     "thread_id": "9000000000000000174",
+     "thread_id": "9000000000000000176",
      "repo": "orchard",
      "title": "Count apples behind leaves",
      "headline": "Count apples behind leaves",
@@ -11360,7 +11360,7 @@
     },
     {
      "instance_id": "t-70",
-     "thread_id": "9000000000000000160",
+     "thread_id": "9000000000000000162",
      "repo": "harbor",
      "title": "Tides in the berth list",
      "headline": "Between two steps",
@@ -11373,7 +11373,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000206",
+     "thread_id": "9000000000000000210",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -11388,7 +11388,7 @@
     },
     {
      "id": "w-001",
-     "thread_id": "9000000000000000195",
+     "thread_id": "9000000000000000197",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -11402,8 +11402,8 @@
      ]
     },
     {
-     "id": "9000000000000000192",
-     "thread_id": "9000000000000000192",
+     "id": "9000000000000000194",
+     "thread_id": "9000000000000000194",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -11415,7 +11415,7 @@
     },
     {
      "id": "sch-001",
-     "thread_id": "9000000000000000190",
+     "thread_id": "9000000000000000192",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -11430,7 +11430,7 @@
     },
     {
      "id": "u1",
-     "thread_id": "9000000000000000169",
+     "thread_id": "9000000000000000171",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
      "why": "usage",
@@ -11445,7 +11445,7 @@
     },
     {
      "id": "b1",
-     "thread_id": "9000000000000000156",
+     "thread_id": "9000000000000000158",
      "repo": "lighthouse",
      "title": "Compare three lamps",
      "why": "brake",
@@ -11460,7 +11460,7 @@
     },
     {
      "id": "q-96",
-     "thread_id": "9000000000000000145",
+     "thread_id": "9000000000000000147",
      "repo": "ropewalk",
      "title": "Weigh a rope by its length",
      "why": "usage",
@@ -11474,8 +11474,8 @@
      ]
     },
     {
-     "id": "9000000000000000142",
-     "thread_id": "9000000000000000142",
+     "id": "9000000000000000144",
+     "thread_id": "9000000000000000144",
      "repo": "harbor",
      "title": "A calendar that works on a phone",
      "why": "others",
@@ -11487,7 +11487,7 @@
     },
     {
      "id": "ab12",
-     "thread_id": "9000000000000000140",
+     "thread_id": "9000000000000000142",
      "repo": "harbor",
      "title": "Print the week on one page",
      "why": "restart",
@@ -11503,7 +11503,7 @@
    "families": [
     {
      "parent": {
-      "id": "9000000000000000142",
+      "id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "state": "resting",
@@ -11525,7 +11525,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000187",
+       "id": "9000000000000000189",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
@@ -11535,7 +11535,7 @@
        "pinned_at": null,
        "target": "q-7",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -11543,7 +11543,7 @@
        }
       },
       {
-       "id": "9000000000000000188",
+       "id": "9000000000000000190",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
@@ -11553,7 +11553,7 @@
        "pinned_at": null,
        "target": "q-5",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -11586,7 +11586,7 @@
     },
     {
      "parent": {
-      "id": "9000000000000000192",
+      "id": "9000000000000000194",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
@@ -11608,7 +11608,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000206",
+       "id": "9000000000000000210",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -11618,7 +11618,7 @@
        "pinned_at": null,
        "target": "q-82",
        "parent": {
-        "thread_id": "9000000000000000192",
+        "thread_id": "9000000000000000194",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -11637,26 +11637,26 @@
    ],
    "inbox": 15,
    "inbox_places": [
-    "9000000000000000186",
+    "9000000000000000188",
     "update:ebd4ebcf309b6664f3e804de94dc601b12137740",
     "peer:pq1",
     "deploy:bellows",
     "deploy:foundry",
     "deploy:mould-shop",
-    "9000000000000000151",
-    "9000000000000000148",
-    "9000000000000000154",
-    "9000000000000000178",
-    "9000000000000000139",
-    "9000000000000000167",
-    "9000000000000000149",
+    "9000000000000000153",
+    "9000000000000000150",
+    "9000000000000000156",
+    "9000000000000000180",
     "9000000000000000141",
-    "9000000000000000177",
-    "9000000000000000182",
-    "9000000000000000189",
-    "9000000000000000164",
-    "9000000000000000144",
-    "9000000000000000138"
+    "9000000000000000169",
+    "9000000000000000151",
+    "9000000000000000143",
+    "9000000000000000179",
+    "9000000000000000184",
+    "9000000000000000191",
+    "9000000000000000166",
+    "9000000000000000146",
+    "9000000000000000140"
    ],
    "pinned": [],
    "usage": [
@@ -11868,7 +11868,7 @@
   "threads": [
    {
     "thread": {
-     "id": "9000000000000000186",
+     "id": "9000000000000000188",
      "title": "Order more tin",
      "repo": "foundry",
      "state": "waiting",
@@ -11891,7 +11891,7 @@
      "kind": "secret_request",
      "key": "secret:1",
      "repo": "foundry",
-     "thread_id": "9000000000000000186",
+     "thread_id": "9000000000000000188",
      "title": "Order more tin",
      "detail": "wants key TIN_SHOP_TOKEN",
      "since": 1799998800.0,
@@ -12046,7 +12046,7 @@
    },
    {
     "thread": {
-     "id": "9000000000000000178",
+     "id": "9000000000000000180",
      "title": "A bell for the town hall",
      "repo": "foundry",
      "state": "waiting",
@@ -12069,7 +12069,7 @@
      "kind": "resume_parent",
      "key": "resume:r1",
      "repo": "foundry",
-     "thread_id": "9000000000000000178",
+     "thread_id": "9000000000000000180",
      "title": "A bell for the town hall",
      "detail": "a child is waiting, tap Resume parent",
      "since": 1799998200.0,
@@ -12218,7 +12218,7 @@
   "until": null,
   "stayed": [
    {
-    "thread": "9000000000000000138",
+    "thread": "9000000000000000140",
     "title": "Ships that arrive at night",
     "why": "Nothing in it waits for you"
    },
@@ -12237,7 +12237,7 @@
      "kind": "secret_request",
      "key": "secret:1",
      "repo": "foundry",
-     "thread_id": "9000000000000000186",
+     "thread_id": "9000000000000000188",
      "title": "Order more tin",
      "detail": "wants key TIN_SHOP_TOKEN",
      "since": 1799998800.0,
@@ -12398,7 +12398,7 @@
      "kind": "start_pick",
      "key": "start:p1",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000151",
+     "thread_id": "9000000000000000153",
      "title": "Polish the brass",
      "detail": "Yes, all of it",
      "since": 1799999100.0,
@@ -12412,9 +12412,9 @@
     },
     {
      "kind": "chain_paused",
-     "key": "chain:s-9000000000000000154",
+     "key": "chain:s-9000000000000000156",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000154",
+     "thread_id": "9000000000000000156",
      "title": "Knots with pictures",
      "detail": "paused: a step failed",
      "since": 1799982000.0,
@@ -12430,7 +12430,7 @@
      "kind": "resume_parent",
      "key": "resume:r1",
      "repo": "foundry",
-     "thread_id": "9000000000000000178",
+     "thread_id": "9000000000000000180",
      "title": "A bell for the town hall",
      "detail": "a child is waiting, tap Resume parent",
      "since": 1799998200.0,
@@ -12446,7 +12446,7 @@
      "kind": "ready_to_merge",
      "key": "ready:t-91",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000167",
+     "thread_id": "9000000000000000169",
      "title": "Prices per meter",
      "detail": "claude-bot/t-91 is built, not merged",
      "since": 1799989200.0,
@@ -12462,7 +12462,7 @@
      "kind": "ready_to_merge",
      "key": "ready:q-94",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000149",
+     "thread_id": "9000000000000000151",
      "title": "Longer ropes",
      "detail": "claude-bot/t-94 is built, not merged",
      "since": 1799980200.0,
@@ -12478,7 +12478,7 @@
      "kind": "ready_to_merge",
      "key": "ready:t-80",
      "repo": "harbor",
-     "thread_id": "9000000000000000141",
+     "thread_id": "9000000000000000143",
      "title": "Ships by length",
      "detail": "claude-bot/t-80 is built, not merged",
      "since": 1799931600.0,
@@ -12492,9 +12492,9 @@
     },
     {
      "kind": "late_wait",
-     "key": "late:9000000000000000177:1799997600",
+     "key": "late:9000000000000000179:1799997600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000177",
+     "thread_id": "9000000000000000179",
      "title": "Is the fog gone",
      "detail": "Fog",
      "since": 1799997600.0,
@@ -12508,9 +12508,9 @@
     },
     {
      "kind": "owner_wait",
-     "key": "wait:9000000000000000182:1799994600",
+     "key": "wait:9000000000000000184:1799994600",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000182",
+     "thread_id": "9000000000000000184",
      "title": "Order new glass",
      "detail": "Your login at the glass shop",
      "since": 1799994600.0,
@@ -12524,9 +12524,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000189",
+     "key": "turn:9000000000000000191",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000189",
+     "thread_id": "9000000000000000191",
      "title": "Rope in two colours",
      "detail": "",
      "since": 1799997000.0,
@@ -12540,9 +12540,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000164",
+     "key": "turn:9000000000000000166",
      "repo": "lighthouse",
-     "thread_id": "9000000000000000164",
+     "thread_id": "9000000000000000166",
      "title": "The daily look at the lamp",
      "detail": "",
      "since": 1799985600.0,
@@ -12556,9 +12556,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000144",
+     "key": "turn:9000000000000000146",
      "repo": "ropewalk",
-     "thread_id": "9000000000000000144",
+     "thread_id": "9000000000000000146",
      "title": "Ropes for a swing",
      "detail": "",
      "since": 1799974800.0,
@@ -12574,7 +12574,7 @@
    "running": [
     {
      "instance_id": "q-92",
-     "thread_id": "9000000000000000161",
+     "thread_id": "9000000000000000163",
      "repo": "ropewalk",
      "title": "Order by phone",
      "headline": "Resolving a merge conflict",
@@ -12585,7 +12585,7 @@
     },
     {
      "instance_id": "q-7",
-     "thread_id": "9000000000000000187",
+     "thread_id": "9000000000000000189",
      "repo": "orchard",
      "title": "One date picker for both projects",
      "headline": "Move the date picker into its own part",
@@ -12596,7 +12596,7 @@
     },
     {
      "instance_id": "q-93",
-     "thread_id": "9000000000000000198",
+     "thread_id": "9000000000000000200",
      "repo": "pilot-boat",
      "title": "Which pilot is free",
      "headline": "Make a list of who is free tonight.",
@@ -12607,7 +12607,7 @@
     },
     {
      "instance_id": "q-95",
-     "thread_id": "9000000000000000199",
+     "thread_id": "9000000000000000201",
      "repo": "pilot-boat",
      "title": "A rota for the winter",
      "headline": "Build it.",
@@ -12618,7 +12618,7 @@
     },
     {
      "instance_id": "q-97",
-     "thread_id": "9000000000000000200",
+     "thread_id": "9000000000000000202",
      "repo": "pilot-boat",
      "title": "The first real rota",
      "headline": "Release it.",
@@ -12629,7 +12629,7 @@
     },
     {
      "instance_id": "q-8",
-     "thread_id": "9000000000000000174",
+     "thread_id": "9000000000000000176",
      "repo": "orchard",
      "title": "Count apples behind leaves",
      "headline": "Count apples behind leaves",
@@ -12640,7 +12640,7 @@
     },
     {
      "instance_id": "t-70",
-     "thread_id": "9000000000000000160",
+     "thread_id": "9000000000000000162",
      "repo": "harbor",
      "title": "Tides in the berth list",
      "headline": "Between two steps",
@@ -12653,7 +12653,7 @@
    "resting": [
     {
      "id": "sch-002",
-     "thread_id": "9000000000000000206",
+     "thread_id": "9000000000000000210",
      "repo": "lighthouse",
      "title": "Which slates",
      "why": "wake",
@@ -12668,7 +12668,7 @@
     },
     {
      "id": "w-001",
-     "thread_id": "9000000000000000195",
+     "thread_id": "9000000000000000197",
      "repo": "lighthouse",
      "title": "Test the horn all night",
      "why": "watch",
@@ -12682,8 +12682,8 @@
      ]
     },
     {
-     "id": "9000000000000000192",
-     "thread_id": "9000000000000000192",
+     "id": "9000000000000000194",
+     "thread_id": "9000000000000000194",
      "repo": "lighthouse",
      "title": "A new roof",
      "why": "others",
@@ -12695,7 +12695,7 @@
     },
     {
      "id": "sch-001",
-     "thread_id": "9000000000000000190",
+     "thread_id": "9000000000000000192",
      "repo": "lighthouse",
      "title": "Paint the door",
      "why": "wake",
@@ -12710,7 +12710,7 @@
     },
     {
      "id": "u1",
-     "thread_id": "9000000000000000169",
+     "thread_id": "9000000000000000171",
      "repo": "lighthouse",
      "title": "Count the ships of a year",
      "why": "usage",
@@ -12725,7 +12725,7 @@
     },
     {
      "id": "b1",
-     "thread_id": "9000000000000000156",
+     "thread_id": "9000000000000000158",
      "repo": "lighthouse",
      "title": "Compare three lamps",
      "why": "brake",
@@ -12740,7 +12740,7 @@
     },
     {
      "id": "q-96",
-     "thread_id": "9000000000000000145",
+     "thread_id": "9000000000000000147",
      "repo": "ropewalk",
      "title": "Weigh a rope by its length",
      "why": "usage",
@@ -12754,8 +12754,8 @@
      ]
     },
     {
-     "id": "9000000000000000142",
-     "thread_id": "9000000000000000142",
+     "id": "9000000000000000144",
+     "thread_id": "9000000000000000144",
      "repo": "harbor",
      "title": "A calendar that works on a phone",
      "why": "others",
@@ -12767,7 +12767,7 @@
     },
     {
      "id": "ab12",
-     "thread_id": "9000000000000000140",
+     "thread_id": "9000000000000000142",
      "repo": "harbor",
      "title": "Print the week on one page",
      "why": "restart",
@@ -12783,7 +12783,7 @@
      "kind": "question",
      "key": "question:q-50",
      "repo": "harbor",
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "title": "Which harbors come first",
      "detail": "",
      "since": 1799994000.0,
@@ -12799,9 +12799,9 @@
     },
     {
      "kind": "your_turn",
-     "key": "turn:9000000000000000138",
+     "key": "turn:9000000000000000140",
      "repo": "harbor",
-     "thread_id": "9000000000000000138",
+     "thread_id": "9000000000000000140",
      "title": "Ships that arrive at night",
      "detail": "",
      "since": 1799906400.0,
@@ -12819,7 +12819,7 @@
      "kind": "failed_run",
      "key": "failed:q-12",
      "repo": "orchard",
-     "thread_id": "9000000000000000139",
+     "thread_id": "9000000000000000141",
      "title": "Photos from the drone",
      "detail": "The drone folder is empty.",
      "since": 1799902800.0,
@@ -12847,7 +12847,7 @@
    "families": [
     {
      "parent": {
-      "id": "9000000000000000142",
+      "id": "9000000000000000144",
       "title": "A calendar that works on a phone",
       "repo": "harbor",
       "state": "resting",
@@ -12869,7 +12869,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000187",
+       "id": "9000000000000000189",
        "title": "One date picker for both projects",
        "repo": "orchard",
        "state": "running",
@@ -12879,7 +12879,7 @@
        "pinned_at": null,
        "target": "q-7",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -12887,7 +12887,7 @@
        }
       },
       {
-       "id": "9000000000000000188",
+       "id": "9000000000000000190",
        "title": "Berths that overlap",
        "repo": "harbor",
        "state": "failed",
@@ -12897,7 +12897,7 @@
        "pinned_at": null,
        "target": "q-5",
        "parent": {
-        "thread_id": "9000000000000000142",
+        "thread_id": "9000000000000000144",
         "title": "A calendar that works on a phone",
         "repo": "harbor",
         "link": "spawn",
@@ -12930,7 +12930,7 @@
     },
     {
      "parent": {
-      "id": "9000000000000000192",
+      "id": "9000000000000000194",
       "title": "A new roof",
       "repo": "lighthouse",
       "state": "resting",
@@ -12952,7 +12952,7 @@
      },
      "active": [
       {
-       "id": "9000000000000000206",
+       "id": "9000000000000000210",
        "title": "Which slates",
        "repo": "lighthouse",
        "state": "resting",
@@ -12962,7 +12962,7 @@
        "pinned_at": null,
        "target": "q-82",
        "parent": {
-        "thread_id": "9000000000000000192",
+        "thread_id": "9000000000000000194",
         "title": "A new roof",
         "repo": "lighthouse",
         "link": "spawn",
@@ -12981,22 +12981,22 @@
    ],
    "inbox": 12,
    "inbox_places": [
-    "9000000000000000186",
+    "9000000000000000188",
     "update:ebd4ebcf309b6664f3e804de94dc601b12137740",
     "peer:pq1",
     "deploy:foundry",
     "deploy:mould-shop",
+    "9000000000000000153",
+    "9000000000000000156",
+    "9000000000000000180",
+    "9000000000000000169",
     "9000000000000000151",
-    "9000000000000000154",
-    "9000000000000000178",
-    "9000000000000000167",
-    "9000000000000000149",
-    "9000000000000000141",
-    "9000000000000000177",
-    "9000000000000000182",
-    "9000000000000000189",
-    "9000000000000000164",
-    "9000000000000000144"
+    "9000000000000000143",
+    "9000000000000000179",
+    "9000000000000000184",
+    "9000000000000000191",
+    "9000000000000000166",
+    "9000000000000000146"
    ],
    "pinned": [],
    "usage": [
@@ -13207,7 +13207,7 @@
   },
   "thread": {
    "thread": {
-    "id": "9000000000000000148",
+    "id": "9000000000000000150",
     "title": "Which harbors come first",
     "repo": "harbor",
     "state": "snoozed",
@@ -13222,7 +13222,7 @@
     {
      "id": 11,
      "ts": 1799989200.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -13234,7 +13234,7 @@
     {
      "id": 12,
      "ts": 1799994000.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -13264,7 +13264,7 @@
     {
      "id": 13,
      "ts": 1799996940.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "inbound",
      "actor": "bot",
      "source": "wake",
@@ -13278,7 +13278,7 @@
     {
      "id": 14,
      "ts": 1799996940.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "message",
      "actor": "bot",
      "source": "",
@@ -13290,7 +13290,7 @@
     {
      "id": 15,
      "ts": 1799997000.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "result",
      "actor": "bot",
      "source": "",
@@ -13306,7 +13306,7 @@
     {
      "id": 16,
      "ts": 1799997000.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "nothing_new",
      "actor": "bot",
      "source": "",
@@ -13322,7 +13322,7 @@
     {
      "id": 20,
      "ts": 1800000000.0,
-     "thread_id": "9000000000000000148",
+     "thread_id": "9000000000000000150",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
@@ -13348,7 +13348,7 @@
     "kind": "question",
     "key": "question:q-50",
     "repo": "harbor",
-    "thread_id": "9000000000000000148",
+    "thread_id": "9000000000000000150",
     "title": "Which harbors come first",
     "detail": "",
     "since": 1799994000.0,
@@ -13489,7 +13489,7 @@
    "state": "sent",
    "at": 1800000000.0,
    "question": null,
-   "thread_id": "9000000000000000215"
+   "thread_id": "9000000000000000221"
   },
   {
    "state": "held",
@@ -13502,7 +13502,7 @@
      "not_secret"
     ]
    },
-   "thread_id": "9000000000000000216"
+   "thread_id": "9000000000000000222"
   }
  ],
  "with_pictures": {
@@ -13569,12 +13569,12 @@
     "kind": "inbound",
     "actor": "owner",
     "source": "user_message",
-    "message_id": "9000000000000000205",
+    "message_id": "9000000000000000209",
     "instance_id": null,
     "body": "Here are the new ones. Is this the blue it should be?",
     "data": {
      "message_ids": [
-      "9000000000000000205"
+      "9000000000000000209"
      ],
      "attachments": [
       "picture-1.png",
@@ -13601,7 +13601,7 @@
     "kind": "progress",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000208",
+    "message_id": "9000000000000000212",
     "instance_id": null,
     "body": "Comparing the two with the recipe",
     "data": {
@@ -13615,12 +13615,12 @@
     "kind": "file",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000209",
+    "message_id": "9000000000000000213",
     "instance_id": null,
     "body": "The same glaze at four temperatures",
     "data": {
      "message_ids": [
-      "9000000000000000209"
+      "9000000000000000213"
      ],
      "files": [
       {
@@ -13633,7 +13633,8 @@
       },
       {
        "name": "temperatures.csv",
-       "size": 812
+       "size": 812,
+       "open": "text"
       },
       {
        "name": "at-1220.png",
@@ -13675,7 +13676,7 @@
     "kind": "result",
     "actor": "bot",
     "source": "",
-    "message_id": "9000000000000000210",
+    "message_id": "9000000000000000214",
     "instance_id": null,
     "body": "The left one is right: that is what 1220 degrees gives. The other one was 40 degrees too cold.",
     "data": {
@@ -13683,10 +13684,10 @@
     }
    }
   ],
-  "next_after": 71,
+  "next_after": 75,
   "has_more": false,
   "has_earlier": false,
-  "latest_id": 71,
+  "latest_id": 75,
   "log_started_at": 1799965800.0,
   "live": null,
   "resting": null,
@@ -13822,6 +13823,262 @@
    }
   ]
  },
+ "with_files": {
+  "thread": {
+   "id": "9000000000000000138",
+   "title": "The thread breaks at row 212",
+   "repo": "loom",
+   "state": "your_turn",
+   "last_line": "The tension jumps at row 212. The pattern goes over one thread too many there, and the change takes that out.",
+   "last_activity_at": 1799999400.0,
+   "pinned": false,
+   "pinned_at": null,
+   "target": "9000000000000000138",
+   "parent": null
+  },
+  "events": [
+   {
+    "id": 72,
+    "ts": 1799827200.0,
+    "thread_id": "9000000000000000138",
+    "kind": "file",
+    "actor": "bot",
+    "source": "",
+    "message_id": "9000000000000000139",
+    "instance_id": null,
+    "body": "The tension of last week",
+    "data": {
+     "message_ids": [
+      "9000000000000000139"
+     ],
+     "files": [
+      {
+       "name": "tension.csv",
+       "size": 27,
+       "open": "text"
+      }
+     ]
+    }
+   },
+   {
+    "id": 73,
+    "ts": 1799997600.0,
+    "thread_id": "9000000000000000138",
+    "kind": "inbound",
+    "actor": "owner",
+    "source": "user_message",
+    "message_id": "9000000000000000206",
+    "instance_id": null,
+    "body": "Why does it break there every time?",
+    "data": {
+     "message_ids": [
+      "9000000000000000207"
+     ]
+    }
+   },
+   {
+    "id": 74,
+    "ts": 1799999280.0,
+    "thread_id": "9000000000000000138",
+    "kind": "file",
+    "actor": "bot",
+    "source": "",
+    "message_id": "9000000000000000216",
+    "instance_id": null,
+    "body": "The log, the change and the report",
+    "data": {
+     "message_ids": [
+      "9000000000000000216"
+     ],
+     "files": [
+      {
+       "name": "loom.log",
+       "size": 77,
+       "open": "text"
+      },
+      {
+       "name": "pattern.diff",
+       "size": 103,
+       "open": "text"
+      },
+      {
+       "name": "report.html",
+       "size": 75,
+       "open": "save"
+      },
+      {
+       "name": "row-212.png",
+       "size": 8211
+      },
+      {
+       "name": "pattern.zip",
+       "size": 11,
+       "open": "save"
+      }
+     ],
+     "pictures": [
+      {
+       "at": 3,
+       "width": 800,
+       "height": 500
+      }
+     ]
+    }
+   },
+   {
+    "id": 75,
+    "ts": 1799999400.0,
+    "thread_id": "9000000000000000138",
+    "kind": "result",
+    "actor": "bot",
+    "source": "",
+    "message_id": "9000000000000000217",
+    "instance_id": null,
+    "body": "The tension jumps at row 212. The pattern goes over one thread too many there, and the change takes that out.",
+    "data": {
+     "status": "completed"
+    }
+   }
+  ],
+  "next_after": 75,
+  "has_more": false,
+  "has_earlier": false,
+  "latest_id": 75,
+  "log_started_at": 1799965800.0,
+  "live": null,
+  "resting": null,
+  "item": {
+   "kind": "your_turn",
+   "key": "turn:9000000000000000138",
+   "repo": "loom",
+   "thread_id": "9000000000000000138",
+   "title": "The thread breaks at row 212",
+   "detail": "",
+   "since": 1799999400.0,
+   "back_at": null,
+   "hidden": false,
+   "target": "9000000000000000138",
+   "actions": [],
+   "stamp": null,
+   "busy": false,
+   "about": []
+  },
+  "family": null,
+  "actions": {
+   "stop": null,
+   "branch": null,
+   "later": {
+    "until": null,
+    "when_short": false
+   },
+   "started": [],
+   "can": {
+    "close": "9000000000000000138"
+   },
+   "open": [],
+   "answers": {},
+   "missed": {}
+  },
+  "settings": {
+   "mode": {
+    "own": null,
+    "default": "plan",
+    "choices": [
+     {
+      "value": "explore",
+      "name": "Explore"
+     },
+     {
+      "value": "plan",
+      "name": "Plan"
+     },
+     {
+      "value": "build",
+      "name": "Build"
+     }
+    ]
+   },
+   "effort": {
+    "own": null,
+    "default": "high",
+    "choices": [
+     {
+      "value": "low",
+      "name": "Low"
+     },
+     {
+      "value": "medium",
+      "name": "Medium"
+     },
+     {
+      "value": "high",
+      "name": "High"
+     },
+     {
+      "value": "xhigh",
+      "name": "Extra High"
+     },
+     {
+      "value": "max",
+      "name": "Max"
+     }
+    ]
+   },
+   "model": {
+    "own": null,
+    "default": null,
+    "choices": [
+     {
+      "value": "opus",
+      "name": "Opus"
+     },
+     {
+      "value": "sonnet",
+      "name": "Sonnet"
+     },
+     {
+      "value": "claude-haiku-4-5",
+      "name": "Haiku 4.5"
+     }
+    ]
+   }
+  },
+  "waiting": [],
+  "interrupt": null,
+  "live_page": false,
+  "voice": true,
+  "files": [
+   {
+    "name": "document",
+    "endings": [
+     ".docx",
+     ".pdf"
+    ],
+    "most": 20971520
+   },
+   {
+    "name": "picture",
+    "endings": [
+     ".jpeg",
+     ".jpg",
+     ".png"
+    ],
+    "most": 8388608
+   },
+   {
+    "name": "text file",
+    "endings": [
+     ".csv",
+     ".diff",
+     ".log",
+     ".md",
+     ".py",
+     ".txt"
+    ],
+    "most": 204800
+   }
+  ]
+ },
  "with_older": {
   "thread": {
    "thread": {
@@ -13837,10 +14094,10 @@
     "parent": null
    },
    "events": [],
-   "next_after": 73,
+   "next_after": 77,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 73,
+   "latest_id": 77,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,
@@ -13973,29 +14230,29 @@
    },
    "events": [
     {
-     "id": 72,
+     "id": 76,
      "ts": 1799985602.0,
      "thread_id": "9000000000000000121",
      "kind": "inbound",
      "actor": "owner",
      "source": "user_message",
-     "message_id": "9000000000000000171",
+     "message_id": "9000000000000000173",
      "instance_id": null,
      "body": "Then make that page now.",
      "data": {
       "message_ids": [
-       "9000000000000000171"
+       "9000000000000000173"
       ]
      }
     },
     {
-     "id": 73,
+     "id": 77,
      "ts": 1799989200.0,
      "thread_id": "9000000000000000121",
      "kind": "result",
      "actor": "bot",
      "source": "",
-     "message_id": "9000000000000000179",
+     "message_id": "9000000000000000181",
      "instance_id": null,
      "body": "The page is there, with the time the moon rises under each day.",
      "data": {
@@ -14003,10 +14260,10 @@
      }
     }
    ],
-   "next_after": 73,
+   "next_after": 77,
    "has_more": false,
    "has_earlier": false,
-   "latest_id": 73,
+   "latest_id": 77,
    "log_started_at": 1799965800.0,
    "live": null,
    "resting": null,

@@ -79,7 +79,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `later.ts` when "tonight" is, `next.ts` finds what comes next in the inbox, `several.ts`
   names the sessions that stayed, `picking.ts` picks rows and tells holding one from scrolling, `shell.ts` knows whether the page runs in an installed app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
   page until somebody taps the button, `newest.ts` says what in a session is worth coming
-  back for, `gallery.ts` which pictures go together and what each one is called, `zoom.ts`
+  back for, `gallery.ts` which pictures go together and what each one is called, `sent-files.ts` how a file is saved and where that works, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
   `notifications.ts` starts the worker, turns pings on
   and off, chooses which ones and says what is true about them on this device, `shown.ts` takes a
@@ -93,7 +93,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
   the text box and the bubbles of what is on its way, `voice.tsx` the microphone, the
   recording bar and the clips, `pictures.tsx` the button for pictures and files, paste and drop and what is
-  added, `gallery.tsx` the pictures in a conversation, `viewer.tsx` one over the whole
+  added, `gallery.tsx` the pictures in a conversation, `sent-files.tsx` the other files a session sent, `viewer.tsx` one over the whole
   screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the
   answers to tap, `actions.tsx` what can be done with a session, `acting.tsx` the one way
   a button asks, waits and says what came of it, `held.tsx` the question about a held
@@ -179,6 +179,8 @@ Addresses:
 - Every text is untrusted input for the screen: no raw HTML, only http and https
   links, and no picture a text points at. What the page does show are the
   pictures the bot itself kept (`pictures` on an event), and those come from the bot.
+- A file a session sent is shown as plain text or saved, never as a page. The bot says which
+  (`open` on a file), and the app does not decide it from the name.
 
 ## Adding an event kind
 

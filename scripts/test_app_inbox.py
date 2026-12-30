@@ -57,7 +57,7 @@ import event_log as reader  # noqa: E402  -- scripts/event_log.py, the read-only
 from _app_world import png  # noqa: E402
 
 from bot.app_server import live_page  # noqa: E402
-from bot.app_server.events import PictureRef  # noqa: E402
+from bot.app_server.events import FileRef  # noqa: E402
 from bot.app_server.inbox import HEAR_SECS, HELD, SENT, Clip, File, NotSent, Picture, Start  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType, KillOutcome  # noqa: E402
@@ -1195,17 +1195,17 @@ async def test_kept_pictures() -> None:
     second = thread.typed("", Attachment("c.png", b"c"))
     card = thread.typed("")
 
-    def ref(at: int, *messages: Message, on_a_card: bool = False) -> PictureRef:
-        return PictureRef(1, at, 0.0, (), tuple(str(m.id) for m in messages), on_a_card)
+    def ref(at: int, *messages: Message, on_a_card: bool = False) -> FileRef:
+        return FileRef(1, at, 0.0, (), tuple(str(m.id) for m in messages), on_a_card)
 
     for at, data in ((0, b"a"), (1, b"b"), (2, b"c"), (3, None)):
-        check(await inbox.picture(T, ref(at, first, second)) == data, f"place {at} over all its messages")
-    check(await inbox.picture(OTHER, ref(0, first)) is None, "not from another thread")
+        check(await inbox.attachment(T, ref(at, first, second)) == data, f"place {at} over all its messages")
+    check(await inbox.attachment(OTHER, ref(0, first)) is None, "not from another thread")
     first.attachments[0].size = picture_store.MAX_BYTES + 1
-    check(await inbox.picture(T, ref(0, first)) is None and first.attachments[0].read.await_count == 1, "one that is far too large is not even fetched")
+    check(await inbox.attachment(T, ref(0, first)) is None and first.attachments[0].read.await_count == 1, "one that is far too large is not even fetched")
     second.attachments[0].read = AsyncMock(side_effect=RuntimeError(WORDS))
     try:
-        await inbox.picture(T, ref(0, second))
+        await inbox.attachment(T, ref(0, second))
         check(False, "Discord that does not answer is not the same as gone")
     except RuntimeError:
         check(True, "Discord that does not answer is not the same as gone")
@@ -1214,10 +1214,10 @@ async def test_kept_pictures() -> None:
                       ("http://cdn.discordapp.com/d.png", None), ("https://cdn.discordapp.com.evil.example/d.png", None),
                       ("https://evil.example/cdn.discordapp.com", None), ("attachment://d.png", None), (None, None)):
         card.embeds = [SimpleNamespace(image=SimpleNamespace(url=url))]
-        check(await inbox.picture(T, ref(0, card, on_a_card=True)) == data, f"on a card, only from where Discord keeps files: {str(url)[:44]}")
+        check(await inbox.attachment(T, ref(0, card, on_a_card=True)) == data, f"on a card, only from where Discord keeps files: {str(url)[:44]}")
     check(bot.http.get_from_cdn.await_count == 2, "and no other place is ever asked")
     card.embeds = []
-    check(await inbox.picture(T, ref(0, card, on_a_card=True)) is None, "a card without one")
+    check(await inbox.attachment(T, ref(0, card, on_a_card=True)) is None, "a card without one")
 
 
 async def test_failures() -> None:
