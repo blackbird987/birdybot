@@ -696,7 +696,8 @@ export interface PushTestResponse {
   id: string;
   /**
    * What the push service did with it. `taken` is not yet shown, `gone` is an
-   * address that no longer works and that the bot has dropped.
+   * address that no longer works and that the bot has dropped. A new address
+   * can get a 404 or 410 too early, so that is `refused` and the address stays.
    */
   outcome: "taken" | "gone" | "refused" | "unreachable";
   /** The number it answered with. Null when it did not answer. */

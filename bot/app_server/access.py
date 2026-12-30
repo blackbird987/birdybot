@@ -427,15 +427,11 @@ class Access:
         Raises ``DevicesUnreadable``, and ``OSError`` when it could not be saved."""
         with self._lock:
             devices = self._load()
-            for at, device_ in enumerate(devices):
-                push = device_.push
-                if device_.hash != device or push is None or push.endpoint != endpoint:
-                    continue
-                if 0 <= self._clock() - push.since < NEW_SECS:
-                    return False
-                self._save([*devices[:at], replace(device_, push=None), *devices[at + 1:]])
-                return True
-            return False
+            push = next((d.push for d in devices if d.hash == device), None)
+            if push is None or push.endpoint != endpoint or 0 <= self._clock() - push.since < NEW_SECS:
+                return False
+            self._save([replace(d, push=None) if d.hash == device else d for d in devices])
+            return True
 
     def save_seen(self) -> None:
         """Write "last seen", at most once an hour for each device. Does disk

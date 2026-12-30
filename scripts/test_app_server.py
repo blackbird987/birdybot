@@ -832,6 +832,29 @@ async def test_pings() -> None:
                 with patched(server._api._source, run=forgotten_meanwhile):
                     check((await on(gone, there))[0] == 401, "a device forgotten meanwhile turns nothing on")
 
+                print("\nWhat changes while a fresh address settles")
+                clock.now += TESTS_SECS
+                leaves = await paired(server, "Leaves")
+                for label, who, change in (
+                        ("a device forgotten meanwhile gets nothing", leaves, lambda: server._access.forget("Leaves")),
+                        ("nor does an address that was replaced", phone,
+                         lambda: server._access.set_push(known.hash, Push(**elsewhere.told())))):
+                    browser = service_.browser()
+                    SECRETS.append(browser.endpoint)
+                    await on(who, browser)
+                    before, waits = len(service_.pings), asyncio.Event()
+
+                    def settles(_push: Push, waits: asyncio.Event = waits) -> float:
+                        waits.set()
+                        return 0.3
+
+                    with patched(server._access, settles_in=settles):
+                        going = asyncio.create_task(test(who, browser))
+                        await asyncio.wait_for(waits.wait(), 5)
+                        change()
+                        status, got = await going
+                    check(status == 409 and got["error"]["code"] == "stale" and len(service_.pings) == before, label, got)
+
                 print("\nA shutdown with a ping on its way")
                 slow = service_.browser("slow")
                 clock.now += TESTS_SECS

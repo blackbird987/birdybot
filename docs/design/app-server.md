@@ -408,7 +408,8 @@ there will be, and when, is build 3 of `leave-discord.md`.
 5. **A new address gets 5 seconds before its first ping, and "gone" is not believed in its
    first minute** (`SETTLE_SECS`, `NEW_SECS`). Google said 410 to addresses less than a
    second old that worked a moment later
-   (finding `2026-12-30-google-takes-a-ping-without-a-contact-and-is-not`).
+   (finding `2026-12-30-google-takes-a-ping-without-a-contact-and-is-not`). After the wait
+   the address is looked up again: a device forgotten in those seconds gets nothing.
 6. **The page shows what is true on the phone and not what the bot remembers**: permission,
    a subscription, made with the bot's key of now, and the bot having it. When one of them is
    missing it offers "Turn on notifications".

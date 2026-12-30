@@ -1037,6 +1037,15 @@ class Api:
             raise Refused(503, "unavailable", "The bot could not save this, so notifications are not on.") from None
         return web.json_response({"push": True}, headers={"Cache-Control": "no-store"})
 
+    async def _push_at(self, device: str, endpoint: str) -> Push:
+        """Where this device has its pings now, as long as that is the address
+        its page knows."""
+        push = await self._source.run(self._access.push_of, device)
+        if push is None or not hmac.compare_digest(
+                push.endpoint.encode("utf-8", "surrogatepass"), endpoint.encode("utf-8", "surrogatepass")):
+            raise Refused(409, "stale", "The bot has no notifications for this device any more. Turn them on again.")
+        return push
+
     async def test_push(self, request: web.Request) -> web.Response:
         """A ping to the device that asks, and what its push service said."""
         endpoint = (await _sent_json(request, PAIR_BYTES)).get("endpoint")
@@ -1044,14 +1053,14 @@ class Api:
             raise Refused(400, "bad_request", "Send the address of this device.")
         device, pusher = request["device"], self._pusher()
         try:
-            push = await self._source.run(self._access.push_of, device)
-            if push is None or not hmac.compare_digest(
-                    push.endpoint.encode("utf-8", "surrogatepass"), endpoint.encode("utf-8", "surrogatepass")):
-                raise Refused(409, "stale", "The bot has no notifications for this device any more. Turn them on again.")
+            push = await self._push_at(device, endpoint)
             self._access.count_test(device)
-            # Only the worker of the app reads this, see app/public/worker.js.
-            await asyncio.sleep(self._access.settles_in(push))
+            if wait := self._access.settles_in(push):
+                await asyncio.sleep(wait)
+                # It can be forgotten by now, or have another address.
+                push = await self._push_at(device, endpoint)
             id_ = secrets.token_urlsafe(12)
+            # Only the worker of the app reads this, see app/public/worker.js.
             sent = await pusher.send(push, {
                 "v": 1, "id": id_, "title": "Test", "body": "Notifications reach this device.", "to": "#/devices"})
             outcome = sent.outcome
@@ -1064,7 +1073,7 @@ class Api:
         except DevicesUnreadable:
             raise Refused(503, "unavailable", _NO_LIST) from None
         except OSError:
-            raise Refused(503, "unavailable", "The bot could not save that this address no longer works.") from None
+            raise Refused(503, "unavailable", "The bot could not read or save a file it needs for this.") from None
         return web.json_response(
             {"id": id_, "outcome": outcome, "status": sent.status}, headers={"Cache-Control": "no-store"})
 
