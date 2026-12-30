@@ -35,9 +35,9 @@ and comes after this run.
 
 ## Build 0. Saves that survive a power cut, and: can the phone be pinged and shared to? (small)
 
-**First the saving.** On 2026-12-29 at 22:22 the whole PC froze, and three small state files of another project came back
-empty. They were saved the way the bot saves its own: write a new file, put it in the place of the old one, and never ask
-the disk to finish. The bot was lucky.
+**First the saving. Status: built 2026-12-30** (v0.102.71, `state-saves.md`). On 2026-12-29 at 22:22 the whole PC froze,
+and three small state files of another project came back empty. They were saved the way the bot saves its own: write a new
+file, put it in the place of the old one, and never ask the disk to finish. The bot was lucky.
 - Force the new file to disk before it takes the old one's place, in both writers (`state._write_payload` and
   `fsutil.atomic_write_text`: waiting messages, paired devices). `fsutil`'s own text says `state.json` has this already; it
   does not. Measure what it costs per save, since the bot saves on its own loop, and move it off the loop if it is felt.
@@ -97,9 +97,9 @@ scripted push service receives and decrypts the test ping. Then the owner's two 
    build. Six other chains stood still between two steps and a message the owner typed waited 23 minutes. While a long run
    is still going, what the owner types is answered as usual. After about 45 minutes of holding, what still runs is
    stopped and goes on by itself after the start, the way a cut-off run does since v0.102.68. A run whose own job in the
-   background would be lost with it is the hard case: decide it in the build. First read in the log how the three runs did
-   that the freeze of 29 December cut off. Until this is in: as few restarts as possible, one for builds that land close
-   together.
+   background would be lost with it is the hard case: decide it in the build. Going on worked for all eight that the
+   freeze of 29 December cut off (four single runs from the restart queue, 20 seconds apart, and four chains that went on
+   at their step). Until this is in: as few restarts as possible, one for builds that land close together.
 
 Done when: a version that crashes, one that hangs and one that cannot read the state each end with the old version up and
 the state file whole, in a scratch folder with a stand-in for systemd's part. Then once by hand on the live unit, only
