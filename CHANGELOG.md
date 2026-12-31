@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.80, Old conversations in the bot's own copy (2026-12-31)
+
 ### Added
 - **A copier for the old conversations** (`scripts/older_copy.py`). It copies the words of everything that was said before the event log was there out of Discord, into a file of the bot's own. It only reads, slowly, while the bot goes on working, and can be stopped and run again at any time. Stored keys and the ones in the projects' `.env` files are taken out before anything is written.
 - **Old conversations that were copied open from the bot itself in the app**, so quickly and also when Discord is away. What is not copied comes from Discord as before.
