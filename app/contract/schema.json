@@ -1522,6 +1522,9 @@
             "tldr": {
               "type": "string"
             },
+            "where": {
+              "type": "string"
+            },
             "continue_anyway": {
               "type": "string"
             }
@@ -1660,9 +1663,10 @@
         "branch",
         "build_and_ship",
         "tldr",
+        "where",
         "continue_anyway"
       ],
-      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone. The next three are about the run they name, the last answer: `build_and_ship` has its plan built and merged, `tldr` writes a short version of a long one, and `continue_anyway` has a chain go past the check that stopped it. That one comes in place of `continue`."
+      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone. `where`: the session says what is done, what still comes and what waits for the owner. The next three are about the run they name, the last answer: `build_and_ship` has its plan built and merged, `tldr` writes a short version of a long one, and `continue_anyway` has a chain go past the check that stopped it. That one comes in place of `continue`."
     },
     "AnswerAction": {
       "type": "string",

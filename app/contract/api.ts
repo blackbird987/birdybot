@@ -484,6 +484,7 @@ export interface StartedSession {
  * `queue`: such a start, after the limit. `continue`: a chain that paused.
  * `resume`: a parent whose helpers are done. `resolve`: a merge that failed.
  * `branch`: a new session that knows all of this one, and leaves it alone.
+ * `where`: the session says what is done, what still comes and what waits for the owner.
  * The next three are about the run they name, the last answer: `build_and_ship`
  * has its plan built and merged, `tldr` writes a short version of a long one,
  * and `continue_anyway` has a chain go past the check that stopped it. That one
@@ -491,7 +492,7 @@ export interface StartedSession {
  */
 export type MoreAction =
   | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch"
-  | "build_and_ship" | "tldr" | "continue_anyway";
+  | "build_and_ship" | "tldr" | "where" | "continue_anyway";
 
 /** What `ThreadActions.missed` offers about one answer. */
 export type AnswerAction = "missed" | "missed_meaning" | "missed_narrow" | "missed_bug";

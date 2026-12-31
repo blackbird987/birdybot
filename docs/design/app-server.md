@@ -380,6 +380,8 @@ What each one may do:
   the answer did not fit on that card (`tldr.md` holds what it may do). Continue anyway comes
   in place of Continue when a check stopped the chain: the check before a release, or one that
   the owner has to do by hand. It is about that check, also when something ran after it.
+- **Where are we?** goes that way too, and is there at any session that rests and has had a
+  turn: below its last answer and in its menu. `tldr.md` holds what it is told and may do.
 - **This got past everything** marks a finished answer in `data/missed.jsonl` (`judge.md`),
   whatever the session is doing, and then asks once what kind of miss it was. It starts
   nothing and posts nothing. The app and Discord find the same mark (`missed.note`), so two
@@ -448,6 +450,9 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Send by itself** (2026-12-31): what was written on the phone without a connection goes when
   the app is open again, within the hour, without another tap. Whoever holds the phone could
   send it anyway, and what the owner wrote for later is theirs to remove.
+- **Where are we?** (2026-12-31): the session tells in a few lines what is done, what is
+  running and what waits for the owner. It can change nothing, and all of it could be read
+  already.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
 

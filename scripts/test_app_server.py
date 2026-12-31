@@ -2546,7 +2546,7 @@ async def test_more_actions() -> None:
 
             what = {name: sorted(await can(name)) for name in ("wait_wake", "wait_watch", "wait_nudge", "act_held", "act_failed", "act_paused", "busy_child", "items_resume")
                     if name in t}
-            check(what.get("wait_wake") == ["build_and_ship", "start_now", "stop_waiting"], "a wake", what)
+            check(what.get("wait_wake") == ["build_and_ship", "start_now", "stop_waiting", "where"], "a wake", what)
             check("resolve" in what["act_failed"] and "continue" in what["act_paused"] and "resume" in what["items_resume"], "a failed merge, a paused chain and a parent", what)
             check(what["busy_child"] == [], "nothing of this while it works", what)
             check("close" in what["items_resume"], "a session can be closed")

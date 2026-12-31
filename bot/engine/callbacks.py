@@ -372,6 +372,7 @@ _WORKFLOW_ACTIONS = {
     "apply_revisions": "on_apply_revisions",
     "review_code": "on_review_code",
     "tldr": "on_tldr",
+    "where": "on_where",
     "commit": "on_commit",
     "autopilot": "on_autopilot",
     "autopilot_hold": "on_autopilot_hold",

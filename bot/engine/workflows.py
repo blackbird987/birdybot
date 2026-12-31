@@ -119,4 +119,5 @@ from bot.engine.steps import (  # noqa: F401
     on_sess_resume,
     on_tldr,
     on_verify,
+    on_where,
 )

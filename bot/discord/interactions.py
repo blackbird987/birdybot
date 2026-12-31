@@ -37,7 +37,7 @@ _QUERY_ACTIONS: frozenset[str] = frozenset({
     "retry", "plan", "build", "review_plan", "apply_revisions",
     "review_code", "commit", "done", "autopilot", "autopilot_hold",
     "build_and_ship", "continue_autopilot", "continue_ppu",
-    "amend", "continue_anyway", "resolve_merge", "tldr",
+    "amend", "continue_anyway", "resolve_merge", "tldr", "where",
 })
 
 # Human-readable labels for the usage-limit gate UI.  Falls back to a
@@ -61,6 +61,7 @@ _ACTION_LABELS: dict[str, str] = {
     "resolve_merge": "Resolve merge",
     "resolve_cancel": "Cancel resolver",
     "tldr": "TL;DR",
+    "where": "Where are we?",
 }
 
 

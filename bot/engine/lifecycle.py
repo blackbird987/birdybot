@@ -25,8 +25,8 @@ from bot.claude.parser import is_context_overflow_error, looks_like_fatal_auth_e
 from bot.claude.provider import get_provider
 from bot.claude.runner import RebootResult
 from bot.claude.types import (
-    CHAIN_ONLY_ORIGINS, CODE_CHANGE_TOOLS, NOT_A_TURN, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS,
-    Instance, InstanceOrigin, InstanceStatus, RunResult,
+    CHAIN_ONLY_ORIGINS, CODE_CHANGE_TOOLS, NOT_A_TURN, ONLY_NOW, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS,
+    TELLS_BACK, Instance, InstanceOrigin, InstanceStatus, RunResult,
 )
 from bot.platform.base import ButtonSpec, MessageHandle, Messenger, RequestContext
 from bot.platform.formatting import (
@@ -189,7 +189,7 @@ async def schedule_cooldown_retry(
     # wanted to stop this run, not schedule it to come back later.
     if result.killed_intentionally:
         return False
-    if not result.usage_limit_reset:
+    if not result.usage_limit_reset or inst.origin in ONLY_NOW:
         return False
     if inst.cooldown_retries >= MAX_COOLDOWN_RETRIES:
         # Written on the run, because a chain keeps its steps after a limit
@@ -337,8 +337,8 @@ _ORIGIN_LABEL_OVERRIDES: dict[InstanceOrigin, str] = {
 # for real. The quoted-prefix guards in those parsers do not save us: an
 # example indented inside a fence starts with whitespace, not a backtick.
 #
-# TL;DR is here for the weaker version of the same reason, and for a stronger
-# one of its own. The weaker: a recap of the work that just built the /watch or
+# TL;DR, and its neighbours in TELLS_BACK, are here for the weaker version of the same reason, and for a stronger
+# one of their own. The weaker: a recap of the work that just built the /watch or
 # /spawn handling is a turn with those literal examples fresh in its context,
 # being asked to restate them. The stronger: this is the one origin whose whole
 # contract is "explain, do no work, ask nothing, change nothing", so a directive
@@ -349,9 +349,8 @@ _ORIGIN_LABEL_OVERRIDES: dict[InstanceOrigin, str] = {
 #
 # The judge and the step-back are here because their whole input is quoted text:
 # the owner's messages, a diff, commit subjects. Nothing in it may be dispatched.
-_NO_DIRECTIVE_ORIGINS: frozenset[InstanceOrigin] = frozenset({
+_NO_DIRECTIVE_ORIGINS: frozenset[InstanceOrigin] = TELLS_BACK | frozenset({
     InstanceOrigin.PROMPT_REVIEW,
-    InstanceOrigin.TLDR,
     InstanceOrigin.JUDGE,
     InstanceOrigin.STEPBACK,
     InstanceOrigin.PLAN_CHECK,
@@ -376,11 +375,9 @@ BESIDE_THE_LOCK = frozenset({
 })
 
 # Runs that leave the thread's open /choices offer alone: the not-a-turn runs,
-# and a TL;DR, which leaves the card it was tapped on intact
+# and a TL;DR with its neighbours, which leave the card they were tapped on intact
 # (docs/design/tldr.md), choice row included.
-_KEEPS_CHOICE_OFFER_ORIGINS = _NOT_A_TURN_ORIGINS | {
-    InstanceOrigin.TLDR, InstanceOrigin.RECAP,
-}
+_KEEPS_CHOICE_OFFER_ORIGINS = _NOT_A_TURN_ORIGINS | TELLS_BACK | {InstanceOrigin.RECAP}
 
 _FINALIZE_ORIGINS = frozenset({
     InstanceOrigin.COMMIT, InstanceOrigin.DONE, InstanceOrigin.RELEASE,
@@ -546,9 +543,9 @@ def _owner_detail(ctx: RequestContext, inst: Instance) -> bool:
 
 
 # Side turns of the session that read the secret filter's note without using
-# it up: the end card's recap and a TL;DR. The user's next real turn still
-# gets it.
-_HIDDEN_NOTE_PEEK_ORIGINS = frozenset({InstanceOrigin.RECAP, InstanceOrigin.TLDR})
+# it up: the end card's recap, a TL;DR and its neighbours. The user's next real
+# turn still gets it.
+_HIDDEN_NOTE_PEEK_ORIGINS = TELLS_BACK | {InstanceOrigin.RECAP}
 _HIDDEN_NOTE_MAX_HITS = 100
 
 

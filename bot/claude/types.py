@@ -39,6 +39,7 @@ class InstanceOrigin(str, Enum):
     APPLY_REVISIONS = "apply_revisions"  # Autopilot's review loop, and [Apply Revisions] on old cards
     REVIEW_CODE = "review_code" # The chain's review step, and the [Review Code] button on old cards
     TLDR = "tldr"               # [TL;DR] button and /tldr: plain-language recap
+    WHERE = "where"             # "Where are we?" in the app and /where: what is done, coming, and waits
     COMMIT = "commit"           # The [Commit] button on old cards
     DONE = "done"               # [Done] button — commit + close thread
     RELEASE = "release"         # /release command
@@ -66,6 +67,14 @@ PLAN_ORIGINS = frozenset({InstanceOrigin.PLAN, InstanceOrigin.REVIEW_PLAN, Insta
 # and kept out of history, eval and everything else a turn normally feeds.
 PEER_ORIGINS = frozenset({InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY})
 
+# Read-only turns the owner asks a session for, in which it tells about itself:
+# docs/design/tldr.md. They answer and change nothing, so every list, offer, tag
+# and card stays as the last real turn left it.
+TELLS_BACK = frozenset({InstanceOrigin.TLDR, InstanceOrigin.WHERE})
+
+# Worth nothing hours later, so a usage limit plans no retry of them.
+ONLY_NOW = frozenset({InstanceOrigin.WHERE})
+
 # What a cut-off run says of itself until somebody finds out more: one that ended
 # because the bot was stopping, and one that the next start found still running.
 # Shown as it is on the card of a run that does not go on by itself.
@@ -84,9 +93,8 @@ CHAIN_ONLY_ORIGINS = frozenset({InstanceOrigin.PLAN_CHECK, InstanceOrigin.PLAN_C
 # there already, so they never stand for what the thread did last, and their
 # failures are never shown. The list of the same name in bot/engine/lifecycle.py
 # is shorter on purpose: those also run without holding the thread.
-NOT_A_TURN = frozenset({
-    InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK, InstanceOrigin.TLDR,
-    InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.PEER_ANSWER,
+NOT_A_TURN = TELLS_BACK | frozenset({
+    InstanceOrigin.JUDGE, InstanceOrigin.PLAN_CHECK, InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.PEER_ANSWER,
     InstanceOrigin.PEER_DELIVERY, InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
 })
 
@@ -108,8 +116,8 @@ LIMIT_REASONS = LIMIT_OVER | {LIMIT_WAIT}
 # Runs that are not started again when a restart cut them off. They only read,
 # to say something about work that is somewhere else, and whoever asked for them
 # asks again: a tap, the next pass of a loop, the next end card.
-CUT_OFF_ENDS_ORIGINS = PEER_ORIGINS | {
-    InstanceOrigin.TLDR, InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.JUDGE,
+CUT_OFF_ENDS_ORIGINS = PEER_ORIGINS | TELLS_BACK | {
+    InstanceOrigin.PROMPT_REVIEW, InstanceOrigin.JUDGE,
     InstanceOrigin.STEPBACK, InstanceOrigin.RECAP,
 }
 

@@ -370,6 +370,21 @@ async def on_tldr(ctx: RequestContext, source_id: str, source_msg_id: str | None
     ), strip_source_buttons=False, source_msg_id=source_msg_id)
 
 
+async def on_where(ctx: RequestContext, source_id: str, source_msg_id: str | None = None) -> Instance | None:
+    """Say where the work stands: what is done, what still comes, what waits for
+    the owner. The road of ``on_tldr`` in every way, with what the bot knows at
+    this moment in the prompt (bot/engine/where.py)."""
+    from bot.engine import where  # it asks about chains, which ask about these steps
+    source = ctx.store.get_instance(source_id)
+    return await spawn_from(ctx, source_id, SpawnConfig(
+        instance_type=InstanceType.QUERY,
+        prompt=await where.prompt(ctx.store, ctx.runner, ctx.channel_id, source.session_id if source else None),
+        mode="explore", origin=InstanceOrigin.WHERE,
+        status_text="Looking up where we are...", resume_session=True,
+        permission_mode="explore",
+    ), strip_source_buttons=False, source_msg_id=source_msg_id)
+
+
 async def on_review_code(ctx: RequestContext, source_id: str, source_msg_id: str | None = None) -> Instance | None:
     """Review code, auto-looping until no issues remain (max 5 rounds)."""
     MAX_ROUNDS = 5

@@ -465,7 +465,7 @@ export function MissedMenu({ run }: { run: string }) {
 /** Under the answer they are about: what the bot can go on with from there. */
 export function AnswerOffers({ run }: { run: string }) {
   const acting = use(ActingContext);
-  const options = (["build_and_ship", "tldr"] as const).flatMap((action): Option<SessionAction>[] =>
+  const options = (["build_and_ship", "tldr", "where"] as const).flatMap((action): Option<SessionAction>[] =>
     acting.offer.target(action) === run ? [{ action, target: run, words: SESSION[action] }] : [],
   );
   if (options.length === 0) return null;
@@ -521,7 +521,7 @@ export function SessionMenu({ session, pinned, actions, refresh }: {
     busy: (action) => action !== "rename" && !isMark(action) && offer.busy(action),
     target: (action, from) => (action === "rename" || isMark(action) ? (action === mark ? thread : null) : offer.target(action, from)),
   });
-  const can = offered(actions.can, { branch: SESSION.branch, close: SESSION.close }).map((option) =>
+  const can = offered(actions.can, { where: SESSION.where, branch: SESSION.branch, close: SESSION.close }).map((option) =>
     option.action === "close" && left.length + started.length > 0
       ? {
           ...option,

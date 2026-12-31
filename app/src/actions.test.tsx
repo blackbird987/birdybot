@@ -138,11 +138,21 @@ describe("what an answer offers", () => {
     expect(window.location.hash).toBe(threadHref(TALK.id));
   });
 
+  it("says where it stands, below the answer", async () => {
+    page = { actions: can({ where: "q-1" }) };
+    await enter();
+    tap("Where are we?");
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "where", target: "q-1", message_id: null }]));
+    await news();
+    expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+
   it("shows neither on another answer than the one they are about", async () => {
-    page = { actions: can({ build_and_ship: "q-2", tldr: "q-2" }) };
+    page = { actions: can({ build_and_ship: "q-2", tldr: "q-2", where: "q-2" }) };
     await enter();
     noButton("Build & ship");
     noButton("Short version");
+    noButton("Where are we?");
   });
 
   it("goes past the check that stopped a chain", async () => {
@@ -321,6 +331,16 @@ describe("a session that stands still", () => {
     tap("Try again");
     await says("That can't be done any more.");
     expect(window.location.hash).toBe(threadHref(TALK.id));
+  });
+});
+
+describe("the menu of a session", () => {
+  it("asks where it stands as well", async () => {
+    page = { actions: can({ where: "q-1", close: "q-1" }) };
+    await enter();
+    tap("More");
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Where are we?" }));
+    await waitFor(() => expect(told).toEqual([{ path, id: ID, action: "where", target: "q-1", message_id: null }]));
   });
 });
 

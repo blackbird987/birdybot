@@ -87,6 +87,7 @@ export const SESSION: { readonly [action in SessionAction]: Words } = {
     works: true,
   },
   tldr: { label: "Short version", asking: "Asking for a short version", going: "A short version comes below" },
+  where: { label: "Where are we?", asking: "Asking where we are", going: "The answer comes below" },
   continue_anyway: {
     label: "Continue anyway",
     first: true,

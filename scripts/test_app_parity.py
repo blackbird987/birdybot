@@ -345,6 +345,8 @@ IN_THE_APP: dict[str, str] = {
     "build_and_ship": "action:build_and_ship",
     "tldr": "action:tldr",
     "/tldr": "action:tldr",
+    "where": "action:where",
+    "/where": "action:where",
     "continue_autopilot": "action:continue",
     "continue_anyway": "action:continue_anyway",
     "missed": "action:missed",

@@ -218,6 +218,21 @@ def branch_offer(
     return BranchOffer(inst, (ready.repo_name or "", ready.branch) in in_flight)
 
 
+def unmerged_branch(session_id: str | None, instances: Sequence[Any], ahead: Callable[..., int | None]) -> Any | None:
+    """The run that holds work of this session that is not merged, whether or not it
+    may be merged now: a paused chain or a run at work owns its branch, and what it
+    built is still not in. Raises when git cannot say it. Runs git, like the two above."""
+    def known(*where: str) -> int:
+        count = ahead(*where)
+        if count is None:
+            raise OSError("git did not say what is on the branch")
+        return count
+
+    found = ship_candidates(None, [("", session_id, "")], is_active=lambda _sid: False, ahead=known,
+                            instances=instances, chained=())
+    return found[0][2] if found else None
+
+
 def _find_mergeable_instance(store, session_id: str | None) -> Instance | None:
     """Find a completed done instance with a branch, for merge-step resume."""
     return (

@@ -24,7 +24,7 @@ State = Literal["sent", "held"]
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop", "start_now", "stop_waiting", "queue", "retry", "continue",
                  "resume", "resolve", "close", "branch", "send_now", "cancel_waiting",
-                 "build_and_ship", "tldr", "continue_anyway",
+                 "build_and_ship", "tldr", "where", "continue_anyway",
                  "missed", "missed_meaning", "missed_narrow", "missed_bug"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
 

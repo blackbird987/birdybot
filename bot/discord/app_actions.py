@@ -65,7 +65,8 @@ _RESTART_SECS = 5 * 60
 # What each one is called on a button in Discord.
 _ON_BRANCH: dict[Action, str] = {"merge": "merge", "discard": "discard", "stop": "kill"}
 _STARTS: dict[Action, str] = {"retry": "retry", "continue": "continue_autopilot", "resolve": "resolve_merge",
-                             "build_and_ship": "build_and_ship", "tldr": "tldr", "continue_anyway": "continue_anyway"}
+                             "build_and_ship": "build_and_ship", "tldr": "tldr", "where": "where",
+                             "continue_anyway": "continue_anyway"}
 _HELD: dict[Action, str] = {"start_now": "usage_run", "queue": "usage_queue", "stop_waiting": "usage_cancel"}
 _ON_MESSAGE: tuple[Action, ...] = ("send_now", "cancel_waiting")
 _ON_ANSWER: tuple[Action, ...] = get_args(offers.OnAnswer)

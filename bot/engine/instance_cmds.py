@@ -476,6 +476,10 @@ async def _start_retry(
     by_itself = ctx.cut_off_id == inst.id
     if inst.cut_off and cut_off.has_conversation(inst):
         new_inst.prompt = config.CUT_OFF_NOTE
+    if inst.origin == InstanceOrigin.WHERE:
+        # Its facts were true when it was asked the first time.
+        from bot.engine import where
+        new_inst.prompt = await where.prompt(ctx.store, ctx.runner, ctx.channel_id, inst.session_id)
     if by_itself:
         cut_off.carry(ctx, new_inst)
     else:

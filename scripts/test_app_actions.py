@@ -228,6 +228,7 @@ async def test_next_step() -> None:
     for action, button, how in (
         ("build_and_ship", "build_and_ship", {}),
         ("tldr", "tldr", {"result_collapsed": True, "result_file": "x.md"}),
+        ("where", "where", {}),
         ("continue_anyway", "continue_anyway", {"needs_input": True, "needs_manual_verification": True}),
     ):
         async with running() as log:
@@ -255,7 +256,7 @@ async def test_next_step() -> None:
         long = ran(bot, branch=None, result_collapsed=True, result_file="x.md")
         short = ran(bot, branch=None, origin=InstanceOrigin.TLDR, result_collapsed=True, result_file="y.md")
         can = offered(AppInbox(bot))
-        check(can.get("tldr") == can.get("build_and_ship") == long.id != short.id, "a short version offers nothing itself, and what it is of still does", can)
+        check(can.get("tldr") == can.get("where") == can.get("build_and_ship") == long.id != short.id, "a short version offers nothing itself, and what it is of still does", can)
 
     async with running():
         bot = bot_with()
