@@ -1,4 +1,4 @@
-import type { ItemFact, Outcome, RestingItem, SnoozedItem, WaitingItem } from "../contract";
+import type { ItemFact, Outcome, ProjectDeploy, RestingItem, SnoozedItem, WaitingItem } from "../contract";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW } from "./build";
 import { MOSS_PAGES } from "./families";
 
@@ -83,6 +83,31 @@ const doing: { [n: number]: Doing } = {
   46: says(46, { to: "repo", id: "tide-tables" }),
   47: says(47, null, 12),
   48: says(48),
+};
+
+/** A deploy that nothing waits for, as a project's own page has it. */
+const whenever = (repo: string, label: string, act: WaitingItem["actions"][number], about: ItemFact[], stamp: string): WaitingItem => ({
+  ...does([act], about, stamp),
+  kind: "deploy", key: `deploy:${repo}:`, repo, thread_id: null, title: label, detail: "", since: null, back_at: null, target: null, hidden: false,
+});
+
+/** How each project goes out. One that is not in here has no command for it. */
+export const deploys: { [repo: string]: ProjectDeploy } = {
+  kettle: {
+    bot: false, label: "Restart",
+    item: whenever("kettle", "Restart", "deploy", [
+      fact("command", "make firmware && systemctl --user restart kettle-hub"), fact("folder", "~/kettle/hub"),
+      fact("working", "Boil curve per litre", "Quieter lid"),
+    ], "2f7b90c4d1e8a635"),
+    last: { ok: true, text: "", output: ["Built hub 2.4.1", "Restarted kettle-hub"], at: hoursAgo(5) },
+  },
+  "copper-fox": {
+    bot: false, label: "Deploy",
+    item: whenever("copper-fox", "Deploy", "approve", [fact("command", "./put-online.sh --all-maps")], "90ad3e5c7b1f2468"),
+    last: { ok: false, text: "exit 1: no space left for the winter maps", output: ["Copying 412 maps", "exit 1: no space left for the winter maps"], at: hoursAgo(2) },
+  },
+  harbor: { bot: false, label: "Deploy", item: null, last: null },
+  "orchard-cam": { bot: true, label: "Restart", item: null, last: null },
 };
 
 const NO_THREAD = new Set(["update_ready", "account", "deploy", "peer_run_once", "notice_ask", "notice_wrong", "notice_news"]);

@@ -2,7 +2,7 @@ import { Ellipsis, GitMerge, Hourglass, MessageSquareText, Split, Square } from 
 import { createContext, type ReactNode, type Ref, use, useEffect, useRef, useState } from "react";
 import type { BranchAction, ItemAction, MoreAction, RestingItem, SessionAction, ThreadActions, WaitingItem } from "../../contract";
 import { askAgain, type ThreadView, useData } from "../lib/data";
-import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, MARK, MISS_KINDS, RENAME, SESSION } from "../lib/doing";
+import { CLOSE_ANYWAY, CLOSE_FAMILY, HELD_START, ITEM, MARK, MISS_KINDS, RENAME, SESSION, type Words } from "../lib/doing";
 import { LoginContext, onlySample } from "../lib/login";
 import { NoteContext, useHere, useLeave } from "../lib/note";
 import { expectRestart } from "../lib/restart";
@@ -307,8 +307,16 @@ function handingOver({ about }: WaitingItem) {
   return key && project ? { ...ITEM.allow.confirm!, title: `Let ${project} use ${key}?` } : undefined;
 }
 
-/** What can be done about something that is not a session. */
-export function useItemActing(item: WaitingItem, refresh?: () => void): { acting: Acting<ItemAction>; options: Option<ItemAction>[] } {
+/** Once more, with who is at work there: a deploy does not wait for a session. */
+function deploying({ about }: WaitingItem, label: string): Words {
+  const working = about.find(({ what }) => what === "working")?.lines ?? [];
+  const who = working.length > 1 ? `${working.length} sessions are` : `"${working[0]}" is`;
+  const text = `This runs the command above.${working.length > 0 ? ` ${who} working in this project, and this does not wait for that.` : ""}`;
+  return { ...ITEM.deploy, label, confirm: { title: `${label} now?`, text, yes: label } };
+}
+
+/** What can be done about something that is not a session. `label`: what the project calls its deploy. */
+export function useItemActing(item: WaitingItem, refresh?: () => void, label = ITEM.deploy.label): { acting: Acting<ItemAction>; options: Option<ItemAction>[] } {
   const login = use(LoginContext);
   const show = use(NoteContext);
   const target = item.stamp ?? item.key;
@@ -333,7 +341,7 @@ export function useItemActing(item: WaitingItem, refresh?: () => void): { acting
   const options = item.actions.map((action) => ({
     action,
     target,
-    words: ITEM[action],
+    words: action === "deploy" && !restarts(item) ? deploying(item, label) : ITEM[action],
     ...(action === "allow" && { confirm: handingOver(item) }),
   }));
   return { acting: useActing(act, offer), options };

@@ -1167,7 +1167,7 @@ def setup(bot: ClaudeBot) -> None:
                 f"Or type the code there: `{offer.code}`\n"
                 "It works once, for five minutes. That device can then read your sessions, start "
                 "new ones and write to them as you, and tap what you can tap here: merge and "
-                "stop, approve and start deploys, let a project use a stored key, update the "
+                "stop, approve and start deploys at any time, let a project use a stored key, update the "
                 "bot, and add or forget devices. Until you lock it out with `/app forget`."
                 + ("\nA newer version of the app is being built. Reload in a few minutes."
                    if offer.outdated else "")
@@ -1184,7 +1184,7 @@ def setup(bot: ClaudeBot) -> None:
                      for d in devices] or ["No device is paired. Run `/app pair`."]
             if devices:
                 lines.append("They can read your sessions, write to them as you, merge and stop them, "
-                             "approve and start deploys, let a project use a stored key, update the "
+                             "approve and start deploys at any time, let a project use a stored key, update the "
                              "bot, and add or forget devices.")
             return "\n".join([*lines, note] if note else lines)
         await _app_reply(interaction, answer)

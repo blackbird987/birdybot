@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from bot.fsutil import read_repo_config
@@ -227,6 +229,23 @@ def update_after_merge(store, inst) -> None:
 
 
 # --- Deploy config helpers ---
+
+
+@dataclass(frozen=True, slots=True)
+class LastRun:
+    """How the last deploy of a repo went, since the bot started. Redacted."""
+    ok: bool
+    error: str
+    output: str      # the end of it
+    at: float
+
+
+def what_runs(config: dict, repo_path: str) -> tuple[str, str]:
+    """The command and the folder it runs in: what somebody is shown before they
+    say yes, and what has to be the same when it runs. No command is a restart of
+    the bot itself."""
+    folder = os.path.realpath(os.path.join(repo_path, str(config["cwd"]))) if config.get("cwd") else repo_path
+    return str(config.get("command") or "self"), folder
 
 
 def make_deploy_config(

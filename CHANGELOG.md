@@ -8,6 +8,7 @@
 - The devices page on an Android phone says how to keep Tailscale on.
 - **What the bot itself has to say is in the app now, and pings.** A schedule that failed or found something, a monitor, an update that failed, a deploy that broke, a session stopped for memory, the weekly brake, a new device or a guest: until now only Discord told you. They stand above the Inbox under "From the bot". Tap one to go where it belongs, "Got it" clears it, and what is over goes by itself.
 - **A new device or a guest that comes in pings during quiet hours too**, on every device you have paired. A device can't clear the notice about itself.
+- **Deploy or restart a project whenever you want, from its page.** It shows the command and where it runs, asks once more, and names a session that is working there. A command you never approved is approved first, and nothing runs when it changed after you saw it. Below it stands how the last one went, with what the command said. The bot itself can't be restarted there yet.
 - A deploy that failed, and an auto-fix that gave up, are told at all. The one was deleted or only logged, the other only logged.
 
 ## v0.102.77, Answers written for the app, and a fresh start with a summary (2026-12-31)

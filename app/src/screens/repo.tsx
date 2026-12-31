@@ -1,11 +1,13 @@
-import { Archive, GitBranch, GitMerge, type LucideIcon } from "lucide-react";
-import { type ReactNode, useCallback } from "react";
+import { Archive, GitBranch, GitMerge } from "lucide-react";
+import { useCallback } from "react";
 import type { ArchiveEntry, BranchEntry, RepoResponse } from "../../contract";
+import { DeployDrawer } from "../components/deploy";
+import { Drawer } from "../components/drawer";
 import { ActiveGroups } from "../components/entries";
 import { FamilyFold } from "../components/family";
 import { BackLink, useHasBack } from "../components/links";
 import { More, PagedRows } from "../components/more";
-import { FoldArrow, Slide, Unfold, useFold } from "../components/motion";
+import { Slide } from "../components/motion";
 import { NewSessionIn } from "../components/new-session";
 import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
@@ -22,41 +24,6 @@ import { liveHref, repoHref, type Tab } from "../lib/router";
 import { emptyInbox, groupSessions } from "../lib/sessions";
 import { cn } from "../lib/utils";
 import { LiveTab, SetUpLive } from "./live";
-
-/** One of the folds under everything that is active. */
-function Drawer({ name, Icon, title, count, children }: {
-  name: string;
-  Icon: LucideIcon;
-  title: string;
-  count: number;
-  children: ReactNode;
-}) {
-  const [open, toggle] = useFold(name);
-  return (
-    <Slide>
-      <section>
-        <h2>
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={toggle}
-            className="flex min-h-12 w-full items-center gap-[0.8125rem] px-4 py-3 text-start text-medium hover:bg-muted"
-          >
-            <Icon aria-hidden className="size-[1.3125rem] shrink-0 text-muted-foreground" />
-            <span className="flex-1">{title}</span>
-            <span className="text-[0.8125rem] text-muted-foreground tabular-nums">{count}</span>
-            <FoldArrow open={open} />
-          </button>
-        </h2>
-        {open && (
-          <Unfold>
-            <div>{children}</div>
-          </Unfold>
-        )}
-      </section>
-    </Slide>
-  );
-}
 
 const PLACE = "archive";
 
@@ -148,7 +115,7 @@ function activeIn(page: RepoResponse) {
 
 function Repo({ page: answer }: { page: RepoResponse }) {
   const page = useFrozen(listOf(answer.repo.name), answer);
-  const { repo, branches, archive, live_page: live } = page;
+  const { repo, branches, archive, deploy, live_page: live } = page;
   const { groups, active } = activeIn(page);
   const stuck = useStuck(repo.name).length;
   const idle = active.size + groups.bot.length + groups.notices.length + groups.outcomes.length + stuck === 0;
@@ -158,9 +125,10 @@ function Repo({ page: answer }: { page: RepoResponse }) {
     return (
       <div className="space-y-2 px-3 pt-[1.375rem]">
         <Empty>Nothing has been done here yet</Empty>
-        {!live && (
-          <Panel className="border">
-            <SetUpLive name={repo.name} />
+        {(deploy || !live) && (
+          <Panel className="divided border">
+            {deploy && <DeployDrawer deploy={deploy} />}
+            {!live && <SetUpLive name={repo.name} />}
           </Panel>
         )}
       </div>
@@ -177,10 +145,10 @@ function Repo({ page: answer }: { page: RepoResponse }) {
       <div className="px-3 pt-[1.625rem]">
         <Slide>
           <Panel className="divided border">
-            <Drawer name="archive" Icon={Archive} title="Archive" count={archive.count}>
+            <Drawer name="archive" Icon={Archive} title="Archive" side={archive.count}>
               <ArchiveList page={page} active={active} />
             </Drawer>
-            <Drawer name="branches" Icon={GitBranch} title="Branches and merges" count={branches.length}>
+            <Drawer name="branches" Icon={GitBranch} title="Branches and merges" side={branches.length}>
               {branches.length === 0 ? (
                 <p className="px-4 pb-4 text-[0.9375rem] text-medium">No branches yet</p>
               ) : (
@@ -195,6 +163,7 @@ function Repo({ page: answer }: { page: RepoResponse }) {
                 </More>
               )}
             </Drawer>
+            {deploy && <DeployDrawer deploy={deploy} />}
             {!live && <SetUpLive name={repo.name} />}
           </Panel>
         </Slide>

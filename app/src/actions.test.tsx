@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  ActionRequest, ActiveSessions, CloseResponse, ItemActionRequest, MoreAction, RestingItem, ThreadActions, ThreadResponse, ToClose, WaitingItem,
+  ActionRequest, ActiveSessions, CloseResponse, ItemActionRequest, MoreAction, ProjectDeploy, RepoResponse, RestingItem, ThreadActions, ThreadResponse, ToClose, WaitingItem,
 } from "../contract";
 import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
+import { fixtureData } from "../fixtures/client";
 import { busyHome, summaries } from "../fixtures/home";
 import { settings } from "../fixtures/settings";
 import { App } from "./app";
@@ -12,7 +13,7 @@ import { DataContext } from "./lib/data";
 import { ITEM, SESSION } from "./lib/doing";
 import { createDevice, LoginContext } from "./lib/login";
 import { Refused, UNKNOWN } from "./lib/refused";
-import { homeHref, threadHref } from "./lib/router";
+import { homeHref, repoHref, threadHref } from "./lib/router";
 
 /** Every button that has the bot do something: when it is there, what it asks first, and what it sends. */
 
@@ -28,6 +29,7 @@ type Told = { path: string } & Partial<Omit<ActionRequest, "action"> & Omit<Item
 let told: Told[];
 let home: ActiveSessions;
 let page: Partial<ThreadResponse>;
+let project: () => Promise<RepoResponse>;
 let answer: (path: string) => unknown;
 /** Nobody answers, not even with an error. */
 let gone: boolean;
@@ -72,6 +74,7 @@ beforeEach(() => {
       }
     }
     if (path === "home") return reply(home);
+    if (path === "repos/kettle") return reply(await project());
     if (path.startsWith(`threads/${TALK.id}?`)) return reply(talk());
     if (path.startsWith(`threads/${NEW}?`)) return reply({ ...talk(), thread: { ...TALK, id: NEW, title: "Branched off" } });
     return reply({ error: { code: "not_found", message: "There is no such thing." } }, 404);
@@ -733,6 +736,57 @@ describe("a project that asks for a key", () => {
     await enter();
     tap("Deny");
     await waitFor(() => expect(told).toMatchObject([{ key: "secret:abc", action: "deny" }]));
+  });
+});
+
+describe("a project's own deploy", () => {
+  const ready = (more: Partial<WaitingItem> = {}): ProjectDeploy => ({
+    bot: false, label: "Restart", last: null,
+    item: item("deploy", {
+      key: "deploy:kettle:", repo: "kettle", title: "Deploy", stamp: "5f1d", actions: ["deploy"],
+      about: [{ what: "command", lines: ["./hub.sh"] }, { what: "folder", lines: ["~/hub"] }], ...more,
+    }),
+  });
+  const visit = async (deploy: ProjectDeploy) => {
+    project = async () => ({ ...(await fixtureData.repo("kettle"))!, deploy });
+    await start(repoHref("kettle"));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${deploy.label}`) }));
+  };
+
+  it("runs after a second tap, that names who works there", async () => {
+    await visit(ready({ about: [{ what: "command", lines: ["./hub.sh"] }, { what: "working", lines: ["Quieter lid"] }] }));
+    expect((await says("./hub.sh")).tagName).toBe("CODE");
+    const run = () => screen.getAllByRole("button", { name: "Restart" }).at(-1)!;
+    fireEvent.click(run());
+    expect(told).toEqual([]);
+    expect(screen.getByRole("group", { name: /Restart now\?.*"Quieter lid" is working in this project/ })).toBeTruthy();
+    fireEvent.click(run());
+    await waitFor(() => expect(told).toEqual([{ path: "items/action", id: ID, key: "deploy:kettle:", action: "deploy", stamp: "5f1d" }]));
+  });
+
+  it("is approved first when it never was", async () => {
+    await visit(ready({ actions: ["approve"] }));
+    await says(/You have not approved this command yet/);
+    tap("Approve the command");
+    tap("Approve it");
+    await waitFor(() => expect(told).toMatchObject([{ action: "approve", stamp: "5f1d" }]));
+  });
+
+  it("says how the last one went", async () => {
+    await visit({ ...ready(), last: { ok: false, text: "exit 1", output: ["Copying", "No space"], at: NOW - 60 } });
+    await says("The last deploy failed");
+    tap("What it said");
+    expect((await says(/No space/)).tagName).toBe("CODE");
+  });
+
+  it("has no button for the bot itself, nor a second one for a deploy that waits", async () => {
+    await visit({ bot: true, label: "Restart", item: null, last: null });
+    await says(/This is the bot itself/);
+    expect(screen.getAllByRole("button", { name: /^Restart/ })).toHaveLength(1);
+    cleanup();
+    await visit({ bot: false, label: "Deploy", item: null, last: null });
+    await says(/It is at the top of this page/);
+    expect(screen.getAllByRole("button", { name: /^Deploy/ })).toHaveLength(1);
   });
 });
 

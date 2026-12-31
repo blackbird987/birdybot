@@ -73,7 +73,7 @@
             "string",
             "null"
           ],
-          "description": "Of the command in `about`. Goes back with the action, so nothing else is approved."
+          "description": "Of the command in `about` and its folder. Goes back with the action, so nothing else is approved."
         },
         "busy": {
           "type": "boolean",
@@ -159,10 +159,12 @@
             "project",
             "reason",
             "command",
+            "folder",
             "changes",
             "last_try",
             "commits",
-            "question"
+            "question",
+            "working"
           ]
         },
         "lines": {
@@ -170,7 +172,7 @@
           "items": {
             "type": "string"
           },
-          "description": "At least one, in the words of whoever wrote it. A `command` of only `self` means that the bot restarts itself."
+          "description": "At least one, in the words of whoever wrote it. A `command` of only `self` means that the bot restarts itself. `folder` is only there when it is not the project's own, and `working` names the sessions a deploy does not wait for."
         }
       },
       "required": [
@@ -288,7 +290,7 @@
             "string",
             "null"
           ],
-          "description": "Of the command in `about`. Goes back with the action, so nothing else is approved."
+          "description": "Of the command in `about` and its folder. Goes back with the action, so nothing else is approved."
         },
         "busy": {
           "type": "boolean",
@@ -1262,6 +1264,75 @@
       "additionalProperties": false,
       "description": "A branch with work in it, or one that was merged."
     },
+    "ProjectDeploy": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WaitingItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What can be done about it now, with the command. Null when a deploy waits, for then it is offered in `waiting` and only there, and for the bot's own project."
+        },
+        "bot": {
+          "type": "boolean",
+          "description": "This is the bot itself. It is not restarted from here."
+        },
+        "label": {
+          "type": "string",
+          "description": "What the project calls it: \"Deploy\", \"Restart\"."
+        },
+        "last": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What went wrong. Empty when nothing did."
+                },
+                "output": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The end of what the command said."
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "ok",
+                "text",
+                "output",
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the last one went, for a day."
+        }
+      },
+      "required": [
+        "item",
+        "bot",
+        "label",
+        "last"
+      ],
+      "additionalProperties": false,
+      "description": "How a project goes out, whenever the owner wants it."
+    },
     "RepoResponse": {
       "type": "object",
       "properties": {
@@ -1355,6 +1426,17 @@
           },
           "description": "Newest first."
         },
+        "deploy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectDeploy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when the bot has no command for it."
+        },
         "live_page": {
           "anyOf": [
             {
@@ -1406,6 +1488,7 @@
       "required": [
         "archive",
         "branches",
+        "deploy",
         "families",
         "files",
         "generated_at",
@@ -1420,8 +1503,7 @@
         "voice",
         "waiting"
       ],
-      "additionalProperties": false,
-      "description": "One project. `families` holds those whose parent lives here, with their members in other projects. A member of a family from elsewhere is a session like any other, and its `parent` says where it came from."
+      "additionalProperties": false
     },
     "ThreadRequest": {
       "anyOf": [

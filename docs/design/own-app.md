@@ -581,6 +581,8 @@ else can do it yet: the pairing page (`/app pair`) and an account that has to be
 - A decision shows what it is about before the button: the whole command of a deploy, the
   name of a key with its project and the reason, the commits of an update. Never the value
   of a key.
+- **A project's page can send it out at any time** (`components/deploy.tsx`): the command, where
+  it runs when that is not the project's folder, who works there now, and how the last one went.
 - The branch is one card at the end of the thread, where the reading ends. Stop is at
   the bottom of the panel of the run it stops.
 - What cannot be undone asks once more, in the same place, and says what happens. The

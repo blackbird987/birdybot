@@ -380,6 +380,9 @@ Done when: every sender in the list reaches the app in a test; a login is walked
 - **What flaps pings once in six hours.** A state that ends and comes back within that time keeps its old moment.
 - A failed schedule has no "Run again" yet: nothing starts one in one call. It comes with the schedules (Build 7).
 - Reading `/app devices` in Discord counts as having seen the notices about codes and devices.
+- **A deploy that waits stays at the top of the project's page.** The part "Deploy" further down only points to it.
+- How the last deploy went is kept in memory, for a day. After a restart only the notice of a failed one is left.
+- The bot's own project has no restart there. "Restart when idle" is in Build 7.
 
 ## Build 7. Projects and settings
 

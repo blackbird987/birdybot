@@ -38,7 +38,7 @@ OnMessage = Literal["send_now", "cancel_waiting", "change"]
 ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline", "got_it"]
 ITEM_ACTIONS: tuple[ItemAction, ...] = get_args(ItemAction)
 Opens = tuple[Literal["thread", "repo", "devices"], str]
-About = Literal["key", "project", "reason", "command", "changes", "last_try", "commits", "question"]
+About = Literal["key", "project", "reason", "command", "folder", "changes", "last_try", "commits", "question"]
 
 # As much of a waiting message as the app gets. A longer one cannot be changed there,
 # because the rest of it would be lost.
@@ -62,7 +62,7 @@ class ItemOffer:
     actions: tuple[ItemAction, ...] = ()
     # In the words of whoever wrote it. Redact before it leaves the bot.
     about: tuple[tuple[About, tuple[str, ...]], ...] = ()
-    stamp: str | None = None      # of the command that is shown. A tap sends it back.
+    stamp: str | None = None      # of the command that is shown, and its folder. A tap sends it back.
     busy: bool = False            # it is being done
     opens: Opens | None = None    # where it belongs, for one without a thread of its own
     count: int = 1                # how often it happened
@@ -199,22 +199,29 @@ def _held_at(cap: Capture, runs: Iterable[Run], last: Run) -> Run | None:
 
 # --- What waits for the owner next to the sessions ---
 
-def stamp(command: str) -> str:
-    return hashlib.sha256(command.encode()).hexdigest()[:16]
+def stamp(shown: tuple[str, str]) -> str:
+    """Of a command and the folder it runs in."""
+    return hashlib.sha256("\0".join(shown).encode()).hexdigest()[:16]
 
 
 def for_item(cap: Capture, key: str) -> ItemOffer | None:
     """None when it is gone, or when it is about a session and has its actions there."""
     kind, _, rest = key.partition(":")
+    repo, _, ref = rest.rpartition(":")
     offer = None
     if kind == "secret" and (asked := cap.key_requests.get(rest)):
         offer = ItemOffer(("allow", "deny"), _about(key=asked.name, project=asked.repo, reason=asked.reason))
-    elif kind == "deploy" and (deploy := cap.deploys.get(rest.rpartition(":")[0])) and rest.endswith(f":{deploy.ref}"):
+    elif kind == "deploy" and (deploy := cap.deploys.get(repo)) and ref == deploy.ref:
+        # The bot itself only restarts for work that waits: its restart does not
+        # wait for what runs, so it is not something to offer on every page.
+        if deploy.own and not deploy.waits:
+            return None
         offer = ItemOffer(
             ("deploy",) if deploy.approved else ("approve",),
-            _about(command=deploy.command, changes="\n".join(deploy.changes), last_try=deploy.error),
-            stamp(deploy.command))
-        if rest.rpartition(":")[0] in cap.desk.deploying:
+            _about(command=deploy.command, folder=deploy.folder if deploy.elsewhere else "",
+                   changes="\n".join(deploy.changes), last_try=deploy.error),
+            stamp(deploy.shown))
+        if repo in cap.desk.deploying:
             return ItemOffer((), offer.about, offer.stamp, busy=True)
     elif kind == "update" and cap.update and cap.update.sha == rest:
         offer = ItemOffer(("apply", "later"), _about(commits="\n".join(cap.update.subjects)))

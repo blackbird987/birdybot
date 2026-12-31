@@ -23,7 +23,7 @@ from typing import Any
 
 from bot.app_server import offers
 from bot.app_server.branches import Git
-from bot.app_server.capture import Capture, Message, Run
+from bot.app_server.capture import Capture, Message, Outcome, Run
 from bot.app_server.events import LogIndex, Page
 from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
@@ -40,6 +40,8 @@ from bot.platform.redact import redact_secrets
 TITLE_CHARS = 140
 LINE_CHARS = 200
 HEADLINE_CHARS = 100
+LABEL_CHARS = 24
+SHOWN_SECS = 24 * 3600   # how long a project's page says how its last deploy went
 ABOUT_CHARS = 2000    # a line of what is shown before a tap, which is best not cut
 ARCHIVE_PAGE = 20
 FAMILY_PAGE = 30
@@ -497,12 +499,44 @@ class World:
     def _item_offer(self, key: str) -> dict:
         """What can be done about it here, with what the owner has to see first."""
         offer = offers.for_item(self._cap, key) or offers.ItemOffer()
+        about = [{"what": what, "lines": exact_lines("\n".join(lines), ABOUT_CHARS)} for what, lines in offer.about]
+        if key.startswith("deploy:") and (working := self._working_in(key.split(":")[1])):
+            about.append({"what": "working", "lines": working})
         return {
             "actions": list(offer.actions), "stamp": offer.stamp, "busy": offer.busy,
             "opens": {"to": offer.opens[0], "id": offer.opens[1]} if offer.opens else None, "count": offer.count,
-            "about": [{"what": what, "lines": exact_lines("\n".join(lines), ABOUT_CHARS)}
-                      for what, lines in offer.about],
+            "about": about,
         }
+
+    def _working_in(self, name: str) -> list[str]:
+        """What a deploy of this project does not wait for."""
+        return [self.title(tid) for tid, live in self._live.items() if live["repo"] == name]
+
+    def _deploy(self, name: str) -> dict | None:
+        """The project's own deploy, for whenever the owner wants it. What waits is
+        offered by its ``WaitingItem`` and never a second time in here."""
+        deploy = self._cap.deploys.get(name)
+        if deploy is None:
+            return None
+        last = self._cap.desk.deployed.get(name)
+        if last and self.now - last.at > SHOWN_SECS:
+            last = None
+        item = None
+        if not deploy.waits and not deploy.own:
+            item = self._public_item(WaitingItem("deploy", f"deploy:{name}:", name, title="Deploy"), None)
+            if last:   # says the same, and more
+                item["about"] = [fact for fact in item["about"] if fact["what"] != "last_try"]
+        return {
+            "item": item,
+            "bot": deploy.own, "label": plain_line(deploy.label, LABEL_CHARS) or "Deploy",
+            "last": None if last is None else {
+                "ok": last.ok, "text": plain_line(last.error, LINE_CHARS),
+                "output": exact_lines(last.output, LINE_CHARS), "at": last.at},
+        }
+
+    def _is_told(self, outcome: Outcome) -> bool:
+        """A deploy that failed is also a notice, and that one stays."""
+        return not outcome.ok and outcome.key.startswith("deploy:") and f"notice:deploy_failed:{outcome.repo}" in self._cap.notices
 
     def _public_rest(self, rest: Rest) -> dict:
         tid = rest.thread_id
@@ -529,7 +563,7 @@ class World:
                         if wanted(self._item_repo(i, tid), tid)],
             "outcomes": [{"key": o.key, "repo": o.repo, "title": plain_line(o.title, TITLE_CHARS),
                           "text": plain_line(o.text, LINE_CHARS), "ok": o.ok, "at": o.at}
-                         for o in self._cap.desk.outcomes if wanted(o.repo, None)],
+                         for o in self._cap.desk.outcomes if wanted(o.repo, None) and not self._is_told(o)],
         }
 
     def _repo_summary(self, name: str) -> dict:
@@ -655,6 +689,7 @@ class World:
                                         if (t in self._asking or t in self._pinned) and t not in in_active]),
             "archive": {**self._archive_page(archive, None), "count": len(archive)},
             "branches": self._branches(name),
+            "deploy": self._deploy(name),
             # A project the bot no longer has can still have sessions.
             "settings": self._settings() if name in self._cap.repos else None,
         }

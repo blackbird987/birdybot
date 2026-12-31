@@ -29,6 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bot import config, replay_queue  # noqa: E402
 from bot.discord import deploy_flow, taps  # noqa: E402
+from bot.engine.deploy import what_runs  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
 _failures: list[str] = []
@@ -134,10 +135,13 @@ async def test_approve() -> None:
     with mock.patch.object(deploy_flow.sandbox, "is_sandboxed", lambda *_a: False):
         settings = {"command": "true", "approved": False}
         bot = new_bot(settings)
-        _check((await deploy_flow.approve_deploy(bot, "sample", command="false")).state, "stale",
+        shown = what_runs(settings, "/nonexistent/sample")
+        _check((await deploy_flow.approve_deploy(bot, "sample", shown=("false", shown[1]))).state, "stale",
                "another command than the one shown is not approved")
+        _check((await deploy_flow.approve_deploy(bot, "sample", shown=("true", "/nonexistent"))).state, "stale",
+               "nor the same one in another folder")
         _check(settings["approved"], False, "and nothing changed")
-        _check((await deploy_flow.approve_deploy(bot, "sample", command="true")).state, "done",
+        _check((await deploy_flow.approve_deploy(bot, "sample", shown=shown)).state, "done",
                "the shown one is")
         _check(settings["approved"], True, "and it is stored")
         _check((await deploy_flow.approve_deploy(bot, "other")).state, "stale", "no config, no approval")
@@ -157,7 +161,10 @@ async def test_deploy_once() -> None:
         bot, room = new_bot({"command": "true"}), Channel()
         _check(deploy_flow.start_deploy(bot, "sample", room, "9").state, "refused", "not before approval")
         bot = new_bot({"command": "true", "approved": True})
-        first = deploy_flow.start_deploy(bot, "sample", room, "9")
+        for other in (("false", "/nonexistent/sample"), ("true", "/nonexistent")):
+            _check(deploy_flow.start_deploy(bot, "sample", room, "9", shown=other).state, "stale", "not another command or folder than the one shown")
+        _check((deploy_flow.deploying(), ran), (frozenset(), []), "and nothing is claimed or run")
+        first = deploy_flow.start_deploy(bot, "sample", room, "9", shown=("true", "/nonexistent/sample"))
         _check(deploy_flow.deploying(), {"sample"}, "claimed before anything runs")
         _check(deploy_flow.start_deploy(bot, "sample", room, "9").state, "stale", "a second tap is too late")
         running = asyncio.create_task(first.after())

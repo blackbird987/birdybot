@@ -51,6 +51,8 @@ interface Answers {
   /** Sessions that wait for a time, a job, a limit or each other, and some that asked long ago. */
   with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
   with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
+  /** A project that can go out whenever, and one whose deploy waits. */
+  deploys: Record<string, RepoResponse>;
   outcomes: Outcome[];
   /** Several put off at once: which went, and which stayed and why. */
   sent_later: PutOffResponse;
@@ -74,6 +76,15 @@ const activeIds = (entries: readonly Entry[]) =>
   new Set(entries.flatMap(({ key, family }) => (family ? [family.parent, ...family.active].map((t) => t.id) : [key])));
 
 describe("the server's answers", () => {
+  it("offer a deploy once for each project", () => {
+    for (const [name, page] of Object.entries(answers.deploys)) {
+      expect(errorsOf("RepoResponse", page), name).toEqual([]);
+      const waits = page.waiting.some(({ kind }) => kind === "deploy");
+      expect(page.deploy?.item === null, name).toBe(waits);
+    }
+    expect(answers.deploys.harbor!.deploy).toMatchObject({ label: "Restart", item: { actions: ["deploy"] }, last: { ok: false } });
+  });
+
   it("fit the contract", () => {
     for (const page of [answers.home, answers.snoozed.home]) expect(errorsOf("HomeResponse", page)).toEqual([]);
     for (const [name, page] of repos) expect(errorsOf("RepoResponse", page), name).toEqual([]);

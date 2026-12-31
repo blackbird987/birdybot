@@ -396,9 +396,19 @@ What each one may do:
   project and the reason. Allow gives that project the stored key, as in Discord. **The
   value is never in an answer, a log line or an event.** A new key cannot be typed in here.
 - **Approve, Deploy**: the whole command is in the item with its line ends, and `stamp`
-  is a hash of it. A tap without the stamp of the command as it is now is `stale`, so
-  nobody approves a command they did not see. Approving does not deploy. One deploy per
-  project at a time, whoever started it.
+  is a hash of it and of the folder it runs in (`deploy.what_runs`). A tap without the stamp of
+  the command as it is now is `stale`, so nobody approves a command they did not see. The tap is
+  compared once more in `deploy_flow` itself, with no await before the project is claimed.
+  Approving does not deploy. One deploy per project at a time, whoever started it.
+- **Deploy or restart whenever** (`deploy` in a project's answer): the same item, under the key
+  `deploy:<repo>:` with nothing after the last colon, when no merged work waits. When some does,
+  that item is the only offer and the project's page points to it, so there is never a second
+  button with its own busy state. The item names the sessions that work in the project, because a
+  deploy does not wait for them. How the last one went is there for a day, with the end of what the
+  command said, redacted before it is cut, in memory only. A failed one is a notice too
+  (`needs-you.md`) and stands until a good one.
+  **The bot's own project has no such button, and the server refuses it**: its restart goes on
+  after five minutes whatever runs. That comes with the settings.
 - **Update, Later** (an update of the bot): lands the commit that was shown
   (`peer-link.md`). When the bot has to restart, for this or for its own deploy, the item
   stays `busy`, for at most 5 minutes: whoever comes up answers for itself.
@@ -419,6 +429,9 @@ whether the lock screen shows those is a setting of the phone. **The answer is t
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
 Each new button is a decision about this paragraph, so it changes with it:
 
+- **Deploy or restart whenever** (2026-12-31): they could run a project's command at any moment
+  and as often as they like, not only when merged work waits. They cannot change the command
+  there. But a session they start can change a script it calls, and that was so before.
 - **Close, also many at once** (2026-12-30): they could empty the owner's list in one go, up
   to 400 sessions. Nothing is lost by it: a closed session is in the archive of its project,
   its work is untouched, one with a branch stays open, Undo works for a minute, and a word
@@ -1082,7 +1095,8 @@ key" in it is held. The projects `magpie` and `driftwood` have a Live page, with
 that is broken and one of a kind this version does not know. The threads `act_*`, whose
 links are printed, have something to merge, discard or stop, or show why not. An action
 takes a few seconds there and changes nothing on disk. In `lighthouse` are the sessions
-that wait (`wait_*`), one per reason. `foundry`, `bellows` and `mould-shop` have what waits
+that wait (`wait_*`), one per reason. `harbor` can be restarted from its
+page, after one that failed. `foundry`, `bellows` and `mould-shop` have what waits
 without a session: a key, a deploy to approve, one to start, an update, a question of
 another machine. `almanac` has two threads from before the log.
 

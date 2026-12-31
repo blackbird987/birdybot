@@ -235,7 +235,7 @@ describe("a project", () => {
   it("puts what is active above the archive and the branches", async () => {
     await open(repoHref(BUSY_REPO));
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
-    expect(names.slice(-2)).toEqual(["Archive", "Branches and merges"]);
+    expect(names.slice(-3)).toEqual(["Archive", "Branches and merges", "DeployWaits for you"]);
     expect(names).toContain("Inbox");
     expect(names).not.toContain("Needs you");
     // What runs is one line, that opens.

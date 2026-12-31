@@ -72,6 +72,7 @@ from _app_world import (  # noqa: E402
     iso,
     png,
     with_actions,
+    with_deploys,
     with_answers,
     with_files,
     with_items,
@@ -86,7 +87,7 @@ from _push_service import PushService, from64  # noqa: E402
 
 from bot.app_server import access as access_mod  # noqa: E402
 from bot.app_server import builds as builds_mod  # noqa: E402
-from bot.app_server import model, offers  # noqa: E402
+from bot.app_server import capture, model, offers  # noqa: E402
 from bot.app_server import older as older_mod  # noqa: E402
 from bot.app_server import pictures as pictures_mod  # noqa: E402
 from bot.app_server import pings as pings_mod  # noqa: E402
@@ -126,10 +127,12 @@ from bot.app_server.push import Pusher  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.engine import lifecycle, live_state, owner_marks, pending, snooze, usage_brake, waiting  # noqa: E402
+from bot.engine.deploy import LastRun  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
+from bot.store.records import DeployState  # noqa: E402
 
 ANSWERS = ROOT / "app" / "contract" / "server-answers.json"
 NOW = 1_800_000_000.0
@@ -2623,6 +2626,64 @@ async def test_items_here() -> None:
             check((await other.post("items/action", late))[0] == 401 and "deploy:bellows" in left, "a device that was forgotten can do nothing", list(left))
 
 
+async def test_deploy_whenever() -> None:
+    print("\nA project's own deploy")
+    with stage() as (s, t):
+        with_items(s, t)
+        for repo in ("chimes", "clapper", "itself"):
+            s.project(repo, "Small bells.")
+        long = "./ring.sh " + "--loud " * 40
+        s.store.set_deploy_config("chimes", {"command": long, "approved": True, "cwd": "tower", "label": "Restart"})
+        s.store.set_deploy_config("clapper", {"command": "make", "approved": False})
+        s.store.set_deploy_config("itself", {"method": "self", "approved": True})
+        here = s.thread("chimes", "Tune the small one", HOUR, turn=30 * MIN)
+        s.live(s.run(here, "running", ago=5 * MIN, prompt="Go on"), here, 5 * MIN, "Listening")
+        inbox = Postbox(s)
+        async with serving(s, inbox=inbox, world_secs=0) as server:
+            phone = await paired(server)
+
+            async def deploy(name: str) -> dict:
+                return (await phone.get(f"repos/{name}"))[1]["deploy"]
+
+            got = await deploy("chimes")
+            about = {f["what"]: f["lines"] for f in got["item"]["about"]}
+            check(got["item"]["actions"] == ["deploy"] and got["label"] == "Restart" and not got["bot"] and got["last"] is None, "can go out when nothing waits", got)
+            check(about["command"] == [long.strip()] and about["folder"][0].endswith("/tower"), "with the whole command, and where it runs", about)
+            check(about["working"] == ["Tune the small one"], "and the session that works there now", about)
+            check((await deploy("clapper"))["item"]["actions"] == ["approve"], "one that was never approved is approved first")
+            check(await deploy("bellows") == {"item": None, "bot": False, "label": "Deploy", "last": None}
+                  and [i["key"] for i in (await phone.get("repos/bellows"))[1]["waiting"] if i["kind"] == "deploy"] == ["deploy:bellows:b2"], "one that waits is offered once")
+            check(await deploy("itself") == {"item": None, "bot": True, "label": "Deploy", "last": None}, "the bot itself is not")
+            check(await deploy(t["repo"] if "repo" in t else "harbor") is None, "and a project without a command has none")
+            check(not any(i["key"].endswith(":") for i in (await phone.get("home"))[1]["waiting"]), "none of this waits for the owner")
+
+            async def tap(n: int, key: str, stamp: str | None, action: str = "deploy") -> int:
+                return (await phone.post("items/action", {"id": f"item-{n:012}", "key": key, "action": action, "stamp": stamp}))[0]
+
+            stamp = got["item"]["stamp"]
+            check(await tap(1, "deploy:itself:", offers.stamp(("self", str(s.folder / "itself")))) == 409 and await tap(2, "deploy:bellows:", stamp) == 409 and inbox.got == [], "nor by asking for it")
+            s.store.set_deploy_config("chimes", {"command": long, "approved": True, "cwd": "cellar"})
+            check(await tap(3, "deploy:chimes:", stamp) == 409 and inbox.got == [], "another folder than the one shown: nothing runs")
+            s.store.set_deploy_config("chimes", {"command": long, "approved": True, "cwd": "tower"})
+            check(await tap(4, "deploy:chimes:", stamp) == 200 and inbox.got == [("", "deploy deploy:chimes:")], "the one shown does", inbox.got)
+
+            s.desk = replace(s.desk, deploying=frozenset({"chimes"}))
+            check((lambda i: (i["busy"], i["actions"]))((await deploy("chimes"))["item"]) == (True, []), "and is busy then")
+            s.store.set_deploy_state("chimes", DeployState(boot_ref="b", current_ref="b", last_deploy_error="exit 2: cracked"))
+            failed = capture.Outcome("deploy:chimes:", "chimes", "The deploy failed", "exit 2: cracked", False, s.now - 60)
+            s.desk = replace(s.desk, deploying=frozenset(), outcomes=(failed,), deployed={"chimes": LastRun(False, f"exit 2: {KEY}", f"one\n\ttwo {KEY}\n", s.now - 60)})
+            page = (await phone.get("repos/chimes"))[1]
+            last = page["deploy"]["last"]
+            check(last["output"][0] == "one" and "two" in last["output"][1] and KEY not in json.dumps(page) and last["text"].startswith("exit 2"), "how it went, without a key", last)
+            check("last_try" not in {f["what"] for f in page["deploy"]["item"]["about"]} and len(page["outcomes"]) == 1, "and why it failed is said once")
+            s.notice("deploy_failed", "chimes", "exit 2: cracked", MIN, name="chimes", repo="chimes")
+            page = (await phone.get("repos/chimes"))[1]
+            check(page["outcomes"] == [] and [i["kind"] for i in page["waiting"]].count("notice_wrong") == 1, "once more it is a notice, that is the one that stays", page["outcomes"])
+            s.desk = replace(s.desk, deployed={"chimes": LastRun(True, "", "", s.now - 25 * HOUR)})
+            again = await deploy("chimes")
+            check(again["last"] is None and {f["what"] for f in again["item"]["about"]} >= {"last_try"}, "after a day that is gone", again)
+
+
 async def test_notices_here() -> None:
     print("\nWhat the bot has to say itself")
     with stage() as (s, t):
@@ -4111,6 +4172,9 @@ async def answers() -> str:
             with_notices(s)
             server._source.drop()
             value["with_items"] = {"home": await get("home"), "threads": [await get(f"threads/{t[name]}") for name in ("items_key", "items_resume")]}
+            with_deploys(s)
+            server._source.drop()
+            value["deploys"] = {name: await get(f"repos/{name}") for name in ("harbor", "bellows")}
             key, stamp = next((i["key"], i["stamp"]) for i in value["with_items"]["home"]["waiting"] if i["actions"] == ["deploy"])
             value["sent"].append((await phone.post("items/action", {"id": "item-000000000001", "key": key, "action": "deploy", "stamp": stamp}))[1])
             server._source.drop()
@@ -4164,6 +4228,9 @@ async def answers() -> str:
                 value["devices"] = json.loads(json.dumps(value["devices"]).replace(known, f"{n:016d}"))
     text = json.dumps(value, indent=1, ensure_ascii=False) + "\n"
     text = re.sub(r"secret:[\w-]+", "secret:1", text)   # another one every time
+    stamps = {id_: f"{n:016x}" for n, id_ in enumerate(dict.fromkeys(re.findall(r'"stamp": "([0-9a-f]{16})"', text)), 1)}
+    # Of a command and its folder, which is another one every time.
+    text = re.sub(r'"stamp": "([0-9a-f]{16})"', lambda m: f'"stamp": "{stamps[m[1]]}"', text)
     numbers = {id_: f"90000000{n:011d}" for n, id_ in enumerate(sorted(set(re.findall(r"(?<!\d)\d{17,20}(?!\d)", text)), key=int), 1)}
     return re.sub(r"(?<!\d)\d{17,20}(?!\d)", lambda m: numbers[m[0]], text)
 
@@ -4189,7 +4256,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -4212,6 +4279,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_waits(s, t)
         with_messages(s, t)
         with_items(s, t)
+        with_deploys(s)
         with_notices(s)
         inbox = Postbox(s)
         inbox.act_secs = 4.0

@@ -367,6 +367,7 @@ IN_THE_APP: dict[str, str] = {
     "secret_allow": "item:allow",
     "secret_deny": "item:deny",
     "approve_deploy": "item:approve",
+    "reboot_repo": "item:deploy",
     "auto_update_apply": "item:apply",
     "auto_update_later": "item:later",
     "peer_run": "item:run",
@@ -417,7 +418,6 @@ IN_THE_APP: dict[str, str] = {
 
 # Which build of leave-discord.md, and what of it.
 PLANNED: dict[str, tuple[int, str]] = {
-    "reboot_repo": (6, "deploy or restart a project whenever the owner wants"),
     "/auth": (6, "sign in to an account again"),
     "ark:claude_login": (6, "sign in to an account again"),
     "auth:login": (6, "sign in to an account again"),

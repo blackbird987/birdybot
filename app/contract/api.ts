@@ -32,7 +32,7 @@ export interface WaitingItem {
   actions: ItemAction[];
   /** What the owner has to see before they choose one. */
   about: ItemFact[];
-  /** Of the command in `about`. Goes back with the action, so nothing else is approved. */
+  /** Of the command in `about` and its folder. Goes back with the action, so nothing else is approved. */
   stamp: string | null;
   /** It is being done, wherever that was started. */
   busy: boolean;
@@ -49,10 +49,11 @@ export interface WaitingItem {
 export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline" | "got_it";
 
 export interface ItemFact {
-  what: "key" | "project" | "reason" | "command" | "changes" | "last_try" | "commits" | "question";
+  what: "key" | "project" | "reason" | "command" | "folder" | "changes" | "last_try" | "commits" | "question" | "working";
   /**
    * At least one, in the words of whoever wrote it. A `command` of only `self`
-   * means that the bot restarts itself.
+   * means that the bot restarts itself. `folder` is only there when it is not the
+   * project's own, and `working` names the sessions a deploy does not wait for.
    */
   lines: string[];
 }
@@ -354,6 +355,28 @@ export interface BranchEntry {
  * members in other projects. A member of a family from elsewhere is a session
  * like any other, and its `parent` says where it came from.
  */
+/** How a project goes out, whenever the owner wants it. */
+export interface ProjectDeploy {
+  /**
+   * What can be done about it now, with the command. Null when a deploy waits, for
+   * then it is offered in `waiting` and only there, and for the bot's own project.
+   */
+  item: WaitingItem | null;
+  /** This is the bot itself. It is not restarted from here. */
+  bot: boolean;
+  /** What the project calls it: "Deploy", "Restart". */
+  label: string;
+  /** How the last one went, for a day. */
+  last: {
+    ok: boolean;
+    /** What went wrong. Empty when nothing did. */
+    text: string;
+    /** The end of what the command said. */
+    output: string[];
+    at: number;
+  } | null;
+}
+
 export interface RepoResponse extends ActiveSessions {
   repo: RepoSummary;
   /**
@@ -371,6 +394,8 @@ export interface RepoResponse extends ActiveSessions {
   };
   /** Newest first. */
   branches: BranchEntry[];
+  /** Null when the bot has no command for it. */
+  deploy: ProjectDeploy | null;
   /** What the Live page of this project holds. Null when it puts out nothing. */
   live_page: {
     /** @asType integer */

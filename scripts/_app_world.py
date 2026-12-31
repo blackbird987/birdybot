@@ -46,6 +46,7 @@ from bot.engine import (
 )
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
+from bot.engine.deploy import LastRun
 from bot.engine.directives import choices, suggest
 from bot.engine.plan_usage import AccountUsage
 from bot.engine.turn_lock import Holder
@@ -834,8 +835,9 @@ class Postbox:
             s.store.set_deploy_config(repo, s.store.get_deploy_config(repo) | {"approved": True})
         elif action == "deploy":
             state = s.store.get_deploy_state(repo)
-            state.boot_ref = state.current_ref
-            s.store.set_deploy_state(repo, state)
+            if state is not None:
+                state.boot_ref = state.current_ref
+                s.store.set_deploy_state(repo, state)
             self._ended(key, repo, "Deployed", "")
         elif action == "later":
             auto_update.leave_for_later(s.store, about, s.now + DAY)
@@ -1189,6 +1191,13 @@ def with_items(s: Stage, t: dict[str, str]) -> None:
     s.run(parent, ago=90 * MIN, summary="Two helpers look at the size and at the tone.")
     s.store.set_platform_state("discord", (s.store.get_platform_state("discord") or {}) | {
         orchestrator._PAYLOAD_KEY: {"r1": {"thread_id": parent, "prompt": "Both are done.", "at": iso(s.now - 30 * MIN), "msg_id": "92"}}})
+
+
+def with_deploys(s: Stage) -> None:
+    """A project that can go out whenever the owner wants. The last time failed."""
+    s.store.set_deploy_config("harbor", {"command": "make tables && systemctl --user restart harbor-tables", "approved": True, "label": "Restart"})
+    s.desk = replace(s.desk, deployed={"harbor": LastRun(
+        False, "exit 1: no tide for the north quay", "Reading 6 stations\nexit 1: no tide for the north quay", s.now - 5 * MIN)})
 
 
 def with_notices(s: Stage) -> None:

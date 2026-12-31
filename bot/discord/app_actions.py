@@ -436,7 +436,8 @@ class AppActions:
         self._busy = {key: until for key, until in self._busy.items() if now < until}
         self._outcomes = {key: o for key, o in self._outcomes.items() if now - o.at < OUTCOME_SECS}
         return capture.Desk(deploying=deploy_flow.deploying(), busy=frozenset(self._busy),
-                            outcomes=tuple(sorted(self._outcomes.values(), key=lambda o: -o.at)))
+                            outcomes=tuple(sorted(self._outcomes.values(), key=lambda o: -o.at)),
+                            deployed=deploy_flow.last_runs())
 
     def _on_key(self, token: str, action: ItemAction) -> _Work:
         bot = self._bot
@@ -455,18 +456,20 @@ class AppActions:
     def _on_deploy(self, key: str, repo: str, action: ItemAction, cap: capture.Capture) -> _Work:
         bot = self._bot
         if action == "approve":
-            return self._approve(key, repo, cap.deploys[repo].command)
+            return self._approve(key, repo, cap.deploys[repo].shown)
         project = bot._forums.forum_projects.get(repo)
         channel_id = (project.control_thread_id if project else None) or bot._lobby_channel_id
         if not channel_id:
             raise NotSent("unavailable", "The bot has no place to report a deploy yet.")
         tap = _done(deploy_flow.start_deploy(
-            bot, repo, bot.get_partial_messageable(int(channel_id)), str(channel_id)))
-        self._outcomes.pop(key, None)
+            bot, repo, bot.get_partial_messageable(int(channel_id)), str(channel_id),
+            shown=cap.deploys[repo].shown))
+        # One for a project: also what became of one that went out for other work.
+        self._outcomes = {k: o for k, o in self._outcomes.items() if not (o.repo == repo and k.startswith("deploy:"))}
         return self._deploy(key, repo, tap)
 
-    async def _approve(self, key: str, repo: str, command: str) -> None:
-        tap = await deploy_flow.approve_deploy(self._bot, repo, command=command)
+    async def _approve(self, key: str, repo: str, shown: tuple[str, str]) -> None:
+        tap = await deploy_flow.approve_deploy(self._bot, repo, shown=shown)
         if not tap.done:
             self._ended(key, repo, "Not approved", tap.text, ok=False)
         waiting.notify_changed()
