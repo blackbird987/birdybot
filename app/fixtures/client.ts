@@ -80,6 +80,7 @@ function shortThread(summary: ThreadSummary): ThreadResponse {
     latest_id: latest, log_started_at: old ? LOG_STARTED : null, live, actions,
     resting, item,
     family: null, waiting: [], interrupt: null, live_page: false, voice: true, files: fileKinds, settings: settings(),
+    suggested: summary.id === ANSWER_THREAD ? { id: "sug-t-962", text: "Go, and print 40 of them" } : null,
   };
 }
 

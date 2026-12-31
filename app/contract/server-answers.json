@@ -2988,6 +2988,7 @@
     ],
     "can": {
      "build_and_ship": "q-1",
+     "where": "q-1",
      "close": "q-1"
     },
     "open": [],
@@ -3062,6 +3063,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -3320,6 +3324,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -3453,6 +3460,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -3588,6 +3598,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -3695,6 +3708,7 @@
     "started": [],
     "can": {
      "build_and_ship": "q-10",
+     "where": "q-10",
      "close": "q-10"
     },
     "open": [],
@@ -3769,6 +3783,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -3952,6 +3969,7 @@
     "started": [],
     "can": {
      "build_and_ship": "q-50",
+     "where": "q-50",
      "close": "q-50"
     },
     "open": [],
@@ -4030,6 +4048,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -4165,6 +4186,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": true,
    "voice": true,
    "files": [
@@ -5160,6 +5184,7 @@
    "started": [],
    "can": {
     "build_and_ship": "q-50",
+    "where": "q-50",
     "close": "q-50"
    },
    "open": [],
@@ -5238,6 +5263,9 @@
   },
   "waiting": [],
   "interrupt": null,
+  "linked": {},
+  "suggested": null,
+  "full": null,
   "live_page": false,
   "voice": true,
   "files": [
@@ -5370,6 +5398,7 @@
     "started": [],
     "can": {
      "branch": "t-90",
+     "where": "t-90",
      "close": "q-90"
     },
     "open": [],
@@ -5446,6 +5475,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -5607,6 +5639,7 @@
     "can": {
      "branch": "t-91",
      "resolve": "t-91",
+     "where": "t-91",
      "close": "t-91"
     },
     "open": [],
@@ -5683,6 +5716,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -5876,6 +5912,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -5999,6 +6038,7 @@
     "can": {
      "branch": "t-93",
      "continue": "t-93",
+     "where": "t-93",
      "close": "t-93"
     },
     "open": [],
@@ -6075,6 +6115,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -6282,6 +6325,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -6408,6 +6454,7 @@
     "started": [],
     "can": {
      "branch": "t-95",
+     "where": "t-95",
      "close": "t-95"
     },
     "open": [],
@@ -6484,6 +6531,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -6649,6 +6699,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -7970,7 +8023,8 @@
      "can": {
       "start_now": "sch-001",
       "stop_waiting": "sch-001",
-      "build_and_ship": "q-77"
+      "build_and_ship": "q-77",
+      "where": "q-77"
      },
      "open": [],
      "answers": {},
@@ -8044,6 +8098,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -8168,7 +8225,8 @@
      "can": {
       "start_now": "w-001",
       "stop_waiting": "w-001",
-      "build_and_ship": "q-78"
+      "build_and_ship": "q-78",
+      "where": "q-78"
      },
      "open": [],
      "answers": {},
@@ -8242,6 +8300,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -8439,6 +8500,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -8636,6 +8700,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -8812,6 +8879,7 @@
      ],
      "can": {
       "build_and_ship": "q-81",
+      "where": "q-81",
       "close": "q-81"
      },
      "open": [],
@@ -8886,6 +8954,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -9013,7 +9084,8 @@
      "can": {
       "start_now": "sch-003",
       "stop_waiting": "sch-003",
-      "build_and_ship": "q-84"
+      "build_and_ship": "q-84",
+      "where": "q-84"
      },
      "open": [],
      "answers": {},
@@ -9087,6 +9159,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -9214,7 +9289,8 @@
      "can": {
       "start_now": "sch-004",
       "stop_waiting": "sch-004",
-      "build_and_ship": "q-85"
+      "build_and_ship": "q-85",
+      "where": "q-85"
      },
      "open": [],
      "answers": {},
@@ -9288,6 +9364,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -9400,6 +9479,7 @@
      "started": [],
      "can": {
       "build_and_ship": "q-86",
+      "where": "q-86",
       "close": "q-86"
      },
      "open": [],
@@ -9474,6 +9554,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -9661,6 +9744,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -9773,6 +9859,7 @@
      "started": [],
      "can": {
       "build_and_ship": "q-88",
+      "where": "q-88",
       "close": "q-88"
      },
      "open": [],
@@ -9847,6 +9934,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -9959,6 +10049,7 @@
      "started": [],
      "can": {
       "retry": "q-89",
+      "where": "q-89",
       "close": "q-89"
      },
      "open": [],
@@ -10031,6 +10122,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -10143,6 +10237,7 @@
      "started": [],
      "can": {
       "build_and_ship": "q-91",
+      "where": "q-91",
       "close": "q-91"
      },
      "open": [],
@@ -10217,6 +10312,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -10426,6 +10524,9 @@
     "why": null,
     "lost": []
    },
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -10652,6 +10753,9 @@
      "Autopilot ends at review code and does not go on by itself."
     ]
    },
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -10829,6 +10933,9 @@
     "why": "It is finishing up and may be making a release. That is not stopped halfway, so your message waits until it is done.",
     "lost": []
    },
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -11936,6 +12043,7 @@
      "started": [],
      "can": {
       "build_and_ship": "q-98",
+      "where": "q-98",
       "close": "q-98"
      },
      "open": [],
@@ -12010,6 +12118,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -12093,6 +12204,7 @@
      "can": {
       "resume": "r1",
       "build_and_ship": "q-99",
+      "where": "q-99",
       "close": "q-99"
      },
      "open": [],
@@ -12167,6 +12279,9 @@
     },
     "waiting": [],
     "interrupt": null,
+    "linked": {},
+    "suggested": null,
+    "full": null,
     "live_page": false,
     "voice": true,
     "files": [
@@ -13371,6 +13486,7 @@
     "started": [],
     "can": {
      "build_and_ship": "q-50",
+     "where": "q-50",
      "close": "q-50"
     },
     "open": [],
@@ -13449,6 +13565,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -13789,6 +13908,9 @@
   },
   "waiting": [],
   "interrupt": null,
+  "linked": {},
+  "suggested": null,
+  "full": null,
   "live_page": false,
   "voice": true,
   "files": [
@@ -14045,6 +14167,9 @@
   },
   "waiting": [],
   "interrupt": null,
+  "linked": {},
+  "suggested": null,
+  "full": null,
   "live_page": false,
   "voice": true,
   "files": [
@@ -14181,6 +14306,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [
@@ -14365,6 +14493,9 @@
    },
    "waiting": [],
    "interrupt": null,
+   "linked": {},
+   "suggested": null,
+   "full": null,
    "live_page": false,
    "voice": true,
    "files": [

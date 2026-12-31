@@ -24,7 +24,7 @@ from bot.discord.access import (
 from bot.claude.types import InstanceStatus
 from bot.discord.modals import SecretAddModal
 from bot.discord.monitoring import monitor_setup
-from bot.engine import commands, sandbox_cmds
+from bot.engine import commands, fresh_start, sandbox_cmds
 from bot.engine import sessions as sessions_mod
 from bot.platform.formatting import (
     EFFORT_USAGE, MODE_DISPLAY, VALID_MODES, format_age, model_suggestions,
@@ -442,28 +442,49 @@ def setup(bot: ClaudeBot) -> None:
         only extra work here is resolving what the button already knows: the
         instance whose card it was sitting on.
         """
-        if await _refused(interaction):
-            return
-
-        lookup = bot._forums.thread_to_project(str(interaction.channel_id))
-        if lookup is None:
-            await interaction.response.send_message(
-                "This isn't a session thread, so there is nothing for /tldr to recap.",
-                ephemeral=True,
-            )
-            return
-        info = lookup[1]
-        inst = bot._store.latest_instance_for_session(info.session_id)
+        inst = await _last_turn(interaction, "/tldr", "to recap")
         if inst is None:
-            await interaction.response.send_message(
-                "Nothing has run in this thread yet, so there is nothing to recap.",
-                ephemeral=True,
-            )
             return
 
         from bot.engine import workflows
         await bot._run_slash(
             interaction, lambda ctx: workflows.on_tldr(ctx, inst.id),
+        )
+
+    async def _last_turn(interaction: discord.Interaction, command: str, to_do: str):
+        """The last turn of the thread it was typed in, for a command about it.
+        None when there is none, after saying so."""
+        if await _refused(interaction):
+            return None
+        lookup = bot._forums.thread_to_project(str(interaction.channel_id))
+        if lookup is None:
+            await interaction.response.send_message(
+                f"This isn't a session thread, so there is nothing for {command} {to_do}.",
+                ephemeral=True,
+            )
+            return None
+        inst = bot._store.latest_instance_for_session(lookup[1].session_id)
+        if inst is None:
+            await interaction.response.send_message(
+                f"Nothing has run in this thread yet, so there is nothing {to_do}.",
+                ephemeral=True,
+            )
+        return inst
+
+    @bot.tree.command(
+        name="where",
+        description="Where are we? What is done, what still comes, what waits for you",
+        guild=guild_obj,
+    )
+    async def cmd_where(interaction: discord.Interaction):
+        """The app has a button for this. A card in Discord has no row left for one."""
+        inst = await _last_turn(interaction, "/where", "to look up")
+        if inst is None:
+            return
+
+        from bot.engine import workflows
+        await bot._run_slash(
+            interaction, lambda ctx: workflows.on_where(ctx, inst.id),
         )
 
     @bot.tree.command(
@@ -790,8 +811,9 @@ def setup(bot: ClaudeBot) -> None:
 
         # Find the most recent instance for this session
         source_inst = None
+        now = fresh_start.current(bot._store)
         for inst in bot._store.list_instances():
-            if inst.session_id == info.session_id:
+            if now(inst.session_id) == info.session_id:
                 source_inst = inst
                 break
 

@@ -345,6 +345,10 @@ IN_THE_APP: dict[str, str] = {
     "build_and_ship": "action:build_and_ship",
     "tldr": "action:tldr",
     "/tldr": "action:tldr",
+    "where": "action:where",
+    "/where": "action:where",
+    "fresh_start": "action:fresh_start",
+    "/reset": "action:fresh_start",  # and with a summary, where this one starts with nothing
     "continue_autopilot": "action:continue",
     "continue_anyway": "action:continue_anyway",
     "missed": "action:missed",
@@ -399,6 +403,7 @@ IN_THE_APP: dict[str, str] = {
     "/app forget": "route:devices/{id}/forget",
     # what a session asks the bot for: where the owner sees it or answers it
     "[choices]": "route:threads/{id}/choice",
+    "[suggest]": "shown:components/suggestion.tsx:Suggestion",
     "[image]": "shown:components/gallery.tsx:Gallery",
     "[chain]": "action:continue",
     "[spawn]": "route:threads/{id}/family",
@@ -412,7 +417,6 @@ IN_THE_APP: dict[str, str] = {
 
 # Which build of leave-discord.md, and what of it.
 PLANNED: dict[str, tuple[int, str]] = {
-    "/reset": (5, "start fresh with a summary"),
     "reboot_repo": (6, "deploy or restart a project whenever the owner wants"),
     "/auth": (6, "sign in to an account again"),
     "ark:claude_login": (6, "sign in to an account again"),

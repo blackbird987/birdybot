@@ -121,6 +121,10 @@ for step, *rest in todo:
         git(*rest)
     elif step == "text":
         speak(rest[0])
+    elif step == "use":  # a step with what is in the conversation by then, as each real one has it
+        out(type="assistant", session_id=sid, message={{"role": "assistant", "model": rest[1],
+            "usage": {{"input_tokens": rest[0], "output_tokens": 1}},
+            "content": [{{"type": "tool_use", "id": "t1", "name": "Read", "input": {{"file_path": "file.txt"}}}}]}})
     elif step == "say":
         said = rest[0]; speak(said)
     elif step == "restart":  # it asks for a restart of the bot, the way it is told to

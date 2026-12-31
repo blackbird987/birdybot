@@ -57,11 +57,31 @@ def at_work(thread_id: str, session_id: str | None) -> bool:
     return session_id in _chain_drainers or (lock is not None and lock.locked())
 
 
+def waits_for_restart(runner, session_id: str | None) -> bool:
+    """Did a chain that is stored as running stop here for the restart of the bot?
+
+    A bot that is on its way to a restart starts no further step, lets go of the
+    chain and leaves it stored as "running", and the next one goes on with it
+    (``cut_off.goes_on``). So only while the restart is on: a "running" that a
+    crash or a restart that was called off left behind is nobody's. A restart
+    that is merely put off stops no chain and says nothing here.
+
+    Asked at every look and never stored. The app asks it as well (``capture.py``).
+    """
+    return runner is not None and runner.is_draining and not _in_hand(session_id)
+
+
+def _in_hand(session_id: str | None) -> bool:
+    # While a chain is put together it is neither queued nor stored: the drainer
+    # is the only one that knows of it.
+    return session_id in _pending_chains or session_id in _chain_drainers
+
+
 def of_session(store, runner, thread_id: str, session_id: str | None) -> list[Coming]:
     """Everything this thread's session still has ahead of it, the most telling first."""
     thread_id = str(thread_id)
     return [
-        *_chain(store, session_id),
+        *_chain(store, runner, session_id),
         *_planned_retries(store, thread_id),
         *_queued(thread_id),
         *_restart(runner, thread_id),
@@ -71,18 +91,16 @@ def of_session(store, runner, thread_id: str, session_id: str | None) -> list[Co
     ]
 
 
-def _chain(store, session_id: str | None) -> list[Coming]:
+def _chain(store, runner, session_id: str | None) -> list[Coming]:
     if not session_id:
         return []
-    # While a chain is put together it is neither queued nor stored: the drainer
-    # is the only one that knows of it.
-    in_hand = session_id in _pending_chains or session_id in _chain_drainers
+    in_hand = _in_hand(session_id)
     steps = store.get_autopilot_chain(session_id)
     meta = store.get_autopilot_chain_meta(session_id) or {}
     name, _ = store.get_chain_kwargs(session_id)
     where = f"{name} at {steps[0].replace('_', ' ')}" if steps else ""
     if steps and meta.get("status") == "running":
-        return [Coming(where, live=in_hand)]
+        return [Coming(where, live=in_hand or waits_for_restart(runner, session_id))]
     if in_hand:
         # Also the moment after the last step, until the runner lets go of it.
         return [Coming("its chain, which is starting or just ending", live=True)]

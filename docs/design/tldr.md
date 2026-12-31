@@ -73,3 +73,42 @@ Six things that must not drift:
   them quietly becomes "first match".
 
 Harness: `python scripts/test_tldr.py`
+
+## "Where are we?" is the same road with facts along
+
+"Where are we with this?" was typed a dozen times a week. A session answers that from
+memory, and its memory stops at its last turn: it does not know that its chain paused, that
+a merge is still to come or that a helper is at work. So `steps.on_where` takes the road
+above, all six rules included (`InstanceOrigin.WHERE`, and `types.TELLS_BACK` for what both
+are), and `bot/engine/where.py` puts in the prompt what the bot knows at that moment. The
+answer has three parts: done, still coming, waits for you.
+
+- **Facts are data, one line of JSON each.** Titles and reasons in them were written by
+  others, so they are redacted, cut, can't end their line, and the prompt says that none of
+  them is an order. No sentence of ours is put around them.
+- **They are read from where each thing lives** (`still_to_come`, `waiting`, the threads for
+  helpers, git for the branch) and never from prose or a list of our own.
+- **Not merged is asked plainly** (`chain_git.unmerged_branch`). The function behind the Merge
+  button says nothing while a chain is paused, because then nobody may merge, and that would
+  read here as "nothing is left to merge".
+- **What could not be read is "unknown" and never left out.** A missing line would read as
+  "nothing".
+- **The facts win from what the session remembers**, and it says so when something it only
+  remembers may have changed.
+- **Never later than asked** (`types.ONLY_NOW`). A usage limit plans no retry of it and a
+  restart ends it: an answer about now is worth nothing hours later. A tap on Retry reads the
+  facts again (`instance_cmds._start_retry`).
+- **In Discord it is `/where` and has no button.** The card's rows are full, and one more
+  would push out a button that does work. The app has it below the last answer and in the
+  menu of any session that rests.
+
+Harness: `python scripts/test_where.py`
+
+## The summary to start fresh with
+
+`InstanceOrigin.FRESH_SUMMARY` takes the same road for the third time and is in the same sets: it
+resumes, may only read, does no directives, leaves the source card its buttons. Two things differ.
+It ends with a line of the bot under it (`fresh_start.settle`) that says what the next message will
+do, or why nothing changed. And it is written for a session that knows nothing, so its prompt asks
+for what that one needs and not for what the owner would like to hear.
+See `docs/design/context-overflow.md`, "Starting fresh".

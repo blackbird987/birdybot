@@ -11,3 +11,11 @@ export function safeUrl(href: unknown): string | null {
     return null;
   }
 }
+
+/**
+ * The thread that an address of Discord names, or null. By its path alone: it
+ * only counts for a thread the bot knows, and then it opens here, wherever the
+ * address says it leads.
+ */
+export const linkedThread = (url: string): string | null =>
+  /^\/channels\/\d+\/(\d{17,20})(?:\/|$)/.exec(new URL(url).pathname)?.[1] ?? null;

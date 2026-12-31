@@ -306,10 +306,11 @@ class Messenger(Protocol):
         return True
 
 
-# Sources that are a person answering in the thread: typed text, or a tap on
-# a /choices button (which sends the label as the tapper's next message).
-# Both reset the spawn-wave cap and count as the human re-engaging.
-HUMAN_SOURCES: frozenset[str] = frozenset({"user_message", "choice_tap"})
+# Sources that are a person answering in the thread: typed text, a tap on
+# a /choices button (which sends the label as the tapper's next message), or the
+# reply a session suggested, sent from the app as it stood.
+# All reset the spawn-wave cap and count as the human re-engaging.
+HUMAN_SOURCES: frozenset[str] = frozenset({"user_message", "choice_tap", "suggested_reply"})
 
 # Sources that are a tap, although the turn itself is the bot's own text. Only
 # asked while a restart waits (``RequestContext.started_by_person``).
@@ -367,6 +368,10 @@ class RequestContext:
     # rejects a cross-repo rebind (see bot.discord.forums.set_thread_session
     # and the wrapper in attach_session_callbacks).
     on_session_resolved: Callable[[str, str | None], Awaitable[None]] | None = None
+
+    # A run that starts the thread fresh with a summary has a session of its own:
+    # (run, session id) -> whether the thread goes on in it (bot/engine/fresh_start.py).
+    on_fresh_session: Callable[["Instance", str], bool] | None = None
     # Context priming for cold and post-compaction CLI sessions (Discord forum
     # threads only). maybe_prime_briefing returns a digest of recent thread
     # messages or None; the caller passes mode="cold" for fresh sessions and

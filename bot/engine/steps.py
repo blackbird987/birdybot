@@ -14,7 +14,7 @@ from bot.claude.types import (
     InstanceStatus, InstanceType, merge_msg_is_failure,
     merge_msg_release_orphaned, merge_msg_repo_unusable,
 )
-from bot.engine import ai_project, cut_off, prior_art, sessions as sessions_mod
+from bot.engine import ai_project, cut_off, fresh_start, prior_art, sessions as sessions_mod
 from bot.platform.base import RequestContext
 from bot.platform.formatting import (
     merge_failed_banner,
@@ -366,6 +366,38 @@ async def on_tldr(ctx: RequestContext, source_id: str, source_msg_id: str | None
         instance_type=InstanceType.QUERY, prompt=config.TLDR_PROMPT,
         mode="explore", origin=InstanceOrigin.TLDR,
         status_text="Writing the short version...", resume_session=True,
+        permission_mode="explore",
+    ), strip_source_buttons=False, source_msg_id=source_msg_id)
+
+
+async def on_where(ctx: RequestContext, source_id: str, source_msg_id: str | None = None) -> Instance | None:
+    """Say where the work stands: what is done, what still comes, what waits for
+    the owner. The road of ``on_tldr`` in every way, with what the bot knows at
+    this moment in the prompt (bot/engine/where.py)."""
+    from bot.engine import where  # it asks about chains, which ask about these steps
+    source = ctx.store.get_instance(source_id)
+    return await spawn_from(ctx, source_id, SpawnConfig(
+        instance_type=InstanceType.QUERY,
+        prompt=await where.prompt(ctx.store, ctx.runner, ctx.channel_id, source.session_id if source else None),
+        mode="explore", origin=InstanceOrigin.WHERE,
+        status_text="Looking up where we are...", resume_session=True,
+        permission_mode="explore",
+    ), strip_source_buttons=False, source_msg_id=source_msg_id)
+
+
+async def on_fresh_start(ctx: RequestContext, source_id: str, source_msg_id: str | None = None) -> Instance | None:
+    """Have the session write what a new one needs. The next message in the thread
+    starts that one (bot/engine/fresh_start.py). The road of ``on_tldr`` again."""
+    source = ctx.store.get_instance(source_id)
+    if source:
+        reason = await fresh_start.why_not(ctx.store, ctx.runner, ctx.channel_id, source.session_id)
+        if reason:
+            await ctx.messenger.send_text(ctx.channel_id, f"This conversation can't start fresh now. {reason}")
+            return None
+    return await spawn_from(ctx, source_id, SpawnConfig(
+        instance_type=InstanceType.QUERY, prompt=config.FRESH_SUMMARY_PROMPT,
+        mode="explore", origin=InstanceOrigin.FRESH_SUMMARY,
+        status_text="Writing the summary...", resume_session=True,
         permission_mode="explore",
     ), strip_source_buttons=False, source_msg_id=source_msg_id)
 

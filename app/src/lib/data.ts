@@ -242,7 +242,12 @@ export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | 
   if (at < 0) return fresh;
   const known = new Set(old.events.map((e) => e.id));
   if (fresh.events.some((e) => e.kind === "removed" && !known.has(e.id))) return fresh;
-  return { ...fresh, events: [...old.events.slice(0, at), ...fresh.events], has_earlier: old.has_earlier };
+  return {
+    ...fresh,
+    events: [...old.events.slice(0, at), ...fresh.events],
+    has_earlier: old.has_earlier,
+    linked: { ...old.linked, ...fresh.linked },
+  };
 }
 
 /** The newest page of a thread, folded, growing upwards on request. Where the log has nothing, by itself. */
@@ -268,7 +273,12 @@ export function useThread(id: string): Loaded<ThreadView | null> {
         change((now) =>
           // Not when something else came in between.
           now?.events[0]?.id === oldest
-            ? { ...now, events: [...earlier.events, ...now.events], has_earlier: earlier.has_earlier }
+            ? {
+                ...now,
+                events: [...earlier.events, ...now.events],
+                has_earlier: earlier.has_earlier,
+                linked: { ...earlier.linked, ...now.linked },
+              }
             : now,
         );
       } else {

@@ -11,6 +11,7 @@ from bot.claude import sandbox
 from bot.claude.types import InstanceStatus, InstanceType
 from bot.engine import (
     cut_off,
+    fresh_start,
     lifecycle,
     live_state,
     nothing_new,
@@ -18,7 +19,7 @@ from bot.engine import (
     steering,
     usage_brake,
 )
-from bot.engine.directives import choices
+from bot.engine.directives import choices, suggest
 from bot.platform.base import HUMAN_SOURCES, RequestContext
 from bot.platform.recording import record_prompt
 from bot.platform.formatting import (
@@ -102,12 +103,12 @@ async def on_text(ctx: RequestContext, text: str) -> None:
         text = f"{prefix}{text}"
         if ctx.own is not None:
             ctx.own.before = f"{prefix}{ctx.own.before}"
-    # A tapped choice is a label the session wrote, not something the person
-    # typed, so it never short-circuits into a repo command. A replay can be a
-    # tapped choice that waited (replay_queue.replay_source), so neither does it.
+    # A tapped choice or a suggested reply is text the session wrote, not something
+    # the person typed, so it never short-circuits into a repo command. A replay can
+    # be one of those that waited (replay_queue.replay_source), so neither does it.
     # Nor does a text with a note behind it, where a stranger can have a say.
     await _run_query(ctx, text, fast_repo_commands=(
-        ctx.source not in ("choice_tap", "replay") and not ctx.has_note))
+        ctx.source not in ("choice_tap", "suggested_reply", "replay") and not ctx.has_note))
 
 
 async def _run_query(
@@ -250,6 +251,14 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # From before the priming, which a replay gets anew.
     replay_entry = _replay_entry(ctx, vault.strip_literals(prompt))
 
+    # The old session wrote a summary to start a new one with, and nothing happened
+    # in it since. That summary is all the briefing there is.
+    fresh = fresh_start.waiting(ctx.store, ctx.channel_id, resume_session)
+    if fresh:
+        resume_session = None
+        prompt = fresh_start.prompt_with(fresh, prompt)
+        log.info("Starting fresh in channel %s, with a summary of %d chars", ctx.channel_id, len(fresh.summary))
+
     # Context priming. Two trigger paths:
     #   "cold"   — no resumable session at all (fresh thread, post-account-swap,
     #              post-scrub).  Lightweight ~500-token brief.
@@ -261,7 +270,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
     # zero extra tokens — important for prompt-cache hit rate on long threads.
     prime_briefing: str | None = None
     prime_mode: str | None = None
-    if ctx.maybe_prime_briefing is not None:
+    if ctx.maybe_prime_briefing is not None and not fresh:
         if not resume_session:
             prime_mode = "cold"
         else:
@@ -354,6 +363,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         ctx.spawn_depth_inherit = 0
     if resume_session:
         inst.session_id = resume_session
+    inst.fresh_from = fresh.old if fresh else None
     async with lifecycle.starting(ctx, inst):
         inst.status = InstanceStatus.RUNNING
         inst.replay_entry = replay_entry
@@ -375,14 +385,14 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
                     last_topic = ""
                     for m in reversed(msgs):
                         if m["role"] == "assistant":
-                            last_topic = m["text"][:80].replace("\n", " ").strip()
+                            last_topic = " ".join(collapse_bot_directives(m["text"]).split())[:80]
                             break
                     if last_topic:
                         label = f"resuming... (last: {last_topic})"
             except Exception:
                 pass
     else:
-        label = "processing..."
+        label = "starting fresh with the summary..." if fresh else "processing..."
     escaped = ctx.messenger.escape(inst.display_id())
     handle = await lifecycle.first_card(ctx, inst, f"⏳ {escaped} {label}")
     async with lifecycle.starting(ctx, inst, handle):
@@ -396,6 +406,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         # message is its answer, anything else moved the conversation on.
         # A check that may find nothing new waits for the verdict.
         if not nothing_new.may_be(inst):
+            suggest.retire(ctx.store, ctx.channel_id)
             await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(ctx.source))
         ctx.runner.begin_task(inst.id, session_id=inst.session_id, channel_id=ctx.channel_id)
     heartbeat_task = asyncio.create_task(heartbeat())
@@ -519,14 +530,18 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         display_text = collapse_bot_directives(strip_verify_blocks(result.result_text))
         # [BOT_CMD: /choices] is read here, in the chat path only: a workflow
         # step's card already has its own next-step buttons.
-        labels = None
+        # So is [BOT_CMD: /suggest]: only an answer in the conversation suggests one.
+        labels = suggested = None
         if result.result_text and not result.is_error:
             labels = await choices.prepare(ctx, inst, result.result_text)
+            suggested = suggest.prepare(ctx, inst, result.result_text)
         button_msg = await lifecycle.send_result(
             ctx, inst, display_text, result=result, choices=labels,
         )
         if labels and button_msg:
             choices.open_offer(ctx, inst, labels, button_msg)
+        if suggested:
+            suggest.offer(ctx, inst, suggested)
 
         # A /spawn child's own turns run through here, not run_instance, so
         # this is where most children land. The BLOCKED notice is skipped for

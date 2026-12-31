@@ -116,10 +116,27 @@ def run_of(**fields: object) -> Instance:
     return inst
 
 
+def as_it_was_cut(text: str, limit: int = 2000) -> list[str]:
+    """How an answer was cut in the days the older messages are from. Pinned
+    here: those messages stand in Discord as they were sent, whatever the
+    cutter does now."""
+    chunks = []
+    while len(text) > limit:
+        effective = limit - 10
+        at = text.rfind("\n", 0, effective)
+        if at <= 0:
+            at = text.rfind(" ", 0, effective)
+        chunk, text = text[:at if at > 0 else effective], text[at if at > 0 else effective:].lstrip("\n")
+        if chunk.count("```") % 2:
+            chunk, text = f"{chunk}\n```", f"```\n{text}"
+        chunks.append(chunk)
+    return [*chunks, text]
+
+
 async def answer(messenger: DiscordMessenger, text: str, ping: str = "") -> int:
     """Like lifecycle posts one: pieces, the grey line, and buttons under the last."""
     inst = run_of()
-    pieces = messenger.chunk_message(messenger.markdown_to_markup(append_footer(text, format_inline_meta_line(inst, ""))))
+    pieces = as_it_was_cut(messenger.markdown_to_markup(append_footer(text, format_inline_meta_line(inst, ""))))
     for i, piece in enumerate(pieces):
         await messenger.send_text(T, f"{ping}\n{piece}" if ping and i == 0 else piece,
                                   action_button_specs(inst) if piece is pieces[-1] else None)

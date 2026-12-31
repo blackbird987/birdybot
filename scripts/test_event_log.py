@@ -1893,6 +1893,8 @@ def test_purge() -> None:
         "in a short text": ("PLAIN", (f"use {PLAIN} here", {}), [PLAIN]),
         "in a text over several pages": ("PLAIN", ("a" * 9000 + PLAIN + "b" * 9000, {}), [PLAIN]),
         "deep in the data": ("PLAIN", ("", {"fields": [["n", {"v": f"x{PLAIN}"}]]}), [PLAIN]),
+        "in a remark on an answer": ("PLAIN", (PLAIN, {"remarks": {"answer": 5, "text": "", "items": [
+            {"piece": f"the piece has {PLAIN}", "text": PLAIN}]}}), [PLAIN]),
         "as a key in the data": ("PLAIN", ("", {"meta": {PLAIN: "x"}}), [PLAIN]),
         "in a field that is otherwise kept": ("PLAIN", ("", {"error": PLAIN, "state": "x"}), [PLAIN]),
         "with quotes, in a text": ("QUOTED", (f"use {QUOTED}", {}), [QUOTED]),

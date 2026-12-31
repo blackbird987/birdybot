@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from typing import Any, NamedTuple
 
 from bot.claude.types import InstanceOrigin, InstanceStatus, KillOutcome, RunResult
-from bot.engine import lifecycle, live_state, pending
+from bot.engine import fresh_start, lifecycle, live_state, pending
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.pending import STEER_HEADER, PendingPrompt
@@ -304,7 +304,8 @@ def _log(kind: str, entry: PendingPrompt, words: str, actor: str) -> None:
     if own is None or not (own.post_ids or own.client_id):
         return  # a button, or the bot's own: there are no words to be wrong
     event_log.record(
-        kind, entry.channel_id, words, actor=actor, source="user_message",
+        kind, entry.channel_id, words, actor=actor,
+        source=entry.source if entry.source in HUMAN_SOURCES else "user_message",
         message_id=own.post_ids[0] if own.post_ids else None,
         data={"client_id": own.client_id} if own.client_id else {})
 
@@ -345,6 +346,7 @@ def change(entry_id: str, words: str | None, tweets: str = "") -> Answer:
             own.after = f"\n\n{own.after}"  # there were only files until now
         own.words, own.marked = words, ""
         entry.prompt_text = own.prompt
+        entry.source = "user_message"  # a suggested reply with other words is theirs
         entry.revision += 1
         _log("changed", entry, words, "owner")
     entry.state = WAITING
@@ -413,8 +415,9 @@ def _merges(bot: Bot, thread_id: str, sessions: set[str]) -> bool:
     if waiting and _resolver_in_flight(bot, waiting[0]):
         return True
     in_flight = branches_in_flight()
+    now = fresh_start.current(bot.store)
     return bool(in_flight) and any(
-        inst.session_id in sessions and (inst.repo_name or "", inst.branch or "") in in_flight
+        now(inst.session_id) in sessions and (inst.repo_name or "", inst.branch or "") in in_flight
         for inst in bot.store.list_instances(all_=True))
 
 

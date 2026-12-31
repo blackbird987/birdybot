@@ -24,7 +24,7 @@ from bot.claude.types import (
     CHAIN_ONLY_ORIGINS, LIMIT_CANCELLED, LIMIT_FAILED, LIMIT_MAX, LIMIT_WAIT, Instance,
     InstanceOrigin,
 )
-from bot.engine import waiting
+from bot.engine import fresh_start, waiting
 from bot.engine.step_spawn import _notify_user
 from bot.platform.base import ButtonSpec, RequestContext
 from bot.textutil import parse_iso_utc
@@ -150,12 +150,13 @@ def stopped_meanwhile(store, session_id: str, thread_id: str | None) -> bool:
     began = parse_iso_utc(meta.get("updated_at"))
     if meta.get("status") != "running" or began is None:
         return False
+    now = fresh_start.current(store)
     for inst in store.list_instances(all_=True):  # newest first
         created = parse_iso_utc(inst.created_at)
         if created is None or created < began:
             break
         if (inst.cooldown_retry_at and inst.origin != InstanceOrigin.DIRECT
-                and (inst.session_id == session_id
+                and (now(inst.session_id) == now(session_id)
                      or (thread_id and inst.channel_id == str(thread_id)))):
             store.set_autopilot_chain_status(
                 session_id, "paused", reason=LIMIT_WAIT, stopped_run=inst.id,

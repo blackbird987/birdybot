@@ -25,7 +25,7 @@ from bot.engine.waiting import _NOT_A_TURN, WaitingItem
 from bot.platform.redact import redact_secrets
 
 More = Literal["start_now", "stop_waiting", "queue", "retry", "continue", "resume", "resolve", "close", "branch",
-               "build_and_ship", "tldr", "continue_anyway"]
+               "build_and_ship", "tldr", "where", "fresh_start", "fresh_back", "continue_anyway"]
 # About one answer: it got past everything, and then what kind of miss it was.
 OnAnswer = Literal["missed", "missed_meaning", "missed_narrow", "missed_bug"]
 KINDS: dict[OnAnswer, str] = {
@@ -102,6 +102,12 @@ def for_thread(cap: Capture, rests: Rests, tid: str, item: WaitingItem | None) -
         can["resume"] = item.key.partition(":")[2]
     if not in_flight:
         can |= _next_step(cap, runs)
+        if "where" in can and (full := cap.full.get(tid)):
+            # About the session as well, so up to the same last turn.
+            if full.ready:
+                can["fresh_back"] = can["where"]
+            elif not full.why_not:
+                can["fresh_start"] = can["where"]
         if not wait:
             can["close"] = close_target(runs, tid)
     left = (cap.recaps.get(tid) or {}).get("open_items") or ()
@@ -174,6 +180,8 @@ def _next_step(cap: Capture, runs: Iterable[Run]) -> dict[More, str]:
         found["build_and_ship"] = last.id
     if last.long and "tldr" in last.buttons:
         found["tldr"] = last.id
+    # About the session, which can be asked however its last turn ended.
+    found["where"] = last.id
     return found
 
 

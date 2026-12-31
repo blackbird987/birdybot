@@ -165,6 +165,8 @@ check("on a card with no session", "missed:t-1" in specs(_inst(session_id=None))
 check("not while running", "missed:t-1" not in specs(_inst(status=InstanceStatus.RUNNING)))
 check("not on a failed card", "missed:t-1" not in specs(_inst(status=InstanceStatus.FAILED)))
 check("not on a recap", "missed:t-1" not in specs(_inst(origin=InstanceOrigin.TLDR)))
+check("nor on a look at where it stands", "missed:t-1" not in specs(_inst(origin=InstanceOrigin.WHERE)))
+check("nor on a summary to start fresh with", "missed:t-1" not in specs(_inst(origin=InstanceOrigin.FRESH_SUMMARY)))
 check("not on a judge's card", "missed:t-1" not in specs(_inst(origin=InstanceOrigin.JUDGE)))
 check("TL;DR stays last in its row",
       formatting.action_button_specs(_inst(), show_expand=True)[-1][-1].callback_data == "tldr:t-1")

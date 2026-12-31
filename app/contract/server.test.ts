@@ -134,12 +134,12 @@ describe("the server's answers", () => {
     expect(actions).toEqual(
       Object.fromEntries(
         Object.entries({
-          act_held: { ...none, branch: branch("t-90"), can: { branch: "t-90", close: "q-90" } },
-          act_failed: { ...none, branch: branch("t-91"), can: { branch: "t-91", resolve: "t-91", close: "t-91" } },
+          act_held: { ...none, branch: branch("t-90"), can: { branch: "t-90", close: "q-90", where: "t-90" } },
+          act_failed: { ...none, branch: branch("t-91"), can: { branch: "t-91", resolve: "t-91", close: "t-91", where: "t-91" } },
           act_resolving: { ...none, stop: "q-92", later: null, can: { branch: "t-92" } },
-          act_paused: { ...none, can: { branch: "t-93", continue: "t-93", close: "t-93" } },
+          act_paused: { ...none, can: { branch: "t-93", continue: "t-93", close: "t-93", where: "t-93" } },
           act_busy: { ...none, branch: { ...branch("q-94", true), name: "claude-bot/t-94" }, can: { branch: "t-94" } },
-          act_gone: { ...none, can: { branch: "t-95", close: "t-95" } },
+          act_gone: { ...none, can: { branch: "t-95", close: "t-95", where: "t-95" } },
           act_parked: { ...none, later: null, can: { start_now: "q-96", stop_waiting: "q-96" } },
         }).map(([name, can]) => [name, { ...can, answers: actions[name]!.answers, missed: finished[name]! }]),
       ),

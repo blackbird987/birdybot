@@ -47,7 +47,7 @@ export function olderItems(messages: readonly OlderMessage[]): ViewItem[] {
     };
     const said = (actor: SaidItem["actor"], automated: boolean): SaidItem => ({
       ...base, type: "said", actor, automated, pictures, source: "", untrusted: false, unattributed: false, testWebhook: false,
-      voice: false, ref: false, envSummary: null, attachments: [], clientId: null, messageId: null, cancelled: false,
+      voice: false, ref: false, envSummary: null, attachments: [], remarks: null, clientId: null, messageId: null, cancelled: false,
     });
     const files = (shown: PictureInfo[], about: string): FilesItem => ({
       ...base, key: `${base.key}:files`, type: "files", body: about, files: [], pictures: shown,

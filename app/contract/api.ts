@@ -484,6 +484,9 @@ export interface StartedSession {
  * `queue`: such a start, after the limit. `continue`: a chain that paused.
  * `resume`: a parent whose helpers are done. `resolve`: a merge that failed.
  * `branch`: a new session that knows all of this one, and leaves it alone.
+ * `where`: the session says what is done, what still comes and what waits for the owner.
+ * `fresh_start`: the session writes a summary, and the next message starts a new
+ * conversation with it. `fresh_back`: that message goes on in the old one after all.
  * The next three are about the run they name, the last answer: `build_and_ship`
  * has its plan built and merged, `tldr` writes a short version of a long one,
  * and `continue_anyway` has a chain go past the check that stopped it. That one
@@ -491,7 +494,7 @@ export interface StartedSession {
  */
 export type MoreAction =
   | "start_now" | "stop_waiting" | "queue" | "retry" | "continue" | "resume" | "resolve" | "close" | "branch"
-  | "build_and_ship" | "tldr" | "continue_anyway";
+  | "build_and_ship" | "tldr" | "where" | "fresh_start" | "fresh_back" | "continue_anyway";
 
 /** What `ThreadActions.missed` offers about one answer. */
 export type AnswerAction = "missed" | "missed_meaning" | "missed_narrow" | "missed_bug";
@@ -588,6 +591,30 @@ export interface ThreadResponse {
   voice: boolean;
   /** The files that can go with a message. A bot from before files has no list. */
   files: FileKind[];
+  /**
+   * What the other threads are called that the texts in `events` name, by id: as
+   * a number, or the way Discord links to one. A bot from before this leaves it out.
+   */
+  linked?: { [thread: string]: string };
+  /** Null when there is none, or while something runs. A bot from before this leaves it out. */
+  suggested?: SuggestedReply | null;
+  /** Null when there is room, or while something runs. A bot from before this leaves it out. */
+  full?: FullConversation | null;
+}
+
+/** A conversation that is nearly full, so that it is summarized by itself soon. */
+export interface FullConversation {
+  /** Where the next message goes: on in this one, or to a new one with the summary. */
+  next: "old" | "fresh";
+  /** Why it can't start fresh now. */
+  why_not: string | null;
+}
+
+/** A reply the last answer suggests. It is only shown: nothing sends it but the owner. */
+export interface SuggestedReply {
+  id: string;
+  /** One line. */
+  text: string;
 }
 
 /**
@@ -862,6 +889,42 @@ export interface SayRequest {
    * the first part, `how`, as `{"interrupt": true}`.
    */
   interrupt?: boolean;
+  /**
+   * The `SuggestedReply` this was made from, by id. When that one does not stand any
+   * more the message is refused as `stale`, because the owner has not seen what came
+   * after it. Without this it goes. In a form it is part of `how`.
+   */
+  suggested?: string;
+  /**
+   * Remarks on pieces of one answer. `text` can be empty with these. In a form they are
+   * part of `how`. When a piece does not stand in that answer any more, for example
+   * because a key in it is known now, the message is refused as `stale`.
+   */
+  remarks?: {
+    /**
+     * The event of the answer.
+     * @asType integer
+     */
+    answer: number;
+    /**
+     * In the order the session gets them.
+     * @minItems 1
+     * @maxItems 20
+     */
+    items: SentRemark[];
+  };
+}
+
+/** What the owner says about one piece of an answer: typed, or in a clip of the form. */
+export interface SentRemark {
+  /** As it stands in the event's body. The bot keeps the first 600 characters, so one more is enough. */
+  piece: string;
+  text?: string;
+  /**
+   * The place among the clips of the form, from 0. Instead of `text`, and each clip once.
+   * @asType integer
+   */
+  clip?: number;
 }
 
 /** New words for a `WaitingMessage`. They go through everything a new message goes through. */

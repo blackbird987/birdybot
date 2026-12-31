@@ -66,6 +66,8 @@ _STEP_LABELS = {
     InstanceOrigin.RELEASE: "Preparing a release",
     InstanceOrigin.RESOLVE_MERGE: "Resolving a merge conflict",
     InstanceOrigin.TLDR: "Writing a short summary",
+    InstanceOrigin.WHERE: "Looking up where it stands",
+    InstanceOrigin.FRESH_SUMMARY: "Writing a summary to start fresh with",
     InstanceOrigin.RECAP: "Writing the end card",
     InstanceOrigin.JUDGE: "Judging finished work",
     InstanceOrigin.STEPBACK: "Looking at recent work",

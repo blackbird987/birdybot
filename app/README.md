@@ -61,15 +61,17 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
 - `src/lib/`: logic without a screen. `fold.ts` turns events into what a thread
   shows and `turns.ts` those into turns, `sessions.ts` decides what is active,
   archived or a family, `waiting.ts` holds names and order for what waits on the
-  owner, `project.ts` picks a project's colour, `diff.ts` and `remark.ts` read
-  code blocks and headings. `data.ts` is what the screens call for data, and
+  owner, `project.ts` picks a project's colour, `diff.ts` reads
+  a code block as a diff and `remark.ts` an answer: its marked blocks, the headings it folds under and the
+  links to other sessions. `parts.ts` remembers which parts are open on this device, `pieces.ts` says what a part of an answer and a remark on it are, `colours.ts` colours
+  code and is loaded when there is code to colour, `languages.ts` knows which ones and how long. `data.ts` is what the screens call for data, and
   asks again while the page is visible. `doing.ts` has the words of every button and what
   it asks first, `resting.ts` says what a session waits for and until when, `older.ts` turns
   messages from before the log into items of a thread, `restart.ts` knows that the bot is
   starting again, so no answer is no surprise, `wide.ts` whether there is room for the sidebar.
   `client.ts` asks the server, `login.ts`
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
-  on the phone until the thread shows it), `recorder.ts` records one voice clip,
+  on the phone until the thread shows it, and sent again by itself after no answer), `recorder.ts` records one voice clip,
   `clips.ts` has the limits of clips, `pictures.ts` those of pictures and makes one fit
   before it is sent, `files.ts` says whether the bot can read a file, by the list the bot gives,
   `kept.ts` holds all three in the browser until they are, `overlay.ts` shows a
@@ -89,9 +91,9 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `chart.ts` works out where the bars and lines of a chart go.
 - `src/components/`: what the screens share. `status.tsx` is the only place that
   gives a state its icon, colour and word, `markdown.tsx` the only one that
-  renders message text, `motion.tsx` the only one that names a transition
+  renders message text, with the folded parts, marked blocks and code in it, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
-  the text box and the bubbles of what is on its way, `voice.tsx` the microphone, the
+  the text box and the bubbles of what is on its way, `bar.tsx` what it stands in at the bottom, `suggestion.tsx` the reply an answer suggests, `remarks.tsx` all of saying something about a part of an answer, `voice.tsx` the microphone, the
   recording bar and the clips, `pictures.tsx` the button for pictures and files, paste and drop and what is
   added, `gallery.tsx` the pictures in a conversation, `sent-files.tsx` the other files a session sent, `viewer.tsx` one over the whole
   screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the
@@ -167,8 +169,14 @@ Addresses:
 - New words for a waiting message go through the outbox like a message of their own
   (`rewords`), so they survive a reload and a second try is the same request. When they
   come too late they are offered back in the field, never dropped.
+- What got no answer goes again by itself, with the same id and after asking what became of
+  it. The rules are in `docs/design/app-server.md`, "A message without a connection". Never
+  add a state to the outbox: a tab with an older version throws a message away when it does not
+  know its state.
 - `interrupt` in a page decides between one Send button and two. Without that field, from
   an older bot, there is one, and nothing is ever asked to stop what runs.
+- `linked` on a page names the sessions its texts mention. Only an id in there becomes a link:
+  any other long number stays the number it is.
 - `edit`, `delete` and `buttons_removed` mean the bot tried, not that Discord
   did it.
 - A crash leaves a run without an end, so only a page's `live` says what runs

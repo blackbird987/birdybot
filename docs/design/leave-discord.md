@@ -246,7 +246,7 @@ no way around the policy.
 
 ## Build 4. Steering a session that is at work
 
-Status: built 2026-12-30.
+Status: built 2026-12-30 (v0.102.76), live since 2026-12-31 00:14.
 
 1. While a session works, the message field offers two ways: "Send after this" (today's behaviour) and "Interrupt now" (what
    Steer does in Discord, 35 times since 12 November). Steer's code moves out of the Discord layer into one function both
@@ -287,6 +287,8 @@ Done when: scripted runs show interrupt, wait, change, cancel and both orders of
   `/fleet`, sessions from the PC, `/context`. Read that before Discord goes, and after build 5 when the real use is counted.
 
 ## Build 5. Answers written for the app, and answering in fewer taps
+
+Status: built 2026-12-31, all seven points and the fix for a spawn wave that was released early.
 
 Why: of 614 typed messages in a week 142 were five words or fewer, 49 of them a plain "go" or "yes".
 1. **A suggested reply**, grey in the empty message field. One tap puts it in, it can be changed, and it is never sent by
@@ -329,6 +331,25 @@ Why: of 614 typed messages in a week 142 were five words or fewer, 49 of them a 
 Done when: each works in a browser at phone size against a scripted bot; a suggested reply is gone after any later turn;
 a message written offline arrives exactly once, also when the answer to the first try was lost; one answer with a table, a
 list inside a list and each marked block reads well in the app and in Discord's copy.
+
+**As built (31 December), where it differs from the above** (`choices.md`, `tldr.md`, `context-overflow.md`, and
+`app-server.md`, "A message without a connection"):
+- **An answer folds from 1,500 characters.** A line that is bold as a whole counts as a heading, because that is how sessions
+  wrote them until now. A part with a warning or a decision in it stays open, and so does the first part of an answer that
+  starts with a heading. Counted on 1,785 real answers: 191 fold.
+- **Choices win.** An answer with both buttons and a suggestion keeps only the buttons.
+- What the owner writes gets no marked blocks: "decision" and "warning" are a session's to say.
+- **A session's number is a link only when the server says it is one** (`linked`). Messages from before the event log have none.
+- **Remarks stay on the device until they are sent.** A message with remarks that waits can be cancelled or sent now, and
+  not changed.
+- **A message that goes by itself never interrupts,** also when the owner wrote it with "Interrupt now" and also when they tap
+  "Try again" later: that was about what ran then.
+- "Where are we?" has a command in Discord and no button there, and is never answered later than asked.
+- **The line about a full conversation comes at 90% of where the CLI summarizes by itself,** about 150,000 tokens. Measured for a
+  window of 200,000 only. Starting fresh is refused for more than the plan above names: anything still to come, an open
+  question, a helper at work. The new session replaces the old one when it exists, so there is a way back until then.
+  In the app only; Discord keeps `/reset`.
+- Discord's copy is split between parts and no longer through a table, a list or a block of code that fits in one message.
 
 **After this build: look at real use.** Count what the owner still does in Discord and why, and put the rest in that
 order. A build that would not move that number can wait.

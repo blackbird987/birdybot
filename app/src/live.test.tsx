@@ -13,7 +13,7 @@ import { createClient } from "./lib/client";
 import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
 import { backAt, laterOptions, momentOf, ownTime, SHORT_LIST, whenShort } from "./lib/later";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
-import { LET_GO, MAX_CHARS } from "./lib/outbox";
+import { GOES, LET_GO, MAX_CHARS } from "./lib/outbox";
 import { Refused, UNKNOWN } from "./lib/refused";
 import { askHref, devicesHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
 import { computer } from "./test-media";
@@ -585,6 +585,10 @@ async function reopen() {
 }
 /** What did not get out, on top of a list. */
 const notSent = () => screen.findByRole("region", { name: "Not sent" });
+/** Those that go again by themselves. */
+const notYet = () => screen.findByRole("region", { name: "Not sent yet" });
+/** What the browser does when a page is closed. */
+const closed = () => window.dispatchEvent(new Event("pagehide"));
 const noteText = () => screen.getAllByRole("status").map((status) => status.textContent);
 
 describe("writing to a session", () => {
@@ -672,25 +676,23 @@ describe("writing to a session", () => {
     await enter();
     say("Are you there?");
     await home();
-    within(await notSent()).getByText(UNKNOWN);
+    within(await notYet()).getByText(GOES);
+    const before = told.length;
     again();
-    await waitFor(() => expect(told).toHaveLength(2));
-    await screen.findByText(UNKNOWN);
+    await waitFor(() => expect(told.length).toBeGreaterThan(before));
+    await within(await notYet()).findByText(GOES);
     await open();
-    await screen.findByText(UNKNOWN);
-    // Nobody knows that.
-    expect(onTheWay()!.textContent).not.toContain("Not sent");
+    await screen.findByText(GOES);
+    expect(onTheWay()!.textContent).not.toContain("Not sent.");
+    closed();
     await reopen();
-    await screen.findByText(UNKNOWN);
-    // Nothing goes out by itself.
-    expect(told).toHaveLength(2);
+    await screen.findByText(GOES);
     reply(() => sent);
     again();
-    await waitFor(() => expect(told).toHaveLength(3));
-    expect(new Set(told.map((t) => `${t.id} ${t.text}`)).size).toBe(1);
     // Trying again is sending, so that leaves too.
     await home();
-    expect(screen.queryByRole("region", { name: "Not sent" })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Not sent/ })).toBeNull());
+    expect(new Set(told.map((t) => `${t.id} ${t.text}`)).size).toBe(1);
     await open();
     // The first try did arrive, so there is one message.
     arrived(told[0]!.id, "Are you there?");
@@ -698,15 +700,14 @@ describe("writing to a session", () => {
     await waitFor(() => expect(onTheWay()).toBeNull());
   });
 
-  it("does not know how it went when the page was gone before the answer", async () => {
+  it("asks how it went when the page was gone before the answer, and goes again when it did not arrive", async () => {
     const { told, reply } = session(() => new Promise(() => {}));
     await enter();
     say("Are you there?");
     await home();
-    await reopen();
-    await screen.findByText(UNKNOWN);
     reply(() => sent);
-    again();
+    closed();
+    await reopen();
     await waitFor(() => expect(told).toHaveLength(2));
     expect(told[1]).toEqual(told[0]);
   });
@@ -966,11 +967,11 @@ describe("writing to a session", () => {
       await home();
       await open();
       expect(field().value).toBe("");
-      await screen.findByText(UNKNOWN);
+      await screen.findByText(GOES);
       expect(onTheWay()!.textContent).toContain("Go on");
       goTo(homeHref());
-      fireEvent.click(within(await notSent()).getByRole("button", { name: "Remove" }));
-      expect(screen.queryByRole("region", { name: "Not sent" })).toBeNull();
+      fireEvent.click(within(await notYet()).getByRole("button", { name: "Remove" }));
+      expect(screen.queryByRole("region", { name: /^Not sent/ })).toBeNull();
     } finally {
       vi.restoreAllMocks();
     }
@@ -1080,13 +1081,12 @@ describe("starting a session from a Live page", () => {
     cleanup();
     // On top of the project's sessions too, and named after what it is for.
     start(repoHref(RESULTS_REPO), createClient(createDevice()));
-    const row = within(await notSent());
-    row.getByText(UNKNOWN);
+    const row = within(await notYet());
+    row.getByText(GOES);
     row.getByRole("heading", { name: "New session" });
     reply(() => started);
     again();
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Not sent" })).toBeNull());
-    expect(told).toHaveLength(3);
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Not sent/ })).toBeNull());
     expect(new Set(told.map((t) => t.id)).size).toBe(1);
     await waitFor(() => expect(noteText()).toContain(`Started a session in ${RESULTS_REPO}`));
   });
@@ -1225,20 +1225,30 @@ describe("starting a session in any project", () => {
     expect(shown()).toContain("EffortMax");
   });
 
+  it("opens the session that started by itself", async () => {
+    const { told, reply } = session(down);
+    await enterNew();
+    say("Go");
+    await screen.findByText(GOES);
+    reply(() => started);
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
+    expect(new Set(told.map(({ id }) => id)).size).toBe(1);
+  });
+
   it("stays when it did not arrive, and asks for the same with another try", async () => {
     const { told, reply } = session(down);
     await enterNew();
     choose("Mode", "Build");
     say("Go");
-    await screen.findByText(UNKNOWN);
+    await screen.findByText(GOES);
     expect(window.location.hash).toBe(NEW);
     // What you choose now is for the next one.
     choose("Mode", "Explore");
     reply(() => started);
     again();
     await waitFor(() => expect(window.location.hash).toBe(threadHref(TALK.id)));
-    expect(told).toHaveLength(2);
-    expect(told[1]).toEqual(told[0]);
+    for (const one of told) expect(one).toEqual(told[0]);
     expect(told[0]).toMatchObject({ mode: "build" });
   });
 

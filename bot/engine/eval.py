@@ -16,6 +16,8 @@ from pathlib import Path
 from bot import config
 from bot.fsutil import atomic_write_json
 from bot.claude.types import Instance, InstanceOrigin
+from bot.platform.blocks import blocks
+from bot.platform.formatting import collapse_bot_directives
 
 log = logging.getLogger(__name__)
 
@@ -226,7 +228,7 @@ def evaluate_instance(inst: Instance) -> SessionEval:
     text = inst.read_result_text()
     if text:
         ev.flags.extend(_check_narration(inst, text))
-        ev.flags.extend(_check_verbosity(inst, text))
+        ev.flags.extend(_check_form(inst, text))
         ev.flags.extend(_check_claim_grounding(inst, text))
         ev.flags.extend(_check_copy_block_wrapping(inst, text))
         ev.flags.extend(_check_unarmed_promise(inst, text))
@@ -295,37 +297,34 @@ def _check_narration(inst: Instance, text: str) -> list[EvalFlag]:
     return flags
 
 
-# Chars past which a response is flagged as over-long. The prompt asks for
-# ~1200; 2500 is the "twice the target and still growing" line. The old check
-# only fired past 4000 AND only when paragraphs also averaged 300+ chars, so a
-# 6000-char answer written in tidy short paragraphs never registered — which is
-# exactly the shape the bot actually produces.
-_VERBOSE_RESULT_CHARS = 2500
+# Past this an answer has to be built so that its first lines are enough. The
+# length itself is no longer judged: the prompt gives no number, and a long
+# answer that folds under its headings costs the reader nothing.
+_LONG_ANSWER_CHARS = 2500
+_LONG_OPENING_CHARS = 600
+_OPENS_BADLY = {"title": "a heading", "item": "a list", "table": "a table", "fence": "a code block"}
 
 
-def _check_verbosity(inst: Instance, text: str) -> list[EvalFlag]:
-    """Mobile-first constraint: is the response appropriately sized?"""
-    flags: list[EvalFlag] = []
-    size = len(text)
-    if size <= _VERBOSE_RESULT_CHARS:
-        return flags
-
-    # Past the inline ceiling the result no longer arrives whole — it collapses
-    # to a preview card the user has to tap. That's a real cost, not a nit.
-    collapsed = size > config.RESULT_INLINE_MAX
-    flags.append(EvalFlag(
-        category="constraint_violation",
-        severity="warning" if collapsed else "info",
-        message=(
-            f"Over-long response ({size:,} chars) — mobile target is ~1200"
-            + (f"; past {config.RESULT_INLINE_MAX:,} it collapses behind Expand"
-               if collapsed else "")
-        ),
-    ))
-    return flags
+def _check_form(inst: Instance, text: str) -> list[EvalFlag]:
+    """Do the first lines of a long answer stand on their own, with headings after them?"""
+    text = collapse_bot_directives(text).strip()
+    if len(text) <= _LONG_ANSWER_CHARS:
+        return []
+    found = blocks(text)
+    first = found[0]
+    if first.kind in _OPENS_BADLY:
+        wrong = f"opens with {_OPENS_BADLY[first.kind]} instead of the answer"
+    elif len(text[first.start:first.end].strip()) > _LONG_OPENING_CHARS:
+        wrong = "opens with a paragraph too long to take in at once"
+    elif not any(b.kind == "title" for b in found):
+        wrong = "has no headings to fold under"
+    else:
+        return []
+    return [EvalFlag(category="constraint_violation", severity="info",
+                     message=f"Long answer {wrong}")]
 
 
-# --- Copy-paste block wrapping (WORKING_CONTEXT / Discord Formatting) ---
+# --- Copy-paste block wrapping (WORKING_CONTEXT / Formatting) ---
 #
 # Discord soft-wraps a long line to the phone's width on its own. A session
 # that hard-wraps the line *itself* bakes real newlines into whatever the user
@@ -940,18 +939,16 @@ _ATTRIBUTION: tuple[tuple[str, str, str], ...] = (
     ("claim_grounding", "url", "HONESTY_CONSTRAINT"),
     ("narration", "doesn't describe", "CHAT_APP_CONSTRAINT"),
     ("narration", "short response", "CHAT_APP_CONSTRAINT"),
-    # "over-long" must precede the generic "mobile" rule — the length
-    # target lives in CHAT_APP_CONSTRAINT and both words are in that message.
     ("constraint_violation", "hard-wrapped", "WORKING_CONTEXT"),
     # A promise with nothing armed is WAKE_GUIDANCE failing to land, not a
     # length or formatting problem — matched before the generic rules below.
     ("constraint_violation", "armed no self-wake", "WAKE_GUIDANCE"),
     # Each names the block that asked for the line it is missing. Neither
-    # message carries "over-long" or "mobile", but both sit up here with the
+    # message carries "long answer" or "mobile", but both sit up here with the
     # other owned rules so a later wording change cannot fall through to them.
     ("constraint_violation", "no prior_attempts line", "PLAN_REVIEW_PROMPT"),
     ("constraint_violation", "no 'prior attempts:' line", "CHAIN_CONTEXT"),
-    ("constraint_violation", "over-long", "CHAT_APP_CONSTRAINT"),
+    ("constraint_violation", "long answer", "CHAT_APP_CONSTRAINT"),
     ("constraint_violation", "mobile", "MOBILE_HINT"),
     ("efficiency", "prompt-cache", "prompt assembly order (harness)"),
     ("efficiency", "context may be bloated", "context injection (harness)"),
@@ -975,11 +972,15 @@ _ATTRIBUTION: tuple[tuple[str, str, str], ...] = (
 # per-instance eval view should still show what was actually recorded at the
 # time, and rewriting history on read would make an old session unexplainable.
 _RETIRED_CATEGORIES: frozenset[str] = frozenset({"tool_hygiene"})
+# The same for one check out of a category that others still use, by how its
+# message begins. This one counted characters against a target the prompt no
+# longer has.
+_RETIRED_MESSAGES: tuple[str, ...] = ("Over-long response",)
 
 
-def is_retired_flag(category: str) -> bool:
+def is_retired_flag(category: str, message: str = "") -> bool:
     """True for a flag whose check no longer exists (see `_RETIRED_CATEGORIES`)."""
-    return category in _RETIRED_CATEGORIES
+    return category in _RETIRED_CATEGORIES or (message or "").startswith(_RETIRED_MESSAGES)
 
 
 def attribute_flag(category: str, message: str) -> str:
@@ -1074,7 +1075,7 @@ def build_digest(
         for flag in ev.flags:
             # A withdrawn check's flags stay on disk forever; they must not
             # keep outranking live findings here.
-            if is_retired_flag(flag.category):
+            if is_retired_flag(flag.category, flag.message):
                 continue
             norm = normalise_flag_message(flag.message)
             key = (flag.category, norm)

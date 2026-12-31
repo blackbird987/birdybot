@@ -232,10 +232,10 @@ async def _on_expand(ctx: RequestContext, inst: Instance, source_msg_id: str | N
                 ctx.channel_id, source_msg_id, head, buttons))
         else:
             event.ids.append(await ctx.messenger.send_text(ctx.channel_id, head, buttons))
-        for extra in chunks[1:]:
-            msg_id = await ctx.messenger.send_text(
-                ctx.channel_id, ctx.messenger.markdown_to_markup(extra), silent=True,
-            )
+        # A table takes more room in Discord than in the text it was cut from.
+        for extra in (piece for chunk in chunks[1:] for piece in
+                      ctx.messenger.chunk_message(ctx.messenger.markdown_to_markup(chunk))):
+            msg_id = await ctx.messenger.send_text(ctx.channel_id, extra, silent=True)
             event.ids.append(msg_id)
             if msg_id:
                 inst.expand_msg_ids.append(str(msg_id))
@@ -372,6 +372,8 @@ _WORKFLOW_ACTIONS = {
     "apply_revisions": "on_apply_revisions",
     "review_code": "on_review_code",
     "tldr": "on_tldr",
+    "where": "on_where",
+    "fresh_start": "on_fresh_start",
     "commit": "on_commit",
     "autopilot": "on_autopilot",
     "autopilot_hold": "on_autopilot_hold",

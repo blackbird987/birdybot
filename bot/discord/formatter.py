@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from bot.platform.blocks import cut, fence_end
+
 
 def escape_discord(text: str) -> str:
     """Escape Discord markdown special characters."""
@@ -39,7 +41,8 @@ def _split_row(line: str) -> list[str]:
         s = s[1:]
     if s.endswith('|'):
         s = s[:-1]
-    return [c.strip() for c in s.split('|')]
+    # A pipe that belongs to a cell has a backslash in front.
+    return [c.strip().replace('\\|', '|') for c in re.split(r'(?<!\\)\|', s)]
 
 
 def _render_table(block: str) -> str:
@@ -78,9 +81,9 @@ def _render_table(block: str) -> str:
         if len(r) < 2:
             out.append(f"- {r[0]}")
             continue
-        key = r[0]
-        rest = " — ".join(c for c in r[1:] if c)
-        out.append(f"- **{key}** — {rest}" if rest else f"- **{key}**")
+        key = r[0].replace("**", "")
+        rest = "; ".join(c for c in r[1:] if c)
+        out.append(f"- **{key}**: {rest}" if rest else f"- **{key}**")
     return "\n".join(out)
 
 
@@ -117,16 +120,79 @@ def _unmask_code_blocks(text: str, chunks: list[str]) -> str:
     return text
 
 
-def convert_pipe_tables(text: str) -> str:
-    """Convert markdown pipe tables to Discord-renderable form.
+# --- The rest of what Discord does not draw ---
+#
+# GitHub's marked blocks: three meanings, and the word says which. Five words,
+# because sessions know all five. The app draws the same three
+# (app/src/lib/remark.ts).
+_MARKS = {
+    "note": "Result", "tip": "Result",
+    "warning": "Watch out", "caution": "Watch out",
+    "important": "For you to decide",
+}
+_MARK_RE = re.compile(r'\[!(\w+)\][ \t]*(.*)$')
+_QUOTE_RE = re.compile(r'(?:^[ \t]*>(?!>>).*(?:\n|\Z))+', re.MULTILINE)
+_QUOTED_RE = re.compile(r'[ \t]*> ?')
+_DEEP_HEADING_RE = re.compile(r'^([ \t]*)#{4,6}[ \t]+(.*?)[ \t]*#*[ \t]*$', re.MULTILINE)
 
-    Tables inside ```...``` fences are left untouched.
+
+def _bold_heading(m: re.Match) -> str:
+    title = m[2].replace("**", "").strip()
+    return f"{m[1]}**{title}**" if title else ""
+
+
+def _convert_plain(text: str) -> str:
+    text = _TABLE_RE.sub(lambda m: _render_table(m[0]) + ("\n" if m[0].endswith("\n") else ""), text)
+    return _DEEP_HEADING_RE.sub(_bold_heading, text)
+
+
+def _convert_quote(block: str) -> str:
+    lines = [_QUOTED_RE.sub("", line, count=1) for line in block.removesuffix("\n").split("\n")]
+    mark = _MARK_RE.match(lines[0])
+    if mark and (word := _MARKS.get(mark[1].lower())):
+        lines[:1] = [f"**{word}**", *([mark[2]] if mark[2] else [])]
+    inner = _convert_plain("\n".join(lines))
+    indent = block[:len(block) - len(block.lstrip(" \t"))]
+    quoted = "\n".join(f"{indent}> {line}".rstrip() for line in inner.split("\n"))
+    return quoted + ("\n" if block.endswith("\n") else "")
+
+
+def to_discord(text: str) -> str:
+    """Everything Discord does not draw, as something it does: tables, marked
+    blocks, headings below the third level. Lists inside lists it draws itself.
+
+    The one place for it. The same text comes back when it is done twice, and
+    nothing inside a code block changes.
     """
-    if not text or '|' not in text or '---' not in text:
+    if not text or not ("|" in text or ">" in text or "####" in text):
         return text
-    masked, chunks = _mask_code_blocks(text)
-    converted = _TABLE_RE.sub(lambda m: _render_table(m.group(0)), masked)
-    return _unmask_code_blocks(converted, chunks)
+    # Whole code blocks first. An open one runs to the end of the text.
+    parts: list[str] = []
+    plain: list[str] = []
+
+    def flush() -> None:
+        if plain:
+            masked, chunks = _mask_code_blocks("\n".join(plain))
+            pieces, at = [], 0
+            for m in _QUOTE_RE.finditer(masked):
+                pieces += [_convert_plain(masked[at:m.start()]), _convert_quote(m[0])]
+                at = m.end()
+            pieces.append(_convert_plain(masked[at:]))
+            parts.append(_unmask_code_blocks("".join(pieces), chunks))
+            plain.clear()
+
+    lines, i = text.split("\n"), 0
+    while i < len(lines):
+        end = fence_end(lines, i)
+        if end > i:
+            flush()
+            parts.append("\n".join(lines[i:end]))
+            i = end
+        else:
+            plain.append(lines[i])
+            i += 1
+    flush()
+    return "\n".join(parts)
 
 
 def _balance_code_fences(text: str, limit: int) -> str:
@@ -153,7 +219,7 @@ def _balance_code_fences(text: str, limit: int) -> str:
 def apply_discord_safety(text: str, limit: int = 4096) -> str:
     """Render Claude-authored text safely for a Discord embed/message.
 
-    - Rewrites pipe tables into code blocks or bullet lists
+    - Rewrites what Discord does not draw (``to_discord``)
     - Truncates to *limit* (4096 for embed, 2000 for content)
     - Keeps ``` fences balanced after truncation
     - Marks the cut, with the number of characters dropped
@@ -165,40 +231,18 @@ def apply_discord_safety(text: str, limit: int = 4096) -> str:
     """
     if not text:
         return text
-    converted = convert_pipe_tables(text)
+    converted = to_discord(text)
     if len(converted) <= limit:
         return _balance_code_fences(converted, limit)
-    marker = f"\n\n-# cut — {len(converted) - limit:,}+ more chars, use /log"
+    marker = f"\n\n-# cut: {len(converted) - limit:,}+ more chars, use /log"
     body = _balance_code_fences(converted, max(0, limit - len(marker)))
     return body + marker
 
 
 def chunk_message(text: str, limit: int = 4096) -> list[str]:
     """Split text into Discord-safe chunks (4096 for embed description)."""
-    if len(text) <= limit:
-        return [text]
-
     chunks = []
-    while text:
-        if len(text) <= limit:
-            chunks.append(text)
-            break
-
-        effective = limit - 10
-        cut = text.rfind('\n', 0, effective)
-        if cut <= 0:
-            cut = text.rfind(' ', 0, effective)
-        if cut <= 0:
-            cut = effective
-
-        chunk = text[:cut]
-        text = text[cut:].lstrip('\n')
-
-        # Preserve code block continuity
-        if chunk.count('```') % 2 != 0:
-            chunk += '\n```'
-            text = '```\n' + text
-
+    while len(text) > limit:
+        chunk, text = cut(text, limit)
         chunks.append(chunk)
-
-    return chunks
+    return [*chunks, text] if text or not chunks else chunks

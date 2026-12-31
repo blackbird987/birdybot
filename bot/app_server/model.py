@@ -15,8 +15,9 @@ Text goes out redacted first and cut after, always.
 
 from __future__ import annotations
 
+import re
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,7 +29,7 @@ from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
 from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
-from bot.engine import owner_marks, recap, waiting
+from bot.engine import fresh_start, owner_marks, recap, waiting
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.snooze import SHORT_LIST
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
@@ -63,6 +64,10 @@ _WAITS = frozenset({"late_wait", "owner_wait"})
 YOUR_TURN = _WAITS | {"open_items", "decided_away", "your_turn"}
 # What the session said last says more than what the list has about it.
 _SAID = frozenset({"your_turn", "question", "choice_pick", "decided_away"})
+
+
+# As a number, in ``<#id>`` or in an address of Discord: the digits are the same.
+_THREAD_ID = re.compile(r"(?<!\d)\d{17,20}(?!\d)")
 
 
 class BadCursor(ValueError):
@@ -685,8 +690,49 @@ class World:
             "family": self._family(tid), "actions": self._actions(tid),
             "settings": self._settings(self._threads[tid]),
             "waiting": [self._message(m) for m in self._cap.messages if m.thread_id == tid],
-            "interrupt": self._interrupt(tid),
+            "interrupt": self._interrupt(tid), "linked": self._linked(tid, page.events),
+            "suggested": self._suggested(tid), "full": self._full(tid),
         }
+
+    def _full(self, tid: str) -> dict | None:
+        """The last lines of a conversation that is nearly full. Not while something
+        runs or waits: what comes of that decides."""
+        full = self._cap.full.get(tid)
+        if (full is None or tid in self._live or offers.is_busy(self._cap, tid)
+                or any(m.thread_id == tid for m in self._cap.messages)):
+            return None
+        why_not = full.why_not
+        if not full.ready and not why_not and self._branch_of(tid):
+            why_not = fresh_start.NOT_MERGED
+        return {"next": "fresh" if full.ready else "old", "why_not": why_not}
+
+    def _suggested(self, tid: str) -> dict | None:
+        """Only while the session rests: once something runs or waits here, the reply
+        would land after words it was not written for."""
+        entry = self._cap.suggested.get(tid)
+        if (entry is None or tid in self._live or tid in self._rests.starts or offers.is_busy(self._cap, tid)
+                or any(m.thread_id == tid for m in self._cap.messages)):
+            return None
+        return {"id": entry["id"], "text": redact_secrets(entry["text"])}
+
+    def _linked(self, tid: str, events: list[dict]) -> dict[str, str]:
+        """What the other threads are called that these texts name. The app makes a
+        link of those and of nothing else, so an id we do not know stays a number."""
+        def texts(of: Any) -> Iterator[str]:
+            if isinstance(of, str):
+                yield of
+            elif isinstance(of, (list, tuple)):
+                for one in of:
+                    yield from texts(one)
+
+        found: dict[str, str] = {}
+        for event in events:
+            data = event.get("data") or {}
+            for text in texts([event.get("body"), data.get("description"), data.get("fields")]):
+                for other in _THREAD_ID.findall(text):
+                    if other != tid and other in self._threads:
+                        found[other] = self.title(other)
+        return found
 
     def _message(self, message: Message) -> dict:
         return {

@@ -80,11 +80,12 @@ import discord
 from bot.textutil import parse_iso_utc
 from bot import config, replay_queue
 from bot.claude.types import Instance, InstanceStatus
-from bot.engine import how_it_ended, still_to_come
+from bot.engine import fresh_start, how_it_ended, still_to_come
 from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.how_it_ended import Ending
 from bot.engine.still_to_come import Coming
 from bot.platform.base import ButtonSpec
+from bot.platform.formatting import collapse_bot_directives
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -405,8 +406,9 @@ def _newest_wave(
     if not info.session_id:
         return None
     best: Instance | None = None
+    now = fresh_start.current(bot._store)
     for inst in bot._store.list_instances(all_=True):
-        if inst.session_id != info.session_id:
+        if now(inst.session_id) != info.session_id:
             continue
         if not inst.spawn_dispatched_thread_ids:
             continue
@@ -587,7 +589,7 @@ def _excerpt_of(child: ChildState) -> str:
     """First few hundred characters of a child's report, or "" if none."""
     if child.inst is None:
         return ""
-    text = (child.inst.read_result_text() or "").strip()
+    text = collapse_bot_directives(child.inst.read_result_text() or "").strip()
     return _clip(text or (child.inst.summary or "").strip())
 
 
@@ -1208,8 +1210,9 @@ def _thread_for_instance(bot: ClaudeBot, inst: Instance) -> str | None:
     """Reverse-resolve which forum thread an instance ran in, via its session."""
     if not inst.session_id:
         return None
+    session_id = fresh_start.current(bot._store)(inst.session_id)
     for proj in bot._forums.forum_projects.values():
         for tid, info in proj.threads.items():
-            if info.session_id == inst.session_id:
+            if info.session_id == session_id:
                 return tid
     return None

@@ -24,7 +24,7 @@ State = Literal["sent", "held"]
 # accident: there is no way to ask for any other button of the bot's.
 Action = Literal["merge", "discard", "stop", "start_now", "stop_waiting", "queue", "retry", "continue",
                  "resume", "resolve", "close", "branch", "send_now", "cancel_waiting",
-                 "build_and_ship", "tldr", "continue_anyway",
+                 "build_and_ship", "tldr", "where", "fresh_start", "fresh_back", "continue_anyway",
                  "missed", "missed_meaning", "missed_narrow", "missed_bug"]
 ACTIONS: tuple[Action, ...] = get_args(Action)
 
@@ -103,6 +103,24 @@ class File:
 
     data: bytes = field(repr=False)
     name: str
+
+
+@dataclass(frozen=True)
+class Remark:
+    """What the owner says about one piece of an answer: typed, or in one of the
+    message's clips."""
+
+    piece: str
+    text: str = ""
+    clip: int | None = None   # its place among the clips
+
+
+@dataclass(frozen=True)
+class Remarks:
+    """Remarks on one answer. Every piece stands in there: web.py has looked."""
+
+    answer: int   # its event in the log
+    items: tuple[Remark, ...]
 
 
 @dataclass(frozen=True)
@@ -195,10 +213,14 @@ class Inbox(Protocol):
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False) -> State:
+                  interrupt: bool = False, suggested: str | None = None,
+                  remarks: Remarks | None = None) -> State:
         """Send ``text`` and then what is said in ``clips`` to a session as the
         owner's words, with ``pictures`` and ``files``, all of it or nothing. Raises ``NotSent``.
-        ``interrupt``: stop what the session does now, instead of waiting for it."""
+        ``remarks`` come after their other words. A clip that belongs to one is said there.
+        ``interrupt``: stop what the session does now, instead of waiting for it.
+        ``suggested``: the suggested reply it was made from, by id. When that one does not
+        stand any more the message is ``stale``: they have not seen what came after it."""
 
     async def change(self, thread_id: str, client_id: str, message: str, revision: int, text: str) -> State:
         """New words for a ``message`` that waits. ``revision`` is of the words the
@@ -279,7 +301,8 @@ class Inbox(Protocol):
     def thread_of(self, client_id: str) -> str | None:
         """The session that what has this id went to, or will go to. Empty while
         that is being opened and for what is about no session, None when nothing
-        with this id is known."""
+        with this id is known. Raises ``NotSent`` instead of that None while
+        nothing could be sent either."""
 
     async def attachment(self, thread_id: str, ref: FileRef) -> bytes | None:
         """A picture or a file out of a message in Discord, or None when it is not there

@@ -26,6 +26,7 @@ from bot.claude.types import (
     CHAIN_ONLY_ORIGINS, CUT_OFF_ENDS_ORIGINS, CUT_OFF_TWICE_MESSAGE, Instance, InstanceOrigin,
     InstanceStatus,
 )
+from bot.engine import fresh_start
 from bot.platform.base import RequestContext
 from bot.textutil import parse_iso_utc
 
@@ -423,7 +424,11 @@ def _plan(store, waiting: list[Instance]) -> list[Instance]:
         elif inst.origin in CHAIN_ONLY_ORIGINS:
             ended.append((inst, "its chain is gone"))
         else:
-            entry = _entry_for(inst, thread_id, threads[thread_id])
+            record = threads[thread_id]
+            if not inst.worktree_path and has_conversation(inst) and fresh_start.take_over(
+                    store, thread_id, inst, inst.session_id, record.get("session_id"), persist=False):
+                record["session_id"] = inst.session_id
+            entry = _entry_for(inst, thread_id, record)
             if not _with_newer_message(entry, entries):
                 entries.append(entry)
             queued.append(inst.id)

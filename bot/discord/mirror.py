@@ -20,6 +20,10 @@ CHANGED = "-# Changed from the app, this goes instead"
 ABOUT = "-# About: "
 # The bot's own line about a file that went to the session and is not in the copy.
 NOT_HERE = "-# Not in this copy: "
+# A piece of an answer, above what the owner said about it. The session wrote that.
+PIECE = "-# > "
+# One line of it is enough to know which piece it was.
+_PIECE_CHARS = 300
 _DISCORD_LIMIT = 2000
 
 
@@ -47,10 +51,18 @@ def with_lines(texts: list[str], lines: list[str]) -> list[str]:
     return [*texts, *chunk_message(under, _DISCORD_LIMIT)]
 
 
+def piece(text: str) -> str:
+    """A piece of an answer as one line of the bot's own. One line that is always
+    shorter than half a message, so that no cut goes through it and leaves a rest
+    that reads as the owner's words."""
+    line = " ".join(text.replace("```", "").split())
+    return PIECE + (f"{line[:_PIECE_CHARS].rstrip()} (it goes on)" if len(line) > _PIECE_CHARS else line)
+
+
 def words(content: str) -> str:
     """The owner's words in one mirrored message."""
     theirs = content.removeprefix(MARKER).removeprefix(CHANGED)
-    return "\n".join(line for line in theirs.split("\n") if not line.startswith(NOT_HERE)).strip()
+    return "\n".join(line for line in theirs.split("\n") if not line.startswith((NOT_HERE, PIECE))).strip()
 
 
 def sent_from_app(store, thread_id: str) -> dict[str, str]:

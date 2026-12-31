@@ -690,14 +690,14 @@ async def test_attachments() -> None:
 
         async def resume(_door):
             raise AssertionError("nothing was on hold")
-        door = await secret_door.screen_app(bot, channel, OWNER, text, (), files, resume=resume, on_drop=lambda: None)
+        door = await secret_door.screen_app(bot, channel, OWNER, [text], (), files, resume=resume, on_drop=lambda: None)
         return bot, door
 
     bot, door = await screened(FakeAtt(20, "notes.md", f"the key is {OPENAI}\n".encode()),
                                FakeAtt(21, "plan.docx", _docx(f"token {GITHUB} end")),
                                FakeAtt(22, "tide.py", f'KEY = "{ANTHROPIC}"\n'.encode()),
                                FakeAtt(23, "a.pdf", b"%PDF"))
-    check(all(value not in str(door.sanitized) + door.text for value in (OPENAI, GITHUB, ANTHROPIC))
+    check(all(value not in str(door.sanitized) + str(door.typed) for value in (OPENAI, GITHUB, ANTHROPIC))
           and set(door.sanitized) == {20, 21, 22} and len(vault.list_entries()) == 3,
           "a key in a text, a Word and a code file is stored and taken out")
     bot, door = await screened(FakeAtt(24, ".env", body))
@@ -711,7 +711,7 @@ async def test_attachments() -> None:
     reset_vault()
     bot = FakeBot()
     try:
-        await secret_door.screen_app(bot, channel, OWNER, f"use {GITHUB}", (), [
+        await secret_door.screen_app(bot, channel, OWNER, [f"use {GITHUB}"], (), [
             FakeAtt(26, "notes.md", f"the key is {OPENAI}\n".encode()), FakeAtt(27, "holiday.ts", b"G@\x00\xff\x01" * 90),
         ], resume=_noop_send, on_drop=lambda: None)
         refused = ""

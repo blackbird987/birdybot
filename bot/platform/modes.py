@@ -7,7 +7,7 @@ import re
 from typing import TYPE_CHECKING
 
 from bot import config
-from bot.claude.types import InstanceOrigin
+from bot.claude.types import TELLS_BACK, InstanceOrigin
 
 if TYPE_CHECKING:
     from bot.store.state import StateStore
@@ -48,19 +48,18 @@ def cap_mode(requested: str, ceiling: str | None) -> str:
 _NEXT_MODE: dict[str, str] = {"explore": "plan", "plan": "build", "build": "explore"}
 
 # Origins where mode toggle button should NOT appear (user is in a workflow).
-# TLDR is here for a different reason than the rest: its instance is always
+# TELLS_BACK is here for a different reason than the rest: its instance is always
 # clamped to explore, so the toggle would read "Mode: Plan" on every recap
 # regardless of the mode the user was actually working in, and tapping it
 # would set the thread's mode off the back of a read-only turn.
-_WORKFLOW_ORIGINS = frozenset({
+_WORKFLOW_ORIGINS = TELLS_BACK | frozenset({
     InstanceOrigin.PLAN, InstanceOrigin.BUILD,
     InstanceOrigin.REVIEW_PLAN, InstanceOrigin.REVIEW_CODE,
     InstanceOrigin.COMMIT, InstanceOrigin.DONE,
     InstanceOrigin.APPLY_REVISIONS, InstanceOrigin.RELEASE,
     InstanceOrigin.VERIFY, InstanceOrigin.VERIFY_RELEASE,
     InstanceOrigin.BUILD_AND_SHIP, InstanceOrigin.SENSOR_FIX,
-    InstanceOrigin.TLDR, InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY,
-    InstanceOrigin.RECAP,
+    InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY, InstanceOrigin.RECAP,
 })
 
 

@@ -28,6 +28,7 @@ const refuse = (status: number, code: string, message: string): Answer => ({ sta
 const down = () => Promise.reject(new TypeError("Failed to fetch"));
 
 interface Upload {
+  id: string | null;
   path: string;
   parts: [string, string, string][];
   /** Of the files, in order. */
@@ -134,7 +135,7 @@ async function answer(path: string, init: RequestInit): Promise<Answer> {
       }),
     );
     const names = init.body.getAll("file").map((part) => (part as File).name);
-    uploads.push({ path: path.replace(/[0-9a-f]{32}/, "ID"), parts, names });
+    uploads.push({ id: /[0-9a-f]{32}/.exec(path)?.[0] ?? null, path: path.replace(/[0-9a-f]{32}/, "ID"), parts, names });
     return reply();
   }
   if (init.method === "POST") {
@@ -399,7 +400,7 @@ describe("a message with pictures that did not get out", () => {
     pick(file(`${JPEG}|one`), file(`${JPEG}|two`));
     await ready(2);
     press("Send");
-    const stuck = within(await screen.findByRole("region", { name: "Not sent" }));
+    const stuck = within(await screen.findByRole("region", { name: "Not sent yet" }));
     stuck.getByText("2 pictures");
     // After the page was closed too.
     await enter();
@@ -407,10 +408,9 @@ describe("a message with pictures that did not get out", () => {
     fireEvent.click(bubble().getByRole("button", { name: "Remove picture 1" }));
     reply = () => sent;
     fireEvent.click(bubble().getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(uploads).toHaveLength(2));
-    expect(uploads.map(pictures)).toEqual([
-      ["2560x1920 one at 0,0 2560x1920", "2560x1920 two at 0,0 2560x1920"], ["2560x1920 two at 0,0 2560x1920"],
-    ]);
+    await waitFor(() => expect(pictures(uploads.at(-1))).toEqual(["2560x1920 two at 0,0 2560x1920"]));
+    expect(pictures(uploads[0])).toEqual(["2560x1920 one at 0,0 2560x1920", "2560x1920 two at 0,0 2560x1920"]);
+    expect(new Set(uploads.map(({ id }) => id)).size).toBe(1);
     await waitFor(() => expect(database.pictures.size).toBe(1));
   });
 
@@ -435,14 +435,17 @@ describe("a message with pictures that did not get out", () => {
     await ready(2);
     press("Send");
     await waitFor(() => expect(database.pictures.size).toBe(2));
-    await screen.findByRole("region", { name: "Not sent" });
+    await screen.findByRole("region", { name: "Not sent yet" });
+    const before = uploads.length;
     database.pictures.delete([...database.pictures.keys()][1]!);
+    // It tries by itself, and then it needs you.
     await enter();
     await bubble().findByText("Lost");
+    await screen.findByText(lostPicture(2, 2));
     fireEvent.click(bubble().getByRole("button", { name: "Try again" }));
     await home();
     await screen.findByText(lostPicture(2, 2));
-    expect(uploads).toHaveLength(1);
+    expect(uploads).toHaveLength(before);
   });
 });
 
@@ -605,17 +608,16 @@ describe("files with a message", () => {
     await enter();
     expect(rows()).toHaveLength(2);
     press("Send");
-    within(await screen.findByRole("region", { name: "Not sent" })).getByText("2 files");
+    within(await screen.findByRole("region", { name: "Not sent yet" })).getByText("2 files");
+    const before = uploads.length;
+    database.files.clear();
     await enter();
     expect(rows("Files")).toEqual(["one.txt, 3 B", "two.txt, 3 B"]);
-    database.files.clear();
-    fireEvent.click(bubble().getByRole("button", { name: "Try again" }));
     await screen.findByText(lostFile(1, 2));
-    await open();
     fireEvent.click(bubble().getByRole("button", { name: "Remove one.txt" }));
     fireEvent.click(bubble().getByRole("button", { name: "Remove two.txt" }));
     expect(screen.queryByRole("region", { name: "Sent from here" })).toBeNull();
-    expect(uploads).toHaveLength(1);
+    expect(uploads).toHaveLength(before);
   });
 
   it("say so in a browser that stores nothing", async () => {

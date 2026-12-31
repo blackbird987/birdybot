@@ -83,6 +83,13 @@ also absorbs waves from before the join existed.
   because its own mechanism always ends it: a cut-off run, a turn in the restart queue, work
   after a restart it asked for, and a timer or watch that is not due. Not when only the owner
   can end it.
+- **One stored "running" counts, while the bot is on its way to a restart.** A chain that is
+  between two steps then stops there and stays stored as "running" for the next bot, so nobody
+  has it in hand (`still_to_come.waits_for_restart`, `runner.is_draining`). A two-hour wait on
+  2026-12-30 released a wave whose child was only waiting. Asked at every look: a "running" that
+  a crash left behind, or a restart that was called off, runs the clocks as before, and one that
+  is merely put off stops no chain. The own app asks the same function and shows "after the
+  restart".
 - **A wait for room stops all three clocks.** That is a turn the weekly brake holds, a planned
   retry after a usage limit, and a due timer the brake keeps back, of a child or of the parent.
   It can last days and says nothing about the child. When it is over the clocks count from

@@ -8,6 +8,7 @@ import type {
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
 import { createOutbox, type Outgoing, type Parts } from "./outbox";
+import type { Remarks } from "./pieces";
 import { Refused } from "./refused";
 import { parseRoute, type Route } from "./router";
 
@@ -40,6 +41,12 @@ async function refusal(response: Response): Promise<Refused> {
   return new Refused(response.status, error?.code ?? null, error?.message ?? null, error?.retry_after ?? null);
 }
 
+/** Their clips are the last ones of all `clips`. */
+function sentRemarks({ answer, items }: Remarks, clips: number): NonNullable<SayRequest["remarks"]> {
+  let at = clips - items.filter(({ clip }) => clip).length;
+  return { answer, items: items.map(({ piece, text, clip }) => ({ piece: piece.text, ...(clip ? { clip: at++ } : { text: text.trim() }) })) };
+}
+
 /** The project a session is started in there, and what it is about. Null where none is started. */
 function openedAt(route: Route): { repo: string; about: Opening["about"] } | null {
   if (route.page === "new") return { repo: route.name, about: { kind: "new" } };
@@ -52,6 +59,8 @@ export function createClient(device: Device): { data: AppData; login: Login } {
   const known = new Map<string, { etag: string; value: unknown }>();
   /** What to add to this device's clock to have the server's. */
   let ahead = 0;
+  /** Nothing answered the last time. */
+  let silent = false;
 
   async function ask(path: string, init: RequestInit, timeout = TIMEOUT): Promise<Response> {
     const response = await fetch(new URL(`api/v1/${path}`, document.baseURI), {
@@ -59,7 +68,13 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       ...init,
       credentials: "omit",
       signal: AbortSignal.timeout(timeout),
+    }).catch((error: unknown) => {
+      silent = true;
+      throw error;
     });
+    // Nothing tells a page that the bot is back, except the bot.
+    if (silent) void outbox.goOn();
+    silent = false;
     // The browser can have had this one for hours, and then so is its date.
     if (init.cache !== undefined) return response;
     const date = Date.parse(response.headers.get("Date") ?? "") / 1000;
@@ -153,15 +168,19 @@ export function createClient(device: Device): { data: AppData; login: Login } {
 
   /** To a thread, or from a screen that starts a session, see `Outbox`. */
   function say(
-    to: string, { id, text, settings, interrupt, rewords }: Outgoing, parts: Parts,
+    to: string, { id, text, remarks, settings, interrupt, rewords, suggested }: Outgoing, parts: Parts,
   ): Promise<SentResponse & { thread_id?: string }> {
     const opens = openedAt(parseRoute(to));
     const more = parts.clips.length + parts.pictures.length + parts.files.length > 0;
     if (rewords) return tell(`threads/${to}/waiting/${rewords.message}`, { id, text, revision: rewords.revision });
     if (opens === null) {
-      const how = interrupt && { interrupt };
+      const how = {
+        ...(interrupt && { interrupt }),
+        ...(suggested !== null && { suggested }),
+        ...(remarks && { remarks: sentRemarks(remarks, parts.clips.length) }),
+      };
       return more
-        ? upload(`threads/${to}/voice/${id}`, text, parts, { ...(how && { how }) })
+        ? upload(`threads/${to}/voice/${id}`, text, parts, Object.keys(how).length > 0 ? { how } : {})
         : tell(`threads/${to}/messages`, { id, text, ...how });
     }
     const sessions = `${repoPath(opens.repo)}/sessions`;
@@ -179,6 +198,8 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return params.size > 0 ? `?${params}` : "";
   };
   const repoPath = (name: string) => `repos/${encodeURIComponent(name)}`;
+
+  const outbox = createOutbox(say, (id) => get<StartResponse>(`sends/${id}`), answerHeld);
 
   return {
     data: {
@@ -278,7 +299,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         if (!response.ok) throw await refusal(response);
         return (await response.json()) as PushTestResponse;
       },
-      outbox: createOutbox(say, (id) => get<StartResponse>(`sends/${id}`), answerHeld),
+      outbox,
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),
       actOn: (key, id, action, stamp) => tell("items/action", { id, key, action, stamp }),

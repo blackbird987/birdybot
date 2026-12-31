@@ -16,9 +16,20 @@ from typing import Any, Literal
 
 from bot import auto_update, replay_queue, vault
 from bot.claude.types import InstanceOrigin, InstanceStatus
-from bot.engine import live_state, missed, owner_marks, peer_questions, pending, steering, usage_brake
+from bot.engine import (
+    fresh_start,
+    live_state,
+    missed,
+    owner_marks,
+    peer_questions,
+    pending,
+    steering,
+    still_to_come,
+    usage_brake,
+)
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks
+from bot.engine.directives import suggest
 from bot.engine.owner_marks import Marks
 from bot.engine.steering import Interrupt
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
@@ -159,6 +170,13 @@ class Desk:
     outcomes: tuple[Outcome, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class Full:
+    """A conversation that is nearly full, or one with a summary to start fresh with."""
+    ready: bool = False           # the next message starts a new one
+    why_not: str | None = None    # why it can't be left behind now
+
+
 @dataclass
 class Capture:
     now: float
@@ -173,6 +191,8 @@ class Capture:
     brake: Brake = Brake()
     runs: list[Run] = field(default_factory=list)     # newest first
     recaps: dict[str, dict] = field(default_factory=dict)
+    suggested: dict[str, dict] = field(default_factory=dict)    # the reply an answer suggests, by thread
+    full: dict[str, Full] = field(default_factory=dict)         # by thread
     marks: dict[str, Marks] = field(default_factory=dict)       # what the owner decided, by thread
     chained: frozenset[str] = frozenset()         # sessions with a stored chain
     pending_merges: frozenset[str] = frozenset()  # runs whose merge failed
@@ -272,6 +292,16 @@ def _cut_off(instances: list[Any], now: float) -> list[Held]:
         for i in instances if i.cut_off == "waiting" and i.channel_id]
 
 
+def _chains_for_restart(store: Any, runner: Any, threads: ThreadIndex, now: float) -> list[Held]:
+    """Chains between two steps that go on after the restart of the bot."""
+    return [
+        Held(id=f"chain:{sid}", thread_id=ref.thread_id, why="restart", prompt="",
+             asked_at=ref.last_turn_at or now)
+        for sid, meta in store.list_autopilot_chain_meta().items()
+        if meta.get("status") == "running" and (ref := threads.by_session.get(sid))
+        and store.get_autopilot_chain(sid) and still_to_come.waits_for_restart(runner, sid)]
+
+
 def _messages() -> list[Message]:
     def message(e: pending.PendingPrompt) -> Message:
         own = e.own
@@ -294,6 +324,16 @@ def _interrupts(store: Any, runner: Any, threads: ThreadIndex) -> dict[str, Inte
     bot = steering.Bot(store, runner, None)
     return {tid: steering.may_interrupt(bot, tid, threads.threads[tid].session_id)
             for tid, lock in list(_channel_locks.items()) if lock.locked() and tid in threads.threads}
+
+
+def _full(store: Any, runner: Any, threads: ThreadIndex) -> dict[str, Full]:
+    sessions, found = fresh_start.nearly_full(store), {}
+    for tid, ref in threads.threads.items():
+        if fresh_start.waiting(store, tid, ref.session_id):
+            found[tid] = Full(ready=True)
+        elif ref.session_id in sessions:
+            found[tid] = Full(why_not=fresh_start.why_not_now(store, runner, tid, ref.session_id, threads))
+    return found
 
 
 def _waits(store: Any) -> list[Wait]:
@@ -337,7 +377,7 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
          desk: Desk = Desk()) -> Capture:
     """Call it on the event loop."""
     repos = dict(store.list_repos())
-    instances = store.list_instances(all_=True)
+    instances = fresh_start.runs(store)
     brake = _brake(store)
     carded = auto_update.carded_sha(store)
     threads = thread_index(forum_projects)
@@ -350,13 +390,16 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         threads=threads,
         live=live_state.snapshot(runner),
         tracked=frozenset(runner.tracked_ids),
-        held=_held(now, brake) + _parked(store, instances, now, brake) + _cut_off(instances, now),
+        held=[*_held(now, brake), *_parked(store, instances, now, brake), *_cut_off(instances, now),
+              *_chains_for_restart(store, runner, threads, now)],
         waits=_waits(store),
         messages=_messages(),
         interrupts=_interrupts(store, runner, threads),
         brake=brake,
         runs=[_run(i, paused) for i in instances],
         recaps={str(k): dict(v) for k, v in store.list_recaps().items() if isinstance(v, dict)},
+        suggested=suggest.offered(store, now=now),
+        full=_full(store, runner, threads),
         marks=owner_marks.read(store),
         chained=frozenset(chains),
         next_step={sid: steps[0] for sid, steps in chains.items() if steps},

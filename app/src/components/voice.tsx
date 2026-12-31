@@ -1,9 +1,11 @@
-import { Mic, Pause, Play, X } from "lucide-react";
+import { LoaderCircle, Mic, Pause, Play, Square, X } from "lucide-react";
 import { use, useEffect, useRef, useState } from "react";
 import { bytesOf, type Clip, MAX_BYTES, MAX_CLIPS } from "../lib/clips";
 import { duration } from "../lib/format";
 import { LoginContext, useOutbox } from "../lib/login";
+import { clipsOf, type Piece } from "../lib/pieces";
 import { type End, record, type Recording, whyNotStarted, whyNoVoice } from "../lib/recorder";
+import { cn } from "../lib/utils";
 import { Button } from "./ui/button";
 
 /*
@@ -29,8 +31,11 @@ const ROOM = 40_000;
 let playing: HTMLAudioElement | null = null;
 const silence = () => playing?.pause();
 
-/** The clips in the draft of `to`, and recording one more. `hears`: whether the bot can do something with it. */
-export function useVoice(to: string, hears: boolean) {
+/**
+ * The clips in the draft of `to`, and recording one more. `hears`: whether the
+ * bot can do something with it. `part`: what you say is a remark on that.
+ */
+export function useVoice(to: string, hears: boolean, part?: { answer: number; piece: Piece }) {
   const outbox = use(LoginContext)?.outbox;
   const clips = useOutbox((from) => from.draftClips(to), NONE);
   const [state, setState] = useState<"idle" | "asking" | "recording">("idle");
@@ -51,15 +56,17 @@ export function useVoice(to: string, hears: boolean) {
   async function keep({ over }: Recording): Promise<boolean> {
     const { recorded, end } = await over;
     now.current = null;
-    if (recorded) outbox?.keepClip(to, recorded.sound, recorded.seconds);
+    if (recorded && part) outbox?.remarkClip(to, part.answer, part.piece, recorded.sound, recorded.seconds);
+    else if (recorded) outbox?.keepClip(to, recorded.sound, recorded.seconds);
     setState("idle");
     setNotice(recorded || end === "discarded" ? ENDED[end] : SHORT);
     return recorded !== null;
   }
   async function start() {
     if (!outbox || state !== "idle") return;
-    const room = MAX_BYTES - bytesOf(clips) - bytesOf(outbox.draftPictures(to));
-    const why = (hears ? whyNoVoice() : DEAF) ?? (clips.length >= MAX_CLIPS || room < ROOM ? FULL : null);
+    const all = [...clips, ...clipsOf(outbox.draftRemarks(to))];
+    const room = MAX_BYTES - bytesOf([...all, ...outbox.draftPictures(to), ...outbox.draftFiles(to)]);
+    const why = (hears ? whyNoVoice() : DEAF) ?? (all.length >= MAX_CLIPS || room < ROOM ? FULL : null);
     // A second tap takes it away again.
     setNotice(why === notice ? null : why);
     if (why !== null) return;
@@ -93,6 +100,26 @@ export function useVoice(to: string, hears: boolean) {
     remove: (clipId: string) => outbox?.dropClip(to, clipId),
   };
 }
+
+/** One button for both, so a second tap on the same spot ends it. */
+export const MicButton = ({ voice: { state, start, finish } }: { voice: ReturnType<typeof useVoice> }) => (
+  <Button
+    variant="icon"
+    aria-label={state === "recording" ? "Stop recording" : "Record a voice clip"}
+    aria-busy={state === "asking"}
+    onMouseDown={(event) => event.preventDefault()}
+    onClick={() => void (state === "recording" ? finish() : start())}
+    className={cn("rounded-full [&>svg]:size-5", state === "recording" && "bg-white/12 text-foreground")}
+  >
+    {state === "recording" ? (
+      <Square aria-hidden fill="currentColor" className="scale-75" />
+    ) : state === "asking" ? (
+      <LoaderCircle aria-hidden className="motion-safe:animate-spin" />
+    ) : (
+      <Mic aria-hidden />
+    )}
+  </Button>
+);
 
 function Elapsed({ since }: { since: number }) {
   const [seconds, setSeconds] = useState(0);

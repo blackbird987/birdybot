@@ -4,9 +4,8 @@ import { type ThreadView, useData } from "../lib/data";
 import { CHANGE, SESSION } from "../lib/doing";
 import { bytes, since } from "../lib/format";
 import { LoginContext, onlySample, useOutbox } from "../lib/login";
-import { MAX_CHARS, type Unsent } from "../lib/outbox";
+import { goesByItself, isLate, MAX_CHARS, needsYes, type Unsent } from "../lib/outbox";
 import { lossOf, wordless } from "../lib/queue";
-import { UNKNOWN } from "../lib/refused";
 import { type Act, type Acting, type Option, Options, useActing } from "./acting";
 import { SendState } from "./composer";
 import { HeldChoices } from "./held";
@@ -292,8 +291,10 @@ export function Waiting({ view }: { view: ThreadView }) {
                     <div className="flex flex-wrap gap-[0.5625rem] *:min-w-fit *:flex-1 empty:hidden">
                       {change.state === "failed" && (
                         <>
-                          {change.problem === UNKNOWN ? (
-                            <Button onClick={() => void outbox?.retry(to, change.id).finally(refresh)}>Try again</Button>
+                          {goesByItself(change) || isLate(change) ? (
+                            <Button onClick={() => void outbox?.retry(to, change.id).finally(refresh)}>
+                              {needsYes(change) ? "Send it now" : "Try again"}
+                            </Button>
                           ) : (
                             <Button onClick={() => edit(message, change.text)}>Change it again</Button>
                           )}

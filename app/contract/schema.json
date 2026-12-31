@@ -1522,6 +1522,15 @@
             "tldr": {
               "type": "string"
             },
+            "where": {
+              "type": "string"
+            },
+            "fresh_start": {
+              "type": "string"
+            },
+            "fresh_back": {
+              "type": "string"
+            },
             "continue_anyway": {
               "type": "string"
             }
@@ -1660,9 +1669,12 @@
         "branch",
         "build_and_ship",
         "tldr",
+        "where",
+        "fresh_start",
+        "fresh_back",
         "continue_anyway"
       ],
-      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone. The next three are about the run they name, the last answer: `build_and_ship` has its plan built and merged, `tldr` writes a short version of a long one, and `continue_anyway` has a chain go past the check that stopped it. That one comes in place of `continue`."
+      "description": "`start_now`, `stop_waiting`: a wake, a job it watches, or a start that is held. `queue`: such a start, after the limit. `continue`: a chain that paused. `resume`: a parent whose helpers are done. `resolve`: a merge that failed. `branch`: a new session that knows all of this one, and leaves it alone. `where`: the session says what is done, what still comes and what waits for the owner. `fresh_start`: the session writes a summary, and the next message starts a new conversation with it. `fresh_back`: that message goes on in the old one after all. The next three are about the run they name, the last answer: `build_and_ship` has its plan built and merged, `tldr` writes a short version of a long one, and `continue_anyway` has a chain go past the check that stopped it. That one comes in place of `continue`."
     },
     "AnswerAction": {
       "type": "string",
@@ -1928,6 +1940,35 @@
             "$ref": "#/definitions/FileKind"
           },
           "description": "The files that can go with a message. A bot from before files has no list."
+        },
+        "linked": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "What the other threads are called that the texts in `events` name, by id: as a number, or the way Discord links to one. A bot from before this leaves it out."
+        },
+        "suggested": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SuggestedReply"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when there is none, or while something runs. A bot from before this leaves it out."
+        },
+        "full": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FullConversation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when there is room, or while something runs. A bot from before this leaves it out."
         }
       },
       "required": [
@@ -2017,6 +2058,9 @@
         },
         {
           "$ref": "#/definitions/NothingNewEvent"
+        },
+        {
+          "$ref": "#/definitions/SuggestedEvent"
         },
         {
           "$ref": "#/definitions/ChangedEvent"
@@ -2130,6 +2174,55 @@
                 "type": "string"
               },
               "description": "The messages that show it in Discord, when there is more than one or it came from the app."
+            },
+            "suggested": {
+              "type": "string",
+              "enum": [
+                "as_it_was",
+                "changed",
+                "not"
+              ],
+              "description": "The answer before it had a suggested reply. What the owner did with it."
+            },
+            "remarks": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "piece": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "voice": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "piece",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "answer",
+                "text",
+                "items"
+              ],
+              "additionalProperties": false,
+              "description": "It has remarks on pieces of the answer with event id `answer`. The body has all of the person's words, and here they are apart: `text` is what is about no piece."
             }
           }
         }
@@ -3968,6 +4061,82 @@
       "additionalProperties": false,
       "description": "A check, such as a timer that went off, found nothing new. Everything its runs put in the thread is one quiet line, and no list changed for it."
     },
+    "SuggestedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "suggested"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "The answer before it suggests a reply: the body. It stands in the message field and not in the conversation."
+    },
     "ChangedEvent": {
       "type": "object",
       "properties": {
@@ -4181,6 +4350,50 @@
       ],
       "additionalProperties": false,
       "description": "A kind this app does not know yet. Legal, and drawn as a plain line. It also accepts a malformed event of a known kind, so check those against `KnownEvent`."
+    },
+    "SuggestedReply": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "One line."
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "A reply the last answer suggests. It is only shown: nothing sends it but the owner."
+    },
+    "FullConversation": {
+      "type": "object",
+      "properties": {
+        "next": {
+          "type": "string",
+          "enum": [
+            "old",
+            "fresh"
+          ],
+          "description": "Where the next message goes: on in this one, or to a new one with the summary."
+        },
+        "why_not": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it can't start fresh now."
+        }
+      },
+      "required": [
+        "next",
+        "why_not"
+      ],
+      "additionalProperties": false,
+      "description": "A conversation that is nearly full, so that it is summarized by itself soon."
     },
     "OlderMessage": {
       "type": "object",
@@ -5137,6 +5350,34 @@
         "interrupt": {
           "type": "boolean",
           "description": "Stop what the session does now and go next. Not when `InterruptOffer` says it may not: then the message waits, and the thread says why. In a form this is the first part, `how`, as `{\"interrupt\": true}`."
+        },
+        "suggested": {
+          "type": "string",
+          "description": "The `SuggestedReply` this was made from, by id. When that one does not stand any more the message is refused as `stale`, because the owner has not seen what came after it. Without this it goes. In a form it is part of `how`."
+        },
+        "remarks": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "integer",
+              "description": "The event of the answer."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/SentRemark"
+              },
+              "description": "In the order the session gets them.",
+              "minItems": 1,
+              "maxItems": 20
+            }
+          },
+          "required": [
+            "answer",
+            "items"
+          ],
+          "additionalProperties": false,
+          "description": "Remarks on pieces of one answer. `text` can be empty with these. In a form they are part of `how`. When a piece does not stand in that answer any more, for example because a key in it is known now, the message is refused as `stale`."
         }
       },
       "required": [
@@ -5145,6 +5386,27 @@
       ],
       "additionalProperties": false,
       "description": "Something the owner says to a session, the same as typing it in Discord."
+    },
+    "SentRemark": {
+      "type": "object",
+      "properties": {
+        "piece": {
+          "type": "string",
+          "description": "As it stands in the event's body. The bot keeps the first 600 characters, so one more is enough."
+        },
+        "text": {
+          "type": "string"
+        },
+        "clip": {
+          "type": "integer",
+          "description": "The place among the clips of the form, from 0. Instead of `text`, and each clip once."
+        }
+      },
+      "required": [
+        "piece"
+      ],
+      "additionalProperties": false,
+      "description": "What the owner says about one piece of an answer: typed, or in a clip of the form."
     },
     "ChangeRequest": {
       "type": "object",
@@ -6105,6 +6367,7 @@
         "gap",
         "removed",
         "nothing_new",
+        "suggested",
         "changed",
         "cancelled"
       ]

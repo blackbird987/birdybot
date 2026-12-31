@@ -23,6 +23,10 @@ What this locks down:
       closed lands outside that block, on the real send-result path too.
   (j) The same holds for the run-facts line under a summary card, whose
       summary or error can open a code block and never close it.
+  (k) What Discord does not draw (tables, marked blocks, deep headings) goes
+      out as something it does, once and never inside a code block, and a
+      split goes between blocks: a table, a point with what is under it, a
+      marked block and a code block stay whole when they fit.
 
 Calls the real production functions so the test can't drift.
 
@@ -46,7 +50,7 @@ sys.path.insert(0, _ROOT)
 
 from bot import config
 from bot.claude.types import Instance, InstanceStatus, InstanceType
-from bot.discord.formatter import apply_discord_safety, chunk_message
+from bot.discord.formatter import apply_discord_safety, chunk_message, to_discord
 from bot.engine import lifecycle
 from bot.platform.formatting import (
     _CUT_MARKER_ROOM,
@@ -164,7 +168,7 @@ print("The embed cap cut announces itself")
 over = "z" * 9000
 safe = apply_discord_safety(over, 4096)
 _check("still respects the embed cap", len(safe) <= 4096)
-_check("marks that it cut", "cut —" in safe)
+_check("marks that it cut", "cut:" in safe)
 _check("names how much it dropped", "more chars" in safe and "/log" in safe)
 _check("text under the cap is untouched", apply_discord_safety("hello", 4096) == "hello")
 _check(
@@ -331,6 +335,58 @@ card_inst.summary = "All good."
 _check("a plain summary card is unchanged in shape",
        format_result_md(card_inst).count("```") == 0
        and format_result_md(card_inst).startswith("**"))
+
+# ---- (k) written for the app, readable in Discord ----
+print("What Discord does not draw, and where an answer is split")
+WIDE = ("| Way | Cost | When |\n|---|---|---|\n"
+        "| **By train**, with one change on the way | 24 euro, or 19 a day before | every half hour until eleven |\n"
+        "| By car | 31 euro | whenever |")
+SMALL = "| a | b |\n|---|---|\n| 1 | x \\| y |"
+LIST = "- first\n  - inside the first\n    - and inside that\n- second\n\n  still the second"
+CODE = "```python\n# | a | b |\n#### not a heading\n> [!NOTE] nor a block\n```"
+MARKED = {
+    "NOTE": "Result", "TIP": "Result", "WARNING": "Watch out", "caution": "Watch out",
+    "IMPORTANT": "For you to decide",
+}
+wide = to_discord(WIDE)
+_check("a wide table becomes points", wide.startswith("- **By train, with one change on the way**: 24 euro, or 19 a day before; every"))
+_check("without a dash in it", "\u2014" not in wide)
+_check("a small one a code block, and a pipe in a cell stays", to_discord(SMALL).startswith("```\na") and "x | y" in to_discord(SMALL))
+_check("every marked block starts with its word", all(
+    to_discord(f"> [!{name}]\n> It is so.") == f"> **{word}**\n> It is so." for name, word in MARKED.items()))
+_check("also with the text on the same line", to_discord("> [!NOTE] It is so.") == "> **Result**\n> It is so.")
+_check("another word stays what it was", to_discord("> [!BUG]\n> x") == "> [!BUG]\n> x")
+_check("an ordinary quote too", to_discord("> said\n> so") == "> said\n> so")
+_check("a deep heading is a bold line", to_discord("#### Deep **one** ##\n##### x") == "**Deep one**\n**x**")
+_check("a heading Discord draws stays", to_discord("### Three\n|") == "### Three\n|")
+_check("a list inside a list stays", to_discord(LIST + "\n>") .startswith(LIST))
+_check("nothing changes inside a code block", to_discord(CODE) == CODE and to_discord("~~~\n> [!NOTE]\n~~~") == "~~~\n> [!NOTE]\n~~~")
+_check("nor in one that never closes", to_discord(CODE[:-4]) == CODE[:-4])
+_check("a table in a marked block is drawn as well",
+       to_discord("> [!NOTE]\n" + "\n".join(f"> {line}" for line in SMALL.split("\n"))).startswith("> **Result**\n> ```\n> a"))
+
+parts = [_para(700), "## Which way", WIDE, _para(500), LIST, *(f"> [!{n}]\n> {'word ' * 120}so." for n in MARKED), CODE, SMALL, _para(700)]
+whole = "\n\n".join(parts)
+drawn = to_discord(whole)
+_check("done twice is done once", to_discord(drawn) == drawn)
+out = chunk_message(drawn, 2000)
+_check("it takes several messages", len(out) >= 3 and all(len(c) <= 2000 for c in out))
+_check("no block is cut that fits in one", all(any(to_discord(p) in c for c in out) for p in parts))
+_check("a heading goes with what is under it", any(f"## Which way\n\n{wide}" in c for c in out))
+_check("nothing is lost", "".join("".join(out).split()) == "".join(drawn.split()))
+_check("the safety pass leaves the pieces alone", [apply_discord_safety(c, 2000) for c in out] == out)
+
+long_code = chunk_message("Look:\n\n```json\n" + '{"a": 1}\n' * 500 + "```\n\nDone.", 2000)
+_check("a cut code block keeps its language", all(c.startswith("```json\n") for c in long_code[1:-1]) and len(long_code) >= 3)
+_check("and starts right away, no empty message in front", len(long_code[0]) > 1000)
+long_quote = chunk_message("> [!NOTE]\n" + f"> {'word ' * 30}\n" * 30, 2000)
+_check("a cut quote stays a quote", len(long_quote) >= 3 and all(line.startswith(">") for c in long_quote for line in c.strip().split("\n")))
+long_table = chunk_message("| a | b |\n|---|---|\n" + "| 1 | 2 |\n" * 400, 2000)
+_check("a cut table repeats its first row", all(c.startswith("| a | b |\n|---|---|\n") for c in long_table))
+_prev, dropped = _leading_preview(f"{_para(600)}\n\n{WIDE}\n\n{_para(3000)}", 700)
+_check("the short card stops before a table too", _prev == _para(600) and dropped > 3000)
+exk = format_expanded_result_chunks(inst, whole, first_budget=1900, rest_budget=1900)
+_check("and Expand cuts by the same rule", len(exk) >= 3 and all(any(p in c for c in exk) for p in parts))
 
 print()
 if _failures:

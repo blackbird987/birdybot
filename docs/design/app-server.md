@@ -180,12 +180,31 @@ key. For the buttons see "The two doors for a button".
 12. **`GET /api/v1/sends/{id}` says what became of a message** that got no answer: sent,
     held, or nothing known. The app asks it before it shows "Not sent", so a message that
     did arrive does not stay there. It gives the state and the thread, never the words.
+    While the bot is not ready it says so (503) and never "nothing known": the app would
+    take that for "it never came".
 13. **A held message can be answered in the app** (`POST /api/v1/sends/{id}/answer` with
     `{id, hold, choice}`). The question is the one the card in Discord asks, and whichever
     is answered first settles both (`secret_door.resolve_hold`). It says less than the card:
     nothing of the value, not even its end. A private key is only a choice where it can be one.
     With more than one doubtful value the next question follows, with a new `hold`, so a
     slow second tap cannot answer a question nobody saw.
+14. **`suggested` names the suggested reply a message was made from**, and the message goes only
+    while that one stands (`suggested-reply.md`). Otherwise the answer is `stale`, before
+    anything is posted, and the app asks.
+15. **`remarks` is what the owner said about parts of one answer**: `{answer, items}`, at most
+    20, each a `piece` with a text or a clip. A piece reaches the session as something it
+    wrote itself, so it is never taken on trust: the bot reads the event with that id, in that
+    thread and of kind `result`, takes the known keys out, and takes only a piece that stands
+    in there. Anything else is `stale`, before anything is posted. After that it is cut at 600
+    characters. Pieces, remarks and the owner's other words share the limit of one message.
+    - **The secret door reads the remarks and never the pieces**: those are the session's own
+      words. It takes a list of typed parts and gives that list back, also when it held the
+      message, so a key taken out of one remark leaves the others with their own piece.
+    - **The session gets a line of the bot's, then each piece with `> ` before every line and
+      then the remark** (`Said.remarks`). A directive in a piece is made harmless.
+    - In Discord every line of a piece starts with `mirror.PIECE`, so `mirror.words` leaves
+      them out and nobody reads a piece as the owner's words, in a second message either.
+    - A message with remarks that waits can be cancelled or sent now, not changed.
 
 ## Messages that wait: rules that must hold
 
@@ -361,6 +380,8 @@ What each one may do:
   the answer did not fit on that card (`tldr.md` holds what it may do). Continue anyway comes
   in place of Continue when a check stopped the chain: the check before a release, or one that
   the owner has to do by hand. It is about that check, also when something ran after it.
+- **Where are we?** goes that way too, and is there at any session that rests and has had a
+  turn: below its last answer and in its menu. `tldr.md` holds what it is told and may do.
 - **This got past everything** marks a finished answer in `data/missed.jsonl` (`judge.md`),
   whatever the session is doing, and then asks once what kind of miss it was. It starts
   nothing and posts nothing. The app and Discord find the same mark (`missed.note`), so two
@@ -426,8 +447,43 @@ Each new button is a decision about this paragraph, so it changes with it:
   top of the conversation they could read already. Keys the bot knows are out of the texts, as
   in Discord. A PDF or a zip is handed over as it is. What the owner uploaded cannot be
   fetched, and a file on the bot's machine that was never sent cannot either.
+- **Send by itself** (2026-12-31): what was written on the phone without a connection goes when
+  the app is open again, within the hour, without another tap. Whoever holds the phone could
+  send it anyway, and what the owner wrote for later is theirs to remove.
+- **Where are we?** (2026-12-31): the session tells in a few lines what is done, what is
+  running and what waits for the owner. It can change nothing, and all of it could be read
+  already.
+- **Start fresh** (2026-12-31): they could have a conversation go on in a new one that knows only a
+  summary. Only when it is nearly full and nothing of it is still to come, and until the next
+  message "Go on in the old one" undoes it. After that the old conversation is still there to
+  read, but the session no longer knows it.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
+
+## A message without a connection: rules that must hold
+
+`app/src/lib/outbox.ts`, `not-sent.tsx`. The server's part is rule 3 and 12 of "Sending".
+
+1. **By itself goes only a message that got no answer at all** (`failed` with `unknown`). One
+   that was refused, held or asked about never does: somebody has to look at it.
+2. **First the question what became of it, then the same id again.** The id is what makes it
+   arrive once. The rest of this list only keeps two tries from meeting for nothing.
+3. **There is no state of its own for it.** An older version in another tab throws a message
+   with a state it does not know away, so it stays `failed`, with fields next to it.
+4. **It goes when the browser says it is online, when the page comes in sight, at the first
+   answer of the bot after a failure, and at the check there was already.** A try that fails
+   again waits 15 seconds, twice as long each time, up to 5 minutes.
+5. **One at a time per conversation, in the order they were written.** A new message stands
+   behind one that will still go by itself. One that needs the owner holds nobody up.
+6. **One tab sends it.** It writes an end time next to the message and holds a lock where the
+   browser has one, so another tab does not take "sending" for "failed" halfway.
+7. **After an hour it asks: "Send it now?"** The hour is counted from when it was written, and a
+   clock that went back counts as over. What was right to say may not be right any more.
+8. **By itself it never interrupts.** "Interrupt now" is dropped and the message waits its turn.
+   Changed words for a waiting message go only as that change. When the message is out
+   already, they come back to the field by hand.
+9. New sessions, pictures, files and recordings follow the same rules as long as the device still
+   has every part.
 
 ## Closing with Undo: rules that must hold
 
@@ -804,6 +860,37 @@ events have one, with width and height when they are known, so the app keeps the
    hour. When Discord cannot be reached it is 503, and the app tries again on a tap.
 5. **Reading and shrinking never meet**: see `event-log.md`, "Pictures".
 
+## An answer on the screen: rules that must hold
+
+What a session writes is a stranger's text. The app reads it into its own parts
+(`app/src/lib/remark.ts`, `app/src/components/markdown.tsx`) and never makes HTML from it.
+
+1. **A marked block is looks and nothing else.** `[!IMPORTANT]` is a decision and the only amber
+   one, `[!WARNING]` and `[!CAUTION]` a warning, `[!NOTE]` and `[!TIP]` a result. No list, state,
+   Inbox row or ping is read from one: what waits on the owner is said by the bot (`needs-you.md`).
+2. **An answer folds from 1,500 characters with two headings or more.** A line that is only bold counts
+   as a heading, because most answers so far use those. What stands above the first one is always
+   open, and so is a part with a decision or a warning in it. An answer that begins with a heading
+   keeps its first part open, or there would be nothing to read.
+3. **What is open is kept on the device**, by the id of the event, for the last 100 answers.
+4. **Copy gives the source of the whole answer**, also what is folded.
+5. **Only the server says that a number is a session.** `linked` on a page of a thread holds the
+   ids its texts mention that the app can open, with their names. Nothing else becomes a link.
+6. **Code gets colours from a package that gives parts, not HTML**, loaded when the first block
+   comes along. Over 20,000 characters or in a language it does not know, code stays plain.
+
+### Remarks on parts of it
+
+- **A piece is a block or a point of a list, exactly as the session wrote it**: a slice of
+  the text the bot served, by the place the parser gives. Never what the screen shows, because
+  the bot looks the slice up. `app/src/remarks.test.tsx` holds that every slice fits.
+- **A tap only marks.** Nothing is written, and no keyboard comes up. A link, a button, code, a
+  table that scrolls, selected text and a long press stay the browser's. "Reply to a part" under the
+  answer makes a real button of every piece, for a keyboard and a screen reader.
+- **Remarks are a draft of one answer**, kept on the device at every letter. A newer answer
+  leaves them there. Starting on another one asks to send or remove them first.
+- An answer that was edited later, or that came from another machine, has none.
+
 ## Files in a conversation: rules that must hold
 
 `GET /api/v1/threads/{id}/events/{event}/files/{at}`, for what the bot sent that is not a
@@ -973,6 +1060,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - A bot that dies between sending a ping and writing that down sends it once more.
 - Forgetting a device ends its pings on the bot's side at once. The phone gives up its
   address when the app is opened there again.
+- **A message without a connection goes only while the app is open.** Closed, it waits for the
+  next time, and after an hour it asks. When the device lost a picture, file or recording
+  of it, it asks too, because nothing goes without all its parts.
+- More than 20 waiting messages do not go out in one go: the bot refuses the rest for that minute,
+  and a refused one needs a tap.
 - Without any paired device and without Discord nobody can get in: codes live in the
   bot's memory and there is no command on this machine that asks for one yet
   (`own-app.md`, section 5).
@@ -1014,6 +1106,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   shows the message, on home and on the project, and at once when it is opened again or an
   answer to it was refused. It then says "not sent" with the reason and keeps the words,
   the clips and Try again. While no such page is open, nothing tells the owner.
+- A session named in a message from before the event log stays a number, because those
+  messages are not looked through for ids. The same goes for one named only in a card's title.
 - A file the owner sent along cannot be opened from the conversation, only its name is there.
 - The installed apps cannot save a file. Reading and copying a text work there.
 - A PDF, a Word file or a zip a session sends is not looked into, so a key in it is not hidden

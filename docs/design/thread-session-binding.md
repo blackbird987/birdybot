@@ -57,6 +57,12 @@ conversation on disk. Without it the "carry on" that follows would run in a sess
 knows nothing. A run without a conversation binds nothing and its message is sent again.
 See `docs/design/drain-queue.md`, harness `scripts/test_cut_off.py`.
 
+**Starting fresh is the one road that replaces an id on purpose** (`forums.swap_thread_session`,
+`fresh_start.take_over`). It does not loosen anything above: it puts the new id only in the place
+of the one the summary was written in, only for the run started with that summary, and as soon as
+the run has a session. The rules above would lose exactly that turn, because a stop is refused and
+a backfill only fills a gap. See `docs/design/context-overflow.md`, "Starting fresh".
+
 `on_self_wake` distinguishes "thread gone" (drop) from "thread alive but
 sessionless" (dispatch cold, log at WARNING). Lumping them together is what
 made the loss invisible for eight hours.

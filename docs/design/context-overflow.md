@@ -83,3 +83,45 @@ keeping the thread and its Discord history. Before it, the only escape was to
 abandon the thread.
 
 Harness: `python scripts/test_context_overflow.py`
+
+## Starting fresh
+
+`bot/engine/fresh_start.py`, `steps.on_fresh_start`, `InstanceOrigin.FRESH_SUMMARY`. The way out
+before a conversation is full: the old session writes a summary, the owner reads it, and the next
+message starts a new session that knows only that. In the app only. Discord has `/reset`, which is
+the same step without a summary, and it drops one that was waiting.
+
+**When it is offered.** From `models.NEARLY_FULL` (90%) of where the CLI summarizes by itself:
+the window less 33,000 tokens, so from about 150,000 of 200,000. That reserve was measured for a
+window of 200,000 only. The footer in Discord warns from the same mark (`context_fullness`), and
+the size is that of the newest run in that very session, so a new one never starts out full.
+
+1. **Nothing may be left behind.** What still comes to a session comes to its id. So it is refused,
+   with the reason, while anything runs, waits or is planned (`still_to_come.of_session`), a
+   question with buttons is open, a helper is at work, or a branch is not merged. All of it is
+   asked again after the summary, because a summary takes a minute and the thread goes on.
+2. **The thread keeps its old session until the new one exists.** The summary is a record next to
+   `forum_projects`, and dropping that is the whole way back ("Go on in the old one"). A summary
+   that failed, came out empty or was stopped writes no record, so it changes nothing.
+3. **A record counts only while nothing happened after it.** Any later turn in the old session is
+   something the summary leaves out. Runs that are no turn of the conversation do not count.
+4. **The summary is the only briefing,** framed by `config.prime_preamble` with a situation line of
+   its own and fenced: what it says to do is done or void, and only the message below it counts. A
+   cold briefing on top would give the same history twice, the fault of `eb220d2`. Keys and
+   directives are taken out before it is stored and again before it is used.
+5. **As soon as the run says which session it is in, the thread moves,** on its first step and not at
+   its end (`forums.swap_thread_session`). A first turn that is stopped or cut off by a restart then
+   stays in the new session. It replaces exactly the id in the record, and only for the run that was
+   started for it. A run that dies before it has a session leaves the record, so the next message
+   tries again.
+6. **A thread has more than one session then.** Its runs, its branch and its chain carry the older
+   ids, so everything that looks for a thread's work by session goes through `fresh_start.runs`,
+   `current` or `later_ids`. A place that compares ids by itself loses the build of before.
+7. **An older version keeps the key and does nothing with it.** The thread then has the session it
+   had at that moment.
+
+Known limits: a Retry of a first turn that died without a session, after the thread went on in the
+old session anyway, runs by itself and does not take the thread over. Ten earlier sessions are kept
+for each thread.
+
+Harness: `python scripts/test_fresh_start.py`

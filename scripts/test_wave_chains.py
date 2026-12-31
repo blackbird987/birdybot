@@ -369,6 +369,28 @@ async def _restart(how: str, w: World) -> None:
 many(_restart, ("kill_all",), ("systemd",), ("crash",))
 
 
+@case
+async def the_restart_takes_two_hours(w: World) -> None:
+    """The build ends while the bot waits for a restart. The review is for the next bot,
+    and until then nobody has the chain in hand."""
+    await spawn(w, plan(), CHECK, [*BUILD[:-1], ["gate"], BUILD[-1]])
+    await w.hanging()
+    w.runner._draining = True
+    w.open_gate()
+    await w.idle()
+    check("the review is still to do", [c[0] for c in chains(w).values()] == ["review_code"], chains(w))
+    older(w, 50)
+    await sweep(w)
+    nothing_yet(w, "while the bot waits for the restart")
+    await w.stop()
+    (w.dir / "gate").unlink()
+    w.boot()
+    w.cli(STEPS["review_code"], *after("review_code"))
+    await w.resume_chains()
+    await w.idle()
+    with_its_reports(once(w, "Spawn wave complete: 1/1 children back", merged(w)))
+
+
 async def _given_up(how: str, w: World) -> None:
     """Cut off twice in a row, so the chain is over. A bot that stops says so itself, and
     the parent's turn waits for the next one. After a crash only the sweep can see it."""

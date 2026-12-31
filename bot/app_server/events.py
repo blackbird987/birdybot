@@ -34,7 +34,7 @@ NOTHING_NEW = "nothing_new"
 MAX_LIMIT = 500
 # They change what is already there. They are no sign of life in a thread, and
 # a closed one stays closed after them.
-HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse", "changed", "cancelled",
+HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse", "changed", "cancelled", "suggested",
                           NOTHING_NEW})
 _SPOKEN = frozenset({"inbound", "result", "message", "card"})
 # An event of its own for a message in Discord, and not for a change to one.
@@ -301,6 +301,14 @@ class EventReader:
                     found.update(conn.execute(
                         f"SELECT id, body FROM events WHERE id IN ({','.join('?' * len(some))})", some))
         return found
+
+    def answer(self, thread_id: str, event_id: int) -> str | None:
+        """The answer this event is, the way the app got it. None for anything else
+        and for one of another thread."""
+        with self._open() as conn:
+            row = conn.execute("SELECT body FROM events WHERE id = ? AND thread_id = ? AND kind = 'result'",
+                               (event_id, thread_id)).fetchone()
+        return _again(row[0] or "") if row else None
 
     def begin(self, thread_id: str) -> Begin:
         with self._open() as conn:

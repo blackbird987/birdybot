@@ -65,8 +65,8 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   (`tags.py`) never pass the Messenger.
 - **What does pass is already shaped for Discord.** The engine splits results
   with `messenger.chunk_message` before sending (2000-character pieces on
-  Discord, sized after pipe tables are rewritten as code blocks), and collapses long
-  results behind an Expand button. A mirror would receive the pieces, not the
+  Discord, cut between two parts of the answer and sized after tables, marked blocks and deep
+  headings are rewritten for Discord), and collapses long results behind an Expand button. A mirror would receive the pieces, not the
   answer. (`markdown_to_markup` is a passthrough on Discord, so it changes
   nothing.)
 - **The inbound pipeline lives in `bot/discord`.** `on_message` and
@@ -287,8 +287,8 @@ The same drift will hit Discord once the owner moves, and guests stay there
 
 - Session view: no 2000-character splits or truncated titles, collapsible tool
   calls, colored diffs, inline images (**Status: built 2026-12-28**), a fixed mode/effort/model bar.
-- Answers as a headline with folded detail. The 1200-character reply limit
-  exists only because Discord collapses long text.
+- Answers as a headline with folded detail. **Status: built 2026-12-31**, with marked blocks for a
+  result, a warning and a decision (`app-server.md`, "An answer on the screen").
 - Chain pipeline view (plan, check, build, review, verify, merge). Spawn waves
   as a tree.
 - Live peek at a running session (current file and command) with Steer inline.
@@ -327,7 +327,8 @@ The same drift will hit Discord once the owner moves, and guests stay there
   "What comes next" in section 5.
 - Long-press app icon shortcuts ("new session in <repo>") and a home-screen widget.
   Both are possible now that there is an Android app.
-- PC: the same app with 2-3 sessions side by side, syntax highlighting, themes,
+- PC: the same app with 2-3 sessions side by side, syntax highlighting (**Status:
+  built 2026-12-31**, on the phone too), themes,
   keyboard shortcuts.
 
 Dropped on purpose: sharing results with other people, a multi-provider model

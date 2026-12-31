@@ -7,7 +7,7 @@ docs/design/tldr.md, "TL;DR has two shapes".
 from __future__ import annotations
 
 from bot import config
-from bot.claude.types import CODE_CHANGE_TOOLS, PLAN_ORIGINS, Instance, InstanceOrigin, InstanceStatus
+from bot.claude.types import CODE_CHANGE_TOOLS, PLAN_ORIGINS, TELLS_BACK, Instance, InstanceOrigin, InstanceStatus
 from bot.platform.base import ButtonSpec
 from bot.platform.modes import _NEXT_MODE, _WORKFLOW_ORIGINS, mode_name
 
@@ -363,7 +363,7 @@ def action_button_specs(
     host = expand_row if expand_row is not None else branch_row
     if (instance.status == InstanceStatus.COMPLETED
             and instance.origin not in (
-                InstanceOrigin.TLDR, InstanceOrigin.JUDGE,
+                *TELLS_BACK, InstanceOrigin.JUDGE,
                 InstanceOrigin.PLAN_CHECK, InstanceOrigin.PLAN_CHECK_APPLY,
                 InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY,
                 InstanceOrigin.RECAP,
@@ -376,7 +376,7 @@ def action_button_specs(
     if (instance.status == InstanceStatus.COMPLETED
             and instance.session_id
             and instance.origin not in (
-                InstanceOrigin.TLDR, InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY,
+                *TELLS_BACK, InstanceOrigin.PEER_ANSWER, InstanceOrigin.PEER_DELIVERY,
                 InstanceOrigin.RECAP,
             )):
         if host is not None:

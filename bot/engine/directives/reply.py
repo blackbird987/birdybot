@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 from bot.textutil import directive_re
+from bot.engine import fresh_start
 from bot.platform.base import RequestContext
 from bot.engine.directives.common import pair_directives, parse_kv
 
@@ -42,8 +43,9 @@ def _own_child_thread_ids(ctx: RequestContext) -> set[str]:
         return set()
     owned: set[str] = set()
     try:
+        now = fresh_start.current(ctx.store)
         for inst in ctx.store.list_instances(all_=True):
-            if inst.session_id == ctx.session_id:
+            if now(inst.session_id) == now(ctx.session_id):
                 owned.update(inst.spawn_dispatched_thread_ids)
     except Exception:
         log.exception("failed to collect own child thread ids")

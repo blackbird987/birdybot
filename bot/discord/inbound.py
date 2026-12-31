@@ -59,6 +59,8 @@ class Said:
     # For the event log, which holds only their own words.
     typed: str = ""
     spoken: list[str] = field(default_factory=list)
+    # What they said about pieces of an answer. The pieces stand in ``text`` only.
+    remarks: list[str] = field(default_factory=list)
     message_id: str | None = None
     attachments: list[str] = field(default_factory=list)
     # The bot's own copies of the pictures among them, as the log names them.
@@ -76,6 +78,8 @@ class Said:
     not_here: list[str] = field(default_factory=list)  # see ``pending.Own``
     # Stop what runs instead of waiting for it.
     interrupt: bool = False
+    # The ``ctx.source``. Not theirs when they sent a suggested reply as it stood.
+    source: str = "user_message"
 
     @property
     def channel_id(self) -> str:
@@ -84,7 +88,7 @@ class Said:
     @property
     def words(self) -> str:
         """What they typed and spoke, and nothing else."""
-        return "\n\n".join(filter(None, [self.typed, *self.spoken]))
+        return "\n\n".join(filter(None, [self.typed, *self.spoken, *self.remarks]))
 
     @property
     def marked(self) -> str:
@@ -96,7 +100,8 @@ def own_words(said: Said, prompt: str, tweets: str = "") -> pending.Own:
     """Their words apart from the rest of ``prompt``, for a message that waits."""
     # What the bot adds stands around the whole text, so look for that first.
     at, inside = prompt.rfind(said.text), said.text.find(said.marked)
-    found, start = at >= 0 and inside >= 0, at + inside
+    # Remarks stand between the pieces they are about, so no new words fit in their place.
+    found, start = at >= 0 and inside >= 0 and not said.remarks, at + inside
     return pending.Own(
         words=said.words,
         marked=said.marked if said.spoken else "",
@@ -208,11 +213,11 @@ async def run_typed(bot: ClaudeBot, said: Said, proj: ForumProject, info: Thread
     ctx = bot._ctx(channel_id, session_id=session_id,
                    repo_name=repo_name, thread_info=info,
                    access_result=said.access,
-                   source="user_message")
+                   source=said.source)
     ctx.user_id = str(said.user_id)
     ctx.user_name = said.user_name
     ctx.pending_image_paths = list(said.image_paths)
-    ctx.has_note = bool(said.note)
+    ctx.has_note = bool(said.note or said.remarks)
     bot._forums.attach_session_callbacks(ctx, info, channel_id)
     log_said(ctx, said, ref=ref_used)
     user_text = text  # preserve before tweet enrichment for title/topic

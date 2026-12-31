@@ -58,6 +58,7 @@ config.VAULT_DIR = TMP / "vault"
 import aiohttp  # noqa: E402
 import aiohttp.web  # noqa: E402
 
+from bot.claude.types import InstanceOrigin  # noqa: E402
 from _app_world import (  # noqa: E402
     DAY,
     HOUR,
@@ -71,6 +72,7 @@ from _app_world import (  # noqa: E402
     iso,
     png,
     with_actions,
+    with_answers,
     with_files,
     with_items,
     with_messages,
@@ -122,7 +124,7 @@ from bot.app_server.pings import Pings  # noqa: E402
 from bot.app_server.push import Pusher  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
-from bot.engine import lifecycle, live_state, owner_marks, snooze, usage_brake, waiting  # noqa: E402
+from bot.engine import lifecycle, live_state, owner_marks, pending, snooze, usage_brake, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
 from bot.store import event_log  # noqa: E402
@@ -951,7 +953,8 @@ async def test_pings_of_the_bot() -> None:
                 [one] = access.devices()
                 check(shown == {tid: [(one.hash, NOW)] * 2} and (status, again) == (200, 304), "a session a device got is one it has on its screen, and nothing else is", shown)
                 await phone.post("push/off", {})
-                check(json.loads((folder / "pings.json").read_text(encoding="utf-8"))["devices"] == {}, "off takes away what it was told")
+                # A look that was going on still writes it, and the next one takes it away.
+                check(await until(lambda: json.loads((folder / "pings.json").read_text(encoding="utf-8"))["devices"] == {}), "off takes away what it was told")
                 before = len(looked)
                 check(await until(lambda: len(looked) > before + 1), "and the looks go on")
             finally:
@@ -1263,6 +1266,11 @@ async def test_sending() -> None:
             for missing in ("message-0000000009", "x"):
                 status, got = await phone.get(f"sends/{missing}")
                 check(status == 404 and got["error"]["code"] == "not_found", f"nothing like {missing}", got)
+            inbox.starting = True
+            status, got = await phone.get("sends/message-0000000009")
+            check(status == 503 and got["error"]["code"] == "unavailable", "a bot that is not ready does not say that it never had one", got)
+            check((await phone.get(f"sends/{one}"))[0] == 200, "and knows those it had")
+            inbox.starting = False
             check((await Phone(server).get(f"sends/{one}"))[0] == 401, "and only for a device that is paired")
 
             print("\nAn answer")
@@ -2539,7 +2547,7 @@ async def test_more_actions() -> None:
 
             what = {name: sorted(await can(name)) for name in ("wait_wake", "wait_watch", "wait_nudge", "act_held", "act_failed", "act_paused", "busy_child", "items_resume")
                     if name in t}
-            check(what.get("wait_wake") == ["build_and_ship", "start_now", "stop_waiting"], "a wake", what)
+            check(what.get("wait_wake") == ["build_and_ship", "start_now", "stop_waiting", "where"], "a wake", what)
             check("resolve" in what["act_failed"] and "continue" in what["act_paused"] and "resume" in what["items_resume"], "a failed merge, a paused chain and a parent", what)
             check(what["busy_child"] == [], "nothing of this while it works", what)
             check("close" in what["items_resume"], "a session can be closed")
@@ -2736,6 +2744,172 @@ async def test_questions() -> None:
             check(status == 200 and got["families"], "and home still works")
 
 
+async def test_nearly_full() -> None:
+    print("\nA conversation that is nearly full")
+    with stage() as (s, t):
+        with_answers(s, t)
+        tid, inbox = t["full"], Postbox(s)
+
+        async def shown(thread: str = tid) -> tuple[dict | None, set[str]]:
+            got = (await world(s)).thread(thread, page())
+            return got["full"], {"fresh_start", "fresh_back"} & got["actions"]["can"].keys()
+
+        check(await shown() == ({"next": "old", "why_not": None}, {"fresh_start"}), "says so, and can start fresh", await shown())
+        check(await shown(t["answer"]) == (None, set()), "one with room says nothing", await shown(t["answer"]))
+        s.live(s.store.get_instance("q-7002"), tid, 5)
+        check(await shown() == (None, set()), "nor while an answer is on its way", await shown())
+        live_state.end("q-7002")
+        s.runner.tracked_ids -= {"q-7002"}
+        waits = s.waits(tid, "Wait, not yet.", 1)
+        check((await shown())[0] is None, "nor while a message waits", await shown())
+        pending.clear(waits.id)
+        wake = s.store.add_wake("Look.", tid, iso(s.now + HOUR), reason="the printer")
+        full, can = await shown()
+        check(full["next"] == "old" and "its timer for the printer" in full["why_not"] and not can, "with something to come it says why not", (full, can))
+        s.store.cancel_wakes(tid)
+        await inbox.act(tid, "fresh-0000000001", "fresh_start", "q-7002")
+        check(await shown() == ({"next": "fresh", "why_not": None}, {"fresh_back"}), "with a summary it says where the next message goes", (await shown(), wake.id))
+        await inbox.act(tid, "fresh-0000000002", "fresh_back", "q-7002")
+        check(await shown() == ({"next": "old", "why_not": None}, {"fresh_start"}), "and back", await shown())
+
+
+async def test_suggested_reply() -> None:
+    print("\nA suggested reply")
+    with stage() as (s, t):
+        with_answers(s, t)
+        tid, said = t["answer"], "Print 200 of them, on last year's paper"
+        reader = EventReader(s.log_file)
+
+        async def shown() -> dict | None:
+            return (await world(s)).thread(tid, reader.page(tid))["suggested"]
+
+        now = {"id": "sug-q-7001", "text": said}
+        check(await shown() == now, "stands with the thread it was offered in", await shown())
+        w = await world(s)
+        check(w.thread(t["parent"], page())["suggested"] is None, "and with no other")
+        lists = json.dumps([w.home(), w.repo("tidebook")], default=str)
+        check(said not in lists, "no list shows it")
+        page_ = w.thread(tid, reader.page(tid))
+        check(all(e["body"] != said for e in page_["events"] if e["kind"] != "suggested"), "nor does the conversation")
+
+        s.live(s.store.get_instance("q-7001"), tid, 5)
+        check(await shown() is None, "not while an answer is on its way")
+        live_state.end("q-7001")
+        s.runner.tracked_ids -= {"q-7001"}
+        waits = s.waits(tid, "Wait, not yet.", 1)
+        check(await shown() is None, "not while a message waits")
+        pending.clear(waits.id)
+        check(await shown() == now, "it is back when that one was cancelled", await shown())
+
+        clock, inbox = Clock(), Postbox(s)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone, ids = await paired(server), iter(range(1, 1000))
+
+            def body(**more: object) -> dict:
+                clock.now += SENDS_SECS
+                return {"id": f"suggest-{next(ids):09}", "text": said, **more}
+
+            to = f"{tid}/messages"
+            for wrong in (1, True, [now["id"]]):
+                got = await phone.send(to, body(suggested=wrong))
+                check(got[0] == 400, f"refused: {wrong!r}", got)
+            got = await phone.send(to, body(suggested="an-older-one"))
+            check(got[0] == 409 and got[1]["error"]["code"] == "stale" and "moved on" in got[1]["error"]["message"],
+                  "one from before the last answer is not sent", got)
+            check(not inbox.got and await shown() == now, "and changes nothing", inbox.got)
+            clock.now += SENDS_SECS
+            got = await phone.say_with(tid, "suggest-form-0001", how({"suggested": "an-older-one"}), picture(png(2, 2)))
+            check(got[0] == 409 and not inbox.got, "nor with a picture", got)
+            got = await phone.send(to, body(suggested=now["id"]))
+            check(got[0] == 200 and inbox.got[-1] == (tid, said), "the one that stands is", got)
+            check(await shown() is None, "and with that it is gone")
+
+
+async def test_remarks() -> None:
+    print("\nRemarks on pieces of an answer")
+    with stage() as (s, t):
+        with_answers(s, t)
+        tid, long = t["answer"], "A long piece. " * 80
+        body = f"# Tiles\n\n- One\n- Two **bold**\n\n{long}\n\nThe key {KEY} was in here."
+        it = s.say(tid, "result", body, 50)
+        card = s.say(tid, "card", "A card with One in it", 49)
+        elsewhere = s.say(t["parent"], "result", "- One", 48)
+        [served] = [e["body"] for e in EventReader(s.log_file).page(tid).events if e["id"] == it]
+        clock, inbox = Clock(), Postbox(s)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone, ids = await paired(server), iter(range(1, 1000))
+            to = f"{tid}/messages"
+
+            async def send(items: object, *, answer: object = it, text: str = "", **more: object):  # noqa: ANN202
+                clock.now += SENDS_SECS
+                return await phone.send(to, {"id": f"remarks-{next(ids):09}", "text": text,
+                                             "remarks": {"answer": answer, "items": items}} | more)
+
+            one = {"piece": "- One", "text": "Why?"}
+            for label, items in {
+                "no list": one, "none": [], "no piece": [{"text": "x"}], "an empty piece": [{"piece": " ", "text": "x"}],
+                "nothing said": [{"piece": "- One"}], "only spaces": [{"piece": "- One", "text": " \n"}],
+                "typed and said": [one | {"clip": 0}], "a clip and no form": [{"piece": "- One", "clip": 0}],
+                "a clip by a bool": [{"piece": "- One", "clip": False}],
+            }.items():
+                got = await send(items)
+                check(got[0] == 400, f"refused: {label}", got)
+            for wrong in ("41", None, True, 0, 2**63):
+                check((await send([one], answer=wrong))[0] == 400, f"refused: answer {wrong!r}")
+            check((await send([one] * 21))[0] == 413 and (await send([one | {"text": "x" * 6000}] * 3))[0] == 413, "refused: too many, or too long together")
+            for label, answer, piece in (("not in it", it, "- Three"), ("of a card", card, "One"), ("of another session", elsewhere, "- One"),
+                                         ("of nothing", 9_999_999, "- One"), ("with the key that was taken out", it, f"The key {KEY} was in here.")):
+                got = await send([one, {"piece": piece, "text": "x"}], answer=answer)
+                check(got[0] == 409 and got[1]["error"]["code"] == "stale" and "nothing was sent" in got[1]["error"]["message"], f"stale: a piece {label}", got)
+            check(not inbox.got and not inbox.remarks, "none of these reached the session", inbox.got)
+
+            [redacted] = [p for p in served.split("\n\n") if "was in here" in p]
+            same = {"id": "remarks-that-go-in"}
+            got = [await send([one, {"piece": long[:601], "text": "Shorter"}, {"piece": redacted, "text": " Which? "}], **same) for _ in range(2)]
+            check([g[0] for g in got] == [200, 200] and inbox.got == [(tid, "Why?\n\nShorter\n\nWhich?")], "three go as one message, once", (got, inbox.got))
+            pieces = [r.piece for r in inbox.remarks["remarks-that-go-in"].items]
+            check(pieces[0] == "- One" and pieces[1] == long[:600].rstrip() + " (it goes on)" and pieces[2] == redacted, "each with its piece, a long one cut", pieces)
+            check((await send([{"piece": "- Three", "text": "x"}], **same))[0] == 200 and len(inbox.got) == 1, "one that is in already is not compared again")
+
+            async def form(name: str, asked: object, *parts: tuple):  # noqa: ANN202
+                clock.now += SENDS_SECS
+                return await phone.say_with(tid, name, how({"remarks": {"answer": it, "items": asked}}), *parts)
+
+            said = [{"piece": "- Two **bold**", "clip": 1}, one]
+            got = await form("remarks-with-clips1", said, clip(), clip())
+            check(got[0] == 200, "one can be said", got)
+            body = inbox.got[-1][1]
+            check(body == f"{Postbox.HEARD[0]}\n\n{Postbox.HEARD[1]}\n\nWhy?", "a clip that belongs to no remark is their own", body)
+            check((await form("remarks-with-clips2", said, clip()))[0] == 400, "refused: a clip that is not there")
+            check((await form("remarks-with-clips3", [said[0], said[0]], clip(), clip()))[0] == 400, "refused: one clip for two")
+            got = await form("remarks-with-clips4", [{"piece": "- Three", "text": "x"}], clip())
+            check(got[0] == 409, "a piece that is not in it is stale in a form too", got)
+            clock.now += SENDS_SECS
+            waits = s.waits(tid, "Wait, not yet.", 1)
+            got = await phone.send(f"{tid}/waiting/{waits.id}", {"id": "remarks-on-a-change", "text": "", "revision": waits.revision, "remarks": {"answer": it, "items": [one]}})
+            check(got[0] == 400, "new words for one that waits can't be only remarks", got)
+
+
+async def test_named_threads() -> None:
+    print("\nOther threads that an answer names")
+    with stage() as (s, t):
+        with_answers(s, t)
+        here, other, unknown = t["answer"], t["named"], "900000000000000999"
+        reader = EventReader(s.log_file)
+        w = await world(s)
+        check(w.thread(here, reader.page(here))["linked"] == {other: "A cover for the booklet"}, "a number that is a thread has its title")
+        s.say(here, "card", f"<#{t['parent']}>", 5, title="Done", fields=[["Next", f"https://discord.com/channels/1/{t['question']}/5"]],
+              description=f"{unknown} and {here} and 1{other}5 and x{t['closed']}")
+        got = w.thread(here, reader.page(here))["linked"]
+        check(set(got) == {other, t["parent"], t["question"], t["closed"]},
+              "in every text and in each way to write one, but not this thread, an unknown one or part of a longer number", got)
+        s.info(t["closed"])[1].topic = f"The key is {KEY}"
+        check(KEY not in json.dumps((await world(s)).thread(here, reader.page(here))), "and no secret comes along in a title")
+        check(w.thread(t["named"], reader.page(t["named"]))["linked"] == {}, "nothing named, nothing told")
+
+
 async def broken_question(*_a: object) -> None:
     raise RuntimeError(f"a path and a key: {KEY}")
 
@@ -2796,6 +2970,20 @@ async def test_states() -> None:
         check((await world(s))._states[one] == "running", "a run before a question")
         s.runner.tracked_ids -= {"chain:t-70"}
         check((await world(s))._states[t["between"]] == "completed", "a chain that ended is not running")
+
+        # The bot asks the same of a helper (scripts/test_orchestrator_join.py).
+        stopped = s.thread("harbor", "Built, and then the bot restarts", HOUR)
+        s.run(stopped, ago=20 * MIN, id="t-75", origin=InstanceOrigin.BUILD, summary="Built.")
+        sid = s.projects["harbor"].threads[stopped].session_id
+        s.store.set_autopilot_chain(sid, ["verify", "merge"])
+        check((await world(s))._states[stopped] == "completed", "a chain that a crash left as running does not go on")
+        s.runner.is_draining = True
+        w = await world(s)
+        rest = next((x for x in w.home()["resting"] if x["thread_id"] == stopped), None)
+        check(w._states[stopped] == "resting" and rest and (rest["why"], rest["can"]) == ("restart", []),
+              "a chain that stopped for the restart goes on after it", rest)
+        s.runner.is_draining = False
+        check((await world(s))._states[stopped] == "completed", "a restart that is called off starts no chain")
 
         closed = s.thread("harbor", "Closed and opened again", 5 * DAY, turn=5 * DAY, human=5 * DAY)
         s.past(closed, 5 * DAY)
@@ -3861,7 +4049,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -3889,6 +4077,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_pictures(s, t, inbox)
         with_files(s, t, inbox)
         with_older(s, t, inbox)
+        with_answers(s, t)
         inbox.old_secs = 0.8
         access, source = Access(TMP / "serve.json"), s.source(2.0)
         pusher = Pusher(TMP / "key.json", hosts=(pushes.host,), tls=pushes.trusts)
@@ -3906,6 +4095,8 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         print(f"Invented sessions, on this machine only: {(await server.pair()).link}", flush=True)
         print(f"A thread that is running: #/thread/{t['busy_child']}", flush=True)
         print(f"A thread with a question: #/thread/{t['question']}", flush=True)
+        print(f"A long answer with everything in it: #/thread/{t['answer']}", flush=True)
+        print(f"A conversation that is nearly full: #/thread/{t['full']}", flush=True)
         print(f"A thread with pictures: #/thread/{t['pictures']}", flush=True)
         print(f"A thread with files: #/thread/{t['files']}", flush=True)
         print(f"Threads with messages that wait: #/thread/{t['msg_two']} and #/thread/{t['msg_chain']}", flush=True)

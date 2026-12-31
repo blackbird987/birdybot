@@ -18,6 +18,7 @@ from bot.claude.types import (
     Instance, InstanceOrigin,
     InstanceStatus,
 )
+from bot.engine import fresh_start
 from bot.engine.waiting import _NOT_A_TURN
 from bot.textutil import parse_iso_utc
 
@@ -76,8 +77,9 @@ def _find_session_branch_instance(
     if not session_id:
         return None
     pool = store.list_instances(all_=True) if instances is None else instances
+    now = fresh_start.current(store)
     for inst in pool:  # newest-first
-        if inst.session_id != session_id:
+        if now(inst.session_id) != now(session_id):
             continue
         if not (inst.branch and inst.original_branch and inst.worktree_path):
             continue
@@ -112,10 +114,11 @@ def ship_candidates(
     if chained is None:
         chained = set((store.get_all_autopilot_chains() or {}).keys())
     pool = list(store.list_instances(all_=True)) if instances is None else instances
+    now = fresh_start.current(store)
     by_session: dict[str, list[Instance]] = {}
     for inst in pool:  # keeps newest-first within each session
         if inst.session_id:
-            by_session.setdefault(inst.session_id, []).append(inst)
+            by_session.setdefault(now(inst.session_id), []).append(inst)
     out: list[tuple[str, str, Instance, str]] = []
     seen_branches: set[str] = set()
     for tid, sid, topic in threads:
@@ -218,6 +221,21 @@ def branch_offer(
     return BranchOffer(inst, (ready.repo_name or "", ready.branch) in in_flight)
 
 
+def unmerged_branch(session_id: str | None, instances: Sequence[Any], ahead: Callable[..., int | None]) -> Any | None:
+    """The run that holds work of this session that is not merged, whether or not it
+    may be merged now: a paused chain or a run at work owns its branch, and what it
+    built is still not in. Raises when git cannot say it. Runs git, like the two above."""
+    def known(*where: str) -> int:
+        count = ahead(*where)
+        if count is None:
+            raise OSError("git did not say what is on the branch")
+        return count
+
+    found = ship_candidates(None, [("", session_id, "")], is_active=lambda _sid: False, ahead=known,
+                            instances=instances, chained=())
+    return found[0][2] if found else None
+
+
 def _find_mergeable_instance(store, session_id: str | None) -> Instance | None:
     """Find a completed done instance with a branch, for merge-step resume."""
     return (
@@ -242,8 +260,9 @@ def _find_half_merged_instance(store, session_id: str | None) -> Instance | None
     """
     if not session_id:
         return None
+    now = fresh_start.current(store)
     return next((i for i in store.list_instances(all_=True)
-                 if i.session_id == session_id and i.branch and i.original_branch
+                 if now(i.session_id) == now(session_id) and i.branch and i.original_branch
                  and i.repo_path), None)
 
 
@@ -263,8 +282,9 @@ def _find_recoverable_session_predecessor(
     """
     if not session_id or not repo_path:
         return None
+    now = fresh_start.current(store)
     for inst in store.list_instances(all_=True):  # newest-first
-        if inst.session_id != session_id:
+        if now(inst.session_id) != now(session_id):
             continue
         if inst.repo_path != repo_path:
             continue
@@ -362,9 +382,10 @@ def _find_cut_off_build(
 def _newest_build(store, session_id: str | None, repo_path: str | None) -> Instance | None:
     if not session_id or not repo_path:
         return None
+    now = fresh_start.current(store)
     return next((
         i for i in store.list_instances(all_=True)  # newest first
-        if i.session_id == session_id and i.repo_path == repo_path
+        if now(i.session_id) == now(session_id) and i.repo_path == repo_path
         and i.origin == InstanceOrigin.BUILD
     ), None)
 

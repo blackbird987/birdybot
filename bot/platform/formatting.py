@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from bot import config
 from bot.claude.types import Instance, InstanceStatus, Schedule
+from bot.platform.blocks import cut
 from bot.platform.buttons import (  # noqa: F401  -- re-exported
     action_button_specs, expanded_button_specs, merge_failed_banner, merge_failed_button_specs,
     queued_button_specs, resolver_running_button_specs, running_button_specs, stall_button_specs,
@@ -124,9 +125,10 @@ def _render_directive_chip(verb: str, args: str) -> str | None:
     kv = directive_kv(args)
     parts: list[str] = []
 
-    if verb in ("image", "choices"):
+    if verb in ("image", "choices", "suggest"):
         # /choices: the buttons on the card are the visible outcome, and the
-        # prose already names every option.
+        # prose already names every option. /suggest: it stands in the app's
+        # message field and nowhere else.
         return None
     if verb == "wake":
         # Same duration reader the directive parser uses ("3d", "2h 30m",
@@ -463,21 +465,6 @@ def format_inline_meta_line(instance: Instance, session_loc: str) -> str:
     return "-# " + " \u00b7 ".join(bits)
 
 
-def _cut_index(text: str, budget: int) -> int:
-    """Index to split *text* at, preferring a paragraph/line/word boundary.
-
-    Only the back half of the budget is searched: a boundary near the start
-    would technically be "nicer" but yields a near-empty piece and one more
-    message than needed. Falls back to a hard cut at *budget* for text with no
-    break in that window at all (a long token, a base64 blob).
-    """
-    for sep in ("\n\n", "\n", " "):
-        cut = text.rfind(sep, budget // 2, budget)
-        if cut > 0:
-            return cut
-    return budget
-
-
 def close_open_fence(text: str) -> str:
     """Append a closing ``` if *text* ends inside a code block.
 
@@ -504,7 +491,7 @@ def append_footer(text: str, footer: str) -> str:
 
 
 def _leading_preview(text: str, budget: int) -> tuple[str, int]:
-    """First *budget* chars of *text*, cut on a paragraph/line/word boundary.
+    """First *budget* chars of *text*, cut between two blocks where it can be.
 
     Returns (preview, chars_dropped). Unlike ``extract_summary`` this keeps
     MULTIPLE paragraphs -- the collapse card has to stand on its own, and one
@@ -513,8 +500,8 @@ def _leading_preview(text: str, budget: int) -> tuple[str, int]:
     text = text.strip()
     if len(text) <= budget:
         return close_open_fence(text), 0
-    cut = _cut_index(text, budget)
-    return close_open_fence(text[:cut].rstrip()), len(text) - cut
+    shown, rest = cut(text, budget)
+    return close_open_fence(shown.rstrip()), len(rest)
 
 
 def format_result_md(instance: Instance, preview: str | None = None) -> str:
@@ -602,14 +589,7 @@ def format_expanded_result_chunks(
         limit = budget
         if len(chunks) == max_chunks - 1:
             limit = max(1, budget - _CUT_MARKER_ROOM)
-        cut = _cut_index(remaining, limit)
-        piece = remaining[:cut]
-        remaining = remaining[cut:].lstrip('\n')
-        # Keep code fences balanced across the split, and reopen on the far
-        # side so the continuation still renders as code.
-        if piece.count('```') % 2:
-            piece += '\n```'
-            remaining = '```\n' + remaining
+        piece, remaining = cut(remaining, limit, rest_budget)
         chunks.append(piece)
         budget = rest_budget
 

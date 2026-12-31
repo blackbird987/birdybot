@@ -32,7 +32,7 @@ from bot.app_server import capture, offers
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
-    Settings, Start, State, Stayed, ToClose, Who,
+    Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
@@ -40,10 +40,10 @@ from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
+from bot.engine import fresh_start, live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
-from bot.engine.directives import choices
+from bot.engine.directives import choices, suggest
 from bot.engine.plan_usage import AccountUsage
 from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
@@ -68,7 +68,7 @@ class Stage:
         self.store = StateStore(folder / "state.json", folder / "results")
         self.projects: dict[str, ForumProject] = {}
         self.runner = SimpleNamespace(
-            tracked_ids=frozenset(), provider=SimpleNamespace(supports_steer=True),
+            tracked_ids=frozenset(), is_draining=False, pending_reboots=list, provider=SimpleNamespace(supports_steer=True),
             active_instance_for_channel=lambda _tid: None, active_instance_for_session=lambda _sid: None)
         self.history_file = folder / "history.jsonl"
         self.log_file = folder / "events.db"
@@ -182,6 +182,12 @@ class Stage:
             setattr(inst, name, value)
         self.store.update_instance(inst)
         return inst
+
+    def suggest(self, tid: str, run: str, text: str, ago: float) -> str:
+        """The reply an answer suggests, as the end of a real turn leaves it."""
+        self.store.put_suggestion(tid, {"id": f"sug-{run}", "text": text, "run": run, "at": self.now - ago})
+        self.say(tid, "suggested", text, ago, instance_id=run, id=f"sug-{run}")
+        return f"sug-{run}"
 
     def check(self, tid: str, id: str, ago: float, said: str) -> None:  # noqa: A002
         """A wake that looked and found nothing new: its run, and what it leaves in the log."""
@@ -367,6 +373,7 @@ class Postbox:
         self._starting: dict[str, asyncio.Task] = {}
         self._one_act = asyncio.Lock()
         self.stopped = False
+        self.starting = False                  # not connected to Discord yet
         self.act_secs = 0.0                    # how long a merge or discard takes
         self.hears = True
         self.hear_secs = 0.0                   # how long writing out the clips takes
@@ -386,6 +393,7 @@ class Postbox:
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.old_secs = 0.0                                  # how long one page takes
         self.interrupting: set[str] = set()                  # client ids that asked to go first
+        self.remarks: dict[str, Remarks] = {}                # client id -> what came with it
         self.closings: dict[str, tuple[Closed, dict[str, float | None]]] = {}   # and closed_at before
 
     def _check(self, tid: str, client_id: str) -> None:
@@ -410,11 +418,18 @@ class Postbox:
 
     async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False) -> State:
+                  interrupt: bool = False, suggested: str | None = None,
+                  remarks: Remarks | None = None) -> State:
         if (earlier := await self.earlier(tid, client_id)) is not None:
             return earlier
+        now = suggest.offered(self._stage.store, now=self._stage.now).get(tid)
+        if suggested and (now is None or now["id"] != suggested):
+            raise NotSent("stale", "The conversation moved on since you wrote this. Send it now?")
+        suggest.retire(self._stage.store, tid)
         if interrupt:
             self.interrupting.add(client_id)
+        if remarks:
+            self.remarks[client_id] = remarks
         task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures, files))
         task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
         return await asyncio.shield(task)
@@ -468,9 +483,18 @@ class Postbox:
 
     def _sent(self, tid: str, client_id: str, text: str, heard: list[str],
               pictures: Sequence[Picture], files: Sequence[File]) -> State:
+        more: dict = {}
+        about = self.remarks.get(client_id)
+        if about:
+            items = [{"piece": r.piece, "text": r.text} if r.clip is None else
+                     {"piece": r.piece, "text": heard[r.clip], "voice": True} for r in about.items]
+            heard = [words for at, words in enumerate(heard) if at not in {r.clip for r in about.items}]
         said = "\n\n".join(filter(None, (text, *heard)))
+        if about:
+            more["remarks"] = {"answer": about.answer, "text": said, "items": items}
+            said = "\n\n".join(filter(None, (said, *(i["text"] for i in items))))
         mid = self._take(tid, client_id, said)
-        more: dict = {"voice": True} if heard else {}
+        more |= {"voice": True} if heard else {}
         added = [{"name": f"picture-{n}.{p.kind}", "size": len(p.data), "kind": "picture"}
                  for n, p in enumerate(pictures, 1)]
         added += [{"name": f.name, "size": len(f.data), "kind": "file"} for f in files]
@@ -486,7 +510,7 @@ class Postbox:
         if _get_channel_lock(tid).locked():
             entry = self._stage.waits(tid, said, self._stage.ago(), own={
                 "client_id": client_id, "post_ids": [mid], "posted_by_bot": True,
-                "attachments": added})
+                "attachments": added, "fixed": bool(about)})
             if client_id in self.interrupting:
                 self._now(entry.id)
         return SENT
@@ -750,6 +774,17 @@ class Postbox:
         s = self._stage
         file = config.USAGE_QUEUE_FILE
         queue = json.loads(file.read_text(encoding="utf-8")) if file.exists() else []
+        if action == "fresh_back":
+            fresh_start.drop(s.store, tid)
+            s.say(tid, "message", "Back in the old conversation. Your next message goes on in it.", s.ago())
+            return
+        if action == "fresh_start":
+            run = s.run(tid, ago=s.ago(), origin=InstanceOrigin.FRESH_SUMMARY)
+            words = "**Goal**: a table of every tide of next year.\n\n**Done**: all twelve months are checked against last year's."
+            s.say(tid, "result", f"{words}\n\n*The next message here starts a new conversation, with this summary as its background.*", s.ago(),
+                  instance_id=run.id, status="completed", origin=run.origin.value, shape="inline")
+            fresh_start._write(s.store, tid, {"record": {"old": run.session_id, "at": run.created_at, "summary": words}}, persist=False)
+            return
         if action == "close":
             s.store.put_recap(tid, (s.store.get_recap(tid) or {"open_items": [], "posted_at": s.now}) | {"closed_at": iso(s.now)})
             return
@@ -839,7 +874,10 @@ class Postbox:
         return self.at.get(client_id)
 
     def thread_of(self, client_id: str) -> str | None:
-        return self.taken[client_id] if client_id in self.taken else getattr(self._held.get(client_id), "tid", None)
+        tid = self.taken[client_id] if client_id in self.taken else getattr(self._held.get(client_id), "tid", None)
+        if tid is None and self.starting:
+            raise NotSent("unavailable")
+        return tid
 
     async def stop(self) -> None:
         self.stopped = True
@@ -1231,6 +1269,31 @@ def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
     done = old(tid, 3 * HOUR, "session", "The page is there, with the time the moon rises under each day.")
     s.say(tid, "result", "The page is there, with the time the moon rises under each day.", 3 * HOUR,
           message_id=done, status="completed")
+
+
+A_WHOLE_ANSWER = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "texts" / "whole.md"
+
+
+def with_answers(s: Stage, t: dict[str, str]) -> None:
+    """One more project, with an answer that has everything an answer can have."""
+    s.project("tidebook", "The yearly booklet with the tides, on paper.")
+    cover = t["named"] = s.thread("tidebook", "A cover for the booklet", 3 * DAY, turn=2 * DAY, human=2 * DAY)
+    s.say(cover, "result", "The cover has the lighthouse on it now.", 2 * DAY, message_id=s.id_at(2 * DAY), status="completed")
+    tid = t["answer"] = s.thread("tidebook", "Print the booklet", 5 * HOUR, turn=9 * MIN, human=31 * MIN)
+    asked = s.id_at(31 * MIN)
+    s.say(tid, "inbound", "Can it go to the printer?", 31 * MIN, actor="owner", source="user_message", message_id=asked, message_ids=[asked])
+    text = A_WHOLE_ANSWER.read_text(encoding="utf-8").replace("900000000000000301", cover)
+    s.run(tid, ago=9 * MIN, id="q-7001", channel_id=tid, summary="The booklet can go to the printer on Monday.")
+    s.say(tid, "result", text, 9 * MIN, message_id=s.id_at(9 * MIN), instance_id="q-7001", status="completed", origin="direct", shape="inline",
+          meta={"Cost": "$0.7300", "Duration": "4m 12s"})
+    s.suggest(tid, "q-7001", "Print 200 of them, on last year's paper", 9 * MIN)
+
+    full = t["full"] = s.thread("tidebook", "Every tide of next year", 9 * HOUR, turn=2 * HOUR, human=3 * HOUR)
+    s.say(full, "inbound", "Check December as well.", 3 * HOUR, actor="owner", source="user_message", message_id=s.id_at(3 * HOUR))
+    s.run(full, ago=2 * HOUR, id="q-7002", channel_id=full, summary="All twelve months are checked.",
+          context_tokens=158_000, context_model="claude-opus-5-6")
+    s.say(full, "result", "All twelve months are checked. Two tides in December were an hour off, and are right now.", 2 * HOUR,
+          message_id=s.id_at(2 * HOUR), instance_id="q-7002", status="completed", origin="direct", shape="inline")
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:
