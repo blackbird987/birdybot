@@ -322,7 +322,7 @@ def test_inert() -> None:
     for path in [*(ROOT / "bot").rglob("*.py"), *(ROOT / "scripts").glob("*.py")]:
         # The harnesses that start it, each on a temp file.
         if path.name in ("test_event_log.py", "test_drain_queue.py", "test_app_inbox.py", "_app_world.py",
-                         "test_first_post.py", "test_nothing_new.py"):
+                         "test_first_post.py", "test_nothing_new.py", "test_account_login.py"):
             continue
         text = path.read_text(encoding="utf-8")
         if "event_log" not in text:

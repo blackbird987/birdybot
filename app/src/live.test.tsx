@@ -1922,7 +1922,11 @@ describe("putting a session off", () => {
     later();
     pick("When my list is short");
     await home();
-    expect(it.told).toEqual([{ path, id: ID, threads, until: whenShort(NOW).until, when_short: true }]);
+    expect(it.told).toEqual([{ path, id: ID, threads, until: expect.any(Number), when_short: true }]);
+    // The clock goes on while the page opens, so on a busy machine it is a second or so later.
+    const late = (it.told[0] as { until: number }).until - whenShort(NOW).until!;
+    expect(late).toBeGreaterThanOrEqual(0);
+    expect(late).toBeLessThan(10);
     expect(noteText()).toContain(`${TALK.title} comes back when your list is short`);
 
     // Moved to a time of its own, and with Undo it waits for the list again.
