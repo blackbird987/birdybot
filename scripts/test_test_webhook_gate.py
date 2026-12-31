@@ -37,6 +37,8 @@ from bot import test_webhook_gate as gate  # noqa: E402
 from bot.discord import secret_door  # noqa: E402
 from bot.discord.bot import ClaudeBot  # noqa: E402
 from bot.discord.forums import ForumManager  # noqa: E402
+from bot.engine import notices  # noqa: E402
+from bot.store.state import StateStore  # noqa: E402
 
 FAILS: list[str] = []
 CHECKS = 0
@@ -199,6 +201,7 @@ async def test_on_message() -> None:
             user=object(), _in_scope=lambda *_a: True,
             _check_access=lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("access check on a webhook")),
             _notifier=SimpleNamespace(broadcast=broadcast),
+            _store=StateStore(Path(td) / "state.json", Path(td) / "results"),
         )
         fake._report_unarmed_test_webhook = lambda m: ClaudeBot._report_unarmed_test_webhook(fake, m)
 
@@ -208,6 +211,9 @@ async def test_on_message() -> None:
         check(secret not in broadcasts[0] and "rm -rf" not in broadcasts[0],
               "the alert carries none of the message")
         check(broadcasts[0] == gate.ALERT_TEXT, "the alert is the fixed text")
+        kept = list(notices.read(fake._store).values())
+        check(len(kept) == 1 and secret not in repr(kept) and "rm -rf" not in repr(kept),
+              "the app has it once too, and without the message")
 
         await ClaudeBot.on_message(fake, _message("777", secret))
         check(not screened and len(broadcasts) == 1, "a second unarmed message is dropped without a second alert")

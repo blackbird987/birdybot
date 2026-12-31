@@ -144,6 +144,15 @@ class Place:
         """All that must stay as it is when a login does not go through."""
         return self.credentials.read_bytes(), self.credentials.stat().st_mtime_ns, self.settings.read_bytes()
 
+    def runs(self) -> list[int]:
+        """The processes that still have a folder for a login, also one that was ended before it could write its pid."""
+        mark, found = f"CLAUDE_CONFIG_DIR={account_login.root()}/".encode(), []
+        for proc in Path("/proc").iterdir():
+            with contextlib.suppress(OSError):
+                if proc.name.isdigit() and any(x.startswith(mark) for x in (proc / "environ").read_bytes().split(b"\0")):
+                    found.append(int(proc.name))
+        return found
+
     def left(self) -> list[str]:
         root = account_login.root()
         return [p.name for p in root.iterdir()] if root.exists() else []
@@ -238,7 +247,7 @@ async def test_works() -> None:
         check(sorted(p.name for p in it.account.iterdir()) == [".claude.json", ".credentials.json"], "and no copy of the old one is there")
         child = int((it.bin / "child").read_text())
         check(it.left() == [] and not alive(saw["pid"]) and await until(lambda: not alive(child), 3), "no folder and no process stays, not even one it started")
-        await asyncio.sleep(0.4)
+        await until(lambda: not logins._looks, 10)
         check(it.told == [("in", str(it.account))], "a login that holds is not mentioned again")
         login.ended_at -= account_login.KEEP_SECS + 1
         check(logins.current is None, "and after an hour nothing is said of it")
@@ -264,7 +273,7 @@ async def test_refused() -> None:
             before = it.print_()
             got = await tried(it, **how)
             check(got.step == "failed" and says in got.text, f"{label}: refused", (got.step, got.text))
-            check(it.print_() == before and it.told == [] and it.left() == [] and not alive(it.saw()["pid"]),
+            check(it.print_() == before and it.told == [] and it.left() == [] and it.runs() == [],
                   "  and all is as it was", (it.print_() == before, it.told, it.left()))
     with place() as it:
         it.settings.write_text("{}", encoding="utf-8")
@@ -275,6 +284,15 @@ async def test_refused() -> None:
         config.CLAUDE_BINARY = str(it.bin / "not-there")
         got = await tried(it)
         check(got.step == "failed" and it.left() == [], "no CLI: refused, and no folder stays", got.text)
+    with place() as it:
+        # A kill takes a moment to arrive, longer on a busy machine. The folder waits for it.
+        real, order = account_login._remove, []
+        account_login._remove = lambda folder: (order.append(Path(f"/proc/{it.saw()['pid']}").exists()), real(folder))[1]
+        try:
+            got = await tried(it, code="something-else", asks_again=True)
+        finally:
+            account_login._remove = real
+        check(got.step == "failed" and order == [False], "the folder goes only when the CLI is really gone", order)
 
 
 async def test_the_folder_without_a_list() -> None:
@@ -299,7 +317,7 @@ async def test_time() -> None:
         check(not logins.stop("another") and logins.stop(login.id) and login.step == "failed" and login.link is None, "stopped at once")
         check(not logins.stop(login.id), "and once")
         await until(lambda: logins._task.done(), 5)
-        check(it.print_() == before and it.left() == [] and not alive(it.saw()["pid"]), "nothing changed and nothing stays")
+        check(it.print_() == before and it.left() == [] and it.runs() == [], "nothing changed and nothing stays")
         again = logins.start(str(it.account))
         check(again is not None and again.id != login.id and not logins.give_code(login.id, CODE), "another one can start, and the old one gets no code")
         await logins.close()
@@ -317,7 +335,7 @@ async def test_time() -> None:
                 await until(lambda: login.step == "code", 10)
                 logins.give_code(login.id, code)
             got = await ended(logins)
-            check(got.step == "failed" and says in got.text and it.print_() == before and it.left() == [] and not alive(it.saw()["pid"]),
+            check(got.step == "failed" and says in got.text and it.print_() == before and it.left() == [] and it.runs() == [],
                   f"{label}: it ends by itself", got.text)
 
 
@@ -330,7 +348,7 @@ async def test_restart() -> None:
         await until(lambda: login.step == "code", 10)
         started = time.monotonic()
         await logins.close()
-        check(time.monotonic() - started < 2 and it.print_() == before and it.left() == [] and not alive(it.saw()["pid"]),
+        check(time.monotonic() - started < 2 and it.print_() == before and it.left() == [] and it.runs() == [],
               "a stop of the bot ends it quickly, and nothing stays")
     with place() as it:
         # A bot that was killed cleans nothing up. This is what it leaves.
@@ -387,7 +405,7 @@ async def test_comes_back() -> None:
     refreshed = oauth("invented-refresh-third", 1)
     for label, login, back in (("a session that still ran wrote it", None, True), ("it refreshed the old one first", refreshed, True),
                                ("the new one was refreshed", oauth("invented-refresh-fourth", 28), False)):
-        with place() as it, limits(LOOK_AGAIN_SECS=0.3):
+        with place() as it, limits(LOOK_AGAIN_SECS=1.0):
             it.does()
             logins = it.logins()
             started = logins.start(str(it.account))
@@ -395,7 +413,7 @@ async def test_comes_back() -> None:
             logins.give_code(started.id, CODE)
             await until(lambda: started.step == "done", 10)
             it.credentials.write_text(json.dumps({"claudeAiOauth": login} if login else it.old), encoding="utf-8")
-            await asyncio.sleep(0.7)
+            await until(lambda: not logins._looks, 10)
             check((started.step == "failed" and "came back" in started.text) == back and (("back", str(it.account)) in it.told) == back,
                   f"{label}: {'said' if back else 'fine'}", (started.step, it.told))
 

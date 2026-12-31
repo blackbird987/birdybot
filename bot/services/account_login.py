@@ -52,6 +52,7 @@ LIMIT_SECS = 600.0
 LINK_SECS = 45.0
 CHECK_SECS = 60.0
 STATUS_SECS = 30.0
+GONE_SECS = 1.0             # a stop of the bot waits for this too
 LOOK_AGAIN_SECS = 60.0
 # How long the app is told how the last one ended.
 KEEP_SECS = 3600.0
@@ -354,12 +355,10 @@ class AccountLogins:
             # Never half of it: a stop of the bot waits for the thread.
             return await asyncio.shield(asyncio.to_thread(_save, folder, login.account))
         finally:
-            if proc is not None and proc.returncode is None:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)     # a session of its own, so its group is its pid
-                except OSError:
-                    pass
-            await asyncio.shield(asyncio.to_thread(_remove, folder))
+            try:
+                await _gone(proc)
+            finally:
+                await asyncio.shield(asyncio.to_thread(_remove, folder))
 
     async def _talk(self, login: Login, proc: asyncio.subprocess.Process, code: asyncio.Future[str]) -> None:
         """Until the CLI is done with the code."""
@@ -433,13 +432,27 @@ class AccountLogins:
         except (TimeoutError, ValueError):
             raise Failed(_BROKE) from None
         finally:
-            if proc.returncode is None:
-                proc.kill()
+            await _gone(proc)
         new = await asyncio.to_thread(_identity, folder / ".claude.json")
         if not isinstance(status, dict) or status.get("loggedIn") is not True or new is None:
             raise Failed(_BROKE)
         if not _same(known, new):
             raise Failed(_OTHER)
+
+
+async def _gone(proc: asyncio.subprocess.Process | None) -> None:
+    """End it, and wait until it is: a killed process can live on for a moment, and write in the folder that goes next."""
+    if proc is None or proc.returncode is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)     # a session of its own, so its group is its pid
+    except OSError:
+        pass
+    try:
+        async with asyncio.timeout(GONE_SECS):
+            await proc.wait()
+    except TimeoutError:
+        log.warning("Sign-in: the CLI did not end after it was killed")
 
 
 def _credentials(account: str) -> Path:
