@@ -1,7 +1,7 @@
 import type {
   AccountActionRequest, AccountsResponse, ActionRequest, ArchivePage, BotSettings, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
+  NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, RestartRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
   RepoResponse, SayRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
@@ -141,7 +141,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     path: string,
     body:
       | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | PutOffRequest | SettingsRequest | StartRequest
-      | ChangeRequest | CloseRequest | UndoCloseRequest | PinRequest | NameRequest,
+      | ChangeRequest | CloseRequest | UndoCloseRequest | PinRequest | NameRequest | RestartRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -324,6 +324,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       aboutAccount: (account, action) => aboutAccounts(`accounts/${account}/action`, { action }),
       signInCode: (signIn, code) => aboutAccounts(`sign-in/${signIn}/code`, { code }),
       stopSignIn: (signIn) => aboutAccounts(`sign-in/${signIn}/stop`, {}),
+      restart: (id) => tell<BotSettings>("settings/restart", { id }),
       outbox,
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { ProjectDeploy, WaitingItem } from "../../contract";
 import { useData } from "../lib/data";
 import { shortAgo } from "../lib/format";
+import { settingsHref } from "../lib/router";
 import { isGoing, Options } from "./acting";
 import { useItemActing } from "./actions";
 import { Drawer } from "./drawer";
@@ -75,9 +76,17 @@ export function DeployDrawer({ deploy }: { deploy: ProjectDeploy }) {
   return (
     <DeployFold deploy={deploy} {...(!deploy.bot && { side: "Waits for you" })}>
       <p className="text-medium">
-        {deploy.bot
-          ? "This is the bot itself. A way to restart it from here comes with the settings."
-          : "This deploy waits for you. It is at the top of this page, with everything it takes along."}
+        {deploy.bot ? (
+          <>
+            This is the bot itself. What is merged runs after a restart, and that is under{" "}
+            <a href={settingsHref()} className="font-semibold text-foreground underline underline-offset-4">
+              Settings
+            </a>
+            .
+          </>
+        ) : (
+          "This deploy waits for you. It is at the top of this page, with everything it takes along."
+        )}
       </p>
     </DeployFold>
   );

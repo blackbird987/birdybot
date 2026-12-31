@@ -781,7 +781,7 @@ describe("a project's own deploy", () => {
 
   it("has no button for the bot itself, nor a second one for a deploy that waits", async () => {
     await visit({ bot: true, label: "Restart", item: null, last: null });
-    await says(/This is the bot itself/);
+    expect((await screen.findByRole("link", { name: "Settings" })).getAttribute("href")).toBe("#/settings");
     expect(screen.getAllByRole("button", { name: /^Restart/ })).toHaveLength(1);
     cleanup();
     await visit({ bot: false, label: "Deploy", item: null, last: null });

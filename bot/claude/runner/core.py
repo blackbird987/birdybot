@@ -14,7 +14,7 @@ from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Awaitable, Callable
+from typing import TYPE_CHECKING, Awaitable, Callable, Literal
 
 if TYPE_CHECKING:
     from bot.store.state import StateStore
@@ -147,6 +147,19 @@ class _SpawnSpec:
     proc: asyncio.subprocess.Process | None = None
     adopt_task: asyncio.Task | None = None
     sandbox_run: sandbox.SandboxRun | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RestartWait:
+    """A restart that was asked for and has not happened yet.
+
+    ``put_off``: work goes on as always, and the next quiet moment is taken.
+    ``holding``: what starts by itself is held until what runs has ended.
+    ``going``: nothing is waited for any more.
+    """
+    state: Literal["put_off", "holding", "going"]
+    since: float        # when it was first asked for
+    until: float        # by then it goes ahead, unless a stop would lose work
 
 
 class RebootResult(enum.Enum):
@@ -1831,6 +1844,11 @@ class ClaudeRunner(
         if not self._active_tasks and not self._processes:
             self._idle_event.set()
             self._maybe_fire_idle_reboot()
+            if self._defer_escalation is not None and not self._reboot_requests:
+                # A session that ends takes up a restart that waits by itself. A
+                # scheduled run does not, and this is the quiet moment it waits for.
+                self._defer_escalation.cancel()
+                self._escalate_deferred_reboot()
 
     @property
     def is_busy(self) -> bool:
@@ -2086,6 +2104,25 @@ class ClaudeRunner(
     def pending_reboots(self) -> list[dict]:
         """Return a copy of pending reboot requests."""
         return list(self._reboot_requests)
+
+    def restart_wait(self) -> RestartWait | None:
+        """The restart that is on its way, for whoever tells about it."""
+        now = time.time()
+        if self.is_stopping or self._reboot_executing:
+            return RestartWait("going", now, now)
+        data = next(iter(self._reboot_requests), None) or reboot_requests.put_off()
+        if not data:
+            return None
+        asked = parse_iso_utc(data.get("first_deferred_at"))
+        since = min(asked.timestamp(), now) if asked else None
+        if not self._reboot_requests:
+            since = now if since is None else since
+            return RestartWait(
+                "put_off", since,
+                since + config.REBOOT_DEFER_GRACE_SECS + config.REBOOT_HOLD_MAX_SECS)
+        held = now - self._held_for()
+        most = config.REBOOT_HOLD_MAX_SECS if self._drain_timer_soft else config.REBOOT_DRAIN_TIMEOUT_SECS
+        return RestartWait("holding", held if since is None else since, held + most)
 
     def clear_reboots(self) -> None:
         """Clear all pending reboot requests and reset draining flag.

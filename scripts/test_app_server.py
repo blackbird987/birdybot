@@ -2203,6 +2203,28 @@ def its_branch(actions: dict) -> dict:
     return {name: actions[name] for name in ("stop", "branch")}
 
 
+async def test_settings_of_the_bot() -> None:
+    print("\nWhat is set for the whole bot, and starting it again")
+    with stage() as (s, t):
+        s.store.set_deploy_state("harbor", DeployState(boot_ref="b", current_ref="b"))
+        inbox = Postbox(s)
+        inbox.works = ("Swipe between weeks",)
+        async with serving(s, inbox=inbox, world_secs=0) as server:
+            stranger, phone = Phone(server), await paired(server)
+            tap = {"id": "restart-00000001"}
+            check((await stranger.get("settings"))[0] == 401 and (await stranger.post("settings/restart", tap))[0] == 401 and inbox.got == [], "only for a device that is let in")
+            bot = (await phone.get("settings"))[1]["bot"]
+            check(bot["restart"] is None and bot["works"] == ["Swipe between weeks"] and bot["newer"]["version"] == "1.5.0", "what runs, what is new and what works", bot)
+            for wrong in ({}, {"id": 5}, {"id": "short"}):
+                check((await phone.post("settings/restart", wrong))[0] == 400, f"not {wrong}")
+            status, after = await phone.post("settings/restart", tap)
+            check(status == 200 and after["bot"]["restart"]["state"] == "holding" and "usage" in after, "asked for, with how it is then", after)
+            await phone.post("settings/restart", tap)
+            check(inbox.got == [("", "restart")], "the same tap is one restart", inbox.got)
+            inbox.stopped = True
+            check((await phone.post("settings/restart", {"id": "restart-00000002"}))[0] == 503, "a bot that is going down says so")
+
+
 async def test_snoozing() -> None:
     print("\nPut off until later: what the pages say")
     with stage() as (s, t):
@@ -4264,7 +4286,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

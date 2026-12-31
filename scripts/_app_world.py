@@ -30,7 +30,7 @@ from unittest import mock
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
-from bot.app_server.bot_settings import BotSettings
+from bot.app_server.bot_settings import BotSelf, BotSettings, Newer, Restart
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
@@ -408,6 +408,8 @@ class Postbox:
         self.file_kinds = self.FILE_KINDS
         self._hearing: dict[str, asyncio.Task] = {}
         self._acts: set[asyncio.Task] = set()
+        self.works: tuple[str, ...] = ()       # what a restart would wait for
+        self.restart_waits: Restart | None = None
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
         self.asked: list[tuple[str, FileRef | str]] = []        # each time it was asked
@@ -882,7 +884,18 @@ class Postbox:
         if self.stopped:
             raise NotSent("unavailable")
         s = self._stage
-        return BotSettings(public_usage(s.usage, datetime.fromtimestamp(s.now, timezone.utc)), None)
+        return BotSettings(
+            public_usage(s.usage, datetime.fromtimestamp(s.now, timezone.utc)), None,
+            BotSelf("1.4.0", s.now - 26 * HOUR, Newer("1.5.0", ("The berth list loads twice as fast",)),
+                    self.restart_waits, self.works, 60, 120))
+
+    async def restart(self, client_id: str) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id not in self.taken:
+            self._take("", client_id, "restart")
+            now = self._stage.now - self._stage.ago()
+            self.restart_waits = self.restart_waits or Restart("holding", now, now + HOUR)
 
     async def accounts(self) -> Accounts:
         if self.stopped:

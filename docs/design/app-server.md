@@ -411,8 +411,8 @@ What each one may do:
   command said, redacted before it is cut, in memory only. A failed one is a notice too
   (`needs-you.md`) and stands until a good one. A deploy whose own check fails afterwards
   counts as failed in both places.
-  **The bot's own project has no such button, and the server refuses it**: its restart goes on
-  after five minutes whatever runs. That comes with the settings.
+  **The bot's own project has no such button, and the server refuses it**: its deploy goes on
+  after five minutes whatever runs. The page points to the restart on Settings, which waits.
 - **Update, Later** (an update of the bot): lands the commit that was shown
   (`peer-link.md`). When the bot has to restart, for this or for its own deploy, the item
   stays `busy`, for at most 5 minutes: whoever comes up answers for itself.
@@ -436,6 +436,9 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Deploy or restart whenever** (2026-12-31): they could run a project's command at any moment
   and as often as they like, not only when merged work waits. They cannot change the command
   there. But a session they start can change a script it calls, and that was so before.
+- **Restart the bot** (2026-12-31): they could make it start again, again and again. It waits
+  for what works, at most about an hour, and what is stopped goes on after the start, so it costs
+  time and no work. Updating the bot restarted it already.
 - **Close, also many at once** (2026-12-30): they could empty the owner's list in one go, up
   to 400 sessions. Nothing is lost by it: a closed session is in the archive of its project,
   its work is untouched, one with a branch stays open, Undo works for a minute, and a word
@@ -662,6 +665,16 @@ and with nothing awaited, so all of it is of one moment.
 1. **Opening it fetches nothing.** Usage is the reading the bot has, with its age when it is
    not of now. The sentence under it is in `plan-usage.md`.
 2. **No dollars.** They are made up on a subscription.
+3. **What changes something answers with the whole page as it is after that**, so what the
+   server says wins on every device. A value is set and not switched over, so the same request
+   twice is the same. What may happen only once has an id (rule 2 of the two doors).
+4. **A restart from here is never forced** (`POST /settings/restart`). It is
+   `runner.request_reboot` without a channel, and `runner.restart_wait` is what the page says
+   about it, also when a session asked. A second tap joins the one that waits. `/reboot`, the
+   Reboot button and the bot's own Deploy do force theirs. The minutes on the page come from the
+   constants. Nothing can call a restart off, and the page says that before the tap.
+5. **The page expects no answer only once the bot is about to stop** (`going`). A restart that
+   waits can take an hour, and no answer in that hour is something else.
 
 ## Pings: rules that must hold
 

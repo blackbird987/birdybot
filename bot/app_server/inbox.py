@@ -357,6 +357,10 @@ class Inbox(Protocol):
         """Of what the bot knows already: a page that opens fetches nothing."""
         ...
 
+    async def restart(self, client_id: str) -> None:
+        """Start the bot again once nothing works, or join a restart that waits for
+        that. The same id asks for one restart, also after it. Raises ``NotSent``."""
+
     async def accounts(self) -> Accounts:
         ...
 

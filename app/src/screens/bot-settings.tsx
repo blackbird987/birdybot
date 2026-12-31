@@ -1,9 +1,11 @@
 import type { BotSettings } from "../../contract";
+import { BotVersion } from "../components/bot-restart";
 import { BackLink, useHasBack } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { LeadsOn } from "../components/part";
 import { UsageAccount } from "../components/usage";
+import { useChanging } from "../lib/changing";
 import { useBotSettings, useData } from "../lib/data";
 import { accountsHref, devicesHref } from "../lib/router";
 import { cn } from "../lib/utils";
@@ -26,12 +28,16 @@ function UsagePart({ now: { usage, usage_note } }: { now: BotSettings }) {
   );
 }
 
-function Parts({ now }: { now: BotSettings }) {
+function Parts({ now, take }: { now: BotSettings; take: (now: BotSettings) => void }) {
+  const changing = useChanging(take);
   return (
     <>
       <UsagePart now={now} />
       <Section title="The bot" side={null}>
         <Panel className="divided bg-card">
+          <ul>
+            <BotVersion bot={now.bot} changing={changing} />
+          </ul>
           <LeadsOn href={devicesHref()} title="Devices and apps" line="Phones and PCs that are let in, and what pings here." />
           <LeadsOn href={accountsHref()} title="Claude accounts" line="Whether each one works, and signing in again." />
         </Panel>
@@ -42,7 +48,7 @@ function Parts({ now }: { now: BotSettings }) {
 
 /** What is set for the whole bot, a summary per part. What there is more of has a page of its own. */
 export function BotSettingsScreen() {
-  const loaded = useBotSettings();
+  const [loaded, take] = useBotSettings();
   const back = useHasBack();
   useTitle("Settings");
   useScroll(loaded.state === "ready");
@@ -54,7 +60,7 @@ export function BotSettingsScreen() {
         <BackLink />
         <h1 className="text-[1.03125rem] font-semibold tracking-[-0.02em]">Settings</h1>
       </header>
-      <Content loaded={loaded}>{(now) => <Parts now={now} />}</Content>
+      <Content loaded={loaded}>{(now) => <Parts now={now} take={take} />}</Content>
     </main>
   );
 }

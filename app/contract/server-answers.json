@@ -16486,7 +16486,21 @@
     "forecast": "At this pace the week is full on Sunday."
    }
   ],
-  "usage_note": null
+  "usage_note": null,
+  "bot": {
+   "version": "1.4.0",
+   "since": 1799906400.0,
+   "newer": {
+    "version": "1.5.0",
+    "changes": [
+     "The berth list loads twice as fast"
+    ]
+   },
+   "restart": null,
+   "works": [],
+   "longest_min": 60,
+   "background_min": 120
+  }
  },
  "accounts": [
   {

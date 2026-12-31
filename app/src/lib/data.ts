@@ -216,9 +216,16 @@ export function useDevices(): Loaded<DevicesResponse> {
   return usePage("devices", data.devices, data.every?.page ?? null)[0];
 }
 
-export function useBotSettings(): Loaded<BotSettings> {
+/** `take` puts an answer there that came with something you changed. */
+export function useBotSettings(): [Loaded<BotSettings>, take: (now: BotSettings) => void] {
   const data = useData();
-  return usePage("settings", data.settings, data.every?.page ?? null)[0];
+  const [loaded, change, refresh] = usePage("settings", data.settings, data.every?.page ?? null);
+  const take = useCallback((now: BotSettings) => {
+    change(() => now);
+    // An answer that is on its way can be from before that.
+    refresh();
+  }, [change, refresh]);
+  return [loaded, take];
 }
 
 /** Whether a login still goes on, so there is something to wait for. */

@@ -255,6 +255,14 @@ async def _sent_json(request: web.Request, limit: int, *, too_long: str = "That 
     return _json_object(body)
 
 
+def _client_id(asked: dict) -> str:
+    """The app's own id of a tap: with the same one it is done once."""
+    client_id = asked.get("id")
+    if not (isinstance(client_id, str) and _CLIENT_ID.fullmatch(client_id)):
+        raise Refused(400, "bad_request", "Send an id.")
+    return client_id
+
+
 def _json_object(body: bytes) -> dict:
     try:
         value = json.loads(body)
@@ -665,6 +673,7 @@ class Api:
         app.router.add_post("/api/v1/accounts/{id}/action", self.on_account)
         app.router.add_post("/api/v1/sign-in/{id}/code", self.sign_in_code)
         app.router.add_post("/api/v1/sign-in/{id}/stop", self.stop_sign_in)
+        app.router.add_post("/api/v1/settings/restart", self.restart)
         app.router.add_post("/api/v1/push", self.set_push)
         app.router.add_post("/api/v1/push/off", self.end_push)
         app.router.add_post("/api/v1/push/test", self.test_push)
@@ -1147,9 +1156,7 @@ class Api:
 
     async def _send(self, request: web.Request, asked: dict,
                     send: Callable[[str], Awaitable[dict]]) -> web.Response:
-        client_id = asked.get("id")
-        if not (isinstance(client_id, str) and _CLIENT_ID.fullmatch(client_id)):
-            raise Refused(400, "bad_request", "Send an id.")
+        client_id = _client_id(asked)
         try:
             self._access.count_send(request["device"])
         except TooManyTries as exc:
@@ -1302,6 +1309,23 @@ class Api:
         except NotSent as exc:
             raise _no(exc) from None
         return web.json_response(asdict(now), headers={"Cache-Control": "no-store"})
+
+    async def _set(self, request: web.Request, do: Callable[[], Awaitable[None]]) -> web.Response:
+        """Answers how it all is after that, so the page needs no second question."""
+        try:
+            self._access.count_send(request["device"])
+            await do()
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot at once. Wait a moment.", exc.retry_after) from None
+        except NotSent as exc:
+            raise _no(exc) from None
+        finally:
+            self._source.drop()
+        return await self.settings(request)
+
+    async def restart(self, request: web.Request) -> web.Response:
+        client_id = _client_id(await _sent_json(request, PAIR_BYTES))
+        return await self._set(request, lambda: self._inbox.restart(client_id))
 
     # --- Pings ---
 

@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  AccountAction, AccountsResponse, ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, PutOffResponse,
+  AccountAction, AccountsResponse, BotSettings, ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, PutOffResponse,
   SentResponse, SessionAction, StartResponse, ToClose, UndoCloseResponse,
 } from "../../contract";
 import type { Moment } from "./later";
@@ -103,6 +103,8 @@ export interface Login {
   signInCode(signIn: string, code: string): Promise<AccountsResponse>;
   /** Ends a login that goes on. Rejects like `pair`. */
   stopSignIn(signIn: string): Promise<AccountsResponse>;
+  /** Starts the bot again at a quiet moment, and says how its settings are then. `id` and rejecting like with `pick`. */
+  restart(id: string): Promise<BotSettings>;
   /** What you write to a session goes through here, and what starts one. */
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */

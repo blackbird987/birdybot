@@ -4,6 +4,10 @@
 
 ### Added
 - **The app has a page Settings**, from Home where "Devices and apps" was (that is one tap further now). The first part is usage per account, with where the week is going in words: "At this pace the week is full on Thursday." A mark on the bar shows how far the week is, old figures say of when they are, an account that is signed out leads to signing in, and it says so when the weekly brake is near. "Week 61% used" on Home leads there too.
+- **Restart the bot from the app, when it is idle.** Settings says which version runs since when, what is merged and waits for a restart, and what works now. "Restart when idle" waits for a quiet moment, at most about an hour, and what still works then goes on after the start. It says that it waits and until when, also when a session asked for it. A restart that waits can't be called off, there or anywhere else.
+
+### Fixed
+- A restart that waited for a scheduled run goes on right after it, not up to 15 minutes later.
 
 ## v0.102.78, Alerts, deploys and Claude sign-in from the app (2026-12-31)
 

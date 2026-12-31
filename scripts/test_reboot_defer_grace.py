@@ -500,8 +500,70 @@ async def test_notice_only_on_first_deferral() -> None:
         env.close()
 
 
+async def test_goes_on_after_the_last_scheduled_run() -> None:
+    print("the last thing it waited for was a scheduled run: it goes on right then")
+    env = _Env()
+    try:
+        r, fired = _runner()
+        r.begin_task("s-1")
+        r.begin_task("s-2")
+        _check(r.request_reboot({"message": "from the app"}) is RebootResult.DEFERRED, "put off")
+        r.end_task("s-1")
+        await asyncio.sleep(0.02)
+        _check(not fired and env.deferred() is not None, "one still runs: it waits on")
+        r.end_task("s-2")
+        await asyncio.sleep(0.02)
+        _check(fired == ["reboot"], "once, without waiting for the grace")
+        _check(env.deferred() is None and r._defer_escalation is None, "and nothing of the wait is left")
+        r.clear_reboots()
+
+        r, fired = _runner()
+        r.begin_task("q-1")
+        r.end_task("q-1")
+        await asyncio.sleep(0.02)
+        _check(not fired and not r.is_draining, "nobody asked: nothing happens")
+    finally:
+        env.close()
+
+
+async def test_reading_of_the_wait() -> None:
+    print("what is told about a restart that waits")
+    env = _Env()
+    try:
+        r, _ = _runner()
+        _check(r.restart_wait() is None, "none")
+        r.begin_task("q-1")
+        began = datetime.now(timezone.utc) - timedelta(seconds=300)
+        r.request_reboot({"message": "a", "first_deferred_at": _iso(began)})
+        wait = r.restart_wait()
+        _check(wait is not None and wait.state == "put_off", "put off")
+        _check(abs(wait.since - began.timestamp()) < 1, "since it was first asked")
+        _check(wait.until - wait.since == config.REBOOT_DEFER_GRACE_SECS + config.REBOOT_HOLD_MAX_SECS,
+               "and until when at the latest")
+        r.request_reboot({"message": "b"})
+        _check(r.restart_wait() == wait, "a second asker changes neither")
+        r.clear_reboots()
+
+        r, _ = _runner()
+        r.begin_task("q-1")
+        env.deferred() and config.REBOOT_REQUEST_DEFERRED_FILE.unlink()
+        began = datetime.now(timezone.utc) - timedelta(seconds=1000)
+        r.request_reboot({"message": "a", "first_deferred_at": _iso(began)})
+        wait = r.restart_wait()
+        _check(wait.state == "holding" and abs(wait.since - began.timestamp()) < 1, "holding, since the same moment")
+        _check(0 < wait.until - datetime.now(timezone.utc).timestamp() - config.REBOOT_HOLD_MAX_SECS + 1 < 2,
+               "the limit counts from when new work was held")
+        r.end_task("q-1")
+        _check(r.restart_wait().state == "going", "and going once nothing runs")
+        r.clear_reboots()
+    finally:
+        env.close()
+
+
 async def main() -> int:
     for t in (
+        test_goes_on_after_the_last_scheduled_run,
+        test_reading_of_the_wait,
         test_defer_then_redefer_keeps_clock,
         test_grace_spent_drains_softly,
         test_timer_escalates_without_session_end,

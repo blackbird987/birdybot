@@ -398,6 +398,8 @@ IN_THE_APP: dict[str, str] = {
     "/list": "route:home",
     "/history": "route:repos/{name}/archive",
     "/usage": "route:settings",
+    "/status": "route:settings",
+    "/reboot": "route:settings/restart",
     # the devices
     "/app pair": "route:devices",
     "/app devices": "route:devices",
@@ -436,8 +438,6 @@ PLANNED: dict[str, tuple[int, str]] = {
     "/schedule": (7, "schedules"),
     "/quiet": (7, "quiet hours"),
     "/brake": (7, "the weekly brake"),
-    "/status": (7, "version, with restart when idle"),
-    "/reboot": (7, "version, with restart when idle"),
 }
 
 NO_PLAN: dict[str, str] = {

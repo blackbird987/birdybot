@@ -880,6 +880,49 @@ export interface BotSettings {
   usage: Usage[];
   /** What the weekly brake is about to do. */
   usage_note: string | null;
+  bot: BotSelf;
+}
+
+/** The bot itself: what runs, and starting it again. */
+export interface BotSelf {
+  version: string;
+  since: number | null;
+  /** What is merged and only runs after a restart. */
+  newer: NewerVersion | null;
+  /** One that was asked for, here or by a session, and has not happened yet. */
+  restart: RestartWait | null;
+  /** What goes on now, a line each. A restart waits for all of it. */
+  works: string[];
+  /** How many minutes a restart waits for that, at most. What works still is stopped then, and goes on after it. */
+  longest_min: number;
+  /** The same for a job in the background, which can't go on after it. */
+  background_min: number;
+}
+
+export interface NewerVersion {
+  /** Null when it has the number of the one that runs. */
+  version: string | null;
+  changes: string[];
+}
+
+/**
+ * `put_off` waits for a quiet moment while everything goes on. `holding`: what
+ * starts by itself waits too. `going`: it happens now. Nothing calls it off.
+ */
+export interface RestartWait {
+  state: "put_off" | "holding" | "going";
+  since: number;
+  /** It goes ahead by then, unless a job in the background still needs longer. */
+  until: number;
+}
+
+/** `POST settings/restart`: at a quiet moment. One that waits already is joined. */
+export interface RestartRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
 }
 
 /** One of the Claude accounts the bot works with. */
