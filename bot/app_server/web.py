@@ -142,6 +142,11 @@ class Refused(Exception):
         self.status, self.code, self.message, self.retry_after = status, code, message, retry_after
 
 
+def _no(exc: NotSent) -> Refused:
+    status, message = _NOT_SENT[exc.code]
+    return Refused(status, exc.code, exc.message or message)
+
+
 @dataclass(frozen=True)
 class Answer:
     """A body that is ready to go out, made in a worker."""
@@ -1117,7 +1122,10 @@ class Api:
         """What became of something an app sent and lost track of. ``held`` for as
         long as it did not go to its session. The answer has none of its words."""
         client_id = request.match_info["id"]
-        thread_id = self._inbox.thread_of(client_id)
+        try:
+            thread_id = self._inbox.thread_of(client_id)
+        except NotSent as exc:
+            raise _no(exc) from None
         if thread_id is None:
             raise Refused(404, "not_found", "The bot has nothing with this id.")
         at = self._inbox.sent_at(client_id)
@@ -1137,8 +1145,7 @@ class Api:
         try:
             answer = await send(client_id)
         except NotSent as exc:
-            status, message = _NOT_SENT[exc.code]
-            raise Refused(status, exc.code, exc.message or message) from None
+            raise _no(exc) from None
         finally:
             # The page asks again right away and should see what this changed.
             self._source.drop()

@@ -180,6 +180,8 @@ key. For the buttons see "The two doors for a button".
 12. **`GET /api/v1/sends/{id}` says what became of a message** that got no answer: sent,
     held, or nothing known. The app asks it before it shows "Not sent", so a message that
     did arrive does not stay there. It gives the state and the thread, never the words.
+    While the bot is not ready it says so (503) and never "nothing known": the app would
+    take that for "it never came".
 13. **A held message can be answered in the app** (`POST /api/v1/sends/{id}/answer` with
     `{id, hold, choice}`). The question is the one the card in Discord asks, and whichever
     is answered first settles both (`secret_door.resolve_hold`). It says less than the card:
@@ -443,8 +445,36 @@ Each new button is a decision about this paragraph, so it changes with it:
   top of the conversation they could read already. Keys the bot knows are out of the texts, as
   in Discord. A PDF or a zip is handed over as it is. What the owner uploaded cannot be
   fetched, and a file on the bot's machine that was never sent cannot either.
+- **Send by itself** (2026-12-31): what was written on the phone without a connection goes when
+  the app is open again, within the hour, without another tap. Whoever holds the phone could
+  send it anyway, and what the owner wrote for later is theirs to remove.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
+
+## A message without a connection: rules that must hold
+
+`app/src/lib/outbox.ts`, `not-sent.tsx`. The server's part is rule 3 and 12 of "Sending".
+
+1. **By itself goes only a message that got no answer at all** (`failed` with `unknown`). One
+   that was refused, held or asked about never does: somebody has to look at it.
+2. **First the question what became of it, then the same id again.** The id is what makes it
+   arrive once. The rest of this list only keeps two tries from meeting for nothing.
+3. **There is no state of its own for it.** An older version in another tab throws a message
+   with a state it does not know away, so it stays `failed`, with fields next to it.
+4. **It goes when the browser says it is online, when the page comes in sight, at the first
+   answer of the bot after a failure, and at the check there was already.** A try that fails
+   again waits 15 seconds, twice as long each time, up to 5 minutes.
+5. **One at a time per conversation, in the order they were written.** A new message stands
+   behind one that will still go by itself. One that needs the owner holds nobody up.
+6. **One tab sends it.** It writes an end time next to the message and holds a lock where the
+   browser has one, so another tab does not take "sending" for "failed" halfway.
+7. **After an hour it asks: "Send it now?"** The hour is counted from when it was written, and a
+   clock that went back counts as over. What was right to say may not be right any more.
+8. **By itself it never interrupts.** "Interrupt now" is dropped and the message waits its turn.
+   Changed words for a waiting message go only as that change. When the message is out
+   already, they come back to the field by hand.
+9. New sessions, pictures, files and recordings follow the same rules as long as the device still
+   has every part.
 
 ## Closing with Undo: rules that must hold
 
@@ -1021,6 +1051,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - A bot that dies between sending a ping and writing that down sends it once more.
 - Forgetting a device ends its pings on the bot's side at once. The phone gives up its
   address when the app is opened there again.
+- **A message without a connection goes only while the app is open.** Closed, it waits for the
+  next time, and after an hour it asks. When the device lost a picture, file or recording
+  of it, it asks too, because nothing goes without all its parts.
+- More than 20 waiting messages do not go out in one go: the bot refuses the rest for that minute,
+  and a refused one needs a tap.
 - Without any paired device and without Discord nobody can get in: codes live in the
   bot's memory and there is no command on this machine that asks for one yet
   (`own-app.md`, section 5).

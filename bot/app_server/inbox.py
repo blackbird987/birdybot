@@ -301,7 +301,8 @@ class Inbox(Protocol):
     def thread_of(self, client_id: str) -> str | None:
         """The session that what has this id went to, or will go to. Empty while
         that is being opened and for what is about no session, None when nothing
-        with this id is known."""
+        with this id is known. Raises ``NotSent`` instead of that None while
+        nothing could be sent either."""
 
     async def attachment(self, thread_id: str, ref: FileRef) -> bytes | None:
         """A picture or a file out of a message in Discord, or None when it is not there

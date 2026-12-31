@@ -10,8 +10,7 @@ import { createClient, UPLOAD_TIMEOUT } from "./lib/client";
 import { MAX_CLIPS } from "./lib/clips";
 import { DataContext } from "./lib/data";
 import { createDevice, LoginContext } from "./lib/login";
-import { lostClip } from "./lib/outbox";
-import { UNKNOWN } from "./lib/refused";
+import { GOES, lostClip } from "./lib/outbox";
 import { askHref, homeHref, newHref, threadHref } from "./lib/router";
 import { fakeIndexedDB, fakeMicrophone } from "./test-voice";
 
@@ -472,6 +471,8 @@ describe("a session that starts with your voice", () => {
 
 describe("a voice message that did not get out", () => {
   const stuck = () => screen.findByRole("region", { name: "Not sent" });
+  /** Those that go again by themselves. */
+  const notYet = () => screen.findByRole("region", { name: "Not sent yet" });
   const bubble = () => within(screen.getByRole("region", { name: "Sent from here" }));
   const NO_WORDS = "Voice clip 1 has no words in it, so nothing was sent.";
 
@@ -500,7 +501,7 @@ describe("a voice message that did not get out", () => {
     for (const name of ["Remove clip 1", "Remove"]) {
       await clip("words");
       press("Send");
-      await stuck();
+      await notYet();
       await open();
       fireEvent.click(bubble().getByRole("button", { name }));
       expect(screen.queryByRole("region", { name: "Sent from here" })).toBeNull();
@@ -513,13 +514,15 @@ describe("a voice message that did not get out", () => {
     reply = down;
     await clip("words");
     press("Send");
-    expect(within(await stuck()).getByText(UNKNOWN)).toBeTruthy();
-    await enter();
+    expect(within(await notYet()).getByText(GOES)).toBeTruthy();
+    await open();
+    await waitFor(() => expect(bubble().getByText(GOES)).toBeTruthy());
+    const before = uploads.length;
     fate = { body: { state: "sent", at: NOW, thread_id: TALK.id } };
     fireEvent.click(bubble().getByRole("button", { name: "Try again" }));
     await home();
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Not sent" })).toBeNull());
-    expect(uploads).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Not sent/ })).toBeNull());
+    expect(uploads).toHaveLength(before);
   });
 
   it("says so when the phone lost a clip", async () => {
@@ -547,15 +550,17 @@ describe("a voice message that did not get out", () => {
       return end.signal;
     });
     press("Send");
-    const failed = () => screen.queryByRole("region", { name: "Not sent" });
+    const failed = () => screen.queryByRole("region", { name: /^Not sent/ });
     const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
     await wait(31_000);
     expect(uploads).toHaveLength(1);
     expect(failed()).toBeNull();
     await wait(UPLOAD_TIMEOUT - 32_000);
     expect(failed()).toBeNull();
+    // Then it is, and goes again by itself.
     await wait(2_000);
-    expect(failed()).not.toBeNull();
+    expect(uploads).toHaveLength(2);
+    expect(uploads[1]).toEqual(uploads[0]);
   });
 
   it("waits for the one before it", async () => {

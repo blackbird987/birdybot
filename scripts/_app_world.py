@@ -373,6 +373,7 @@ class Postbox:
         self._starting: dict[str, asyncio.Task] = {}
         self._one_act = asyncio.Lock()
         self.stopped = False
+        self.starting = False                  # not connected to Discord yet
         self.act_secs = 0.0                    # how long a merge or discard takes
         self.hears = True
         self.hear_secs = 0.0                   # how long writing out the clips takes
@@ -862,7 +863,10 @@ class Postbox:
         return self.at.get(client_id)
 
     def thread_of(self, client_id: str) -> str | None:
-        return self.taken[client_id] if client_id in self.taken else getattr(self._held.get(client_id), "tid", None)
+        tid = self.taken[client_id] if client_id in self.taken else getattr(self._held.get(client_id), "tid", None)
+        if tid is None and self.starting:
+            raise NotSent("unavailable")
+        return tid
 
     async def stop(self) -> None:
         self.stopped = True

@@ -35,7 +35,8 @@ export function useSentNote(): (to: string, about: About, sent: Promise<Delivere
         });
       say(to, "Starting", "Sent to", starts ? [] : [to]);
       void sent.then(({ to: thread, state }) => {
-        if (state !== "sent") say(thread, "Not sent, for", "Not sent to");
+        if (state === "later") say(thread, "Not sent yet, for", "Not sent yet to");
+        else if (state !== "sent") say(thread, "Not sent, for", "Not sent to");
         else if (thread !== to) say(thread, "Started", "Sent to", [thread]);
       });
     },

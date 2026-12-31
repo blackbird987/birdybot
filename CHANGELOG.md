@@ -7,6 +7,7 @@
 - **A result, a warning and a decision for you stand out in an answer.** Only the decision is amber, like everything else that waits on you.
 - **A session can suggest your next message.** It stands grey in the empty message field, a tap puts it in, and you can change it before you send it. It goes away as soon as anything else happens in that session, and it never sends itself. Discord does not show it.
 - **You can reply to a part of an answer.** Tap a paragraph or a point, type or say your remark, and go on to the next one. They stand under the parts they are about and go as one message, so the session knows which remark belongs where. They stay on your device until you send them. "Reply to a part" under an answer does the same with buttons.
+- **A message you write without a connection goes by itself, and arrives once.** It stands under "Not sent yet" until the app is open and the bot answers. After an hour it asks first, and one the bot refused never goes by itself. The same holds for new sessions, pictures, files and recordings.
 - **Code has colours in the app,** and a session named in an answer is a link that opens it.
 
 ### Changed

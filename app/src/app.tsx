@@ -1,6 +1,7 @@
 import { type ReactNode, use, useCallback, useEffect, useRef, useState } from "react";
 import { GlideScope, PageMotion } from "./components/motion";
 import { NoteScope } from "./components/note";
+import { useGoOn } from "./components/not-sent";
 import { UnknownRoute } from "./components/page";
 import { PickBar, PickScope } from "./components/picking";
 import { Sidebar } from "./components/sidebar";
@@ -143,6 +144,7 @@ function Reader({ route }: { route: Route }) {
   const [pages] = useState<Pages>(() => new Map());
   /** Of what is there on every page. It is never one of the oldest. */
   const [own] = useState(emptyPage);
+  useGoOn();
   return (
     <PagesContext value={pages}>
       <PageContext value={own}>

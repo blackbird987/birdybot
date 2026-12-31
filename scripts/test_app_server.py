@@ -1265,6 +1265,11 @@ async def test_sending() -> None:
             for missing in ("message-0000000009", "x"):
                 status, got = await phone.get(f"sends/{missing}")
                 check(status == 404 and got["error"]["code"] == "not_found", f"nothing like {missing}", got)
+            inbox.starting = True
+            status, got = await phone.get("sends/message-0000000009")
+            check(status == 503 and got["error"]["code"] == "unavailable", "a bot that is not ready does not say that it never had one", got)
+            check((await phone.get(f"sends/{one}"))[0] == 200, "and knows those it had")
+            inbox.starting = False
             check((await Phone(server).get(f"sends/{one}"))[0] == 401, "and only for a device that is paired")
 
             print("\nAn answer")

@@ -60,6 +60,8 @@ export interface Unsent extends About {
   asks: boolean;
   /** What the bot asks while it is held. Null when it can't say that yet. */
   question: HoldQuestion | null;
+  /** While it is being sent: until when another tab leaves it alone. Milliseconds, on this device's clock. */
+  until: number;
 }
 
 /** A message that waits, as it was when its words were changed here. */
@@ -82,7 +84,8 @@ export interface How {
 /** How sending it ended, and the thread it is in by then. */
 export interface Delivered {
   to: string;
-  state: "sent" | "held" | "failed";
+  /** `later`: no answer, and it goes again by itself. */
+  state: "sent" | "held" | "failed" | "later";
 }
 
 /** Pictures and files on their way into a draft. */
@@ -107,14 +110,18 @@ export interface Outbox {
   leaveOut(to: string, id: string, partId: string): void;
   /** What failed or is held, for every thread there is, oldest first. The same list like with `of`. */
   stuck(): readonly Addressed[];
-  /** Asks what became of those that can have arrived all the same. */
+  /** Asks what became of those that can have arrived all the same, and sends the ones again that go by themselves. */
   check(): Promise<void>;
+  /** Sends what goes by itself again. Never rejects, and does nothing when there is nothing to send. */
+  goOn(): Promise<void>;
   /**
    * Answers what the bot asks about one that is held. Rejects when that did not
    * count, and gives null when nothing is asked any more. `tap`: the same one
    * again for another try.
    */
   answer(to: string, id: string, tap: string, choice: HoldChoice): Promise<Delivered | null>;
+  /** The thread of a session that started by itself from the message with this id, only the first time you ask. */
+  startedBy(id: string): string | null;
   /** The threads something was just sent to, or is being sent to. The same list like with `of`. */
   onItsWay(): readonly OnItsWay[];
   /** For what goes to a thread without being a message, like the answer to a question. */
@@ -189,6 +196,40 @@ const DRAFT_FROM = "own-app:draft-from:";
 const PUT_AWAY = "own-app:put-away:";
 /** By then its event would have come. A bot that keeps no log never sends one. */
 const SENT_FOR = 10 * 60_000;
+/** After this a message no longer goes by itself: by then things can be different. */
+const GOES_FOR = 60 * 60_000;
+/** A clock is put right by less than this all the time. */
+const CLOCK_SLACK = 60_000;
+/** How long a tab has a message to itself, and how often it says that it still does. */
+const LEASE = 90_000;
+const RENEW = 30_000;
+/** Between two tries of one that the bot does not get through. Twice as long each time. */
+const REST = 15_000;
+const LONGEST_REST = 5 * 60_000;
+/** What a browser on https keeps, and lets go of when the page dies. */
+const LOCK = "own-app:sending:";
+
+/** What is said about one that goes again by itself. */
+export const GOES = "Goes by itself once there is a connection and the app is open.";
+/** And about one that did for an hour. */
+export const LATE = "You wrote this more than an hour ago, and it was not sent. Send it now?";
+
+const unanswered = ({ state, problem }: Unsent) => state === "failed" && problem === UNKNOWN;
+/** Nobody said no to it, but it is too old to go without asking. A clock that went back can't tell how old it is. */
+export const isLate = (message: Unsent): boolean => {
+  const age = Date.now() - message.at;
+  return unanswered(message) && (age >= GOES_FOR || age < -CLOCK_SLACK);
+};
+/** It is sent again without you. Only one that got no answer: a no of the bot stays a no. */
+export const goesByItself = (message: Unsent): boolean => unanswered(message) && !isLate(message);
+/** What there is to read about one that did not get out. */
+export const problemOf = (message: Unsent): string | null =>
+  goesByItself(message) ? GOES : isLate(message) ? LATE : message.problem;
+/** Whether another try is a new decision, and not the same one again. */
+export const needsYes = (message: Unsent): boolean => message.asks || isLate(message);
+
+/** A screen that starts a session makes another one for every message. */
+const isThread = (to: string) => /^\d+$/.test(to);
 
 /** No `randomUUID`: a browser only has that on https, and this page is plain http. */
 export const newId = (): string =>
@@ -262,6 +303,7 @@ const whole = (message: Unsent): Unsent => ({
   suggested: typeof message.suggested === "string" ? message.suggested : null,
   asks: message.asks === true,
   question: message.question ?? null,
+  until: typeof message.until === "number" ? message.until : 0,
 });
 
 function parse(raw: string | null): unknown {
@@ -352,9 +394,14 @@ export function createOutbox(
     taken.set(sent.threadId, sent);
     tell();
   };
+  /** Whether a tab is still at it. More time than a lease has left comes from a clock that went back. */
+  const isLeased = ({ id, until }: Unsent) => inFlight.has(id) || (until > Date.now() && until <= Date.now() + LEASE + CLOCK_SLACK);
   // From storage every time: another tab can have changed it.
   const load = (to: string) =>
-    messagesIn(storage.read(UNSENT + to)).filter((m) => m.state !== "sent" || Date.now() - m.at < SENT_FOR);
+    messagesIn(storage.read(UNSENT + to))
+      .filter((m) => m.state !== "sent" || Date.now() - m.at < SENT_FOR)
+      // Nobody waits for the answer any more: that page went away.
+      .map((m): Unsent => (m.state === "sending" && !isLeased(m) ? { ...m, state: "failed", problem: UNKNOWN } : m));
   const change = (to: string, next: (list: Unsent[]) => Unsent[]) => {
     const list = next(load(to));
     storage.write(UNSENT + to, list.length > 0 ? JSON.stringify(list) : null);
@@ -378,6 +425,54 @@ export function createOutbox(
     void papers.drop(messages.flatMap((m) => m.files.map((file) => file.id)));
   };
   sweep();
+
+  const locks = (navigator as { locks?: LockManager }).locks;
+  /** What lets go of the lock of a message. */
+  const letGo = new Map<string, () => void>();
+  let renewing: number | undefined;
+  /** Says of everything this page sends until when it does. */
+  const lease = (until: number) => {
+    for (const to of storage.under(UNSENT)) {
+      if (load(to).some((m) => inFlight.has(m.id))) change(to, (list) => list.map((m) => (inFlight.has(m.id) ? { ...m, until } : m)));
+    }
+  };
+  /** Takes a message for this tab. False when another one has it. The bot is the real guard: it takes an id once. */
+  function claim(id: string): Promise<boolean> {
+    inFlight.add(id);
+    renewing ??= window.setInterval(() => lease(Date.now() + LEASE), RENEW);
+    if (!locks) return Promise.resolve(true);
+    return new Promise((given) => {
+      const hold = (lock: Lock | null) => {
+        given(lock !== null);
+        if (lock === null) land(id);
+        else if (inFlight.has(id)) return new Promise<void>((over) => letGo.set(id, over));
+      };
+      locks.request(LOCK + id, { ifAvailable: true }, hold).catch(() => given(true));
+    });
+  }
+  function land(id: string) {
+    inFlight.delete(id);
+    letGo.get(id)?.();
+    letGo.delete(id);
+    if (inFlight.size > 0) return;
+    window.clearInterval(renewing);
+    renewing = undefined;
+  }
+  /** Frees what a tab had that is gone by now, where the browser can tell. */
+  async function release() {
+    const held = await locks?.query().catch(() => null);
+    if (!held?.held) return;
+    const names = new Set(held.held.map(({ name }) => name));
+    // A tab that has just begun may not have its lock yet.
+    const over = (m: Unsent) =>
+      m.state === "sending" && !inFlight.has(m.id) && !names.has(LOCK + m.id) && m.until < Date.now() + LEASE - 5_000;
+    for (const to of storage.under(UNSENT)) {
+      if (load(to).some(over)) change(to, (list) => list.map((m) => (over(m) ? { ...m, state: "failed", problem: UNKNOWN } : m)));
+    }
+  }
+  // The next page then has not to wait for them.
+  window.addEventListener("pagehide", () => lease(0));
+
   window.addEventListener("storage", ({ key }) => {
     const ours = [UNSENT, DRAFT_CLIPS, DRAFT_PICTURES, DRAFT_FILES, DRAFT_REMARKS, DRAFT_SETTINGS];
     if (key !== null && !ours.some((prefix) => key.startsWith(prefix))) return;
@@ -497,9 +592,15 @@ export function createOutbox(
     ].some((file) => file.id === id),
   );
 
+  /** Messages that go by themselves just now, and the threads that were made for those that did. */
+  const alone = new Set<string>();
+  const begun = new Map<string, string>();
+
   /** The bot has it. Gives where it is now. */
-  function arrived(to: string, message: Unsent, { state, at, question, thread_id: thread = to }: Answer): string {
+  function arrived(to: string, message: Unsent, { state, at, question, thread_id }: Answer): string {
     const { id, title, repo } = message;
+    // Empty while the bot is still making the thread.
+    const thread = thread_id || to;
     const now: Unsent = { ...message, state, problem: null, asks: false, question };
     if (state === "sent" && message.rewords) {
       // The message they are for is in the thread already, and says them now.
@@ -513,6 +614,8 @@ export function createOutbox(
     }
     if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? now : m)));
     else {
+      // Before anybody hears that it is gone here.
+      if (alone.has(id)) begun.set(id, thread);
       // First there and then gone here, so it is never in neither.
       change(thread, (list) => [...list.filter((m) => m.id !== id), now]);
       change(to, (list) => list.filter((m) => m.id !== id));
@@ -543,38 +646,160 @@ export function createOutbox(
     return mine;
   }
 
+  /** Not when it is gone by now: its event came before the answer did. */
+  const become = (to: string, id: string, how: Partial<Unsent>) =>
+    change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
+  const sending = (): Partial<Unsent> => ({ state: "sending", problem: null, asks: false, until: Date.now() + LEASE });
+
+  /** Only of one that is claimed. */
   async function deliver(to: string, message: Unsent, again = false): Promise<Delivered> {
     const { id, pictures, files } = message;
-    /** Not when it is gone by now: its event came before the answer did. */
-    const become = (how: Pick<Unsent, "state" | "problem" | "asks"> & Partial<Unsent>) =>
-      change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
-    inFlight.add(id);
-    become({ state: "sending", problem: null, asks: false });
+    become(to, id, { ...sending(), interrupt: message.interrupt });
     try {
       const answer = await (allClips(message).length + pictures.length + files.length > 0
         ? upload(to, message, again)
         : say(to, message, { clips: [], pictures: [], files: [] }));
-      inFlight.delete(id);
+      land(id);
       return { to: arrived(to, message, answer), state: answer.state };
     } catch (error) {
-      inFlight.delete(id);
+      land(id);
       // It answered something that is not the latest any more. Another try is one you decided on, so
       // it goes as words of your own.
       const passed = message.suggested !== null && error instanceof Refused && error.code === "stale";
-      become({ state: "failed", problem: whyNotSent(error), asks: passed, ...(passed && { suggested: null }) });
-      return { to, state: "failed" };
+      const failed = { state: "failed", problem: whyNotSent(error), asks: passed, ...(passed && { suggested: null }) } as const;
+      become(to, id, failed);
+      return { to, state: goesByItself({ ...message, ...failed }) ? "later" : "failed" };
     }
   }
 
+  /** One message at a time for a conversation, in the order you wrote them. */
+  const lines = new Map<string, Promise<unknown>>();
+  const lineOf = (to: string, id: string) => (isThread(to) ? to : id);
+  function inLine<T>(line: string, work: () => Promise<T>): Promise<T> {
+    const before = lines.get(line);
+    const mine = before ? before.then(work) : work();
+    const over = mine.catch(() => {}).then(() => void (lines.get(line) === over && lines.delete(line)));
+    lines.set(line, over);
+    return mine;
+  }
+  /** Those written before it, that it waits for. One that needs you holds up nothing. */
+  const ahead = (to: string, id: string): Unsent[] => {
+    const list = isThread(to) ? load(to) : [];
+    return list.slice(0, list.findIndex((m) => m.id === id)).filter((m) => goesByItself(m) || (m.state === "sending" && !inFlight.has(m.id)));
+  };
+
+  /** By message, when it may be tried again. The bot answered then, only not to this. */
+  const resting = new Map<string, { until: number; next: number }>();
+
+  /** Tries one again that goes by itself. Whether those after it may go. */
+  async function another(to: string, id: string): Promise<boolean> {
+    alone.add(id);
+    try {
+      return await onceAgain(to, id);
+    } finally {
+      alone.delete(id);
+    }
+  }
+  async function onceAgain(to: string, id: string): Promise<boolean> {
+    /** Null while it still is one of those, and otherwise the answer. */
+    const settled = (now: Unsent | undefined) => (now && goesByItself(now) ? null : now?.state !== "sending");
+    const before = settled(load(to).find((m) => m.id === id));
+    if (before !== null) return before;
+    let known: Answer | null;
+    try {
+      known = await find(id);
+    } catch {
+      return false;
+    }
+    const message = load(to).find((m) => m.id === id);
+    const after = settled(message);
+    if (after !== null) return after;
+    if (known) {
+      // It is still busy with it, for example with writing out what you said.
+      if (known.state === "held" && !known.question) return false;
+      arrived(to, message!, known);
+      return true;
+    }
+    if ((resting.get(id)?.until ?? 0) > Date.now() || inFlight.has(id) || !(await claim(id))) return false;
+    // You asked for that a while ago, and it is something else that it does now.
+    const { state } = await deliver(to, { ...message!, interrupt: false });
+    if (state !== "later") {
+      resting.delete(id);
+      return true;
+    }
+    const rest = resting.get(id)?.next ?? REST;
+    resting.set(id, { until: Date.now() + rest, next: Math.min(rest * 2, LONGEST_REST) });
+    return false;
+  }
+
+  /** Sends one you just wrote or tapped, after those that are ahead of it. It is claimed. */
+  async function inTurn(to: string, id: string, again: boolean): Promise<Delivered> {
+    for (const { id: first } of ahead(to, id)) {
+      if (await another(to, first)) continue;
+      land(id);
+      become(to, id, { state: "failed", problem: UNKNOWN });
+      return { to, state: "later" };
+    }
+    const message = load(to).find((m) => m.id === id);
+    if (message) return deliver(to, message, again);
+    land(id);
+    return { to, state: "failed" };
+  }
+
+  /** What was too old at the last look. */
+  let late = "";
+  /** Shows what changed only because time went by. */
+  function freshen() {
+    const now = everything();
+    const old = now.filter(isLate).map(({ id }) => id).join();
+    const dead = now.some((m) => m.state === "sending" && !isLeased(m));
+    if (old === late && !dead) return;
+    late = old;
+    shown.clear();
+    tell();
+  }
+
+  async function sendWaiting() {
+    if (everything().length === 0) return;
+    await release();
+    freshen();
+    const waiting = everything().filter((m) => goesByItself(m) || m.state === "sending");
+    const first = waiting.find(goesByItself);
+    // One question for all of them, so a bot that is away is not asked about each.
+    if (!first || !navigator.onLine || !(await find(first.id).then(() => true, () => false))) return;
+    const by = new Map<string, Addressed[]>();
+    for (const m of waiting) by.set(lineOf(m.to, m.id), [...(by.get(lineOf(m.to, m.id)) ?? []), m]);
+    await Promise.all(
+      [...by].map(async ([line, messages]) => {
+        for (const { to, id } of messages) if (!(await inLine(line, () => another(to, id)))) return;
+      }),
+    );
+  }
+  let going: Promise<void> | null = null;
+  let onceMore = false;
+  /** One round at a time. Asked for during one, there is another after it. */
+  function goOn(): Promise<void> {
+    if (going) {
+      onceMore = true;
+      return going;
+    }
+    going = sendWaiting().catch(() => {}).finally(() => {
+      going = null;
+      if (!onceMore) return;
+      onceMore = false;
+      void goOn();
+    });
+    return going;
+  }
+  window.addEventListener("online", () => {
+    resting.clear();
+    void goOn();
+  });
+  document.addEventListener("visibilitychange", () => void (document.hidden || goOn()));
+
   function of(to: string): readonly Unsent[] {
     let list = shown.get(to);
-    if (!list) {
-      // Nobody is waiting for the answer any more: the page went away meanwhile.
-      list = load(to).map((m) =>
-        m.state === "sending" && !inFlight.has(m.id) ? { ...m, state: "failed", problem: whyNotSent(null) } : m,
-      );
-      shown.set(to, list);
-    }
+    if (!list) shown.set(to, (list = load(to)));
     return list;
   }
   const everything = (): Addressed[] =>
@@ -584,11 +809,12 @@ export function createOutbox(
   function start(to: string, message: Pick<Unsent, "title" | "repo" | "text"> & Partial<Unsent>): Promise<Delivered> {
     const whole: Unsent = {
       clips: [], pictures: [], files: [], remarks: null, settings: {}, interrupt: false, rewords: null, suggested: null, ...message,
-      id: newId(), at: Date.now(), state: "sending", problem: null, asks: false, question: null,
+      id: newId(), at: Date.now(), state: "sending", problem: null, asks: false, question: null, until: Date.now() + LEASE,
     };
-    inFlight.add(whole.id);
+    const { id } = whole;
+    void claim(id);
     change(to, (list) => [...list, whole]);
-    return deliver(to, whole);
+    return inLine(whole.interrupt ? id : lineOf(to, id), () => inTurn(to, id, false));
   }
 
   const isStuck = ({ state }: Unsent) => state === "failed" || state === "held";
@@ -598,8 +824,8 @@ export function createOutbox(
     stuck: () => (stuck ??= everything().filter(isStuck)),
     async check() {
       for (const { to, ...message } of everything()) {
-        const { id, state, problem } = message;
-        if (state !== "held" && !(state === "failed" && problem === UNKNOWN)) continue;
+        const { id, state } = message;
+        if (state !== "held" && !isLate(message)) continue;
         const answer = await find(id).catch(() => undefined);
         // It was sent again or removed while we asked, or nobody answered.
         if (answer === undefined || inFlight.has(id) || !load(to).some((m) => m.id === id)) continue;
@@ -610,7 +836,9 @@ export function createOutbox(
           change(to, (list) => list.map((m) => (m.id === id ? { ...m, state: "failed", problem: LET_GO } : m)));
         }
       }
+      await goOn();
     },
+    goOn,
     async answer(to, id, tap, choice) {
       const message = load(to).find((m) => m.id === id);
       if (!message?.question) return null;
@@ -618,13 +846,18 @@ export function createOutbox(
       if (!load(to).some((m) => m.id === id)) return null;
       return { to: arrived(to, message, answer), state: answer.state };
     },
+    startedBy(id) {
+      const thread = begun.get(id) ?? null;
+      begun.delete(id);
+      return thread;
+    },
     onItsWay: () =>
       (onItsWay ??= [
         ...new Map([
           ...taken,
           // From an ask screen there is no thread yet, so there is nothing to show as working.
           ...everything()
-            .filter((m) => m.state === "sending" && m.rewords === null && /^\d+$/.test(m.to))
+            .filter((m) => m.state === "sending" && m.rewords === null && isThread(m.to))
             .map(({ to, title, repo }) => [to, { threadId: to, title, repo, at: null }] as const),
         ]).values(),
       ]),
@@ -652,7 +885,11 @@ export function createOutbox(
     },
     async retry(to, id) {
       const message = load(to).find((m) => m.id === id);
-      return message && !inFlight.has(id) ? deliver(to, message, true) : { to, state: "failed" };
+      if (!message || message.state === "sending") return { to, state: "failed" };
+      const mine = claim(id);
+      become(to, id, sending());
+      if (!(await mine)) return { to, state: "later" };
+      return inLine(lineOf(to, id), () => inTurn(to, id, true));
     },
     remove(to, ids) {
       const gone = load(to).filter((m) => ids.includes(m.id));

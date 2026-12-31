@@ -498,6 +498,16 @@ async def test_once() -> None:
         again = new_bot(store)
         check(await AppInbox(again).say(T, one, WORDS) == SENT and not again.threads[T].messages, "after a restart it is still known")
         check(AppInbox(again).sent_at(one) == sent, "and from when it is")
+        starting = AppInbox(again)
+        again.is_ready = lambda: False
+        check(starting.thread_of(one) == T, "also before it is connected to Discord")
+        try:
+            got = starting.thread_of(new_id())
+        except NotSent as exc:
+            got = exc.code
+        check(got == "unavailable", "but of another id it does not say that it never came", got)
+        again.is_ready = lambda: True
+        check(starting.thread_of(new_id()) is None, "until it can take one")
 
         store._app_sends = {f"old-{n}": {"thread_id": T, "message_ids": ["1"], "at": time.time() - (91 * 86400 if n < 5 else 0)} for n in range(10)}
         with patched(StateStore, APP_SENDS_MAX=4):

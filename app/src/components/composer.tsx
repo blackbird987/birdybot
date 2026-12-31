@@ -7,11 +7,10 @@ import type { ThreadView } from "../lib/data";
 import { bytes } from "../lib/format";
 import { LoginContext, useOutbox } from "../lib/login";
 import { useHere, useLeave, useSentNote } from "../lib/note";
-import { type About, type Delivered, MAX_CHARS, type Unsent } from "../lib/outbox";
+import { type About, type Delivered, goesByItself, isLate, MAX_CHARS, needsYes, problemOf, type Unsent } from "../lib/outbox";
 import { charsOf, clipsOf } from "../lib/pieces";
 import { projectColor } from "../lib/project";
 import { lossOf } from "../lib/queue";
-import { UNKNOWN } from "../lib/refused";
 import { parseRoute, placeHref, replaceAddress } from "../lib/router";
 import { cn } from "../lib/utils";
 import { Bar, FIELD, useGrowing } from "./bar";
@@ -323,6 +322,14 @@ export function OnTheWay({ to, about, arrived = NONE, waiting = NONE }: {
     const over = all.filter((message) => arrived.has(message.id));
     if (over.length > 0) outbox?.remove(to, over.map((message) => message.id));
   }, [outbox, to, arrived, all]);
+  // A session you started without a connection opens as if you had just sent it, when you are still there.
+  const seen = useRef<readonly string[]>([]);
+  useEffect(() => {
+    const ids = all.map(({ id }) => id);
+    const started = seen.current.filter((id) => !ids.includes(id)).flatMap((id) => outbox?.startedBy(id) ?? []);
+    seen.current = ids;
+    if (started.length > 0 && parseRoute(to).page === "new") replaceAddress(placeHref(started.at(-1)!), "forward");
+  }, [outbox, to, all]);
   const left = all.filter(({ id, rewords }) => !arrived.has(id) && !(rewords && waiting.has(rewords.message)));
   if (!outbox || left.length === 0) return null;
   return (
@@ -402,7 +409,7 @@ function Sending({ to, message, repo, retry, remove, putBack, leaveOut }: {
           {rewords ? (
             <Button onClick={putBack}>Put it back in the field</Button>
           ) : (
-            <Button onClick={retry}>{message.asks ? "Send it now" : "Try again"}</Button>
+            <Button onClick={retry}>{needsYes(message) ? "Send it now" : "Try again"}</Button>
           )}
           <Button variant="ghost" onClick={remove}>
             Remove
@@ -415,17 +422,18 @@ function Sending({ to, message, repo, retry, remove, putBack, leaveOut }: {
 
 /** How far it is, or why it did not get there. */
 export function SendState({ message }: { message: Unsent }) {
-  const { clips, remarks, state, problem } = message;
+  const { clips, remarks, state } = message;
+  const goes = goesByItself(message);
   return (
     <div role="status" className="max-w-full text-[0.8125rem] text-muted-foreground">
       {state === "sending" && (clips.length + clipsOf(remarks).length > 0 ? "Sending, and the bot writes out your voice" : "Sending")}
       {state === "sent" && "Sent"}
       {state === "failed" && (
         <p className="flex items-start gap-1.5 text-medium">
-          <StatusIcon status={statusOf("failed")} hidden className="mt-px size-4" />
+          <StatusIcon status={statusOf(goes ? "queued" : "failed")} hidden className="mt-px size-4" />
           <span className="min-w-0 wrap-anywhere">
-            {problem !== UNKNOWN && <span className="font-semibold text-foreground">Not sent. </span>}
-            {problem}
+            {!goes && !isLate(message) && <span className="font-semibold text-foreground">Not sent. </span>}
+            {problemOf(message)}
           </span>
         </p>
       )}

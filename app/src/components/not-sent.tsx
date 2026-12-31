@@ -2,9 +2,8 @@ import { use, useEffect } from "react";
 import { useData } from "../lib/data";
 import { LoginContext, useOutbox } from "../lib/login";
 import { useSentNote } from "../lib/note";
-import type { Addressed } from "../lib/outbox";
+import { type Addressed, goesByItself, needsYes, problemOf } from "../lib/outbox";
 import type { OnItsWay } from "../lib/overlay";
-import { UNKNOWN } from "../lib/refused";
 import { placeHref } from "../lib/router";
 import { HeldChoices, heldText } from "./held";
 import { More } from "./more";
@@ -26,7 +25,12 @@ export function useStuck(repo?: string): readonly Addressed[] {
 }
 
 /** While somebody looks at them, find out whether they did arrive or were let go. */
-export function useCheck() {
+export const useCheck = () => useAgain("check");
+
+/** As long as the app is open, on any page, what goes by itself is sent again. */
+export const useGoOn = () => useAgain("goOn");
+
+function useAgain(what: "check" | "goOn") {
   const outbox = use(LoginContext)?.outbox;
   const every = useData().every?.page ?? null;
   useEffect(() => {
@@ -35,12 +39,12 @@ export function useCheck() {
     const check = async () => {
       if (asking || document.hidden) return;
       asking = true;
-      await outbox.check().finally(() => (asking = false));
+      await outbox[what]().finally(() => (asking = false));
     };
     void check();
     const timer = window.setInterval(() => void check(), every);
     return () => window.clearInterval(timer);
-  }, [outbox, every]);
+  }, [outbox, every, what]);
 }
 
 /** What was just sent from here, for `layOver`. */
@@ -49,9 +53,9 @@ export const useOnItsWay = (): readonly OnItsWay[] => useOutbox<readonly OnItsWa
 function Stuck({ message }: { message: Addressed }) {
   const outbox = use(LoginContext)?.outbox;
   const note = useSentNote();
-  const { id, to, title, repo, text, clips, pictures, files, remarks, state, problem, asks } = message;
+  const { id, to, title, repo, text, clips, pictures, files, remarks, state } = message;
   const held = state === "held";
-  const status = statusOf(held ? "waiting" : "failed");
+  const status = statusOf(held ? "waiting" : goesByItself(message) ? "queued" : "failed");
   return (
     <li className="px-4 pt-3.5 pb-3">
       <div className="flex items-start gap-3">
@@ -67,7 +71,7 @@ function Stuck({ message }: { message: Addressed }) {
           {files.length > 0 && <FilesLine files={files} />}
           <p className="mt-1.5 flex items-start gap-1.5 text-sm text-medium">
             <StatusIcon status={status} hidden className="mt-[0.1875rem] size-3.5" />
-            <span className="min-w-0 wrap-anywhere">{held ? heldText(message) : (problem ?? UNKNOWN)}</span>
+            <span className="min-w-0 wrap-anywhere">{held ? heldText(message) : problemOf(message)}</span>
           </p>
           {held && <HeldChoices to={to} message={message} className="mt-3" />}
         </div>
@@ -79,7 +83,7 @@ function Stuck({ message }: { message: Addressed }) {
         <a href={placeHref(to)} className={buttonVariants({ variant: "ghost" })}>
           Open
         </a>
-        <Button onClick={() => outbox && note(to, { title, repo }, outbox.retry(to, id))}>{asks ? "Send it now" : "Try again"}</Button>
+        <Button onClick={() => outbox && note(to, { title, repo }, outbox.retry(to, id))}>{needsYes(message) ? "Send it now" : "Try again"}</Button>
       </div>
     </li>
   );
@@ -90,8 +94,10 @@ export const NotSent = ({ messages }: { messages: readonly Addressed[] }) => mes
 
 function AllStuck({ messages }: { messages: readonly Addressed[] }) {
   useCheck();
+  // Red only when there is something for you to do.
+  const waits = messages.every(goesByItself);
   return (
-    <Section title="Not sent" count={messages.length} className="text-fail">
+    <Section title={waits ? "Not sent yet" : "Not sent"} count={messages.length} className={waits ? undefined : "text-fail"}>
       <More name="stuck" items={messages} first={3}>
         {(shown) => (
           <Slide>

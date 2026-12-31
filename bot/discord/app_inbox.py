@@ -278,8 +278,11 @@ class AppInbox(AppClosing):
         if record := self._bot._store.get_app_send(client_id):
             # The key of an item is no thread (``AppActions.item``).
             return "" if ":" in record["thread_id"] else record["thread_id"]
-        send = self._open.get(client_id)
-        return send.thread_id if send else None
+        if send := self._open.get(client_id):
+            return send.thread_id
+        # "Never heard of it" makes the app send it, and the answer to that would be a no.
+        self._check_ready()
+        return None
 
     def question(self, client_id: str) -> Question | None:
         return secret_door.app_question(client_id)

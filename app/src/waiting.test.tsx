@@ -8,7 +8,8 @@ import { App } from "./app";
 import { createClient } from "./lib/client";
 import { DataContext } from "./lib/data";
 import { createDevice, LoginContext } from "./lib/login";
-import { Refused, UNKNOWN } from "./lib/refused";
+import { GOES } from "./lib/outbox";
+import { Refused } from "./lib/refused";
 import { homeHref, threadHref } from "./lib/router";
 
 /** Writing to a session that is at work, and what waits until it is done. */
@@ -31,6 +32,8 @@ let more: (r: ReturnType<typeof recorder>) => void;
 let answer: (path: string, body: Told) => unknown;
 let became: unknown;
 let gone: boolean;
+/** And not to anything else either. */
+let offline: boolean;
 
 const one = (id: string, text: string, own: Partial<WaitingMessage> = {}): WaitingMessage => ({
   id, revision: 0, since: NOW - 120, text, button: null, attachments: [], by: null, client_id: null, message_id: null,
@@ -58,9 +61,9 @@ beforeEach(() => {
   more = () => {};
   answer = sent;
   became = null;
-  gone = false;
+  gone = offline = false;
   vi.stubGlobal("fetch", async (url: URL, init: RequestInit) => {
-    if (gone && init.method === "POST") throw new TypeError("Failed to fetch");
+    if (offline || (gone && init.method === "POST")) throw new TypeError("Failed to fetch");
     const path = url.href.split("/api/v1/")[1]!;
     const reply = (body: unknown, status = 200) =>
       new Response(JSON.stringify(body), { status, headers: { Date: new Date(NOW * 1000).toUTCString() } });
@@ -165,14 +168,24 @@ describe("writing to a session that is at work", () => {
 
   it("asks for the same with another try", async () => {
     await enter();
+    offline = true;
+    write("Stop");
+    tap("Interrupt now");
+    await screen.findByText(GOES);
+    offline = false;
+    tap("Try again");
+    await waitFor(() => expect(told).toEqual([{ path: `${TO}/messages`, id: ID, text: "Stop", interrupt: true }]));
+  });
+
+  it("interrupts nothing when it goes by itself", async () => {
+    await enter();
     gone = true;
     write("Stop");
     tap("Interrupt now");
-    await screen.findByText(UNKNOWN);
+    await screen.findByText(GOES);
     gone = false;
-    await open();
-    tap("Try again");
-    await waitFor(() => expect(told).toEqual([{ path: `${TO}/messages`, id: ID, text: "Stop", interrupt: true }]));
+    act(() => void window.dispatchEvent(new Event("online")));
+    await waitFor(() => expect(told).toEqual([{ path: `${TO}/messages`, id: ID, text: "Stop" }]));
   });
 });
 
@@ -368,7 +381,7 @@ describe("changing what waits", () => {
     await enter();
     gone = true;
     change("New ones");
-    await screen.findByText(UNKNOWN);
+    await screen.findByText(GOES);
     gone = false;
     tap("Try again");
     await waitFor(() => expect(told).toEqual([{ path: `${TO}/waiting/w-1`, id: ID, text: "New ones", revision: 3 }]));

@@ -71,7 +71,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   starting again, so no answer is no surprise, `wide.ts` whether there is room for the sidebar.
   `client.ts` asks the server, `login.ts`
   keeps the token, `outbox.ts` drafts and what is on its way to a session (kept
-  on the phone until the thread shows it), `recorder.ts` records one voice clip,
+  on the phone until the thread shows it, and sent again by itself after no answer), `recorder.ts` records one voice clip,
   `clips.ts` has the limits of clips, `pictures.ts` those of pictures and makes one fit
   before it is sent, `files.ts` says whether the bot can read a file, by the list the bot gives,
   `kept.ts` holds all three in the browser until they are, `overlay.ts` shows a
@@ -169,6 +169,10 @@ Addresses:
 - New words for a waiting message go through the outbox like a message of their own
   (`rewords`), so they survive a reload and a second try is the same request. When they
   come too late they are offered back in the field, never dropped.
+- What got no answer goes again by itself, with the same id and after asking what became of
+  it. The rules are in `docs/design/app-server.md`, "A message without a connection". Never
+  add a state to the outbox: a tab with an older version throws a message away when it does not
+  know its state.
 - `interrupt` in a page decides between one Send button and two. Without that field, from
   an older bot, there is one, and nothing is ever asked to stop what runs.
 - `linked` on a page names the sessions its texts mention. Only an id in there becomes a link:
