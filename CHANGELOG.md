@@ -6,6 +6,7 @@
 - **A copier for the old conversations** (`scripts/older_copy.py`). It copies the words of everything that was said before the event log was there out of Discord, into a file of the bot's own. It only reads, slowly, while the bot goes on working, and can be stopped and run again at any time. Stored keys and the ones in the projects' `.env` files are taken out before anything is written.
 - **Old conversations that were copied open from the bot itself in the app**, so quickly and also when Discord is away. What is not copied comes from Discord as before.
 - **Taking a leaked key out of the event log takes it out of the copied conversations too**, in the same run, and `--message ID` empties one old message. It stays empty when that conversation is copied again. The message in Discord still has to be deleted by hand.
+- **A check of the copied conversations** (`scripts/older_copy.py compare`). It reads 20 of them again from Discord and says, message by message, what differs from the copy and whether that is explained.
 
 ### Fixed
 - An old answer that Discord holds in pieces is shown whole in the app, also when a page of older messages ends in the middle of it. Its first pieces used to look like loose notes.

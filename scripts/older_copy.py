@@ -6,16 +6,19 @@
     python scripts/older_copy.py run --gone-too     # ask once more for threads Discord did not know
     python scripts/older_copy.py state              # how far it is, without asking Discord anything
     python scripts/older_copy.py state --failed     # and the ids of the threads that failed
+    python scripts/older_copy.py compare            # read 20 random threads again and look what differs
 
 It only reads from Discord, at most two requests a second, while the bot goes on
 working. Stop it with Ctrl+C or ``kill`` whenever you want: it ends after the
 page it is on, and the next run goes on there. Being killed for real costs that
 one page.
 
-It prints numbers. No title, no text, and an id only when asked for.
+It prints numbers. No title and no text, and ids only for ``state --failed`` and
+for the messages that ``compare`` finds different.
 
 Exit 0 done, 1 stopped halfway (run it again), 2 refused, with the reason,
-3 done, but some threads failed.
+3 done, but some threads failed. For ``compare`` 0 means that everything is in
+order, and 1 that something is not or that it could not finish.
 
 Design note: docs/design/older-copy.md. Harness: scripts/test_older_copy.py.
 """
@@ -27,6 +30,7 @@ import contextlib
 import http.client
 import json
 import os
+import random
 import re
 import signal
 import sqlite3
@@ -35,6 +39,7 @@ import time
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -431,16 +436,20 @@ def _ends_after_a_page(discord: Discord) -> Iterator[None]:
             signal.signal(s, handler)
 
 
-def _check_me(discord: Discord, writer: Any) -> None:
+def _who(discord: Discord) -> int:
     """The bot's own id. The app can only tell an answer from a guest's words by it."""
     try:
-        me = int(discord.get("/users/@me")["id"])
+        return int(discord.get("/users/@me")["id"])
     except NotAllowed as exc:
         raise Refused(f"Discord does not say who the bot is ({exc}).") from None
     except Trouble as exc:
         raise Stopped(f"Discord does not answer ({exc}). Try later.") from None
     except (KeyError, TypeError, ValueError):
         raise Refused("Discord does not say who the bot is.") from None
+
+
+def _check_me(discord: Discord, writer: Any) -> None:
+    me = _who(discord)
     if writer.me() not in (None, me):
         raise Refused("The copy was made with another bot.")
     writer.set_me(me)
@@ -529,6 +538,203 @@ def say_state(data: Path, *, failed: bool = False) -> int:
     return DONE
 
 
+# --- The comparison -----------------------------------------------------------
+
+LARGEST = 10
+IDS_SHOWN = 10
+# What can happen to a message after it was copied, and needs nothing done.
+_LATER = ("edited since", "deleted in Discord since", "emptied by hand", "author has another name now")
+_KEY = "a key in the copy"
+# Threads where more can go wrong: files, cards somebody made, and texts in pieces.
+_SPECIAL = ("""body LIKE '%"files":[%'""", """body LIKE '%"fields":[%'""", "CASE WHEN json_valid(body) THEN length(json_extract(body, '$.text')) >= 1900 END")
+
+
+def _pick(conn: sqlite3.Connection, threads: Mapping[int, Any], wanted: int, chance: random.Random) -> list[Any]:
+    """A third of the special ones, one of the largest, and the rest from all."""
+    from bot.store import older_store as store
+
+    whole = {id_: row for id_, row in sorted(threads.items()) if row.state == store.COMPLETE}
+    found = [chance.choice(sorted(whole, key=lambda id_: -whole[id_].messages)[:LARGEST])] if whole else []
+    pools = [[id_ for (id_,) in conn.execute(f"SELECT DISTINCT thread_id FROM messages WHERE {where} ORDER BY thread_id")
+              if id_ in whole] for where in _SPECIAL]
+    for at in range(wanted // 3):
+        if left := [id_ for id_ in pools[at % len(pools)] if id_ not in found]:
+            found.append(chance.choice(left))
+    rest = [id_ for id_ in whole if id_ not in found]
+    found += chance.sample(rest, min(len(rest), max(0, wanted - len(found))))
+    return [whole[id_] for id_ in found[:wanted]]
+
+
+def _moment(text: Any) -> float:
+    return datetime.fromisoformat(text).timestamp() if text else 0.0
+
+
+def _plain_differences(raw: Mapping[str, Any], id_: int, form: Mapping[str, Any]) -> Iterator[str]:
+    """Discord's JSON next to what is kept. On purpose without ``older_form``: a
+    mistake in there should not be made here again."""
+    from bot.platform.redact import redact_secrets
+
+    author, kept = raw.get("author") or {}, form.get("author") or {}
+    if abs(_moment(raw["timestamp"]) - ((id_ >> 22) + 1420070400000) / 1000) > 0.002:
+        yield "time"
+    if str(author.get("id")) != kept.get("id") or bool(author.get("bot")) != kept.get("bot", False):
+        yield "author"
+    elif redact_secrets(str(author.get("global_name") or author.get("username") or "")) != kept.get("name", ""):
+        yield "author has another name now"
+    if raw.get("type", 0) != form.get("type"):
+        yield "kind of message"
+    text = str(raw.get("content") or "").encode("utf-8", "replace").decode("utf-8")
+    if redact_secrets(text) != form.get("text", ""):
+        yield "text"
+    if len(raw.get("attachments") or ()) != len(form.get("files") or ()):
+        yield "number of files"
+    if len(raw.get("embeds") or ()) != len(form.get("cards") or ()):
+        yield "number of cards"
+
+
+def _differences(thread: int, there: list[dict], here: list[Any], what: Known, me: int) -> Iterator[tuple[str, int]]:
+    """What differs, and in which message. ``there``: from Discord. ``here``: from the copy."""
+    from bot.discord import older, older_form
+
+    raws = {int(m["id"]): m for m in there}
+    kept = {m.id: m for m in here}
+    yield from (("not in the copy", id_) for id_ in raws.keys() - kept.keys())
+    same = []    # what has to read the same on both roads
+    for id_, mine in sorted(kept.items()):
+        if mine.purged:
+            yield "emptied by hand", id_
+            if mine.body:
+                yield "emptied, and there is something in it", id_
+            continue
+        if older_form.filtered(mine.body) != mine.body:
+            yield _KEY, id_
+        raw = raws.get(id_)
+        if raw is None:
+            yield "deleted in Discord since", id_
+        elif _moment(raw.get("edited_timestamp")) > _moment(mine.body.get("edited")):
+            yield "edited since", id_
+        else:
+            yield from ((kind, id_) for kind in _plain_differences(raw, id_, mine.body))
+            same.append(id_)
+
+    from_app = what.sends | {str(id_): kept[id_].body["sent"] for id_ in same if kept[id_].body.get("sent")}
+    # Who the owner is makes no difference, as long as both sides are told the same.
+    owner = next((int(raws[id_]["author"]["id"]) for id_ in same if not raws[id_]["author"].get("bot")), 0)
+
+    def shown(messages: list[Any]) -> dict[str, Any]:
+        return {m.id: m for m in older.read(messages, me=me, is_owner=lambda id_: id_ == owner, from_app=from_app)}
+
+    left = shown(older_form.as_discord([raws[id_] for id_ in same], thread))
+    right = shown([older_form.message(kept[id_]) for id_ in same])
+    yield from (("what the app shows of it", int(id_)) for id_ in left.keys() | right.keys() if left.get(id_) != right.get(id_))
+
+
+def _whole_thread(discord: Discord, thread: int, before: int) -> list[dict]:
+    found: list[dict] = []
+    while True:
+        page = discord.messages(thread, before)
+        found += page
+        if len(page) < PAGE:
+            return found
+        before = int(page[-1]["id"])
+
+
+def compare(data: Path, token: str | None, *, wanted: int = 20, seed: int | None = None) -> int:
+    from bot.discord.older_form import hide
+    from bot.store import older_store as store
+
+    if not token:
+        raise Refused("DISCORD_BOT_TOKEN is not set in the bot's .env.")
+    state = read_state(data)
+    ready_filter(state)
+    what = known(state, data)
+    seed = random.randrange(1_000_000) if seed is None else seed
+    discord = Discord(token)
+    found: dict[str, list[int]] = {}
+    messages = done = gone = 0
+    ended = None
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(store.only_one(store.lock_path()))
+        except store.InUse:
+            raise Refused("The copier is running, or the purge is. Wait for that one.") from None
+        try:
+            with store.reading(store.path()) as conn:
+                me = store._me(conn)
+                rows = _pick(conn, store._threads(conn), wanted, random.Random(seed))
+        except FileNotFoundError:
+            raise Refused("There is no copy yet.") from None
+        except (store.StoreError, sqlite3.Error) as exc:
+            raise Refused(f"The copy can't be read ({type(exc).__name__}).") from None
+        if not rows:
+            raise Refused("No thread is copied completely yet.")
+        _say(f"{len(rows)} threads with {sum(row.messages for row in rows)} messages, chosen with --seed {seed}.")
+        stack.callback(discord.close)
+        stack.enter_context(_ends_after_a_page(discord))
+        said = _now()
+        try:
+            if _who(discord) != me:
+                raise Refused("The copy was made with another bot.")
+            for row in rows:
+                try:
+                    there = _whole_thread(discord, row.id, row.covered)
+                except NotAllowed as exc:
+                    if exc.status != 404:
+                        raise Stopped(f"Discord does not give a thread any more ({exc}).") from None
+                    gone += 1
+                    continue
+                except Trouble as exc:
+                    raise Stopped(f"Discord does not answer ({exc}). Try later.") from None
+                try:
+                    with store.reading(store.path()) as conn:
+                        here = [store.Stored(id_, json.loads(body), bool(purged)) for id_, body, purged in conn.execute(
+                            "SELECT id, body, purged FROM messages WHERE thread_id = ? AND id < ?", (row.id, row.covered))]
+                    differs = list(_differences(row.id, there, here, what, me))
+                except Exception:
+                    # Not what went wrong: it can hold the text.
+                    differs = [("could not be compared, a whole thread", row.id)]
+                if any(hide(text) != text for text in (row.title, row.project)):
+                    differs.append((_KEY + ", in the title of a thread", row.id))
+                for kind, id_ in differs:
+                    found.setdefault(kind, []).append(id_)
+                done += 1
+                messages += len(there)
+                if _now() - said >= SAY_EVERY_SECS:
+                    said = _now()
+                    _say(f"{done + gone} of {len(rows)} threads, {messages} messages")
+        except Stopped as exc:
+            ended = str(exc)
+    return _say_compared(found, done, messages, gone, ended)
+
+
+def _say_compared(found: Mapping[str, list[int]], done: int, messages: int, gone: int, ended: str | None) -> int:
+    def line(kind: str) -> str:
+        ids = sorted(set(found[kind]))
+        more = f" and {len(ids) - IDS_SHOWN} more" if len(ids) > IDS_SHOWN else ""
+        return f"  {kind}: {len(ids)} ({', '.join(map(str, ids[:IDS_SHOWN]))}{more})"
+
+    if ended:
+        _say(f"{ended} What follows is only about what was compared before that.")
+    _say(f"{done} threads with {messages} messages compared.")
+    if gone:
+        _say(f"{gone} threads are no longer in Discord, so there was nothing to compare them with.")
+    if later := [kind for kind in _LATER if kind in found]:
+        _say("Changed after it was copied, nothing to do:")
+        for kind in later:
+            _say(line(kind))
+    if wrong := sorted(found.keys() - set(_LATER)):
+        _say("NOT in order:")
+        for kind in wrong:
+            _say(line(kind))
+        if any(kind.startswith(_KEY) for kind in wrong):
+            _say("A key may have been stored after the copy was made. The app hides it, but it stands in the file. "
+                 "Take it out with the bot stopped: python scripts/event_log_purge.py --secret NAME")
+    elif done and not ended:
+        _say("In order: nothing else is different.")
+        return DONE
+    return HALFWAY
+
+
 # --- The command --------------------------------------------------------------
 
 
@@ -549,8 +755,13 @@ def command(argv: list[str] | None, data: Path, token: str | None) -> int:
     one.add_argument("--gone-too", action="store_true", help="ask once more for the threads Discord did not know")
     one = does.add_parser("state", help="how far it is, without asking Discord")
     one.add_argument("--failed", action="store_true", help="the ids of the threads that failed, and why")
+    one = does.add_parser("compare", help="read some threads again from Discord and look what differs from the copy")
+    one.add_argument("--threads", type=_whole, default=20, metavar="N", help="how many (20)")
+    one.add_argument("--seed", type=int, metavar="N", help="choose the same ones as a run that printed this")
     args = parser.parse_args(argv)
     try:
+        if args.does == "compare":
+            return compare(data, token, wanted=args.threads, seed=args.seed)
         if args.does == "state":
             return say_state(data, failed=args.failed)
         return run(data, token, limit=args.limit, again=args.again, gone_too=args.gone_too)

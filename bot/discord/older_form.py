@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 from typing import Any
@@ -206,3 +206,12 @@ def message(kept: Stored) -> Any:
         components=[SimpleNamespace(children=[SimpleNamespace(custom_id=item.get("id")) for item in row])
                     for row in form.get("buttons", ())],
         sent=form.get("sent"))
+
+
+def as_discord(raws: Iterable[Mapping[str, Any]], thread_id: int) -> list[discord.Message]:
+    """discord.py's own objects out of Discord's JSON, to compare the two roads. The
+    client is never logged in, so they can't ask or change anything. By one private
+    name of its."""
+    client = discord.Client(intents=discord.Intents.none())
+    channel = client.get_partial_messageable(thread_id)
+    return [discord.Message(state=client._connection, channel=channel, data=raw) for raw in raws]

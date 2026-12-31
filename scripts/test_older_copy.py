@@ -3,7 +3,8 @@
 
 The file itself (``bot/store/older_store.py``), what is kept of a message
 (``bot/discord/older_form.py``), the copier (``scripts/older_copy.py``), the app that
-reads the copy, and taking a message out of it (``scripts/event_log_purge.py``).
+reads the copy, taking a message out of it (``scripts/event_log_purge.py``), and
+the comparison with Discord.
 Discord is an invented one on this machine (``scripts/_older_world.py``), and
 nothing here opens a file of the owner's.
 
@@ -42,7 +43,7 @@ import _older_world as world
 import discord
 import event_log_purge
 import older_copy
-from _older_world import FRIEND, ME, OWNER, as_discord, attachment, button, raw, thread_of
+from _older_world import FRIEND, ME, OWNER, attachment, button, raw, thread_of
 
 from bot import config, keyfiles, vault
 
@@ -58,6 +59,7 @@ from bot.app_server.model import created_at  # noqa: E402
 from bot.app_server.older import Older, Unreachable, id_at  # noqa: E402
 from bot.discord import older, older_form  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
+from bot.discord.older_form import as_discord  # noqa: E402
 from bot.platform.formatting import format_inline_meta_line  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import older_store as store  # noqa: E402
@@ -746,6 +748,9 @@ def test_only_reads() -> None:
     source = Path(older_copy.__file__).read_text(encoding="utf-8")
     check(re.findall(r'"(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)"', source) == ["GET"] and source.count(".request(") == 1
           and not re.search(r"\burllib\b|\brequests\.|aiohttp|websocket|import discord\b(?!_)", source), "one way to ask, and it is GET")
+    form = Path(older_form.__file__).read_text(encoding="utf-8")
+    check(form.count("discord.Client(") == 1 and not re.search(r"\.(run|login|start|connect|http|fetch_\w+|send)\(", form),
+          "and what the comparison reads with is never logged in")
     asker = older_copy.Discord(world.TOKEN)
     for path in ("/channels/1", "/channels/1/messages", "/users/@me/guilds", "/channels/1/messages?limit=1&after=2", "//example.com/x", "/channels/1/messages/2"):
         check(raises(ValueError, asker._once, path), f"not {path}")
@@ -1155,6 +1160,144 @@ def test_purge() -> None:
     check(not any(w in text for w in (word, other) for text in SAID), "neither word was ever printed")
 
 
+# --- Next to Discord ---
+
+
+def test_compare() -> None:
+    print("\nNext to Discord")
+    with scene() as s:
+        code, said = s("compare")
+        check(code == 2 and "no copy yet" in said and not s.discord.asked and not store.path().exists(), "without a copy: refused", said)
+        s("run")
+        files = files_of(s)
+        code, said = s("compare", "--threads", "50")
+        total = sum(map(len, KINDS.values()))
+        check(code == 0 and f"{len(KINDS)} threads with {total} messages compared" in said and "In order" in said, "everything there is: in order", said)
+        check("NOT" not in said and "Changed after" not in said, "with nothing to explain", said)
+        want = 1 + sum(len(m) // 100 + 1 for m in KINDS.values())
+        check(len(s.discord.asked) == want and {m for m, _ in s.discord.asked} == {"GET"} and sum(s.clock.waits) >= 0.5 * (want - 1) - 0.01,
+              "reading only, at the same pace", len(s.discord.asked))
+        check({k: v for k, v in files_of(s).items() if k == "older.db"} == {"older.db": files["older.db"]}, "and the copy is as it was")
+
+        def chosen(*more: str) -> tuple[list[str], str]:
+            said = s("compare", "--threads", "4", *more)[1]
+            return list(dict.fromkeys(p.split("/")[4] for p in s.discord.pages())), said
+
+        first, said = chosen()
+        seed = said.partition("--seed ")[2].partition(".")[0]
+        check(len(first) == 4 and chosen("--seed", seed)[0] == first, "the same ones with the seed it printed", (first, seed))
+        check(len({tuple(chosen("--seed", str(n))[0]) for n in range(6)}) > 1, "others with another")
+        with store.only_one(store.lock_path()):
+            code, said = s("compare")
+        check(code == 2 and "copier is running" in said, "not next to the copier", said)
+        s.discord.me = FRIEND
+        check(s("compare")[0] == 2, "nor with another bot")
+        s.discord.me = ME
+        s.discord.closed = set(s.discord.threads)
+        code, said = s("compare")
+        check(code == 1 and "0 threads with 0 messages compared" in said and "In order" not in said, "nothing could be read: not called in order", said)
+        s.discord.closed = set()
+        s.discord.gone = set(s.discord.threads)
+        check(s("compare")[0] == 1, "nor when Discord knows none of them")
+        s.discord.gone = {thread_of("one")}
+        code, said = s("compare", "--threads", "50")
+        check(code == 0 and "1 threads are no longer in Discord" in said, "one that is gone is told apart", said)
+
+    print("\n  The ones it takes")
+    few = small(60) | {thread_of(n): KINDS[n] for n in ("mixed", "250", "across 50")}
+    with scene(few) as s:
+        s("run")
+        with store.reading(store.path()) as conn:
+            picks = [[row.id for row in older_copy._pick(conn, store._threads(conn), 20, older_copy.random.Random(n))] for n in range(30)]
+        check(all(len(set(p)) == 20 for p in picks), "as many as asked, none twice")
+        check(all({thread_of("mixed"), thread_of("across 50")} <= set(p) for p in picks), "the special ones, though they are few")
+
+    word = "lantern-" + "Quartz7741"
+
+    def difference(label: str, says: str, change, *, code: int = 1, there: bool = True) -> None:  # noqa: ANN001
+        """One thing is put wrong, in Discord (``there``) or in the file."""
+        talk = world.Talk(thread_of("one"))
+        talk.fill(4)
+        talk.add(FRIEND, "Look", attachments=[attachment("shot.png", width=5, height=5)])
+        talk.answer(2)
+        talk.add(ME, embeds=[{"type": "rich", "title": "Paid", "description": "It went out."}])
+        with scene({talk.thread: talk.messages}) as s:
+            s("run")
+            if there:
+                s.discord.threads[talk.thread] = messages = json.loads(json.dumps(talk.messages))
+                at = change(messages)
+            else:
+                with contextlib.closing(sqlite3.connect(store.path())) as conn:
+                    at = change(conn, talk.messages)
+                    conn.commit()
+            got, said = s("compare")
+            check(got == code and f"  {says}: 1 ({at})" in said and ("NOT in order" in said) == (code == 1), label, (got, said))
+
+    def there(at: int, do):  # noqa: ANN001, ANN202
+        def change(messages: list[dict]) -> str:
+            id_ = messages[at]["id"]
+            do(messages, messages[at])
+            return id_
+        return change
+
+    def here(at: int, do):  # noqa: ANN001, ANN202
+        def change(conn: sqlite3.Connection, messages: list[dict]) -> str:
+            id_ = messages[at]["id"]
+            form = json.loads(conn.execute("SELECT body FROM messages WHERE id = ?", (int(id_),)).fetchone()[0])
+            do(form)
+            conn.execute("UPDATE messages SET body = ? WHERE id = ?", (json.dumps(form), int(id_)))
+            return id_
+        return change
+
+    def row(at: int, sql: str):  # noqa: ANN202
+        def change(conn: sqlite3.Connection, messages: list[dict]) -> str:
+            conn.execute(sql, (int(messages[at]["id"]),))
+            return messages[at]["id"]
+        return change
+
+    print("\n  What it finds")
+    difference("a message that is missing", "not in the copy", row(1, "DELETE FROM messages WHERE id = ?"), there=False)
+    difference("another text", "text", here(1, lambda f: f.update(text="The tide comes later.")), there=False)
+    difference("a text that is gone", "text", here(1, lambda f: f.pop("text")), there=False)
+    difference("another author", "author", here(1, lambda f: f["author"].update(id=str(OWNER + 5))), there=False)
+    difference("another kind", "kind of message", here(1, lambda f: f.update(type=4)), there=False)
+    difference("a time that is not the one in its id", "time", there(1, lambda _all, m: m.update(timestamp="2026-05-01T10:00:00+00:00")))
+    difference("a file less", "number of files", here(4, lambda f: f.pop("files")), there=False)
+    difference("a card less", "number of cards", here(8, lambda f: f.pop("cards")), there=False)
+    difference("the words in a card", "what the app shows of it", here(8, lambda f: f["cards"][0].update(text="It did not.")), there=False)
+    difference("a purged one with something in it", "emptied, and there is something in it", row(1, "UPDATE messages SET purged = 1 WHERE id = ?"), there=False)
+    difference("a raw key", "a key in the copy", here(8, lambda f: f["cards"][0].update(footer=API_KEY)), there=False)
+    difference("a form that is no good", "could not be compared, a whole thread",
+               lambda conn, _m: (conn.execute("UPDATE messages SET body = '[' WHERE id = ?", (int(_m[1]["id"]),)), thread_of("one"))[1], there=False)
+    difference("a key in a title", "a key in the copy, in the title of a thread",
+               lambda conn, _m: (conn.execute("UPDATE threads SET title = ?", (API_KEY,)), thread_of("one"))[1], there=False)
+
+    print("\n  What came after")
+    later = "2026-06-01T10:00:00.123000+00:00"
+    difference("edited", "edited since", there(1, lambda _all, m: m.update(content="Other words", edited_timestamp=later)), code=0)
+    difference("deleted", "deleted in Discord since", there(1, lambda every, m: every.remove(m)), code=0)
+    difference("purged", "emptied by hand", row(1, "UPDATE messages SET purged = 1, body = '{}' WHERE id = ?"), code=0, there=False)
+    difference("another name", "author has another name now", there(1, lambda _all, m: m["author"].update(global_name="Robin of the quay")), code=0)
+
+    print("\n  A key that was stored after the copy")
+    talk = world.Talk(thread_of("one"))
+    talk.fill(3)
+    leak = talk.add(OWNER, f"Use {word} for the gate.")
+    with scene({talk.thread: talk.messages}) as s:
+        s("run")
+        check(s("compare")[0] == 0, "nobody knows it")
+        vault.add(word, "LANTERN", "almanac")
+        try:
+            code, said = s("compare")
+            check(code == 1 and f"a key in the copy: 1 ({leak['id']})" in said and "event_log_purge.py --secret NAME" in said, "found, with what to do", said)
+            purge_(s, secret="LANTERN")
+            code, said = s("compare")
+            check(code == 0 and "emptied by hand: 1" in said, "and in order after the purge", said)
+        finally:
+            vault.forget("LANTERN")
+        check(not any(word in text or API_KEY in text for text in SAID), "it never says a key")
+
+
 def test_never_the_real_one() -> None:
     print("\nNo harness opens the bot's own copy")
     here = Path(__file__).resolve().parent
@@ -1166,7 +1309,7 @@ def test_never_the_real_one() -> None:
 
 def main() -> int:
     tests = (test_form, test_filter, test_store, test_bad_files, test_run, test_borders, test_stops, test_process,
-             test_answers, test_refused, test_only_reads, test_roads, test_purge, test_never_the_real_one)
+             test_answers, test_refused, test_only_reads, test_roads, test_purge, test_compare, test_never_the_real_one)
     for test in tests:
         try:
             test()

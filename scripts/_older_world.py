@@ -84,13 +84,6 @@ class Talk:
         return self
 
 
-def as_discord(messages: list[dict], thread: int) -> list[discord.Message]:
-    """discord.py's own objects, with no login. By one private name of its."""
-    client = discord.Client(intents=discord.Intents.none())
-    channel = client.get_partial_messageable(thread)
-    return [discord.Message(state=client._connection, channel=channel, data=m) for m in messages]
-
-
 def kinds(facts: str) -> dict[str, list[dict]]:
     """Threads of every kind, by what is special about them. ``facts``: the grey
     line under an answer."""

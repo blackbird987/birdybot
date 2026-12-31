@@ -87,6 +87,7 @@ python scripts/older_copy.py run                 # the rest, or go on after a st
 python scripts/older_copy.py run --again         # what came since, in threads without events
 python scripts/older_copy.py run --gone-too      # ask once more for the ones Discord did not know
 python scripts/older_copy.py state [--failed]    # how far it is; asks Discord nothing
+python scripts/older_copy.py compare             # 20 random threads next to Discord, see below
 ```
 
 It is a script and not a task in the bot, because it runs once now and once before
@@ -114,9 +115,10 @@ What holds for it:
    in a row that can't be read, and at the end of a run, it asks for one message of a
    thread that did answer. When that fails too, something else is wrong: it stops and
    those threads are as they were.
-5. **It says numbers only.** No title, no text, and an id only for `state --failed`.
-6. **One at a time** (`older.lock`, free when the process dies). The purge takes the
-   same lock.
+5. **It says numbers only.** No title and no text. An id only for `state --failed`
+   and for the messages `compare` finds different.
+6. **One at a time** (`older.lock`, free when the process dies). The comparison and
+   the purge take the same lock. `state` doesn't: it only reads.
 
 It begins with the newest threads: they are what somebody looks for. It takes all of
 a page, filters it, writes it and forgets it.
@@ -128,6 +130,33 @@ covered again.
 It doesn't look at whether the bot itself is being limited. The bot's log has mostly
 limits on edits, which say nothing about reading, and a limit over everything hits
 the copier's own next request.
+
+## The comparison with Discord
+
+`older_copy.py compare [--threads N] [--seed N]` reads 20 copied threads again and
+looks message by message what differs. One of the ten largest is always in it, a third
+of the others has files, cards with fields or long texts, and the rest is chance. It
+prints the seed: the same seed on the same copy chooses the same threads.
+
+It looks in three ways, because a fault in the form would be made twice by a check that
+uses the form:
+
+- **At the plain JSON, with code of its own** (`_plain_differences`): time, author, kind,
+  text after the filter, and how many files and cards. Don't let it use `older_form`.
+- **At what the app shows**: `older.read` over real discord.py messages
+  (`older_form.as_discord`, by a client that never logs in) and over the copy.
+- **At the filter**: what is kept has to come through it unchanged.
+
+| It says | What it means |
+|---|---|
+| Changed after it was copied | Edited or deleted in Discord since, emptied by hand, or an author with another name now. Nothing to do. |
+| NOT in order | Anything else. Up to ten ids per kind. |
+| a key in the copy | A key that was stored after the copy was made, or a fault. Take it out with the purge. |
+| text | The copy differs from Discord. Also when a stored key was forgotten since (`/secret forget`): the filter doesn't know it any more, and the copy still hides it. |
+
+Exit 0 everything is in order, 1 something is not or it could not finish, 2 refused.
+A thread that is gone from Discord since is counted apart. It changes nothing: what is
+wrong is copied again only when its rows are gone, so look first at what it is.
 
 ## Taking something out
 
