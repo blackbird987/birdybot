@@ -126,6 +126,10 @@ export interface Usage {
   fetched_at: number | null;
   /** An older reading, because the last one failed. */
   stale: boolean;
+  /** How much of the week was over at that reading, in percent. */
+  week_gone: number | null;
+  /** Where the week goes at this pace, in words. Null when that is not known. */
+  forecast: string | null;
 }
 
 export interface RepoSummary {
@@ -870,6 +874,13 @@ export interface ForgetResponse {
  * `sign_in` starts a `SignIn`.
  */
 export type AccountAction = "check" | "retry" | "wait" | "sign_in";
+
+/** What `GET settings` and everything set there answer: what is set for the whole bot. */
+export interface BotSettings {
+  usage: Usage[];
+  /** What the weekly brake is about to do. */
+  usage_note: string | null;
+}
 
 /** One of the Claude accounts the bot works with. */
 export interface ClaudeAccount {

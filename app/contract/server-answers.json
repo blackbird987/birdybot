@@ -248,7 +248,9 @@
      }
     ],
     "fetched_at": 1799999960.0,
-    "stale": false
+    "stale": false,
+    "week_gone": 57.1,
+    "forecast": "At this pace the week is full on Sunday."
    }
   ],
   "repos": [
@@ -7850,7 +7852,9 @@
       }
      ],
      "fetched_at": 1799999960.0,
-     "stale": false
+     "stale": false,
+     "week_gone": 57.1,
+     "forecast": "At this pace the week is full on Sunday."
     }
    ],
    "repos": [
@@ -12039,7 +12043,9 @@
       }
      ],
      "fetched_at": 1799999960.0,
-     "stale": false
+     "stale": false,
+     "week_gone": 57.1,
+     "forecast": "At this pace the week is full on Sunday."
     }
    ],
    "repos": [
@@ -14562,7 +14568,9 @@
       }
      ],
      "fetched_at": 1799999960.0,
-     "stale": false
+     "stale": false,
+     "week_gone": 57.1,
+     "forecast": "At this pace the week is full on Sunday."
     }
    ],
    "repos": [
@@ -16455,6 +16463,30 @@
   "link": "http://localhost:8082/#/pair/QX7M4RTB",
   "until": 1800000300.0,
   "note": "This link has no https. Voice does not work on it, and the installed apps refuse it. To switch that on, press Enable HTTPS on the DNS page of the Tailscale admin console, then run `python scripts/app_https.py on` on the bot's machine, and then ask for a new code."
+ },
+ "settings": {
+  "usage": [
+   {
+    "label": "Main",
+    "state": "ok",
+    "session_pct": 34.0,
+    "session_resets_at": 1800007200.0,
+    "week_pct": 61.0,
+    "week_resets_at": 1800259200.0,
+    "scoped": [
+     {
+      "name": "Largest model",
+      "pct": 80.0,
+      "resets_at": null
+     }
+    ],
+    "fetched_at": 1799999960.0,
+    "stale": false,
+    "week_gone": 57.1,
+    "forecast": "At this pace the week is full on Sunday."
+   }
+  ],
+  "usage_note": null
  },
  "accounts": [
   {

@@ -40,6 +40,29 @@ Four things that must not drift:
   ccusage bar falls back to its last good figures it carries the same marker,
   from the oldest of the figures it drew.
 
+## Where the week is going, in words
+
+`bot/engine/usage_forecast.py` says it for the own app: "At this pace the week is
+full on Thursday." It is pure and it is only words. Nothing starts, waits or slows
+down because of it: a pace that acts was built and taken out again
+(`usage-pacing.md`).
+
+- **One reading is all there is**, so it is a straight line from the start of the week
+  (seven days before the reset) to the moment of that reading. Not to now: then the
+  sentence would change while nothing was measured.
+- **What is not known is left out.** No figure, no reset, a reset that has passed, an
+  account that is signed out: no sentence. The first day says "Too early to tell." A day
+  that has passed since the reading is not promised any more.
+- A limit of its own for one model is named only when it is in the way on an earlier day than the
+  week itself.
+- Days and times are in `OWNER_TZ`.
+- `known()` gives the figures that are there. Opening a page in the app never asks
+  Anthropic for new ones.
+- The brake holds only when every account is over its line, so the account with the most
+  left decides when "From 90% nothing starts by itself any more" is said.
+
+Harness: `python scripts/test_usage_forecast.py`.
+
 Knobs: `PLAN_USAGE_API_ENABLED`, `PLAN_USAGE_TTL_SECS` in `bot/config.py`.
 
 Harness: `python scripts/test_plan_usage.py` (`--live [config_dir ...]` reads

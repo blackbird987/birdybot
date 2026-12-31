@@ -30,13 +30,14 @@ from unittest import mock
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
+from bot.app_server.bot_settings import BotSettings
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
     ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
-from bot.app_server.model import DISCORD_EPOCH_MS
+from bot.app_server.model import DISCORD_EPOCH_MS, public_usage
 from bot.app_server.source import Source
 from bot.app_server.text import plain_line
 from bot.claude.auth_health import REASON_RUNTIME_401, account_id, describe_reason
@@ -876,6 +877,12 @@ class Postbox:
 
     def desk(self) -> capture.Desk:
         return self._stage.desk
+
+    async def bot_settings(self) -> BotSettings:
+        if self.stopped:
+            raise NotSent("unavailable")
+        s = self._stage
+        return BotSettings(public_usage(s.usage, datetime.fromtimestamp(s.now, timezone.utc)), None)
 
     async def accounts(self) -> Accounts:
         if self.stopped:

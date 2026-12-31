@@ -304,6 +304,12 @@ async def get_plan_usage(*, force: bool = False) -> list[AccountUsage]:
     ))
 
 
+def known() -> list[AccountUsage]:
+    """The reading of every account that was taken already, however old. Asks nobody,
+    so a page can show it whenever it is opened."""
+    return [entry[2] for d in account_dirs() if (entry := _cache.get(d))]
+
+
 async def reading_for_pacing(account_dir: str | None) -> AccountUsage | None:
     """The reading usage pacing should go by, for the account about to be used.
 

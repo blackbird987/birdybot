@@ -517,6 +517,20 @@
         "stale": {
           "type": "boolean",
           "description": "An older reading, because the last one failed."
+        },
+        "week_gone": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "How much of the week was over at that reading, in percent."
+        },
+        "forecast": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Where the week goes at this pace, in words. Null when that is not known."
         }
       },
       "required": [
@@ -528,7 +542,9 @@
         "week_resets_at",
         "scoped",
         "fetched_at",
-        "stale"
+        "stale",
+        "week_gone",
+        "forecast"
       ],
       "additionalProperties": false
     },
@@ -5388,6 +5404,30 @@
         "sign_in"
       ],
       "description": "What can be done about a Claude account: `check` looks again whether it works, `retry` lets the next task try it, `wait` is quiet about it for a week, and `sign_in` starts a `SignIn`."
+    },
+    "BotSettings": {
+      "type": "object",
+      "properties": {
+        "usage": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Usage"
+          }
+        },
+        "usage_note": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "What the weekly brake is about to do."
+        }
+      },
+      "required": [
+        "usage",
+        "usage_note"
+      ],
+      "additionalProperties": false,
+      "description": "What `GET settings` and everything set there answer: what is set for the whole bot."
     },
     "ClaudeAccount": {
       "type": "object",

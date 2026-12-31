@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  AccountsResponse, ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
+  AccountsResponse, ArchivePage, BotSettings, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
   ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
@@ -38,6 +38,7 @@ export interface AppData {
   file(threadId: string, place: PicturePlace): Promise<Blob>;
   devices(): Promise<DevicesResponse>;
   accounts(): Promise<AccountsResponse>;
+  settings(): Promise<BotSettings>;
 }
 
 export const DataContext = createContext<AppData | null>(null);
@@ -213,6 +214,11 @@ export function useLiveRow(name: string, { card, row }: RowPlace): Loaded<LiveRo
 export function useDevices(): Loaded<DevicesResponse> {
   const data = useData();
   return usePage("devices", data.devices, data.every?.page ?? null)[0];
+}
+
+export function useBotSettings(): Loaded<BotSettings> {
+  const data = useData();
+  return usePage("settings", data.settings, data.every?.page ?? null)[0];
 }
 
 /** Whether a login still goes on, so there is something to wait for. */

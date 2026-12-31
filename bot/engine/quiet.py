@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import re
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, tzinfo
 from typing import NamedTuple
 
 from bot import config
@@ -74,7 +74,8 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _owner_tz():
+def owner_tz() -> tzinfo:
+    """The owner's time zone, from the settings."""
     try:
         import zoneinfo
         return zoneinfo.ZoneInfo(config.OWNER_TZ)
@@ -164,7 +165,7 @@ def quiet_until(store, now: datetime | None = None) -> datetime | None:
     """The local time quiet hours end, if they apply right now, else None."""
     try:
         w = parse_window(window_text(store))
-        local = (now or _now()).astimezone(_owner_tz())
+        local = (now or _now()).astimezone(owner_tz())
         if not is_quiet(local, w, owner_seen(store)):
             return None
         return window_end(local, w)
@@ -196,7 +197,7 @@ def status_text(store, now: datetime | None = None) -> str:
     w = parse_window(setting)
     if w is None:
         return "Quiet hours are off. Set them with `/quiet 03:00-09:00`."
-    local = (now or _now()).astimezone(_owner_tz())
+    local = (now or _now()).astimezone(owner_tz())
     seen = owner_seen(store)
     lines = [f"Quiet hours: **{format_window(w)}** ({config.OWNER_TZ})."]
     if is_quiet(local, w, seen):

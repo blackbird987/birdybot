@@ -2,6 +2,7 @@ import type { MoreAction, PictureInfo, RestingItem, SnoozedItem, ThreadActions, 
 import type { AppData } from "../src/lib/data";
 import { roundIn } from "../src/lib/sessions";
 import { accounts } from "./accounts";
+import { botSettings } from "./bot-settings";
 import { answerEvents } from "./answer-thread";
 import { choices, fakeId, fileKinds, LOG_STARTED, NO_ACTIONS, NOW, recorder } from "./build";
 import { devices } from "./devices";
@@ -126,6 +127,7 @@ export const fixtureData: AppData = {
   liveRow: async (name, place) => liveRow(name, place),
   devices: async () => devices,
   accounts: async () => accounts,
+  settings: async () => botSettings,
   older: async (id, before) => older(id, before),
   async picture(threadId, { event, at }) {
     if (typeof event === "string") return sketch(olderPicture(threadId, event, at));

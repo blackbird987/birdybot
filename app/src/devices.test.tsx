@@ -5,6 +5,7 @@ import type { DevicesResponse, KnownDevice } from "../contract";
 import { NOW } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { devices as sample } from "../fixtures/devices";
+import { botSettings } from "../fixtures/bot-settings";
 import { busyHome } from "../fixtures/home";
 import { App } from "./app";
 import { createClient } from "./lib/client";
@@ -60,6 +61,7 @@ async function answer(path: string, init: RequestInit & { headers: Record<string
   }
   if (path === "devices") return { body: bot };
   if (path === "home") return { body: busyHome };
+  if (path === "settings") return { body: botSettings };
   return refuse(404, "not_found", "There is no such thing.");
 }
 
@@ -112,9 +114,10 @@ const sheet = () => within(screen.getByRole("dialog"));
 const askAgain = () => act(async () => void window.dispatchEvent(new Event("online")));
 
 describe("who is let in", () => {
-  it("is one tap from home, and says who is who", async () => {
+  it("is on the page Settings, one tap from home, and says who is who", async () => {
     await start(homeHref());
-    fireEvent.click(await screen.findByRole("link", { name: "Devices and apps" }));
+    fireEvent.click(await screen.findByRole("link", { name: "Settings" }));
+    fireEvent.click(await screen.findByRole("link", { name: /^Devices and apps/ }));
     await screen.findByRole("heading", { level: 1, name: "Devices and apps" });
     const rows = await waitFor(list);
     // This one first, and then who was here last.

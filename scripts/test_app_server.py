@@ -4224,6 +4224,7 @@ async def answers() -> str:
             await Phone(server).pair(offer["code"], "Tablet")
             # The code and the port are others every time.
             value["offer"] = offer | {"code": "QX7M4RTB", "link": "http://localhost:8082/#/pair/QX7M4RTB"}
+            value["settings"] = await get("settings")
             value["accounts"] = [await get("accounts")]
             account = next(a["id"] for a in value["accounts"][0]["accounts"] if a["state"] == "out")
             await phone.post(f"accounts/{account}/action", {"action": "sign_in"})

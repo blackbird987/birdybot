@@ -653,6 +653,16 @@ merged or discarded, with the instance to name and whether that is already going
    closed and nothing wakes it. A socket that was left behind is replaced, anything else in its
    place is left alone and logged, and neither a start nor a stop waits for it.
 
+## Settings of the bot: rules that must hold
+
+`GET /api/v1/settings` is the page `#/settings`: what is set for the whole bot, as
+`BotSettings` in `app/contract/api.ts`. `bot/discord/app_settings.py` fills it in, on the loop
+and with nothing awaited, so all of it is of one moment.
+
+1. **Opening it fetches nothing.** Usage is the reading the bot has, with its age when it is
+   not of now. The sentence under it is in `plan-usage.md`.
+2. **No dollars.** They are made up on a subscription.
+
 ## Pings: rules that must hold
 
 `GET /api/v1/push` gives the bot's public key, `POST /api/v1/push` stores where the pings of

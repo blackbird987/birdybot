@@ -48,8 +48,8 @@ from bot.app_server.inbox import (
     Remarks, Settings, Start, State,
 )
 from bot.discord import app_files, attachments, copies, inbound, mirror, older, secret_door
-from bot.discord.app_accounts import AppAccounts
 from bot.discord.app_actions import OWNER, _seen, _Send
+from bot.discord.app_settings import AppSettings
 from bot.engine import pending, quiet, steering
 from bot.engine.directives import choices, suggest
 from bot.engine.images import pack_messages
@@ -159,7 +159,7 @@ class _Upload:
         return len(self.data)
 
 
-class AppInbox(AppAccounts):
+class AppInbox(AppSettings):
     """What the app says, on top of what it taps."""
 
     def __init__(self, bot: ClaudeBot) -> None:

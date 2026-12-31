@@ -38,6 +38,8 @@ export type Route =
   | { page: "devices" }
   /** The Claude accounts of the bot, and signing in to one again. */
   | { page: "accounts" }
+  /** What is set for the whole bot. */
+  | { page: "settings" }
   /** What another app shared with this one. `again`: it came before the app could take it. */
   | { page: "share"; again: boolean }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
@@ -95,6 +97,7 @@ export function parseRoute(hash: string): Route {
   if (page === "pair") return { page: "pair" };
   if (page === "devices" && arg === undefined) return { page: "devices" };
   if (page === "accounts" && arg === undefined) return { page: "accounts" };
+  if (page === "settings" && arg === undefined) return { page: "settings" };
   if (page === "share" && rest.length === 0 && (arg === undefined || arg === "again")) return { page: "share", again: arg === "again" };
   if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
     return { page: "thread", id: arg, family: params.has("family"), picture: pictureIn(params) };
@@ -124,6 +127,7 @@ export const pictureHref = (id: string, { event, at }: PicturePlace): string =>
   `${threadHref(id)}?picture=${typeof event === "string" ? `old-${event}` : event}.${at}`;
 export const devicesHref = (): string => "#/devices";
 export const accountsHref = (): string => "#/accounts";
+export const settingsHref = (): string => "#/settings";
 export const shareHref = (again = false): string => (again ? "#/share/again" : "#/share");
 export const pairHref = (): string => "#/pair";
 
@@ -147,6 +151,8 @@ export function pageAddress(route: Route): string | null {
       return devicesHref();
     case "accounts":
       return accountsHref();
+    case "settings":
+      return settingsHref();
     case "share":
       return shareHref(route.again);
     case "pair":

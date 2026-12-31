@@ -397,7 +397,7 @@ IN_THE_APP: dict[str, str] = {
     "resume_latest": "route:repos/{name}/latest",
     "/list": "route:home",
     "/history": "route:repos/{name}/archive",
-    "/usage": "shown:components/usage.tsx:UsageAccount",
+    "/usage": "route:settings",
     # the devices
     "/app pair": "route:devices",
     "/app devices": "route:devices",
@@ -436,8 +436,6 @@ PLANNED: dict[str, tuple[int, str]] = {
     "/schedule": (7, "schedules"),
     "/quiet": (7, "quiet hours"),
     "/brake": (7, "the weekly brake"),
-    "/cost": (7, "usage per account"),
-    "/budget": (7, "usage per account"),
     "/status": (7, "version, with restart when idle"),
     "/reboot": (7, "version, with restart when idle"),
 }
@@ -515,7 +513,10 @@ NO_PLAN: dict[str, str] = {
 
 _OLD_CARD = "only on cards from before Build & Ship did all of it"
 _GUEST = "guests are only in Discord, and what happens with them is decided when it goes"
+_DOLLARS = "dollars are made up on a subscription; what runs out is the week, and Settings has that per account"
 NOT_NEEDED: dict[str, str] = {
+    "/cost": _DOLLARS,
+    "/budget": _DOLLARS,
     "autopilot": _OLD_CARD,
     "autopilot_hold": _OLD_CARD,
     "build": _OLD_CARD,

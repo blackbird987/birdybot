@@ -114,7 +114,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
   (`live.tsx`), starting a session, from there or about nothing yet (`ask.tsx`), thread,
-  pairing (`pair.tsx`), devices and apps with the notifications (`devices.tsx`), the Claude accounts and signing in to one (`accounts.tsx`), and what
+  pairing (`pair.tsx`), what is set for the whole bot (`bot-settings.tsx`; `components/settings.tsx` is of one session), devices and apps with the notifications (`devices.tsx`), the Claude accounts and signing in to one (`accounts.tsx`), and what
   another app shared (`share.tsx`).
 - `src/icon.svg`: the icon, also of the desktop app. Android has its own copy as a drawable,
   and `scripts/test_shells.py` compares the two.

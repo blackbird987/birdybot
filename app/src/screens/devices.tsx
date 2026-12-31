@@ -1,11 +1,11 @@
-import { ChevronRight, Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
+import { Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice, Pings } from "../../contract";
 import { CopyButton } from "../components/copy-button";
 import { BackLink, useHasBack } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Panel, Section } from "../components/panel";
-import { Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
+import { LeadsOn, Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
 import { Sheet, useSheet } from "../components/sheet";
 import { Button, buttonVariants } from "../components/ui/button";
 import { askAgain, useData, useDevices } from "../lib/data";
@@ -569,13 +569,7 @@ function Devices({ devices, android }: DevicesResponse) {
       <Apps android={android} codes={codes} />
       <Section title="Claude accounts" side={null}>
         <Panel className="bg-card">
-          <a href={accountsHref()} className="flex min-h-14 items-center gap-3 p-4 hover:bg-muted">
-            <span className="min-w-0 flex-1">
-              <span className="block font-semibold">Accounts and signing in</span>
-              <span className="block text-[0.9375rem] text-medium">Whether each one works, and a new login when one has ended.</span>
-            </span>
-            <ChevronRight aria-hidden className="size-5 shrink-0 text-muted-foreground" />
-          </a>
+          <LeadsOn href={accountsHref()} title="Accounts and signing in" line="Whether each one works, and a new login when one has ended." />
         </Panel>
       </Section>
       <Sheet

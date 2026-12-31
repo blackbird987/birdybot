@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Added
+- **The app has a page Settings**, from Home where "Devices and apps" was (that is one tap further now). The first part is usage per account, with where the week is going in words: "At this pace the week is full on Thursday." A mark on the bar shows how far the week is, old figures say of when they are, an account that is signed out leads to signing in, and it says so when the weekly brake is near. "Week 61% used" on Home leads there too.
+
 ## v0.102.78, Alerts, deploys and Claude sign-in from the app (2026-12-31)
 
 ### Added

@@ -1,5 +1,5 @@
 import type {
-  AccountActionRequest, AccountsResponse, ActionRequest, ArchivePage, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  AccountActionRequest, AccountsResponse, ActionRequest, ArchivePage, BotSettings, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
   NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
   RepoResponse, SayRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
@@ -267,6 +267,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const accounts = await get<AccountsResponse>("accounts");
         if (!accounts) throw new Error("There is no list of accounts");
         return accounts;
+      },
+      async settings() {
+        const settings = await get<BotSettings>("settings");
+        if (!settings) throw new Error("There are no settings");
+        return settings;
       },
     },
     login: {

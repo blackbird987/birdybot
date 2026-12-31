@@ -1,8 +1,9 @@
+import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useData } from "../lib/data";
 import { MINUTE } from "../lib/format";
 
-/* What the pages about devices and accounts are made of. */
+/* What the pages about the bot itself are made of. */
 
 const Mono = ({ children }: { children: string }) => <code className="font-mono text-[0.9em] text-foreground">{children}</code>;
 
@@ -25,6 +26,17 @@ export const Part = ({ title, line, children }: { title: string; line: ReactNode
     </div>
     {children}
   </li>
+);
+
+/** The same as a way to a page that has more. */
+export const LeadsOn = ({ href, title, line }: { href: string; title: string; line: ReactNode }) => (
+  <a href={href} className="flex min-h-14 items-center gap-3 p-4 hover:bg-muted">
+    <span className="min-w-0 flex-1">
+      <span className="block font-semibold">{title}</span>
+      <span className="block text-[0.9375rem] text-medium">{line}</span>
+    </span>
+    <ChevronRight aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+  </a>
 );
 
 /** The seconds that are left until then, counting down. */

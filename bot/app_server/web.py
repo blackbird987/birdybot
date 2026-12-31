@@ -639,6 +639,7 @@ class Api:
             "/api/v1/sends/{id}": self.send_state,
             "/api/v1/devices": self.devices,
             "/api/v1/accounts": self.accounts,
+            "/api/v1/settings": self.settings,
             "/api/v1/push": self.push_key,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
@@ -1292,6 +1293,15 @@ class Api:
     async def stop_sign_in(self, request: web.Request) -> web.Response:
         await _sent_json(request, PAIR_BYTES)
         return await self._about_accounts(request, self._inbox.stop_sign_in)
+
+    # --- Settings of the bot ---
+
+    async def settings(self, _request: web.Request) -> web.Response:
+        try:
+            now = await self._inbox.bot_settings()
+        except NotSent as exc:
+            raise _no(exc) from None
+        return web.json_response(asdict(now), headers={"Cache-Control": "no-store"})
 
     # --- Pings ---
 

@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
+from bot.app_server.bot_settings import BotSettings
 from bot.app_server.capture import Desk
 from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
@@ -351,6 +352,10 @@ class Inbox(Protocol):
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """The picture in this place of an old message, like ``picture``."""
+
+    async def bot_settings(self) -> BotSettings:
+        """Of what the bot knows already: a page that opens fetches nothing."""
+        ...
 
     async def accounts(self) -> Accounts:
         ...

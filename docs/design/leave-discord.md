@@ -357,7 +357,7 @@ order. A build that would not move that number can wait.
 
 ## Build 6. What only Discord tells the owner, or lets them fix
 
-Status: built 2026-12-31, all five points.
+Status: built 2026-12-31 (v0.102.78), live since 2026-12-31 10:56, all five points.
 
 1. **When the PC can't be reached, the app says so.** A ping comes in through the browser's push service, also when the
    phone is not on the tailnet, and then nothing behind it opens and nothing says why. That looks like a broken app, and it

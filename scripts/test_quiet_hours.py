@@ -54,7 +54,7 @@ def check(cond: bool, label: str) -> None:
         FAILS.append(label)
 
 
-TZ = quiet._owner_tz()
+TZ = quiet.owner_tz()
 
 
 def local(h: int, m: int = 0) -> datetime:
