@@ -101,10 +101,10 @@ class Search:
     """Made and used on the event loop. A question is answered in a thread of its
     own: a slow one holds up no page."""
 
-    def __init__(self, file: Path, events_file: Path, inbox: Inbox) -> None:
+    def __init__(self, file: Path, events_file: Path, inbox: Inbox, index: Index | None = None) -> None:
         self._inbox = inbox
         self._file = file
-        self._index = Index(file, EventReader(events_file), inbox)
+        self._index = index or Index(file, EventReader(events_file), inbox)
         self._events = EventReader(events_file)
         self._folds = Folds(self._events)
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="app-search")

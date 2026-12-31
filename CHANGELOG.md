@@ -6,6 +6,7 @@
 - **The bot can find back what was said**, in every session and also from before the event log: half a word, without accents, in any order. It keeps an index of its own (`data/search.db`) that it makes itself when the app is on.
 - **Search in the app**: the magnifier on Home, above the list on a computer (`/` or Ctrl K) and on the page of a project. In everything, only your own words, or one project. It shows sessions by name and then the lines themselves, and a tap opens the session right there. Back gives the same list again.
 - **A session can open at something that was said**, also far back in it. It says that you are reading older messages, with "To the newest" to go back. Scroll down and it goes on until it is the ordinary conversation again.
+- **A check of the search** (`scripts/search_check.py`). It looks up random sentences of your own sessions the way the app does and says how many were found and how fast, without showing any of them.
 
 ### Changed
 - The first page from before the event log comes without a tap when the bot has it itself. What has to come from Discord still waits for one.

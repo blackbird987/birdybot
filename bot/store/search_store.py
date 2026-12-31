@@ -170,14 +170,13 @@ class Writer:
             self.conn.interrupt()
 
     def meta(self) -> dict[str, int]:
-        return dict(self.conn.execute("SELECT key, value FROM meta"))
+        return read_meta(self.conn)
 
     def set_meta(self, **values: int) -> None:
         self.conn.executemany("INSERT OR REPLACE INTO meta VALUES (?, ?)", list(values.items()))
 
     def old_threads(self) -> dict[int, OldThread]:
-        return {row[0]: OldThread(*row[1:]) for row in self.conn.execute(
-            "SELECT thread, changed_at, covered, messages FROM old")}
+        return read_old_threads(self.conn)
 
     # --- inside ``whole`` ---
 
@@ -225,6 +224,14 @@ class Writer:
 
     def drop_old(self, thread: int) -> None:
         self.conn.execute("DELETE FROM old WHERE thread = ?", (thread,))
+
+
+def read_meta(conn: sqlite3.Connection) -> dict[str, int]:
+    return dict(conn.execute("SELECT key, value FROM meta"))
+
+
+def read_old_threads(conn: sqlite3.Connection) -> dict[int, OldThread]:
+    return {row[0]: OldThread(*row[1:]) for row in conn.execute("SELECT thread, changed_at, covered, messages FROM old")}
 
 
 @contextlib.contextmanager

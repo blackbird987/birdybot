@@ -73,6 +73,23 @@ was asked to take out: the copy of an old conversation does not say that somethi
 emptied (`changed_at` stays), so the index would keep the words. It is made again at the next
 start of the bot, from what is left. A purge that stopped halfway leaves no index either.
 
+## The check
+
+```bash
+python scripts/search_check.py            # 40 random sentences, half from before the log
+python scripts/search_check.py 200 --seed 7
+```
+
+It draws sentences from both stores, asks the code of the app for each, and looks whether the
+right place in the right session comes out and whether the page around it has it. Safe next to
+the running bot: it only reads, opens no port, asks Discord nothing and does not bring the
+index up to date (`AsItIs`). A sentence that is said often may only turn up when its own
+session is searched. That counts as found, and it says how many were on the first page.
+
+It prints counts, times and ids, never a text, a word or a title, also not when it breaks.
+Counted apart, because they are no fault: sessions the app does not open, what is not in the
+index yet (exit 3), and a page that has to come from Discord.
+
 ## What is a row
 
 From the log: what somebody said with the names of its files, an answer with its error,

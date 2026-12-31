@@ -30,11 +30,13 @@ import traceback
 import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import _older_world as world
 import _search_world as searched
 import event_log_purge
+import search_check
 from _older_world import FRIEND, ME, OWNER, raw
 from _search_world import NOW, Data, ended, id_at, settle
 
@@ -550,6 +552,58 @@ class Known:
         return tid in self.sessions
 
 
+def test_check() -> None:
+    print("\nThe check with random sentences")
+    letters, rng = "abcdefghijklmnopqrstuvwxyz", random.Random(4)
+    vocabulary = ["".join(rng.choices(letters, k=rng.randint(3, 10))) for _ in range(400)]
+
+    def text() -> str:
+        return " ".join(rng.choices(vocabulary, k=rng.randint(4, 60)))
+
+    def check_(*argv: str) -> tuple[int, str]:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            code = search_check.command(list(argv), d.folder, owner=OWNER, get_ready=lambda _state: 1)
+        return code, out.getvalue()
+
+    def steady(output: str) -> list[str]:
+        return [line_ for line_ in output.splitlines() if " ms" not in line_]
+
+    with data() as d:
+        d.folder.joinpath("state.json").write_text(json.dumps({"platform_state": {"discord": {"forum_projects": {"almanac": {
+            "repo_name": "almanac", "forum_channel_id": "900000000000000050", "threads": {
+                str(t): {"thread_id": str(t), "topic": "Harbour lamps"} for t in (A, B, C)}}}}}}))
+        check(check_()[0] == 2, "without an index it refuses")
+        for n in range(60):
+            d.say(A if n % 2 else B, "inbound" if n % 3 else "result", text(), ts=NOW + n, msg=d.message_id())
+        for n, thread in enumerate((B, C, D)):
+            d.old(thread, old_talk(thread, *((rng.choice((ME, OWNER)), text()) for _ in range(40)), ago=6_000_000.0 + 9_000 * n))
+        index = d.index()
+        settle(index)
+        ended(index)
+        was = d.file.read_bytes()
+        code, output = check_("60", "--seed", "5")
+        check(code == 0 and "60 found and opened" in output and "30 of 30 sentences from before it" in output, "everything is found", (code, output))
+        check(search_check.NOT_OPENED in output, "a session the app does not open is counted apart", output)
+        check(not [w for w in [*vocabulary, "Harbour", "almanac"] if w in output.split()], "no word of anybody and no title in what it says")
+        check(steady(check_("60", "--seed", "5")[1]) == steady(output) != steady(check_("60", "--seed", "6")[1]), "the same seed takes the same sentences")
+        check(d.file.read_bytes() == was, "the index is only read")
+
+        for _ in range(60):
+            d.say(A, "inbound", text(), ts=NOW + 99)
+        code, output = check_("40", "--seed", "5")
+        check(code == 3 and search_check.NOT_INDEXED in output and "WRONG" not in output, "what came in later is not a fault", (code, output))
+        with contextlib.closing(sqlite3.connect(d.file)) as conn, conn:
+            conn.execute("DELETE FROM said WHERE thread = ?", (B,))
+        code, output = check_("40", "--seed", "5")
+        check(code == 1 and f"WRONG  session {B}, place " in output and f"session {A}" not in output, "a hole in the index is found", (code, output))
+        with patched(EventReader, page=lambda *_a, **_k: SimpleNamespace(events=[])):
+            check("not on the page around it" in check_("10")[1], "and a page without it")
+        with patched(search_check.Check, look=lambda _s: (_ for _ in ()).throw(ValueError("a secret word"))):
+            code, output = check_()
+            check(code == 1 and "ValueError" in output and "secret" not in output, "when it breaks it says only what kind", output)
+
+
 KNOWN = {"a": (A, "The harbour plan", "almanac"), "b": (B, "Lighthouse", "almanac"), "c": (C, "Café tables", "atlas"), "d": (D, "Weather", "atlas")}
 
 
@@ -800,7 +854,7 @@ def main() -> int:
         return 0
     try:
         for test in (test_fold, test_line, test_cases, test_store, test_folds, test_index, test_old, test_trouble, test_private,
-                     test_question, test_as_it_is_now, test_pages, test_purge, test_question_trouble, test_stops):
+                     test_question, test_as_it_is_now, test_pages, test_purge, test_check, test_question_trouble, test_stops):
             try:
                 test()
             except Exception:

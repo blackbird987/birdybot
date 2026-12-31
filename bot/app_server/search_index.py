@@ -328,7 +328,7 @@ class Index:
         self._state = replace(self._state, old="partly" if partly else "whole")
         there = self._writer.old_threads()
         gone = [id_ for id_ in there if id_ not in usable]
-        new = [t for id_, t in usable.items() if there.get(id_) != _as_kept(t)]
+        new = [t for id_, t in usable.items() if there.get(id_) != as_kept(t)]
         new.sort(key=lambda t: t.top or t.id, reverse=True)
         total, done = sum(t.messages for t in new), 0
         if total > MUCH:
@@ -385,8 +385,8 @@ class Index:
                 self._writer.forget_old(thread.id)
             self._writer.put(rows)
             for thread in threads:
-                self._writer.set_old(thread.id, _as_kept(thread))
+                self._writer.set_old(thread.id, as_kept(thread))
 
 
-def _as_kept(thread: older_store.Thread) -> OldThread:
+def as_kept(thread: older_store.Thread) -> OldThread:
     return OldThread(thread.changed_at, thread.covered, thread.messages)
