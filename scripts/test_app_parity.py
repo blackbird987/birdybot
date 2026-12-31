@@ -211,6 +211,7 @@ def button_name(id_: str) -> str:
 PASSED_ON = {
     ("bot.discord.adapter", "btn_spec.callback_data"): "draws the ButtonSpec it was given",
     ("bot.discord.adapter", "'x'"): "asks a sandbox check about any button at all, never sent",
+    ("bot.discord.older_form", "item.get('id')"): "reads an old button back from the copy, never sent",
 }
 
 

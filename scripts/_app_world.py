@@ -435,6 +435,9 @@ class Postbox:
         # What was said in a thread before the log, oldest first.
         self.old: dict[str, list[OldMessage]] = {}
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
+        self.copied: set[str] = set()                        # threads that are in the bot's copy
+        self.copy_broken = False
+        self.asked_copy: list[tuple[str, int, int | None]] = []
         self.old_secs = 0.0                                  # how long one page takes
         self.interrupting: set[str] = set()                  # client ids that asked to go first
         self.remarks: dict[str, Remarks] = {}                # client id -> what came with it
@@ -593,6 +596,15 @@ class Postbox:
         await asyncio.sleep(self.old_secs)
         if self.discord_down:
             raise ConnectionError(tid)
+        found = [m for m in self.old.get(tid, []) if int(m.id) < before]
+        return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
+
+    async def older_copy(self, tid: str, before: int, limit: int | None) -> OldPage | None:
+        self.asked_copy.append((tid, before, limit))
+        if self.copy_broken:
+            raise ValueError(tid)
+        if tid not in self.copied:
+            return None
         found = [m for m in self.old.get(tid, []) if int(m.id) < before]
         return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
 

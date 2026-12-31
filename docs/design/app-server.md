@@ -1005,13 +1005,17 @@ refuses that part. The rules for sending hold for both, and these on top:
 first event, oldest first, with a `cursor` for the next 50. A thread has them when it is
 older than the log (`log_started_at` on its page).
 
-1. **Read from Discord when somebody asks, and kept nowhere.** The event log only grows
-   at its end, so an old message would come after everything newer. The finding
-   `2026-12-28-older-conversations-are-read-from-discord-and` has what was looked at. A
-   copy that stays belongs to leaving Discord.
+1. **From the bot's own copy, and from Discord when that does not have it**
+   (`older-copy.md`). Never into the event log: that only grows at its end, so an old message
+   would come after everything newer. The copy is asked first. It answers only for a thread it
+   has whole, up to the first event of the log. Missing, damaged, locked or of another
+   version: Discord, with one line in the log. Both roads go through the same paging, so the
+   pages and cursors are the same and a phone can change roads between two pages. When
+   Discord says a thread is gone, whatever the copy has of it is given.
 2. **Only what is older than the first event**, so nothing is shown twice. Ids the log
    does have are left out as well.
-3. **Two at a time and 20 seconds at most.** When Discord cannot be asked the answer is
+3. **Two at a time from Discord, and 20 seconds at most.** The copy does not wait for those
+   two. When Discord cannot be asked the answer is
    503 and the app offers to try again. It does not wake a thread that is archived.
 4. **Whose words it is comes from the author's id**, and for a copy from its stored id
    (rule 4 of "Sending"). The words of a bot or a stranger are never the owner's.
@@ -1019,12 +1023,14 @@ older than the log (`log_started_at` on its page).
 6. **Status cards, tool lines and buttons are left out.** What an old button did is long
    over.
 7. **A picture is asked for by message and place** (`older/{message}/{at}`), by the rules
-   below, and is not kept either.
+   below, and comes from Discord: the copy only knows that there was one.
 8. **A page never begins in the middle of something that belongs together.** What a message
    of the bot is can depend on the one before it: the card of its run, or an earlier piece of
    the same text. `older._together` is the one place that says so, for reading and for
    cutting. All pages in a row are what reading everything at once gives. So a page can hold
    fewer than 50, or more when one text is that long.
+9. **What was taken out of the copy is not given on either road** (`event-log.md`, "Purge"),
+   neither its text nor its picture.
 
 ## Pictures in a conversation: rules that must hold
 
@@ -1258,8 +1264,9 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   (`scripts/app_pair.py`), and only while the bot runs: codes live in its memory.
 - Whoever has the owner's unlocked phone can add a device. The other devices hear of it at
   once, and with only that one paired it is Discord that tells.
-- What was said before 2026-12-22, when the event log began, is read from Discord each
-  time. So it is there as long as Discord is. A long answer that was posted as a preview
+- What was said before 2026-12-22, when the event log began, comes from the bot's copy as
+  far as it was copied, and else from Discord (`older-copy.md`, "Known gaps"). Its pictures
+  are there as long as Discord is. A long answer that was posted as a preview
   shows only the preview. One text that takes more than 100 messages in Discord is cut
   between two pages, and its first pieces then look like notes.
 - A stopped run shows the result before it once its instance is pruned, because

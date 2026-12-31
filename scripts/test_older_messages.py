@@ -15,14 +15,18 @@ import _bootstrap  # noqa: F401
 
 import asyncio
 import random
+import shutil
 import sys
+import tempfile
 import traceback
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import discord
 
+from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
 from bot.discord import app_inbox, mirror, older
 from bot.discord.adapter import DiscordMessenger
@@ -37,6 +41,9 @@ T = "90000000000000100"
 KEY = "sk-proj-" + "a1B2c3D4e5F6g7H8" * 3
 START = datetime(2026, 5, 1, 12, tzinfo=timezone.utc)
 FAILS: list[str] = []
+# Never the bot's own copy of the older conversations.
+TMP = Path(tempfile.mkdtemp(prefix="older-messages-"))
+config.DATA_DIR = TMP
 
 
 def check(cond: object, label: str, detail: object = "") -> None:
@@ -380,6 +387,7 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
+    shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'FAIL' if FAILS else 'OK'}: {len(FAILS)} failure(s)")
     for label in FAILS:
         print(f"  - {label}")

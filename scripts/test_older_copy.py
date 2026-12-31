@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401
 
+import asyncio
 import contextlib
 import http.client
 import io
@@ -32,8 +33,11 @@ import traceback
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import _older_world as world
+import discord
 import older_copy
 from _older_world import FRIEND, ME, OWNER, as_discord, attachment, button, raw, thread_of
 
@@ -46,9 +50,11 @@ config.VAULT_DIR = TMP / "vault"
 keyfiles.CONFIG_DIR = TMP / "config"
 keyfiles.RECHECK_SECONDS = 0.0
 
+from bot.app_server.events import EventReader  # noqa: E402
 from bot.app_server.model import created_at  # noqa: E402
-from bot.app_server.older import id_at  # noqa: E402
+from bot.app_server.older import Older, Unreachable, id_at  # noqa: E402
 from bot.discord import older, older_form  # noqa: E402
+from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.platform.formatting import format_inline_meta_line  # noqa: E402
 from bot.store import older_store as store  # noqa: E402
 from test_older_messages import run_of  # noqa: E402
@@ -734,9 +740,247 @@ def test_only_reads() -> None:
           re.findall(r".*(?:tides|tide of|Sam|Robin|almanac|/tmp|older-copy-).*", whole)[:3])
 
 
+# --- What the app gets ---
+
+
+class Road:
+    """The app's own way to an old conversation: ``Older`` over the real inbox, with
+    discord.py's own messages behind it."""
+
+    def __init__(self, s: Scene) -> None:
+        self.s, self.asked, self.down = s, 0, False
+        bot = SimpleNamespace(user=SimpleNamespace(id=ME), _is_owner=lambda id_: id_ == OWNER, get_partial_messageable=self._channel,
+                              _store=SimpleNamespace(list_app_sends=lambda: s.state["app_sends"]))
+        self.inbox = AppInbox(bot)
+
+        async def run(do, *args):  # noqa: ANN001, ANN002, ANN202
+            return await asyncio.to_thread(do, *args)
+
+        self.older = Older(SimpleNamespace(run=run, events=EventReader(s.folder / "events.db")), self.inbox)
+
+    def _channel(self, thread: int) -> SimpleNamespace:
+        found = {m.id: m for m in as_discord(self.s.discord.threads.get(thread, []), thread)}
+
+        def look() -> None:
+            self.asked += 1
+            if self.down:
+                raise ConnectionError
+            if thread in self.s.discord.gone:
+                raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Channel")
+
+        async def history(*, limit: int, before: discord.Object):  # noqa: ANN202
+            look()
+            for message in [m for id_, m in sorted(found.items()) if id_ < before.id][:-limit - 1:-1]:
+                yield message
+
+        async def fetch_message(id_: int):  # noqa: ANN202
+            look()
+            return found[id_]
+
+        return SimpleNamespace(history=history, fetch_message=fetch_message)
+
+    def pages(self, thread: int) -> list[dict]:
+        """Every page there is, the newest first."""
+        async def all_() -> list[dict]:
+            got, before = [], None
+            while True:
+                got.append(await self.older.page(str(thread), before))
+                if (cursor := got[-1]["cursor"]) is None:
+                    return got
+                if before is not None and int(cursor) >= before:
+                    raise AssertionError("the cursor stands still")
+                before = int(cursor)
+        return asyncio.run(all_())
+
+    def has(self, thread: int, message: int) -> bool:
+        return asyncio.run(self.older.has(str(thread), message))
+
+    def picture(self, thread: int, message: int) -> bytes | None:
+        self.inbox._from_file = AsyncMock(return_value=b"a picture")
+        return asyncio.run(self.inbox.older_picture(str(thread), str(message), 0))
+
+
+def words(pages: list[dict]) -> list[dict]:
+    return [m for p in reversed(pages) for m in p["messages"]]
+
+
+def drop_copy(s: Scene) -> None:
+    for f in s.folder.glob("older.*"):
+        f.unlink()
+
+
+def test_roads() -> None:
+    print("\nFrom the copy and from Discord")
+    went_on = thread_of("across 100")
+    messages = KINDS["across 100"]
+    begins = messages[110]
+    events = [(went_on, discord_time(int(begins["id"])), [int(begins["id"]), int(messages[109]["id"])])]
+    app = thread_of("mixed")
+    with scene(events=events) as s:
+        sent = next(m for m in KINDS["mixed"] if m["content"].startswith("Sent from the app"))
+        s.state["app_sends"] = {"send-1": {"thread_id": str(app), "message_ids": [int(sent["id"])]}}
+        road = Road(s)
+        before = {id_: road.pages(id_) for id_ in THREADS}
+        check(road.asked and not store.path().exists(), "without a copy it is Discord, and no file is made")
+        check(s("run")[0] == 0, "copied")
+        road.asked, s.state["app_sends"] = 0, {}    # and the bot forgets a send after 90 days
+        for name in KINDS:
+            id_ = thread_of(name)
+            check(road.pages(id_) == before[id_], f"{name}: the same messages, pages and cursors")
+            whole = older.read(as_discord([m for m in KINDS[name] if id_ != went_on or int(m["id"]) < int(begins["id"])], id_), me=ME,
+                               is_owner=lambda who: who == OWNER, from_app={sent["id"]: "send-1"})
+            check([m["id"] for m in words(before[id_])] == [m.id for m in whole if m.id != messages[109]["id"]], f"{name}: all of it, once")
+        check(road.asked == 0, "without a request to Discord", road.asked)
+        check(next(m for m in words(road.pages(app)) if m["id"] == sent["id"])["from"] == "owner", "what the app sent is still the owner's")
+        road.down = True
+        check(road.pages(thread_of("250")) == before[thread_of("250")], "and Discord may be down")
+        check(not road.has(went_on, int(begins["id"])) and road.has(went_on, int(messages[5]["id"])), "a picture is only asked for of an old one")
+
+        # It got its first event after it was copied.
+        road.down, later = False, thread_of("101")
+        talk = world.Talk(later)
+        talk.messages = list(KINDS["101"])
+        talk.add(FRIEND, "In between", after=20 * 86400)
+        first = talk.add(OWNER, "On we go", after=30 * 86400)
+        s.discord.threads[later] = talk.messages
+        s.log([(later, discord_time(int(first["id"])), [int(first["id"])])])
+        got = road.pages(later)
+        check(road.asked and "In between" in words(got)[-1]["text"], "one that went on since: Discord, until it is copied again", road.asked)
+        s("run")
+        road.asked = 0
+        check(road.pages(later) == got and road.asked == 0, "and then the copy, the same")
+
+    print("\n  A later try takes nothing away")
+    id_ = thread_of("250")
+    with scene({id_: KINDS["250"]}) as s:
+        road = Road(s)
+        want = road.pages(id_)
+        s("run")
+        extra = world.Talk(id_)
+        extra.messages = list(KINDS["250"])
+        s.discord.threads[id_] = extra.fill(480).messages
+        for name in ("a stop", "403", "404"):
+            if name == "a stop":
+                s.discord.fault = lambda p, n: "cut" if n > 2 else None
+            else:
+                s.discord.fault = lambda p, n: None
+                (s.discord.closed if name == "403" else s.discord.gone).add(id_)
+            s("run", "--again")
+            road.asked = 0
+            got = road.pages(id_)
+            check(words(got)[:250] == words(want) and road.asked == 0 and (name == "404" or got == want), f"{name}: what was copied is still read", s.rows())
+            s.discord.closed.clear()
+        s("run", "--gone-too")
+        drop_copy(s)
+        road.asked = 0
+        check(words(road.pages(id_)) == [] and road.asked, "gone and not copied: no messages")
+    with scene({id_: KINDS["250"]}) as s:
+        road = Road(s)
+        s.discord.fault = lambda p, n: "cut" if n > 2 else None
+        s("run")
+        check(len(s.ids(id_)) == 100 and words(road.pages(id_))[0]["id"] == KINDS["250"][0]["id"] and road.asked, "one that is copied in part comes from Discord")
+        s.discord.gone = {id_}
+        check([m["id"] for m in words(road.pages(id_))] == [m["id"] for m in KINDS["250"][150:]], "and when Discord lost it, what there is")
+
+    print("\n  Taken out")
+    drops = [int(m["id"]) for m in KINDS["250"][100:200]]
+    with scene({id_: KINDS["250"], app: KINDS["mixed"]}) as s:
+        road = Road(s)
+        s("run")
+        shown = next(m for m in KINDS["mixed"] if m["attachments"] and m["author"]["id"] == str(FRIEND))
+        check(road.has(app, int(shown["id"])) and road.picture(app, int(shown["id"])), "a picture that is there")
+        with sqlite3.connect(store.path()) as conn:
+            conn.executemany("UPDATE messages SET purged = 1, body = '{}' WHERE id = ?", [(d,) for d in [*drops, int(shown["id"])]])
+        conn.close()
+        want = [m["id"] for m in KINDS["250"] if int(m["id"]) not in drops]
+        copy = road.pages(id_)
+        check([m["id"] for m in words(copy)] == want, "a whole page of them: it goes on behind it", len(copy))
+        check(not road.has(app, int(shown["id"])) and road.picture(app, int(shown["id"])) is None, "and its picture is not given")
+        with sqlite3.connect(store.path()) as conn:
+            conn.execute("UPDATE threads SET covered = NULL, state = 'failed'")
+        conn.close()
+        road.asked = 0
+        check(road.pages(id_) == copy and road.asked, "nor do they come from Discord")
+
+    print("\n  Hidden")
+    odd = "tidal" + "quay9" * 5
+    talk = world.Talk(world.FIRST_THREAD).fill(2)
+    talk.answer(3)
+    talk.messages[3]["content"] = talk.messages[3]["content"][:1880] + " " + API_KEY
+    talk.add(FRIEND, f"The word is {odd}.")
+    with scene({talk.thread: talk.messages}) as s:
+        road = Road(s)
+        want = road.pages(talk.thread)
+        s("run")
+        check(road.pages(talk.thread) == want and [m["from"] for m in words(want)][2:5] == ["session"] * 3 and API_KEY not in str(want),
+              "a key in a piece of a long answer: still one answer, on both roads", [m["from"] for m in words(want)])
+        check(odd in str(want) and odd.encode() in bytes_of(s.folder), "a word that looks like nothing is kept")
+        was, older.redact_secrets = older.redact_secrets, lambda text: was(text).replace(odd, "[hidden]")
+        try:
+            check(odd not in str(road.pages(talk.thread)), "until it is stored as a key: then it is not shown")
+        finally:
+            older.redact_secrets = was
+
+    print("\n  A copy that is no good")
+    small_ = thread_of("one")
+    with scene({small_: KINDS["one"]}) as s:
+        road = Road(s)
+        want = road.pages(small_)
+        s("run")
+        good = store.path().read_bytes()
+
+        def newer() -> None:
+            with contextlib.closing(sqlite3.connect(store.path())) as conn:
+                conn.execute("PRAGMA user_version = 99")
+
+        def locked() -> None:
+            conn = sqlite3.connect(store.path(), isolation_level=None)
+            HELD.append(conn)
+            conn.execute("PRAGMA locking_mode = EXCLUSIVE")
+            conn.execute("BEGIN EXCLUSIVE")
+
+        def with_(data: bytes):  # noqa: ANN202
+            return lambda: store.path().write_bytes(data)
+
+        for name, make in {"missing": lambda: None, "empty": with_(b""), "half": with_(good[:len(good) // 2]),
+                           "damaged": with_(b"\0" * len(good)), "no database": with_(b"no database " * 500), "newer": newer, "locked": locked}.items():
+            drop_copy(s)
+            if name in ("newer", "locked"):
+                store.path().write_bytes(good)
+            make()
+            here = store.path().read_bytes() if store.path().exists() else None
+            store._told.clear()
+            road.asked = 0
+            with logged("bot.store.older_store") as lines:
+                got = [road.pages(small_) for _ in range(3)]
+            now = store.path().read_bytes() if store.path().exists() else None
+            check(got == [want] * 3 and road.asked == 3 and now == here and len(lines) == (name != "missing"), f"{name}: Discord, as before", (road.asked, lines))
+            while HELD:
+                HELD.pop().close()
+        road.down = True
+        drop_copy(s)
+        try:
+            road.pages(small_)
+            check(False, "without both it can't be read")
+        except Unreachable:
+            check(True, "without both it can't be read")
+
+
+HELD: list[sqlite3.Connection] = []
+
+
+def test_never_the_real_one() -> None:
+    print("\nNo harness opens the bot's own copy")
+    here = Path(__file__).resolve().parent
+    reads = re.compile(r"\.older\(|older_copy\(|older_picture\(|older_store\b|\bAppInbox\(")
+    loose = [f.name for f in sorted(here.glob("test_*.py")) if reads.search(text := f.read_text(encoding="utf-8"))
+             and not re.search(r"config\.DATA_DIR(, [\w.]+)* = |from _app_world import|import test_app_inbox\b", text)]
+    check(not loose, "each that could read it has a data folder of its own", loose)
+
+
 def main() -> int:
     tests = (test_form, test_filter, test_store, test_bad_files, test_run, test_borders, test_stops, test_process,
-             test_answers, test_refused, test_only_reads)
+             test_answers, test_refused, test_only_reads, test_roads, test_never_the_real_one)
     for test in tests:
         try:
             test()

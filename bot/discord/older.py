@@ -1,4 +1,7 @@
-"""What was said in a thread before the event log was there, read from Discord.
+"""What was said in a thread before the event log was there, as the app shows it.
+
+It takes messages of Discord, or the same out of the bot's own copy
+(``older_form.message``), and the rules are the same for both.
 
 Who wrote a message goes by the id of its author, and by the ids the inbox
 stored for what the owner sent from the app (``mirror.sent_from_app``). How a
@@ -6,7 +9,7 @@ message looks only tells the bot's own messages apart from each other: an
 answer, a note, or a status card that nobody needs to read back. A session can
 write any text it likes, so looks never make something the owner's words.
 
-Design note: ``docs/design/app-server.md``.
+Design notes: ``docs/design/app-server.md``, ``docs/design/older-copy.md``.
 """
 
 from __future__ import annotations
