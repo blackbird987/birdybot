@@ -160,6 +160,7 @@ EXPECTED_KEYS = frozenset({
     "watch_counter",
     "sandboxed_repos",
     "choice_offers",
+    "suggestions",
     "app_sends",
     "snoozes",
     "recaps",
@@ -289,6 +290,7 @@ def full_instance() -> Instance:
         cut_off="waiting",
         live_session_id="sess-live-2222",
         continues="t-498",
+        fresh_from="sess-before",
         crash_cut=True,
         channel_id="chan-own",
         replay_entry={"channel_id": "chan-own", "prompt": "do the thing"},
@@ -495,6 +497,7 @@ def fixture_state() -> dict:
             "what": "unreadable", "at": 1790000600.0, "copy_at": 1790000000.0,
             "kept": ["state.json.corrupt-20260930T120000000000Z"], "left_out": [],
         },
+        "suggestions": {"chan-suggest": {"instance_id": "q-78", "text": "Print 200 of them", "at": 1760000000.625}},
         "snoozes": {"chan-choice": {
             "until": 1760003600.5, "at": 1760000000.375, "before": 1759990000.0, "undo": None}},
         "recaps": {"chan-card": {
@@ -623,6 +626,7 @@ def _check_fixture_getters(store: StateStore) -> None:
     _eq("account alerts", store.get_account_alerts(), fx["account_alerts"])
     _eq("sandboxed repos", store.sandbox_entries(), fx["sandboxed_repos"])
     _eq("choice offers", store.list_choice_offers(), fx["choice_offers"])
+    _eq("suggested replies", store.list_suggestions(), fx["suggestions"])
     _eq("messages sent from the app", store.list_app_sends(), fx["app_sends"])
     _eq("sessions put off until later", store.list_snoozes(), fx["snoozes"])
     _eq("what the last start had to do", store.state_notice, fx["state_notice"])
@@ -779,6 +783,7 @@ def _populate_through_api(store: StateStore) -> None:
     store.put_app_send("client-1", "chan-choice", ["m-910"])
     # Only a start that had to go back to a copy sets this (test_state_recovery.py).
     store._state_notice = {"what": "missing", "at": 1.0, "copy_at": 1.0, "kept": [], "left_out": []}
+    store.put_suggestion("chan-suggest", {"instance_id": "q-1", "text": "Print 200", "at": time.time()})
     store.put_snooze("chan-later", {"until": time.time() + 3600, "at": time.time(), "before": None}, now=time.time())
     store.put_hidden_note("chan-note", {"hits": ["password"], "at": time.time()})
     store.set_account_alert(work, "logged_out", "2026-10-10T00:00:00+00:00",
