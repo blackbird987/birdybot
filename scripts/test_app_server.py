@@ -2223,6 +2223,23 @@ async def test_settings_of_the_bot() -> None:
             check(inbox.got == [("", "restart")], "the same tap is one restart", inbox.got)
             inbox.stopped = True
             check((await phone.post("settings/restart", {"id": "restart-00000002"}))[0] == 503, "a bot that is going down says so")
+            check((await phone.post("settings/quiet", {"to": "off"}))[0] == 503, "to this as well")
+            inbox.stopped = False
+
+            hours, week = "settings/quiet", "settings/brake"
+            check((await stranger.post(hours, {"to": "off"}))[0] == 401 and (await stranger.post(week, {"to": "off"}))[0] == 401, "quiet hours and the brake too")
+            before = (await phone.get("settings"))[1]
+            for wrong in ({}, {"to": "maybe"}, {"start": "23:00"}, {"start": "23:00", "end": "24:00"}, {"start": "7:00", "end": "08:00"},
+                          {"start": 5, "end": 6}, {"start": "08:00", "end": "08:00"}):
+                check((await phone.post(hours, wrong))[0] == 400, f"no quiet hours of {wrong}")
+            for wrong in ({}, {"to": "usual"}, {"kept": -1}, {"kept": 51}, {"kept": "10"}, {"kept": True}, {"kept": 2.5}):
+                check((await phone.post(week, wrong))[0] == 400, f"no brake of {wrong}")
+            check((await phone.get("settings"))[1] == before, "and nothing has changed")
+            status, after = await phone.post(hours, {"start": "22:30", "end": "06:00"})
+            check(status == 200 and after["quiet"]["times"] == {"start": "22:30", "end": "06:00"} and after["quiet"]["on"], "other times", after["quiet"])
+            check(not (await phone.post(hours, {"to": "off"}))[1]["quiet"]["on"], "off")
+            check((await phone.post(week, {"kept": 20}))[1]["brake"]["kept"] == 20, "another part of the week")
+            check((await phone.post(week, {"to": "off"}))[1]["brake"]["off_until"] is not None, "and off")
 
 
 async def test_projects() -> None:

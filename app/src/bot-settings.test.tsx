@@ -149,7 +149,7 @@ describe("the bot itself", () => {
     await start();
     await ask();
     expect(posted).toEqual([{ path: "settings/restart", body: { id: expect.stringMatching(/^[\w-]{8,}$/) } }]);
-    expect(main().getByRole("status").textContent).toMatch(/^A restart was asked for at .+ It waits for a quiet moment/);
+    expect(main().getAllByRole("status").at(-1)!.textContent).toMatch(/^A restart was asked for at .+ It waits for a quiet moment/);
     expect(main().queryByRole("button", { name: "Restart when idle" })).toBeNull();
     expect(text()).not.toContain("Restarting");
   });
@@ -174,6 +174,111 @@ describe("the bot itself", () => {
   it("expects no answer for a while once it goes, and not before", async () => {
     bot = waits("going");
     await start();
-    expect(main().getByRole("status").textContent).toMatch(/^Restarting\./);
+    expect(main().getAllByRole("status").at(-1)!.textContent).toMatch(/^Restarting\./);
+  });
+});
+
+describe("quiet hours", () => {
+  const set = (more: Partial<BotSettings["quiet"]>) => (bot = { ...bot, quiet: { ...sample.quiet, ...more } });
+  const text = () => screen.getByRole("main").textContent!;
+  const turn = () => main().getByRole("switch", { name: "Quiet hours" });
+
+  it("goes off and on at the tap, and says what it does", async () => {
+    answers["settings/quiet"] = ({ to }) => [200, set({ on: to === "on" })];
+    await start();
+    expect(turn().getAttribute("aria-checked")).toBe("true");
+    expect(text()).toContain("No pings then. Sessions decide for themselves what can be undone");
+    await act(async () => void fireEvent.click(turn()));
+    expect(posted).toEqual([{ path: "settings/quiet", body: { to: "off" } }]);
+    expect(turn().getAttribute("aria-checked")).toBe("false");
+    expect(main().queryByLabelText("From")).toBeNull();
+    expect(text()).toContain("You get pings at any hour");
+    await act(async () => void fireEvent.click(turn()));
+    expect(main().getByLabelText<HTMLInputElement>("From").value).toBe("23:00");
+  });
+
+  it("goes back and says so when it did not work", async () => {
+    answers["settings/quiet"] = () => no(503, "stopping", "The bot is starting again.");
+    await start();
+    await act(async () => void fireEvent.click(turn()));
+    expect(turn().getAttribute("aria-checked")).toBe("true");
+    expect(main().getByRole("alert").textContent).toMatch(/again/);
+  });
+
+  it("takes other times without a button, once both are there", async () => {
+    answers["settings/quiet"] = ({ start, end }) => [200, set({ times: { start: String(start), end: String(end) }, usual: sample.quiet.times })];
+    await start();
+    const from = main().getByLabelText<HTMLInputElement>("From");
+    fireEvent.change(from, { target: { value: "" } });
+    fireEvent.change(from, { target: { value: "07:30" } });
+    await act(async () => void fireEvent.blur(from));
+    expect(posted).toEqual([]);
+    expect(main().getByText("Pick two different times.")).toBeTruthy();
+    fireEvent.change(from, { target: { value: "22:15" } });
+    await act(async () => void fireEvent.blur(from));
+    expect(posted).toEqual([{ path: "settings/quiet", body: { start: "22:15", end: "07:30" } }]);
+    expect(from.value).toBe("22:15");
+    await act(async () => void fireEvent.click(main().getByRole("button", { name: "Back to 23:00 to 07:30" })));
+    expect(posted.at(-1)!.body).toEqual({ to: "usual" });
+  });
+
+  it("sends a time by itself when nobody leaves the field", async () => {
+    answers["settings/quiet"] = ({ start, end }) => [200, set({ times: { start: String(start), end: String(end) } })];
+    await start();
+    fireEvent.change(main().getByLabelText("Until"), { target: { value: "06:45" } });
+    expect(posted).toEqual([]);
+    await waitFor(() => expect(posted).toHaveLength(1), { timeout: 3000 });
+    expect(posted[0]!.body).toEqual({ start: "23:00", end: "06:45" });
+  });
+
+  it("says whose clock it is when the phone has another", async () => {
+    set({ zone: "America/New_York" });
+    await start();
+    expect(text()).toMatch(/These are times in New York, where it is \d\d:\d\d now\./);
+  });
+
+  it("tells when they hold, and when the owner being there keeps them off", async () => {
+    set({ until: NOW + 3600, zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    await start();
+    expect(text()).toMatch(/They hold now, until \d\d:\d\d\./);
+    expect(text()).not.toContain("These are times");
+  });
+});
+
+describe("the brake", () => {
+  const set = (more: Partial<NonNullable<BotSettings["brake"]>>) => (bot = { ...bot, brake: { ...sample.brake!, ...more } });
+  const text = () => screen.getByRole("main").textContent!;
+
+  it("takes another part of the week at the tap", async () => {
+    answers["settings/brake"] = ({ kept }) => [200, set({ kept: Number(kept) })];
+    await start();
+    expect(text()).toContain("From 90% of the week, what starts by itself waits.");
+    expect(main().getByRole("button", { name: "10%" }).getAttribute("aria-pressed")).toBe("true");
+    await act(async () => void fireEvent.click(main().getByRole("button", { name: "20%" })));
+    expect(posted).toEqual([{ path: "settings/brake", body: { kept: 20 } }]);
+    expect(main().getByRole("button", { name: "20%" }).getAttribute("aria-pressed")).toBe("true");
+    expect(text()).toContain("From 80% of the week");
+  });
+
+  it("goes off, says until when, and says it when that is a guess", async () => {
+    answers["settings/brake"] = ({ to }) => [200, set(to === "off" ? { standing: "off", off_until: NOW + 7 * 86400, off_guess: true } : {})];
+    await start();
+    await act(async () => void fireEvent.click(main().getByRole("button", { name: "Off until the week starts again" })));
+    expect(text()).toMatch(/Off until .+\. What starts by itself may use the whole week\./);
+    expect(text()).toContain("was not known, so that is seven days");
+    await act(async () => void fireEvent.click(main().getByRole("button", { name: "Keep 10% again" })));
+    expect(posted.map(({ body }) => body)).toEqual([{ to: "off" }, { to: "on" }]);
+  });
+
+  it("says what it holds", async () => {
+    set({ standing: "holding", waits: ["2 schedules", "a task in harbor"] });
+    await start();
+    expect(text()).toContain("It holds now: 2 schedules and a task in harbor.");
+  });
+
+  it("is not there on a bot without one", async () => {
+    bot = { ...bot, brake: null };
+    await start();
+    expect(text()).not.toContain("Kept for you each week");
   });
 });

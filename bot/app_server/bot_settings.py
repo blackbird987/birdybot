@@ -37,7 +37,38 @@ class BotSelf:
 
 
 @dataclass(frozen=True)
+class Times:
+    start: str                   # "HH:MM"
+    end: str
+
+
+@dataclass(frozen=True)
+class QuietHours:
+    on: bool
+    times: Times                 # now, or the ones they come back with
+    zone: str                    # of the owner, and of the times
+    usual: Times | None          # what is configured, when that is something else
+    until: float | None          # they hold now
+    awake: bool                  # they would, but the owner was there just now
+    away_min: int                # how long away counts as gone
+
+
+@dataclass(frozen=True)
+class Brake:
+    """How much of the week is kept for the owner."""
+    kept: int                    # percent, 0 for nothing
+    choices: tuple[int, ...]
+    standing: Literal["holding", "off", "open", "no_reading", "last_hours"]
+    lifts_at: float | None       # of one that holds
+    waits: tuple[str, ...]       # what it holds, a kind of work each
+    off_until: float | None
+    off_guess: bool              # that end is no known start of a week
+
+
+@dataclass(frozen=True)
 class BotSettings:
     usage: list[dict]            # ``Usage[]``, from model.public_usage
     usage_note: str | None       # that the brake is near
+    quiet: QuietHours
+    brake: Brake | None          # None: the bot is set up without one
     bot: BotSelf

@@ -60,6 +60,12 @@ for a call the bot can make. Harness: `scripts/test_quiet_hours.py`. Finding:
 - `/quiet` shows status, `/quiet 23:00-07:00` sets a window (may cross
   midnight), `/quiet off`, `/quiet default`. Owner only. Stored in
   platform_state `quiet`, with `owner_seen`.
+- **Settings in the app has the same switch, and two times.** Every change of the window keeps the
+  one before it as `last` in that dict, so turning it on again needs no times. The way back to
+  what `QUIET_HOURS` says is `set_window(None)`, as with `/quiet default`: no copy of it is
+  stored. `quiet.standing` is the one reading, and `/quiet` and the app both make their words of
+  it. Whoever changes something in the app is there, so the window holds nothing right after.
+  The times are those of `OWNER_TZ`, and the app says so when the phone has another clock.
 - **The own app sends no pings then.** The first look after the window, or after the owner was
   seen, tells how many of what came in are still in the Inbox (`app-server.md`, "Which pings,
   and when"). `/quiet off` holds nothing. Discord's own notifications do not go by this window.

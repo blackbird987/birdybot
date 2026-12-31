@@ -439,6 +439,11 @@ Each new button is a decision about this paragraph, so it changes with it:
 - **Restart the bot** (2026-12-31): they could make it start again, again and again. It waits
   for what works, at most about an hour, and what is stopped goes on after the start, so it costs
   time and no work. Updating the bot restarted it already.
+- **Quiet hours** (2026-12-31): off, and the owner's devices ping at night. On for the whole day,
+  and they hear nothing until they look, while sessions decide small things themselves. A notice
+  about a new device pings anyway. The times before it are kept, so it is put back in two taps.
+- **The weekly brake** (2026-12-31): off or lower, and what starts by itself can use up the week.
+  Sending messages did that already. It is on again with the next week, and in the same place.
 - **Add a project** (2026-12-31): they could register a folder that is next to the owner's
   projects, or make an empty one. A session elsewhere could read those folders already. They see
   the names of the folders there, which they did not before.
@@ -683,6 +688,8 @@ and with nothing awaited, so all of it is of one moment.
    constants. Nothing can call a restart off, and the page says that before the tap.
 5. **The page expects no answer only once the bot is about to stop** (`going`). A restart that
    waits can take an hour, and no answer in that hour is something else.
+6. **Quiet hours and the brake are changed by the functions `/quiet` and `/brake` call**, and what
+   the page says of them is a reading of the same state (`quiet-hours.md`, `weekly-brake.md`).
 
 ## Projects: rules that must hold
 

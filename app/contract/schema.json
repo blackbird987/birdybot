@@ -5451,6 +5451,20 @@
           ],
           "description": "What the weekly brake is about to do."
         },
+        "quiet": {
+          "$ref": "#/definitions/QuietHours"
+        },
+        "brake": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Brake"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when the bot is set up without one."
+        },
         "bot": {
           "$ref": "#/definitions/BotSelf"
         }
@@ -5458,10 +5472,145 @@
       "required": [
         "usage",
         "usage_note",
+        "quiet",
+        "brake",
         "bot"
       ],
       "additionalProperties": false,
       "description": "What `GET settings` and everything set there answer: what is set for the whole bot."
+    },
+    "QuietHours": {
+      "type": "object",
+      "properties": {
+        "on": {
+          "type": "boolean"
+        },
+        "times": {
+          "$ref": "#/definitions/QuietTimes",
+          "description": "When they are off: the ones they come back with."
+        },
+        "zone": {
+          "type": "string",
+          "description": "Where those times are of, like `Europe/Amsterdam`."
+        },
+        "usual": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/QuietTimes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the bot is set up with, when that is something else."
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "They hold now, until then."
+        },
+        "awake": {
+          "type": "boolean",
+          "description": "They would hold now, but you did something in the last `away_min` minutes."
+        },
+        "away_min": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "on",
+        "times",
+        "zone",
+        "usual",
+        "until",
+        "awake",
+        "away_min"
+      ],
+      "additionalProperties": false,
+      "description": "No pings then, and sessions decide for themselves what can be undone."
+    },
+    "QuietTimes": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "end": {
+          "type": "string",
+          "description": "Before `start` when it is on the next day.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      },
+      "required": [
+        "start",
+        "end"
+      ],
+      "additionalProperties": false,
+      "description": "`HH:MM`, from 00:00 to 23:59."
+    },
+    "Brake": {
+      "type": "object",
+      "properties": {
+        "kept": {
+          "type": "number",
+          "description": "In percent. 0 keeps nothing."
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "standing": {
+          "type": "string",
+          "enum": [
+            "holding",
+            "off",
+            "open",
+            "no_reading",
+            "last_hours"
+          ],
+          "description": "`open`: the week is not that far. `last_hours`: it starts again soon, so what is left may be used."
+        },
+        "lifts_at": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Of one that holds."
+        },
+        "waits": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "What it holds now, like `2 sessions`."
+        },
+        "off_until": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "off_guess": {
+          "type": "boolean",
+          "description": "When the week starts again was not known, so `off_until` is a week after the tap."
+        }
+      },
+      "required": [
+        "kept",
+        "choices",
+        "standing",
+        "lifts_at",
+        "waits",
+        "off_until",
+        "off_guess"
+      ],
+      "additionalProperties": false,
+      "description": "The last part of the week is kept for you: what starts by itself waits then."
     },
     "BotSelf": {
       "type": "object",
@@ -5574,6 +5723,64 @@
       ],
       "additionalProperties": false,
       "description": "`put_off` waits for a quiet moment while everything goes on. `holding`: what starts by itself waits too. `going`: it happens now. Nothing calls it off."
+    },
+    "QuietRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off",
+                "usual"
+              ]
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "$ref": "#/definitions/QuietTimes"
+        }
+      ],
+      "description": "`POST settings/quiet`: `on` is with the last times, `usual` is what the bot is set up with."
+    },
+    "BrakeRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "to": {
+              "type": "string",
+              "enum": [
+                "on",
+                "off"
+              ]
+            }
+          },
+          "required": [
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kept": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kept"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "`POST settings/brake`: how much is kept, or off until the week starts again. Setting how much ends an off."
     },
     "RestartRequest": {
       "type": "object",

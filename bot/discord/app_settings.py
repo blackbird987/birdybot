@@ -9,9 +9,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import Literal
 
 from bot import config, reboot_requests, way_back
-from bot.app_server.bot_settings import BotSelf, BotSettings, Newer, Restart
+from bot.app_server.bot_settings import BotSelf, BotSettings, Brake, Newer, QuietHours, Restart, Times
 from bot.app_server.inbox import NotSent
 from bot.app_server.model import TITLE_CHARS, public_usage
 from bot.app_server.text import plain_line
@@ -25,8 +26,17 @@ log = logging.getLogger(__name__)
 RESTART_ASKED = "asked for from the app"     # after "back online" in Discord
 _NO_RESTART = "The bot could not write down that it has to restart, so it does not."
 
+_KEPT = (0, 5, 10, 15, 20)
+# One and more of what the brake can hold.
+_HELD = {"starts": ("session", "sessions"), "schedules": ("schedule or wake", "schedules or wakes"),
+         "retries": ("automatic retry", "automatic retries"), "checks": ("check after a deploy", "checks after a deploy")}
+
 _CHANGES = 5
 _CHANGE_CHARS = 200
+
+
+def _times(window: quiet.Window) -> Times:
+    return Times(*quiet.format_window(window).split("-"))
 
 
 class AppSettings(AppAccounts):
@@ -43,7 +53,64 @@ class AppSettings(AppAccounts):
                 usage, now, usage_brake.reserve_pct(store),
                 on=config.USAGE_BRAKE_ENABLED and usage_brake.off_until(store) is None,
                 holding=usage_brake.holding_now(store).holding),
-            self._itself())
+            self._quiet_hours(), self._brake(), self._itself())
+
+    # --- quiet hours ---
+
+    def _quiet_hours(self) -> QuietHours:
+        store = self._bot._store
+        window, until, awake = quiet.standing(store)
+        times, usual = _times(quiet.last_window(store)), quiet.usual_window()
+        return QuietHours(
+            on=window is not None, times=times, zone=str(quiet.owner_tz()),
+            usual=_times(usual) if usual and _times(usual) != times else None,
+            until=until and until.timestamp(), awake=awake, away_min=quiet.PRESENCE_GRACE_S // 60)
+
+    async def set_quiet(self, to: Literal["on", "off", "usual"] | Times) -> None:
+        self._check_ready()
+        store = self._bot._store
+        quiet.note_owner_seen(store)
+        match to:
+            case Times(start, end):
+                quiet.set_window(store, f"{start}-{end}")
+            case "on":
+                quiet.set_window(store, quiet.format_window(quiet.last_window(store)))
+            case "off":
+                quiet.set_window(store, "off")
+            case "usual":
+                quiet.set_window(store, None)
+        log.info("App: quiet hours are set")
+
+    # --- the weekly brake ---
+
+    def _brake(self) -> Brake | None:
+        if not config.USAGE_BRAKE_ENABLED:
+            return None
+        store = self._bot._store
+        now, kept, off = usage_brake.holding_now(store), usage_brake.reserve_pct(store), usage_brake.off_until(store)
+        waits = [f"{held.count} {_HELD[held.kind][held.count != 1]}" + (f" of {held.repo}" if held.repo else "")
+                 for held in usage_brake.waiting_now(store)] if now.holding else []
+        return Brake(
+            kept=kept, choices=tuple(sorted({*_KEPT, kept})),
+            standing={usage_brake.HOLDING: "holding", usage_brake.OFF: "off", usage_brake.NO_READING: "no_reading",
+                      usage_brake.LAST_HOURS: "last_hours"}.get(now.reason, "open"),
+            lifts_at=now.lifts_at.timestamp() if now.holding and now.lifts_at else None, waits=tuple(waits),
+            off_until=off and off.timestamp(), off_guess=off is not None and usage_brake.off_is_a_guess(store))
+
+    async def set_brake(self, to: Literal["on", "off"] | int) -> None:
+        self._check_ready()
+        store = self._bot._store
+        if not config.USAGE_BRAKE_ENABLED:
+            raise NotSent("stale", "The bot is set up without a weekly brake.")
+        quiet.note_owner_seen(store)
+        if to == "off":
+            # By the reading there is. A fresh one can take 8 seconds per account.
+            usage_brake.switch_off_by(store, plan_usage.known())
+        elif to == "on":
+            usage_brake.switch_on(store)
+        else:
+            usage_brake.set_reserve(store, to)
+        log.info("App: the weekly brake is set")
 
     # --- the bot itself ---
 

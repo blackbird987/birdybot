@@ -11,7 +11,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
-from bot.app_server.bot_settings import BotSettings
+from bot.app_server.bot_settings import BotSettings, Times
 from bot.app_server.capture import Desk
 from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
@@ -397,6 +397,14 @@ class Inbox(Protocol):
     async def restart(self, client_id: str) -> None:
         """Start the bot again once nothing works, or join a restart that waits for
         that. The same id asks for one restart, also after it. Raises ``NotSent``."""
+
+    async def set_quiet(self, to: Literal["on", "off", "usual"] | Times) -> None:
+        """Quiet hours: off, on with the last times, as configured, or at these. Raises
+        ``NotSent``."""
+
+    async def set_brake(self, to: Literal["on", "off"] | int) -> None:
+        """How much of the week is kept, or not at all until it starts again. Raises
+        ``NotSent``."""
 
     async def project_folders(self) -> Folders:
         """What a project can be made of. Raises ``NotSent``."""

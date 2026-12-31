@@ -11,14 +11,15 @@ start goes ahead. ``docs/design/weekly-brake.md`` lists every start point and wh
 brings held work back.
 
 State lives in platform_state under ``usage_brake``: ``reserve`` and ``off_until``
-(set by ``/brake``) and ``notified`` (the start notice that is still open).
+(set by ``/brake`` and in the own app), ``off_guess`` (the ``off_until`` that is not a
+known reset) and ``notified`` (the start notice that is still open).
 """
 
 from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Awaitable, Callable, NamedTuple
+from typing import Awaitable, Callable, Literal, NamedTuple
 
 from bot import config, replay_queue
 from bot.engine import notices, plan_usage
@@ -147,6 +148,13 @@ def off_until(store) -> datetime | None:
     return until if _now() < until else None
 
 
+def off_is_a_guess(store) -> bool:
+    """Is the end of the off only seven days on, because no reset was known?"""
+    state = _state(store)
+    # Compared and not just there: an older version sets a new end and leaves this one.
+    return state.get("off_guess") is not None and state["off_guess"] == state.get("off_until")
+
+
 def set_reserve(store, pct: int) -> int:
     pct = max(0, min(MAX_RESERVE_PCT, int(pct)))
     _save(store, reserve=pct, off_until=None)
@@ -158,16 +166,21 @@ def switch_on(store) -> None:
 
 
 async def switch_off(store) -> datetime:
-    """Off until the weekly reset, the latest one known over the accounts."""
-    now = _now()
+    """Off until the weekly reset, as it is read now."""
     try:
         readings = await plan_usage.get_plan_usage()
     except Exception:
         log.warning("Usage brake: no weekly reset to go by, off for seven days", exc_info=True)
         readings = []
+    return switch_off_by(store, readings)
+
+
+def switch_off_by(store, readings: list) -> datetime:
+    """Off until the latest weekly reset in these readings, else seven days."""
+    now = _now()
     resets = [r.week_resets_at for r in readings if r.week_resets_at and r.week_resets_at > now]
     until = max(resets, default=now + _OFF_DEFAULT)
-    _save(store, off_until=until.timestamp())
+    _save(store, off_until=until.timestamp(), off_guess=None if resets else until.timestamp())
     log.info("Usage brake: switched off until %s", until.isoformat())
     return until
 
@@ -364,8 +377,16 @@ async def tick(store, post: Callable[[str], Awaitable[bool]]) -> Decision:
 # --- /brake ----------------------------------------------------------------
 
 
-def waiting_lines(store) -> list[str]:
-    """What is held right now, one line per kind of work, read where it is kept."""
+class Held(NamedTuple):
+    """One kind of work that waits for the brake."""
+    kind: Literal["starts", "schedules", "retries", "checks"]
+    count: int
+    channels: tuple[str, ...] = ()     # the threads it waits in
+    repo: str = ""                     # of checks after a deploy
+
+
+def waiting_now(store) -> list[Held]:
+    """What is held right now, per kind of work, read where it is kept."""
     from bot.discord.fleet import _PENDING_KEY
     now = _now()
 
@@ -373,30 +394,42 @@ def waiting_lines(store) -> list[str]:
         when = parse_iso_utc(stamp)
         return when is not None and when <= now
 
-    def places(ids) -> str:
-        shown = [f"<#{i}>" for i in dict.fromkeys(str(i) for i in ids if i)]
-        return ": " + ", ".join(shown[:5]) + (", ..." if len(shown) > 5 else "") if shown else ""
+    def places(ids) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(str(i) for i in ids if i))
 
-    lines = []
+    found = []
     queued = [e for e in replay_queue.read_queue() if replay_queue.waits_for_brake(e)]
     if queued:
-        lines.append(f"{len(queued)} session start(s)" + places(e.get("channel_id") for e in queued))
+        found.append(Held("starts", len(queued), places(e.get("channel_id") for e in queued)))
     schedules = [s for s in store.list_schedules() if due(s.next_run_at)]
     if schedules:
-        lines.append(f"{len(schedules)} schedule(s) or wake(s)"
-                     + places(s.channel_id for s in schedules))
+        found.append(Held("schedules", len(schedules), places(s.channel_id for s in schedules)))
     retries = [
         i for i in store.list_instances(all_=True)
         if i.unattended and i.cooldown_channel_id and due(i.cooldown_retry_at)
         and not store.chain_waiting_for(i.id)
     ]
     if retries:
-        lines.append(f"{len(retries)} automatic {'retry' if len(retries) == 1 else 'retries'}"
-                     + places(i.cooldown_channel_id for i in retries))
+        found.append(Held("retries", len(retries), places(i.cooldown_channel_id for i in retries)))
     for repo, entry in (store.get_platform_state("discord").get(_PENDING_KEY) or {}).items():
         if entry.get("held"):
-            lines.append(f"{len(entry['entries'])} post-deploy check(s) of {repo}")
-    return lines
+            found.append(Held("checks", len(entry["entries"]), repo=repo))
+    return found
+
+
+def waiting_lines(store) -> list[str]:
+    """The same for Discord, one line per kind of work."""
+    def line(held: Held) -> str:
+        n = held.count
+        what = {
+            "starts": f"{n} session start(s)", "schedules": f"{n} schedule(s) or wake(s)",
+            "retries": f"{n} automatic {'retry' if n == 1 else 'retries'}",
+            "checks": f"{n} post-deploy check(s) of {held.repo}",
+        }[held.kind]
+        shown = ", ".join(f"<#{i}>" for i in held.channels[:5]) + (", ..." if len(held.channels) > 5 else "")
+        return f"{what}: {shown}" if shown else what
+
+    return [line(held) for held in waiting_now(store)]
 
 
 async def status_text(store) -> str:

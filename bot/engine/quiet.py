@@ -46,6 +46,9 @@ class Window(NamedTuple):
     end: int
 
 
+_FALLBACK = Window(3 * 60, 9 * 60)
+
+
 def parse_window(text: str | None) -> Window | None:
     """``"03:00-09:00"`` to a Window. ``off``, empty or malformed is None.
 
@@ -154,6 +157,9 @@ def window_text(store) -> str:
 def set_window(store, text: str | None) -> None:
     """Store a /quiet override (``"off"`` disables). None clears it."""
     data = dict(_state(store))
+    # What "on" goes back to, however they were turned off.
+    if (was := parse_window(window_text(store))) is not None:
+        data["last"] = format_window(was)
     if text is None:
         data.pop("window", None)
     else:
@@ -161,14 +167,37 @@ def set_window(store, text: str | None) -> None:
     store.set_platform_state(_STATE_KEY, data, persist=True)
 
 
+def usual_window() -> Window | None:
+    """What is configured, and what goes for a bot nobody set anything for."""
+    return parse_window(config.QUIET_HOURS)
+
+
+def last_window(store) -> Window:
+    """The times quiet hours come back with, or have now."""
+    return (parse_window(window_text(store)) or parse_window(_state(store).get("last"))
+            or usual_window() or _FALLBACK)
+
+
+class Standing(NamedTuple):
+    """How quiet hours stand at one moment."""
+    window: Window | None       # None: they are off
+    until: datetime | None      # they hold now, until this local time
+    awake: bool                 # inside the window, but the owner was there just now
+
+
+def standing(store, now: datetime | None = None) -> Standing:
+    w = parse_window(window_text(store))
+    local = (now or _now()).astimezone(owner_tz())
+    if w is None or not in_window(local, w):
+        return Standing(w, None, False)
+    holds = is_quiet(local, w, owner_seen(store))
+    return Standing(w, window_end(local, w) if holds else None, not holds)
+
+
 def quiet_until(store, now: datetime | None = None) -> datetime | None:
     """The local time quiet hours end, if they apply right now, else None."""
     try:
-        w = parse_window(window_text(store))
-        local = (now or _now()).astimezone(owner_tz())
-        if not is_quiet(local, w, owner_seen(store)):
-            return None
-        return window_end(local, w)
+        return standing(store, now).until
     except Exception:
         log.debug("quiet hours check failed", exc_info=True)
         return None
@@ -193,16 +222,13 @@ def quiet_block(store, instance, *, confined: bool, now: datetime | None = None)
 
 def status_text(store, now: datetime | None = None) -> str:
     """One paragraph for /quiet with no argument."""
-    setting = window_text(store)
-    w = parse_window(setting)
+    w, until, awake = standing(store, now)
     if w is None:
         return "Quiet hours are off. Set them with `/quiet 03:00-09:00`."
-    local = (now or _now()).astimezone(owner_tz())
-    seen = owner_seen(store)
     lines = [f"Quiet hours: **{format_window(w)}** ({config.OWNER_TZ})."]
-    if is_quiet(local, w, seen):
-        lines.append(f"Active now, until {window_end(local, w):%H:%M}.")
-    elif in_window(local, w):
+    if until is not None:
+        lines.append(f"Active now, until {until:%H:%M}.")
+    elif awake:
         lines.append(
             f"Inside the window, but you were active in the last {PRESENCE_GRACE_S // 60} minutes, "
             "so sessions still ask."

@@ -882,8 +882,57 @@ export interface BotSettings {
   usage: Usage[];
   /** What the weekly brake is about to do. */
   usage_note: string | null;
+  quiet: QuietHours;
+  /** Null when the bot is set up without one. */
+  brake: Brake | null;
   bot: BotSelf;
 }
+
+/** `HH:MM`, from 00:00 to 23:59. */
+export interface QuietTimes {
+  /** @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$ */
+  start: string;
+  /** Before `start` when it is on the next day. @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$ */
+  end: string;
+}
+
+/** No pings then, and sessions decide for themselves what can be undone. */
+export interface QuietHours {
+  on: boolean;
+  /** When they are off: the ones they come back with. */
+  times: QuietTimes;
+  /** Where those times are of, like `Europe/Amsterdam`. */
+  zone: string;
+  /** What the bot is set up with, when that is something else. */
+  usual: QuietTimes | null;
+  /** They hold now, until then. */
+  until: number | null;
+  /** They would hold now, but you did something in the last `away_min` minutes. */
+  awake: boolean;
+  away_min: number;
+}
+
+/** `POST settings/quiet`: `on` is with the last times, `usual` is what the bot is set up with. */
+export type QuietRequest = { to: "on" | "off" | "usual" } | QuietTimes;
+
+/** The last part of the week is kept for you: what starts by itself waits then. */
+export interface Brake {
+  /** In percent. 0 keeps nothing. */
+  kept: number;
+  choices: number[];
+  /** `open`: the week is not that far. `last_hours`: it starts again soon, so what is left may be used. */
+  standing: "holding" | "off" | "open" | "no_reading" | "last_hours";
+  /** Of one that holds. */
+  lifts_at: number | null;
+  /** What it holds now, like `2 sessions`. */
+  waits: string[];
+  off_until: number | null;
+  /** When the week starts again was not known, so `off_until` is a week after the tap. */
+  off_guess: boolean;
+}
+
+/** `POST settings/brake`: how much is kept, or off until the week starts again. Setting how much ends an off. */
+export type BrakeRequest = { to: "on" | "off" } | { kept: number };
 
 /** The bot itself: what runs, and starting it again. */
 export interface BotSelf {

@@ -5,7 +5,7 @@ import { CopyButton } from "../components/copy-button";
 import { BackLink, useHasBack } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Panel, Section } from "../components/panel";
-import { LeadsOn, Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
+import { Choose, LeadsOn, Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
 import { Sheet, useSheet } from "../components/sheet";
 import { Button, buttonVariants } from "../components/ui/button";
 import { askAgain, useData, useDevices } from "../lib/data";
@@ -264,26 +264,17 @@ function NotificationsHere({ login, here }: { login: Login; here: KnownDevice })
                   </p>
                 )}
                 {standing === "on" && (
-                  <div role="group" aria-label="What they are about" className="flex flex-wrap gap-2">
-                    {CHOICES.map(([value, name]) => {
-                      const chosen = value === state.pings;
-                      return (
-                        <Button
-                          key={value}
-                          aria-pressed={chosen}
-                          // Not while a choice is on its way: that would take the focus from it.
-                          disabled={busy !== null && busy !== "pings"}
-                          onClick={() => {
-                            if (value === "off") void change(state.turnOff);
-                            else if (!chosen) void state.choose(value);
-                          }}
-                          className={cn(chosen && "bg-foreground text-background hover:bg-foreground disabled:opacity-100")}
-                        >
-                          {name}
-                        </Button>
-                      );
-                    })}
-                  </div>
+                  <Choose<Pings | "off">
+                    label="What they are about"
+                    options={CHOICES}
+                    chosen={state.pings}
+                    // Not while a choice is on its way: that would take the focus from it.
+                    disabled={busy !== null && busy !== "pings"}
+                    pick={(value) => {
+                      if (value === "off") void change(state.turnOff);
+                      else if (value !== state.pings) void state.choose(value);
+                    }}
+                  />
                 )}
                 {standing === "on" && (
                   <Button className="self-start" disabled={busy !== null} onClick={() => void state.sendTest()}>

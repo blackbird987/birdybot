@@ -109,6 +109,13 @@ accounts, else seven days), `on` switches it back on. All of it is in `platform_
 under `usage_brake` and needs no reboot. 50 is the most, because a larger reserve would
 hold work for most of the week. `USAGE_BRAKE_ENABLED=0` removes it altogether.
 
+Settings in the app sets the same three. `/brake off` asks for the figures first, up to 8 seconds
+per account. The app does not wait for a network behind a tap: `switch_off_by` goes by the last
+reading the bot has. When that has no reset to go by, off means seven days, which can be past the
+reset. `off_guess` in the state keeps the end that was such a guess, and the app says so next to
+the date. A new amount while it is off turns it on, as `/brake 10` does. What waits is counted
+once, in `waiting_now`; Discord makes links of it and the app words.
+
 The note on a thread that its held start went or was cancelled is saved with
 `save_forum_map`. A bare `store.save()` writes the forum map without it, and after a
 restart a cancelled child would keep its wave waiting.

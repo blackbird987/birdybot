@@ -400,6 +400,8 @@ IN_THE_APP: dict[str, str] = {
     "/usage": "route:settings",
     "/status": "route:settings",
     "/reboot": "route:settings/restart",
+    "/quiet": "route:settings/quiet",
+    "/brake": "route:settings/brake",
     # projects; `/repo remove` stays in Discord (app-server.md, "Projects")
     "/repo": "route:repos/{name}/settings",
     "ark:new_repo": "route:projects",
@@ -437,8 +439,6 @@ IN_THE_APP: dict[str, str] = {
 # Which build of leave-discord.md, and what of it.
 PLANNED: dict[str, tuple[int, str]] = {
     "/schedule": (7, "schedules"),
-    "/quiet": (7, "quiet hours"),
-    "/brake": (7, "the weekly brake"),
 }
 
 NO_PLAN: dict[str, str] = {

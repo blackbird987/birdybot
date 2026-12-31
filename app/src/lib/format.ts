@@ -61,6 +61,15 @@ const day = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" })
 export const clock = (ts: number): string => time.format(ts * 1000);
 export const date = (ts: number): string => day.format(ts * 1000);
 
+/** What the clock says there. Null for a place this browser does not know. */
+export function clockIn(zone: string, ts: number): string | null {
+  try {
+    return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: zone }).format(ts * 1000);
+  } catch {
+    return null;
+  }
+}
+
 /** The clock today, the date before that. */
 export const when = (ts: number, now: number): string =>
   date(ts) === date(now) ? clock(ts) : `${date(ts)}, ${clock(ts)}`;

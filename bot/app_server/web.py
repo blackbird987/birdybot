@@ -42,6 +42,7 @@ from bot.app_server.access import (
     PINGS, Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
     TooManyTries, with_added,
 )
+from bot.app_server.bot_settings import Times
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
     ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NewProject, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
@@ -55,6 +56,7 @@ from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, Whereabouts, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
+from bot.engine.usage_brake import MAX_RESERVE_PCT
 from bot.fsutil import open_contained
 from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
@@ -128,6 +130,7 @@ _NOT_NEWS = ("generated_at", "latest_id", "next_after")
 
 # The app makes one for every message, and sends it again with every retry.
 _CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
+_CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
 _NOT_SENT = {
     "not_found": (404, "The bot does not know this session."),
     "unavailable": (503, "The bot can't take messages right now. Try again in a moment."),
@@ -677,6 +680,8 @@ class Api:
         app.router.add_post("/api/v1/sign-in/{id}/code", self.sign_in_code)
         app.router.add_post("/api/v1/sign-in/{id}/stop", self.stop_sign_in)
         app.router.add_post("/api/v1/settings/restart", self.restart)
+        app.router.add_post("/api/v1/settings/quiet", self.set_quiet)
+        app.router.add_post("/api/v1/settings/brake", self.set_brake)
         app.router.add_post("/api/v1/projects", self.add_project)
         app.router.add_post("/api/v1/repos/{name}/settings", self.set_project)
         app.router.add_post("/api/v1/push", self.set_push)
@@ -1334,6 +1339,28 @@ class Api:
     async def restart(self, request: web.Request) -> web.Response:
         client_id = _client_id(await _sent_json(request, PAIR_BYTES))
         return await self._set(request, lambda: self._inbox.restart(client_id))
+
+    async def set_quiet(self, request: web.Request) -> web.Response:
+        match await _sent_json(request, PAIR_BYTES):
+            case {"to": ("on" | "off" | "usual") as to, **rest} if not rest:
+                pass
+            case {"start": str(start), "end": str(end), **rest} if not rest and _CLOCK.fullmatch(start) and _CLOCK.fullmatch(end):
+                if start == end:
+                    raise Refused(400, "bad_request", "Pick two different times.")
+                to = Times(start, end)
+            case _:
+                raise Refused(400, "bad_request", "Say what quiet hours have to be.")
+        return await self._set(request, lambda: self._inbox.set_quiet(to))
+
+    async def set_brake(self, request: web.Request) -> web.Response:
+        match await _sent_json(request, PAIR_BYTES):
+            case {"to": ("on" | "off") as to, **rest} if not rest:
+                pass
+            case {"kept": int(to), **rest} if not rest and not isinstance(to, bool) and 0 <= to <= MAX_RESERVE_PCT:
+                pass
+            case _:
+                raise Refused(400, "bad_request", "Say how much of the week to keep.")
+        return await self._set(request, lambda: self._inbox.set_brake(to))
 
     # --- Projects ---
 

@@ -2,6 +2,8 @@ import { ChevronRight } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { useData } from "../lib/data";
 import { MINUTE } from "../lib/format";
+import { cn } from "../lib/utils";
+import { Button } from "./ui/button";
 
 /* What the pages about the bot itself are made of. */
 
@@ -18,14 +20,43 @@ export const Problem = ({ children }: { children: string | null }) =>
   );
 
 /** One thing on a panel: what it is called, what there is to know, and what to do with it. */
-export const Part = ({ title, line, children }: { title: string; line: ReactNode; children?: ReactNode }) => (
+export const Part = ({ title, line, side, children }: { title: string; line: ReactNode; side?: ReactNode; children?: ReactNode }) => (
   <li className="flex flex-col gap-3 p-4">
-    <div>
-      <h3 className="font-semibold">{title}</h3>
-      <p className="text-[0.9375rem] text-medium">{line}</p>
+    <div className="flex items-start gap-3">
+      <div className="min-w-0 flex-1 wrap-anywhere">
+        <h3 className="font-semibold">{title}</h3>
+        <p className="text-[0.9375rem] text-medium">{line}</p>
+      </div>
+      {side}
     </div>
     {children}
   </li>
+);
+
+interface ChooseProps<T> {
+  label: string;
+  options: readonly (readonly [value: T, name: string])[];
+  chosen: T;
+  disabled: boolean;
+  /** Also for the one that is chosen already. */
+  pick(value: T): void;
+}
+
+/** One of a few, at the tap. */
+export const Choose = <T extends string | number>({ label, options, chosen, disabled, pick }: ChooseProps<T>) => (
+  <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    {options.map(([value, name]) => (
+      <Button
+        key={value}
+        aria-pressed={value === chosen}
+        disabled={disabled}
+        onClick={() => pick(value)}
+        className={cn(value === chosen && "bg-foreground text-background hover:bg-foreground disabled:opacity-100")}
+      >
+        {name}
+      </Button>
+    ))}
+  </div>
 );
 
 /** The same as a way to a page that has more. */

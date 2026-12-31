@@ -105,7 +105,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `later.tsx` the menu to put a session off, `not-sent.tsx` what did not get out,
   `entries.tsx` the list itself and the thin lines above it, `sidebar.tsx` that list next to
   a page on a computer. `projects.tsx` the projects on home, which open in their place, and
-  `project-about.tsx` what can be set about one, `tabs.tsx` the switch above a page with sides, `part.tsx` a part of a settings page and what came of a tap in it. `picking.tsx` is the bar and the button for
+  `project-about.tsx` what can be set about one, `tabs.tsx` the switch above a page with sides, `part.tsx` a part of a settings page and what came of a tap in it, `quiet-hours.tsx` and `brake.tsx` two of those. `picking.tsx` is the bar and the button for
   picking several. `sheet.tsx` is what slides up from the bottom, for every menu here,
   `settings.tsx` mode, effort and model, `new-session.tsx` the way to a new session with
   the list of projects. `live/` draws the Live

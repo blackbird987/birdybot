@@ -1,9 +1,11 @@
 import type { BotSettings } from "../../contract";
 import { BotVersion } from "../components/bot-restart";
+import { Brake } from "../components/brake";
 import { BackLink, useHasBack } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { LeadsOn } from "../components/part";
+import { QuietHours } from "../components/quiet-hours";
 import { UsageAccount } from "../components/usage";
 import { useChanging } from "../lib/changing";
 import { useBotSettings, useData } from "../lib/data";
@@ -33,12 +35,29 @@ function Parts({ now, take }: { now: BotSettings; take: (now: BotSettings) => vo
   return (
     <>
       <UsagePart now={now} />
+      <Section title="Pings and quiet hours" side={null}>
+        <Panel className="divided bg-card">
+          <ul>
+            <QuietHours quiet={now.quiet} changing={changing} />
+          </ul>
+          <LeadsOn href={devicesHref()} title="Pings on this device" line="Whether you get them here, and what about." />
+        </Panel>
+      </Section>
+      {now.brake && (
+        <Section title="By itself" side={null}>
+          <Panel className="divided bg-card">
+            <ul>
+              <Brake brake={now.brake} changing={changing} />
+            </ul>
+          </Panel>
+        </Section>
+      )}
       <Section title="The bot" side={null}>
         <Panel className="divided bg-card">
           <ul>
             <BotVersion bot={now.bot} changing={changing} />
           </ul>
-          <LeadsOn href={devicesHref()} title="Devices and apps" line="Phones and PCs that are let in, and what pings here." />
+          <LeadsOn href={devicesHref()} title="Devices and apps" line="Phones and PCs that are let in." />
           <LeadsOn href={accountsHref()} title="Claude accounts" line="Whether each one works, and signing in again." />
         </Panel>
       </Section>

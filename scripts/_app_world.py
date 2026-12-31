@@ -26,11 +26,12 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Literal
 from unittest import mock
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
-from bot.app_server.bot_settings import BotSelf, BotSettings, Newer, Restart
+from bot.app_server.bot_settings import BotSelf, BotSettings, Brake, Newer, QuietHours, Restart, Times
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
@@ -410,6 +411,8 @@ class Postbox:
         self._acts: set[asyncio.Task] = set()
         self.works: tuple[str, ...] = ()       # what a restart would wait for
         self.restart_waits: Restart | None = None
+        self.quiet_hours = QuietHours(True, Times("23:00", "07:30"), "Europe/Amsterdam", None, None, False, 20)
+        self.brake = Brake(10, (0, 5, 10, 15, 20), "open", None, (), None, False)
         self.new: list[NewProject] = []        # the projects that were added
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
@@ -886,7 +889,7 @@ class Postbox:
             raise NotSent("unavailable")
         s = self._stage
         return BotSettings(
-            public_usage(s.usage, datetime.fromtimestamp(s.now, timezone.utc)), None,
+            public_usage(s.usage, datetime.fromtimestamp(s.now, timezone.utc)), None, self.quiet_hours, self.brake,
             BotSelf("1.4.0", s.now - 26 * HOUR, Newer("1.5.0", ("The berth list loads twice as fast",)),
                     self.restart_waits, self.works, 60, 120))
 
@@ -897,6 +900,25 @@ class Postbox:
             self._take("", client_id, "restart")
             now = self._stage.now - self._stage.ago()
             self.restart_waits = self.restart_waits or Restart("holding", now, now + HOUR)
+
+    async def set_quiet(self, to: Literal["on", "off", "usual"] | Times) -> None:
+        now = self.quiet_hours
+        if self.stopped:
+            raise NotSent("unavailable")
+        if to == "usual":
+            self.quiet_hours = replace(now, on=True, times=now.usual or now.times, usual=None)
+        elif isinstance(to, Times):
+            self.quiet_hours = replace(now, on=True, times=to, usual=Times("03:00", "09:00"))
+        else:
+            self.quiet_hours = replace(now, on=to == "on")
+
+    async def set_brake(self, to: Literal["on", "off"] | int) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        off = to == "off"
+        self.brake = replace(
+            self.brake, kept=to if isinstance(to, int) else self.brake.kept, standing="off" if off else "open", waits=(),
+            lifts_at=None, off_until=self._stage.now + 2 * DAY if off else None)
 
     # Two of them are in the project list as something else already.
     FOLDERS = (("folder-1", "sail-loft", None, HOUR), ("folder-2", "harbour", None, 3 * HOUR),
