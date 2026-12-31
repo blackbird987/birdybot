@@ -197,13 +197,13 @@ class Writer:
         self._conn.close()
 
     def me(self) -> int | None:
-        return _me(self._conn)
+        return read_me(self._conn)
 
     def set_me(self, id_: int) -> None:
         self._conn.execute("INSERT OR REPLACE INTO meta VALUES ('me', ?)", (str(id_),))
 
     def threads(self) -> dict[int, Thread]:
-        return _threads(self._conn)
+        return read_threads(self._conn)
 
     def thread(self, id_: int) -> Thread | None:
         row = self._conn.execute(f"SELECT {_THREAD} FROM threads WHERE id = ?", (id_,)).fetchone()
@@ -238,12 +238,12 @@ class Writer:
 # --- Reading ---
 
 
-def _me(conn: sqlite3.Connection) -> int | None:
+def read_me(conn: sqlite3.Connection) -> int | None:
     row = conn.execute("SELECT value FROM meta WHERE key = 'me'").fetchone()
     return int(row[0]) if row else None
 
 
-def _threads(conn: sqlite3.Connection) -> dict[int, Thread]:
+def read_threads(conn: sqlite3.Connection) -> dict[int, Thread]:
     return {row[0]: Thread(*row) for row in conn.execute(f"SELECT {_THREAD} FROM threads")}
 
 
@@ -304,7 +304,7 @@ def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, 
         if conn is None:
             return None
         row = conn.execute(f"SELECT {_THREAD} FROM threads WHERE id = ?", (thread_id,)).fetchone()
-        me = _me(conn)
+        me = read_me(conn)
         if row is None or me is None:
             return None
         thread = Thread(*row)

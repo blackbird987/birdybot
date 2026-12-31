@@ -84,11 +84,18 @@ class Talk:
         return self
 
 
+NAMES = ("empty", "one", "100", "101", "250", "cards only", "across 50", "across 100", "mixed", "labels")
+
+
+def thread_of(name: str) -> int:
+    """The id of a thread out of ``kinds``."""
+    return FIRST_THREAD + (NAMES.index(name) << 30)
+
+
 def kinds(facts: str) -> dict[str, list[dict]]:
     """Threads of every kind, by what is special about them. ``facts``: the grey
     line under an answer."""
-    names = ("empty", "one", "100", "101", "250", "cards only", "across 50", "across 100", "mixed", "labels")
-    talks = {name: Talk(FIRST_THREAD + (n << 30)) for n, name in enumerate(names)}
+    talks = {name: Talk(thread_of(name)) for name in NAMES}
     talks["one"].fill(1)
     talks["100"].fill(100)
     talks["101"].fill(101)
@@ -132,12 +139,6 @@ def kinds(facts: str) -> dict[str, list[dict]]:
     return {name: talk.messages for name, talk in talks.items()}
 
 
-def thread_of(name: str) -> int:
-    """The id of a thread out of ``kinds``."""
-    names = ("empty", "one", "100", "101", "250", "cards only", "across 50", "across 100", "mixed", "labels")
-    return FIRST_THREAD + (names.index(name) << 30)
-
-
 # --- The server ---
 
 
@@ -145,7 +146,8 @@ class Discord:
     """Answers the two reads there are over HTTP, on this machine only.
 
     ``fault(path, count)`` may give another answer for a request: a status with a
-    body, and headers if it has any, or "cut" for a connection that breaks. ``asked`` is everything that came in.
+    body, and headers if it has any, or "cut" for a connection that breaks. ``asked``
+    is everything that came in.
     """
 
     def __init__(self, threads: dict[int, list[dict]]) -> None:

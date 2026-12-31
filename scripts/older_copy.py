@@ -244,7 +244,7 @@ class Known:
 def known(state: Mapping[str, Any], data: Path) -> Known:
     from bot.app_server.events import EventReader, LogUnavailable
     from bot.app_server.model import created_at
-    from bot.app_server.older import _limit
+    from bot.app_server.older import log_begins
     from bot.discord.older_form import hide
     from bot.engine.waiting import thread_index
 
@@ -275,7 +275,7 @@ def known(state: Mapping[str, Any], data: Path) -> Known:
             begin = log.begin(str(thread))
         except LogUnavailable as exc:
             raise Stopped(f"The event log can't be read any more ({exc}).") from None
-        return None if begin.ts is None else _limit(begin)
+        return None if begin.ts is None else log_begins(begin)
 
     return Known(talks, places, sends, limit)
 
@@ -489,10 +489,17 @@ def run(data: Path, token: str | None, *, limit: int | None = None, again: bool 
             ended = str(exc)
         except sqlite3.Error as exc:
             ended = f"The copy could not be written ({type(exc).__name__})."
-        found = count(writer.threads(), what)
+        found = None
+        try:
+            found = count(writer.threads(), what)
+        except Stopped as exc:
+            ended = ended or str(exc)    # what went wrong first is the reason
+        except sqlite3.Error as exc:
+            ended = ended or f"The copy could not be read ({type(exc).__name__})."
     if ended:
         _say(f"{ended} What was copied is kept, and the next run goes on from there.")
-    _say_count(found, len(what.talks))
+    if found is not None:
+        _say_count(found, len(what.talks))
     if ended:
         return HALFWAY
     return SOME_FAILED if found["failed"] else DONE
@@ -525,7 +532,7 @@ def say_state(data: Path, *, failed: bool = False) -> int:
     rows: dict[int, Any] = {}
     try:
         with store.reading(store.path()) as conn:
-            rows = store._threads(conn)
+            rows = store.read_threads(conn)
     except FileNotFoundError:
         _say("There is no copy yet.")
     except (store.StoreError, sqlite3.Error) as exc:
@@ -572,10 +579,11 @@ def _moment(text: Any) -> float:
 def _plain_differences(raw: Mapping[str, Any], id_: int, form: Mapping[str, Any]) -> Iterator[str]:
     """Discord's JSON next to what is kept. On purpose without ``older_form``: a
     mistake in there should not be made here again."""
+    from bot.app_server.model import created_at
     from bot.platform.redact import redact_secrets
 
     author, kept = raw.get("author") or {}, form.get("author") or {}
-    if abs(_moment(raw["timestamp"]) - ((id_ >> 22) + 1420070400000) / 1000) > 0.002:
+    if abs(_moment(raw["timestamp"]) - created_at(str(id_))) > 0.002:
         yield "time"
     if str(author.get("id")) != kept.get("id") or bool(author.get("bot")) != kept.get("bot", False):
         yield "author"
@@ -660,8 +668,8 @@ def compare(data: Path, token: str | None, *, wanted: int = 20, seed: int | None
             raise Refused("The copier is running, or the purge is. Wait for that one.") from None
         try:
             with store.reading(store.path()) as conn:
-                me = store._me(conn)
-                rows = _pick(conn, store._threads(conn), wanted, random.Random(seed))
+                me = store.read_me(conn)
+                rows = _pick(conn, store.read_threads(conn), wanted, random.Random(seed))
         except FileNotFoundError:
             raise Refused("There is no copy yet.") from None
         except (store.StoreError, sqlite3.Error) as exc:
@@ -768,6 +776,9 @@ def command(argv: list[str] | None, data: Path, token: str | None) -> int:
     except Refused as exc:
         print(exc, file=sys.stderr, flush=True)
         return REFUSED
+    except Stopped as exc:
+        print(exc, file=sys.stderr, flush=True)
+        return HALFWAY
 
 
 def main(argv: list[str] | None = None) -> int:

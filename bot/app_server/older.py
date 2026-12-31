@@ -16,6 +16,7 @@ import logging
 
 from bot.app_server.events import Begin
 from bot.app_server.inbox import Inbox, OldMessage, OldPage
+from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.store import older_store
 
@@ -24,8 +25,6 @@ log = logging.getLogger(__name__)
 READ_AT_ONCE = 2
 READ_SECS = 20.0
 MAX_ID = 2**63 - 1
-# Discord's ids start with the milliseconds since the start of 2015.
-_EPOCH_MS = 1420070400000
 
 
 class Unreachable(Exception):
@@ -34,10 +33,11 @@ class Unreachable(Exception):
 
 def id_at(ts: float) -> int:
     """The lowest id a message from this moment can have."""
-    return max(0, int(ts * 1000) - _EPOCH_MS) << 22
+    return max(0, int(ts * 1000) - DISCORD_EPOCH_MS) << 22
 
 
-def _limit(begin: Begin) -> int:
+def log_begins(begin: Begin) -> int:
+    """Every id below this one is from before the log."""
     return MAX_ID if begin.ts is None else id_at(begin.ts)
 
 
@@ -66,7 +66,7 @@ class Older:
     async def page(self, thread_id: str, before: int | None) -> dict:
         """``OlderResponse``: the messages right before this one, or before the log."""
         begin = await self._begin(thread_id)
-        limit = _limit(begin)
+        limit = log_begins(begin)
         until = min(before or MAX_ID, limit)
         found = await self._from_copy(thread_id, until, None if begin.ts is None else limit)
         if found is None:
@@ -95,5 +95,5 @@ class Older:
     async def has(self, thread_id: str, message_id: int) -> bool:
         """Whether a message with this id is one of before the log, and not taken out."""
         begin = await self._begin(thread_id)
-        return (message_id < _limit(begin) and str(message_id) not in begin.message_ids
+        return (message_id < log_begins(begin) and str(message_id) not in begin.message_ids
                 and message_id not in await self._source.run(older_store.purged, int(thread_id)))

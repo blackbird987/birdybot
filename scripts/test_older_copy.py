@@ -54,7 +54,7 @@ config.VAULT_DIR = TMP / "vault"
 keyfiles.CONFIG_DIR = TMP / "config"
 keyfiles.RECHECK_SECONDS = 0.0
 
-from bot.app_server.events import EventReader  # noqa: E402
+from bot.app_server.events import EventReader, LogUnavailable  # noqa: E402
 from bot.app_server.model import created_at  # noqa: E402
 from bot.app_server.older import Older, Unreachable, id_at  # noqa: E402
 from bot.discord import older, older_form  # noqa: E402
@@ -378,7 +378,7 @@ class Scene:
 
     def rows(self) -> dict[int, store.Thread]:
         with store.reading(store.path()) as conn:
-            return store._threads(conn)
+            return store.read_threads(conn)
 
     def ids(self, thread: int) -> list[int]:
         with store.reading(store.path()) as conn:
@@ -540,6 +540,42 @@ def test_stops() -> None:
             store.Writer.keep = real
         check(code == 1 and "could not be written" in said, "an error in the middle of a write", (code, said))
         check(s("run")[0] == 0 and s.right(), "and the next run makes it whole")
+
+    print("\n  The event log can't be read any more")
+    with scene(threads) as s:
+        real, calls, good = EventReader.begin, [], 0
+
+        def begin(self, thread: str):  # noqa: ANN001, ANN202
+            calls.append(thread)
+            if len(calls) > good:
+                raise LogUnavailable("gone")
+            return real(self, thread)
+
+        def ends_well(*argv: str) -> tuple[bool, object]:
+            calls.clear()
+            with patched(EventReader, begin=begin):
+                code, said = s(*argv)
+            return code == 1 and said.count("can't be read any more") == 1, (code, said)
+
+        ok, detail = ends_well("run")
+        check(ok, "before the first thread: a sentence and exit 1", detail)
+        check(s("run")[0] == 0 and s.right(), "and later it goes on")
+        good = len(threads)    # once for each to see what is left, and then for the count
+        ok, detail = ends_well("run")
+        check(ok and len(calls) == good + 1, "while it counts at the end: the same", (detail, len(calls)))
+        good = 0
+        ok, detail = ends_well("state")
+        check(ok, "and the state", detail)
+
+    def broken(*_args: object) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with scene(threads) as s, patched(older_copy, count=broken):
+        code, said = s("run")
+        check(code == 1 and "could not be read" in said, "a count that fails is told", (code, said))
+        s.discord.fault = lambda p, n: (429, {"retry_after": 3600})
+        code, said = s("run")
+        check(code == 1 and "Try later" in said and "could not be read" not in said, "but what went wrong first is the reason", (code, said))
 
 
 CHILD = """
@@ -1208,7 +1244,7 @@ def test_compare() -> None:
     with scene(few) as s:
         s("run")
         with store.reading(store.path()) as conn:
-            picks = [[row.id for row in older_copy._pick(conn, store._threads(conn), 20, older_copy.random.Random(n))] for n in range(30)]
+            picks = [[row.id for row in older_copy._pick(conn, store.read_threads(conn), 20, older_copy.random.Random(n))] for n in range(30)]
         check(all(len(set(p)) == 20 for p in picks), "as many as asked, none twice")
         check(all({thread_of("mixed"), thread_of("across 50")} <= set(p) for p in picks), "the special ones, though they are few")
 

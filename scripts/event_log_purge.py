@@ -77,7 +77,6 @@ FILES = "files"
 LISTED_IDS = 100    # ids named in the ``removed`` event; the count is always there
 SHOWN = 50          # lines printed before the question
 CHUNK = 1 << 20
-DISCORD_EPOCH_MS = 1420070400000
 
 CLOSING = """\
 Also check, because this only cleaned what the bot keeps of the conversations:
@@ -332,7 +331,7 @@ def _secret_value(name: str) -> str:
                       "Give the name here, never the key itself.")
     if len(value) < vault.LITERAL_MIN_LEN:
         raise Refused(f"That value is under {vault.LITERAL_MIN_LEN} characters, too short to look "
-                      "for: it would match ordinary text. Use --event.")
+                      "for: it would match ordinary text. Use --event or --message.")
     return value
 
 
@@ -370,6 +369,7 @@ def _not_copied(data: Path, threads: dict) -> str:
 
 def _purge(db: Path, root: Path, secret: str | None, event: int | None, message: int | None, yes: bool,
            ask: Callable[[str], str]) -> int:
+    from bot.app_server.model import created_at
     from bot.store import event_log, older_store
 
     older = db.with_name(older_store.path().name)
@@ -411,7 +411,7 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, message:
             _show("event(s)", [f"#{r['id']}  {_when(r['ts'])}  {r['kind']}  thread {r['thread_id'] or '-'}" for r in rows])
         if old is not None:
             _show("message(s) of older conversations",
-                  [f"{id_}  {_when(((id_ >> 22) + DISCORD_EPOCH_MS) / 1000)}  thread {thread}" for thread, id_ in said.messages])
+                  [f"{id_}  {_when(created_at(str(id_)))}  thread {thread}" for thread, id_ in said.messages])
             if said.titles:
                 _show("title(s) of older conversations", [f"thread {id_}" for id_ in said.titles])
         elif event is None:
@@ -456,7 +456,7 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, message:
             print(f"The text is emptied, but a file still holds old copies ({e}). "
                   "Run this again.", file=sys.stderr)
             return LEFT_OVER
-        threads = older_store._threads(old) if old is not None else {}
+        threads = older_store.read_threads(old) if old is not None else {}
     if value is not None and (alone := _files_that_hold(db.parent / FILES, value)):
         # Its event was emptied before, or was never written.
         for path in (db.parent / FILES).iterdir():

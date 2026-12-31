@@ -96,7 +96,8 @@ command with a long timeout and its output in a file
 (`>> data/logs/older-copy.log 2>&1`). When it is cut, run it again.
 
 Exit 0 done, 1 stopped halfway (run it again), 2 refused, 3 done but some threads
-failed. With `--limit` it is 0 when those went well.
+failed. The 3 counts every thread that is `failed` now, also from an earlier run, and also
+with `--limit`.
 
 What holds for it:
 
@@ -107,7 +108,7 @@ What holds for it:
    what Discord says plus a minute, and that minute doubles each time in a row. After
    five in a row, or a wait of more than 15 minutes, it stops by itself.
 3. **`top` is fixed when a stretch begins, and comes from Discord.** With events it
-   is where the log begins for the thread (`older._limit`). Without, it is the newest
+   is where the log begins for the thread (`log_begins` in `bot/app_server/older.py`). Without, it is the newest
    message that came back plus one. Never this machine's clock: it and Discord's
    differ, and a message in between would be skipped for good.
 4. **A refusal is about the thread only when another thread answers after it.**
@@ -155,8 +156,10 @@ uses the form:
 | text | The copy differs from Discord. Also when a stored key was forgotten since (`/secret forget`): the filter doesn't know it any more, and the copy still hides it. |
 
 Exit 0 everything is in order, 1 something is not or it could not finish, 2 refused.
-A thread that is gone from Discord since is counted apart. It changes nothing: what is
-wrong is copied again only when its rows are gone, so look first at what it is.
+A thread that is gone from Discord since is counted apart.
+
+The comparison changes nothing. Running the copier again doesn't repair a message that is
+wrong either: it leaves every message alone that is already there. Find the cause first.
 
 ## Taking something out
 
