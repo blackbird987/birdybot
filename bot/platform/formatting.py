@@ -125,9 +125,10 @@ def _render_directive_chip(verb: str, args: str) -> str | None:
     kv = directive_kv(args)
     parts: list[str] = []
 
-    if verb in ("image", "choices"):
+    if verb in ("image", "choices", "suggest"):
         # /choices: the buttons on the card are the visible outcome, and the
-        # prose already names every option.
+        # prose already names every option. /suggest: it stands in the app's
+        # message field and nowhere else.
         return None
     if verb == "wake":
         # Same duration reader the directive parser uses ("3d", "2h 30m",

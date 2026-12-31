@@ -5,6 +5,7 @@
 ### Added
 - **A long answer in the app opens with what matters and folds the rest under its headings.** A tap opens a part, and it stays open on that device. A part with a decision or a warning in it is never folded. Copy gives the whole answer.
 - **A result, a warning and a decision for you stand out in an answer.** Only the decision is amber, like everything else that waits on you.
+- **A session can suggest your next message.** It stands grey in the empty message field, a tap puts it in, and you can change it before you send it. It goes away as soon as anything else happens in that session, and it never sends itself. Discord does not show it.
 - **Code has colours in the app,** and a session named in an answer is a link that opens it.
 
 ### Changed

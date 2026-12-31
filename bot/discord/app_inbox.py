@@ -51,7 +51,7 @@ from bot.discord import app_files, attachments, copies, inbound, mirror, older, 
 from bot.discord.app_actions import OWNER, _seen, _Send
 from bot.discord.app_closing import AppClosing
 from bot.engine import pending, quiet, steering
-from bot.engine.directives import choices
+from bot.engine.directives import choices, suggest
 from bot.engine.images import pack_messages
 from bot.platform.recording import person, send_line
 from bot.services import audio
@@ -74,6 +74,7 @@ _DISCORD_FILE_BYTES = discord.utils.DEFAULT_FILE_SIZE_LIMIT_BYTES
 _JUST_STARTED_SECS = 15.0
 # Answers to a held message, remembered for an app that lost the reply.
 _ANSWERS_KEPT = 50
+MOVED_ON = "The conversation moved on since you wrote this. Send it now?"
 _ANSWERED = "That question is answered already, or it waited too long."
 
 # How many clips of one message are written out at the same time.
@@ -156,12 +157,17 @@ class AppInbox(AppClosing):
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False) -> State:
+                  interrupt: bool = False, suggested: str | None = None) -> State:
         # No suspension when that is None, so nobody else can take the id.
         if (earlier := await self.earlier(thread_id, client_id)) is not None:
             return earlier
         quiet.note_owner_seen(self._bot._store)
-        send = self._open[client_id] = _Send(thread_id, pictures=pictures, interrupt=interrupt)
+        if suggested is not None:
+            standing = suggest.current(self._bot._store, thread_id)
+            if standing is None or standing["id"] != suggested:
+                raise NotSent("stale", MOVED_ON)
+        send = self._open[client_id] = _Send(
+            thread_id, pictures=pictures, interrupt=interrupt, suggested=suggested)
         send.task = asyncio.create_task(self._say(send, client_id, text, clips, files))
         send.task.add_done_callback(_seen)
         # Shielded: a phone that hangs up must not stop a message half way.
@@ -505,18 +511,27 @@ class AppInbox(AppClosing):
             await picture_store.forget(kept)
             raise
         # No await from the last post to the started turn.
-        self._bot._store.put_app_send(client_id, thread_id, message_ids)
+        store = self._bot._store
+        store.put_app_send(client_id, thread_id, message_ids)
+        # The bot compares and does not take the app's word for it. Only a message of
+        # nothing but words can be the suggested one.
+        only_words = not (words.spoken or words.env_summary or send.note or names)
+        how = suggest.answered(suggest.current(store, thread_id), words.typed if only_words else "",
+                               began=send.suggested)
+        source = suggest.SOURCE if how == "as_it_was" else "user_message"
+        suggest.retire(store, thread_id)
         # Their own words only, like ``inbound.log_said`` has them.
         event_log.record(
             "inbound", thread_id, "\n\n".join(filter(None, (words.typed, *words.spoken))),
-            actor=person(OWNER.is_owner), source="user_message", message_id=message_ids[0],
+            actor=person(OWNER.is_owner), source=source, message_id=message_ids[0],
             data={"client_id": client_id, "message_ids": message_ids}
             | ({"voice": True} if words.spoken else {})
             | ({"attachments": names} if names else {})
             | ({"pictures": kept} if kept else {})
-            | ({"env_summary": words.env_summary} if words.env_summary else {}),
+            | ({"env_summary": words.env_summary} if words.env_summary else {})
+            | ({"suggested": how} if how else {}),
         )
-        self._start_turn(self._run(send, client_id, channel, words, message_ids, not_here, prompt, paths, names))
+        self._start_turn(self._run(send, client_id, channel, words, message_ids, not_here, prompt, paths, names, source))
         return SENT
 
     async def _post(self, channel: Any, text: str, uploads: Sequence[_Upload],
@@ -552,7 +567,7 @@ class AppInbox(AppClosing):
 
     async def _run(self, send: _Send, client_id: str, channel: Any, words: _Words,
                    message_ids: list[str], not_here: list[str], prompt: str, paths: list[str],
-                   names: Sequence[str]) -> None:
+                   names: Sequence[str], source: str) -> None:
         lookup = self._bot._forums.thread_to_project(send.thread_id)
         if lookup is None:  # deleted while this was on its way
             raise LookupError("the thread is gone")
@@ -561,7 +576,7 @@ class AppInbox(AppClosing):
                 channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
                 access=OWNER, text=prompt, note=send.note, image_paths=paths,
                 typed=words.typed, spoken=words.spoken, message_id=message_ids[0], logged=True,
-                client_id=client_id, post_ids=message_ids, not_here=not_here, interrupt=send.interrupt,
+                client_id=client_id, post_ids=message_ids, not_here=not_here, interrupt=send.interrupt, source=source,
                 env_summary=words.env_summary,
                 files=[{"name": name, "size": len(p.data), "kind": "picture"}
                        for name, p in zip(names, send.pictures)] + [f.said for f in send.files],

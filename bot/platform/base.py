@@ -306,10 +306,11 @@ class Messenger(Protocol):
         return True
 
 
-# Sources that are a person answering in the thread: typed text, or a tap on
-# a /choices button (which sends the label as the tapper's next message).
-# Both reset the spawn-wave cap and count as the human re-engaging.
-HUMAN_SOURCES: frozenset[str] = frozenset({"user_message", "choice_tap"})
+# Sources that are a person answering in the thread: typed text, a tap on
+# a /choices button (which sends the label as the tapper's next message), or the
+# reply a session suggested, sent from the app as it stood.
+# All reset the spawn-wave cap and count as the human re-engaging.
+HUMAN_SOURCES: frozenset[str] = frozenset({"user_message", "choice_tap", "suggested_reply"})
 
 # Sources that are a tap, although the turn itself is the bot's own text. Only
 # asked while a restart waits (``RequestContext.started_by_person``).

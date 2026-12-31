@@ -28,6 +28,7 @@ from bot.engine import (
 )
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks
+from bot.engine.directives import suggest
 from bot.engine.owner_marks import Marks
 from bot.engine.steering import Interrupt
 from bot.engine.waiting import ThreadIndex, _epoch, thread_index
@@ -182,6 +183,7 @@ class Capture:
     brake: Brake = Brake()
     runs: list[Run] = field(default_factory=list)     # newest first
     recaps: dict[str, dict] = field(default_factory=dict)
+    suggested: dict[str, dict] = field(default_factory=dict)    # the reply an answer suggests, by thread
     marks: dict[str, Marks] = field(default_factory=dict)       # what the owner decided, by thread
     chained: frozenset[str] = frozenset()         # sessions with a stored chain
     pending_merges: frozenset[str] = frozenset()  # runs whose merge failed
@@ -377,6 +379,7 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         brake=brake,
         runs=[_run(i, paused) for i in instances],
         recaps={str(k): dict(v) for k, v in store.list_recaps().items() if isinstance(v, dict)},
+        suggested=suggest.offered(store, now=now),
         marks=owner_marks.read(store),
         chained=frozenset(chains),
         next_step={sid: steps[0] for sid, steps in chains.items() if steps},

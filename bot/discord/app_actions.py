@@ -111,6 +111,7 @@ class _Send:
     # The owner answered the hold, maybe before ``say`` heard it was opened.
     resumed: bool = False
     source: str | None = None   # only for a branch: the session it comes from
+    suggested: str | None = None   # the suggested reply the owner began from
 
 
 class AppActions:

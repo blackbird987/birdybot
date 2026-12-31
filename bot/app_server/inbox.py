@@ -195,10 +195,12 @@ class Inbox(Protocol):
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False) -> State:
+                  interrupt: bool = False, suggested: str | None = None) -> State:
         """Send ``text`` and then what is said in ``clips`` to a session as the
         owner's words, with ``pictures`` and ``files``, all of it or nothing. Raises ``NotSent``.
-        ``interrupt``: stop what the session does now, instead of waiting for it."""
+        ``interrupt``: stop what the session does now, instead of waiting for it.
+        ``suggested``: the suggested reply it was made from, by id. When that one does not
+        stand any more the message is ``stale``: they have not seen what came after it."""
 
     async def change(self, thread_id: str, client_id: str, message: str, revision: int, text: str) -> State:
         """New words for a ``message`` that waits. ``revision`` is of the words the

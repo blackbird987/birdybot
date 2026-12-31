@@ -186,6 +186,9 @@ key. For the buttons see "The two doors for a button".
     nothing of the value, not even its end. A private key is only a choice where it can be one.
     With more than one doubtful value the next question follows, with a new `hold`, so a
     slow second tap cannot answer a question nobody saw.
+14. **`suggested` names the suggested reply a message was made from**, and the message goes only
+    while that one stands (`suggested-reply.md`). Otherwise the answer is `stale`, before
+    anything is posted, and the app asks.
 
 ## Messages that wait: rules that must hold
 

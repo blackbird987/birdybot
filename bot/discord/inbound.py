@@ -76,6 +76,8 @@ class Said:
     not_here: list[str] = field(default_factory=list)  # see ``pending.Own``
     # Stop what runs instead of waiting for it.
     interrupt: bool = False
+    # The ``ctx.source``. Not theirs when they sent a suggested reply as it stood.
+    source: str = "user_message"
 
     @property
     def channel_id(self) -> str:
@@ -208,7 +210,7 @@ async def run_typed(bot: ClaudeBot, said: Said, proj: ForumProject, info: Thread
     ctx = bot._ctx(channel_id, session_id=session_id,
                    repo_name=repo_name, thread_info=info,
                    access_result=said.access,
-                   source="user_message")
+                   source=said.source)
     ctx.user_id = str(said.user_id)
     ctx.user_name = said.user_name
     ctx.pending_image_paths = list(said.image_paths)

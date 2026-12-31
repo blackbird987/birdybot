@@ -25,8 +25,8 @@ from bot.claude.parser import is_context_overflow_error, looks_like_fatal_auth_e
 from bot.claude.provider import get_provider
 from bot.claude.runner import RebootResult
 from bot.claude.types import (
-    CHAIN_ONLY_ORIGINS, CODE_CHANGE_TOOLS, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS, Instance,
-    InstanceOrigin, InstanceStatus, RunResult,
+    CHAIN_ONLY_ORIGINS, CODE_CHANGE_TOOLS, NOT_A_TURN, ORPHANED_MESSAGE, PEER_ORIGINS, PLAN_ORIGINS,
+    Instance, InstanceOrigin, InstanceStatus, RunResult,
 )
 from bot.platform.base import ButtonSpec, MessageHandle, Messenger, RequestContext
 from bot.platform.formatting import (
@@ -53,7 +53,7 @@ from bot.platform.recording import Pieces, buttons_data, one_event, public_meta,
 from bot.engine.cmd_state import interrupted
 from bot.engine import cut_off, live_state, nothing_new, secret_scan, waiting, watches
 from bot.platform.redact import redact_report, session_notice, summarize_hits
-from bot.engine.directives import choices
+from bot.engine.directives import choices, suggest
 from bot.store import event_log, history as history_mod
 from bot.textutil import directive_duration, directive_kv, directive_needs_owner, directive_re, find_tilde_block, is_quoted_example, mask_tilde_bodies, parse_iso_utc, read_duration, unreadable_duration_note
 
@@ -624,6 +624,8 @@ async def run_instance(
         start_time = asyncio.get_event_loop().time()
         result = None
         finalized = False
+        if inst.origin not in NOT_A_TURN and not nothing_new.may_be(inst):
+            suggest.retire(ctx.store, ctx.channel_id)
         if inst.origin not in _KEEPS_CHOICE_OFFER_ORIGINS and not nothing_new.may_be(inst):
             # A workflow step, chain step or wake is a turn in the thread too, so
             # it retires the open /choices offer (a judge, plan check or TL;DR
@@ -907,6 +909,7 @@ async def retire_offer_after_check(ctx: RequestContext, inst: Instance) -> None:
     leaves the question before it standing, so it waits for the verdict.
     """
     if nothing_new.may_be(inst) and not inst.nothing_new:
+        suggest.retire(ctx.store, ctx.channel_id)
         await _retire_offer(ctx, inst)
 
 

@@ -1935,6 +1935,17 @@
             "type": "string"
           },
           "description": "What the other threads are called that the texts in `events` name, by id: as a number, or the way Discord links to one. A bot from before this leaves it out."
+        },
+        "suggested": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SuggestedReply"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when there is none, or while something runs. A bot from before this leaves it out."
         }
       },
       "required": [
@@ -2024,6 +2035,9 @@
         },
         {
           "$ref": "#/definitions/NothingNewEvent"
+        },
+        {
+          "$ref": "#/definitions/SuggestedEvent"
         },
         {
           "$ref": "#/definitions/ChangedEvent"
@@ -2137,6 +2151,15 @@
                 "type": "string"
               },
               "description": "The messages that show it in Discord, when there is more than one or it came from the app."
+            },
+            "suggested": {
+              "type": "string",
+              "enum": [
+                "as_it_was",
+                "changed",
+                "not"
+              ],
+              "description": "The answer before it had a suggested reply. What the owner did with it."
             }
           }
         }
@@ -3975,6 +3998,82 @@
       "additionalProperties": false,
       "description": "A check, such as a timer that went off, found nothing new. Everything its runs put in the thread is one quiet line, and no list changed for it."
     },
+    "SuggestedEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "The cursor. One sequence over all threads, so holes between the ids inside one thread are normal. Only a `gap` event means something is missing.",
+          "minimum": 1
+        },
+        "ts": {
+          "type": "number",
+          "description": "Unix time in seconds, with a fraction."
+        },
+        "thread_id": {
+          "type": "string",
+          "description": "Discord ids are strings everywhere, they do not fit a JS number."
+        },
+        "kind": {
+          "type": "string",
+          "const": "suggested"
+        },
+        "actor": {
+          "$ref": "#/definitions/Actor"
+        },
+        "source": {
+          "type": "string",
+          "description": "What started the turn: `user_message`, `wake`, ... Often empty."
+        },
+        "message_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instance_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "type": "string",
+          "description": "Unformatted markdown."
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "purged": {
+              "type": "boolean",
+              "const": true,
+              "description": "The text was taken out of the log by hand, because it held a key. The body is empty, and of `data` only what holds the thread together is left: a key these types call required can be missing, so look at this one first."
+            },
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "thread_id",
+        "kind",
+        "actor",
+        "source",
+        "message_id",
+        "instance_id",
+        "body",
+        "data"
+      ],
+      "additionalProperties": false,
+      "description": "The answer before it suggests a reply: the body. It stands in the message field and not in the conversation."
+    },
     "ChangedEvent": {
       "type": "object",
       "properties": {
@@ -4188,6 +4287,24 @@
       ],
       "additionalProperties": false,
       "description": "A kind this app does not know yet. Legal, and drawn as a plain line. It also accepts a malformed event of a known kind, so check those against `KnownEvent`."
+    },
+    "SuggestedReply": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string",
+          "description": "One line."
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "A reply the last answer suggests. It is only shown: nothing sends it but the owner."
     },
     "OlderMessage": {
       "type": "object",
@@ -5144,6 +5261,10 @@
         "interrupt": {
           "type": "boolean",
           "description": "Stop what the session does now and go next. Not when `InterruptOffer` says it may not: then the message waits, and the thread says why. In a form this is the first part, `how`, as `{\"interrupt\": true}`."
+        },
+        "suggested": {
+          "type": "string",
+          "description": "The `SuggestedReply` this was made from, by id. When that one does not stand any more the message is refused as `stale`, because the owner has not seen what came after it. Without this it goes. In a form it is part of `how`."
         }
       },
       "required": [
@@ -6112,6 +6233,7 @@
         "gap",
         "removed",
         "nothing_new",
+        "suggested",
         "changed",
         "cancelled"
       ]

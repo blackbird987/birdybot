@@ -399,6 +399,7 @@ IN_THE_APP: dict[str, str] = {
     "/app forget": "route:devices/{id}/forget",
     # what a session asks the bot for: where the owner sees it or answers it
     "[choices]": "route:threads/{id}/choice",
+    "[suggest]": "shown:components/suggestion.tsx:Suggestion",
     "[image]": "shown:components/gallery.tsx:Gallery",
     "[chain]": "action:continue",
     "[spawn]": "route:threads/{id}/family",

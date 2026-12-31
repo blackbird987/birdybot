@@ -593,6 +593,15 @@ export interface ThreadResponse {
    * a number, or the way Discord links to one. A bot from before this leaves it out.
    */
   linked?: { [thread: string]: string };
+  /** Null when there is none, or while something runs. A bot from before this leaves it out. */
+  suggested?: SuggestedReply | null;
+}
+
+/** A reply the last answer suggests. It is only shown: nothing sends it but the owner. */
+export interface SuggestedReply {
+  id: string;
+  /** One line. */
+  text: string;
 }
 
 /**
@@ -867,6 +876,12 @@ export interface SayRequest {
    * the first part, `how`, as `{"interrupt": true}`.
    */
   interrupt?: boolean;
+  /**
+   * The `SuggestedReply` this was made from, by id. When that one does not stand any
+   * more the message is refused as `stale`, because the owner has not seen what came
+   * after it. Without this it goes. In a form it is part of `how`.
+   */
+  suggested?: string;
 }
 
 /** New words for a `WaitingMessage`. They go through everything a new message goes through. */

@@ -279,11 +279,20 @@ def _typed(text: str) -> str:
     return text
 
 
-def _interrupts(asked: dict) -> bool:
-    """Whether a message is to stop what its session does now."""
-    if not isinstance(asked.get("interrupt", False), bool):
+@dataclass(frozen=True)
+class How:
+    """What a message says about itself, next to what is in it."""
+    interrupt: bool = False   # stop what the session does now
+    suggested: str | None = None   # the suggested reply it was made from
+
+
+def _how(asked: dict) -> How:
+    interrupt, suggested = asked.get("interrupt", False), asked.get("suggested")
+    if not isinstance(interrupt, bool):
         raise Refused(400, "bad_request", "Say whether it interrupts with true or false.")
-    return asked.get("interrupt", False)
+    if suggested is not None and not isinstance(suggested, str):
+        raise Refused(400, "bad_request", "Name the suggested reply by its id.")
+    return How(interrupt, suggested)
 
 
 async def _sent_text(request: web.Request) -> tuple[dict, str]:
@@ -312,7 +321,7 @@ class Form:
     pictures: list[Picture]
     files: list[File]
     opening: Opening | None   # only of a new session
-    interrupt: bool = False   # stop what the session does now
+    how: How = How()
 
 
 async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
@@ -320,7 +329,7 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
     anything, then all of those in the order they were added. One that
     ``opens`` a session starts with what it is about, so a wrong one is refused
     before the rest is read, and so is a clip when the bot can't listen to it."""
-    left, opening, interrupt = FORM_BYTES, None, False
+    left, opening, how = FORM_BYTES, None, How()
 
     async def whole(part: BodyPartReader, limit: int, too_long: str) -> bytes:
         nonlocal left
@@ -343,7 +352,7 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
                     raise Refused(400, "bad_request", _NO_FORM)
                 opening = _opening(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
             elif part.name == "how" and not (opens or text or clips or pictures or files):
-                interrupt = _interrupts(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
+                how = _how(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
             elif part.name == "text" and not (text or clips or pictures or files):
                 text = _typed((await whole(part, SAY_BYTES, _TOO_LONG)).decode("utf-8", "replace"))
             elif part.name == "picture":
@@ -375,7 +384,7 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
         raise Refused(400, "bad_request", _NO_FORM) from None
     if not (clips or pictures or files) or not all(clip.audio for clip in clips):
         raise Refused(400, "bad_request", _NOTHING_IN_IT)
-    return Form(text, clips, pictures, files, opening, interrupt)
+    return Form(text, clips, pictures, files, opening, how)
 
 
 def _opening(asked: dict) -> Opening:
@@ -786,10 +795,11 @@ class Api:
     async def say(self, request: web.Request) -> web.Response:
         asked, text = await _sent_text(request)
         tid = request.match_info["id"]
-        interrupt = _interrupts(asked)
+        how = _how(asked)
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.say(tid, client_id, text, interrupt=interrupt))
+            return self._sent(client_id, await self._inbox.say(
+                tid, client_id, text, interrupt=how.interrupt, suggested=how.suggested))
 
         return await self._send(request, asked, send)
 
@@ -805,7 +815,8 @@ class Api:
             if state is None:
                 sent = await self._upload(request, client_id)
                 state = await self._inbox.say(tid, client_id, sent.text, sent.clips, sent.pictures,
-                                              sent.files, interrupt=sent.interrupt)
+                                              sent.files, interrupt=sent.how.interrupt,
+                                              suggested=sent.how.suggested)
             return self._sent(client_id, state)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)

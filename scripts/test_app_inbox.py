@@ -71,7 +71,7 @@ from bot.discord.forums import ForumManager, ForumProject, ThreadInfo  # noqa: E
 from bot.engine import branch_actions, commands, live_state, query, quiet, recap, repo_cmds, snooze, waiting  # noqa: E402
 from bot.engine import images, pending, steering  # noqa: E402
 from bot.engine.cmd_state import _channel_locks  # noqa: E402
-from bot.engine.directives import choices  # noqa: E402
+from bot.engine.directives import choices, suggest  # noqa: E402
 from bot.platform import redact  # noqa: E402
 from bot.platform.recording import RecordingMessenger  # noqa: E402
 from bot.services import audio  # noqa: E402
@@ -1414,6 +1414,85 @@ async def test_choice() -> None:
         check([p for _, p in log.turns] == ["User picked: The first"], "and its turn runs", log.turns)
 
 
+# --- The suggested reply ------------------------------------------------------
+
+SUGGESTED = "Go, and leave the old button in"
+
+
+def suggests(bot: ClaudeBot, text: str = SUGGESTED, tid: str = T) -> str:
+    """An answer that suggests a reply, as it is once the turn is over."""
+    run = ran(bot, origin=InstanceOrigin.DIRECT)
+    run.channel_id = tid
+    bot._store.update_instance(run)
+    bot._store.put_suggestion(tid, {"id": f"for-{run.id}", "text": text, "run": run.id, "at": time.time()})
+    return f"for-{run.id}"
+
+
+async def test_suggested() -> None:
+    print("\nA suggested reply")
+    cases = (
+        ("as it stood", SUGGESTED, True, (), "suggested_reply", "as_it_was"),
+        ("with other spaces", "  Go,  and leave the old button in\n", True, (), "suggested_reply", "as_it_was"),
+        ("typed out by hand", SUGGESTED, False, (), "suggested_reply", "as_it_was"),
+        ("changed", SUGGESTED + ", please", True, (), "user_message", "changed"),
+        ("something else", "No, wait", False, (), "user_message", "not"),
+        ("with a picture", SUGGESTED, True, TWO, "user_message", "changed"),
+    )
+    for label, text, from_it, pictures, source, how in cases:
+        async with running() as log:
+            bot = new_bot()
+            it = suggests(bot)
+            check(await AppInbox(bot).say(T, new_id(), text, (), pictures, suggested=it if from_it else None) == SENT, f"{label}: sent")
+            check(not bot._store.list_suggestions(), "and with that it is gone")
+            await settle()
+            [(ctx, prompt)] = log.turns
+            check(ctx.source == source, f"its source is {source}", ctx.source)
+            check(" ".join(text.split()) in " ".join(prompt.split()), "the session gets the words", prompt)
+            check(ctx.started_by_person, "a person started this")
+        [said] = [e for e in log.events if e["kind"] == "inbound"]
+        check(said["data"].get("suggested") == how and said["source"] == source, f"the log says {how}", said)
+
+    print("\nWithout one")
+    async with running() as log:
+        bot = new_bot()
+        check(await AppInbox(bot).say(T, new_id(), SUGGESTED) == SENT, "a message is a message")
+        await settle()
+        check(log.turns[0][0].source == "user_message", "and is typed", log.turns[0][0].source)
+    check("suggested" not in log.events[0]["data"], "and the log says nothing of it", log.events[0])
+
+    print("\nOne that is out of date")
+    async with running() as log:
+        bot = new_bot()
+        older = suggests(bot)
+        newer = suggests(bot, "Merge it")
+        inbox, one, before = AppInbox(bot), new_id(), parked()
+        check(await refused(inbox.say(T, one, SUGGESTED, suggested=older)) == "stale", "is not sent")
+        check(await refused(inbox.say(T, new_id(), SUGGESTED, (), TWO, suggested=older)) == "stale" and parked() == before, "nor with a picture, and nothing is kept")
+        check(not log.turns and not bot.threads[T].said() and bot._store.list_suggestions()[T]["id"] == newer, "nothing happened", log.turns)
+        check(await inbox.say(T, one, SUGGESTED) == SENT, "the same message goes when it is asked for without it")
+        check(await inbox.say(T, one, SUGGESTED, suggested=older) == SENT, "and is known when it comes once more")
+        await settle()
+        check(len(log.turns) == 1 and log.turns[0][0].source == "user_message", "once, as typed", log.turns)
+
+    print("\nOne that reads like a repo command")
+    async with running() as log:
+        bot, tried = new_bot(), []
+
+        async def fast(_ctx, text: str) -> bool:  # noqa: ANN001
+            tried.append(text)
+            return True
+
+        text = "create repo shiny"
+        check(repo_cmds.reads_like_repo_command(text) and suggest.parse(
+            f"[BOT_CMD: /suggest]\n~~~suggest\n{text}\n~~~").refused == "reads like a repo command", "is not offered")
+        ran_it = AsyncMock()
+        with patched(query, _try_fast_repo_command=fast, _execute_query=ran_it):
+            for source in ("user_message", "suggested_reply"):
+                await query.on_text(bot._ctx(T, session_id=None, repo_name="harbor", source=source), text)
+        check(tried == [text], "and one that got through all the same is not one either, only the typed one is", tried)
+        check([c.args[1] for c in ran_it.await_args_list] == [text], "its words go to the session", ran_it.await_args_list)
+
+
 # --- Merge, discard and stop -------------------------------------------------
 
 BRANCH = "claude-bot/t-1"
@@ -2389,7 +2468,7 @@ async def test_nothing_written_down() -> None:
     check(KEY not in text and UNSURE not in text, "and no key")
 
 
-TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_files, test_kept_pictures, test_failures, test_choice, test_action, test_snooze, test_settings, test_action_for_real, test_waiting, test_who_said_it,
+TESTS = [test_same_turn, test_once, test_door, test_speech_service, test_voice, test_voice_door, test_pictures, test_files, test_kept_pictures, test_failures, test_choice, test_suggested, test_action, test_snooze, test_settings, test_action_for_real, test_waiting, test_who_said_it,
          test_start, test_start_anywhere, test_start_fails, test_what_strangers_wrote, test_discard, test_nothing_written_down]
 
 

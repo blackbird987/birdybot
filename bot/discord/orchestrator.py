@@ -85,6 +85,7 @@ from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.how_it_ended import Ending
 from bot.engine.still_to_come import Coming
 from bot.platform.base import ButtonSpec
+from bot.platform.formatting import collapse_bot_directives
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -587,7 +588,7 @@ def _excerpt_of(child: ChildState) -> str:
     """First few hundred characters of a child's report, or "" if none."""
     if child.inst is None:
         return ""
-    text = (child.inst.read_result_text() or "").strip()
+    text = collapse_bot_directives(child.inst.read_result_text() or "").strip()
     return _clip(text or (child.inst.summary or "").strip())
 
 

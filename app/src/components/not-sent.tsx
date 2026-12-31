@@ -48,7 +48,7 @@ export const useOnItsWay = (): readonly OnItsWay[] => useOutbox<readonly OnItsWa
 function Stuck({ message }: { message: Addressed }) {
   const outbox = use(LoginContext)?.outbox;
   const note = useSentNote();
-  const { id, to, title, repo, text, clips, pictures, files, state, problem } = message;
+  const { id, to, title, repo, text, clips, pictures, files, state, problem, asks } = message;
   const held = state === "held";
   const status = statusOf(held ? "waiting" : "failed");
   return (
@@ -77,7 +77,7 @@ function Stuck({ message }: { message: Addressed }) {
         <a href={placeHref(to)} className={buttonVariants({ variant: "ghost" })}>
           Open
         </a>
-        <Button onClick={() => outbox && note(to, { title, repo }, outbox.retry(to, id))}>Try again</Button>
+        <Button onClick={() => outbox && note(to, { title, repo }, outbox.retry(to, id))}>{asks ? "Send it now" : "Try again"}</Button>
       </div>
     </li>
   );

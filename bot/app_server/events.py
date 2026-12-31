@@ -34,7 +34,7 @@ NOTHING_NEW = "nothing_new"
 MAX_LIMIT = 500
 # They change what is already there. They are no sign of life in a thread, and
 # a closed one stays closed after them.
-HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse", "changed", "cancelled",
+HOUSEKEEPING = frozenset({"edit", "delete", "buttons_removed", "expand", "collapse", "changed", "cancelled", "suggested",
                           NOTHING_NEW})
 _SPOKEN = frozenset({"inbound", "result", "message", "card"})
 # An event of its own for a message in Discord, and not for a change to one.

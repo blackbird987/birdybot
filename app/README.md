@@ -93,7 +93,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, with the folded parts, marked blocks and code in it, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
-  the text box and the bubbles of what is on its way, `voice.tsx` the microphone, the
+  the text box and the bubbles of what is on its way, `suggestion.tsx` the reply an answer suggests, `voice.tsx` the microphone, the
   recording bar and the clips, `pictures.tsx` the button for pictures and files, paste and drop and what is
   added, `gallery.tsx` the pictures in a conversation, `sent-files.tsx` the other files a session sent, `viewer.tsx` one over the whole
   screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the

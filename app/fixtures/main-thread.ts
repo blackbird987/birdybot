@@ -92,6 +92,7 @@ r.add(131, "result", long, {
   meta: { Cost: "$5.0230", Duration: "38m 20s", Tokens: "88.0k", Turns: "73", Mode: "explore" },
   message_ids: [fakeId(1018), fakeId(1019), fakeId(1020)],
 }, { msg: 1018, run: "q-905" });
+r.add(131, "suggested", "Go, and write the correction in the report", { id: "sug-q-905" }, { run: "q-905" });
 
 r.add(64, "card", "Charts read the right hour again, on every day of the year.", {
   title: "Tide chart an hour off",

@@ -107,6 +107,8 @@ export type InboundEvent = EventBase<
     client_id?: string;
     /** The messages that show it in Discord, when there is more than one or it came from the app. */
     message_ids?: string[];
+    /** The answer before it had a suggested reply. What the owner did with it. */
+    suggested?: "as_it_was" | "changed" | "not";
   }
 >;
 
@@ -284,6 +286,9 @@ export type NothingNewEvent = EventBase<
   }
 >;
 
+/** The answer before it suggests a reply: the body. It stands in the message field and not in the conversation. */
+export type SuggestedEvent = EventBase<"suggested", { id: string }>;
+
 interface WaitedData {
   client_id?: string;
 }
@@ -312,6 +317,7 @@ export type KnownEvent =
   | GapEvent
   | RemovedEvent
   | NothingNewEvent
+  | SuggestedEvent
   | ChangedEvent
   | CancelledEvent;
 
@@ -346,6 +352,7 @@ const KNOWN_KINDS = {
   gap: true,
   removed: true,
   nothing_new: true,
+  suggested: true,
   changed: true,
   cancelled: true,
 } satisfies Record<KnownKind, true>;

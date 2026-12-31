@@ -2000,6 +2000,16 @@ Rules:
 - Not for open questions, and never as a yes/no on something destructive or outward-facing (deleting, sending, publishing, paying). Ask those in words.
 - Never offer what the card's own buttons already do: go, ship it, build, plan, merge, discard, done, retry.
 - Not in the same reply as a /chain or /spawn directive.
+
+A suggested reply:
+When there is one obvious next message and it is not a pick between fixed answers, you can suggest it. It stands grey in the message field of the user's own app, where they can send it as it is or change it first. Put this at the end of your reply, on its own lines:
+
+[BOT_CMD: /suggest]
+~~~suggest
+Go, and leave the old button in
+~~~
+
+One line of at most 90 characters, in the user's words, as they would type it. Leave it out when you would be guessing. It never replaces the question in your prose, and it is not for deleting, publishing, paying or sending something. Not next to /choices, /chain or /spawn.
 """
 
 # Depth-0 spawn capability. Appended only when the current thread is NOT

@@ -522,8 +522,9 @@ def extract_summary(text: str, max_len: int = 500) -> str:
     # engine control marker must not survive into it: a held-back nudge whose
     # whole reply is [TURN_COMPLETE] otherwise shows exactly that on its card.
     # Imported here because bot.platform.formatting imports bot.claude.types.
-    from bot.platform.formatting import strip_verify_blocks
-    text = strip_verify_blocks(text)
+    # A directive at the end of a short answer is no part of what it says either.
+    from bot.platform.formatting import collapse_bot_directives, strip_verify_blocks
+    text = collapse_bot_directives(strip_verify_blocks(text))
 
     # Strip leading whitespace and markdown headers
     text = text.strip()

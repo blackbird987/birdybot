@@ -73,7 +73,8 @@ that do not block the writer, and full-text search within reach for phase 2.
 - `inbound`: what started a turn. From a person: their words, with `attachments`
   (names), `voice`, `ref`, `client_id` (sent from the own app: the id the app gave
   it, so its bubble can make way for this event), `env_summary` (the door took a
-  `.env` file: its own account of it, names and no values) and `test_webhook` (an
+  `.env` file: its own account of it, names and no values), `suggested` (there was a suggested
+  reply: it was sent `as_it_was`, `changed` or `not`) and `test_webhook` (an
   armed test webhook passes as the owner and is not them). Anything else is the
   prompt as the session got it, with `prompt: true`, by `system` or `peer`.
 - `changed`, `cancelled`: a message that waited got other words, or was taken back
@@ -103,6 +104,9 @@ that do not block the writer, and full-text search within reach for phase 2.
   news"), with the `runs` it is about. It comes after their events. A reader that asks when
   something last happened in a thread leaves out what those runs sent, but never an
   `inbound`, because the owner can write while a check goes on.
+- `suggested`: the answer before it suggests a reply (`suggested-reply.md`). The body is the
+  line, `id` what the app sends along with it. It stands in the message field and is no part
+  of the conversation.
 - `gap`: `dropped` events are missing here (full queue, or a row that could not
   be prepared).
 - `removed`: the purge took the text out of `count` events. `events` has their

@@ -691,7 +691,17 @@ class World:
             "settings": self._settings(self._threads[tid]),
             "waiting": [self._message(m) for m in self._cap.messages if m.thread_id == tid],
             "interrupt": self._interrupt(tid), "linked": self._linked(tid, page.events),
+            "suggested": self._suggested(tid),
         }
+
+    def _suggested(self, tid: str) -> dict | None:
+        """Only while the session rests: once something runs or waits here, the reply
+        would land after words it was not written for."""
+        entry = self._cap.suggested.get(tid)
+        if (entry is None or tid in self._live or tid in self._rests.starts or offers.is_busy(self._cap, tid)
+                or any(m.thread_id == tid for m in self._cap.messages)):
+            return None
+        return {"id": entry["id"], "text": redact_secrets(entry["text"])}
 
     def _linked(self, tid: str, events: list[dict]) -> dict[str, str]:
         """What the other threads are called that these texts name. The app makes a

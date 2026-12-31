@@ -18,7 +18,7 @@ from bot.engine import (
     steering,
     usage_brake,
 )
-from bot.engine.directives import choices
+from bot.engine.directives import choices, suggest
 from bot.platform.base import HUMAN_SOURCES, RequestContext
 from bot.platform.recording import record_prompt
 from bot.platform.formatting import (
@@ -102,12 +102,12 @@ async def on_text(ctx: RequestContext, text: str) -> None:
         text = f"{prefix}{text}"
         if ctx.own is not None:
             ctx.own.before = f"{prefix}{ctx.own.before}"
-    # A tapped choice is a label the session wrote, not something the person
-    # typed, so it never short-circuits into a repo command. A replay can be a
-    # tapped choice that waited (replay_queue.replay_source), so neither does it.
+    # A tapped choice or a suggested reply is text the session wrote, not something
+    # the person typed, so it never short-circuits into a repo command. A replay can
+    # be one of those that waited (replay_queue.replay_source), so neither does it.
     # Nor does a text with a note behind it, where a stranger can have a say.
     await _run_query(ctx, text, fast_repo_commands=(
-        ctx.source not in ("choice_tap", "replay") and not ctx.has_note))
+        ctx.source not in ("choice_tap", "suggested_reply", "replay") and not ctx.has_note))
 
 
 async def _run_query(
@@ -375,7 +375,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
                     last_topic = ""
                     for m in reversed(msgs):
                         if m["role"] == "assistant":
-                            last_topic = m["text"][:80].replace("\n", " ").strip()
+                            last_topic = " ".join(collapse_bot_directives(m["text"]).split())[:80]
                             break
                     if last_topic:
                         label = f"resuming... (last: {last_topic})"
@@ -396,6 +396,7 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         # message is its answer, anything else moved the conversation on.
         # A check that may find nothing new waits for the verdict.
         if not nothing_new.may_be(inst):
+            suggest.retire(ctx.store, ctx.channel_id)
             await choices.close_offer(ctx, ctx.channel_id, choices.close_reason(ctx.source))
         ctx.runner.begin_task(inst.id, session_id=inst.session_id, channel_id=ctx.channel_id)
     heartbeat_task = asyncio.create_task(heartbeat())
@@ -519,14 +520,18 @@ async def _execute_query(ctx: RequestContext, prompt: str) -> None:
         display_text = collapse_bot_directives(strip_verify_blocks(result.result_text))
         # [BOT_CMD: /choices] is read here, in the chat path only: a workflow
         # step's card already has its own next-step buttons.
-        labels = None
+        # So is [BOT_CMD: /suggest]: only an answer in the conversation suggests one.
+        labels = suggested = None
         if result.result_text and not result.is_error:
             labels = await choices.prepare(ctx, inst, result.result_text)
+            suggested = suggest.prepare(ctx, inst, result.result_text)
         button_msg = await lifecycle.send_result(
             ctx, inst, display_text, result=result, choices=labels,
         )
         if labels and button_msg:
             choices.open_offer(ctx, inst, labels, button_msg)
+        if suggested:
+            suggest.offer(ctx, inst, suggested)
 
         # A /spawn child's own turns run through here, not run_instance, so
         # this is where most children land. The BLOCKED notice is skipped for

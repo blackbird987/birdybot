@@ -304,7 +304,8 @@ def _log(kind: str, entry: PendingPrompt, words: str, actor: str) -> None:
     if own is None or not (own.post_ids or own.client_id):
         return  # a button, or the bot's own: there are no words to be wrong
     event_log.record(
-        kind, entry.channel_id, words, actor=actor, source="user_message",
+        kind, entry.channel_id, words, actor=actor,
+        source=entry.source if entry.source in HUMAN_SOURCES else "user_message",
         message_id=own.post_ids[0] if own.post_ids else None,
         data={"client_id": own.client_id} if own.client_id else {})
 
@@ -345,6 +346,7 @@ def change(entry_id: str, words: str | None, tweets: str = "") -> Answer:
             own.after = f"\n\n{own.after}"  # there were only files until now
         own.words, own.marked = words, ""
         entry.prompt_text = own.prompt
+        entry.source = "user_message"  # a suggested reply with other words is theirs
         entry.revision += 1
         _log("changed", entry, words, "owner")
     entry.state = WAITING

@@ -257,7 +257,8 @@ async def close_offer(ctx, channel_id: str | None, reason: str) -> None:
 
 
 def close_reason(source: str) -> str:
-    return "typed" if source == "user_message" else f"superseded:{source}"
+    # A suggested reply stood in the field and was sent from there, like typed words.
+    return "typed" if source in ("user_message", "suggested_reply") else f"superseded:{source}"
 
 
 def _age(offer: dict) -> float | None:

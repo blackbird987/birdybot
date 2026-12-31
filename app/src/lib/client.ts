@@ -153,15 +153,15 @@ export function createClient(device: Device): { data: AppData; login: Login } {
 
   /** To a thread, or from a screen that starts a session, see `Outbox`. */
   function say(
-    to: string, { id, text, settings, interrupt, rewords }: Outgoing, parts: Parts,
+    to: string, { id, text, settings, interrupt, rewords, suggested }: Outgoing, parts: Parts,
   ): Promise<SentResponse & { thread_id?: string }> {
     const opens = openedAt(parseRoute(to));
     const more = parts.clips.length + parts.pictures.length + parts.files.length > 0;
     if (rewords) return tell(`threads/${to}/waiting/${rewords.message}`, { id, text, revision: rewords.revision });
     if (opens === null) {
-      const how = interrupt && { interrupt };
+      const how = { ...(interrupt && { interrupt }), ...(suggested !== null && { suggested }) };
       return more
-        ? upload(`threads/${to}/voice/${id}`, text, parts, { ...(how && { how }) })
+        ? upload(`threads/${to}/voice/${id}`, text, parts, Object.keys(how).length > 0 ? { how } : {})
         : tell(`threads/${to}/messages`, { id, text, ...how });
     }
     const sessions = `${repoPath(opens.repo)}/sessions`;

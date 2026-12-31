@@ -43,7 +43,7 @@ from bot.discord.forums import ForumProject, ThreadInfo
 from bot.engine import live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
-from bot.engine.directives import choices
+from bot.engine.directives import choices, suggest
 from bot.engine.plan_usage import AccountUsage
 from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
@@ -182,6 +182,12 @@ class Stage:
             setattr(inst, name, value)
         self.store.update_instance(inst)
         return inst
+
+    def suggest(self, tid: str, run: str, text: str, ago: float) -> str:
+        """The reply an answer suggests, as the end of a real turn leaves it."""
+        self.store.put_suggestion(tid, {"id": f"sug-{run}", "text": text, "run": run, "at": self.now - ago})
+        self.say(tid, "suggested", text, ago, instance_id=run, id=f"sug-{run}")
+        return f"sug-{run}"
 
     def check(self, tid: str, id: str, ago: float, said: str) -> None:  # noqa: A002
         """A wake that looked and found nothing new: its run, and what it leaves in the log."""
@@ -410,9 +416,13 @@ class Postbox:
 
     async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False) -> State:
+                  interrupt: bool = False, suggested: str | None = None) -> State:
         if (earlier := await self.earlier(tid, client_id)) is not None:
             return earlier
+        now = suggest.offered(self._stage.store, now=self._stage.now).get(tid)
+        if suggested and (now is None or now["id"] != suggested):
+            raise NotSent("stale", "The conversation moved on since you wrote this. Send it now?")
+        suggest.retire(self._stage.store, tid)
         if interrupt:
             self.interrupting.add(client_id)
         task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures, files))
@@ -1245,9 +1255,10 @@ def with_answers(s: Stage, t: dict[str, str]) -> None:
     asked = s.id_at(31 * MIN)
     s.say(tid, "inbound", "Can it go to the printer?", 31 * MIN, actor="owner", source="user_message", message_id=asked, message_ids=[asked])
     text = A_WHOLE_ANSWER.read_text(encoding="utf-8").replace("900000000000000301", cover)
-    s.run(tid, ago=9 * MIN, id="q-7001", summary="The booklet can go to the printer on Monday.")
+    s.run(tid, ago=9 * MIN, id="q-7001", channel_id=tid, summary="The booklet can go to the printer on Monday.")
     s.say(tid, "result", text, 9 * MIN, message_id=s.id_at(9 * MIN), instance_id="q-7001", status="completed", origin="direct", shape="inline",
           meta={"Cost": "$0.7300", "Duration": "4m 12s"})
+    s.suggest(tid, "q-7001", "Print 200 of them, on last year's paper", 9 * MIN)
 
 
 def _conversations(s: Stage, t: dict[str, str]) -> None:

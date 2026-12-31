@@ -40,6 +40,11 @@ _FAST_REPO_PATTERNS = [
 ]
 
 
+def reads_like_repo_command(text: str) -> bool:
+    """Whether a typed ``text`` would be taken for a repo command."""
+    return any(pat.search(text.strip()) for pat in _FAST_REPO_PATTERNS)
+
+
 async def _try_fast_repo_command(ctx: RequestContext, text: str) -> bool:
     """Catch very explicit natural-language repo commands. Returns True if handled."""
     stripped = text.strip()

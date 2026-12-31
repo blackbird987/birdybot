@@ -32,6 +32,7 @@ r.add(47, "result", answer, {
   status: "completed", origin: "build", mode: "build", result_file: "t-962.md", shape: "inline",
   meta: { Cost: "$1.1040", Duration: "13m 12s", Branch: "work/t-962" },
 }, { msg: 2306, run: "t-962" });
+r.add(47, "suggested", "Go, and print 40 of them", { id: "sug-t-962" }, { run: "t-962" });
 
 // It looks again by itself. Nothing new is no news, so all of this is one line.
 for (const [minutes, run, text] of [

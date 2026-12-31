@@ -4,7 +4,7 @@ import { type Attached, FULL as FULL_OF_FILES, kindOf, MAX_FILES, NoFile, take, 
 import { createKeep } from "./kept";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
 import { canBePicture, FULL, MAX_PICTURES, NoPicture, type Picture, prepare } from "./pictures";
-import { UNKNOWN, Unsendable, whyNotSent } from "./refused";
+import { Refused, UNKNOWN, Unsendable, whyNotSent } from "./refused";
 import { SETTINGS } from "./settings";
 import { createStorage } from "./storage";
 
@@ -45,12 +45,16 @@ export interface Unsent extends About {
   interrupt: boolean;
   /** These are other words for a message that waits, and nothing new to the session. */
   rewords: Reworded | null;
+  /** The suggested reply it was made from. The bot takes it only while that one still stands. */
+  suggested: string | null;
   /** Milliseconds, on this device's clock. */
   at: number;
   /** `held`: it may hold a secret, and the bot asks about it first. */
   state: "sending" | "sent" | "failed" | "held";
   /** Why it failed, made to be read. */
   problem: string | null;
+  /** It failed, and only you can say whether it should still go: things are different by now. */
+  asks: boolean;
   /** What the bot asks while it is held. Null when it can't say that yet. */
   question: HoldQuestion | null;
 }
@@ -64,6 +68,12 @@ export interface Reworded {
 /** One of them, with where it goes. */
 export interface Addressed extends Unsent {
   to: string;
+}
+
+/** How a message from the text box goes, next to its words. */
+export interface How {
+  interrupt?: boolean;
+  suggested?: string | null;
 }
 
 /** How sending it ended, and the thread it is in by then. */
@@ -84,7 +94,7 @@ export interface Outbox {
   /** The same list again as long as nothing changed. */
   of(to: string): readonly Unsent[];
   /** With the clips, pictures, files and settings of the draft, which has none after that. Never rejects: why it failed is in `of`. */
-  send(to: string, about: About, text: string, interrupt?: boolean): Promise<Delivered>;
+  send(to: string, about: About, text: string, how?: How): Promise<Delivered>;
   /** Other words for one that waits, sent like a message of their own. Gone from here once the bot has them. */
   reword(to: string, about: About, what: Reworded, text: string): Promise<Delivered>;
   /** The same message once more. */
@@ -109,6 +119,13 @@ export interface Outbox {
   /** What is in the text box and was not sent. */
   draft(to: string): string;
   keepDraft(to: string, text: string): void;
+  /** The suggested reply it was made from, or null. Forgotten with the last of the text. */
+  draftFrom(to: string): string | null;
+  /** The draft is this suggested reply now. */
+  takeSuggested(to: string, suggested: { id: string; text: string }): void;
+  /** Whether you said that you write your own instead of this one. */
+  isPutAway(to: string, suggested: string): boolean;
+  putAway(to: string, suggested: string): void;
   /** Puts words you had sent back in the text box, after what is in it. */
   putBack(to: string, text: string): void;
   /** How often that was done: another number says that the draft changed under the text box. */
@@ -153,6 +170,8 @@ const DRAFT_CLIPS = "own-app:draft-clips:";
 const DRAFT_PICTURES = "own-app:draft-pictures:";
 const DRAFT_FILES = "own-app:draft-files:";
 const DRAFT_SETTINGS = "own-app:draft-settings:";
+const DRAFT_FROM = "own-app:draft-from:";
+const PUT_AWAY = "own-app:put-away:";
 /** By then its event would have come. A bot that keeps no log never sends one. */
 const SENT_FOR = 10 * 60_000;
 
@@ -210,6 +229,8 @@ const whole = (message: Unsent): Unsent => ({
   settings: settingsIn(message.settings),
   interrupt: message.interrupt === true,
   rewords: rewordsIn(message.rewords),
+  suggested: typeof message.suggested === "string" ? message.suggested : null,
+  asks: message.asks === true,
   question: message.question ?? null,
 });
 
@@ -248,7 +269,7 @@ type Answer = SentResponse & { thread_id?: string };
 const same = (a: HoldQuestion | null, b: HoldQuestion | null): boolean => a?.hold === b?.hold;
 
 /** What the bot gets to see of a message, next to what goes with it. */
-export type Outgoing = Pick<Unsent, "id" | "text" | "settings" | "interrupt" | "rewords">;
+export type Outgoing = Pick<Unsent, "id" | "text" | "settings" | "interrupt" | "rewords" | "suggested">;
 
 /** What goes with a message, in the order it was added in. */
 export interface Parts {
@@ -423,7 +444,7 @@ export function createOutbox(
   /** The bot has it. Gives where it is now. */
   function arrived(to: string, message: Unsent, { state, at, question, thread_id: thread = to }: Answer): string {
     const { id, title, repo } = message;
-    const now: Unsent = { ...message, state, problem: null, question };
+    const now: Unsent = { ...message, state, problem: null, asks: false, question };
     if (state === "sent" && message.rewords) {
       // The message they are for is in the thread already, and says them now.
       change(to, (list) => list.filter((m) => m.id !== id));
@@ -469,10 +490,10 @@ export function createOutbox(
   async function deliver(to: string, message: Unsent, again = false): Promise<Delivered> {
     const { id, clips, pictures, files } = message;
     /** Not when it is gone by now: its event came before the answer did. */
-    const become = (how: Pick<Unsent, "state" | "problem">) =>
+    const become = (how: Pick<Unsent, "state" | "problem" | "asks"> & Partial<Unsent>) =>
       change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
     inFlight.add(id);
-    become({ state: "sending", problem: null });
+    become({ state: "sending", problem: null, asks: false });
     try {
       const answer = await (clips.length + pictures.length + files.length > 0
         ? upload(to, message, again)
@@ -481,7 +502,10 @@ export function createOutbox(
       return { to: arrived(to, message, answer), state: answer.state };
     } catch (error) {
       inFlight.delete(id);
-      become({ state: "failed", problem: whyNotSent(error) });
+      // It answered something that is not the latest any more. Another try is one you decided on, so
+      // it goes as words of your own.
+      const passed = message.suggested !== null && error instanceof Refused && error.code === "stale";
+      become({ state: "failed", problem: whyNotSent(error), asks: passed, ...(passed && { suggested: null }) });
       return { to, state: "failed" };
     }
   }
@@ -503,8 +527,8 @@ export function createOutbox(
   /** Puts it on the list and sends it. */
   function start(to: string, message: Pick<Unsent, "title" | "repo" | "text"> & Partial<Unsent>): Promise<Delivered> {
     const whole: Unsent = {
-      clips: [], pictures: [], files: [], settings: {}, interrupt: false, rewords: null, ...message, id: newId(), at: Date.now(),
-      state: "sending", problem: null, question: null,
+      clips: [], pictures: [], files: [], settings: {}, interrupt: false, rewords: null, suggested: null, ...message,
+      id: newId(), at: Date.now(), state: "sending", problem: null, asks: false, question: null,
     };
     inFlight.add(whole.id);
     change(to, (list) => [...list, whole]);
@@ -549,10 +573,10 @@ export function createOutbox(
         ]).values(),
       ]),
     went,
-    async send(to, { title, repo }, text, interrupt = false) {
+    async send(to, { title, repo }, text, { interrupt = false, suggested = null } = {}) {
       const [clips, pictures, files, settings] = [loadClips(to), loadPictures(to), loadFiles(to), loadSettings(to)];
       sweep();
-      const sent = start(to, { title, repo, text, clips, pictures, files, settings, interrupt });
+      const sent = start(to, { title, repo, text, clips, pictures, files, settings, interrupt, suggested });
       if (clips.length > 0) changeClips(to, () => []);
       if (pictures.length > 0) changePictures(to, () => []);
       if (files.length > 0) changeFiles(to, () => []);
@@ -593,7 +617,20 @@ export function createOutbox(
       void papers.drop([partId]);
     },
     draft: (to) => storage.read(DRAFT + to) ?? "",
-    keepDraft: (to, text) => storage.write(DRAFT + to, text === "" ? null : text),
+    keepDraft(to, text) {
+      storage.write(DRAFT + to, text === "" ? null : text);
+      if (text.trim() === "") storage.write(DRAFT_FROM + to, null);
+    },
+    draftFrom: (to) => storage.read(DRAFT_FROM + to),
+    takeSuggested(to, { id, text }) {
+      storage.write(DRAFT + to, text);
+      storage.write(DRAFT_FROM + to, id);
+    },
+    isPutAway: (to, suggested) => storage.read(PUT_AWAY + to) === suggested,
+    putAway(to, suggested) {
+      storage.write(PUT_AWAY + to, suggested);
+      tell();
+    },
     putBack(to, text) {
       const draft = storage.read(DRAFT + to) ?? "";
       storage.write(DRAFT + to, draft.trim() === "" ? text : `${draft.trimEnd()}\n\n${text}`);

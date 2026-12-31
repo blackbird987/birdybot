@@ -1,6 +1,7 @@
 import { ArrowUp, LoaderCircle, Mic, Square } from "lucide-react";
+import { flushSync } from "react-dom";
 import { type MouseEvent, type ReactNode, type RefObject, use, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { FileKind, InterruptOffer } from "../../contract";
+import type { FileKind, InterruptOffer, SuggestedReply } from "../../contract";
 import { bytesOf, MAX_BYTES } from "../lib/clips";
 import type { ThreadView } from "../lib/data";
 import { bytes } from "../lib/format";
@@ -19,6 +20,7 @@ import { Outdated } from "./page";
 import { DropHere, FileRows, Previews, useAttached, useDropped, usePicker } from "./pictures";
 import { SessionSettings } from "./settings";
 import { statusOf, StatusIcon } from "./status";
+import { Suggestion } from "./suggestion";
 import { Button } from "./ui/button";
 import { Clips, RecordingBar, useVoice } from "./voice";
 
@@ -77,7 +79,7 @@ function useAboveKeyboard(bar: RefObject<HTMLElement | null>) {
 const keepKeyboard = (event: MouseEvent) => event.preventDefault();
 
 /** The bar at the bottom of a page where you write. `to`: see `Outbox`, and `useSent` for where sending leads. */
-export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, kinds = NO_KINDS, busy = null, outdated }: {
+export function TextBar({ to, about, placeholder, start = "", floating, above, before, hears, kinds = NO_KINDS, busy = null, suggested = null, outdated }: {
   to: string;
   about: About;
   placeholder: string;
@@ -95,6 +97,8 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   kinds?: readonly FileKind[];
   /** The session does something now, so what you send waits, or stops that. */
   busy?: InterruptOffer | null;
+  /** What the last answer suggests to say. */
+  suggested?: SuggestedReply | null;
   outdated: boolean;
 }) {
   const outbox = use(LoginContext)?.outbox;
@@ -138,6 +142,9 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
   const nothing = words === "" && parts.length === 0 && voice.state !== "recording";
   const cannotSend = !outbox || nothing || tooLong || tooMuch || adding > 0 || voice.state === "asking";
   const choose = busy !== null && !nothing;
+  // Only in an empty field, and not after something you just sent: that is another turn.
+  const away = useOutbox((from) => suggested === null || from.isPutAway(to, suggested.id) || from.of(to).length > 0, true);
+  const offered = !away && text === "" && nothing && adding === 0 && voice.state === "idle" ? suggested : null;
   const write = (next: string) => {
     setText(next);
     outbox?.keepDraft(to, next);
@@ -153,7 +160,9 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
     // Either may have changed while you were still talking.
     const now = [...outbox.draftClips(to), ...outbox.draftPictures(to), ...outbox.draftFiles(to)];
     if (outbox.adding(to).count > 0 || bytesOf(now) > MAX_BYTES) return;
-    sent(outbox.send(to, about, words, interrupt));
+    // When you can see that the conversation went on, these are words you send all the same.
+    const from = outbox.draftFrom(to);
+    sent(outbox.send(to, about, words, { interrupt, suggested: outdated || from === suggested?.id ? from : null }));
     write("");
   };
   return (
@@ -208,26 +217,50 @@ export function TextBar({ to, about, placeholder, start = "", floating, above, b
         <div className={cn("flex flex-wrap items-end justify-end gap-1 p-0.5", !before && "ps-4")}>
           {before}
           {/* 16 px at least: under that an iPhone zooms in on it. */}
-          <textarea
-            ref={field}
-            value={text}
-            rows={1}
-            disabled={!outbox}
-            aria-label="Message"
-            placeholder={outbox ? placeholder : "Sample data, nothing can be sent"}
-            onChange={(event) => write(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void send();
-            }}
+          <div
             className={cn(
-              "max-h-[min(40dvh,12rem)] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground",
+              "relative grid min-w-0 flex-1 *:[grid-area:1/1]",
               // On a phone what you write has a line of its own.
-              "max-sm:not-placeholder-shown:order-first max-sm:not-placeholder-shown:basis-full max-sm:focus:order-first max-sm:focus:basis-full",
-              before && "max-sm:not-placeholder-shown:px-3.5 max-sm:focus:px-3.5",
+              "max-sm:has-[textarea:not(:placeholder-shown)]:order-first max-sm:has-[textarea:not(:placeholder-shown)]:basis-full max-sm:has-[textarea:focus]:order-first max-sm:has-[textarea:focus]:basis-full",
+              before && "max-sm:has-[textarea:not(:placeholder-shown)]:px-3.5 max-sm:has-[textarea:focus]:px-3.5",
+              offered && "max-sm:order-first max-sm:basis-full",
             )}
-          />
+          >
+            <textarea
+              ref={field}
+              value={text}
+              rows={1}
+              disabled={!outbox}
+              aria-label="Message"
+              placeholder={outbox ? placeholder : "Sample data, nothing can be sent"}
+              onChange={(event) => write(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void send();
+              }}
+              className={cn(
+                "max-h-[min(40dvh,12rem)] min-h-11 min-w-0 resize-none self-start overflow-y-auto bg-transparent py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground",
+                offered && "placeholder:text-transparent",
+              )}
+            />
+            {offered && (
+              <Suggestion
+                text={offered.text}
+                className={before ? "max-sm:ps-3.5" : undefined}
+                take={() => {
+                  outbox?.takeSuggested(to, offered);
+                  flushSync(() => setText(offered.text));
+                  field.current?.focus();
+                  field.current?.setSelectionRange(offered.text.length, offered.text.length);
+                }}
+                putAway={() => {
+                  outbox?.putAway(to, offered.id);
+                  field.current?.focus();
+                }}
+              />
+            )}
+          </div>
           {outbox && picker.button}
           {outbox && hears !== undefined && (
             // One button for both, so a second tap on the same spot ends it.
@@ -297,6 +330,7 @@ export const Composer = ({ view, outdated, floating }: { view: ThreadView; outda
     hears={view.voice}
     kinds={view.files}
     busy={view.interrupt ?? null}
+    suggested={view.suggested ?? null}
     outdated={outdated}
     floating={floating}
     before={<SessionSettings view={view} />}
@@ -401,7 +435,7 @@ function Sending({ to, message, repo, retry, remove, putBack, leaveOut }: {
           {rewords ? (
             <Button onClick={putBack}>Put it back in the field</Button>
           ) : (
-            <Button onClick={retry}>Try again</Button>
+            <Button onClick={retry}>{message.asks ? "Send it now" : "Try again"}</Button>
           )}
           <Button variant="ghost" onClick={remove}>
             Remove

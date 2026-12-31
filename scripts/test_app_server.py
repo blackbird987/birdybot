@@ -124,7 +124,7 @@ from bot.app_server.pings import Pings  # noqa: E402
 from bot.app_server.push import Pusher  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
-from bot.engine import lifecycle, live_state, owner_marks, snooze, usage_brake, waiting  # noqa: E402
+from bot.engine import lifecycle, live_state, owner_marks, pending, snooze, usage_brake, waiting  # noqa: E402
 from bot.engine.directives import choices  # noqa: E402
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
 from bot.store import event_log  # noqa: E402
@@ -2738,6 +2738,59 @@ async def test_questions() -> None:
             check(status == 200 and got["families"], "and home still works")
 
 
+async def test_suggested_reply() -> None:
+    print("\nA suggested reply")
+    with stage() as (s, t):
+        with_answers(s, t)
+        tid, said = t["answer"], "Print 200 of them, on last year's paper"
+        reader = EventReader(s.log_file)
+
+        async def shown() -> dict | None:
+            return (await world(s)).thread(tid, reader.page(tid))["suggested"]
+
+        now = {"id": "sug-q-7001", "text": said}
+        check(await shown() == now, "stands with the thread it was offered in", await shown())
+        w = await world(s)
+        check(w.thread(t["parent"], page())["suggested"] is None, "and with no other")
+        lists = json.dumps([w.home(), w.repo("tidebook")], default=str)
+        check(said not in lists, "no list shows it")
+        page_ = w.thread(tid, reader.page(tid))
+        check(all(e["body"] != said for e in page_["events"] if e["kind"] != "suggested"), "nor does the conversation")
+
+        s.live(s.store.get_instance("q-7001"), tid, 5)
+        check(await shown() is None, "not while an answer is on its way")
+        live_state.end("q-7001")
+        s.runner.tracked_ids -= {"q-7001"}
+        waits = s.waits(tid, "Wait, not yet.", 1)
+        check(await shown() is None, "not while a message waits")
+        pending.clear(waits.id)
+        check(await shown() == now, "it is back when that one was cancelled", await shown())
+
+        clock, inbox = Clock(), Postbox(s)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone, ids = await paired(server), iter(range(1, 1000))
+
+            def body(**more: object) -> dict:
+                clock.now += SENDS_SECS
+                return {"id": f"suggest-{next(ids):09}", "text": said, **more}
+
+            to = f"{tid}/messages"
+            for wrong in (1, True, [now["id"]]):
+                got = await phone.send(to, body(suggested=wrong))
+                check(got[0] == 400, f"refused: {wrong!r}", got)
+            got = await phone.send(to, body(suggested="an-older-one"))
+            check(got[0] == 409 and got[1]["error"]["code"] == "stale" and "moved on" in got[1]["error"]["message"],
+                  "one from before the last answer is not sent", got)
+            check(not inbox.got and await shown() == now, "and changes nothing", inbox.got)
+            clock.now += SENDS_SECS
+            got = await phone.say_with(tid, "suggest-form-0001", how({"suggested": "an-older-one"}), picture(png(2, 2)))
+            check(got[0] == 409 and not inbox.got, "nor with a picture", got)
+            got = await phone.send(to, body(suggested=now["id"]))
+            check(got[0] == 200 and inbox.got[-1] == (tid, said), "the one that stands is", got)
+            check(await shown() is None, "and with that it is gone")
+
+
 async def test_named_threads() -> None:
     print("\nOther threads that an answer names")
     with stage() as (s, t):
@@ -3895,7 +3948,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_suggested_reply, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

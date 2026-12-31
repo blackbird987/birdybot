@@ -276,6 +276,7 @@ def _read_fields(data: dict, left_out: list[dict] | None = None) -> dict[str, An
         "_peer_cursors": data.get("peer_cursors", {}),
         "_peer_daily": data.get("peer_daily", {}),
         "_choice_offers": data.get("choice_offers", {}) or {},
+        "_suggestions": data.get("suggestions", {}) or {},
         "_recaps": data.get("recaps", {}) or {},
         "_app_sends": data.get("app_sends", {}) or {},
         "_snoozes": data.get("snoozes", {}) or {},
@@ -397,6 +398,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
         # msg_id, labels, offered_at, repo}}. Its own key, not on Instance,
         # because instances are pruned and an offer must outlive a restart.
         self._choice_offers: dict[str, dict] = {}
+        self._suggestions: dict[str, dict] = {}
         # The end card's open items, one record per channel (bot/engine/recap.py
         # owns the rules): {channel_id: {msg_id, posted_at, repo, headline,
         # open_items, held, instance_id, branch_instance_id, cards}}. Its own
@@ -661,6 +663,21 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
     def list_choice_offers(self) -> dict[str, dict]:
         return dict(self._choice_offers)
 
+    # --- suggested replies (bot/engine/directives/suggest.py owns the rules) ---
+
+    def put_suggestion(self, thread_id: str, entry: dict) -> None:
+        self._suggestions[str(thread_id)] = entry
+        self.save()
+
+    def pop_suggestion(self, thread_id: str) -> dict | None:
+        entry = self._suggestions.pop(str(thread_id), None)
+        if entry is not None:
+            self.save()
+        return entry
+
+    def list_suggestions(self) -> dict[str, dict]:
+        return dict(self._suggestions)
+
     # --- secret-filter notes (bot/platform/redact.py decides what was hidden) ---
 
     def put_hidden_note(self, channel_id: str, note: dict) -> None:
@@ -812,6 +829,7 @@ class StateStore(ReposMixin, AccountsMixin, SchedulesMixin, ChainsMixin, PeerMix
             "peer_cursors": self._peer_cursors,
             "peer_daily": self._peer_daily,
             "choice_offers": self._choice_offers,
+            "suggestions": self._suggestions,
             "recaps": self._recaps,
             "app_sends": self._app_sends,
             "snoozes": self._snoozes,
