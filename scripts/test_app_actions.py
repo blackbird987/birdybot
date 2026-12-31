@@ -26,6 +26,7 @@ import sys
 import time
 import traceback
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -41,7 +42,7 @@ from bot.app_server.inbox import HELD, SENT
 from bot.claude.types import InstanceOrigin, InstanceStatus, Watch
 from bot.discord import deploy_flow, orchestrator, peer_turns, secret_door, taps
 from bot.discord.app_inbox import AppInbox
-from bot.engine import cmd_state, fresh_start, live_state, missed, peer_questions, recap
+from bot.engine import cmd_state, fresh_start, live_state, missed, notices, peer_questions, recap
 from bot.store.records import DeployState
 
 config.USAGE_QUEUE_FILE = TMP / "queue.json"
@@ -543,6 +544,14 @@ async def test_deploy() -> None:
             check(await inbox.item(new_id(), key, "deploy", now.stamp) == SENT, "and again")
             await settle()
             check(len(ran) == 2 and inbox.desk().deployed["harbor"].ok, "the last one is the one that counts", ran)
+        Path(store.list_repos()["harbor"]).mkdir(exist_ok=True)
+        well = await deploy_flow._post_deploy_healthcheck(
+            bot, "harbor", {}, {"delay_secs": 0, "commands": [f"echo no answer, {base.KEY}; exit 3"]})
+        last = inbox.desk().deployed["harbor"]
+        kept = [n.text for n in notices.read(store).values() if n.kind.name == "deploy_failed"]
+        check(not well and not last.ok and "exit 3" in last.error and "no answer" in last.output
+              and base.KEY not in f"{last} {kept}" and len(kept) == 1 and "exit 3" in kept[0],
+              "a check that fails after a good one: the page and the notice say the same", (last.ok, last.error, kept))
         store.set_deploy_config("harbor", {"method": "self", "approved": True})
         check(offer() is None and await refused(inbox.item(new_id(), key, "deploy", offers.stamp(("self", "")))) == "stale"
               and not bot._runner.request_reboot.called, "the bot itself is not restarted this way")

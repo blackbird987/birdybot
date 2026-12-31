@@ -350,6 +350,37 @@ describe("opening the app", () => {
     expect(csp).toContain("default-src 'none'; connect-src 'self'");
   });
 
+  it("answers a tap also while it is asking by itself", async () => {
+    const answer = await open(() => Promise.reject(new TypeError("Failed to fetch")));
+    const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+    // A page that was only parsed counts as hidden, and a hidden one does not ask.
+    Object.defineProperty(page, "hidden", { value: false });
+    vi.useFakeTimers();
+    try {
+      let fail = () => {};
+      const asked = vi.fn(() => new Promise((_, no) => (fail = () => no(new TypeError("Failed to fetch")))));
+      const reload = vi.fn();
+      new Function("document", "location", "fetch", "addEventListener", page.querySelector("script")!.textContent!)(
+        page, { pathname: "/", reload }, asked, () => {},
+      );
+      const status = page.querySelector("[role=status]")!;
+      const before = status.textContent;
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect([asked.mock.calls.length, status.textContent]).toEqual([1, before]);
+      page.querySelector("button")!.click();
+      expect([asked.mock.calls.length, status.textContent]).toEqual([1, "Trying"]);
+      fail();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(status.textContent).toBe("Still no answer. This page keeps trying.");
+      // And by itself once more, until there is one.
+      asked.mockImplementation(async () => new Response("the app"));
+      await vi.advanceTimersByTimeAsync(4_000);
+      expect([asked.mock.calls.length, reload.mock.calls.length]).toEqual([2, 1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not wait for ever", async () => {
     vi.useFakeTimers();
     try {

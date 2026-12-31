@@ -60,12 +60,13 @@ async def check_and_report(bot: ClaudeBot) -> bool:
     nothing could be measured: an unmeasurable machine is not a broken one,
     and a warning nobody can act on is worse than silence.
     """
-    checks = []
-    for read in (
+    reads = (
         cgroups.check_weights,
         cgroups.check_session_slice_weights,
         cgroups.check_app_slice_ceiling,
-    ):
+    )
+    checks = []
+    for read in reads:
         try:
             checks.append(read())
         except Exception:
@@ -80,7 +81,7 @@ async def check_and_report(bot: ClaudeBot) -> bool:
             log.info("Resource protection check: %s", check.summary())
     if not bad:
         # What could not be measured says nothing about what was wrong before.
-        if len(checks) == 3 and not any(c.error for c in checks):
+        if len(checks) == len(reads) and not any(c.error for c in checks):
             notices.clear(bot._store, "protection")
         return True
 

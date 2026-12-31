@@ -409,7 +409,8 @@ What each one may do:
   button with its own busy state. The item names the sessions that work in the project, because a
   deploy does not wait for them. How the last one went is there for a day, with the end of what the
   command said, redacted before it is cut, in memory only. A failed one is a notice too
-  (`needs-you.md`) and stands until a good one.
+  (`needs-you.md`) and stands until a good one. A deploy whose own check fails afterwards
+  counts as failed in both places.
   **The bot's own project has no such button, and the server refuses it**: its restart goes on
   after five minutes whatever runs. That comes with the settings.
 - **Update, Later** (an update of the bot): lands the commit that was shown

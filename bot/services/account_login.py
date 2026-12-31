@@ -179,9 +179,8 @@ def _came_back(now: Kept, old: Kept, new: Kept) -> bool:
 def _environment(folder: Path) -> dict[str, str]:
     """Named one by one, so that no key of the bot's gets in."""
     here = str(folder)
-    env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"),
-           "HOME": here, "CLAUDE_CONFIG_DIR": here, "TMPDIR": here, "BROWSER": "/bin/true"}
-    return env
+    return {"PATH": os.environ.get("PATH", os.defpath), "LANG": os.environ.get("LANG", "C.UTF-8"),
+            "HOME": here, "CLAUDE_CONFIG_DIR": here, "TMPDIR": here, "BROWSER": "/bin/true"}
 
 
 def _end_all_in(folder: Path) -> int:
@@ -441,7 +440,8 @@ class AccountLogins:
 
 
 async def _gone(proc: asyncio.subprocess.Process | None) -> None:
-    """End it, and wait until it is: a killed process can live on for a moment, and write in the folder that goes next."""
+    """End it, and wait until it is gone: a killed process can live on for a moment,
+    and write in the folder that is cleared next."""
     if proc is None or proc.returncode is not None:
         return
     try:

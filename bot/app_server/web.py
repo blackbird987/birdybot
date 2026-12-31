@@ -6,9 +6,9 @@ by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
 merge, a stop or another action, the answer to what is on hold, a setting, a new
 session, a device to add or forget, an account to sign in, where to send this
-device's pings, a test ping, the pairing) must also come from a page of this server and be JSON, or a form for a
-message with voice or pictures in it. The one exception is ``/share``, which changes
-nothing and reads nothing.
+device's pings, a test ping, the pairing) must also come from a page of this
+server and be JSON, or a form for a message with voice or pictures in it. The one
+exception is ``/share``, which changes nothing and reads nothing.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -44,8 +44,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, File, Inbox, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
-    AccountAction,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS

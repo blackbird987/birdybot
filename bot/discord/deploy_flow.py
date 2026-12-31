@@ -193,18 +193,19 @@ async def execute_deploy(
     success, output, error = await _run_deploy(
         bot, repo_name, deploy_config, status_callback=status_callback)
     output, error = redact_secrets(output).strip("\n"), redact_secrets(error)
+    _note_last(bot, repo_name, success, error, output)
+    return success, output[:OUTPUT_CHARS], error
+
+
+def _note_last(bot: ClaudeBot, repo_name: str, ok: bool, error: str, output: str) -> None:
+    """How it went, for the project's page and as a notice, so the two never say
+    something else. ``error`` and ``output`` are redacted."""
     # The end, because that is where it says what went wrong.
-    _last[repo_name] = LastRun(success, error, output[-OUTPUT_CHARS:], time.time())
-    output = output[:OUTPUT_CHARS]
-    if success:
+    _last[repo_name] = LastRun(ok, error, output[-OUTPUT_CHARS:], time.time())
+    if ok:
         notices.clear(bot._store, "deploy_failed", repo_name)
     else:
-        _tell_failed(bot, repo_name, error)
-    return success, output, error
-
-
-def _tell_failed(bot: ClaudeBot, repo_name: str, what: str) -> None:
-    notices.keep(bot._store, "deploy_failed", repo_name, what, name=repo_name, repo=repo_name)
+        notices.keep(bot._store, "deploy_failed", repo_name, error, name=repo_name, repo=repo_name)
 
 
 async def _run_deploy(
@@ -434,6 +435,10 @@ async def _post_deploy_healthcheck(
 
     repo_path = bot._store.list_repos().get(repo_name, "")
 
+    def unwell(what: str, output: str = "") -> None:
+        """The deploy itself worked, and what it put there does not."""
+        _note_last(bot, repo_name, False, redact_secrets(what), redact_secrets(output).strip("\n"))
+
     for cmd in commands:
         try:
             proc = await asyncio.create_subprocess_shell(
@@ -442,10 +447,11 @@ async def _post_deploy_healthcheck(
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
             if proc.returncode != 0:
-                error_output = stdout.decode(errors="replace")[:1500]
+                output = stdout.decode(errors="replace")
+                error_output = output[:1500]
                 log.warning("Health check failed for %s: %s (exit %d)",
                             repo_name, cmd, proc.returncode)
-                _tell_failed(bot, repo_name, f"The check after it failed (exit {proc.returncode}): {cmd}")
+                unwell(f"The check after it failed (exit {proc.returncode}): {cmd}", output)
 
                 if deploy_config.get("auto_fix"):
                     prompt = (
@@ -472,11 +478,11 @@ async def _post_deploy_healthcheck(
                 return False
         except asyncio.TimeoutError:
             log.warning("Health check timed out for %s: %s", repo_name, cmd)
-            _tell_failed(bot, repo_name, f"The check after it took too long: {cmd}")
+            unwell(f"The check after it took too long: {cmd}")
             return False
         except Exception:
             log.exception("Health check error for %s: %s", repo_name, cmd)
-            _tell_failed(bot, repo_name, f"The check after it could not run: {cmd}")
+            unwell(f"The check after it could not run: {cmd}")
             return False
 
     log.info("All health checks passed for %s", repo_name)

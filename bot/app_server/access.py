@@ -6,9 +6,9 @@ send the owner back for a new one. Somebody who keeps guessing can still hold up
 pairing, and only this tailnet reaches the port.
 
 A code comes from ``/app pair``, from the bot's own machine (``pc_door.py``), or
-from a device that is in already. Such a device
-is remembered on the one it added, so that both can be forgotten together, and
-a code it opened is void as soon as it is forgotten itself.
+from a device that is in already. Such a device is remembered on the one it added,
+so that both can be forgotten together, and a code it opened is void as soon as it
+is forgotten itself.
 
 A device keeps a 256-bit random token. Here only its sha256 is stored, in
 ``config.APP_DEVICES_FILE``. A file that is there but cannot be read means that

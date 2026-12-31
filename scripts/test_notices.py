@@ -353,6 +353,8 @@ async def test_what_ends_them() -> None:
         return any(n.kind.name == kind for n in standing(store))
 
     await schedule_failed(bot)
+    await app._tell_schedule_result(store, bot.discord, run_of(InstanceStatus.KILLED), False)
+    check(there("schedule_failed"), "a run that was stopped says nothing about the schedule")
     await schedule_news(bot)
     check(not there("schedule_failed"), "a schedule's next good run")
     await deploy_failed(bot)

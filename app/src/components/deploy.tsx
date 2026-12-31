@@ -41,7 +41,7 @@ function Last({ last: { ok, text, output, at } }: { last: NonNullable<ProjectDep
   );
 }
 
-function Part({ deploy: { label, last }, side, children }: { deploy: ProjectDeploy; side?: string; children: ReactNode }) {
+function DeployFold({ deploy: { label, last }, side, children }: { deploy: ProjectDeploy; side?: string; children: ReactNode }) {
   const now = useData().now();
   return (
     <Drawer name="deploy" Icon={Rocket} title={label} side={side ?? (last && `${last.ok ? "" : "Failed "}${shortAgo(last.at, now)}`)}>
@@ -61,11 +61,11 @@ function Ready({ deploy, item }: { deploy: ProjectDeploy; item: WaitingItem }) {
   const unread = item.actions.includes("approve");
   const going = item.busy ? "Deploying" : asked;
   return (
-    <Part deploy={deploy} {...(going ? { side: going } : unread && { side: "Not approved" })}>
+    <DeployFold deploy={deploy} {...(going ? { side: going } : unread && { side: "Not approved" })}>
       <ItemFacts item={item} />
       {unread && <p className="text-medium">You have not approved this command yet. Nothing runs before you do.</p>}
       {item.busy ? <p role="status">Deploying. How it went shows here.</p> : <Options acting={acting} options={options} />}
-    </Part>
+    </DeployFold>
   );
 }
 
@@ -73,12 +73,12 @@ function Ready({ deploy, item }: { deploy: ProjectDeploy; item: WaitingItem }) {
 export function DeployDrawer({ deploy }: { deploy: ProjectDeploy }) {
   if (deploy.item) return <Ready deploy={deploy} item={deploy.item} />;
   return (
-    <Part deploy={deploy} {...(!deploy.bot && { side: "Waits for you" })}>
+    <DeployFold deploy={deploy} {...(!deploy.bot && { side: "Waits for you" })}>
       <p className="text-medium">
         {deploy.bot
           ? "This is the bot itself. A way to restart it from here comes with the settings."
           : "This deploy waits for you. It is at the top of this page, with everything it takes along."}
       </p>
-    </Part>
+    </DeployFold>
   );
 }

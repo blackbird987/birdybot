@@ -217,12 +217,13 @@ button:focus-visible { outline: 2px solid #7db0ff; outline-offset: 3px; }
  */
 const SCRIPT = `
 const said = document.querySelector("[role=status]");
-let timer, asking = false;
+let timer, asking = false, tell = false;
 async function ask(tapped) {
   clearTimeout(timer);
+  // A tap while it asks already gets its answer too, and not a dead button.
+  if (tapped) { tell = true; said.textContent = "Trying"; }
   if (asking) return;
   asking = true;
-  if (tapped) said.textContent = "Trying";
   let there = false;
   try {
     const answer = await fetch(location.pathname, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(10000) });
@@ -230,13 +231,14 @@ async function ask(tapped) {
   } catch {}
   asking = false;
   if (there) return location.reload();
-  if (tapped) said.textContent = "Still no answer. This page keeps trying.";
-  if (!document.hidden) timer = setTimeout(ask, 4000);
+  if (tell) said.textContent = "Still no answer. This page keeps trying.";
+  tell = false;
+  if (!document.hidden) timer = setTimeout(() => ask(false), 4000);
 }
 document.querySelector("button").addEventListener("click", () => ask(true));
-document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : ask()));
-addEventListener("online", () => ask());
-timer = setTimeout(ask, 4000);
+document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : ask(false)));
+addEventListener("online", () => ask(false));
+timer = setTimeout(() => ask(false), 4000);
 `;
 
 async function hashOf(text) {

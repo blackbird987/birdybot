@@ -130,9 +130,8 @@ async def _scan_and_post(session_id: str, channel_id: str | None, messenger, sto
 
 
 def schedule(session_id: str | None, channel_id: str | None, messenger, store=None) -> None:
-    """*store* is for a run without a thread, whose owner hears it as a notice.
-
-    Scan in the background. The run has already finished, so nothing waits on it."""
+    """Scan in the background. The run has already finished, so nothing waits on it.
+    ``store`` is for a run without a thread, whose owner hears it as a notice."""
     if not session_id or not vault.has_entries():
         return
     task = asyncio.create_task(_scan_and_post(session_id, channel_id, messenger, store))

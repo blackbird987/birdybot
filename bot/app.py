@@ -253,21 +253,23 @@ async def _tell_schedule_result(store, notifier, instance, changed: bool) -> Non
     subject = instance.schedule_id or instance.id
     about = {"name": instance.repo_name, "repo": instance.repo_name, "happening": instance.id}
     if instance.status == InstanceStatus.FAILED:
-        escaped = redact_secrets(instance.error or 'Unknown error')
+        error = redact_secrets(instance.error or 'Unknown error')
         await notices.tell(
-            store, "schedule_failed", subject, f"{notices.plain(instance.prompt, 60)}: {escaped}", **about,
+            store, "schedule_failed", subject, f"{notices.plain(instance.prompt, 60)}: {error}", **about,
             send=lambda: notifier.broadcast(
-                f"**Scheduled task failed**\n{instance.display_id()}: {escaped}",
+                f"**Scheduled task failed**\n{instance.display_id()}: {error}",
                 ttl=15,
             ))
         return
-    notices.clear(store, "schedule_failed", subject)
+    # One that was stopped says nothing about whether it works again.
+    if instance.status == InstanceStatus.COMPLETED:
+        notices.clear(store, "schedule_failed", subject)
     if changed:
-        escaped = redact_secrets(instance.summary or 'No summary')
+        summary = redact_secrets(instance.summary or 'No summary')
         await notices.tell(
-            store, "schedule_news", subject, escaped, **about,
+            store, "schedule_news", subject, summary, **about,
             send=lambda: notifier.broadcast(
-                f"{instance.display_id()} (scheduled)\n{escaped}",
+                f"{instance.display_id()} (scheduled)\n{summary}",
                 silent=True, ttl=15,
             ))
 

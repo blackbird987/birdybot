@@ -30,7 +30,7 @@ function leadsTo({ opens }: WaitingItem): string | null {
 }
 
 /** All of what it says stands there: this is the message itself, and not a row that leads to one. */
-function Said({ item, here, need = false }: { item: WaitingItem; here?: string | undefined; need?: boolean }) {
+function BotMessage({ item, here, need = false }: { item: WaitingItem; here?: string | undefined; need?: boolean }) {
   const { kind, title, detail, repo, since } = item;
   const now = useData().now();
   const { acting, options } = useItemActing(item);
@@ -78,7 +78,7 @@ export function FromTheBot({ items, here }: { items: readonly WaitingItem[]; her
       {asks.map((item) => (
         <Slide key={item.key}>
           <div className={cn(CARD, NEED)}>
-            <Said item={item} here={here} need />
+            <BotMessage item={item} here={here} need />
           </div>
         </Slide>
       ))}
@@ -88,7 +88,7 @@ export function FromTheBot({ items, here }: { items: readonly WaitingItem[]; her
             <ul className="divided">
               {tells.map((item) => (
                 <li key={item.key} className="bg-card p-4">
-                  <Said item={item} here={here} />
+                  <BotMessage item={item} here={here} />
                 </li>
               ))}
             </ul>
