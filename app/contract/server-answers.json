@@ -16533,7 +16533,7 @@
   },
   "brake": {
    "kept": 10,
-   "choices": [
+   "amounts": [
     0,
     5,
     10,

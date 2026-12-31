@@ -91,7 +91,7 @@ class AppSettings(AppSchedules):
         waits = [f"{held.count} {_HELD[held.kind][held.count != 1]}" + (f" of {held.repo}" if held.repo else "")
                  for held in usage_brake.waiting_now(store)] if now.holding else []
         return Brake(
-            kept=kept, choices=tuple(sorted({*_KEPT, kept})),
+            kept=kept, amounts=tuple(sorted({*_KEPT, kept})),
             standing={usage_brake.HOLDING: "holding", usage_brake.OFF: "off", usage_brake.NO_READING: "no_reading",
                       usage_brake.LAST_HOURS: "last_hours"}.get(now.reason, "open"),
             lifts_at=now.lifts_at.timestamp() if now.holding and now.lifts_at else None, waits=tuple(waits),

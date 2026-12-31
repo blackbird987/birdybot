@@ -27,7 +27,7 @@ function standing({ standing, kept, lifts_at, waits }: State, now: number): stri
 /** The last part of the week, which nothing takes that starts by itself. */
 export function Brake({ brake, changing }: { brake: State; changing: Changing }) {
   const now = useData().now();
-  const { kept, choices, off_until, off_guess } = brake;
+  const { kept, amounts, off_until, off_guess } = brake;
   const { busy, ask } = changing;
   const off = off_until !== null;
   const said = standing(brake, now);
@@ -60,7 +60,7 @@ export function Brake({ brake, changing }: { brake: State; changing: Changing })
         <>
           <Choose
             label="How much is kept"
-            options={choices.map((pct) => [pct, `${pct}%`])}
+            options={amounts.map((pct) => [pct, `${pct}%`])}
             chosen={kept}
             disabled={busy !== null && busy !== KEPT}
             pick={(pct) => void ask(KEPT, (login) => login.setBrake({ kept: pct }))}

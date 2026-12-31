@@ -224,12 +224,12 @@ async def test_brake() -> None:
             store.add_schedule("look again", interval_secs=3600).next_run_at = later
             brake = await now()
             check(brake.standing == "holding" and brake.lifts_at and brake.waits == ("1 schedule or wake",), "it holds one, and says until when", brake)
-            check(brake.kept == 10 and brake.choices == (0, 5, 10, 15, 20), "how much is kept, and what can be picked")
+            check(brake.kept == 10 and brake.amounts == (0, 5, 10, 15, 20), "how much is kept, and what can be picked")
             await inbox.set_brake(5)
             brake = await now()
             check(brake.kept == 5 and brake.standing == "open" and brake.waits == (), "less is kept, so it holds nothing", brake)
             usage_brake.set_reserve(store, 12)
-            check((await now()).choices == (0, 5, 10, 12, 15, 20), "what /brake set is one of the choices")
+            check((await now()).amounts == (0, 5, 10, 12, 15, 20), "what /brake set is one of them")
 
             with patched(plan_usage, get_plan_usage=never):
                 await inbox.set_brake("off")

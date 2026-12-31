@@ -59,7 +59,7 @@ class QuietHours:
 class Brake:
     """How much of the week is kept for the owner."""
     kept: int                    # percent, 0 for nothing
-    choices: tuple[int, ...]
+    amounts: tuple[int, ...]
     standing: Literal["holding", "off", "open", "no_reading", "last_hours"]
     lifts_at: float | None       # of one that holds
     waits: tuple[str, ...]       # what it holds, a kind of work each

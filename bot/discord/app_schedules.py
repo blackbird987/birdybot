@@ -33,6 +33,8 @@ _LINE_CHARS = 2_000
 _KEY_IN_IT = "That looks like it has a key or a password in it, so nothing was kept of it."
 _NO_PROJECT = "That project is not there any more. Pick another one."
 _OVER = "That moment is over. Pick one that is still to come."
+#: How the app writes a moment, on the owner's clock.
+_MOMENT = "%Y-%m-%dT%H:%M"
 _NEEDS_TIME = "It was meant for one moment, and that is over. Pick a new one."
 _FINISHING = "It runs right now. Look again when that is done."
 
@@ -44,7 +46,7 @@ def _epoch(iso: str | None) -> float | None:
 
 def _moment(once: str) -> datetime:
     """Of what stands on the owner's clock. Raises ``NotSent`` when it is over."""
-    at = datetime.fromisoformat(once).replace(tzinfo=quiet.owner_tz()).astimezone(timezone.utc)
+    at = datetime.strptime(once, _MOMENT).replace(tzinfo=quiet.owner_tz()).astimezone(timezone.utc)
     if at <= datetime.now(timezone.utc):
         raise NotSent("bad_request", _OVER)
     return at
@@ -56,7 +58,7 @@ def _when(row: Schedule, record: schedules.Record) -> When:
     if row.is_recurring and row.interval_secs:
         return Every(row.interval_secs)
     at = parse_iso_utc(row.run_at or row.next_run_at)
-    return Once(at.astimezone(quiet.owner_tz()).strftime("%Y-%m-%dT%H:%M") if at else "")
+    return Once(at.astimezone(quiet.owner_tz()).strftime(_MOMENT) if at else "")
 
 
 def _text(row: Schedule) -> str:

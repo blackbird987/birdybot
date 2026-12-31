@@ -185,7 +185,7 @@ function Folders({ found, refresh }: { found: ProjectFolders; refresh: () => voi
   if (roots.length === 0) {
     return (
       <div className="px-3 pt-[1.375rem]">
-        <Empty>The bot knows no place for projects yet. Add the first one on the PC or in Discord.</Empty>
+        <Empty>The bot knows no place for projects yet. Name the folder they are in as WORKSPACE_ROOTS in the bot's .env file on the PC, and restart it.</Empty>
       </div>
     );
   }

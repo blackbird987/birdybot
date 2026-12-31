@@ -5582,7 +5582,7 @@
           "type": "number",
           "description": "In percent. 0 keeps nothing."
         },
-        "choices": {
+        "amounts": {
           "type": "array",
           "items": {
             "type": "number"
@@ -5626,7 +5626,7 @@
       },
       "required": [
         "kept",
-        "choices",
+        "amounts",
         "standing",
         "lifts_at",
         "waits",

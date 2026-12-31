@@ -924,7 +924,7 @@ export type QuietRequest = { to: "on" | "off" | "usual" } | QuietTimes;
 export interface Brake {
   /** In percent. 0 keeps nothing. */
   kept: number;
-  choices: number[];
+  amounts: number[];
   /** `open`: the week is not that far. `last_hours`: it starts again soon, so what is left may be used. */
   standing: "holding" | "off" | "open" | "no_reading" | "last_hours";
   /** Of one that holds. */

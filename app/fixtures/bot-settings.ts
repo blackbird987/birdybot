@@ -15,7 +15,7 @@ export const botSettings: BotSettings = {
     awake: false,
     away_min: 20,
   },
-  brake: { kept: 10, choices: [0, 5, 10, 15, 20], standing: "open", lifts_at: null, waits: [], off_until: null, off_guess: false },
+  brake: { kept: 10, amounts: [0, 5, 10, 15, 20], standing: "open", lifts_at: null, waits: [], off_until: null, off_guess: false },
   schedules: [
     {
       id: "s-1", name: "Look at the berths of today", repo: "harbor", change_files: false,

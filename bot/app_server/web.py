@@ -29,7 +29,6 @@ import re
 import secrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
-from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, TypeVar, get_args
 from urllib.parse import urlsplit
@@ -63,6 +62,7 @@ from bot.fsutil import open_contained
 from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
 from bot.services.account_login import good_code
+from bot.textutil import parse_iso_utc
 
 log = logging.getLogger(__name__)
 K = TypeVar("K", bound=str)
@@ -275,12 +275,8 @@ def _client_id(asked: dict) -> str:
 
 def _moment(once: Any) -> str:
     """On the owner's clock. Whether it is still to come is for the inbox to say."""
-    try:
-        if isinstance(once, str) and _MOMENT.fullmatch(once):
-            datetime.fromisoformat(once)
-            return once
-    except ValueError:
-        pass
+    if isinstance(once, str) and _MOMENT.fullmatch(once) and parse_iso_utc(once):
+        return once
     raise Refused(400, "bad_request", "Pick a day and a time.")
 
 
