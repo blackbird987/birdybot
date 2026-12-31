@@ -68,7 +68,7 @@ class Older:
         begin = await self._begin(thread_id)
         limit = log_begins(begin)
         until = min(before or MAX_ID, limit)
-        found = await self._from_copy(thread_id, until, None if begin.ts is None else limit)
+        found = await self._from_copy(thread_id, until, None if begin.ts is None else until, begin.since)
         if found is None:
             found = await self._from_discord(thread_id, until)
         return {
@@ -76,10 +76,10 @@ class Older:
             "cursor": str(found.cursor) if found.cursor is not None else None,
         }
 
-    async def _from_copy(self, thread_id: str, until: int, limit: int | None) -> OldPage | None:
+    async def _from_copy(self, thread_id: str, until: int, limit: int | None, since: float | None) -> OldPage | None:
         """Not one of the few at a time: this one is fast, and Discord can be slow."""
         try:
-            return await asyncio.wait_for(self._inbox.older_copy(thread_id, until, limit), READ_SECS)
+            return await asyncio.wait_for(self._inbox.older_copy(thread_id, until, limit, since), READ_SECS)
         except Exception as exc:
             log.warning("App: the copy of an old conversation could not be read (%s)", type(exc).__name__)
             return None

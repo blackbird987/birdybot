@@ -14,7 +14,7 @@ import {
   type AccountsResponse, type ActiveSessions, type ArchivePage, type BotSettings, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
   type HomeResponse, isKnownEvent, type LatestResponse, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type ProjectFolders, type PushKeyResponse,
   type PushOffResponse, type PushResponse, type PushTestResponse, type PutOffResponse, type RepoResponse,
-  type SentResponse, type StartResponse, type ThreadResponse,
+  type SearchResponse, type SentResponse, type StartResponse, type ThreadResponse,
 } from ".";
 
 /*
@@ -62,6 +62,8 @@ interface Answers {
   sent_later: PutOffResponse;
   /** A thread with nothing in the log, one that went on after it began, and what was said in both before that. */
   with_older: { thread: ThreadResponse; started: ThreadResponse; pages: OlderResponse[] };
+  /** Some questions to the search, by what they are about. */
+  search: Record<"names" | "project" | "short" | "nothing" | "many" | "session" | "reading", SearchResponse>;
 }
 const answers = JSON.parse(readFileSync(new URL("./server-answers.json", import.meta.url), "utf8")) as Answers;
 const repos = Object.entries(answers.repos);
@@ -322,6 +324,22 @@ describe("the server's answers", () => {
       expect(known).not.toContain(id);
       expect(sent).toBeLessThan(started.events[0]!.ts);
     }
+  });
+
+  it("find sessions, projects and what was said, with the words marked", () => {
+    const { names, project, short, nothing, many, session, reading } = answers.search;
+    for (const page of Object.values(answers.search)) expect(errorsOf("SearchResponse", page)).toEqual([]);
+    expect(names.sessions).toHaveLength(1);
+    expect(project.projects).toEqual(["almanac"]);
+    expect(short.state.names_only).toBe(true);
+    expect([nothing.found, nothing.sessions, nothing.cursor]).toEqual([[], [], null]);
+    expect(reading.state.reading).toBe(40);
+    expect(many.found.map((found) => [found.hits.length, found.more])).toEqual([[3, true]]);
+    expect(session.found[0]!.hits.length).toBeGreaterThan(3);
+    expect(session.cursor).not.toBeNull();
+    const hits = names.found.flatMap((found) => found.hits);
+    expect(new Set(hits.map((hit) => /^(old-)?\d+$/.exec(hit.place)?.[1] ?? "log"))).toEqual(new Set(["log", "old-"]));
+    for (const { line } of hits) expect(line.filter((part) => part.marked).map((part) => part.text.toLowerCase())).toContain("moon");
   });
 
   it("have room for every voice message the app sends, and give up on it before the app does", () => {

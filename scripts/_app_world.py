@@ -12,6 +12,7 @@ harness) and on the real one (``test_app_server.py --serve``).
 from __future__ import annotations
 
 import _bootstrap  # noqa: F401
+import _older_world as older_world
 
 import asyncio
 import json
@@ -600,7 +601,7 @@ class Postbox:
         found = [m for m in self.old.get(tid, []) if int(m.id) < before]
         return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
 
-    async def older_copy(self, tid: str, before: int, limit: int | None) -> OldPage | None:
+    async def older_copy(self, tid: str, before: int, limit: int | None, since: float | None) -> OldPage | None:
         self.asked_copy.append((tid, before, limit))
         if self.copy_broken:
             raise ValueError(tid)
@@ -1533,6 +1534,23 @@ def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
     done = old(tid, 3 * HOUR, "session", "The page is there, with the time the moon rises under each day.")
     s.say(tid, "result", "The page is there, with the time the moon rises under each day.", 3 * HOUR,
           message_id=done, status="completed")
+
+
+def into_copy(inbox: Postbox, *tids: str) -> None:
+    """Puts what was said there before the log in the real file of the bot's copy,
+    as ``scripts/older_copy.py`` leaves it. Pictures stay out of it."""
+    writer = older_store.Writer(older_store.path())
+    try:
+        writer.set_me(OLD_ME)
+        for tid in tids:
+            kept = []
+            for m in inbox.old[tid]:
+                by = {"owner": OLD_OWNER, "guest": older_world.FRIEND}.get(m.who, OLD_ME)
+                ends = {"components": older_world.button(f"branch:q-{m.id}", "Branch")} if m.who == "session" else {}
+                kept.append((int(m.id), older_form.stored(older_world.raw(int(m.id), by, m.text, **ends))))
+            writer.keep(int(tid), kept, floor=0, done=True, top=kept[-1][0] + 1, at=kept[0][0], title="", project="")
+    finally:
+        writer.close()
 
 
 A_WHOLE_ANSWER = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "texts" / "whole.md"

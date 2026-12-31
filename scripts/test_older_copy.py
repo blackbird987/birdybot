@@ -244,10 +244,18 @@ def test_store() -> None:
         check(store.batch(thread, store_max(), 1, limit=top) and store.batch(thread, store_max(), 1, limit=top + 1) is None,
               "covered only when it goes up to where the log begins")
 
+        # It went on afterwards. A copy made while the log was running misses nothing below that.
+        copied = writer.thread(thread).changed_at
+        went_on = lambda since, **kw: store.batch(thread, store_max(), 1, limit=top + 900, since=since, **kw)
+        check(went_on(copied - 7200).messages[0].id == top - 1, "one that went on is covered when the log ran by then")
+        check(went_on(copied - 60) is None and went_on(copied + 60) is None and went_on(None) is None, "but not when that isn't sure")
+        check(len(went_on(None, whatever=True).messages) == 1, "whatever there is, when that is asked for")
+
         # A later stretch above it that does not get done.
         put(writer, thread, [raw(top + 500, OWNER, "Newer")], done=False, floor=top - 5, top=top + 900)
         check(writer.thread(thread).covered == top and store.batch(thread, store_max(), 1).messages[0].id == top - 1,
               "a later stretch that is not done changes nothing below, and shows no hole")
+        check(went_on(copied - 7200) is None, "and then it is not sure what lies above")
         for state in (store.FAILED, store.GONE):
             writer.refused(thread, state, "http 404", title="tides", project="almanac")
             check(store.batch(thread, store_max(), 1, limit=top) is not None, f"nor does it when it is {state} now")
@@ -901,8 +909,12 @@ def test_roads() -> None:
         first = talk.add(OWNER, "On we go", after=30 * 86400)
         s.discord.threads[later] = talk.messages
         s.log([(later, discord_time(int(first["id"])), [int(first["id"])])])
+        check([m["id"] for m in words(road.pages(later))] == [m["id"] for m in words(before[later])] and road.asked == 0,
+              "one that went on since: still the copy, because the log ran by then and has the rest", road.asked)
+        with contextlib.closing(sqlite3.connect(store.path(), isolation_level=None)) as conn:
+            conn.execute("UPDATE threads SET changed_at = ? WHERE id = ?", (discord_time(int(begins["id"])), later))
         got = road.pages(later)
-        check(road.asked and "In between" in words(got)[-1]["text"], "one that went on since: Discord, until it is copied again", road.asked)
+        check(road.asked and "In between" in words(got)[-1]["text"], "copied in the hour the log began: Discord, until it is copied again", road.asked)
         s("run")
         road.asked = 0
         check(road.pages(later) == got and road.asked == 0, "and then the copy, the same")

@@ -70,6 +70,7 @@ from _app_world import (  # noqa: E402
     A_DIFF,
     A_LOG,
     A_PAGE,
+    into_copy,
     invented,
     iso,
     png,
@@ -126,6 +127,7 @@ from bot.app_server.inbox import HEAR_SECS, Clip, File, NotSent, Picture, Start 
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, LATEST, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.pings import Pings  # noqa: E402
 from bot.app_server.push import Pusher  # noqa: E402
+from bot.app_server.search import Search  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.engine import lifecycle, live_state, owner_marks, pending, snooze, usage_brake, waiting  # noqa: E402
@@ -1961,6 +1963,65 @@ def rows(s: Stage, question: str) -> list[tuple]:
 def server_uploads(server: AppServer) -> dict:
     """What is being uploaded right now."""
     return server._api._uploads
+
+
+def searcher(s: Stage, inbox: Postbox) -> Search:
+    return Search(s.log_file.with_name("search.db"), s.log_file, inbox)
+
+
+async def found_by(server: AppServer) -> None:
+    """Until all there is now is in the index."""
+    index = server._search._index
+    number = server._search.look()
+    check(await until(lambda: index._done >= number, 20), "everything is in the index", index.state)
+
+
+async def test_search() -> None:
+    print("\nLooking for something")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        with_older(s, t, inbox)
+        into_copy(inbox, t["old_only"], t["old_start"])
+        async with serving(s, inbox=inbox, search=searcher(s, inbox)) as server:
+            phone = await paired(server)
+            await found_by(server)
+            events = rows(s, "SELECT COUNT(*) FROM events")
+            status, got = await phone.post("search", {"words": "HIGHEST water"})
+            check(status == 200 and got["found"] and got["found"][0]["thread"] == t["old_only"] and len(got["found"][0]["hits"]) == 3
+                  and got["found"][0]["more"] is True, "from before the log, three of a session", got)
+            check(all(h["place"].startswith("old-") and h["from"] == "session" for h in got["found"][0]["hits"]), "where it is and who said it")
+            _, all_ = await phone.post("search", {"words": "highest water", "thread": t["old_only"]})
+            check(len(all_["found"][0]["hits"]) == 20 and all_["cursor"], "more of one session", all_["cursor"])
+            _, rest = await phone.post("search", {"words": "highest water", "thread": t["old_only"], "cursor": all_["cursor"]})
+            check(len(rest["found"][0]["hits"]) == 7 and rest["cursor"] is None, "and the rest of it", rest["found"])
+            _, got = await phone.post("search", {"words": "moon rises"})
+            check([(g["thread"], [h["from"] for h in g["hits"]]) for g in got["found"]] == [(t["old_start"], ["session"])] and got["found"][0]["hits"][0]["place"].isdigit(),
+                  "from the log, and once although it is in the copy too", got["found"])
+            _, got = await phone.post("search", {"words": "moon", "mine": True, "project": "almanac"})
+            check([(g["thread"], [h["from"] for h in g["hits"]]) for g in got["found"]] == [(t["old_start"], ["owner"])], "only the owner's words", got["found"])
+            _, got = await phone.post("search", {"words": "phases moon", "project": "almanac"})
+            check([x["id"] for x in got["sessions"]] == [t["old_start"]], "a session by its name", got["sessions"])
+            _, got = await phone.post("search", {"words": ""})
+            check(got["found"] == [] and got["state"]["reading"] is None and got["state"]["older"] == "whole", "nothing asked: only how it is doing", got["state"])
+
+            print("\n  Not for everybody, and nothing else")
+            check((await Phone(server).post("search", {"words": "moon"}))[0] == 401, "not without a login")
+            check((await phone.post("search", {"words": "moon"}, Origin="https://example.com"))[0] == 403, "not from another page")
+            check((await phone.ask("GET", "/api/v1/search?words=moon"))[0] == 405, "never in an address")
+            for body in ({}, {"words": 5}, {"words": None}, {"words": "moon", "mine": "yes"}, {"words": "moon", "project": 1}, {"words": "moon", "thread": "x"},
+                         {"words": "moon", "thread": "1" * 20}, {"words": "moon", "cursor": "x"}, {"words": "moon", "cursor": 5}, ["moon"], "moon"):
+                status, got = await phone.post("search", body)
+                check(status == 400 and "moon" not in json.dumps(got), f"not a question: {json.dumps(body)[:48]}", (status, got))
+            check((await phone.post("search", {"words": "x" * 90_000}))[0] == 413, "nor a whole book")
+            for odd in ("a" * 10_000, "\0", "\ud800", "\"* OR NEAR(", "🌊🌊🌊", "שלום עולם"):
+                check((await phone.post("search", {"words": odd}))[0] == 200, f"an answer: {ascii(odd)[:16]}")
+            quick = await asyncio.gather(*(phone.post("search", {"words": w}) for w in ("wat", "wate", "water")))
+            check(sorted({status for status, _ in quick} - {200}) in ([], [409]) and any(status == 200 for status, _ in quick), "a newer one ends the older", [q[0] for q in quick])
+            check(rows(s, "SELECT COUNT(*) FROM events") == events, "nothing is written down")
+            with patched(server._search, ask=broken_question):
+                check((await phone.post("search", {"words": WORDS}))[0] == 500, "and when it breaks nobody hears what was asked")
+        async with serving(s, inbox=inbox) as server:
+            check((await (await paired(server)).post("search", {"words": "moon"}))[0] == 503, "a server without it says so")
 
 
 async def test_live_page() -> None:
@@ -4363,6 +4424,15 @@ async def answers() -> str:
                 "pages": [last, await get(f"threads/{t['old_only']}/older?before={last['cursor']}"),
                           await get(f"threads/{t['old_start']}/older")],
             }
+            into_copy(inbox, t["old_only"], t["old_start"])
+            server._api._search = server._search = searcher(s, inbox)
+            await found_by(server)
+            value["search"] = {name: (await phone.post("search", asked))[1] for name, asked in {
+                "names": {"words": "moon"}, "project": {"words": "almanac"}, "short": {"words": "of a", "project": "almanac"}, "nothing": {"words": "quicksilver"},
+                "many": {"words": "worked out highest"}, "session": {"words": "worked out highest", "thread": t["old_only"]},
+                "reading": {"words": ""},
+            }.items()}
+            value["search"]["reading"]["state"]["reading"] = 40     # how far it is, is another every time
             browser = pushes.browser()
             value["push"] = {"on": (await phone.post("push", browser.told()))[1], "tests": []}
             for says in ("201", "403"):
@@ -4422,7 +4492,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_schedules, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_search, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_schedules, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

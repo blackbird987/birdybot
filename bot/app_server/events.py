@@ -111,6 +111,8 @@ class Begin:
     # Its first messages. One can be older than its event: a voice message is
     # written out first, and one that had to wait is logged when its turn comes.
     message_ids: frozenset[str] = frozenset()
+    # And where the log starts at all.
+    since: float | None = None
 
 
 @dataclass(frozen=True)
@@ -324,6 +326,7 @@ class EventReader:
     def begin(self, thread_id: str) -> Begin:
         with self._open() as conn:
             first = conn.execute("SELECT ts FROM events WHERE thread_id = ? ORDER BY id LIMIT 1", (thread_id,)).fetchone()
+            since = conn.execute("SELECT ts FROM events ORDER BY id LIMIT 1").fetchone()
             rows = conn.execute(
                 f"SELECT message_id, data FROM events WHERE thread_id = ? AND kind IN ({','.join('?' * len(_SENT))})"
                 " ORDER BY id LIMIT ?", (thread_id, *sorted(_SENT), _FIRST_ONES)).fetchall()
@@ -331,7 +334,7 @@ class EventReader:
         for message_id, data in rows:
             more = _json(data).get("message_ids")
             ids.update(str(id_) for id_ in (message_id, *(more if isinstance(more, list) else [])) if id_)
-        return Begin(first[0] if first else None, frozenset(ids))
+        return Begin(first[0] if first else None, frozenset(ids), since[0] if since else None)
 
     def picture(self, thread_id: str, event_id: int, at: int) -> FileRef | None:
         """The picture in this place of this event, if that is in this thread."""

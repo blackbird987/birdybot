@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import _bootstrap  # noqa: F401
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -28,10 +29,11 @@ import traceback
 import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import _older_world as world
 import _search_world as searched
-from _older_world import ME, OWNER, raw
+from _older_world import FRIEND, ME, OWNER, raw
 from _search_world import NOW, Data, ended, id_at, settle
 
 from bot import config, keyfiles, vault
@@ -43,9 +45,11 @@ config.VAULT_DIR = TMP / "vault"
 keyfiles.CONFIG_DIR = TMP / "config"
 keyfiles.RECHECK_SECONDS = 0.0
 
+from bot.app_server import search as search_mod  # noqa: E402
 from bot.app_server import search_index, search_words  # noqa: E402
 from bot.app_server.events import EventReader, public_event  # noqa: E402
 from bot.app_server.inbox import OldMessage, OldPicture  # noqa: E402
+from bot.app_server.search import BadPlace, Question, Search, Superseded  # noqa: E402
 from bot.app_server.search_index import Folds, State  # noqa: E402
 from bot.app_server.search_words import fold, folded, line, match, places, visible, words  # noqa: E402
 from bot.app_server.thread_fold import ThreadFold, join_pieces  # noqa: E402
@@ -64,6 +68,26 @@ def check(cond: object, label: str, detail: object = "") -> None:
     print(f"  {'PASS' if cond else 'FAIL'}  {label}{'' if cond else f'  -> {detail}'}")
     if not cond:
         FAILS.append(label)
+
+
+def raises(kind: type[BaseException], fn: Any, *args: Any, **kw: Any) -> bool:
+    try:
+        fn(*args, **kw)
+    except kind:
+        return True
+    return False
+
+
+@contextlib.contextmanager
+def patched(target: object, **names: Any) -> Iterator[None]:
+    was = {name: getattr(target, name) for name in names}
+    for name, value in names.items():
+        setattr(target, name, value)
+    try:
+        yield
+    finally:
+        for name, value in was.items():
+            setattr(target, name, value)
 
 
 @contextlib.contextmanager
@@ -493,6 +517,213 @@ def test_private() -> None:
         check(found(d.file, "the word is") and not found(d.file, "marble-Osprey") and not found(d.file, "quill"), "a stored secret does not, though it stands in the log")
 
 
+class Known:
+    """What a search asks of ``World``: which sessions there are and what they are called."""
+
+    def __init__(self, **sessions: tuple[int, str, str]) -> None:
+        self.sessions = {str(tid): (title, repo) for tid, title, repo in sessions.values()}
+        self.log_on = True
+
+    def newest(self, project: str | None) -> list[str]:
+        return [t for t, (_, repo) in self.sessions.items() if project in (None, repo)]
+
+    def projects(self) -> list[str]:
+        return sorted({repo for _, repo in self.sessions.values()})
+
+    def title(self, tid: str) -> str:
+        return self.sessions[tid][0]
+
+    def repo_of(self, tid: str) -> str:
+        return self.sessions[tid][1]
+
+    def state_of(self, tid: str) -> str:
+        return "done"
+
+    def summaries(self, ids: list[str]) -> list[dict]:
+        return [{"id": t, "title": self.title(t)} for t in ids]
+
+    def has_thread(self, tid: str) -> bool:
+        return tid in self.sessions
+
+
+KNOWN = {"a": (A, "The harbour plan", "almanac"), "b": (B, "Lighthouse", "almanac"), "c": (C, "Café tables", "atlas"), "d": (D, "Weather", "atlas")}
+
+
+@contextlib.contextmanager
+def searching(d: Data) -> Iterator[Any]:
+    """``ask(words, ...)`` on a search of its own. Every question sees what is new."""
+    search, world_ = Search(d.file, d.log_file, d.inbox), Known(**KNOWN)
+    loop = asyncio.new_event_loop()
+
+    def ask(question: str, *, device: str = "phone", settled: bool = True, **kw: Any) -> dict:
+        async def go() -> dict:
+            if settled:
+                await asyncio.to_thread(settle, search._index, d.inbox.sent)
+            return await search.ask(device, Question(question, **kw), world_)
+        return loop.run_until_complete(go())
+
+    ask.search, ask.world, ask.loop = search, world_, loop
+    try:
+        yield ask
+    finally:
+        loop.run_until_complete(search.stop())
+        loop.close()
+
+
+def places_in(answer: dict) -> list[str]:
+    return [hit["place"] for group in answer["found"] for hit in group["hits"]]
+
+
+def shown(hit: dict) -> str:
+    return "".join(f"[{p['text']}]" if p.get("marked") else p["text"] for p in hit["line"])
+
+
+def test_question() -> None:
+    print("\nA question and its answer")
+    with data() as d:
+        some_talk(d)
+        d.old(C, old_talk(C, (OWNER, "Is the **spring tide** on Monday?"), (ME, "First the tables"), (FRIEND, "A guest of the harbour")))
+        with searching(d) as ask:
+            got = ask("AANVRAAG laatste")
+            check(places_in(got) == ["1"] and got["found"][0]["thread"] == str(A) and got["found"][0]["title"] == "The harbour plan"
+                  and got["found"][0]["repo"] == "almanac" and got["cursor"] is None, "in capitals, in another order, half a word", got)
+            hit = got["found"][0]["hits"][0]
+            check(shown(hit) == "Wanneer is de één na [laatste] vergunnings[aanvraag]?" and hit["from"] == "owner" and hit["at"] == NOW, "the line, with the words marked and no markup", hit)
+            check(got["state"] == {"names_only": False, "reading": None, "older": "whole", "log": True, "stopped": False, "trouble": False}, "and how the search is doing", got["state"])
+            got = ask("harbour")
+            check([(g["thread"], [h["from"] for h in g["hits"]]) for g in got["found"]] == [(str(A), ["session"]), (str(C), ["guest"])], "both stores, the newest first, and a guest is one", got["found"])
+            check(places_in(got)[1] == f"old-{id_at(NOW - 5_000_000 + 20, 2)}" and [s["id"] for s in got["sessions"]] == [str(A)], "the place of an old one, and the session with that name", places_in(got))
+            check([g["thread"] for g in ask("harbour", project="atlas")["found"]] == [str(C)] and ask("harbour", project="nowhere")["found"] == [], "in one project")
+            check(places_in(ask("de", mine=True)) == [] and places_in(ask("harbour", mine=True)) == [] and places_in(ask("tide", mine=True)), "only the owner's words")
+            check(places_in(ask("harbour", thread=str(C))) and not ask("harbour", thread=str(C))["sessions"], "in one session")
+            got = ask("cafe")
+            check([s["id"] for s in got["sessions"]] == [str(C)] and ask("atlas")["projects"] == ["atlas"] and ask("atlas")["sessions"] == [], "names without an accent, and of a project", got)
+            check([s["id"] for s in ask("weather atlas")["sessions"]] == [str(D)], "a name together with its project")
+            got = ask("de")
+            check(got["state"]["names_only"] and got["found"] == [], "two letters are looked for in names only, and it says so", got)
+            check(places_in(ask("de laatste")) == ["1"] and not places_in(ask("ok laatste")), "next to a longer word they count")
+            for odd in ("", "   ", "\"'()[]{}*", "NEAR(a b)", "harbour OR lighthouse", "\"", "text:harbour", "-harbour", "a" * 10_000, "\0", "har\0bour",
+                        "🌊", "🌊🌊🌊🌊", "שלום עולם", "\u202eharbour", "%", "' OR 1=1 --", "\ud800"):
+                got = ask(odd)
+                check(isinstance(got["found"], list), f"an answer and no error: {ascii(odd)[:24]}")
+            check(places_in(ask("harbour OR lighthouse")) == [] and places_in(ask('"harbour"*')) and places_in(ask("har\0bour")), "nothing is an operator")
+
+
+def test_as_it_is_now() -> None:
+    print("\nWhat was found is read again")
+    with data() as d:
+        some_talk(d)
+        old = old_talk(C, (OWNER, "Is the spring tide on Monday?"), (ME, "First the tables"), (OWNER, "And the ferry"))
+        d.old(C, old)
+        hidden = "maple-Inkpot-58-granite-Heron"
+        d.say(B, "message", f"The word is {hidden} today", msg=d.message_id())
+        with searching(d) as ask:
+            check(all(places_in(ask(w)) for w in ("closes", "ferry", hidden)), "there at first", [places_in(ask(w)) for w in ("closes", "ferry", hidden, "today")])
+            # From here on the index is behind.
+            with patched(ask.search._index, wake=lambda sent: 0):
+                def now(question: str, **kw: Any) -> dict:
+                    return ask(question, settled=False, **kw)
+
+                d.say(A, "edit", "The harbour stays open", msg=str(900000000000000103))
+                check(not places_in(now("closes")), "edited away is not found")
+                d.say(A, "delete", msg=str(900000000000000103))
+                check(not places_in(now("harbour")), "nor what was deleted")
+                m = d.message_id()
+                vault.add(hidden, "ALMANAC_KEY")
+                got = now("today")
+                check(places_in(got) and "Inkpot" not in json.dumps(got), "a key that was stored later is not shown", got)
+                for part in (hidden, "maple-Inkpot", "granite-heron", f"word {hidden}"):
+                    got = now(part)
+                    check(got["found"] == [] and got["state"] == now("nothing like it")["state"], f"nor said to be there: {part[:6]}")
+                vault.forget("ALMANAC_KEY")
+                with contextlib.closing(sqlite3.connect(d.old_file, isolation_level=None)) as conn:
+                    conn.execute("UPDATE messages SET purged = 1, body = '{}' WHERE id = ?", (int(old[2]["id"]),))
+                check(not places_in(now("ferry")) and places_in(now("spring")), "an old one that was purged is gone at once")
+                del ask.world.sessions[str(C)]
+                check(not places_in(now("spring")), "a session the app can't open gives nothing")
+                ask.world.sessions[str(C)] = ("Café tables", "atlas")
+                d.say(C, "message", "Went on", ts=NOW - 5_000_000 - 5, msg=m)
+                check(not places_in(now("spring")), "what is in the log as well is not an old one")
+                ask.world.log_on = False
+                got = now("laatste harbour")
+                check(got["found"] == [] and got["state"]["log"] is False and now("harbour")["sessions"], "with no log to read, only names", got["state"])
+
+
+def test_pages() -> None:
+    print("\nMore of it")
+    with data() as d:
+        for n in range(400):
+            d.say(A, "message", f"tide number {n}", ts=NOW + n, msg=d.message_id())
+        for n in range(30):
+            d.say(B, "message", f"tide at the lighthouse {n}", ts=NOW + 395 - 9 * n, msg=d.message_id())
+        d.old(C, old_talk(C, *((OWNER, f"tide of long ago {n}") for n in range(2))))
+        d.old(D, old_talk(D, *((OWNER, f"tide and weather {n}") for n in range(3)), ago=9_000_000))
+        with searching(d) as ask:
+            got = ask("tide")
+            check([(g["thread"], len(g["hits"]), g["more"]) for g in got["found"]] == [(str(A), 3, True), (str(B), 3, True), (str(C), 2, False), (str(D), 3, False)]
+                  and got["cursor"] is None, "three of a session, and that there is more in it", [(g["thread"], len(g["hits"]), g["more"]) for g in got["found"]])
+            seen, cursor, rounds = [], None, 0
+            while rounds == 0 or cursor:
+                got = ask("tide", thread=str(A), cursor=cursor)
+                seen += places_in(got)
+                cursor, rounds = got["cursor"], rounds + 1
+                if rounds == 3:
+                    d.say(A, "message", "tide that comes in between", ts=NOW + 900, msg=d.message_id())
+            check(len(seen) == 400 == len(set(seen)) and seen == sorted(seen, key=int, reverse=True) and rounds == 20,
+                  "all of one session, a page at a time, each once and also when something comes in", (len(seen), rounds))
+            with patched(search_mod, PAGE=5):
+                first = ask("tide")
+                second = ask("tide", cursor=first["cursor"])
+                third = ask("tide", cursor=second["cursor"])
+            check([len(places_in(p)) for p in (first, second, third)] == [5, 5, 3] and third["cursor"] is None
+                  and len({p for page in (first, second, third) for p in places_in(page)}) == 13, "a session that was left out stays out on the next page",
+                  [(p["cursor"], places_in(p)) for p in (first, second, third)])
+            check(second["sessions"] == [] and ask("lighthouse", cursor=str(2**62))["sessions"] == [], "names only the first time")
+            for bad in ("x", "1~", "-1", "1~2~x", "٣", "1" * 30, ""):
+                check(raises(BadPlace, ask, "tide", cursor=bad), f"not a place: {bad[:6]!r}")
+            check(ask("tide", cursor="0")["found"] == [], "and one before everything")
+
+            # Out of time, and on from there.
+            with patched(search_mod, LOOK_SECS=0.0):
+                got = ask("tide", thread=str(A))
+            check(got["state"]["stopped"] and got["cursor"] and not places_in(got), "when the time is up it says so", got["state"])
+            check(len(places_in(ask("tide", thread=str(A), cursor=got["cursor"]))) == 20, "and goes on from there")
+
+            # Only the newest question of a device counts.
+            async def race() -> list:
+                world_ = ask.world
+                asks = [asyncio.ensure_future(ask.search.ask("phone", Question(w), world_)) for w in ("t", "ti", "tid", "tide")]
+                asks.append(asyncio.ensure_future(ask.search.ask("tablet", Question("lighthouse"), world_)))
+                return await asyncio.gather(*asks, return_exceptions=True)
+            got = ask.loop.run_until_complete(race())
+            check([type(g) for g in got] == [Superseded] * 3 + [dict] * 2 and places_in(got[3]) and not ask.search._turns, "a newer question ends the older one, and nobody else's", [type(g).__name__ for g in got])
+
+
+def test_question_trouble() -> None:
+    print("\nA question while something is wrong")
+    with data() as d:
+        some_talk(d)
+        with logged("bot.app_server.search") as lines, searching(d) as ask:
+            check(places_in(ask("harbour")), "found first")
+            with patched(ask.search._index, wake=lambda sent: 0):
+                search_store.remove(d.file)
+                got = ask("harbour", settled=False)
+                check(got["found"] == [] and [s["id"] for s in got["sessions"]] == [str(A)], "with no file: the names", got["state"])
+                d.file.write_bytes(b"SQLite format 3\0" + b"\1" * 9000)
+                got = ask("harbour", settled=False)
+                check(got["found"] == [] and got["state"]["trouble"], "a damaged one: the names, and that something is wrong", got["state"])
+                search_store.remove(d.file)
+            check(places_in(ask("harbour")), "and at the next look it is made again")
+            d.log.close()
+            for name in d.folder.glob("events.db*"):
+                name.unlink()
+            got = ask("harbour", settled=False)
+            check(got["found"] == [] and got["state"]["log"] is False, "without a log", got["state"])
+        check(lines and not any("harbour" in line_.lower() for line_ in lines), "no line in the bot's log says what was looked for", lines)
+    with data() as d, searching(d) as ask:
+        check(ask("tide")["found"] == [], "an empty log")
+
+
 def main() -> int:
     if sys.argv[1:2] in (["--fill"], ["--fill-and-end"]):
         fill(Path(sys.argv[2]), end=sys.argv[1] == "--fill-and-end")
@@ -501,7 +732,8 @@ def main() -> int:
         write_cases()
         return 0
     try:
-        for test in (test_fold, test_line, test_cases, test_store, test_folds, test_index, test_old, test_trouble, test_private, test_stops):
+        for test in (test_fold, test_line, test_cases, test_store, test_folds, test_index, test_old, test_trouble, test_private,
+                     test_question, test_as_it_is_now, test_pages, test_question_trouble, test_stops):
             try:
                 test()
             except Exception:

@@ -243,14 +243,16 @@ def reading(file: Path) -> Iterator[sqlite3.Connection]:
 
 
 def candidates(conn: sqlite3.Connection, match: str, *, before: int = MAX_ROW, threads: Sequence[int] | None = None,
-               who: str | None = None) -> Iterator[Found]:
+               who: str | None = None, without: Sequence[int] = ()) -> Iterator[Found]:
     """What may hold the words, newest first, read as far as somebody asks for it.
-    ``threads``: only in these."""
+    ``threads``: only in these. ``without``: not in these."""
     where, args = ["words MATCH ?", "words.rowid < ?"], [match, before]
     if threads is not None:
         if not threads:
             return
         where.append(f"said.thread IN ({','.join(str(int(t)) for t in threads)})")
+    if without:
+        where.append(f"said.thread NOT IN ({','.join(str(int(t)) for t in without)})")
     if who is not None:
         where.append("said.who = ?")
         args.append(who)

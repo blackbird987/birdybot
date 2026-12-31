@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Added
+- **The bot can find back what was said**, in every session and also from before the event log: half a word, without accents, in any order. It keeps an index of its own (`data/search.db`) that it makes itself when the app is on. The app gets a screen for it.
+
+### Changed
+- An old conversation that went on after it was copied still opens from the bot's own copy in the app, without Discord.
+
 ## v0.102.80, Old conversations in the bot's own copy (2026-12-31)
 
 ### Added

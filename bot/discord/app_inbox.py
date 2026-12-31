@@ -410,9 +410,9 @@ class AppInbox(AppProjects):
         except discord.NotFound:
             return await self._from_copy(thread_id, before, whatever=True) or OldPage()
 
-    async def older_copy(self, thread_id: str, before: int, limit: int | None) -> OldPage | None:
+    async def older_copy(self, thread_id: str, before: int, limit: int | None, since: float | None) -> OldPage | None:
         """See ``Inbox``."""
-        return await self._from_copy(thread_id, before, limit)
+        return await self._from_copy(thread_id, before, limit, since)
 
     def sent_from_app(self) -> dict[int, dict[str, str]]:
         """See ``Inbox``."""
@@ -425,12 +425,12 @@ class AppInbox(AppProjects):
         return older.read(messages, me=me, is_owner=self._bot._is_owner, go_on=go_on,
                           from_app={**sent, **{str(m.id): m.sent for m in messages if m.sent}})
 
-    async def _from_copy(self, thread_id: str, before: int, limit: int | None = None, *,
-                         whatever: bool = False) -> OldPage | None:
+    async def _from_copy(self, thread_id: str, before: int, limit: int | None = None,
+                         since: float | None = None, *, whatever: bool = False) -> OldPage | None:
         sent = mirror.sent_from_app(self._bot._store, thread_id)
 
         def look(before: int) -> _Read:
-            batch = older_store.batch(int(thread_id), before, _OLDER_READ, limit=limit, whatever=whatever)
+            batch = older_store.batch(int(thread_id), before, _OLDER_READ, limit=limit, since=since, whatever=whatever)
             if batch is None:
                 raise _NoCopy
             messages = [older_form.message(m) for m in batch.messages]

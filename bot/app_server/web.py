@@ -53,6 +53,7 @@ from bot.app_server.older import Older, Unreachable
 from bot.app_server.pictures import Gone, NotNow, Pictures, SentFiles
 from bot.app_server.pings import Pings
 from bot.app_server.push import BadAddress, NoKey, Pusher
+from bot.app_server.search import BadPlace, Question, Search, Superseded
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, Whereabouts, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
@@ -76,6 +77,8 @@ LIVE_PAGE_SCRIPT = config.CHECKOUT_ROOT / "scripts" / "live_page.py"
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
+# More than anybody types. Only the first words of it count (``search_words.py``).
+SEARCH_BYTES = 80_000
 MANY_BYTES = 64 * 1024   # a list of sessions, or the text of a schedule
 SCHEDULE_CHARS = 8_000
 MOST_HOURS = 7 * 24       # between two runs
@@ -570,6 +573,18 @@ def _whole(query: Any, name: str, *, low: int, high: int) -> int | None:
     return int(raw)
 
 
+def _question(asked: dict) -> Question:
+    typed, mine = asked.get("words"), asked.get("mine", False)
+    project, thread, cursor = (asked.get(name) for name in ("project", "thread", "cursor"))
+    if not isinstance(typed, str) or not isinstance(mine, bool):
+        raise Refused(400, "bad_request", "Send the words to look for.")
+    if any(value is not None and not isinstance(value, str) for value in (project, thread, cursor)):
+        raise Refused(400, "bad_request", "That is not a question this server takes.")
+    if thread is not None and not (thread.isascii() and thread.isdigit() and len(thread) <= 19):
+        raise Refused(400, "bad_request", "That is not a session.")
+    return Question(typed, project=project, mine=mine, thread=thread, cursor=cursor)
+
+
 # --- The app's own files ---
 
 
@@ -639,7 +654,8 @@ class Api:
                  hosts: Callable[[], frozenset[str]], *, offer: Callable[[str], Awaitable[Offer]],
                  paired: Callable[[Paired], None],
                  forgotten: Callable[[], None] = lambda: None, push: Pusher | None = None,
-                 pings: Pings | None = None, whereabouts: Whereabouts | None = None) -> None:
+                 pings: Pings | None = None, whereabouts: Whereabouts | None = None,
+                 search: Search | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
@@ -651,6 +667,7 @@ class Api:
         self._push = push       # None: this bot sends no pings
         self._pings = pings     # told what a device has seen, and that it wants no more
         self._whereabouts = whereabouts     # told where each device asks from
+        self._search = search   # None: this bot can't look anything up
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
         self._pictures = Pictures(source, inbox)
@@ -714,6 +731,8 @@ class Api:
         app.router.add_post("/api/v1/settings/schedules/{id}", self.on_schedule)
         app.router.add_post("/api/v1/projects", self.add_project)
         app.router.add_post("/api/v1/repos/{name}/settings", self.set_project)
+        # In a body and not in an address: those are kept in more places.
+        app.router.add_post("/api/v1/search", self.search)
         app.router.add_post("/api/v1/push", self.set_push)
         app.router.add_post("/api/v1/push/off", self.end_push)
         app.router.add_post("/api/v1/push/test", self.test_push)
@@ -834,6 +853,21 @@ class Api:
         if self._pings is not None and before is None:
             self._pings.seen(request["device"], tid, at)
         return answer
+
+    async def search(self, request: web.Request) -> web.Response:
+        """What was said with these words in it. Changes nothing, and what somebody
+        looks for goes into no log line."""
+        asked = _question(await _sent_json(request, SEARCH_BYTES))
+        if self._search is None:
+            raise Refused(503, "unavailable", "This bot can't search.")
+        world = await self._source.ask(lambda world: world, usage=False)
+        try:
+            found = await self._search.ask(request["device"], asked, world)
+        except Superseded:
+            raise Refused(409, "stale", "Something newer was asked.") from None
+        except BadPlace:
+            raise Refused(400, "bad_request", "That is not a place in the list.") from None
+        return _respond(request, _json_answer(found, ""))
 
     async def picture(self, request: web.Request) -> web.Response:
         """One picture, by its place in the conversation and never by a name."""

@@ -287,15 +287,25 @@ def _asked() -> Iterator[sqlite3.Connection | None]:
             yield None
 
 
-def _covers(thread: Thread, limit: int | None) -> bool:
+# Longer than copying one conversation takes, with every wait Discord asks for.
+_COPY_TAKES_SECS = 3600
+
+
+def _covers(thread: Thread, limit: int | None, since: float | None) -> bool:
     if thread.covered is not None and (limit is None or thread.covered >= limit):
         return True
-    return thread.state == GONE and thread.messages > 0
+    if thread.state == GONE:
+        return thread.messages > 0
+    # It went on after it was copied. The log ran by then, so whatever was said
+    # since is in there, and between the copy and its first event there is nothing.
+    return thread.state == COMPLETE and since is not None and thread.changed_at - _COPY_TAKES_SECS >= since
 
 
-def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, whatever: bool = False) -> Batch | None:
+def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, since: float | None = None,
+          whatever: bool = False) -> Batch | None:
     """The messages right before an id, or None when the copy does not cover the
-    thread up to ``limit`` (None: the thread has nothing in the log).
+    thread up to ``limit`` (None: the thread has nothing in the log). ``since``: when
+    the log itself began.
 
     ``whatever``: also when it does not cover it. For a thread Discord no longer has.
     """
@@ -308,7 +318,7 @@ def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, 
         if row is None or me is None:
             return None
         thread = Thread(*row)
-        if not (_covers(thread, limit) or whatever and thread.messages):
+        if not (_covers(thread, limit, since) or whatever and thread.messages):
             return None
         if thread.covered is not None and thread.state != GONE:
             before = min(before, thread.covered)    # above that there can be a hole yet

@@ -16467,6 +16467,1103 @@
    }
   ]
  },
+ "search": {
+  "names": {
+   "sessions": [
+    {
+     "id": "9000000000000000121",
+     "title": "A page for the phases of the moon",
+     "repo": "almanac",
+     "state": "your_turn",
+     "last_line": "The page is there, with the time the moon rises under each day.",
+     "last_activity_at": 1799989200.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "9000000000000000121",
+     "parent": null
+    }
+   ],
+   "more_sessions": false,
+   "projects": [],
+   "found": [
+    {
+     "thread": "9000000000000000121",
+     "title": "A page for the phases of the moon",
+     "repo": "almanac",
+     "state": "your_turn",
+     "hits": [
+      {
+       "at": 1799989200.0,
+       "from": "session",
+       "place": "77",
+       "line": [
+        {
+         "text": "The page is there, with the time the "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": " rises under each day."
+        }
+       ]
+      },
+      {
+       "at": 1799482200.0,
+       "from": "session",
+       "place": "old-9000000000000000123",
+       "line": [
+        {
+         "text": "Yes. One "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": " for each day, thirty to a page."
+        }
+       ]
+      },
+      {
+       "at": 1799481600.0,
+       "from": "owner",
+       "place": "old-9000000000000000122",
+       "line": [
+        {
+         "text": "Can there be a page with the "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": " on it, like in this photo?"
+        }
+       ]
+      }
+     ],
+     "more": false
+    },
+    {
+     "thread": "9000000000000000140",
+     "title": "Ships that arrive at night",
+     "repo": "harbor",
+     "state": "snoozed",
+     "hits": [
+      {
+       "at": 1799969400.0,
+       "from": "owner",
+       "place": "18",
+       "line": [
+        {
+         "text": "Wait, show me the "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": " first."
+        }
+       ]
+      }
+     ],
+     "more": false
+    },
+    {
+     "thread": "9000000000000000059",
+     "title": "Spring tides for a whole year",
+     "repo": "almanac",
+     "state": "unknown",
+     "hits": [
+      {
+       "at": 1799309100.0,
+       "from": "session",
+       "place": "old-9000000000000000119",
+       "line": [
+        {
+         "text": "… now. In month 1 the water is highest two days after the full "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": ", and it is lowest a week later. In month 2 the water is highest two days after the full "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": ", and it is lowest a week later. In month 3 the…"
+        }
+       ]
+      },
+      {
+       "at": 1799150400.0,
+       "from": "session",
+       "place": "old-9000000000000000113",
+       "line": [
+        {
+         "text": "Fortnight 26 is worked out. The highest water comes 3 days after the "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": " is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799143200.0,
+       "from": "session",
+       "place": "old-9000000000000000111",
+       "line": [
+        {
+         "text": "Fortnight 25 is worked out. The highest water comes 2 days after the "
+        },
+        {
+         "text": "moon",
+         "marked": true
+        },
+        {
+         "text": " is full or new."
+        }
+       ]
+      }
+     ],
+     "more": true
+    }
+   ],
+   "cursor": null,
+   "state": {
+    "names_only": false,
+    "reading": null,
+    "older": "whole",
+    "stopped": false,
+    "log": true,
+    "trouble": false
+   }
+  },
+  "project": {
+   "sessions": [],
+   "more_sessions": false,
+   "projects": [
+    "almanac"
+   ],
+   "found": [
+    {
+     "thread": "9000000000000000059",
+     "title": "Spring tides for a whole year",
+     "repo": "almanac",
+     "state": "unknown",
+     "hits": [
+      {
+       "at": 1799309100.0,
+       "from": "session",
+       "place": "old-9000000000000000119",
+       "line": [
+        {
+         "text": "The year is complete The "
+        },
+        {
+         "text": "almanac",
+         "marked": true
+        },
+        {
+         "text": " has all 26 fortnights now. In month 1 the water is highest two days after the full moon, and it is lowest a week later. In month 2 the water is highest two days after the full moon,…"
+        }
+       ]
+      },
+      {
+       "at": 1799222400.0,
+       "from": "bot",
+       "place": "old-9000000000000000115",
+       "line": [
+        {
+         "text": "… the plan below exactly. 1. Add the tables of fortnight 1 to the "
+        },
+        {
+         "text": "almanac",
+         "marked": true
+        },
+        {
+         "text": ". 2. Add the tables of fortnight 2 to the "
+        },
+        {
+         "text": "almanac",
+         "marked": true
+        },
+        {
+         "text": ". 3. Add the tables of fortnight 3 to the "
+        },
+        {
+         "text": "almanac",
+         "marked": true
+        },
+        {
+         "text": ". 4. Add the tables of fortnight 4 to the…"
+        }
+       ]
+      },
+      {
+       "at": 1798963205.0,
+       "from": "owner",
+       "place": "old-9000000000000000061",
+       "line": [
+        {
+         "text": "Can the "
+        },
+        {
+         "text": "almanac",
+         "marked": true
+        },
+        {
+         "text": " give the spring tides for a whole year?"
+        }
+       ]
+      }
+     ],
+     "more": true
+    }
+   ],
+   "cursor": null,
+   "state": {
+    "names_only": false,
+    "reading": null,
+    "older": "whole",
+    "stopped": false,
+    "log": true,
+    "trouble": false
+   }
+  },
+  "short": {
+   "sessions": [
+    {
+     "id": "9000000000000000121",
+     "title": "A page for the phases of the moon",
+     "repo": "almanac",
+     "state": "your_turn",
+     "last_line": "The page is there, with the time the moon rises under each day.",
+     "last_activity_at": 1799989200.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "9000000000000000121",
+     "parent": null
+    }
+   ],
+   "more_sessions": false,
+   "projects": [],
+   "found": [],
+   "cursor": null,
+   "state": {
+    "names_only": true,
+    "reading": null,
+    "older": "whole",
+    "stopped": false,
+    "log": true,
+    "trouble": false
+   }
+  },
+  "nothing": {
+   "sessions": [],
+   "more_sessions": false,
+   "projects": [],
+   "found": [],
+   "cursor": null,
+   "state": {
+    "names_only": false,
+    "reading": null,
+    "older": "whole",
+    "stopped": false,
+    "log": true,
+    "trouble": false
+   }
+  },
+  "many": {
+   "sessions": [],
+   "more_sessions": false,
+   "projects": [],
+   "found": [
+    {
+     "thread": "9000000000000000059",
+     "title": "Spring tides for a whole year",
+     "repo": "almanac",
+     "state": "unknown",
+     "hits": [
+      {
+       "at": 1799150400.0,
+       "from": "session",
+       "place": "old-9000000000000000113",
+       "line": [
+        {
+         "text": "Fortnight 26 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799143200.0,
+       "from": "session",
+       "place": "old-9000000000000000111",
+       "line": [
+        {
+         "text": "Fortnight 25 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799136000.0,
+       "from": "session",
+       "place": "old-9000000000000000109",
+       "line": [
+        {
+         "text": "Fortnight 24 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 1 days after the moon is full or new."
+        }
+       ]
+      }
+     ],
+     "more": true
+    }
+   ],
+   "cursor": null,
+   "state": {
+    "names_only": false,
+    "reading": null,
+    "older": "whole",
+    "stopped": false,
+    "log": true,
+    "trouble": false
+   }
+  },
+  "session": {
+   "sessions": [],
+   "more_sessions": false,
+   "projects": [],
+   "found": [
+    {
+     "thread": "9000000000000000059",
+     "title": "Spring tides for a whole year",
+     "repo": "almanac",
+     "state": "unknown",
+     "hits": [
+      {
+       "at": 1799150400.0,
+       "from": "session",
+       "place": "old-9000000000000000113",
+       "line": [
+        {
+         "text": "Fortnight 26 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799143200.0,
+       "from": "session",
+       "place": "old-9000000000000000111",
+       "line": [
+        {
+         "text": "Fortnight 25 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799136000.0,
+       "from": "session",
+       "place": "old-9000000000000000109",
+       "line": [
+        {
+         "text": "Fortnight 24 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 1 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799128800.0,
+       "from": "session",
+       "place": "old-9000000000000000106",
+       "line": [
+        {
+         "text": "Fortnight 23 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799121600.0,
+       "from": "session",
+       "place": "old-9000000000000000104",
+       "line": [
+        {
+         "text": "Fortnight 22 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799114400.0,
+       "from": "session",
+       "place": "old-9000000000000000102",
+       "line": [
+        {
+         "text": "Fortnight 21 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 1 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799107200.0,
+       "from": "session",
+       "place": "old-9000000000000000100",
+       "line": [
+        {
+         "text": "Fortnight 20 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799100000.0,
+       "from": "session",
+       "place": "old-9000000000000000098",
+       "line": [
+        {
+         "text": "Fortnight 19 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799092800.0,
+       "from": "session",
+       "place": "old-9000000000000000096",
+       "line": [
+        {
+         "text": "Fortnight 18 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 1 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799085600.0,
+       "from": "session",
+       "place": "old-9000000000000000094",
+       "line": [
+        {
+         "text": "Fortnight 17 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799078400.0,
+       "from": "session",
+       "place": "old-9000000000000000092",
+       "line": [
+        {
+         "text": "Fortnight 16 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799071200.0,
+       "from": "session",
+       "place": "old-9000000000000000090",
+       "line": [
+        {
+         "text": "Fortnight 15 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 1 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799064000.0,
+       "from": "session",
+       "place": "old-9000000000000000088",
+       "line": [
+        {
+         "text": "Fortnight 14 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799056800.0,
+       "from": "session",
+       "place": "old-9000000000000000086",
+       "line": [
+        {
+         "text": "Fortnight 13 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799049600.0,
+       "from": "session",
+       "place": "old-9000000000000000084",
+       "line": [
+        {
+         "text": "Fortnight 12 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 1 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799042400.0,
+       "from": "session",
+       "place": "old-9000000000000000082",
+       "line": [
+        {
+         "text": "Fortnight 11 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799035200.0,
+       "from": "session",
+       "place": "old-9000000000000000080",
+       "line": [
+        {
+         "text": "Fortnight 10 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799028000.0,
+       "from": "session",
+       "place": "old-9000000000000000078",
+       "line": [
+        {
+         "text": "Fortnight 9 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 1 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799020800.0,
+       "from": "session",
+       "place": "old-9000000000000000076",
+       "line": [
+        {
+         "text": "Fortnight 8 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 3 days after the moon is full or new."
+        }
+       ]
+      },
+      {
+       "at": 1799013600.0,
+       "from": "session",
+       "place": "old-9000000000000000074",
+       "line": [
+        {
+         "text": "Fortnight 7 is "
+        },
+        {
+         "text": "worked",
+         "marked": true
+        },
+        {
+         "text": " "
+        },
+        {
+         "text": "out",
+         "marked": true
+        },
+        {
+         "text": ". The "
+        },
+        {
+         "text": "highest",
+         "marked": true
+        },
+        {
+         "text": " water comes 2 days after the moon is full or new."
+        }
+       ]
+      }
+     ],
+     "more": false
+    }
+   ],
+   "cursor": "378936001",
+   "state": {
+    "names_only": false,
+    "reading": null,
+    "older": "whole",
+    "stopped": false,
+    "log": true,
+    "trouble": false
+   }
+  },
+  "reading": {
+   "sessions": [],
+   "more_sessions": false,
+   "projects": [],
+   "found": [],
+   "cursor": null,
+   "state": {
+    "names_only": true,
+    "reading": 40,
+    "older": "whole",
+    "stopped": false,
+    "log": true,
+    "trouble": false
+   }
+  }
+ },
  "push": {
   "on": {
    "push": true

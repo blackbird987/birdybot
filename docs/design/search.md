@@ -8,7 +8,7 @@ of `leave-discord.md`.
 - `bot/app_server/search_words.py`: what counts as the same words, and the line shown.
 - `bot/app_server/thread_fold.py`: what a conversation says now, out of its events.
 - `bot/app_server/search_index.py`: the thread that keeps the file in step.
-- `bot/app_server/search.py`: made and stopped by the server.
+- `bot/app_server/search.py`: a question and its answer (`POST /api/v1/search`).
 - `app/src/lib/words.ts`: the same fold for the marks on the screen.
 
 Harness: `scripts/test_search.py`. The fold, the rules of what a conversation says and
@@ -73,3 +73,31 @@ a message or card of the bot, and the names of files a session sent. Not: prompt
 wrote itself, states of a run, buttons, a tap said over again, what was purged, and runs
 that found nothing new. From before the log: every text that the app shows, with its pieces
 joined first, so a sentence across a cut is found.
+
+## A question: rules that must hold
+
+1. **What somebody looks for is private.** It comes in a body and not in an address, and
+   is in no log line, no error, no event, no file and no prompt. When something breaks, only
+   the kind of error is logged.
+2. **Nothing in it is an operator.** Only runs of three characters that our own code made,
+   between quotes, go to SQLite. All words have to be in the same message, in any order, and
+   half a word counts. Words of one or two characters are only checked in the text that is
+   read again. When all are that short, only names are looked at and `names_only` says so.
+3. **What is shown was read a moment ago from where it came from**, by the same rules, filtered
+   again and checked. If the words are not there any more, the find is dropped and nothing says
+   that it was. The same goes for a session the app does not open and for an old message that is
+   in the log as well.
+4. **A question with a stored key in it finds nothing**, like any other, without a look.
+5. **At most three lines of a session**, and `more` only after a fourth one was read again.
+   Then that session is left out of the rest of the search, so one long session costs nothing
+   and hides nothing. On a later page it can be there again, except when it was left out:
+   the cursor carries those.
+6. **The newest question of a device counts.** An older one stops between two finds, and inside
+   SQLite at the next look at the clock, and gets a 409 that the app ignores. A question looks
+   for a second at most. Then it gives what it has, says `stopped`, and its cursor goes on.
+7. **It has a thread, a reader and a connection of its own**, so a slow question holds up no page.
+8. **It waits 0.15 s for what was said just now** and never for the first build.
+9. **The state is in every answer** (`SearchState`): how far the first build is, whether the old
+   conversations are in it, whether the log can be read, and whether something is wrong.
+
+A cursor is the time of the row to go on below, and the sessions that are left out (100 at most).

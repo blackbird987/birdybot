@@ -63,7 +63,7 @@ class AppServer:
         self._inbox = inbox
         self._builds = builds
         self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired,
-                        forgotten=self._forgotten, push=push, pings=pings, whereabouts=whereabouts)
+                        forgotten=self._forgotten, push=push, pings=pings, whereabouts=whereabouts, search=search)
         self._pings = pings
         self._search = search
         self._tell_owner = tell_owner
