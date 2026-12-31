@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.102.77, Answers written for the app, and a fresh start with a summary (2026-12-31)
+
 ### Added
 - **A long answer in the app opens with what matters and folds the rest under its headings.** A tap opens a part, and it stays open on that device. A part with a decision or a warning in it is never folded. Copy gives the whole answer.
 - **A result, a warning and a decision for you stand out in an answer.** Only the decision is amber, like everything else that waits on you.
