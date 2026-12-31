@@ -420,6 +420,9 @@ strip was recorded.
   A project where nothing happened for 14 days, and a hidden one, is behind one line at the
   bottom. Usage and the devices are on the Inbox side. A computer has no switch, because the
   inbox is next to the page: there all of it is one page.
+- **What the bot itself has to say stands above the Inbox** ("From the bot": a schedule that failed, a
+  new device), only while there is something. Each has "Got it" and opens what it is about. Amber
+  is for the few that ask something, a red icon for what went wrong (`needs-you.md`, "Notices").
 - Active sessions stay above finished work. The owner did not want them pushed down.
 - What runs is folded away, so an answer comes before it: a family is in the list
   when one member answered, also while another works. The exception is a session that

@@ -20,6 +20,7 @@ from bot.engine import (
     fresh_start,
     live_state,
     missed,
+    notices,
     owner_marks,
     peer_questions,
     pending,
@@ -207,6 +208,7 @@ class Capture:
     update: Update | None = None
     questions: dict[str, Question] = field(default_factory=dict)        # by id
     desk: Desk = Desk()
+    notices: dict[str, notices.Notice] = field(default_factory=dict)    # by the key of its item
     repos: dict[str, str] = field(default_factory=dict)
     descriptions: dict[str, str] = field(default_factory=dict)
     hidden: frozenset[str] = frozenset()
@@ -411,6 +413,7 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         key_requests=_key_requests(), deploys=_deploys(store, repos), questions=_questions(store),
         update=Update(carded, tuple(auto_update.carded_subjects(store))) if carded else None,
         desk=desk,
+        notices=notices.read(store, now),
         repos=repos,
         descriptions={name: str((store.get_repo_description_entry(name) or {}).get("text") or "")
                       for name in repos},

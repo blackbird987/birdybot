@@ -21,6 +21,7 @@ from bot.app_server.capture import Capture, Message, Miss, Run
 from bot.app_server.resting import Rests
 from bot.claude.types import InstanceOrigin, InstanceStatus
 from bot.engine import missed
+from bot.engine.notices import Notice
 from bot.engine.waiting import _NOT_A_TURN, WaitingItem
 from bot.platform.redact import redact_secrets
 
@@ -34,8 +35,9 @@ KINDS: dict[OnAnswer, str] = {
 }
 # What can be done about a message that waits for the thread to be free.
 OnMessage = Literal["send_now", "cancel_waiting", "change"]
-ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline"]
+ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline", "got_it"]
 ITEM_ACTIONS: tuple[ItemAction, ...] = get_args(ItemAction)
+Opens = tuple[Literal["thread", "repo", "devices"], str]
 About = Literal["key", "project", "reason", "command", "changes", "last_try", "commits", "question"]
 
 # As much of a waiting message as the app gets. A longer one cannot be changed there,
@@ -62,6 +64,8 @@ class ItemOffer:
     about: tuple[tuple[About, tuple[str, ...]], ...] = ()
     stamp: str | None = None      # of the command that is shown. A tap sends it back.
     busy: bool = False            # it is being done
+    opens: Opens | None = None    # where it belongs, for one without a thread of its own
+    count: int = 1                # how often it happened
 
 
 def is_busy(cap: Capture, tid: str) -> bool:
@@ -214,11 +218,22 @@ def for_item(cap: Capture, key: str) -> ItemOffer | None:
             return ItemOffer((), offer.about, offer.stamp, busy=True)
     elif kind == "update" and cap.update and cap.update.sha == rest:
         offer = ItemOffer(("apply", "later"), _about(commits="\n".join(cap.update.subjects)))
+    elif kind == "notice" and (notice := cap.notices.get(key)):
+        offer = ItemOffer(("got_it",), (), notice.stamp, opens=_opens(cap, notice), count=notice.count)
     elif kind == "peer" and (question := cap.questions.get(rest)):
         offer = ItemOffer(("run", "decline"), _about(project=question.repo, question=question.text))
     if offer and key in cap.desk.busy:
         return ItemOffer((), offer.about, offer.stamp, busy=True)
     return offer
+
+
+def _opens(cap: Capture, notice: Notice) -> Opens | None:
+    """Where a tap on it goes. Only to what the app has."""
+    if notice.thread_id in cap.threads.threads:
+        return "thread", notice.thread_id
+    if notice.kind.name in ("code", "device"):
+        return "devices", ""
+    return ("repo", notice.repo) if notice.repo in cap.repos else None
 
 
 def _about(**facts: str) -> tuple[tuple[About, tuple[str, ...]], ...]:

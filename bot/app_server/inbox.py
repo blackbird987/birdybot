@@ -249,9 +249,11 @@ class Inbox(Protocol):
         """Take the close with this id back, as if it never was. Gives its sessions.
         ``stale`` when it is too late. Raises ``NotSent``."""
 
-    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None) -> State:
+    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None,
+                   device: str = "") -> State:
         """The same for what waits for the owner next to the sessions, by the key of
-        its ``WaitingItem`` and the ``stamp`` it was shown with. Raises ``NotSent``."""
+        its ``WaitingItem`` and the ``stamp`` it was shown with. ``device``: the id of
+        the one that asks. Raises ``NotSent``."""
 
     def desk(self) -> Desk:
         """What of that is going on, and how it ended."""

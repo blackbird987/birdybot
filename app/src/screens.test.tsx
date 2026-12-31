@@ -143,7 +143,7 @@ describe("home", () => {
     const container = await open(homeHref());
     for (let button; (button = screen.queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
     openAll(container);
-    expect(busyHome.waiting).toHaveLength(45);
+    expect(busyHome.waiting).toHaveLength(49);
     const text = container.textContent!;
     for (const item of busyHome.waiting) {
       if (waitingGroup(item, NOW)) expect(text).toContain(item.title);
@@ -160,8 +160,8 @@ describe("home", () => {
     expect(names).toEqual([
       "5 working, 1 stalled",
       `${resting.length} waiting, next at ${clock(Math.min(...resting.flatMap(({ until }) => until ?? [])))}`,
-      "1 bot update, 1 question from another machine, 3 deploys, 1 account",
-      "Inbox", "2 snoozed", "Usage",
+      "1 bot update, 1 question from another machine, 3 deploys",
+      "From the bot", "Inbox", "2 snoozed", "Usage",
     ]);
     // They are closed, so what asks is still what you see first.
     for (const line of names.slice(0, 3)) expect(screen.getByRole("button", { name: line }).getAttribute("aria-expanded")).toBe("false");

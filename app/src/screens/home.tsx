@@ -1,6 +1,7 @@
 import { ChevronRight, MonitorSmartphone } from "lucide-react";
 import type { HomeResponse } from "../../contract";
 import { ActiveGroups, NoticeRows, OutcomeRows } from "../components/entries";
+import { FromTheBot } from "../components/from-bot";
 import { NewSession } from "../components/new-session";
 import { NewVersion } from "../components/new-version";
 import { useOnItsWay, useStuck } from "../components/not-sent";
@@ -47,9 +48,10 @@ const More = () => (
 
 /** What is not a session and still wants to be seen. On a computer: the sessions are next to the page. */
 function Apart({ home }: { home: HomeResponse }) {
-  const { notices, outcomes } = groupSessions(home);
+  const { bot, notices, outcomes } = groupSessions(home);
   return (
     <>
+      <FromTheBot items={bot} />
       {notices.length > 0 && (
         <Section title={noticesText(notices)} side={null}>
           <NoticeRows items={notices} />

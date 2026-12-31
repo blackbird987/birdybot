@@ -51,12 +51,18 @@ const rows: Row[] = [
   ["owner_wait", "kettle", "Parts for the new lid", "Tell me when the parts are in", hoursAgo(3)],
   ["deploy", "paper-lantern", "Shop pages", "1 commit since the last one", minutesAgo(25)],
   ["deploy", "tide-tables", "Tide pages", "2 commits since the last one", minutesAgo(5)],
+  ["notice_ask", null, "A new device can open your app", "Kitchen tablet came in with a code from Phone. If that was not you, forget it under Devices and apps, and Phone as well.", minutesAgo(16)],
+  ["notice_wrong", "tide-tables", "A schedule failed: Tides of the week", "The page with the figures did not load.", hoursAgo(9)],
+  ["notice_wrong", null, "A monitor gets no data: Buoy 4", "No answer from the buoy.", hoursAgo(2)],
+  ["notice_news", null, "The bot was away", "3 minutes, from 14:02. Everything that was running went on by itself.", hoursAgo(5)],
 ];
 
-type Doing = Pick<WaitingItem, "actions" | "about" | "stamp" | "busy">;
+type Doing = Pick<WaitingItem, "actions" | "about" | "stamp" | "busy" | "opens" | "count">;
 const fact = (what: ItemFact["what"], ...lines: string[]): ItemFact => ({ what, lines });
 const does = (actions: WaitingItem["actions"], about: ItemFact[], stamp: string | null = null, busy = false): Doing =>
-  ({ actions, about, stamp, busy });
+  ({ actions, about, stamp, busy, opens: null, count: 1 });
+/** Something that the bot says itself. */
+const says = (at: number, opens: WaitingItem["opens"] = null, count = 1): Doing => ({ ...does(["got_it"], [], `${at}`), opens, count });
 const NOTHING_HERE = does([], []);
 
 /** What can be done about them from here, by their place in `rows`. */
@@ -73,9 +79,13 @@ const doing: { [n: number]: Doing } = {
     fact("last_try", "Error: the shop did not answer within 30 seconds"),
   ], "b8e2a45d90c17f63"),
   44: does([], [fact("command", "./publish-tides.sh"), fact("changes", "Moon phase on the chart", "Larger numbers")], "03c9d7e6f2a81b54", true),
+  45: says(45, { to: "devices", id: "" }),
+  46: says(46, { to: "repo", id: "tide-tables" }),
+  47: says(47, null, 12),
+  48: says(48),
 };
 
-const NO_THREAD = new Set(["update_ready", "account", "deploy", "peer_run_once"]);
+const NO_THREAD = new Set(["update_ready", "account", "deploy", "peer_run_once", "notice_ask", "notice_wrong", "notice_news"]);
 
 /** What waits on the made-up owner: every known kind, and one that is not. */
 export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, since], n) => ({

@@ -42,7 +42,9 @@ from bot.app_server.offers import ItemAction
 from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
 from bot.discord.access import AccessResult
 from bot.discord.app_files import AppFile
-from bot.engine import fresh_start, live_state, missed, peer_questions, pending, quiet, recap, steering, waiting, watches
+from bot.engine import (
+    fresh_start, live_state, missed, notices, peer_questions, pending, quiet, recap, steering, waiting, watches,
+)
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.cmd_state import _get_channel_lock
@@ -74,6 +76,8 @@ _ON_ANSWER: tuple[Action, ...] = get_args(offers.OnAnswer)
 _STALE_BRANCH = "This branch can't be merged or discarded right now. Nothing was done."
 _STALE_RUN = "That run is already over. Nothing was stopped."
 _STALE = "That changed in the meantime. Nothing was done."
+_NOT_BY_THIS_ONE = ("This is about this device itself, so another one has to say that it is fine. Or look at "
+                    "`/app devices` in Discord, and it is gone.")
 
 
 # What is left to do once a tap is taken, and how to keep others off it meanwhile.
@@ -386,7 +390,8 @@ class AppActions:
 
     # --- what waits for the owner next to the sessions ---
 
-    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None) -> State:
+    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None,
+                   device: str = "") -> State:
         """No await until it is taken. ``key`` is the one of its ``WaitingItem``."""
         self._check_ready()
         store = self._bot._store
@@ -404,6 +409,10 @@ class AppActions:
         if offer is None or action not in offer.actions or (offer.stamp and stamp != offer.stamp):
             raise NotSent("stale", _STALE)
         kind, _, about = key.partition(":")
+        if kind == "notice" and device in cap.notices[key].not_by:
+            raise NotSent("stale", _NOT_BY_THIS_ONE)
+        if kind not in ("secret", "deploy", "update", "peer", "notice"):
+            raise NotSent("stale", _STALE)
         with self._stored(client_id, key):
             if kind == "secret":
                 work = self._on_key(about, action)
@@ -411,6 +420,8 @@ class AppActions:
                 work = self._on_deploy(key, about.rpartition(":")[0], action, cap)
             elif kind == "update":
                 work = self._on_update(key, about, action)
+            elif kind == "notice":
+                work = notices.got_it(store, key)
             else:
                 work = self._on_question(key, about, action)
         log.info("App: %s on an item (%s)", action, kind)

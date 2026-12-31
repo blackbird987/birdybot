@@ -12,14 +12,16 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import secrets
 import time
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from aiohttp import web
 
 from bot.app_server import tailnet
 from bot.app_server.access import (
-    MAX_DEVICES, Access, AppProblem, Device, DevicesFull, DevicesUnreadable, Forgotten, Offer, Paired,
+    APP, DISCORD, MAX_DEVICES, PC, Access, AppProblem, Device, DevicesFull, DevicesUnreadable, Forgotten, Offer, Paired,
 )
 from bot.app_server.builds import Builds
 from bot.app_server.inbox import Inbox
@@ -28,6 +30,7 @@ from bot.app_server.push import Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import LOOPBACK, Tailnet, TailnetDown, Whereabouts
 from bot.app_server.web import SHUTDOWN_SECS, SILENT_LOG, Api, Files
+from bot.engine import notices
 
 log = logging.getLogger(__name__)
 
@@ -40,6 +43,8 @@ OPEN_WAIT_SECS = 5.0
 STOP_SECS = 5.0
 TELL_SECS = 30.0
 
+_FROM = {DISCORD: "in Discord", PC: "on the bot's PC"}
+
 
 class AppServer:
     """Made and used on the event loop only."""
@@ -48,15 +53,16 @@ class AppServer:
                  files: Files, port: int, host: str = "",
                  tell_owner: Callable[[str], Awaitable[None]] | None = None,
                  push: Pusher | None = None, pings: Pings | None = None,
-                 whereabouts: Whereabouts | None = None) -> None:
+                 whereabouts: Whereabouts | None = None, store: Any = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
         self._builds = builds
         self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired,
-                        push=push, pings=pings, whereabouts=whereabouts)
+                        forgotten=self._forgotten, push=push, pings=pings, whereabouts=whereabouts)
         self._pings = pings
         self._tell_owner = tell_owner
+        self._store = store         # where the notices are kept
         self._telling: set[asyncio.Task] = set()
         self._port = port
         self._host = host          # only for tests: instead of the tailnet
@@ -88,6 +94,7 @@ class AppServer:
             wanted = True
             try:
                 wanted = self._access.wanted()
+                self._forgotten()
                 if wanted:
                     await self._open()
                 else:
@@ -197,9 +204,9 @@ class AppServer:
 
     # --- Devices ---
 
-    async def pair(self, by: str = "") -> Offer:
+    async def pair(self, by: str = "", source: str = DISCORD) -> Offer:
         """A code for one more device, and the link that has it. ``by`` is the
-        device that asks (its hash), or nothing for ``/app pair``. Raises
+        device that asks (its hash), or nothing when no device does. Raises
         ``AppProblem``, and ``NotPaired`` when that device was just forgotten."""
         if not self._port:
             raise AppProblem("The app is turned off on this machine (`APP_PORT` is 0).")
@@ -211,8 +218,9 @@ class AppServer:
         await self._builds.refresh()
         if not await asyncio.to_thread(self._builds.exists):
             raise AppProblem(self._no_build(failed_before))
+        id_ = secrets.token_hex(4)
         try:
-            code = self._access.new_code(by)
+            code = self._access.new_code(by, source=APP if by else source, id_=id_)
         except DevicesFull:
             raise AppProblem(f"There are {MAX_DEVICES} paired devices already. Forget one first.") from None
         except DevicesUnreadable:
@@ -225,26 +233,55 @@ class AppServer:
         link, note = net.https_link, ""
         if link is None or LOOPBACK not in self._sites:
             link, note = f"http://{net.link_host}:{self._port}", self._no_https(net)
+        self._code_made(id_, by, source)
         return Offer(code, f"{link}/#/pair/{code}", until, self._builds.running, note)
 
+    def _code_made(self, id_: str, by: str, source: str) -> None:
+        """Every device hears of it, except when there is none yet."""
+        try:
+            maker = next((d for d in self._access.devices() if d.hash == by), None)
+            if self._store is not None and self._access.devices():
+                notices.keep(self._store, "code", id_, (
+                    f"{maker.name} asked for a code" if maker else f"Somebody asked for a code {_FROM[source]}")
+                    + ". It lets one more device into this app and works for five minutes.")
+        except DevicesUnreadable:
+            pass    # then nobody gets in
+
     def _paired(self, new: Paired) -> None:
-        """A device came in. The owner hears of one that another device let in: a
-        code from Discord was asked for by the owner. Holds nothing up."""
-        if not new.added_by or self._tell_owner is None or self._stopping:
+        """A device came in. Every other one hears of it. In Discord the owner hears
+        of one that did not come in with a code from there. Holds nothing up."""
+        whose = f"from {new.added_by}" if new.added_by else f"made {_FROM[new.source]}"
+        if self._store is not None:
+            notices.clear(self._store, "code", new.code_id)
+            if not new.alone:
+                # Not to be cleared by the one that came in, nor by the one that let
+                # it in, or a lost phone silences its own alarm.
+                notices.keep(self._store, "device", new.id, (
+                    f"{new.name} came in with a code {whose}. If that was not "
+                    "you, forget it under Devices and apps" + (
+                        f", and {new.added_by} as well." if new.added_by else ".")),
+                    not_by=filter(None, (new.id, new.by_id)))
+        if not (new.added_by or new.source == PC) or self._tell_owner is None or self._stopping:
             return
+        same = f", and the same for `{new.added_by}`" if new.added_by else ""
 
         async def tell() -> None:
             try:
                 await asyncio.wait_for(self._tell_owner(
-                    f"📱 `{new.name}` can now open the own app. It was added with a code from "
-                    f"`{new.added_by}`. If that was not you, run `/app forget {new.name}`, and the "
-                    f"same for `{new.added_by}`."), TELL_SECS)
+                    f"📱 `{new.name}` can now open the own app. It was added with a code "
+                    + (f"from `{new.added_by}`" if new.added_by else whose) +
+                    f". If that was not you, run `/app forget {new.name}`{same}."), TELL_SECS)
             except Exception as exc:
                 log.warning("App: could not say that a device was added (%s)", type(exc).__name__)
 
         task = asyncio.create_task(tell())
         self._telling.add(task)
         task.add_done_callback(self._telling.discard)
+
+    def _forgotten(self) -> None:
+        """What was said about a device that is not in any more goes with it."""
+        if self._store is not None:
+            notices.clear(self._store, "device", but=[d.id for d in self._access.devices()])
 
     @staticmethod
     def _no_https(net: Tailnet) -> str:
@@ -275,7 +312,8 @@ class AppServer:
         return True
 
     async def devices(self) -> tuple[list[Device], str]:
-        """The paired devices, and what there is to say about the app itself."""
+        """The paired devices, and what there is to say about the app itself. For
+        the owner in Discord, who has seen with this who came in."""
         try:
             devices = self._access.devices()
         except DevicesUnreadable:
@@ -288,6 +326,9 @@ class AppServer:
                 ": the last build failed." if self._builds.failed else ". It is built again with the next code.")
         if devices and not self._is_open():
             note = " ".join(filter(None, (self._said or "The port is not open yet.", note)))
+        if self._store is not None:
+            for kind in ("code", "device"):
+                notices.clear(self._store, kind)
         return devices, note
 
     def forget(self, name: str) -> Forgotten | None:
@@ -299,6 +340,7 @@ class AppServer:
             raise AppProblem("The list of paired devices can't be read, so nothing changed.") from None
         except OSError:
             raise AppProblem("The change could not be saved, so the device can still get in.") from None
+        self._forgotten()
         self._wake.set()
         return gone
 
@@ -329,7 +371,7 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
     push = Pusher(config.APP_PUSH_KEY_FILE)
     whereabouts = Whereabouts()
     return AppServer(
-        access=access, source=source, inbox=inbox,
+        access=access, source=source, inbox=inbox, store=store,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
         port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner,
         push=push, whereabouts=whereabouts, pings=Pings(

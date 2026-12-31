@@ -128,7 +128,7 @@ it("finds the line that says something", () => {
 describe("waiting items", () => {
   it("sorts by kind, then the longest wait, and unknown kinds last", () => {
     const sorted = sortWaiting(busyHome.waiting);
-    expect(sorted).toHaveLength(45);
+    expect(sorted).toHaveLength(49);
     expect(sorted.at(-1)!.kind in WAITING_KINDS).toBe(false);
     const known = Object.keys(WAITING_KINDS);
     const ranks = sorted.slice(0, -1).map((item) => known.indexOf(item.kind));
@@ -193,7 +193,7 @@ describe("the sample client pages like the server will", () => {
 describe("a line under a notice", () => {
   const notice = (kind: string, title: string, detail: string): WaitingItem => ({
     key: kind, kind, repo: "harbor", thread_id: null, title, detail, since: null, back_at: null, target: null, hidden: false,
-    actions: [], stamp: null, busy: false, about: [],
+    actions: [], stamp: null, busy: false, about: [], opens: null, count: 1,
   });
 
   it("does not say its title again", () => {

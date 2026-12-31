@@ -76,6 +76,7 @@ from _app_world import (  # noqa: E402
     with_files,
     with_items,
     with_messages,
+    with_notices,
     with_older,
     with_pictures,
     with_waits,
@@ -356,7 +357,8 @@ async def test_codes() -> None:
     check(len(code) == CODE_LENGTH and not set(code) & set("0O1ILUV"), "a code has no look-alike letters", code)
     check(access.wanted() and access.redeem(old, "x") is None, "a new code replaces the old one")
     typed = f" {code[:4].lower()}-{code[4:].lower()} "
-    token, name, _ = access.redeem(typed, "  My `phone`\n<b> ")
+    came = access.redeem(typed, "  My `phone`\n<b> ")
+    token, name = came.token, came.name
     SECRETS.append(token)
     check(name == "My phone b", "a name is one tidy line", name)
     check(access.redeem(code, "x") is None, "a code works once")
@@ -415,8 +417,8 @@ async def test_codes() -> None:
         fresh = access.new_code()
         SECRETS.append(fresh)
         got = access.redeem(fresh, "Phone")
-        SECRETS.append(got[0])
-    check(got[1] == f"Phone {MAX_DEVICES}", "a second device with the same name gets a number", got[1])
+        SECRETS.append(got.token)
+    check(got.name == f"Phone {MAX_DEVICES}", "a second device with the same name gets a number", got.name)
     try:
         access.new_code()
         check(False, "there is a limit on devices")
@@ -618,7 +620,7 @@ async def test_devices() -> None:
             status, headers, _ = await desk.ask("POST", "/api/v1/devices", body={}, Content_Type="application/json", Origin=desk.base)
             check(status == 429 and int(headers["Retry-After"]) > 0, "so many codes, and then a wait", status)
             check((await desk.get("home"))[0] == 200, "which stops nothing else")
-            with patched(server._access, new_code=lambda by="": (_ for _ in ()).throw(DevicesFull())):
+            with patched(server._access, new_code=lambda *_, **__: (_ for _ in ()).throw(DevicesFull())):
                 try:
                     await server.pair()
                     check(False, "ten is the most")
@@ -2621,6 +2623,89 @@ async def test_items_here() -> None:
             check((await other.post("items/action", late))[0] == 401 and "deploy:bellows" in left, "a device that was forgotten can do nothing", list(left))
 
 
+async def test_notices_here() -> None:
+    print("\nWhat the bot has to say itself")
+    with stage() as (s, t):
+        with_notices(s)
+        thread = s.notice("not_delivered", "x", "A helper finished and nobody heard it.", MIN, thread_id=t["parent"])
+        gone = s.notice("log_finding", "y", f"<script>x</script> `{KEY}` " + "long " * 200, 2 * MIN, repo="nowhere", thread_id="90000000999")
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=(clock := Clock()))
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone, other = await paired(server), await paired(server, "Tablet")
+
+            async def items() -> dict[str, dict]:
+                return {i["key"]: i for i in (await phone.get("home"))[1]["waiting"] if i["kind"].startswith("notice_")}
+
+            async def tap(who: Phone, id_: int, key: str, stamp: object, action: str = "got_it") -> int:
+                clock.now += SENDS_SECS
+                return (await who.post("items/action", {"id": f"note-{id_:012}", "key": key, "action": action, "stamp": stamp}))[0]
+
+            now = await items()
+            kinds = {k.split(":")[1]: (i["kind"], i["count"], i["opens"]) for k, i in now.items()}
+            check(kinds == {
+                "device": ("notice_ask", 1, {"to": "devices", "id": ""}), "schedule_failed": ("notice_wrong", 3, {"to": "repo", "id": "harbor"}),
+                "monitor_level": ("notice_wrong", 1, {"to": "repo", "id": "harbor"}), "schedule_news": ("notice_news", 1, {"to": "repo", "id": "harbor"}),
+                "brake_on": ("notice_news", 1, None), "not_delivered": ("notice_wrong", 1, {"to": "thread", "id": t["parent"]}),
+                "log_finding": ("notice_wrong", 1, None)}, "each in its group, how often, and where it belongs when that is there", kinds)
+            check(all(i["actions"] == ["got_it"] and i["stamp"] for i in now.values()), "with Got it for the one that was shown")
+            said = now[gone]["detail"]
+            check("a1B2c3D4" not in said and len(said) <= 400 and "\n" not in said and "`" not in said, "words from elsewhere: no key, not too long, one line", said)
+            check(not any(i["key"].startswith("notice:") for i in (await phone.get(f"threads/{t['parent']}"))[1].get("waiting", [])), "no session asks for it")
+
+            key = "notice:schedule_failed:sched-1"
+            shown = now[key]["stamp"]
+            s.notice("schedule_failed", "sched-1", "The page was empty.", name="Tides of the week", repo="harbor")
+            check(await tap(phone, 1, key, shown) == 409 and (await items())[key]["count"] == 4, "one more that was not shown: it stays")
+            check(await tap(phone, 2, key, None) == 409 and await tap(phone, 2, key, (await items())[key]["stamp"], "apply") == 409, "never without what was shown, and nothing else")
+            check(await tap(phone, 2, key, (await items())[key]["stamp"]) == 200 and key not in await items(), "and then it goes")
+            check(await tap(other, 3, key, shown) == 409, "on the other one it is gone as well")
+            s.notice("schedule_failed", "sched-1", "Again.", name="Tides of the week", repo="harbor")
+            check((await items())[key]["count"] == 1, "the next time it is a new one")
+            check(await tap(phone, 4, thread, now[thread]["stamp"]) == 200, "one with a session goes the same way")
+            repo = (await phone.get("repos/harbor"))[1]
+            check(any(i["key"] == key for i in repo["waiting"]) and not any(i["key"] == gone for i in repo["waiting"]), "a project's page has its own", [i["key"] for i in repo["waiting"]])
+
+
+async def test_who_came_in() -> None:
+    print("\nWho hears of a device that came in, and who can say Got it")
+    with stage(full=False) as (s, _):
+        s.project("harbor")
+        s.now = time.time()
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=(clock := Clock()))
+        inbox = Postbox(s)
+        async with serving(s, access=access, inbox=inbox, world_secs=0, store=s.store) as server:
+            async def items(who: Phone) -> dict[str, dict]:
+                return {i["key"].split(":")[1]: i for i in (await who.get("home"))[1]["waiting"]}
+
+            async def got_it(who: Phone, id_: int, item: dict) -> int:
+                clock.now += SENDS_SECS
+                return (await who.post("items/action", {"id": f"came-{id_:012}", "key": item["key"], "action": "got_it", "stamp": item["stamp"]}))[0]
+
+            phone = await paired(server)
+            check(await items(phone) == {}, "the first one is told of nobody, not even itself")
+            tablet = await paired(server, "Tablet")
+            check(list(await items(phone)) == ["device"], "one from Discord is a notice too")
+            check("a code made in Discord" in (await items(phone))["device"]["detail"], "which says from where", await items(phone))
+            check(await got_it(tablet, 1, (await items(tablet))["device"]) == 409 and "device" in await items(phone), "the one that came in can't clear it")
+            check(await got_it(phone, 2, (await items(phone))["device"]) == 200, "the other one can")
+
+            code = (await tablet.post("devices", {}))[1]["code"]
+            SECRETS.append(code)
+            made = (await items(phone))["code"]
+            check("Tablet asked for a code" in made["detail"] and code not in json.dumps(made), "a code is told when it is made, and never which", made)
+            desk = Phone(server)
+            await desk.pair(code, "Desk")
+            now = await items(phone)
+            check(list(now) == ["device"] and "Desk came in with a code from Tablet" in now["device"]["detail"], "and becomes the device that used it", now)
+            check(await got_it(desk, 3, now["device"]) == 409 and await got_it(tablet, 4, now["device"]) == 409, "not by it, nor by the one that let it in")
+            check(await got_it(phone, 5, now["device"]) == 200 and await items(phone) == {}, "only by one that has nothing to do with it")
+
+            check((await server.pair(source=access_mod.PC)).code, "a code from the PC")
+            made = (await items(phone))["code"]
+            check("Somebody asked for a code on the bot's PC." in made["detail"], "says so", made)
+
+
 async def test_held_question() -> None:
     print("\nThe question about a likely key, answered in the app")
     with stage() as (s, t):
@@ -4023,6 +4108,7 @@ async def answers() -> str:
             server._source.drop()
             value["with_messages"] = {name: await get(f"threads/{t[name]}") for name in t if name.startswith("msg_")}
             with_items(s, t)
+            with_notices(s)
             server._source.drop()
             value["with_items"] = {"home": await get("home"), "threads": [await get(f"threads/{t[name]}") for name in ("items_key", "items_resume")]}
             key, stamp = next((i["key"], i["stamp"]) for i in value["with_items"]["home"]["waiting"] if i["actions"] == ["deploy"])
@@ -4103,7 +4189,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
@@ -4126,6 +4212,7 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_waits(s, t)
         with_messages(s, t)
         with_items(s, t)
+        with_notices(s)
         inbox = Postbox(s)
         inbox.act_secs = 4.0
         with_pictures(s, t, inbox)

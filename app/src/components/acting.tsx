@@ -175,11 +175,13 @@ export const attemptOf = <A extends string>({ attempt }: Acting<A>, options: rea
  * What can be done, as buttons under each other or next to each other. In
  * their place comes the second question, and how far it is.
  */
-export function Options<A extends string>({ acting, options, need = false, rows = false, place, className }: {
+export function Options<A extends string>({ acting, options, need = false, narrow = false, rows = false, place, className }: {
   acting: Acting<A>;
   options: readonly Option<A>[];
   /** On a card that asks. */
   need?: boolean;
+  /** As wide as what they say, for next to text that is the point. */
+  narrow?: boolean;
   /** For in a sheet. */
   rows?: boolean;
   /** Where you are after a tap, when these buttons go away as a whole. */
@@ -234,7 +236,7 @@ export function Options<A extends string>({ acting, options, need = false, rows 
           ))}
         </SheetRows>
       ) : (
-        <div className="flex flex-wrap gap-[0.5625rem] *:min-w-fit *:flex-1">
+        <div className={cn("flex flex-wrap gap-[0.5625rem] *:min-w-fit", !narrow && "*:flex-1")}>
           {options.map((option) => (
             <Button
               key={nameOf(option)}

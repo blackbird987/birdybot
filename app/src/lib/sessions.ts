@@ -17,7 +17,11 @@ const DAY = 86_400;
 /** Something of a session leaves the inbox after this many seconds, for the archive of its project. */
 export const INBOX_FOR = 2 * DAY;
 /** They wait for the owner without being a session, and never get too old. */
-const NOTICES: ReadonlySet<string> = new Set(["deploy", "update_ready", "account", "peer_run_once"]);
+const NOTICES: ReadonlySet<string> = new Set([
+  "deploy", "update_ready", "account", "peer_run_once", "notice_ask", "notice_wrong", "notice_news",
+]);
+/** What the bot says about itself, most pressing first. The other notices each belong to a project. */
+const FROM_BOT = ["account", "notice_ask", "notice_wrong", "notice_news"];
 /** There is an answer, and nothing that needs one. */
 const YOUR_TURN: ReadonlySet<string> = new Set(["late_wait", "owner_wait", "open_items", "decided_away", "your_turn"]);
 
@@ -56,7 +60,9 @@ export interface Groups {
   pinned: Entry[];
   /** Put off, session by session, the first to come back first. */
   snoozed: SnoozedItem[];
-  /** What waits for the owner and is not a session. */
+  /** What the bot has to say itself: what asks for something first, and then the newest. */
+  bot: WaitingItem[];
+  /** What else waits for the owner and is not a session. */
   notices: WaitingItem[];
   /** What came of what the owner had done about those. */
   outcomes: Outcome[];
@@ -122,11 +128,12 @@ export function groupSessions(
   };
 
   const working = new Set(running.map((s) => s.thread_id));
-  const groups: Groups = { inbox: [], working: [], resting: [], pinned: [], snoozed, notices: [], outcomes };
+  const groups: Groups = { inbox: [], working: [], resting: [], pinned: [], snoozed, bot: [], notices: [], outcomes };
   for (const item of sortWaiting(waiting)) {
     const { thread_id: id } = item;
     const group = waitingGroup(item, now);
-    if (group === "notice" || id === null) groups.notices.push(item);
+    if (FROM_BOT.includes(item.kind)) groups.bot.push(item);
+    else if (group === "notice" || id === null) groups.notices.push(item);
     else if (group === "needs_you") unit(id).waiting.push(item);
     else if (group === "your_turn") {
       const { family, turns } = unit(id);
@@ -154,6 +161,7 @@ export function groupSessions(
   const asked = (e: Entry) => askedAt(e) ?? now;
   const goesOn = (e: Entry) => goesOnAt(e.resting) ?? Infinity;
   const byTime = (a: number, b: number) => (a === b ? 0 : a - b);
+  groups.bot.sort((a, b) => FROM_BOT.indexOf(a.kind) - FROM_BOT.indexOf(b.kind) || byTime(b.since ?? now, a.since ?? now));
   groups.inbox.sort((a, b) => byTime(asked(b), asked(a)));
   groups.working.sort((a, b) => byTime(started(b), started(a)));
   groups.resting.sort((a, b) => byTime(goesOn(a), goesOn(b)));
@@ -200,6 +208,9 @@ const NOTICE_WORDS: Readonly<Record<string, readonly [string, string]>> = {
   deploy: ["deploy", "deploys"],
   update_ready: ["bot update", "bot updates"],
   account: ["account", "accounts"],
+  notice_ask: ["thing to look at", "things to look at"],
+  notice_wrong: ["thing that went wrong", "things that went wrong"],
+  notice_news: ["piece of news", "pieces of news"],
   peer_run_once: ["question from another machine", "questions from another machine"],
 };
 
@@ -214,9 +225,9 @@ export function noticesText(notices: readonly WaitingItem[]): string {
 }
 
 /** What an inbox with nothing in it says, or null when there is something in it. */
-export function emptyInbox({ inbox, working, resting, snoozed, notices }: Groups, notSent: number): string | null {
+export function emptyInbox({ inbox, working, resting, snoozed, bot, notices }: Groups, notSent: number): string | null {
   if (inbox.length + notSent > 0) return null;
-  if (notices.length > 0) return "No session needs you right now";
+  if (bot.length + notices.length > 0) return "No session needs you right now";
   return working.length + resting.length + snoozed.length > 0
     ? "Nothing needs you right now"
     : "Nothing needs you and nothing is running";

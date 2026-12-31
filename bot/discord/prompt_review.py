@@ -25,6 +25,7 @@ import discord
 
 from bot import config
 from bot.claude.types import InstanceOrigin, InstanceStatus, InstanceType
+from bot.engine import notices
 from bot.engine import prompt_review as pr
 from bot.engine import usage_brake
 from bot.discord.channels import get_or_create_ark_thread
@@ -256,6 +257,10 @@ async def _post_outcome(bot, thread, inst, report: pr.ReviewReport) -> None:
         style=discord.ButtonStyle.secondary,
         custom_id=f"ark:promptreview:reject:{inst.id}",
     ))
+    notices.keep(
+        bot._store, "prompt_review", "prompts",
+        f"It has {len(report.proposals)} proposal(s) for {', '.join(targets)}. "
+        "Your yes or no goes in Discord, in The Ark's thread for it.", happening=fp)
     try:
         await thread.send(embed=embed, view=view)
     except discord.HTTPException:
@@ -373,6 +378,7 @@ async def handle_button(
             del lst[:-_MAX_REJECTED]
             (st.get(_STATE_PENDING) or {}).pop(instance_id, None)
         _save_state(bot, _reject)
+        notices.clear(bot._store, "prompt_review")
         await interaction.followup.send(
             "Rejected. It will not be proposed again.", ephemeral=True,
         )
@@ -409,6 +415,7 @@ async def handle_button(
         return
 
     _save_state(bot, lambda st: (st.get(_STATE_PENDING) or {}).pop(instance_id, None))
+    notices.clear(bot._store, "prompt_review")
     await interaction.followup.send(f"Build opened: {link}", ephemeral=True)
 
 

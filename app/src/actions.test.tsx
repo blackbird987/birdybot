@@ -117,7 +117,64 @@ const wake: RestingItem = {
 };
 const item = (kind: string, change: Partial<WaitingItem> = {}): WaitingItem => ({
   kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, target: null, hidden: false,
-  actions: [], about: [], stamp: null, busy: false, ...change,
+  actions: [], about: [], stamp: null, busy: false, opens: null, count: 1, ...change,
+});
+
+describe("what the bot has to say itself", () => {
+  const key = "notice:schedule_failed:s1";
+  const failed = item("notice_wrong", {
+    key, title: "A schedule failed: Tides", detail: "It did not answer. See https://bot.example.ts.net/x and <b>that</b>.", repo: "kettle",
+    actions: ["got_it"], stamp: "17.5:3", opens: { to: "thread", id: TALK.id }, count: 3,
+  });
+
+  it("stands in the open above the inbox, with where it belongs and how often", async () => {
+    home.waiting = [
+      { ...item("your_turn"), thread_id: TALK.id }, item("notice_news", { title: "The bot was away", actions: ["got_it"], stamp: "1" }), failed,
+      item("notice_ask", { title: "A new device can open your app", actions: ["got_it"], stamp: "2", opens: { to: "devices", id: "" } }),
+    ];
+    const container = await start();
+    const box = card("From the bot");
+    expect(within(box).getAllByRole("heading", { level: 3 }).map((h) => h.textContent))
+      .toEqual(["A new device can open your app", "A schedule failed: Tides", "The bot was away"]);
+    expect(within(box).getByRole("link", { name: failed.title }).getAttribute("href")).toBe(threadHref(TALK.id));
+    expect(within(box).getByRole("link", { name: "A new device can open your app" }).getAttribute("href")).toBe("#/devices");
+    // It happened somewhere that has no page of its own.
+    expect(within(box).queryByRole("link", { name: "The bot was away" })).toBeNull();
+    expect(within(box).getByText(/^3 times/)).toBeTruthy();
+    // Words from elsewhere are words: no link, no markup.
+    expect(within(box).getByText(failed.detail)).toBeTruthy();
+    expect(box.querySelector('a[href*="bot.example"], b')).toBeNull();
+    // Only what asks is in amber.
+    expect(container.querySelectorAll(".from-need-from")).toHaveLength(1);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.findIndex((h) => h!.startsWith("From the bot"))).toBeLessThan(headings.indexOf("Inbox"));
+  });
+
+  it("goes with one tap, as it was shown", async () => {
+    home.waiting = [failed];
+    await start();
+    tap("Got it");
+    await waitFor(() => expect(told).toEqual([{ path: "items/action", id: ID, key, action: "got_it", stamp: "17.5:3" }]));
+    home = { ...home, waiting: [] };
+    await news();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "From the bot" })).toBeNull());
+  });
+
+  it("stays when it happened again meanwhile, and says why", async () => {
+    home.waiting = [failed];
+    answer = stale("That changed in the meantime. Nothing was done.");
+    await start();
+    tap("Got it");
+    await says(/That changed in the meantime/);
+    expect(button("Got it")).toBeTruthy();
+  });
+
+  it("opens nothing that this version does not know", async () => {
+    home.waiting = [{ ...failed, opens: { to: "somewhere_new" as "repo", id: "x" } }];
+    await start();
+    expect(screen.queryByRole("link", { name: failed.title })).toBeNull();
+    expect(screen.getByText(failed.title)).toBeTruthy();
+  });
 });
 
 describe("what an answer offers", () => {

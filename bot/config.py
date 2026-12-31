@@ -1549,6 +1549,8 @@ if REPOS_BASE_DIR and not REPOS_BASE_DIR.is_dir():
     REPOS_BASE_DIR = None
 
 REBOOT_MSG_FILE: Path = DATA_DIR / "reboot_message.json"
+# Touched every minute, so a start knows how long the bot was away.
+ALIVE_FILE: Path = DATA_DIR / "alive"
 # One file per run, named after it: bot/reboot_requests.py. The fixed one is from
 # before that and still read.
 REBOOT_REQUESTS_DIR: Path = DATA_DIR / "reboot_requests"

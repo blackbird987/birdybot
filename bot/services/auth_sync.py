@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from bot import config
+from bot.engine import notices
 from bot.procutil import run_capture
 from bot.claude.auth_health import account_label
 from bot.claude.auth_health import clear_cache as clear_auth_cache
@@ -232,6 +233,15 @@ async def pull_credentials(
     return None
 
 
+async def tell_restored(bot: ClaudeBot, source: str, ok: bool, msg: str) -> None:
+    """A login came from the other machine: *msg* for Discord, a notice for the app."""
+    notifier = getattr(bot, "_notifier", None)
+    checked = "It works." if ok else "The check of it failed, so you may have to sign in again."
+    await notices.tell(
+        bot._store, "login_back", "default", f"It came from {source}. {checked}",
+        send=(lambda: notifier.broadcast(msg)) if notifier else None)
+
+
 async def startup_auth_check(bot: ClaudeBot) -> None:
     """Startup hook: if local auth looks broken, try to pull from Discord.
 
@@ -259,9 +269,7 @@ async def startup_auth_check(bot: ClaudeBot) -> None:
         status = "verified" if ok else "written but CLI verify failed"
         msg = f"\U0001f511 Auth restored on **{config.PC_NAME}** from {source} — {status}"
         log.info("Auth sync from %s: %s", source, status)
-        # Broadcast to lobby
-        if hasattr(bot, "_notifier") and bot._notifier:
-            await bot._notifier.broadcast(msg)
+        await tell_restored(bot, source, ok, msg)
     else:
         log.info("No AUTH_SYNC messages found — credentials still missing")
 

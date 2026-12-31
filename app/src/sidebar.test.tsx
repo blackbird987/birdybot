@@ -72,8 +72,9 @@ describe("the list next to the page", () => {
 
   it("has what is not a session on home, and says so on the way there", async () => {
     await open(homeHref());
-    expect(inList().getByRole("link", { name: /^Home/ }).textContent).toContain(noticesText(groups.notices));
-    for (const notice of groups.notices) {
+    expect(inList().getByRole("link", { name: /^Home/ }).textContent).toContain(noticesText([...groups.bot, ...groups.notices]));
+    expect(groups.bot.length).toBeGreaterThan(0);
+    for (const notice of [...groups.bot, ...groups.notices]) {
       expect(page().getAllByText(notice.title).length).toBeGreaterThan(0);
       expect(inList().queryByText(notice.title)).toBeNull();
     }

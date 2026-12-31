@@ -595,7 +595,8 @@ class Files:
 class Api:
     def __init__(self, access: Access, source: Source, inbox: Inbox, files: Files,
                  hosts: Callable[[], frozenset[str]], *, offer: Callable[[str], Awaitable[Offer]],
-                 paired: Callable[[Paired], None], push: Pusher | None = None,
+                 paired: Callable[[Paired], None],
+                 forgotten: Callable[[], None] = lambda: None, push: Pusher | None = None,
                  pings: Pings | None = None, whereabouts: Whereabouts | None = None) -> None:
         self._access = access
         self._source = source
@@ -604,6 +605,7 @@ class Api:
         self._hosts = hosts
         self._offer = offer     # a code for one more device, asked for by this one
         self._paired = paired   # told of each device that came in
+        self._forgotten = forgotten     # and that some are out
         self._push = push       # None: this bot sends no pings
         self._pings = pings     # told what a device has seen, and that it wants no more
         self._whereabouts = whereabouts     # told where each device asks from
@@ -981,7 +983,8 @@ class Api:
             raise Refused(400, "bad_request", "Send an action.")
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.item(client_id, key, action, stamp))
+            return self._sent(client_id, await self._inbox.item(
+                client_id, key, action, stamp, self._access.id_of(request["device"])))
 
         return await self._send(request, asked, send)
 
@@ -1239,6 +1242,7 @@ class Api:
         if gone is None:
             raise Refused(404, "not_found", "That device was forgotten already.")
         log.info("App: %d of the devices forgotten from the app", len(gone.gone))
+        self._forgotten()
         return web.json_response({"gone": len(gone.gone)}, headers={"Cache-Control": "no-store"})
 
     # --- Pings ---

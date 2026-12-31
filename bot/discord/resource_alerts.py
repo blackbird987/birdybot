@@ -45,6 +45,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from bot.claude import cgroups
+from bot.engine import notices
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -78,6 +79,9 @@ async def check_and_report(bot: ClaudeBot) -> bool:
         if check.ok():
             log.info("Resource protection check: %s", check.summary())
     if not bad:
+        # What could not be measured says nothing about what was wrong before.
+        if len(checks) == 3 and not any(c.error for c in checks):
+            notices.clear(bot._store, "protection")
         return True
 
     for check in bad:
@@ -86,6 +90,9 @@ async def check_and_report(bot: ClaudeBot) -> bool:
             check.summary(), check.warning_text(),
         )
 
+    notices.keep(
+        bot._store, "protection", "machine",
+        "What keeps sessions from freezing the PC is not in place. " + " ".join(c.summary() + "." for c in bad))
     if not bot._lobby_channel_id:
         return False
     channel = bot.get_channel(int(bot._lobby_channel_id))

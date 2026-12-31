@@ -8,6 +8,9 @@ export const WAITING_KINDS = {
   peer_run_once: "Other machine asks",
   deploy: "Deploy",
   account: "Account",
+  notice_ask: "Needs a look",
+  notice_wrong: "Went wrong",
+  notice_news: "News",
   start_pick: "Start now or later?",
   choice_pick: "Your pick",
   question: "Question",
@@ -72,6 +75,12 @@ export function waitingText({ kind, detail, since }: WaitingItem, now: number): 
 /** What a notice says under its title, which mostly is its kind already. */
 export function noticeText(item: WaitingItem, now: number): string {
   return item.detail && item.title === waitingLabel(item.kind) && !(item.kind in SAID_HERE) ? capital(item.detail) : waitingText(item, now);
+}
+
+/** `3 times since 14:20`, for what happened more than once. */
+export function timesText({ count, since }: WaitingItem, now: number): string | null {
+  if (count < 2) return null;
+  return since === null ? `${count} times` : `${count} times since ${date(since) === date(now) ? clock(since) : when(since, now)}`;
 }
 
 /** `at 14:20` today, `on 2 Jan, 14:20` before that. */

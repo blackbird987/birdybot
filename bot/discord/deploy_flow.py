@@ -19,6 +19,7 @@ from bot import config as bot_config
 from bot.claude import sandbox
 from bot.claude.runner import missing_predecessor_release
 from bot.discord.taps import Tap
+from bot.engine import notices
 from bot.platform.redact import redact_secrets
 
 if TYPE_CHECKING:
@@ -177,6 +178,27 @@ async def execute_deploy(
     *,
     status_callback=None,
 ) -> tuple[bool, str, str]:
+    """``_run_deploy``, and the owner's notice: a failure stands until a good one."""
+    success, output, error = await _run_deploy(
+        bot, repo_name, deploy_config, status_callback=status_callback)
+    if success:
+        notices.clear(bot._store, "deploy_failed", repo_name)
+    else:
+        _tell_failed(bot, repo_name, error)
+    return success, output, error
+
+
+def _tell_failed(bot: ClaudeBot, repo_name: str, what: str) -> None:
+    notices.keep(bot._store, "deploy_failed", repo_name, what, name=repo_name, repo=repo_name)
+
+
+async def _run_deploy(
+    bot: ClaudeBot,
+    repo_name: str,
+    deploy_config: dict,
+    *,
+    status_callback=None,
+) -> tuple[bool, str, str]:
     """Run a command-based deploy for a repo.
 
     Decoupled from discord.Interaction so it can be called from both
@@ -214,7 +236,7 @@ async def execute_deploy(
             return False, "", (
                 f"Deploy refused: **{repo_name}** is sandboxed and its deploy command or "
                 "script changed since you approved it. Read the change, then approve it "
-                "again in the Control Room."
+                "again on the project's page in the app or in the Control Room."
             )
 
     # Release containment gate. This runs before the push, not after: the
@@ -415,6 +437,7 @@ async def _post_deploy_healthcheck(
                 error_output = stdout.decode(errors="replace")[:1500]
                 log.warning("Health check failed for %s: %s (exit %d)",
                             repo_name, cmd, proc.returncode)
+                _tell_failed(bot, repo_name, f"The check after it failed (exit {proc.returncode}): {cmd}")
 
                 if deploy_config.get("auto_fix"):
                     prompt = (
@@ -441,9 +464,11 @@ async def _post_deploy_healthcheck(
                 return False
         except asyncio.TimeoutError:
             log.warning("Health check timed out for %s: %s", repo_name, cmd)
+            _tell_failed(bot, repo_name, f"The check after it took too long: {cmd}")
             return False
         except Exception:
             log.exception("Health check error for %s: %s", repo_name, cmd)
+            _tell_failed(bot, repo_name, f"The check after it could not run: {cmd}")
             return False
 
     log.info("All health checks passed for %s", repo_name)

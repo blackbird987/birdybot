@@ -36,10 +36,17 @@ export interface WaitingItem {
   stamp: string | null;
   /** It is being done, wherever that was started. */
   busy: boolean;
+  /**
+   * Where it belongs, for what has no `thread_id` and still has a place. `id` is of
+   * the thread or the name of the project, and empty for `devices`. Null when it has none.
+   */
+  opens: { to: "thread" | "repo" | "devices"; id: string } | null;
+  /** How often it happened since `since`. */
+  count: number;
 }
 
 /** Something that waits for the owner without being a session. */
-export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline";
+export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline" | "got_it";
 
 export interface ItemFact {
   what: "key" | "project" | "reason" | "command" | "changes" | "last_try" | "commits" | "question";

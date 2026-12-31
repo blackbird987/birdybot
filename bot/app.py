@@ -30,7 +30,7 @@ from bot.claude.runner import ClaudeRunner
 from bot.claude import sandbox
 from bot.claude.types import InstanceStatus
 from bot.engine import commands as engine_commands
-from bot.engine import cut_off, secret_scan, usage_brake
+from bot.engine import cut_off, notices, secret_scan, usage_brake
 from bot.platform.base import NotificationService
 from bot.platform.formatting import redact_secrets
 from bot.platform.recording import send_line
@@ -246,6 +246,30 @@ async def _execute_pending_reboots(
         # Ends the drain, so what was queued meanwhile replays in this process.
         runner.clear_reboots()
         runner._reboot_executing = False
+
+
+async def _tell_schedule_result(store, notifier, instance, changed: bool) -> None:
+    """A schedule failed, or found something new: a notice, and The Ark."""
+    subject = instance.schedule_id or instance.id
+    about = {"name": instance.repo_name, "repo": instance.repo_name, "happening": instance.id}
+    if instance.status == InstanceStatus.FAILED:
+        escaped = redact_secrets(instance.error or 'Unknown error')
+        await notices.tell(
+            store, "schedule_failed", subject, f"{notices.plain(instance.prompt, 60)}: {escaped}", **about,
+            send=lambda: notifier.broadcast(
+                f"**Scheduled task failed**\n{instance.display_id()}: {escaped}",
+                ttl=15,
+            ))
+        return
+    notices.clear(store, "schedule_failed", subject)
+    if changed:
+        escaped = redact_secrets(instance.summary or 'No summary')
+        await notices.tell(
+            store, "schedule_news", subject, escaped, **about,
+            send=lambda: notifier.broadcast(
+                f"{instance.display_id()} (scheduled)\n{escaped}",
+                silent=True, ttl=15,
+            ))
 
 
 async def run() -> int | None:
@@ -490,19 +514,8 @@ async def run() -> int | None:
 
     # Schedule result callback
     async def on_schedule_result(instance, result, changed):
-        secret_scan.schedule(instance.session_id, None, notifier)
-        if instance.status == InstanceStatus.FAILED:
-            escaped = redact_secrets(instance.error or 'Unknown error')
-            await notifier.broadcast(
-                f"**Scheduled task failed**\n{instance.display_id()}: {escaped}",
-                ttl=15,
-            )
-        elif changed:
-            escaped = redact_secrets(instance.summary or 'No summary')
-            await notifier.broadcast(
-                f"{instance.display_id()} (scheduled)\n{escaped}",
-                silent=True, ttl=15,
-            )
+        secret_scan.schedule(instance.session_id, None, notifier, store)
+        await _tell_schedule_result(store, notifier, instance, changed)
 
     # Self-wake callback: resumes a thread's session for a thread-bound wake.
     # `discord_bot` is assigned later in this function; the closure binds it
@@ -572,6 +585,8 @@ async def run() -> int | None:
                     app_inbox.tick()
                 except Exception:
                     log.exception("The app's work of this minute failed")
+            boot_recovery.still_alive()
+            notices.look_again(store)
             try:
                 # Until it lands: at the start The Ark may not be there yet.
                 await boot_recovery.post_state_notice(store, discord_bot)
@@ -593,7 +608,12 @@ async def run() -> int | None:
     # buttons among the imported entries count too.
     restart = replay_queue.import_restart_entries()
     # What was running gets its entry behind those, for the same reasons.
+    cut = {i.id for i in store.list_instances(all_=True) if i.cut_off == "waiting"}
     ended = cut_off.plan(store)
+    notices.look_again(store, started=True)
+    ran = cut | {i.id for i in orphans}
+    boot_recovery.tell_was_away(
+        store, ran=len(ran), lost=len(ran - (cut - {i.id for i in ended})), known=bool(oom_reason))
     drain_callback_channel_ids = replay_queue.waiting_button_channels()
 
     # What had to be on disk before Discord starts is. From here on a save must not

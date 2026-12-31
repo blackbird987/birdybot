@@ -97,6 +97,8 @@ def test_auto_update_dedup() -> None:
             sent.append(text)
 
     class Runner:
+        _store = None
+
         def _get_repo_lock(self, _path):
             return asyncio.Lock()
 

@@ -584,6 +584,7 @@ async def _handle_cross_pc_sync(
         credentials_look_valid,
         pull_credentials,
         push_credentials,
+        tell_restored,
         verify_cli,
     )
 
@@ -606,8 +607,7 @@ async def _handle_cross_pc_sync(
                 f"from {source}, but CLI verify failed — tokens may be revoked."
             )
         await interaction.followup.send(msg, ephemeral=True)
-        if hasattr(bot, "_notifier") and bot._notifier:
-            await bot._notifier.broadcast(msg)
+        await tell_restored(bot, source, ok, msg)
         return
 
     if not credentials_look_valid():

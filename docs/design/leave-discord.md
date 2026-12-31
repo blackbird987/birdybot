@@ -365,13 +365,21 @@ order. A build that would not move that number can wait.
    after out-of-memory, monitor alert, protection missing, weekly brake, auto-fix held, undeliverable report, log finding,
    login of an account, new device, guest joined. They do not share one way out today (`NotificationService` covers a part;
    `account_alerts`, `resource_alerts` and `autonomy` post by themselves), so: list every sender, one function they all
-   call. Stored briefly, "Got it" clears one.
+   call. Stored briefly, "Got it" clears one. Which there are, and which ping: `needs-you.md`, "Notices".
 3. Deploy or restart a project whenever the owner wants, not only when one waits for approval.
 4. A pairing code from the PC, without Discord. A paired device can already make one (`web.add_device`); only the PC road is
    new. Every paired device is told.
 5. Sign in to a Claude account again from the app (the Auth panel).
 
 Done when: every sender in the list reaches the app in a test; a login is walked through with a scripted CLI.
+
+**As built (31 December), where it differs from the above:**
+- **The Inbox keeps its name.** "From the bot" stands above it, and the word "Inbox" shows as a heading only then.
+- **Only the app hears** that the bot was away without being asked to restart, and that an auto-fix has no tries left. Discord
+  has cards that say the same.
+- **What flaps pings once in six hours.** A state that ends and comes back within that time keeps its old moment.
+- A failed schedule has no "Run again" yet: nothing starts one in one call. It comes with the schedules (Build 7).
+- Reading `/app devices` in Discord counts as having seen the notices about codes and devices.
 
 ## Build 7. Projects and settings
 

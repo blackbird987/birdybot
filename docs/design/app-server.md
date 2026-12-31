@@ -457,6 +457,9 @@ Each new button is a decision about this paragraph, so it changes with it:
   summary. Only when it is nearly full and nothing of it is still to come, and until the next
   message "Go on in the old one" undoes it. After that the old conversation is still there to
   read, but the session no longer knows it.
+- **"Got it" on a notice** (2026-12-31): they could clear a warning before the owner sees it. A
+  state that still holds is back at the next look, the log and Discord keep the rest, and a device
+  can't clear the notice about itself or about one it let in.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
 
@@ -579,10 +582,12 @@ merged or discarded, with the instance to name and whether that is already going
 3. **A code is void when the device that asked for it is forgotten**, and a device that
    was forgotten while its request was on its way gets none. There is one open code at a
    time, whoever asked for it, and 5 per device in 5 minutes.
-4. **The owner hears of every device that another one let in** (a message through
-   `_alert_owner`, with the names and what to type). A code from Discord was asked for by
-   the owner, so that one is not announced. The message holds nothing up, and when it
-   fails the device is in all the same and the log says that it failed.
+4. **Every paired device hears of every code and of every device that comes in**, wherever the
+   code came from: one notice for the code, which becomes the one of the device when it is used
+   (`needs-you.md`, "Notices"). The device that came in, and the one whose code let it in, can't
+   clear that. It pings in quiet hours too. For one that another device let in there is a message
+   in Discord as well (`_alert_owner`, with the names and what to type). None of this holds
+   anything up, and when it fails the device is in all the same and the log says that it failed.
 5. **The last device can only be forgotten in Discord.** Codes live in the bot's memory
    and Discord is the only other place that can ask for one. Without this rule one tap
    shuts the app for good for somebody who does not open Discord any more.
@@ -665,7 +670,8 @@ this device go and, when it says so, which ones it gets. `POST /api/v1/push/off`
 `bot/app_server/pings.py`, a task of the server that looks every 10 seconds while a device has
 pings on. `scripts/test_app_pings.py` holds these.
 
-1. **What pings is what stands in the Inbox**, plus the notices, through one function
+1. **What pings is what stands in the Inbox**, plus what waits outside a session and what the
+   bot itself has to say (`needs-you.md`, "Notices", with which of those ping), through one function
    (`World.places`). There is no second rule for it anywhere. Since when something is new is in
    `needs-you.md`, "What is new".
 2. **Nothing is queued.** Per device and place there is one mark: the moment of the newest that
@@ -689,7 +695,9 @@ pings on. `scripts/test_app_pings.py` holds these.
 7. **More than three sessions at once are one ping** with how many, and a session with what it
    started counts as one. During quiet hours nothing goes out, and the first look after them
    tells how many of what came in are still in the Inbox: none is no ping, and exactly one
-   comes as itself.
+   comes as itself. **A guest or a device that came in does not wait** (`urgent` in
+   `bot/engine/notices.py`): it goes first, alone and never inside a count, and leaves what the
+   night kept as it is, so the morning still tells it.
 8. **A second change within the same turn makes no sound.** It replaces the one that is there.
 9. **A push service that does not answer** is tried again after 30 seconds, 2, 10 and 30 minutes
    and then every hour while something is due. One that refuses gets those four and then
@@ -1109,8 +1117,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 - Without any paired device and without Discord nobody can get in: codes live in the
   bot's memory and there is no command on this machine that asks for one yet
   (`own-app.md`, section 5).
-- Whoever has the owner's unlocked phone can add a device. The owner hears of it, in
-  Discord only.
+- Whoever has the owner's unlocked phone can add a device. The other devices hear of it at
+  once, and with only that one paired it is Discord that tells.
 - What was said before 2026-12-22, when the event log began, is read from Discord each
   time. So it is there as long as Discord is. A long answer that was posted as a preview
   shows only the preview, and one that was posted in pieces can show its first pieces

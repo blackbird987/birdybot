@@ -163,9 +163,9 @@ const repos: RepoSummary[] = [
 ];
 
 /** By the bot's own rule, `World.places`: held to it in contract/server.test.ts. */
-export const placesOf = ({ inbox, notices }: Groups): string[] => [
+export const placesOf = ({ inbox, bot, notices }: Groups): string[] => [
   ...inbox.flatMap((entry) => entry.waiting.map((item) => item.thread_id!)),
-  ...notices.map((item) => (item.kind === "deploy" ? `deploy:${item.repo}` : item.key)),
+  ...[...bot, ...notices].map((item) => (item.kind === "deploy" ? `deploy:${item.repo}` : item.key)),
 ];
 
 const everything: ActiveSessions = { generated_at: NOW, waiting, running, resting, snoozed, families, outcomes };

@@ -26,6 +26,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
@@ -40,7 +41,9 @@ from bot.app_server.text import plain_line
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
-from bot.engine import fresh_start, live_state, missed, owner_marks, peer_questions, pending, snooze, steering, waiting
+from bot.engine import (
+    fresh_start, live_state, missed, notices, owner_marks, peer_questions, pending, snooze, steering, waiting,
+)
 from bot.engine.branch_actions import announce_branch_action
 from bot.engine.cmd_state import _channel_locks, _get_channel_lock
 from bot.engine.directives import choices, suggest
@@ -293,6 +296,12 @@ class Stage:
     def watch(self, tid: str, ago: float, label: str, until: float = 4 * HOUR, **fields: object) -> None:
         self.store.add_watch(Watch(id="", channel_id=tid, prompt="Read the result.", label=label, pid=1, repo_name=self.info(tid)[0],
                                    armed_at=iso(self.now - ago), timeout_at=iso(self.now + until), **fields))
+
+    def notice(self, kind: str, subject: str, text: str, ago: float = 0.0, **more: object) -> str:
+        """What the bot has to say itself. Returns its key."""
+        with mock.patch.object(notices, "time", SimpleNamespace(time=lambda: self.now - ago)):
+            notices.keep(self.store, kind, subject, text, **more)
+        return f"notice:{kind}:{subject}"
 
     def result(self, project: str, card: str, ago: float, every: float | None = None, **fields: object) -> Path:
         """A section of the project's Live page. ``ago`` is the age of what is in it."""
@@ -804,7 +813,8 @@ class Postbox:
         if action not in ("queue", "stop_waiting"):
             s.live(s.run(tid, "running", ago=s.ago(), prompt="Go on"), tid, s.ago(), "Starting")
 
-    async def item(self, client_id: str, key: str, action: offers.ItemAction, stamp: str | None = None) -> State:
+    async def item(self, client_id: str, key: str, action: offers.ItemAction, stamp: str | None = None,
+                   device: str = "") -> State:
         if self.stopped:
             raise NotSent("unavailable")
         if client_id in self.taken:
@@ -813,8 +823,10 @@ class Postbox:
         offer = offers.for_item(s.look(), key)
         if offer is None or action not in offer.actions or (offer.stamp and offer.stamp != stamp):
             raise NotSent("stale", "That changed in the meantime. Nothing was done.")
-        self._take("", client_id, f"{action} {key}")
         kind, _, about = key.partition(":")
+        if kind == "notice" and device in notices.read(s.store, s.now)[key].not_by:
+            raise NotSent("stale", "Another device has to do that.")
+        self._take("", client_id, f"{action} {key}")
         repo = about.rpartition(":")[0]
         if kind == "secret":
             vault.pop_request(about)
@@ -829,6 +841,8 @@ class Postbox:
             auto_update.leave_for_later(s.store, about, s.now + DAY)
         elif action == "apply":
             s.desk = replace(s.desk, busy=s.desk.busy | {key})
+        elif kind == "notice":
+            notices.got_it(s.store, key)
         else:
             record = s.store.peer_received(about)
             s.store.peer_drop_received(about)
@@ -1175,6 +1189,21 @@ def with_items(s: Stage, t: dict[str, str]) -> None:
     s.run(parent, ago=90 * MIN, summary="Two helpers look at the size and at the tone.")
     s.store.set_platform_state("discord", (s.store.get_platform_state("discord") or {}) | {
         orchestrator._PAYLOAD_KEY: {"r1": {"thread_id": parent, "prompt": "Both are done.", "at": iso(s.now - 30 * MIN), "msg_id": "92"}}})
+
+
+def with_notices(s: Stage) -> None:
+    """What the bot has to say itself: one of each sort, one that happened often,
+    and one that asks. In projects of ``invented``."""
+    s.notice("device", "9f9f9f9f", "Kitchen tablet came in with a code from Phone. If that was not you, forget it under "
+             "Devices and apps, and Phone as well.", 4 * MIN)
+    for ago in (3 * HOUR, 2 * HOUR, 9 * MIN):
+        s.notice("schedule_failed", "sched-1", "The page of the tides did not answer within 30 seconds.", ago,
+                 name="Tides of the week", repo="harbor")
+    s.notice("monitor_level", "tides", "The water stands 40 cm above the mark. <b>Look</b> at https://bot.example.ts.net/x", 50 * MIN,
+             name="tides", repo="harbor")
+    s.notice("schedule_news", "sched-2", "Two new moorings on the list, both on the north quay.", 30 * MIN,
+             name="Moorings", repo="harbor")
+    s.notice("brake_on", "", "91% of the week is used. Work that starts by itself waits until Thursday.", 5 * HOUR)
 
 
 def with_pictures(s: Stage, t: dict[str, str], inbox: Postbox) -> None:

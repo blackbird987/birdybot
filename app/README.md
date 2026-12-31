@@ -83,6 +83,8 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   page until somebody taps the button, `newest.ts` says what in a session is worth coming
   back for, `gallery.ts` which pictures go together and what each one is called, `sent-files.ts` how a file is saved and where that works, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
+  `waiting.ts` has the icon and colour of what waits outside a session, with what the bot itself has to say
+  (`components/from-bot.tsx`),
   `notifications.ts` starts the worker, turns pings on
   and off, chooses which ones and says what is true about them on this device, `shown.ts` takes a
   notification away once it is dealt with, `worker.ts` reads what the worker wrote

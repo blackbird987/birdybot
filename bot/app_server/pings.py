@@ -258,9 +258,18 @@ class Pings:
         row = rows[device.id]
         new = self._find_due(device, row, places, now)
         self._prune(row, {p.id for p in places}, now)
-        ripe = [d for d in new if d.settled]
+        urgent = [d for d in new if d.settled and d.place.urgent]
+        ripe = [d for d in new if d.settled and not d.place.urgent]
         if quiet:
             row.held = row.held or bool(ripe)
+        # By itself and never in a count, and what quiet hours held stays held.
+        for one in sorted(urgent, key=lambda d: d.news.at or 0):
+            if not self._may_try(device, [one]):
+                return
+            told = await self._source.run(_one, world, one, True)
+            if not await self._send(device, row, [one], told, world, places):
+                return
+        if quiet:
             return
         if not new:
             row.held = False

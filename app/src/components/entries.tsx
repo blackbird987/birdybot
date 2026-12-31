@@ -9,6 +9,7 @@ import { noticeText, waitingText } from "../lib/waiting";
 import { isGoing, Options } from "./acting";
 import { itemGoing, useItemActing, WaitMenu } from "./actions";
 import { FamilyFold } from "./family";
+import { FromTheBot } from "./from-bot";
 import { ItemFacts } from "./item-facts";
 import { BackToInbox, LaterButton, type PutOff } from "./later";
 import { More } from "./more";
@@ -164,7 +165,6 @@ function Notice({ item, here, alone }: { item: WaitingItem; here: string | undef
         <Unfold>
           <div className="space-y-3.5 ps-[3.1875rem] pe-4 pb-4 text-[0.9375rem] leading-[1.45] text-medium">
             {about.length === 0 && detail && <p className="wrap-anywhere">{detail}</p>}
-            {kind === "account" && <p>This is the one thing that has to be done in Discord: type /auth there and log in.</p>}
             <ItemFacts item={item} />
             {options.length > 0 && <Options acting={acting} options={options} />}
           </div>
@@ -284,14 +284,15 @@ const Lines = ({ children }: { children: ReactNode }) => <div className="space-y
 
 /**
  * What is active, on top of every page. First one line each for what works,
- * what goes on by itself and what waits and is not a session. Then the inbox:
+ * what goes on by itself and what waits and is not a session. Then what the bot
+ * has to say itself, all of it in the open. Then the inbox:
  * what you can do something about, the newest first. Then what you keep at
  * hand, and last one line for what you put off.
  * `here`: the project whose page this is. Only there: all pinned ones together
  * are in the list of projects.
  */
 export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }) {
-  const { inbox, working, resting, pinned, snoozed, notices, outcomes } = groups;
+  const { inbox, working, resting, pinned, snoozed, bot, notices, outcomes } = groups;
   const now = useData().now();
   const list = listOf(here);
   // The groups are kept as they were by who has the whole answer.
@@ -318,10 +319,12 @@ export function ActiveGroups({ groups, here }: { groups: Groups; here?: string }
         )}
         {outcomes.length > 0 && <OutcomeRows items={outcomes} here={here} />}
       </Lines>
+      <FromTheBot items={bot} here={here} />
       {inbox.length > 0 && (
         <Slide>
           <section aria-labelledby={heading} className="space-y-2 px-3 pt-[1.375rem]">
-            <h2 id={heading} className="sr-only">
+            {/* Only something else above it makes it worth a name. */}
+            <h2 id={heading} className={bot.length > 0 ? "px-2 text-sm font-semibold" : "sr-only"}>
               Inbox
             </h2>
             <SelectButton list={list} />

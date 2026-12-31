@@ -151,7 +151,7 @@ function Repo({ page: answer }: { page: RepoResponse }) {
   const { repo, branches, archive, live_page: live } = page;
   const { groups, active } = activeIn(page);
   const stuck = useStuck(repo.name).length;
-  const idle = active.size + groups.notices.length + groups.outcomes.length + stuck === 0;
+  const idle = active.size + groups.bot.length + groups.notices.length + groups.outcomes.length + stuck === 0;
   const empty = idle ? "Nothing is active here now" : emptyInbox(groups, stuck);
   const blank = idle && archive.count === 0 && branches.length === 0;
   if (blank) {

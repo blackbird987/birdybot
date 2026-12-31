@@ -78,6 +78,39 @@
         "busy": {
           "type": "boolean",
           "description": "It is being done, wherever that was started."
+        },
+        "opens": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "thread",
+                    "repo",
+                    "devices"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where it belongs, for what has no `thread_id` and still has a place. `id` is of the thread or the name of the project, and empty for `devices`. Null when it has none."
+        },
+        "count": {
+          "type": "number",
+          "description": "How often it happened since `since`."
         }
       },
       "required": [
@@ -94,7 +127,9 @@
         "actions",
         "about",
         "stamp",
-        "busy"
+        "busy",
+        "opens",
+        "count"
       ],
       "additionalProperties": false,
       "description": "Something that waits on the owner. `kind` is one of `WAITING_KINDS` in `src/lib/waiting.ts`. An unknown one is legal and gets a neutral row."
@@ -109,7 +144,8 @@
         "apply",
         "later",
         "run",
-        "decline"
+        "decline",
+        "got_it"
       ],
       "description": "Something that waits for the owner without being a session."
     },
@@ -258,6 +294,39 @@
           "type": "boolean",
           "description": "It is being done, wherever that was started."
         },
+        "opens": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "thread",
+                    "repo",
+                    "devices"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where it belongs, for what has no `thread_id` and still has a place. `id` is of the thread or the name of the project, and empty for `devices`. Null when it has none."
+        },
+        "count": {
+          "type": "number",
+          "description": "How often it happened since `since`."
+        },
         "until": {
           "type": "number"
         },
@@ -271,10 +340,12 @@
         "actions",
         "back_at",
         "busy",
+        "count",
         "detail",
         "hidden",
         "key",
         "kind",
+        "opens",
         "repo",
         "since",
         "stamp",

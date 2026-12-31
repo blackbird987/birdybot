@@ -29,7 +29,7 @@ from bot.app_server.history import History
 from bot.app_server.resting import Rest, Rests
 from bot.app_server.text import exact_lines, plain_line
 from bot.claude.types import InstanceStatus
-from bot.engine import fresh_start, owner_marks, recap, waiting
+from bot.engine import fresh_start, notices, owner_marks, recap, waiting
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.snooze import SHORT_LIST
 from bot.engine.waiting import ThreadRef, WaitingItem, one_line
@@ -57,7 +57,9 @@ _BUSY = (InstanceStatus.RUNNING, InstanceStatus.QUEUED)
 # answered. After that it is in the archive of its project, with its mark.
 INBOX_FOR = 2 * waiting.DAY
 # What waits for the owner without being a session. It never gets too old.
-NOTICES = frozenset({"deploy", "update_ready", "account", "peer_run_once"})
+NOTICES = frozenset({"deploy", "update_ready", "account", "peer_run_once", *waiting.NOTICE_OF.values()})
+# Those that ask nothing.
+_ONLY_TELLS = frozenset({"notice_wrong", "notice_news"})
 # A wait the owner has to look at. It goes before what rests for another reason.
 _WAITS = frozenset({"late_wait", "owner_wait"})
 # There is an answer, and nothing that needs one.
@@ -105,6 +107,7 @@ class Place:
     # Back from Later by a tap or because the list was short: until here nothing
     # in it is news.
     dealt_until: float | None = None
+    urgent: bool = False          # goes out during quiet hours as well
 
 
 def created_at(thread_id: str) -> float:
@@ -486,7 +489,7 @@ class World:
         return {
             "kind": item.kind, "key": item.key, "repo": self._item_repo(item, tid), "thread_id": tid,
             "title": self.title(tid) if full and tid else plain_line(item.title, TITLE_CHARS),
-            "detail": plain_line(item.detail, LINE_CHARS),
+            "detail": plain_line(item.detail, notices.TEXT_CHARS if item.key in self._cap.notices else LINE_CHARS),
             "since": item.since, "back_at": item.back_at, "hidden": item.hidden,
             "target": self._target(tid) if tid in self._threads else None,
         } | self._item_offer(item.key)
@@ -496,6 +499,7 @@ class World:
         offer = offers.for_item(self._cap, key) or offers.ItemOffer()
         return {
             "actions": list(offer.actions), "stamp": offer.stamp, "busy": offer.busy,
+            "opens": {"to": offer.opens[0], "id": offer.opens[1]} if offer.opens else None, "count": offer.count,
             "about": [{"what": what, "lines": exact_lines("\n".join(lines), ABOUT_CHARS)}
                       for what, lines in offer.about],
         }
@@ -536,6 +540,7 @@ class World:
             "running": sum(s["repo"] == name for s in self._live.values()),
             "waiting": sum(self._item_repo(i, tid) == name
                            and asks_for_owner(i, tid, self.now) in ("needs_you", "notice")
+                           and i.kind not in _ONLY_TELLS
                            for i, tid in self._items),
             "last_activity_at": self._activity[own[0]] if own else None,
         }
@@ -557,7 +562,7 @@ class World:
     def places(self) -> list[Place]:
         """Everything that stands in the owner's inbox, session by session, and the
         notices. The one rule for it: the count, the pings and what a page takes
-        away come from here. ``inbox`` and ``notices`` out of ``groupSessions`` in
+        away come from here. ``inbox``, ``bot`` and ``notices`` out of ``groupSessions`` in
         app/src/lib/sessions.ts hold the same."""
         if self._places is None:
             self._places = self._find_places()
@@ -574,7 +579,12 @@ class World:
                 # A project has one deploy that waits, whatever was merged since.
                 id_ = f"deploy:{item.repo}" if item.kind == "deploy" else item.key
                 news = News(item, max(item.since, item.back_at or 0) if item.since is not None else None)
-                found.setdefault(id_, Place(id_, id_, None, "notice", news, news, None))
+                notice = self._cap.notices.get(item.key)
+                # What went wrong is for everybody. What only changed is not for a
+                # device that wants to hear of nothing but what asks.
+                found.setdefault(id_, Place(
+                    id_, id_, None, "notice", news, None if item.kind == "notice_news" else news, None,
+                    urgent=notice is not None and notice.kind.urgent))
             elif group == "needs_you" or (
                     group == "your_turn" and tid not in self._live and tid not in waits_for_others):
                 found.setdefault(tid, self._place(item, tid, group, tid in waits_for_others))
@@ -611,6 +621,8 @@ class World:
         tid = None if news.item.kind in NOTICES else self._known(news.item.thread_id)
         item = self._public_item(news.item, tid)
         title = " \u00b7 ".join(filter(None, (item["repo"], item["title"])))
+        if notice := self._cap.notices.get(news.item.key):
+            return title, notice.kind.ping      # what happened can hold anybody's words
         said = ""
         if tid and (news.item.kind in _SAID or not item["detail"]):
             self._load_lines([tid])

@@ -21,7 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Awaitable, Callable, NamedTuple
 
 from bot import config, replay_queue
-from bot.engine import plan_usage
+from bot.engine import notices, plan_usage
 from bot.platform.base import UNATTENDED_SOURCES, ButtonSpec
 from bot.textutil import parse_iso_utc
 
@@ -324,6 +324,11 @@ def end_notice(d: Decision, started: dict) -> str:
     return f"▶ **Weekly brake off:** {why}. Held work now starts one at a time."
 
 
+def announced(store) -> bool:
+    """The owner was told that a hold started, and not yet that it ended."""
+    return bool(_state(store).get("notified"))
+
+
 async def tick(store, post: Callable[[str], Awaitable[bool]]) -> Decision:
     """Evaluate, and tell the owner once when a hold starts and once when it ends.
 
@@ -335,14 +340,23 @@ async def tick(store, post: Callable[[str], Awaitable[bool]]) -> Decision:
     started = _state(store).get("notified")
     if d.holding and not started:
         reserve = reserve_pct(store)
-        if await post(start_notice(d, reserve)):
+        notices.clear(store, "brake_off")
+        if await notices.tell(
+                store, "brake_on", "week",
+                f"The week is at {d.week_pct:.0f}%, so the last {reserve}% is kept for you. Work that "
+                "starts by itself waits. Your messages, your taps and chains that run go on.",
+                happening=f"after {_state(store).get('ended')}",
+                send=lambda: post(start_notice(d, reserve))):
             _save(store, notified={
                 "at": _now().timestamp(), "resets_at": d.resets_at.timestamp()})
             log.info("Usage brake: hold starts, weekly at %.0f%%, reserve %d%%, lifts %s",
                      d.week_pct, reserve, d.lifts_at.isoformat())
     elif not d.holding and started:
-        if await post(end_notice(d, started if isinstance(started, dict) else {})):
-            _save(store, notified=None)
+        said = end_notice(d, started if isinstance(started, dict) else {})
+        notices.clear(store, "brake_on")
+        if await notices.tell(store, "brake_off", "week", said.partition(":** ")[2],
+                              happening=str(started), send=lambda: post(said)):
+            _save(store, notified=None, ended=_now().timestamp())
             log.info("Usage brake: hold ends (%s)", d.reason)
     return d
 

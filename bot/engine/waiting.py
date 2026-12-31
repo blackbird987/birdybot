@@ -105,6 +105,9 @@ _RANK |= {
     "late_wait": _RANK["open_items"] - 0.6,
     "owner_wait": _RANK["open_items"] - 0.5,
 }
+# And what the bot has to say that is not about a session (bot/engine/notices.py).
+NOTICE_OF = {"asks": "notice_ask", "wrong": "notice_wrong", "news": "notice_news"}
+_RANK |= {kind: _RANK["account"] + 0.2 * n for n, kind in enumerate(NOTICE_OF.values(), 1)}
 
 _NOT_A_TURN = NOT_A_TURN  # the app's server and chain_git read it here
 # A failed plan-check decision pauses its chain, which is the item that shows.
@@ -391,8 +394,9 @@ class _Ctx:
         return ref is not None and ref.session_id in self.running
 
     def out_of_inbox(self, item: WaitingItem) -> bool:
-        """Never for Discord, whose lists have no such limit."""
-        return (self.inbox_for is not None and item.since is not None
+        """Never for Discord, whose lists have no such limit, nor for what the bot
+        has to say itself, which goes by its own rules."""
+        return (item.kind not in NOTICE_OF.values() and self.inbox_for is not None and item.since is not None
                 and self.now - max(item.since, item.back_at or 0) > self.inbox_for)
 
     def dormant(self, repo: str | None) -> bool:

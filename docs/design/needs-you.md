@@ -85,11 +85,13 @@ failure: their parent's wave answers for them. Manual recovery still shows.
 ## In the own app
 
 The app reads the same items through its server and shows them in one list, for 2 days
-each. Three things differ, all in `bot/app_server/` and none of them here:
+each. Four things differ, all in `bot/app_server/` and none of them here:
 
 - It adds items this list does not have: a held start that asks when to go
   (`start_pick`), a wait that is past its time (`late_wait`) and one only the owner can
   end (`owner_wait`), from `resting.py`.
+- It has the notices ("Notices" below), as the kinds `notice_ask`, `notice_wrong` and
+  `notice_news`.
 - What goes on by itself is its group "Waiting" (`app-server.md`, "What a session's state
   is").
 - What can be done about an item comes from `offers.py`. An item is found again by its
@@ -110,6 +112,73 @@ when.
 - **Every item needs a `since` that stays the same while nothing happens**, and never the time
   of the look. A new reader gets a case in `KINDS` of `scripts/test_app_pings.py`, which fails
   without one. A deploy has none, and its key changes at every merge: its place is its project.
+
+## Notices: what the bot itself has to say
+
+`bot/engine/notices.py`. A schedule that failed, a new device, a deploy that broke: not about
+a session, and until 2026-12-31 only in Discord. They stand in the app above the Inbox
+("From the bot") and ping. The Ark, the Control Rooms and `/list attention` do not show them,
+because Discord has the message itself: they come in through `also=`.
+
+1. **Every sender calls `notices.tell`** (or `keep` right before a send that can't be handed
+   over). It keeps the notice first, with no await and before anybody asks for a lobby, and then
+   does the send as it was. `scripts/test_notices.py` finds a new way into The Ark in the code
+   and fails until it has a notice or a line in `ALLOWED` with the reason.
+2. **A key is the kind and the subject.** The same again raises the count. `since`, which pings
+   go by, moves only when it got worse or after "Got it". A state that ends and comes back
+   within 6 hours keeps its old moment, so what flaps pings once.
+3. **A happening told twice is one**: a sender that tries again until Discord took it gives an id.
+4. **A state goes by itself, an event with "Got it" or after 14 days.** A state is looked at
+   again at every start (`look_again`), because an older version or a stop can have skipped the
+   end of it. `protection` waits for its own check, a minute after the start.
+5. **At most 50 stand.** The oldest events that ask nothing go first, then the oldest that
+   do. A state never goes for its age.
+6. **"Got it" carries what was shown** (`stamp`). For an event that includes the count, so one
+   that happened again meanwhile stays.
+7. **Not by the device it is about.** `device` can't be cleared by the device that came in, nor
+   by the one whose code let it in: a lost phone would silence its own alarm. With only one phone
+   paired that leaves `/app devices` in Discord, which counts as seen, or the 14 days.
+8. **Texts are a stranger's**: plain, one line, redacted before they are cut. A ping has fixed
+   words for the kind and the name of the project or monitor, never the text: a locked phone
+   shows it.
+9. **Losing them by going back a version is fine**, losing anything else is not. So it is an extra
+   key next to `forum_projects` (finding `2026-12-30-an-older-version-drops-what-it-does-not-know`).
+
+"asks" is amber, "wrong" has a red icon, "news" is neutral.
+
+| Kind | Who says it | Group | Sort | Pings | Goes also by |
+|---|---|---|---|---|---|
+| `protection` | `resource_alerts.check_and_report` | asks | state | always | all three checks are measured and well |
+| `guest` | `bot._apply_guest_role` | asks | event | always, also in quiet hours |  |
+| `guest_open` | the same, without the role | asks | event | always, also in quiet hours | the guest has the role |
+| `code` | `AppServer._code_made` | asks | event | always | the device that came in with it |
+| `device` | `AppServer._paired` | asks | event | always, also in quiet hours | that device is forgotten, or `/app devices` in Discord |
+| `schedule_failed` | `app._tell_schedule_result` | wrong | event | always | its next good run, a pause or a delete |
+| `update_failed` | `auto_update_loop` | wrong | state | always | an update that worked, or nothing to update |
+| `restart_refused` | `RestartCheck._tell` | wrong | state | always | the next check that passes, or any start |
+| `older_version` | `post_way_back_notice` | wrong | state | always | a start of the version in the checkout |
+| `state_copy` | `post_state_notice` | wrong | event | always |  |
+| `monitor_down` | `MonitorService._refresh_one` | wrong | state | always | its next good look, or the monitor goes |
+| `monitor_level` | the same, attention went up | wrong | state | always | attention goes down, or the monitor goes |
+| `not_delivered` | `orchestrator._notify_ark_undelivered` | wrong | event | always |  |
+| `out_of_memory` | `post_oom_notice` | wrong | event | always |  |
+| `log_finding` | `log_triage._post_finding`, from medium up | wrong | event | always |  |
+| `key_seen` | `secret_scan`, for a run without a thread | wrong | event | always |  |
+| `test_message` | `bot._report_unarmed_test_webhook` | wrong | event | always |  |
+| `deploy_failed` | `execute_deploy` and the check after it | wrong | event | always | the next good deploy |
+| `fix_gave_up` | `auto_fix.spawn_fix_session`, no tries left | wrong | event | always |  |
+| `schedule_news` | `app._tell_schedule_result` | news | event | if the device wants all |  |
+| `was_away` | `boot_recovery.tell_was_away` | news | event | if the device wants all |  |
+| `updated` | `auto_update.finish_update` | news | event | if the device wants all |  |
+| `brake_on` | `usage_brake.tick` | news | state | if the device wants all | the brake ends |
+| `brake_off` | `usage_brake.tick` | news | event | if the device wants all | the brake starts again |
+| `fix_held` | `auto_fix.spawn_fix_session` | news | event | if the device wants all |  |
+| `login_back` | `auth_sync.tell_restored` | news | event | if the device wants all |  |
+| `prompt_review` | `prompt_review._post_outcome`, only with a proposal | news | event | if the device wants all | your yes or no in Discord |
+
+Not in the table: what has an item of its own (an update to approve, an account to sign in,
+a question from the other machine), and a restart that was asked for. `was_away` and the last
+word of an auto-fix (`fix_gave_up`) are in the app only: Discord has cards for the same.
 
 ## Snooze: rules that must not drift
 
