@@ -1,5 +1,10 @@
 # Runtime data
 data/
+# A database is somebody's conversations, wherever it was put for a moment.
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 
 # Environment
 .env

@@ -99,8 +99,14 @@ def _ends_answer(message: Any) -> bool:
 
 def _runs_on(message: Any, following: Any) -> bool:
     """Whether the second one is where a long text went on."""
-    first_line = following.content.partition("\n")[0]
-    return len(message.content) + len(first_line) >= _FULL
+    return _lengths(message)[0] + _lengths(following)[1] >= _FULL
+
+
+def _lengths(message: Any) -> tuple[int, int]:
+    """Of the text and of its first line, as they were sent. A stored message has
+    them with it when a key was taken out, since that makes a text shorter."""
+    kept = getattr(message, "lengths", None)
+    return kept or (len(message.content), len(message.content.partition("\n")[0]))
 
 
 def _together(first: Any, second: Any, mine: Callable[[Any], bool]) -> bool:
