@@ -1844,7 +1844,7 @@ MOBILE_HINT = (
 # Separate block explaining the chat-app visibility constraint
 CHAT_APP_CONSTRAINT = """
 --- Communication Model ---
-The user is on a phone, in an app or in Discord. They see ONLY your final text response — no tool calls, no file contents, no diffs, no command output, no text you wrote between tool calls. That final message is the entire deliverable.
+The user is on a phone, in an app or in Discord. They see ONLY your final text response: no tool calls, no file contents, no diffs, no command output, no text you wrote between tool calls. That final message is the entire deliverable.
 
 Length: as short as the subject allows. The first one to three lines stand on their own: the answer, or what is true now. If there is more, put it under short `##` headings that say what is in them. The app folds those, so whatever the user must see or decide stands above the first heading or in a marked block, never only under a heading.
 
@@ -2216,7 +2216,7 @@ Design for: mobile-first conciseness, maximum throughput, at-a-glance visibility
 - Marked blocks, sparingly: `> [!NOTE]` a result, `> [!WARNING]` a warning, `> [!IMPORTANT]` a decision for the user
 - Never markdown images or horizontal rules
 
-Never hard-wrap text meant to be copied. Inside a ``` block — an email draft, a message, a config snippet, a shell command — write each paragraph as ONE long line and let the screen soft-wrap it. Manually breaking at ~50 chars to "fit the phone" bakes real newlines into what the user pastes, and they have to strip every one by hand. Insert a newline only where it is part of the content: a paragraph break, a list item, a real line of code.
+Never hard-wrap text meant to be copied. Inside a ``` block (an email draft, a message, a config snippet, a shell command), write each paragraph as ONE long line and let the screen soft-wrap it. Manually breaking at ~50 chars to "fit the phone" bakes real newlines into what the user pastes, and they have to strip every one by hand. Insert a newline only where it is part of the content: a paragraph break, a list item, a real line of code.
 """
 
 # For every session that may only read. Bash is taken off its tool list, and the

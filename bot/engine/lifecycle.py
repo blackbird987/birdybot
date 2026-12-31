@@ -337,15 +337,15 @@ _ORIGIN_LABEL_OVERRIDES: dict[InstanceOrigin, str] = {
 # for real. The quoted-prefix guards in those parsers do not save us: an
 # example indented inside a fence starts with whitespace, not a backtick.
 #
-# TL;DR, and its neighbours in TELLS_BACK, are here for the weaker version of the same reason, and for a stronger
-# one of their own. The weaker: a recap of the work that just built the /watch or
-# /spawn handling is a turn with those literal examples fresh in its context,
-# being asked to restate them. The stronger: this is the one origin whose whole
-# contract is "explain, do no work, ask nothing, change nothing", so a directive
-# from it is incoherent no matter how it got there, and there is nothing to lose
-# by refusing to honour one. The prompt forbids it too, but a brief is a soft
-# guard and this is the hard one, the same split the prompt review draws between
-# its brief and EDITABLE_CLASSES.
+# TL;DR, and its neighbours in TELLS_BACK, are here for the weaker version of
+# the same reason, and for a stronger one of their own. The weaker: a recap of
+# the work that just built the /watch or /spawn handling is a turn with those
+# literal examples fresh in its context, being asked to restate them. The
+# stronger: these are the origins whose whole contract is "explain, do no work,
+# ask nothing, change nothing", so a directive from one is incoherent no matter
+# how it got there, and there is nothing to lose by refusing to honour one. The
+# prompt forbids it too, but a brief is a soft guard and this is the hard one,
+# the same split the prompt review draws between its brief and EDITABLE_CLASSES.
 #
 # The judge and the step-back are here because their whole input is quoted text:
 # the owner's messages, a diff, commit subjects. Nothing in it may be dispatched.

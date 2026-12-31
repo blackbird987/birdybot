@@ -365,17 +365,7 @@ export function createOutbox(
   const listeners = new Set<() => void>();
   /** What `of` gave, until something changes. */
   const shown = new Map<string, readonly Unsent[]>();
-  /** The same for `draftClips`. */
-  const drafted = new Map<string, readonly Clip[]>();
-  /** For `draftPictures`. */
-  const attached = new Map<string, readonly Picture[]>();
-  /** For `draftFiles`. */
-  const enclosed = new Map<string, readonly Attached[]>();
   const adding = new Map<string, Adding>();
-  /** For `draftRemarks`. */
-  const remarked = new Map<string, Remarks | null>();
-  /** And for `draftSettings`. */
-  const chosen = new Map<string, ChosenSettings>();
   const backs = new Map<string, number>();
   /** Messages this page is waiting for an answer about. */
   const inFlight = new Set<string>();
@@ -389,6 +379,38 @@ export function createOutbox(
     onItsWay = null;
     for (const listener of listeners) listener();
   };
+  /** One kind of thing that waits in the field, by where it goes. `read` takes what is stored, and gives nothing for what it can't use. */
+  function draftOf<T>(prefix: string, read: (value: unknown) => T, isEmpty: (value: T) => boolean) {
+    /** What `get` gave, until something changes. */
+    const given = new Map<string, T>();
+    // From storage every time: another tab can have changed it.
+    const load = (to: string): T => read(parse(storage.read(prefix + to)));
+    const put = (to: string, value: T) => {
+      storage.write(prefix + to, isEmpty(value) ? null : JSON.stringify(value));
+      given.delete(to);
+      tell();
+    };
+    return {
+      prefix,
+      load,
+      put,
+      change: (to: string, next: (value: T) => T) => put(to, next(load(to))),
+      /** The same object every time, for as long as nothing changes. */
+      get(to: string): T {
+        if (!given.has(to)) given.set(to, load(to));
+        return given.get(to) as T;
+      },
+      all: (): T[] => storage.under(prefix).map(load),
+      forget: () => given.clear(),
+    };
+  }
+  const none = (list: readonly unknown[]) => list.length === 0;
+  const clipDraft = draftOf(DRAFT_CLIPS, clipsIn, none);
+  const pictureDraft = draftOf(DRAFT_PICTURES, picturesIn, none);
+  const fileDraft = draftOf(DRAFT_FILES, filesIn, none);
+  const remarkDraft = draftOf(DRAFT_REMARKS, remarksIn, (remarks) => !remarks?.items.length);
+  const settingDraft = draftOf(DRAFT_SETTINGS, settingsIn, (settings) => Object.keys(settings).length === 0);
+  const drafts = [clipDraft, pictureDraft, fileDraft, remarkDraft, settingDraft];
   const went = (sent: OnItsWay) => {
     for (const [id, { at }] of taken) if (at !== null && sent.at !== null && sent.at - at > COUNTS_FOR) taken.delete(id);
     taken.set(sent.threadId, sent);
@@ -474,47 +496,16 @@ export function createOutbox(
   window.addEventListener("pagehide", () => lease(0));
 
   window.addEventListener("storage", ({ key }) => {
-    const ours = [UNSENT, DRAFT_CLIPS, DRAFT_PICTURES, DRAFT_FILES, DRAFT_REMARKS, DRAFT_SETTINGS];
+    const ours = [UNSENT, ...drafts.map(({ prefix }) => prefix)];
     if (key !== null && !ours.some((prefix) => key.startsWith(prefix))) return;
     shown.clear();
-    drafted.clear();
-    attached.clear();
-    enclosed.clear();
-    remarked.clear();
-    chosen.clear();
+    for (const draft of drafts) draft.forget();
     tell();
   });
 
-  const loadClips = (to: string) => clipsIn(parse(storage.read(DRAFT_CLIPS + to)));
-  const changeClips = (to: string, next: (clips: Clip[]) => Clip[]) => {
-    const clips = next(loadClips(to));
-    storage.write(DRAFT_CLIPS + to, clips.length > 0 ? JSON.stringify(clips) : null);
-    drafted.delete(to);
-    tell();
-  };
-  const loadPictures = (to: string) => picturesIn(parse(storage.read(DRAFT_PICTURES + to)));
-  const changePictures = (to: string, next: (pictures: Picture[]) => Picture[]) => {
-    const pictures = next(loadPictures(to));
-    storage.write(DRAFT_PICTURES + to, pictures.length > 0 ? JSON.stringify(pictures) : null);
-    attached.delete(to);
-    tell();
-  };
-  const loadFiles = (to: string) => filesIn(parse(storage.read(DRAFT_FILES + to)));
-  const changeFiles = (to: string, next: (files: Attached[]) => Attached[]) => {
-    const files = next(loadFiles(to));
-    storage.write(DRAFT_FILES + to, files.length > 0 ? JSON.stringify(files) : null);
-    enclosed.delete(to);
-    tell();
-  };
-  const loadRemarks = (to: string) => remarksIn(parse(storage.read(DRAFT_REMARKS + to)));
-  const changeRemarks = (to: string, next: Remarks | null) => {
-    storage.write(DRAFT_REMARKS + to, next && next.items.length > 0 ? JSON.stringify(next) : null);
-    remarked.delete(to);
-    tell();
-  };
   /** Gives whether it is there now. */
   function putRemark(to: string, answer: number, piece: Piece, said: Pick<Remark, "text" | "clip">): boolean {
-    const before = loadRemarks(to);
+    const before = remarkDraft.load(to);
     if (before && before.answer !== answer) return false;
     const items = before?.items ?? [];
     const was = items.find((one) => one.piece.from === piece.from);
@@ -522,7 +513,7 @@ export function createOutbox(
     const others = items.filter((one) => one !== was);
     const keeps = said.text.trim() !== "" || said.clip !== null;
     const now = keeps ? [...others, { id: was?.id ?? newId(), piece, ...said }] : others;
-    changeRemarks(to, { answer, items: now.sort((a, b) => a.piece.from - b.piece.from) });
+    remarkDraft.put(to, { answer, items: now.sort((a, b) => a.piece.from - b.piece.from) });
     if (was?.clip) void sounds.drop([was.clip.id]);
     return keeps;
   }
@@ -536,21 +527,21 @@ export function createOutbox(
   /** One at a time for the whole app: a large photo takes a lot of memory while it is open. */
   let line: Promise<void> = Promise.resolve();
   async function addPicture(to: string, file: File) {
-    if (loadPictures(to).length >= MAX_PICTURES) throw new NoPicture(FULL);
+    if (pictureDraft.load(to).length >= MAX_PICTURES) throw new NoPicture(FULL);
     const { data, width, height } = await prepare(file);
     const picture: Picture = { id: newId(), width, height, bytes: data.size };
-    changePictures(to, (pictures) => [...pictures, picture]);
+    pictureDraft.change(to, (pictures) => [...pictures, picture]);
     void photos.put(picture.id, data).then((stays) => {
-      if (!stays) changePictures(to, (all) => all.map((p) => (p.id === picture.id ? { ...p, fleeting: true } : p)));
+      if (!stays) pictureDraft.change(to, (all) => all.map((p) => (p.id === picture.id ? { ...p, fleeting: true } : p)));
     });
   }
   async function addFile(to: string, file: File, kind: FileKind) {
-    if (loadFiles(to).length >= MAX_FILES) throw new NoFile(FULL_OF_FILES);
+    if (fileDraft.load(to).length >= MAX_FILES) throw new NoFile(FULL_OF_FILES);
     const data = await take(file, kind);
     const one: Attached = { id: newId(), name: file.name, bytes: data.size };
-    changeFiles(to, (files) => [...files, one]);
+    fileDraft.change(to, (files) => [...files, one]);
     void papers.put(one.id, data).then((stays) => {
-      if (!stays) changeFiles(to, (all) => all.map((f) => (f.id === one.id ? { ...f, fleeting: true } : f)));
+      if (!stays) fileDraft.change(to, (all) => all.map((f) => (f.id === one.id ? { ...f, fleeting: true } : f)));
     });
   }
   /** A picture is made ready like every other, also when it was picked as a file. */
@@ -562,32 +553,26 @@ export function createOutbox(
       await addPicture(to, file);
     } catch (error) {
       // Nobody said that it is one, so that it can't be opened as one says nothing.
-      throw kinds.length > 0 && !kind && file.type === "" && loadPictures(to).length < MAX_PICTURES ? unknownKind(file) : error;
+      throw kinds.length > 0 && !kind && file.type === "" && pictureDraft.load(to).length < MAX_PICTURES ? unknownKind(file) : error;
     }
   }
-  const loadSettings = (to: string) => settingsIn(parse(storage.read(DRAFT_SETTINGS + to)));
-  const keepSettings = (to: string, settings: ChosenSettings) => {
-    storage.write(DRAFT_SETTINGS + to, Object.keys(settings).length > 0 ? JSON.stringify(settings) : null);
-    chosen.delete(to);
-    tell();
-  };
   // Of what was thrown away while its sound, its pictures or its files could not be.
   void sounds.sweep((id) =>
     [
-      ...storage.under(DRAFT_CLIPS).flatMap(loadClips),
-      ...storage.under(DRAFT_REMARKS).flatMap((to) => clipsOf(loadRemarks(to))),
+      ...clipDraft.all().flat(),
+      ...remarkDraft.all().flatMap(clipsOf),
       ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => (m.state === "sent" ? [] : allClips(m)))),
     ].some((clip) => clip.id === id),
   );
   void photos.sweep((id) =>
     [
-      ...storage.under(DRAFT_PICTURES).flatMap(loadPictures),
+      ...pictureDraft.all().flat(),
       ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => m.pictures)),
     ].some((picture) => picture.id === id),
   );
   void papers.sweep((id) =>
     [
-      ...storage.under(DRAFT_FILES).flatMap(loadFiles),
+      ...fileDraft.all().flat(),
       ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => (m.state === "sent" ? [] : m.files))),
     ].some((file) => file.id === id),
   );
@@ -863,18 +848,18 @@ export function createOutbox(
       ]),
     went,
     async send(to, { title, repo }, text, { interrupt = false, suggested = null } = {}) {
-      const [clips, pictures, files, settings] = [loadClips(to), loadPictures(to), loadFiles(to), loadSettings(to)];
-      const remarks = loadRemarks(to);
+      const [clips, pictures, files, settings] = [clipDraft.load(to), pictureDraft.load(to), fileDraft.load(to), settingDraft.load(to)];
+      const remarks = remarkDraft.load(to);
       sweep();
       // With remarks it is an answer of your own, also when these words were suggested.
       const from = remarks ? null : suggested;
       const sent = start(to, { title, repo, text, clips, pictures, files, remarks, settings, interrupt, suggested: from });
-      if (clips.length > 0) changeClips(to, () => []);
-      if (pictures.length > 0) changePictures(to, () => []);
-      if (files.length > 0) changeFiles(to, () => []);
-      if (remarks) changeRemarks(to, null);
+      if (clips.length > 0) clipDraft.put(to, []);
+      if (pictures.length > 0) pictureDraft.put(to, []);
+      if (files.length > 0) fileDraft.put(to, []);
+      if (remarks) remarkDraft.put(to, null);
       changeAdding(to, { notice: null });
-      if (Object.keys(settings).length > 0) keepSettings(to, {});
+      if (Object.keys(settings).length > 0) settingDraft.put(to, {});
       return sent;
     },
     async reword(to, { title, repo }, rewords, text) {
@@ -939,56 +924,40 @@ export function createOutbox(
       tell();
     },
     timesPutBack: (to) => backs.get(to) ?? 0,
-    draftClips(to) {
-      let clips = drafted.get(to);
-      if (!clips) drafted.set(to, (clips = loadClips(to)));
-      return clips;
-    },
+    draftClips: clipDraft.get,
     keepClip(to, sound, seconds) {
       const clip: Clip = { id: newId(), seconds, bytes: sound.size };
       // Named before it is stored, so no other tab takes it for one that nothing refers to.
-      changeClips(to, (clips) => [...clips, clip]);
+      clipDraft.change(to, (clips) => [...clips, clip]);
       void sounds.put(clip.id, sound).then((stays) => {
-        if (!stays) changeClips(to, (clips) => clips.map((c) => (c.id === clip.id ? { ...c, fleeting: true } : c)));
+        if (!stays) clipDraft.change(to, (clips) => clips.map((c) => (c.id === clip.id ? { ...c, fleeting: true } : c)));
       });
     },
     dropClip(to, clipId) {
-      changeClips(to, (clips) => clips.filter((clip) => clip.id !== clipId));
+      clipDraft.change(to, (clips) => clips.filter((clip) => clip.id !== clipId));
       void sounds.drop([clipId]);
     },
-    draftRemarks(to) {
-      let remarks = remarked.get(to);
-      if (remarks === undefined) remarked.set(to, (remarks = loadRemarks(to)));
-      return remarks;
-    },
+    draftRemarks: remarkDraft.get,
     remark: (to, answer, piece, text) => void putRemark(to, answer, piece, { text, clip: null }),
     remarkClip(to, answer, piece, sound, seconds) {
       const clip: Clip = { id: newId(), seconds, bytes: sound.size };
       if (!putRemark(to, answer, piece, { text: "", clip })) return;
       void sounds.put(clip.id, sound).then((stays) => {
-        const now = stays ? null : loadRemarks(to);
+        const now = stays ? null : remarkDraft.load(to);
         if (!now) return;
         const items = now.items.map((one): Remark => (one.clip?.id === clip.id ? { ...one, clip: { ...clip, fleeting: true } } : one));
-        changeRemarks(to, { ...now, items });
+        remarkDraft.put(to, { ...now, items });
       });
     },
     dropRemarks(to, piece) {
-      const before = loadRemarks(to);
+      const before = remarkDraft.load(to);
       if (!before) return;
       const gone = before.items.filter((one) => !piece || one.piece.from === piece.from);
-      changeRemarks(to, { ...before, items: before.items.filter((one) => !gone.includes(one)) });
+      remarkDraft.put(to, { ...before, items: before.items.filter((one) => !gone.includes(one)) });
       void sounds.drop(gone.flatMap((one) => one.clip?.id ?? []));
     },
-    draftPictures(to) {
-      let pictures = attached.get(to);
-      if (!pictures) attached.set(to, (pictures = loadPictures(to)));
-      return pictures;
-    },
-    draftFiles(to) {
-      let files = enclosed.get(to);
-      if (!files) enclosed.set(to, (files = loadFiles(to)));
-      return files;
-    },
+    draftPictures: pictureDraft.get,
+    draftFiles: fileDraft.get,
     add(to, files, kinds) {
       if (files.length === 0) return;
       changeAdding(to, { count: addingTo(to).count + files.length, notice: null });
@@ -1006,22 +975,18 @@ export function createOutbox(
     adding: addingTo,
     dropPicture(to, pictureId) {
       changeAdding(to, { notice: null });
-      changePictures(to, (pictures) => pictures.filter((picture) => picture.id !== pictureId));
+      pictureDraft.change(to, (pictures) => pictures.filter((picture) => picture.id !== pictureId));
       void photos.drop([pictureId]);
     },
     dropFile(to, fileId) {
       changeAdding(to, { notice: null });
-      changeFiles(to, (files) => files.filter((file) => file.id !== fileId));
+      fileDraft.change(to, (files) => files.filter((file) => file.id !== fileId));
       void papers.drop([fileId]);
     },
-    draftSettings(to) {
-      let settings = chosen.get(to);
-      if (!settings) chosen.set(to, (settings = loadSettings(to)));
-      return settings;
-    },
+    draftSettings: settingDraft.get,
     choose(to, setting, value) {
-      const { [setting]: _, ...others } = loadSettings(to);
-      keepSettings(to, value === null ? others : { ...others, [setting]: value });
+      const { [setting]: _, ...others } = settingDraft.load(to);
+      settingDraft.put(to, value === null ? others : { ...others, [setting]: value });
     },
     soundOf: (clipId) => sounds.get(clipId),
     pictureOf: (pictureId) => photos.get(pictureId),
