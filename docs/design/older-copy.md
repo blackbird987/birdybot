@@ -15,7 +15,8 @@ in it would come after everything newer (finding
 - `bot/discord/app_inbox.py`, `bot/app_server/older.py`: the app's road.
 - `scripts/event_log_purge.py`: takes something out of it.
 
-Harness: `scripts/test_older_copy.py`, and the purge in `scripts/test_event_log.py`.
+Harness: `scripts/test_older_copy.py`. What the purge does in the log is in
+`scripts/test_event_log.py`.
 
 ## Rules that must hold
 
@@ -127,6 +128,17 @@ covered again.
 It doesn't look at whether the bot itself is being limited. The bot's log has mostly
 limits on edits, which say nothing about reading, and a limit over everything hits
 the copier's own next request.
+
+## Taking something out
+
+`scripts/event_log_purge.py`, by hand and with the bot stopped (`event-log.md`,
+"Purge"). `--secret NAME` cleans the log and this copy in one run, titles too.
+`--message ID` empties one message here: for a key in a picture, or one split over two
+messages. Such a message is left out on both roads, also when its thread is read from
+Discord, and its picture isn't given any more.
+
+A new purge of this file has to keep what the marks promise: the row stays, with its
+ids, `purged` and an empty form. Without the row the next run would copy it again.
 
 ## When something goes wrong
 

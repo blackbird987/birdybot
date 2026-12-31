@@ -1,7 +1,8 @@
-"""Take the text of events out of the event log, for a key that got into it.
+"""Take a key that got in there out of the event log and the copy of the older conversations.
 
-    python scripts/event_log_purge.py --secret NAME    # every event that holds this stored secret
-    python scripts/event_log_purge.py --event 1234     # one event, by its id
+    python scripts/event_log_purge.py --secret NAME    # out of both, wherever this stored secret is
+    python scripts/event_log_purge.py --event 1234     # one event of the log, by its id
+    python scripts/event_log_purge.py --message 1234   # one message of the copy, by its id in Discord
 
     --yes    do not ask before removing
 
@@ -23,9 +24,16 @@ whose file holds the value is emptied like the others. A copy that no event name
 any more goes too. A key that is only visible in a picture, or in a file that is
 no text, is not found by name. Give the event's id for that one.
 
+In the copy of the older conversations (``older.db``) a message keeps only its ids
+and a mark, so it stays empty when that thread is copied again. The message in
+Discord itself has to be deleted there by hand as well. The two files can't be
+changed in one go: when the second fails after the first, this says so with exit 3,
+and running it again finishes it.
+
 Exit 0 done, 1 not confirmed, 2 refused (nothing changed), 3 something is left:
 read the message. Limits, and what else may hold a copy: the "Purge" section of
-docs/design/event-log.md. Harness: scripts/test_event_log.py.
+docs/design/event-log.md. Harness: scripts/test_event_log.py, and for the older
+conversations scripts/test_older_copy.py.
 """
 
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
@@ -38,6 +46,7 @@ import sqlite3
 import sys
 import time
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
@@ -68,14 +77,19 @@ FILES = "files"
 LISTED_IDS = 100    # ids named in the ``removed`` event; the count is always there
 SHOWN = 50          # lines printed before the question
 CHUNK = 1 << 20
+DISCORD_EPOCH_MS = 1420070400000
 
 CLOSING = """\
-Also check, because this only cleaned the event log:
+Also check, because this only cleaned what the bot keeps of the conversations:
+- Delete the message in Discord by hand. This does not, and Discord still shows it.
 - Revoke or replace the key anyway. The disk is btrfs, so old blocks and snapshots can outlive this.
 - A search index over the log, and the copy a phone keeps, need clearing too. A phone can hold a picture for a day, and a file it saved for good.
-- A key in a picture, or in a file that is no text, is not found by its name. If it was in a screenshot, run this again with --event for that one.
-- Not touched: the bot's logs, saved results, session transcripts, and Discord itself.
-- Do this before /secret forget, and before storing a new value under the same name. After that only --event can reach what is left."""
+- A key in a picture, or in a file that is no text, is not found by its name. If it was in a screenshot, run this again with --event for that one, or with --message for an older conversation.
+- Not touched: the bot's logs, its list of sessions with their names, saved results and session transcripts.
+- Do this before /secret forget, and before storing a new value under the same name. After that only --event and --message can reach what is left.
+- Keep the key stored until the older conversations are all copied (python scripts/older_copy.py state). Otherwise it may be copied in again."""
+NO_MESSAGE = ("The copy of the older conversations has no message with that id. If it is not copied yet, delete it "
+              "in Discord and it never gets in, or run older_copy.py first.")
 
 
 class Refused(Exception):
@@ -143,6 +157,28 @@ def _matches(conn: sqlite3.Connection, holds: Callable[[str], bool],
             for i in found]
 
 
+@dataclass(frozen=True)
+class _Older:
+    """What to empty in the copy of the older conversations."""
+    messages: list[tuple[int, int]]     # thread and id
+    titles: list[int]                   # threads
+
+    def __bool__(self) -> bool:
+        return bool(self.messages or self.titles)
+
+
+def _older_matches(conn: sqlite3.Connection, holds: Callable[[str], bool], message: int | None) -> _Older:
+    if message is not None:
+        found = conn.execute("SELECT thread_id, id, purged FROM messages WHERE id = ?", (message,)).fetchall()
+        if not found:
+            raise Refused(NO_MESSAGE)
+        return _Older([(r["thread_id"], r["id"]) for r in found if not r["purged"]], [])
+    return _Older(
+        [(r["thread_id"], r["id"]) for r in conn.execute("SELECT thread_id, id, body FROM messages")
+         if holds(r["body"]) or any(map(holds, _strings(_parsed(r["body"]))))],
+        [r["id"] for r in conn.execute("SELECT id, title, project FROM threads") if holds(r["title"]) or holds(r["project"])])
+
+
 def _forms(value: str) -> list[str]:
     """The value as it is, and as it looks inside JSON."""
     return list({value, json.dumps(value, ensure_ascii=False)[1:-1]})
@@ -192,10 +228,8 @@ def _refuse_if_running(db: Path, root: Path) -> None:
             "Killing the process is not enough, it is started again after 10 seconds.")
 
 
-def _open_alone(db: Path) -> sqlite3.Connection:
+def _open_alone(db: Path, knows: int, what: str) -> sqlite3.Connection:
     """The database with the exclusive lock, held until the connection closes."""
-    from bot.store.event_log import SCHEMA_VERSION
-
     conn = sqlite3.connect(f"file:{quote(str(db))}?mode=rw", uri=True,
                            isolation_level=None, timeout=2)
     try:
@@ -206,11 +240,11 @@ def _open_alone(db: Path) -> sqlite3.Connection:
         conn.execute("BEGIN EXCLUSIVE")
         conn.execute("COMMIT")
         version = conn.execute("PRAGMA user_version").fetchone()[0]
-        if version != SCHEMA_VERSION:
-            raise Refused(f"The log has schema {version}, this script knows {SCHEMA_VERSION}.")
+        if version != knows:
+            raise Refused(f"{what} has schema {version}, this script knows {knows}. Nothing was changed.")
     except sqlite3.Error as e:
         conn.close()
-        raise Refused(f"Could not get the log to itself ({e}). Is something else reading it?") from None
+        raise Refused(f"{what}: could not get the file to itself ({e}). Is something else reading it? Nothing was changed.") from None
     except BaseException:
         conn.close()
         raise
@@ -261,6 +295,19 @@ def _empty_rows(conn: sqlite3.Connection, ids: list[int], holds: Callable[[str],
     return gone
 
 
+def _empty_older(conn: sqlite3.Connection, found: _Older) -> None:
+    """All of it or none. The rows stay, so copying again does not bring them back."""
+    conn.execute("BEGIN EXCLUSIVE")
+    try:
+        conn.executemany("UPDATE messages SET body = '{}', purged = 1 WHERE thread_id = ? AND id = ?", found.messages)
+        conn.executemany("UPDATE threads SET title = '', project = '' WHERE id = ?", [(id_,) for id_ in found.titles])
+        conn.execute("COMMIT")
+    except BaseException:
+        with contextlib.suppress(sqlite3.Error):
+            conn.execute("ROLLBACK")
+        raise
+
+
 def _rewrite_file(conn: sqlite3.Connection) -> None:
     """Leave no old page behind: not in the WAL, not in the free space."""
     for statement in ("PRAGMA wal_checkpoint(TRUNCATE)", "VACUUM", "PRAGMA wal_checkpoint(TRUNCATE)"):
@@ -291,51 +338,125 @@ def _secret_value(name: str) -> str:
 
 def _confirmed(ask: Callable[[str], str]) -> bool:
     try:
-        return ask("Remove the text of these events for good? Type yes: ").strip().lower() == "yes"
+        return ask("Remove the text of these for good? Type yes: ").strip().lower() == "yes"
     except (EOFError, KeyboardInterrupt):
         print()
         return False
 
 
-def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: bool,
+def _show(what: str, lines: list[str]) -> None:
+    print(f"{len(lines)} {what} to empty")
+    for line in lines[:SHOWN]:
+        print(f"  {line}")
+    if len(lines) > SHOWN:
+        print(f"  and {len(lines) - SHOWN} more")
+
+
+def _when(ts: float) -> str:
+    return datetime.fromtimestamp(ts).strftime("%Y-%m-%d %H:%M")
+
+
+def _not_copied(data: Path, threads: dict) -> str:
+    """A key that nobody knows any more is not recognised when they are copied."""
+    import older_copy
+
+    try:
+        found = older_copy.count(threads, older_copy.known(older_copy.read_state(data), data))
+    except (older_copy.Refused, older_copy.Stopped):
+        return "How many older conversations are not copied yet could not be told. Keep the key stored until they all are."
+    left = found["not done"] + found["failed"]
+    return f"{left} older conversation(s) are not copied yet. Keep the key stored until they are, or it can get in then." if left else ""
+
+
+def _purge(db: Path, root: Path, secret: str | None, event: int | None, message: int | None, yes: bool,
            ask: Callable[[str], str]) -> int:
-    if not db.exists():
+    from bot.store import event_log, older_store
+
+    older = db.with_name(older_store.path().name)
+    if message is None and not db.exists():
         raise Refused(f"There is no event log at {db}.")
+    if message is not None and not older.exists():
+        raise Refused(NO_MESSAGE)
     _refuse_if_running(db, root)
     value = _secret_value(secret) if secret is not None else None
     holds = _matcher(_forms(value)) if value is not None else lambda _text: False
 
-    with contextlib.closing(_open_alone(db)) as conn:
+    with contextlib.ExitStack() as held:
+        # Everything that can refuse comes first, for both files.
+        log = old = None
+        if event is None:
+            try:
+                held.enter_context(older_store.only_one(db.with_name(older_store.lock_path().name)))
+            except older_store.InUse:
+                raise Refused("The older conversations are being copied. Stop that first, or wait until it is done. "
+                              "Nothing was changed.") from None
+        if message is None:
+            log = held.enter_context(contextlib.closing(_open_alone(db, event_log.SCHEMA_VERSION, "The log")))
+        if event is None and older.exists():
+            old = held.enter_context(contextlib.closing(
+                _open_alone(older, older_store.SCHEMA_VERSION, "The copy of the older conversations")))
+        rows, said = [], _Older([], [])
         try:
-            files = _files_that_hold(db.parent / FILES, value) if value is not None else frozenset()
-            rows = _matches(conn, holds, event, files)
-            print(f"{len(rows)} event(s) to empty")
-            for r in rows[:SHOWN]:
-                when = datetime.fromtimestamp(r["ts"]).strftime("%Y-%m-%d %H:%M")
-                print(f"  #{r['id']}  {when}  {r['kind']}  thread {r['thread_id'] or '-'}")
-            if len(rows) > SHOWN:
-                print(f"  and {len(rows) - SHOWN} more")
-            if rows and not yes and not _confirmed(ask):
-                print("Nothing was changed.")
-                return DECLINED
-            conn.execute("PRAGMA secure_delete = ON")
-            if rows:
-                gone = _empty_rows(conn, [r["id"] for r in rows], holds, secret, db.parent)
-                if gone:
-                    print(f"{gone} picture(s) or file(s) removed")
+            if log is not None:
+                files = _files_that_hold(db.parent / FILES, value) if value is not None else frozenset()
+                rows = _matches(log, holds, event, files)
+            if old is not None:
+                said = _older_matches(old, holds, message)
         except sqlite3.Error as e:
-            raise Refused(f"The log could not be changed ({e}). No text was removed.") from None
+            raise Refused(f"One of the files can't be read ({e}). Nothing was changed.") from None
         except OSError as e:
-            raise Refused(f"A picture or file could not be read or removed ({type(e).__name__}). "
+            raise Refused(f"A picture or file could not be read ({type(e).__name__}). "
                           "No text was removed. Run this again.") from None
+        if log is not None:
+            _show("event(s)", [f"#{r['id']}  {_when(r['ts'])}  {r['kind']}  thread {r['thread_id'] or '-'}" for r in rows])
+        if old is not None:
+            _show("message(s) of older conversations",
+                  [f"{id_}  {_when(((id_ >> 22) + DISCORD_EPOCH_MS) / 1000)}  thread {thread}" for thread, id_ in said.messages])
+            if said.titles:
+                _show("title(s) of older conversations", [f"thread {id_}" for id_ in said.titles])
+        elif event is None:
+            print("There is no copy of the older conversations.")
+        if (rows or said) and not yes and not _confirmed(ask):
+            print("Nothing was changed.")
+            return DECLINED
+
+        if log is not None:
+            try:
+                log.execute("PRAGMA secure_delete = ON")
+                if rows and (gone := _empty_rows(log, [r["id"] for r in rows], holds, secret, db.parent)):
+                    print(f"{gone} picture(s) or file(s) removed")
+            except sqlite3.Error as e:
+                raise Refused(f"The log could not be changed ({e}). No text was removed.") from None
+            except OSError as e:
+                raise Refused(f"A picture or file could not be removed ({type(e).__name__}). "
+                              "No text was removed. Run this again.") from None
+        if old is not None:
+            try:
+                old.execute("PRAGMA secure_delete = ON")
+                if said:
+                    _empty_older(old, said)
+            except sqlite3.Error as e:
+                if not rows:
+                    raise Refused(f"The copy of the older conversations could not be changed ({e}). "
+                                  "No text was removed.") from None
+                print(f"NOT clean: the events are emptied, but the copy of the older conversations is not ({e}). "
+                      "Run this again.", file=sys.stderr)
+                return LEFT_OVER
+        left = 0
         try:
             # With nothing to empty as well: that finishes an interrupted run.
-            _rewrite_file(conn)
-            left = len(_matches(conn, holds, event))
+            if log is not None:
+                _rewrite_file(log)
+                left += len(_matches(log, holds, event))
+            if old is not None:
+                _rewrite_file(old)
+                again = _older_matches(old, holds, message)
+                left += len(again.messages) + len(again.titles)
         except sqlite3.Error as e:
-            print(f"The events are emptied, but the file still holds old copies ({e}). "
+            print(f"The text is emptied, but a file still holds old copies ({e}). "
                   "Run this again.", file=sys.stderr)
             return LEFT_OVER
+        threads = older_store._threads(old) if old is not None else {}
     if value is not None and (alone := _files_that_hold(db.parent / FILES, value)):
         # Its event was emptied before, or was never written.
         for path in (db.parent / FILES).iterdir():
@@ -347,23 +468,24 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, yes: boo
         print("A copy of a file could not be removed." if stayed else
               f"{len(alone)} file(s) that belong to no event removed")
     # Only now: opening and closing the file by hand drops SQLite's lock on it.
-    files = _found_in_files(db, value) if value is not None else []
+    files = _found_in_files(db, value) + _found_in_files(older, value) if value is not None else []
     if left or files:
-        where = ", ".join(files) or "the events"
+        where = ", ".join(files) or "the events or the older conversations"
         print(f"NOT clean: something is still in {where}. The key may be split over two "
               "pages or events, or sit in a field this does not empty.", file=sys.stderr)
         return LEFT_OVER
-    print("Done. The events are empty" + (
-        " and the raw files no longer hold the value." if value is not None else "."))
+    print("Done. " + ("The text is gone" if value is None else "The text is gone, and the raw files no longer hold the value") + ".")
+    if value is not None and (more := _not_copied(db.parent, threads)):
+        print(more)
     print(CLOSING)
     return DONE
 
 
 def run(db: Path, root: Path, *, secret: str | None = None, event: int | None = None,
-        yes: bool = False, ask: Callable[[str], str] = input) -> int:
-    """Purge the log at ``db``. ``root`` is the install the bot would run from."""
+        message: int | None = None, yes: bool = False, ask: Callable[[str], str] = input) -> int:
+    """Purge the log at ``db``, and the copy of the older conversations next to it. ``root`` is the install the bot would run from."""
     try:
-        return _purge(db, root, secret, event, yes, ask)
+        return _purge(db, root, secret, event, message, yes, ask)
     except Refused as e:
         print(e, file=sys.stderr)
         return REFUSED
@@ -373,24 +495,25 @@ class _Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         """argparse quotes what it did not understand, and that may be a key."""
         self.print_usage(sys.stderr)
-        self.exit(REFUSED, "Give either --secret NAME or --event ID (a number), and nothing else.\n")
+        self.exit(REFUSED, "Give one of --secret NAME, --event ID or --message ID (a number), and nothing else.\n")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = _Parser(
-        description="Take the text of events out of the bot's event log. Only with the bot stopped.",
+        description="Take the text of events and older messages out of what the bot keeps. Only with the bot stopped.",
         epilog="No option takes a secret's value: store it first and give its name.",
         allow_abbrev=False)
     which = parser.add_mutually_exclusive_group(required=True)
     which.add_argument("--secret", metavar="NAME", help="the name of a stored secret, never its value")
     which.add_argument("--event", metavar="ID", type=int, help="the id of one event")
+    which.add_argument("--message", metavar="ID", type=int, help="the id in Discord of one message of an older conversation")
     parser.add_argument("--yes", action="store_true", help="do not ask before removing")
     args = parser.parse_args(argv)
 
     root = install_root(_SCRIPT_ROOT)
     db = install_data_dir(root) / "events.db"
     os.chdir(root)
-    return run(db, root, secret=args.secret, event=args.event, yes=args.yes)
+    return run(db, root, secret=args.secret, event=args.event, message=args.message, yes=args.yes)
 
 
 if __name__ == "__main__":

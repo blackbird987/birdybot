@@ -2125,9 +2125,9 @@ def test_purge() -> None:
         return code
 
     check(command("--secret", "PLAIN") == purge.REFUSED and "no event log" in SAID[-1], "it looks in the bot's data folder")
-    for argv in ([], [PLAIN], ["--event", PLAIN], ["--secret", "A", "--event", "1"], ["--secret", "PLAIN", PLAIN],
+    for argv in ([], [PLAIN], ["--event", PLAIN], ["--secret", "A", "--event", "1"], ["--event", "1", "--message", "1"], ["--message", PLAIN], ["--secret", "PLAIN", PLAIN],
                  [f"--value={PLAIN}"]):
-        check(command(*argv) == purge.REFUSED and "--secret NAME or --event ID" in SAID[-1],
+        check(command(*argv) == purge.REFUSED and "--secret NAME, --event ID or --message ID" in SAID[-1],
               f"refused: {len(argv)} argument(s)", SAID[-1])
     check(command("--help") == 0 and "No option takes a secret's value" in SAID[-1], "the help says there is no such option")
     shown = "\n".join(SAID)

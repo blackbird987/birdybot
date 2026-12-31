@@ -15,7 +15,8 @@ Why a log of its own and not a mirror of what goes to Discord:
 - `bot/store/file_store.py`: the same for every other file the bot sends ("Files").
   `bot/store/event_copies.py` is what both stores share: names, writing, removing.
 - `scripts/event_log.py`: read it (`thread`, `stats`, `check`).
-- `scripts/event_log_purge.py`: take a leaked key out of it, by hand ("Purge").
+- `scripts/event_log_purge.py`: take a leaked key out of it, by hand ("Purge"), and out of the
+  copy of the older conversations.
 - `bot/engine/live_state.py`: not the log, but its counterpart in memory: what
   runs right now ("Live state"). Harness: `scripts/test_live_state.py`.
 - `scripts/test_event_log.py`: the harness. The file being out of reach for a
@@ -237,9 +238,22 @@ The filter can miss a key. `scripts/event_log_purge.py` takes it out again:
 
 ```bash
 systemctl --user stop claude-bot.service
-python scripts/event_log_purge.py --secret NAME   # or --event ID
+python scripts/event_log_purge.py --secret NAME   # or --event ID, or --message ID
 systemctl --user start claude-bot.service
 ```
+
+- **`--secret` cleans two files**: this log, and the copy of the older conversations
+  (`older.db`, `older-copy.md`). `--event` is about the log only. `--message` empties one
+  message of the copy only, by its id in Discord.
+- **Everything that can refuse comes first, for both files**: the bot runs, the older
+  conversations are being copied, one of the files is in use, damaged or newer. Then
+  nothing was changed in either.
+- **The two can't be changed in one go.** When the second fails after the first, it says
+  which one is not clean, with exit 3. Running it again finishes it.
+- **It says how many older conversations are not copied yet.** Until they are, the key has
+  to stay stored, or the filter doesn't know it when they are copied.
+- **The message in Discord has to be deleted by hand.** Discord still shows it, and so does
+  the app for a message it reads from there.
 
 - **By name, never by value.** A value on a command line ends up in the shell
   history and the process list. Store the key first. No value is printed, and a
@@ -260,12 +274,12 @@ systemctl --user start claude-bot.service
 
 Limits:
 
-- `--secret` does not find a key that is split over two events. Use `--event`
-  on both.
+- `--secret` does not find a key that is split over two events or messages. Use `--event`
+  or `--message` on both.
 - `--secret` does not find a key that is only visible in a picture, or that sits packed in a
-  PDF, a Word file or a zip. Use `--event`.
+  PDF, a Word file or a zip. Use `--event` or `--message`.
 - Run it before `/secret forget`, and before storing a new value under the same
-  name. After that only `--event` reaches the old one.
+  name. After that only `--event` and `--message` reach the old one.
 - A bot that starts during a purge cannot open the file, and runs without the
   log until its next restart.
 - The disk is btrfs: old blocks and snapshots can outlive the rewrite. Replace

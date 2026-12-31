@@ -2,8 +2,10 @@
 """Harness for the copy of the older conversations: ``data/older.db``.
 
 The file itself (``bot/store/older_store.py``), what is kept of a message
-(``bot/discord/older_form.py``) and the copier (``scripts/older_copy.py``). Discord is an invented one on this machine
-(``scripts/_older_world.py``), and nothing here opens a file of the owner's.
+(``bot/discord/older_form.py``), the copier (``scripts/older_copy.py``), the app that
+reads the copy, and taking a message out of it (``scripts/event_log_purge.py``).
+Discord is an invented one on this machine (``scripts/_older_world.py``), and
+nothing here opens a file of the owner's.
 
 Every name, word, key and id is invented. Run: ``python scripts/test_older_copy.py``
 Design note: ``docs/design/older-copy.md``.
@@ -38,6 +40,7 @@ from unittest.mock import AsyncMock
 
 import _older_world as world
 import discord
+import event_log_purge
 import older_copy
 from _older_world import FRIEND, ME, OWNER, as_discord, attachment, button, raw, thread_of
 
@@ -56,6 +59,7 @@ from bot.app_server.older import Older, Unreachable, id_at  # noqa: E402
 from bot.discord import older, older_form  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.platform.formatting import format_inline_meta_line  # noqa: E402
+from bot.store import event_log  # noqa: E402
 from bot.store import older_store as store  # noqa: E402
 from test_older_messages import run_of  # noqa: E402
 
@@ -93,6 +97,18 @@ def data_folder() -> Iterator[Path]:
         yield config.DATA_DIR
     finally:
         config.DATA_DIR = was
+
+
+@contextlib.contextmanager
+def patched(target: object, **values: object) -> Iterator[None]:
+    saved = {k: getattr(target, k) for k in values}
+    try:
+        for k, v in values.items():
+            setattr(target, k, v)
+        yield
+    finally:
+        for k, v in saved.items():
+            setattr(target, k, v)
 
 
 class Lines(logging.Handler):
@@ -969,6 +985,176 @@ def test_roads() -> None:
 HELD: list[sqlite3.Connection] = []
 
 
+# --- Taking something out ---
+
+
+def purge_(s: Scene, **kw) -> tuple[int, str]:  # noqa: ANN003
+    (s.folder / "state.json").write_text(json.dumps(s.state), encoding="utf-8")
+    said = io.StringIO()
+    with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+        code = event_log_purge.run(s.folder / "events.db", s.folder, **{"yes": True, **kw})
+    SAID.append(said.getvalue())
+    return code, said.getvalue()
+
+
+def files_of(s: Scene) -> dict[str, bytes]:
+    """The two files, with what is still beside them."""
+    return {f.name: f.read_bytes() for f in s.folder.iterdir() if ".db" in f.name}
+
+
+def test_purge() -> None:
+    print("\nTaking something out")
+    word, other = "lantern-" + "Quartz7741", "harbour-" + "Basalt3308"
+    vault.add(word, "LANTERN", "almanac")
+    vault.forget("LANTERN")
+    talk, plain = world.Talk(thread_of("one")), thread_of("101")
+    talk.fill(3)
+    leaks = [talk.add(OWNER, f"Use {word} for the gate."),
+             talk.add(ME, embeds=[{"type": "rich", "title": "Gate", "fields": [{"name": "Word", "value": word, "inline": True}]}]),
+             talk.add(FRIEND, "", attachments=[attachment(f"{word}.png", width=5, height=5)])]
+    shot = talk.add(FRIEND, "See the picture", attachments=[attachment("shot.png", width=5, height=5)])
+    talk.add(OWNER, f"And {other}.")
+    talk.fill(12)
+    threads = {talk.thread: talk.messages, plain: KINDS["101"]}
+    gone = [int(m["id"]) for m in leaks]
+
+    def with_event(s: Scene) -> None:
+        with contextlib.closing(sqlite3.connect(s.folder / "events.db")) as conn:
+            conn.execute(event_log._INSERT, (LOG_BEGAN + 5, "1", "message", "bot", "", None, None, f"it is {word}", "{}"))
+            conn.commit()
+
+    def title(s: Scene, text: str) -> None:
+        s.state["platform_state"]["discord"]["forum_projects"]["almanac"]["threads"][str(talk.thread)]["topic"] = text
+
+    def bodies(s: Scene) -> dict[int, tuple[str, int]]:
+        with store.reading(store.path()) as conn:
+            return {row[0]: tuple(row[1:]) for row in conn.execute("SELECT id, body, purged FROM messages")}
+
+    try:
+        with scene(threads) as s:
+            title(s, f"The gate {word}")
+            with_event(s)
+            s("run", "--limit", "1")
+            check(len(s.rows()) == 1 and s("run")[0] == 0, "copied")
+            was = bodies(s)
+            check(all(any(word.encode() in data for name, data in files_of(s).items() if name.startswith(start)) for start in ("events.db", "older.db")),
+                  "a word nobody knew is in both")
+            vault.add(word, "LANTERN", "almanac")
+            code, said = purge_(s, secret="LANTERN", yes=False, ask=lambda _q: "no")
+            check(code == 1 and bodies(s) == was and "1 event(s)" in said and "3 message(s)" in said and "1 title(s)" in said, "asked about once, with both", said)
+            code, said = purge_(s, secret="LANTERN", yes=False, ask=lambda _q: "yes")
+            now = bodies(s)
+            check(code == 0 and not any(word.encode() in data for data in files_of(s).values()), "by name: out of both files", said)
+            check({i for i, row in now.items() if row != was[i]} == set(gone) and all(now[i] == ("{}", 1) for i in gone), "only those are empty, and marked")
+            check(s.rows()[talk.thread].title == "" and s.rows()[talk.thread].messages == 12, "the title too")
+            check("not copied yet" not in said and "Delete the message in Discord by hand" in said, "and it says what is left to do", said)
+
+            # Discord still has it, and nobody knows the word any more.
+            vault.forget("LANTERN")
+            title(s, "The gate")
+            s("run", "--again")
+            drop = s.rows()[talk.thread]
+            check(bodies(s) == now and drop.title == "The gate" and not any(word.encode() in data for data in files_of(s).values()), "another copy does not bring it back")
+            road = Road(s)
+            copy = road.pages(talk.thread)
+            check(word not in str(copy) and len(words(copy)) == 9 and road.asked == 0, "not in the app, from the copy", copy)
+            check(not road.has(talk.thread, gone[2]) and road.picture(talk.thread, gone[2]) is None, "nor its picture")
+            check(road.has(talk.thread, int(shot["id"])) and road.picture(talk.thread, int(shot["id"])), "another picture is still there")
+
+            print("\n  One message")
+            code, said = purge_(s, message=int(shot["id"]))
+            check(code == 0 and bodies(s)[int(shot["id"])] == ("{}", 1) and sum(p for _, p in bodies(s).values()) == 4 and "event(s)" not in said, "the one, and nothing else", said)
+            check(not road.has(talk.thread, int(shot["id"])) and road.picture(talk.thread, int(shot["id"])) is None, "its picture is not given any more")
+            check(purge_(s, message=int(shot["id"]))[0] == 0, "again: nothing left to do")
+            files = files_of(s)
+            code, said = purge_(s, message=5)
+            check(code == 2 and "no message with that id" in said and files_of(s) == files, "one it does not have", said)
+            (s.folder / "events.db").rename(s.folder / "away")
+            check(purge_(s, message=int(talk.messages[0]["id"]))[0] == 0, "without the event log")
+            (s.folder / "away").rename(s.folder / "events.db")
+            with sqlite3.connect(store.path()) as conn:
+                conn.execute("UPDATE threads SET covered = NULL, state = 'failed'")
+            conn.close()
+            check(word not in str(road.pages(talk.thread)) and road.asked, "and from Discord neither, while Discord has it")
+
+        print("\n  Not everything is copied")
+        with scene(threads) as s:
+            vault.add(other, "HARBOUR", "almanac")
+            code, said = purge_(s, secret="HARBOUR")
+            check(code == 0 and "no copy of the older" in said and "2 older conversation(s) are not copied yet" in said and not store.path().exists(), "no copy at all: said, and fine", said)
+            s("run", "--limit", "1")
+            check("1 older conversation(s) are not copied yet" in purge_(s, secret="HARBOUR")[1], "one of them")
+            s("run")
+            check(other.encode() not in bytes_of(s.folder) and "not copied yet" not in purge_(s, secret="HARBOUR")[1], "copied while it is stored: it never gets in")
+            code, said = purge_(s, event=1)
+            check(code == 0 and "older conversations to empty" not in said, "an event is only in the log")
+            store.path().unlink()
+            check(purge_(s, message=5)[0] == 2 and not store.path().exists(), "a message, without a copy")
+            vault.forget("HARBOUR")
+
+        print("\n  Refused, and nothing changed")
+        with scene(threads) as s:
+            with_event(s)
+            s("run")
+            vault.add(word, "LANTERN", "almanac")
+            for f in ("events.db", "older.db"):     # as they lie there after a stop
+                with contextlib.closing(sqlite3.connect(s.folder / f)) as conn:
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+
+            def refused(label: str, says: str, **kw) -> None:  # noqa: ANN003
+                before = files_of(s)
+                code, said = purge_(s, **{"secret": "LANTERN", **kw})
+                check(code == 2 and says in said and files_of(s) == before, f"{label}: refused", (code, said))
+
+            with store.only_one(store.lock_path()):
+                refused("the copier is running", "being copied")
+                refused("the copier is running, one message", "being copied", secret=None, message=gone[0])
+                check(purge_(s, event=1, secret=None)[0] == 0, "an event does not mind it")
+            code, said = s("run", "--again")
+            check(code == 0, "and the copier can go on after a purge", said)
+            pid = s.folder / "bot.pid"
+            with patched(event_log_purge, is_process_alive=lambda _p: True, is_bot_process=lambda _p, _r: True):
+                pid.write_text("4242")
+                refused("the bot is running", "systemctl --user stop")
+                refused("the bot is running, one message", "systemctl --user stop", secret=None, message=gone[0])
+            pid.unlink()
+            for f in ("events.db", "older.db"):
+                file, good = s.folder / f, (s.folder / f).read_bytes()
+                with contextlib.closing(sqlite3.connect(file)) as conn:
+                    version = conn.execute("PRAGMA user_version").fetchone()[0]
+                    conn.execute("PRAGMA user_version = 99")
+                refused(f"{f} is newer", "has schema 99")
+                with contextlib.closing(sqlite3.connect(file)) as conn:
+                    conn.execute(f"PRAGMA user_version = {version}")
+                with contextlib.closing(sqlite3.connect(file)) as conn:
+                    conn.execute("BEGIN")
+                    conn.execute("SELECT count(*) FROM sqlite_master").fetchone()
+                    refused(f"{f} is being read", "to itself")
+                for side in ("-wal", "-shm"):
+                    Path(f"{file}{side}").unlink(missing_ok=True)
+                file.write_bytes(good[:100] + b"\x07" * (len(good) - 100))
+                refused(f"{f} is damaged", "Nothing was changed")
+                for side in ("-wal", "-shm"):
+                    Path(f"{file}{side}").unlink(missing_ok=True)
+                file.write_bytes(good)
+
+            print("\n  Between the two files")
+
+            def fails(*_a: object) -> None:
+                raise sqlite3.OperationalError("disk I/O error")
+
+            with patched(event_log_purge, _empty_older=fails):
+                refused("one message, and it can't be written", "No text was removed", secret=None, message=gone[0])
+                code, said = purge_(s, secret="LANTERN")
+            check(code == 3 and "the copy of the older conversations is not" in said and word in str(bodies(s)), "the second fails: it says which", (code, said))
+            code, said = purge_(s, secret="LANTERN")
+            check(code == 0 and "0 event(s)" in said and not any(word.encode() in data for data in files_of(s).values()), "running it again finishes it", said)
+    finally:
+        vault.forget("LANTERN")
+        vault.forget("HARBOUR")
+    check(not any(w in text for w in (word, other) for text in SAID), "neither word was ever printed")
+
+
 def test_never_the_real_one() -> None:
     print("\nNo harness opens the bot's own copy")
     here = Path(__file__).resolve().parent
@@ -980,7 +1166,7 @@ def test_never_the_real_one() -> None:
 
 def main() -> int:
     tests = (test_form, test_filter, test_store, test_bad_files, test_run, test_borders, test_stops, test_process,
-             test_answers, test_refused, test_only_reads, test_roads, test_never_the_real_one)
+             test_answers, test_refused, test_only_reads, test_roads, test_purge, test_never_the_real_one)
     for test in tests:
         try:
             test()
