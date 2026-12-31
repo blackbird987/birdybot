@@ -34,7 +34,7 @@ from bot.app_server.bot_settings import BotSelf, BotSettings, Newer, Restart
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
-    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, Folders, HoldChoice, NewProject, NotSent, PickFolder, PickRoot, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS, public_usage
@@ -410,6 +410,7 @@ class Postbox:
         self._acts: set[asyncio.Task] = set()
         self.works: tuple[str, ...] = ()       # what a restart would wait for
         self.restart_waits: Restart | None = None
+        self.new: list[NewProject] = []        # the projects that were added
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
         self.asked: list[tuple[str, FileRef | str]] = []        # each time it was asked
@@ -896,6 +897,47 @@ class Postbox:
             self._take("", client_id, "restart")
             now = self._stage.now - self._stage.ago()
             self.restart_waits = self.restart_waits or Restart("holding", now, now + HOUR)
+
+    # Two of them are in the project list as something else already.
+    FOLDERS = (("folder-1", "sail-loft", None, HOUR), ("folder-2", "harbour", None, 3 * HOUR),
+               ("folder-3", "mill", "mill", DAY), ("folder-4", "Rope Walk 2", None, 40 * DAY))
+
+    async def project_folders(self) -> Folders:
+        if self.stopped:
+            raise NotSent("unavailable")
+        mine = {n.folder: n.name for n in self.new}
+        return Folders((PickRoot("root-1", "Projects"),), tuple(
+            PickFolder(id_, name, "root-1", mine.get(id_, project), self._stage.now - ago)
+            for id_, name, project, ago in self.FOLDERS), True)
+
+    async def add_project(self, client_id: str, wanted: NewProject) -> str:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id not in self.taken:
+            store = self._stage.store
+            if wanted.name in store.list_repos():
+                raise NotSent("bad_request", f"That name is too close to a project you have: {wanted.name}. Pick another one.")
+            if wanted.name == "harbour" and not wanted.similar_ok:
+                raise NotSent("similar", "You already have harbor. Is this another project?")
+            self._take("", client_id, f"project {wanted.name}")
+            self.new.append(wanted)
+            self._stage.project(wanted.name)
+        return wanted.name
+
+    def _known(self, name: str) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if name not in self._stage.store.list_repos():
+            raise NotSent("not_found", "The bot does not have this project any more.")
+
+    async def hide_project(self, name: str, hidden: bool) -> None:
+        self._known(name)
+        self._stage.store.set_repo_dormant(name, hidden)
+
+    async def describe_project(self, name: str, text: str) -> None:
+        self._known(name)
+        own = text or "What the project says of itself."
+        self._stage.store.set_repo_description(name, own, "repo.json" if text else "CLAUDE.md", "", 0.0, "")
 
     async def accounts(self) -> Accounts:
         if self.stopped:

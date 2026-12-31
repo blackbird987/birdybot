@@ -5,7 +5,7 @@ import { useData, useLatest } from "../lib/data";
 import { ago } from "../lib/format";
 import { useKept, usePageMemory } from "../lib/pages";
 import { byRecent, QUIET_AFTER } from "../lib/project";
-import { repoHref } from "../lib/router";
+import { addHref, repoHref } from "../lib/router";
 import { entryOf } from "../lib/sessions";
 import { createStorage } from "../lib/storage";
 import { cn } from "../lib/utils";
@@ -244,7 +244,14 @@ export function Projects({ answer, home }: { answer: HomeResponse; home: HomeRes
   return (
     <>
       <Pinned home={home} />
-      <Section title="Projects" side={null}>
+      <Section
+        title="Projects"
+        side={
+          <a href={addHref()} className="-my-3 -me-2 inline-flex min-h-11 items-center px-2 font-semibold text-medium hover:text-foreground">
+            Add a project
+          </a>
+        }
+      >
         {home.repos.length === 0 && <Empty>No projects yet</Empty>}
         {rows(reposOf([...main, ...added]))}
         {behind.length > 0 && (

@@ -1201,7 +1201,7 @@ describe("starting a session in any project", () => {
     await home();
     fireEvent.click(screen.getByRole("button", { name: "New session" }));
     const sheet = within(screen.getByRole("dialog", { name: "New session" }));
-    const names = () => sheet.queryAllByRole("link").map((link) => link.textContent);
+    const names = () => within(sheet.getByRole("list")).queryAllByRole("link").map((link) => link.textContent);
     const { repos } = busyHome;
     expect(names()).toHaveLength(repos.length);
     const hiddenOnes = repos.filter((repo) => repo.hidden).map((repo) => repo.name);
@@ -1215,7 +1215,8 @@ describe("starting a session in any project", () => {
     expect(sheet.getByRole("status").textContent).toBe("No project has that in its name");
     fireEvent.change(search, { target: { value: "HARB" } });
     expect(names()).toEqual([BUSY_REPO]);
-    expect(sheet.getByRole("link").getAttribute("href")).toBe(NEW);
+    expect(sheet.getByRole("link", { name: BUSY_REPO }).getAttribute("href")).toBe(NEW);
+    expect(sheet.getByRole("link", { name: "Add a project" }).getAttribute("href")).toBe("#/add");
     fireEvent.submit(search.closest("form")!);
     await screen.findByRole("heading", { level: 1, name: "New session" });
     expect(window.location.hash).toBe(NEW);

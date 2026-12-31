@@ -240,6 +240,7 @@ export interface RepoPage extends ActiveSessions {
   deploy: RepoResponse["deploy"];
   live_page: RepoResponse["live_page"];
   settings: RepoResponse["settings"];
+  about: RepoResponse["about"];
   voice: boolean;
   files: RepoResponse["files"];
 }
@@ -278,6 +279,7 @@ export function repoPage(name: string): RepoPage | null {
     live_page: livePageCount(name),
     // One that the bot does not know any more, only what was done in it.
     settings: name === BLANK_REPO ? null : settings(),
+    about: name === BLANK_REPO ? null : { by_hand: name === "harbor", can_hide: name !== "kettle" },
     voice: true,
     files: fileKinds,
   };

@@ -2225,6 +2225,43 @@ async def test_settings_of_the_bot() -> None:
             check((await phone.post("settings/restart", {"id": "restart-00000002"}))[0] == 503, "a bot that is going down says so")
 
 
+async def test_projects() -> None:
+    print("\nProjects: adding one, hiding it and its description")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        async with serving(s, inbox=inbox, world_secs=0) as server:
+            stranger, phone = Phone(server), await paired(server)
+            wanted = {"id": "project-00000001", "name": "sail-loft", "folder": "folder-1"}
+            told = [("projects", wanted), ("repos/harbor/settings", {"hidden": True})]
+            check((await stranger.get("projects/folders"))[0] == 401
+                  and all([(await stranger.post(path, body))[0] == 401 for path, body in told]) and inbox.got == [],
+                  "only for a device that is let in")
+            status, found = await phone.get("projects/folders")
+            check(status == 200 and set(found) == {"roots", "folders", "github"} and str(s.folder) not in json.dumps(found),
+                  "what can be picked, and never where it is", found)
+            wrong = [{}, wanted | {"id": "short"}, wanted | {"name": ""}, wanted | {"name": 5}, wanted | {"folder": None},
+                     wanted | {"root": "root-1"}, wanted | {"github": True}, wanted | {"similar_ok": "yes"}, wanted | {"folder": 5}]
+            check([(await phone.post("projects", body))[0] for body in wrong] == [400] * len(wrong) and inbox.got == [], "nothing that is not whole")
+            check(await phone.post("projects", wanted) == (200, {"repo": "sail-loft"}), "added")
+            await phone.post("projects", wanted)
+            check(len(inbox.got) == 1, "the same tap adds one project", inbox.got)
+            status, no = await phone.post("projects", wanted | {"id": "project-00000002", "name": "harbour", "folder": "folder-2"})
+            check(status == 409 and no["error"]["code"] == "similar", "one that looks like another asks first", no)
+            status, _ = await phone.post("projects", {"id": "project-00000003", "name": "harbour", "root": "root-1", "similar_ok": True, "github": True})
+            check(status == 200 and inbox.new[-1].github and inbox.new[-1].root == "root-1", "and goes on after that", inbox.new[-1])
+
+            check(await phone.post("repos/harbor/settings", {"hidden": True}) == (200, {"done": True}), "hidden")
+            check((await phone.get("repos/harbor"))[1]["repo"]["hidden"], "which its page says")
+            await phone.post("repos/harbor/settings", {"description": "Berths and cranes."})
+            page_ = (await phone.get("repos/harbor"))[1]
+            check(page_["repo"]["description"] == "Berths and cranes." and page_["about"] == {"by_hand": True, "can_hide": True}, "described by hand", page_["about"])
+            for body in ({}, {"hidden": "yes"}, {"description": None}, {"hidden": True, "description": "x"}):
+                check((await phone.post("repos/harbor/settings", body))[0] == 400, f"not {body}")
+            check((await phone.post("repos/nowhere/settings", {"hidden": True}))[0] == 404, "nor of one that is not there")
+            s.store.remove_repo("orchard")
+            check((await phone.get("repos/orchard"))[1]["about"] is None, "one that the bot let go has nothing to set")
+
+
 async def test_snoozing() -> None:
     print("\nPut off until later: what the pages say")
     with stage() as (s, t):
@@ -4247,6 +4284,7 @@ async def answers() -> str:
             # The code and the port are others every time.
             value["offer"] = offer | {"code": "QX7M4RTB", "link": "http://localhost:8082/#/pair/QX7M4RTB"}
             value["settings"] = await get("settings")
+            value["folders"] = await get("projects/folders")
             value["accounts"] = [await get("accounts")]
             account = next(a["id"] for a in value["accounts"][0]["accounts"] if a["state"] == "out")
             await phone.post(f"accounts/{account}/action", {"action": "sign_in"})
@@ -4286,7 +4324,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

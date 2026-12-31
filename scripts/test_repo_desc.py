@@ -503,7 +503,7 @@ check("a blurb with no path renders alone",
 
 print("\n/repo desc targeting")
 
-from bot.engine import commands as _cmds  # noqa: E402
+from bot.engine import commands as _cmds, projects as _projects  # noqa: E402
 
 
 class _Msgr:
@@ -557,7 +557,7 @@ check("an explicit name beats the thread's repo",
       == "Named explicitly.")
 
 check("\"clear\" is reserved, so a repo cannot shadow /repo desc clear",
-      _cmds._validate_repo_name("clear") is not None)
+      _projects.validate_name("clear") is not None)
 
 # The Discord half: cmd_repo must resolve the channel's repo, because
 # _run_slash builds its ctx without one.

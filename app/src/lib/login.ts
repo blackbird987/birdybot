@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  AccountAction, AccountsResponse, BotSettings, ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, PushTestResponse, PutOffResponse,
+  AccountAction, AccountsResponse, AddProjectRequest, AddProjectResponse, BotSettings, ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, ProjectRequest, ProjectResponse, PushTestResponse, PutOffResponse,
   SentResponse, SessionAction, StartResponse, ToClose, UndoCloseResponse,
 } from "../../contract";
 import type { Moment } from "./later";
@@ -105,6 +105,10 @@ export interface Login {
   stopSignIn(signIn: string): Promise<AccountsResponse>;
   /** Starts the bot again at a quiet moment, and says how its settings are then. `id` and rejecting like with `pick`. */
   restart(id: string): Promise<BotSettings>;
+  /** Makes a project of a folder, or a new one. Rejects like `pair`, with `similar` when it looks like another one. */
+  addProject(wanted: AddProjectRequest): Promise<AddProjectResponse>;
+  /** Sets one thing about a project. Rejects like `pair`. */
+  setProject(name: string, what: ProjectRequest): Promise<ProjectResponse>;
   /** What you write to a session goes through here, and what starts one. */
   outbox: Outbox;
   /** Answers an open question. `id` is from `newId`, and stays the same for another try. Rejects like `pair`. */

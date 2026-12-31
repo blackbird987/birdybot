@@ -400,6 +400,15 @@ IN_THE_APP: dict[str, str] = {
     "/usage": "route:settings",
     "/status": "route:settings",
     "/reboot": "route:settings/restart",
+    # projects; `/repo remove` stays in Discord (app-server.md, "Projects")
+    "/repo": "route:repos/{name}/settings",
+    "ark:new_repo": "route:projects",
+    "form RepoNameModal": "route:projects",
+    "wizard:*:browse": "route:projects/folders",
+    "wizard:add:pick": "route:projects/folders",
+    "wizard:add:name_step": "route:projects",
+    "wizard:create:name_step": "route:projects",
+    "wizard:create:confirm": "route:projects",
     # the devices
     "/app pair": "route:devices",
     "/app devices": "route:devices",
@@ -427,14 +436,6 @@ IN_THE_APP: dict[str, str] = {
 
 # Which build of leave-discord.md, and what of it.
 PLANNED: dict[str, tuple[int, str]] = {
-    "ark:new_repo": (7, "add a project"),
-    "form RepoNameModal": (7, "add a project"),
-    "wizard:*:browse": (7, "add a project"),
-    "wizard:add:pick": (7, "add a project"),
-    "wizard:add:name_step": (7, "add a project"),
-    "wizard:create:name_step": (7, "add a project"),
-    "wizard:create:confirm": (7, "add a project"),
-    "/repo": (7, "add, hide and bring back a project, and edit its line"),
     "/schedule": (7, "schedules"),
     "/quiet": (7, "quiet hours"),
     "/brake": (7, "the weekly brake"),

@@ -44,7 +44,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NewProject, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
@@ -62,6 +62,7 @@ from bot.services.account_login import good_code
 
 log = logging.getLogger(__name__)
 K = TypeVar("K", bound=str)
+T = TypeVar("T")
 # aiohttp puts pieces of a broken request in its messages, so it gets a logger
 # that says nothing. What goes wrong in a handler is logged here, by type.
 SILENT_LOG = logging.getLogger("bot.app_server.aiohttp")
@@ -131,6 +132,7 @@ _NOT_SENT = {
     "not_found": (404, "The bot does not know this session."),
     "unavailable": (503, "The bot can't take messages right now. Try again in a moment."),
     "stale": (409, "That is out of date."),
+    "similar": (409, "There is something like that already."),
     "bad_request": (400, "That is not something this session takes."),
 }
 
@@ -648,6 +650,7 @@ class Api:
             "/api/v1/devices": self.devices,
             "/api/v1/accounts": self.accounts,
             "/api/v1/settings": self.settings,
+            "/api/v1/projects/folders": self.project_folders,
             "/api/v1/push": self.push_key,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
@@ -674,6 +677,8 @@ class Api:
         app.router.add_post("/api/v1/sign-in/{id}/code", self.sign_in_code)
         app.router.add_post("/api/v1/sign-in/{id}/stop", self.stop_sign_in)
         app.router.add_post("/api/v1/settings/restart", self.restart)
+        app.router.add_post("/api/v1/projects", self.add_project)
+        app.router.add_post("/api/v1/repos/{name}/settings", self.set_project)
         app.router.add_post("/api/v1/push", self.set_push)
         app.router.add_post("/api/v1/push/off", self.end_push)
         app.router.add_post("/api/v1/push/test", self.test_push)
@@ -1310,22 +1315,61 @@ class Api:
             raise _no(exc) from None
         return web.json_response(asdict(now), headers={"Cache-Control": "no-store"})
 
-    async def _set(self, request: web.Request, do: Callable[[], Awaitable[None]]) -> web.Response:
-        """Answers how it all is after that, so the page needs no second question."""
+    async def _tap(self, request: web.Request, do: Callable[[], Awaitable[T]]) -> T:
         try:
             self._access.count_send(request["device"])
-            await do()
+            return await do()
         except TooManyTries as exc:
             raise Refused(429, "rate_limited", "That is a lot at once. Wait a moment.", exc.retry_after) from None
         except NotSent as exc:
             raise _no(exc) from None
         finally:
             self._source.drop()
+
+    async def _set(self, request: web.Request, do: Callable[[], Awaitable[None]]) -> web.Response:
+        """Answers how it all is after that, so the page needs no second question."""
+        await self._tap(request, do)
         return await self.settings(request)
 
     async def restart(self, request: web.Request) -> web.Response:
         client_id = _client_id(await _sent_json(request, PAIR_BYTES))
         return await self._set(request, lambda: self._inbox.restart(client_id))
+
+    # --- Projects ---
+
+    async def project_folders(self, _request: web.Request) -> web.Response:
+        try:
+            found = await self._inbox.project_folders()
+        except NotSent as exc:
+            raise _no(exc) from None
+        return web.json_response(asdict(found), headers={"Cache-Control": "no-store"})
+
+    async def add_project(self, request: web.Request) -> web.Response:
+        """By the id of a folder that was shown. A path is never taken."""
+        asked = await _sent_json(request, PAIR_BYTES)
+        client_id, name = _client_id(asked), asked.get("name")
+        folder, root = asked.get("folder"), asked.get("root")
+        github, similar_ok = asked.get("github", False), asked.get("similar_ok", False)
+        if not (isinstance(name, str) and name and isinstance(root if folder is None else folder, str)
+                and (folder is None or root is None) and isinstance(github, bool) and isinstance(similar_ok, bool)):
+            raise Refused(400, "bad_request", "Send a name, and the folder or the place for a new one.")
+        if github and root is None:
+            raise Refused(400, "bad_request", "Only a new project can be put on GitHub from here.")
+        wanted = NewProject(name, folder, root, github, similar_ok)
+        repo = await self._tap(request, lambda: self._inbox.add_project(client_id, wanted))
+        return web.json_response({"repo": repo}, headers={"Cache-Control": "no-store"})
+
+    async def set_project(self, request: web.Request) -> web.Response:
+        """One thing at a time: whether it is hidden, or its description."""
+        asked, name = await _sent_json(request, PAIR_BYTES), request.match_info["name"]
+        match asked:
+            case {"hidden": bool(hidden), **rest} if not rest:
+                await self._tap(request, lambda: self._inbox.hide_project(name, hidden))
+            case {"description": str(text), **rest} if not rest:
+                await self._tap(request, lambda: self._inbox.describe_project(name, text))
+            case _:
+                raise Refused(400, "bad_request", "Say what to change about the project.")
+        return web.json_response({"done": True}, headers={"Cache-Control": "no-store"})
 
     # --- Pings ---
 

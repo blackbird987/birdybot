@@ -5,8 +5,15 @@
 ### Added
 - **The app has a page Settings**, from Home where "Devices and apps" was (that is one tap further now). The first part is usage per account, with where the week is going in words: "At this pace the week is full on Thursday." A mark on the bar shows how far the week is, old figures say of when they are, an account that is signed out leads to signing in, and it says so when the weekly brake is near. "Week 61% used" on Home leads there too.
 - **Restart the bot from the app, when it is idle.** Settings says which version runs since when, what is merged and waits for a restart, and what works now. "Restart when idle" waits for a quiet moment, at most about an hour, and what still works then goes on after the start. It says that it waits and until when, also when a session asked for it. A restart that waits can't be called off, there or anywhere else.
+- **Add a project from the app.** "Add a project" on Projects lists the folders on the PC next to your other projects, newest first, with a search field, and it makes a new one too. A name that is like one you have is asked about first. A private GitHub repo is off unless you turn it on, and then it asks once more.
+- **Hide a project or bring it back, and write its description, on its own page in the app.** Hiding has an Undo. The page says whether the description is yours or the project's own.
+
+### Changed
+- `/repo add` in Discord refuses a name that is taken, where it quietly pointed that project at another folder. A name that is like one you have is asked about once, as `/repo create` did already, and `--force` goes on. Adding the same folder again under its own name still works.
 
 ### Fixed
+- Making a new project with a GitHub repo works for an empty folder. GitHub's tool refused that, because there was nothing to push yet.
+- "Add project" in The Ark no longer says it was added when it was refused.
 - A restart that waited for a scheduled run goes on right after it, not up to 15 minutes later.
 
 ## v0.102.78, Alerts, deploys and Claude sign-in from the app (2026-12-31)

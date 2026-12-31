@@ -11,6 +11,7 @@ import { busyHome, doneMembers, emptyHome, familyOf, OLD_THREAD, repoPage, summa
 import { livePage, livePageCount, liveRow } from "./live";
 import { older, olderPicture } from "./older";
 import { sketch } from "./pictures";
+import { projectFolders } from "./projects";
 import { settings } from "./settings";
 
 /** The one button that goes on with what waits. */
@@ -128,6 +129,7 @@ export const fixtureData: AppData = {
   devices: async () => devices,
   accounts: async () => accounts,
   settings: async () => botSettings,
+  folders: async () => projectFolders,
   older: async (id, before) => older(id, before),
   async picture(threadId, { event, at }) {
     if (typeof event === "string") return sketch(olderPicture(threadId, event, at));

@@ -33,7 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from bot import config  # noqa: E402
 from bot.claude.runner import ClaudeRunner  # noqa: E402
 from bot.claude.types import Instance, InstanceStatus, InstanceType  # noqa: E402
-from bot.engine import repo_cmds  # noqa: E402
+from bot.engine import projects, repo_cmds  # noqa: E402
 from bot.engine.directives import dispatch  # noqa: E402
 from bot.store.state import StateStore  # noqa: E402
 
@@ -161,15 +161,15 @@ check("long descriptions are cut with an ellipsis",
 print("/repo create near-duplicates")
 
 check("separator-only difference matches",
-      repo_cmds._similar_repo_names("smart-home", {"smarthome": "/x"}) == ["smarthome"])
+      projects.similar_names("smart-home", {"smarthome": "/x"}) == ["smarthome"])
 check("case difference matches",
-      repo_cmds._similar_repo_names("SmartMoney", {"smartmoney": "/x"}) == ["smartmoney"])
-check("containment matches", repo_cmds._similar_repo_names(
+      projects.similar_names("SmartMoney", {"smartmoney": "/x"}) == ["smartmoney"])
+check("containment matches", projects.similar_names(
     "citadel", {"The-Citadel": "/x"}) == ["The-Citadel"])
 check("a short name is not matched by containment alone",
-      repo_cmds._similar_repo_names("ai", {"aiagent": "/x"}) == [])
+      projects.similar_names("ai", {"aiagent": "/x"}) == [])
 check("an unrelated name does not match",
-      repo_cmds._similar_repo_names("video-cutter", {"smarthome": "/x", "aiagent": "/y"}) == [])
+      projects.similar_names("video-cutter", {"smarthome": "/x", "aiagent": "/y"}) == [])
 
 created: list[tuple] = []
 

@@ -113,13 +113,11 @@ from bot.engine.query import (  # noqa: F401
 )
 from bot.engine.repo_cmds import (  # noqa: F401
     _FAST_REPO_PATTERNS,
-    _RESERVED_REPO_NAMES,
     _create_repo,
     _repo_desc,
     _repo_set_visibility,
     _resolve_default_path,
     _try_fast_repo_command,
-    _validate_repo_name,
     on_repo,
 )
 from bot.engine.resolver import (  # noqa: F401

@@ -414,6 +414,8 @@ export interface RepoResponse extends ActiveSessions {
   } | null;
   /** What a new session here starts with. Null when none can be started. */
   settings: Settings | null;
+  /** What can be set about the project itself. Null when the bot does not have it any more. */
+  about: ProjectAbout | null;
   /** Whether the bot can write out voice clips. */
   voice: boolean;
   /** The files that can go with a message. A bot from before files has no list. */
@@ -925,6 +927,68 @@ export interface RestartRequest {
   id: string;
 }
 
+export interface ProjectAbout {
+  /** The owner wrote the description. Else it is what the project says of itself. */
+  by_hand: boolean;
+  /** False for the project the bot itself runs from. */
+  can_hide: boolean;
+}
+
+/** `GET projects/folders`: what a project can be made of. A folder goes by its id, never by where it is. */
+export interface ProjectFolders {
+  /** Where a new one can be made. Empty when the bot has no such place. */
+  roots: PickRoot[];
+  folders: PickFolder[];
+  /** Whether a new one can go to GitHub too. */
+  github: boolean;
+}
+
+export interface PickRoot {
+  id: string;
+  name: string;
+}
+
+export interface PickFolder {
+  id: string;
+  name: string;
+  /** The id of the root it is in. */
+  root: string;
+  /** The project it is already. */
+  project: string | null;
+  changed_at: number;
+}
+
+/**
+ * `POST projects`: a project of a folder that is there, by its `folder`, or of
+ * a new one with its own name, by the `root` to make it in. Answered with
+ * `similar` when the name looks like that of another project.
+ */
+export interface AddProjectRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  name: string;
+  folder?: string;
+  root?: string;
+  /** A private repo there as well. Only with `root`. */
+  github?: boolean;
+  /** The owner saw that it looks like another one. */
+  similar_ok?: boolean;
+}
+
+export interface AddProjectResponse {
+  repo: string;
+}
+
+/** `POST repos/{name}/settings`, one of the two. An empty description is back to what the project says of itself. */
+export type ProjectRequest = { hidden: boolean } | { description: string };
+
+export interface ProjectResponse {
+  done: true;
+}
+
 /** One of the Claude accounts the bot works with. */
 export interface ClaudeAccount {
   /** @pattern ^[0-9a-f]{12}$ */
@@ -1317,6 +1381,8 @@ export type ErrorCode =
   | "rate_limited"
   /** What was tapped is no longer open. */
   | "stale"
+  /** A new project looks like one that is there. It can be made all the same. */
+  | "similar"
   | "unavailable"
   | "internal";
 

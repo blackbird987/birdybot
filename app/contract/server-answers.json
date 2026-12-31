@@ -1057,6 +1057,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": null,
    "voice": true,
    "files": [
@@ -1346,6 +1350,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": null,
    "voice": true,
    "files": [
@@ -1483,6 +1491,10 @@
       }
      ]
     }
+   },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
    },
    "live_page": null,
    "voice": true,
@@ -1622,6 +1634,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": {
     "cards": 5,
     "problems": 0
@@ -1746,6 +1762,10 @@
       }
      ]
     }
+   },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
    },
    "live_page": {
     "cards": 4,
@@ -7235,6 +7255,10 @@
       }
      ]
     }
+   },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
    },
    "live_page": null,
    "voice": true,
@@ -13364,6 +13388,10 @@
      ]
     }
    },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
+   },
    "live_page": null,
    "voice": true,
    "files": [
@@ -13565,6 +13593,10 @@
       }
      ]
     }
+   },
+   "about": {
+    "by_hand": false,
+    "can_hide": true
    },
    "live_page": null,
    "voice": true,
@@ -16501,6 +16533,45 @@
    "longest_min": 60,
    "background_min": 120
   }
+ },
+ "folders": {
+  "roots": [
+   {
+    "id": "root-1",
+    "name": "Projects"
+   }
+  ],
+  "folders": [
+   {
+    "id": "folder-1",
+    "name": "sail-loft",
+    "root": "root-1",
+    "project": null,
+    "changed_at": 1799996400.0
+   },
+   {
+    "id": "folder-2",
+    "name": "harbour",
+    "root": "root-1",
+    "project": null,
+    "changed_at": 1799989200.0
+   },
+   {
+    "id": "folder-3",
+    "name": "mill",
+    "root": "root-1",
+    "project": "mill",
+    "changed_at": 1799913600.0
+   },
+   {
+    "id": "folder-4",
+    "name": "Rope Walk 2",
+    "root": "root-1",
+    "project": null,
+    "changed_at": 1796544000.0
+   }
+  ],
+  "github": true
  },
  "accounts": [
   {

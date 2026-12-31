@@ -12,6 +12,7 @@ import { NewSessionIn } from "../components/new-session";
 import { useOnItsWay, useStuck } from "../components/not-sent";
 import { Content, HomeLink, Message, useScroll, useTitle } from "../components/page";
 import { Empty, Panel } from "../components/panel";
+import { ProjectDrawer } from "../components/project-about";
 import { ProjectMark } from "../components/project";
 import { Row, RowTitle, startedElsewhere } from "../components/row";
 import { statusOf } from "../components/status";
@@ -115,7 +116,7 @@ function activeIn(page: RepoResponse) {
 
 function Repo({ page: answer }: { page: RepoResponse }) {
   const page = useFrozen(listOf(answer.repo.name), answer);
-  const { repo, branches, archive, deploy, live_page: live } = page;
+  const { repo, about, branches, archive, deploy, live_page: live } = page;
   const { groups, active } = activeIn(page);
   const stuck = useStuck(repo.name).length;
   const idle = active.size + groups.bot.length + groups.notices.length + groups.outcomes.length + stuck === 0;
@@ -125,10 +126,11 @@ function Repo({ page: answer }: { page: RepoResponse }) {
     return (
       <div className="space-y-2 px-3 pt-[1.375rem]">
         <Empty>Nothing has been done here yet</Empty>
-        {(deploy || !live) && (
+        {(deploy || !live || about) && (
           <Panel className="divided border">
             {deploy && <DeployDrawer deploy={deploy} />}
             {!live && <SetUpLive name={repo.name} />}
+            {about && <ProjectDrawer repo={repo} about={about} />}
           </Panel>
         )}
       </div>
@@ -165,6 +167,7 @@ function Repo({ page: answer }: { page: RepoResponse }) {
             </Drawer>
             {deploy && <DeployDrawer deploy={deploy} />}
             {!live && <SetUpLive name={repo.name} />}
+            {about && <ProjectDrawer repo={repo} about={about} />}
           </Panel>
         </Slide>
       </div>

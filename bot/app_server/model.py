@@ -701,6 +701,8 @@ class World:
             "deploy": self._deploy(name),
             # A project the bot no longer has can still have sessions.
             "settings": self._settings() if name in self._cap.repos else None,
+            "about": {"by_hand": name in self._cap.by_hand, "can_hide": name not in self._cap.own}
+                     if name in self._cap.repos else None,
         }
 
     def latest(self, name: str) -> dict | None:

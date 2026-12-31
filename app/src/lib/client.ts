@@ -1,7 +1,7 @@
 import type {
-  AccountActionRequest, AccountsResponse, ActionRequest, ArchivePage, BotSettings, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  AccountActionRequest, AccountsResponse, ActionRequest, AddProjectRequest, AddProjectResponse, ArchivePage, BotSettings, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
-  NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, RestartRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
+  NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, ProjectFolders, ProjectRequest, ProjectResponse, RestartRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
   RepoResponse, SayRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
@@ -141,7 +141,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     path: string,
     body:
       | SayRequest | PickRequest | ActionRequest | ItemActionRequest | HoldAnswerRequest | PutOffRequest | SettingsRequest | StartRequest
-      | ChangeRequest | CloseRequest | UndoCloseRequest | PinRequest | NameRequest | RestartRequest,
+      | ChangeRequest | CloseRequest | UndoCloseRequest | PinRequest | NameRequest | RestartRequest | AddProjectRequest | ProjectRequest,
   ): Promise<T> {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
@@ -225,7 +225,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         home.inbox ??= 0;
         return home;
       },
-      repo: (name) => get<RepoResponse>(repoPath(name), true, true),
+      async repo(name) {
+        const page = await get<RepoResponse>(repoPath(name), true, true);
+        if (page) page.about ??= null;
+        return page;
+      },
       archive: (name, cursor) => get<ArchivePage>(`${repoPath(name)}/archive${query({ cursor })}`),
       latest: (name) => get<LatestResponse>(`${repoPath(name)}/latest`, true),
       livePage: (name) => get<LivePageResponse>(`${repoPath(name)}/live`, true),
@@ -272,6 +276,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         const settings = await get<BotSettings>("settings");
         if (!settings) throw new Error("There are no settings");
         return settings;
+      },
+      async folders() {
+        const folders = await get<ProjectFolders>("projects/folders");
+        if (!folders) throw new Error("There is no list of folders");
+        return folders;
       },
     },
     login: {
@@ -325,6 +334,8 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       signInCode: (signIn, code) => aboutAccounts(`sign-in/${signIn}/code`, { code }),
       stopSignIn: (signIn) => aboutAccounts(`sign-in/${signIn}/stop`, {}),
       restart: (id) => tell<BotSettings>("settings/restart", { id }),
+      addProject: (wanted) => tell<AddProjectResponse>("projects", wanted),
+      setProject: (name, what) => tell<ProjectResponse>(`${repoPath(name)}/settings`, what),
       outbox,
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),

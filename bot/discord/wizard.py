@@ -18,7 +18,7 @@ import discord
 
 from bot import config, secret_detect
 from bot.discord import taps
-from bot.engine import commands
+from bot.engine import commands, workspace
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -32,12 +32,7 @@ log = logging.getLogger(__name__)
 
 def get_workspace_roots(bot: ClaudeBot) -> list[str]:
     """Get workspace roots from config or infer from registered repos."""
-    configured = getattr(config, "WORKSPACE_ROOTS", "")
-    if configured:
-        return [r.strip() for r in configured.split(",") if r.strip()]
-    repos = bot._store.list_repos()
-    parents = sorted({str(Path(p).parent) for p in repos.values()})
-    return parents
+    return workspace.roots_of(bot._store.list_repos())
 
 
 def _build_root_picker(mode: str, repo_name: str, roots: list[str]) -> discord.ui.View:
@@ -674,8 +669,7 @@ async def handle_wizard_button(
         full_path = str(Path(root) / subdir)
 
         ctx = bot._ctx(str(interaction.channel_id))
-        await commands.on_repo(ctx, f'add {repo_name} "{full_path}"')
-        if repo_name in bot._store.list_repos():
+        if await commands.on_repo(ctx, f'add {repo_name} "{full_path}"'):
             await interaction.followup.send(
                 f"\u2705 Added **{repo_name}** \u2192 `{full_path}`",
                 ephemeral=True,
@@ -706,8 +700,7 @@ async def handle_wizard_button(
             cmd += " --public"
 
         ctx = bot._ctx(str(interaction.channel_id))
-        await commands.on_repo(ctx, cmd)
-        if repo_name in bot._store.list_repos():
+        if await commands.on_repo(ctx, cmd):
             await interaction.followup.send(
                 f"\u2705 Created **{repo_name}** at `{full_path}`",
                 ephemeral=True,

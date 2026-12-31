@@ -24,6 +24,7 @@ from bot.engine import (
     owner_marks,
     peer_questions,
     pending,
+    projects,
     steering,
     still_to_come,
     usage_brake,
@@ -225,7 +226,9 @@ class Capture:
     notices: dict[str, notices.Notice] = field(default_factory=dict)    # by the key of its item
     repos: dict[str, str] = field(default_factory=dict)
     descriptions: dict[str, str] = field(default_factory=dict)
+    by_hand: frozenset[str] = frozenset()      # the owner wrote their description
     hidden: frozenset[str] = frozenset()
+    own: frozenset[str] = frozenset()          # the project the bot runs from
     log_on: bool = False
     mode: str = ""                # what a thread without its own follows
     effort: str = ""
@@ -436,7 +439,10 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         repos=repos,
         descriptions={name: str((store.get_repo_description_entry(name) or {}).get("text") or "")
                       for name in repos},
+        by_hand=frozenset(name for name in repos
+                          if (store.get_repo_description_entry(name) or {}).get("source") == "repo.json"),
         hidden=frozenset(name for name in repos if store.is_repo_dormant(name)),
+        own=frozenset(name for name in repos if projects.is_own(store, name)),
         log_on=event_log.active(),
         mode=store.mode, effort=store.effort, models=tuple(model_suggestions(store)),
     )

@@ -1491,6 +1491,17 @@
           ],
           "description": "What a new session here starts with. Null when none can be started."
         },
+        "about": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectAbout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What can be set about the project itself. Null when the bot does not have it any more."
+        },
         "voice": {
           "type": "boolean",
           "description": "Whether the bot can write out voice clips."
@@ -1504,6 +1515,7 @@
         }
       },
       "required": [
+        "about",
         "archive",
         "branches",
         "deploy",
@@ -1520,6 +1532,24 @@
         "threads",
         "voice",
         "waiting"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectAbout": {
+      "type": "object",
+      "properties": {
+        "by_hand": {
+          "type": "boolean",
+          "description": "The owner wrote the description. Else it is what the project says of itself."
+        },
+        "can_hide": {
+          "type": "boolean",
+          "description": "False for the project the bot itself runs from."
+        }
+      },
+      "required": [
+        "by_hand",
+        "can_hide"
       ],
       "additionalProperties": false
     },
@@ -5560,6 +5590,171 @@
       "additionalProperties": false,
       "description": "`POST settings/restart`: at a quiet moment. One that waits already is joined."
     },
+    "ProjectFolders": {
+      "type": "object",
+      "properties": {
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PickRoot"
+          },
+          "description": "Where a new one can be made. Empty when the bot has no such place."
+        },
+        "folders": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PickFolder"
+          }
+        },
+        "github": {
+          "type": "boolean",
+          "description": "Whether a new one can go to GitHub too."
+        }
+      },
+      "required": [
+        "roots",
+        "folders",
+        "github"
+      ],
+      "additionalProperties": false,
+      "description": "`GET projects/folders`: what a project can be made of. A folder goes by its id, never by where it is."
+    },
+    "PickRoot": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "PickFolder": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string",
+          "description": "The id of the root it is in."
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "The project it is already."
+        },
+        "changed_at": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "root",
+        "project",
+        "changed_at"
+      ],
+      "additionalProperties": false
+    },
+    "AddProjectRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "root": {
+          "type": "string"
+        },
+        "github": {
+          "type": "boolean",
+          "description": "A private repo there as well. Only with `root`."
+        },
+        "similar_ok": {
+          "type": "boolean",
+          "description": "The owner saw that it looks like another one."
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "`POST projects`: a project of a folder that is there, by its `folder`, or of a new one with its own name, by the `root` to make it in. Answered with `similar` when the name looks like that of another project."
+    },
+    "AddProjectResponse": {
+      "type": "object",
+      "properties": {
+        "repo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "hidden": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "hidden"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "description"
+          ],
+          "additionalProperties": false
+        }
+      ],
+      "description": "`POST repos/{name}/settings`, one of the two. An empty description is back to what the project says of itself."
+    },
+    "ProjectResponse": {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "done"
+      ],
+      "additionalProperties": false
+    },
     "ClaudeAccount": {
       "type": "object",
       "properties": {
@@ -6786,6 +6981,7 @@
         "bad_request",
         "rate_limited",
         "stale",
+        "similar",
         "unavailable",
         "internal"
       ]

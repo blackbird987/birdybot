@@ -96,7 +96,7 @@ class AppSettings(AppAccounts):
             return
         quiet.note_owner_seen(store)
         # On disk before it starts: the same tap can come in again after the restart.
-        with self._stored(client_id, "restart"):
+        with self._stored(client_id, "bot:restart"):
             came = runner.request_reboot({"message": RESTART_ASKED})
             if runner.restart_wait() is None:
                 raise NotSent("unavailable", _NO_RESTART)

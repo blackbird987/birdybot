@@ -25,5 +25,5 @@ export const QUIET_AFTER = 14 * 86_400;
 
 const plain = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 /** Those whose name has it in it. Spaces, dashes and capitals make no difference. */
-export const named = (repos: readonly RepoSummary[], text: string): RepoSummary[] =>
+export const named = <T extends { name: string }>(repos: readonly T[], text: string): T[] =>
   repos.filter(({ name }) => plain(name).includes(plain(text)));

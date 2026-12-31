@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import type { RepoSummary } from "../../contract";
 import { byRecent, named } from "../lib/project";
-import { newHref } from "../lib/router";
+import { addHref, newHref } from "../lib/router";
 import { WHOLE_ROW } from "./links";
 import { Empty, Panel } from "./panel";
 import { ProjectMark } from "./project";
@@ -12,7 +12,14 @@ import { Button, buttonVariants } from "./ui/button";
 function Projects({ repos, close }: { repos: readonly RepoSummary[]; close: () => void }) {
   const [text, setText] = useState("");
   const found = byRecent(named(repos, text));
-  if (repos.length === 0) return <Empty>No projects yet. A project is added by asking any session for it.</Empty>;
+  if (repos.length === 0) {
+    return (
+      <>
+        <Empty>No projects yet</Empty>
+        <AddOne close={close} />
+      </>
+    );
+  }
   return (
     <form
       role="search"
@@ -55,10 +62,17 @@ function Projects({ repos, close }: { repos: readonly RepoSummary[]; close: () =
           ))}
         </ul>
       </Panel>
-      <p className="px-2 pt-3 text-sm text-muted-foreground">Not here yet? Ask any session to add the project.</p>
+      <AddOne close={close} />
     </form>
   );
 }
+
+/** A project that is not in the list yet. */
+const AddOne = ({ close }: { close: () => void }) => (
+  <a href={addHref()} onClick={close} className={buttonVariants({ className: "mt-3 w-full" })}>
+    Add a project
+  </a>
+);
 
 /** From where every project is: first which one. `short`: where there is little room. */
 export function NewSession({ repos, short = false }: { repos: readonly RepoSummary[]; short?: boolean }) {

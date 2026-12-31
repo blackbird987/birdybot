@@ -14,6 +14,7 @@ import { useDealtWith } from "./lib/shown";
 import { NewVersionContext, useNewVersion } from "./lib/version";
 import { SidebarContext, useSidebar, useWide } from "./lib/wide";
 import { AccountsScreen } from "./screens/accounts";
+import { AddScreen } from "./screens/add";
 import { AskScreen, NewScreen } from "./screens/ask";
 import { BotSettingsScreen } from "./screens/bot-settings";
 import { DevicesScreen } from "./screens/devices";
@@ -44,6 +45,8 @@ function screenOf(route: Route): ReactNode {
       return <AccountsScreen />;
     case "settings":
       return <BotSettingsScreen />;
+    case "add":
+      return <AddScreen />;
     case "share":
       return <ShareScreen again={route.again} />;
     // With sample data there is nothing to connect to.
