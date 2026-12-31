@@ -34,7 +34,7 @@ import asyncio
 import io
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -84,10 +84,8 @@ _HEAR_AT_ONCE = 3
 _ENDINGS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a"}
 
 # Of an old conversation: how many messages are read at once (the most Discord
-# gives), how many of them the app gets, and how often to look further when all
-# of them were status cards.
+# gives), and how often to look further when all of them were status cards.
 _OLDER_READ = 100
-_OLDER_SHOWN = 50
 _OLDER_ROUNDS = 4
 
 # Where Discord keeps files. An address out of a message goes nowhere else.
@@ -387,22 +385,30 @@ class AppInbox(AppProjects):
         """See ``Inbox``. Reading wakes no archived thread."""
         channel: Any = self._bot.get_partial_messageable(int(thread_id))
         from_app = mirror.sent_from_app(self._bot._store, thread_id)
+
+        async def read(before: int) -> list[Any]:
+            return [m async for m in channel.history(limit=_OLDER_READ, before=discord.Object(id=before))]
+
+        try:
+            return await self._look_back(read, before, me=self._bot.user.id, from_app=from_app)
+        except discord.NotFound:
+            return OldPage()
+
+    async def _look_back(self, read: Callable[[int], Awaitable[list[Any]]], before: int, *,
+                         me: int, from_app: Mapping[str, str]) -> OldPage:
+        """The page before this id. ``read`` gives up to ``_OLDER_READ`` messages
+        before an id, newest first."""
+        page = OldPage((), before)
         for _ in range(_OLDER_ROUNDS):
-            try:
-                read = [m async for m in channel.history(limit=_OLDER_READ, before=discord.Object(id=before))]
-            except discord.NotFound:
-                return OldPage()
+            batch = await read(before)
             # The filter goes over every text, so not on the loop.
-            found = await asyncio.to_thread(
-                older.read, read[::-1], me=self._bot.user.id, is_owner=self._bot._is_owner, from_app=from_app)
-            more = read[-1].id if len(read) == _OLDER_READ else None
-            if len(found) > _OLDER_SHOWN:
-                found = found[-_OLDER_SHOWN:]
-                more = int(found[0].id)
-            if found or more is None:
-                return OldPage(tuple(found), more)
-            before = more  # nothing but status cards: look further
-        return OldPage((), before)
+            page = await asyncio.to_thread(
+                older.page, batch[::-1], more=len(batch) == _OLDER_READ, me=me,
+                is_owner=self._bot._is_owner, from_app=from_app)
+            if page.messages or page.cursor is None:
+                break
+            before = page.cursor    # nothing but status cards: look further
+        return page
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """See ``Inbox``. Only a message from before the log gets here."""

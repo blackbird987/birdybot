@@ -1020,6 +1020,11 @@ older than the log (`log_started_at` on its page).
    over.
 7. **A picture is asked for by message and place** (`older/{message}/{at}`), by the rules
    below, and is not kept either.
+8. **A page never begins in the middle of something that belongs together.** What a message
+   of the bot is can depend on the one before it: the card of its run, or an earlier piece of
+   the same text. `older._together` is the one place that says so, for reading and for
+   cutting. All pages in a row are what reading everything at once gives. So a page can hold
+   fewer than 50, or more when one text is that long.
 
 ## Pictures in a conversation: rules that must hold
 
@@ -1255,8 +1260,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   once, and with only that one paired it is Discord that tells.
 - What was said before 2026-12-22, when the event log began, is read from Discord each
   time. So it is there as long as Discord is. A long answer that was posted as a preview
-  shows only the preview, and one that was posted in pieces can show its first pieces
-  apart when 50 messages end in the middle of it.
+  shows only the preview. One text that takes more than 100 messages in Discord is cut
+  between two pages, and its first pieces then look like notes.
 - A stopped run shows the result before it once its instance is pruned, because
   history has no line for a stopped run.
 - A run that a crash cut off has no end in the log. The app takes what runs from

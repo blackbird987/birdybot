@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+### Fixed
+- An old answer that Discord holds in pieces is shown whole in the app, also when a page of older messages ends in the middle of it. Its first pieces used to look like loose notes.
+
 ## v0.102.79, Projects, schedules and settings in the app (2026-12-31)
 
 ### Added

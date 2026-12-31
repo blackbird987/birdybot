@@ -14,6 +14,7 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401
 
 import asyncio
+import random
 import sys
 import traceback
 from datetime import datetime, timedelta, timezone
@@ -303,8 +304,73 @@ async def test_pages() -> None:
     check(await inbox.older_picture(T, "1001", 0) is None, "and no picture")
 
 
+async def all_pages(inbox: AppInbox) -> tuple[list[object], list[object]]:
+    """Every page, newest first, and what they hold in the order it came in."""
+    pages, cursor = [await page(inbox)], None
+    while (cursor := pages[-1].cursor) is not None:
+        pages.append(await page(inbox, cursor))
+        if (following := pages[-1].cursor) is not None and following >= cursor:
+            raise AssertionError(f"the cursor went from {cursor} to {following}")
+    return pages, [m for p in reversed(pages) for m in p.messages]
+
+
+def at_once(channel: Channel) -> list[object]:
+    return older.read(channel.messages, me=ME, is_owner=lambda id_: id_ == OWNER, from_app={})
+
+
+async def test_borders() -> None:
+    print("\nWhere a page begins")
+    long = "\n".join(f"Row {n} of a long answer about lanterns." for n in range(190))
+    pieces = len(as_it_was_cut(long))
+    for older_ones, newer in ((5, 48), (5, 97), (60, 47), (60, 98), (0, 49), (0, 99)):
+        channel, messenger, inbox, _ = world()
+        for n in range(older_ones):
+            channel.add(OWNER, f"Before {n}")
+        await messenger.send_thinking(T, "Working")
+        await answer(messenger, long)
+        for n in range(newer):
+            channel.add(OWNER, f"After {n}")
+        _, got = await all_pages(inbox)
+        check(got == at_once(channel) and sum("Row" in m.text for m in got) >= pieces,
+              f"an answer in {pieces} pieces stays whole with {newer} messages after it and {older_ones} before", len(got))
+
+    wrong, longest, dice = [], 0, random.Random(8)
+    for seed in range(60):
+        channel, messenger, inbox, _ = world()
+        for n in range(dice.randrange(1, 90)):
+            kind = dice.randrange(6)
+            if kind < 2:
+                channel.add(OWNER if kind else FRIEND, f"Line {n}")
+            elif kind == 2:
+                for step in range(dice.randrange(1, 6)):
+                    await messenger.send_thinking(T, f"Step {step}")
+            elif kind == 3:
+                await messenger.send_text(T, f"A note {n}")
+            else:
+                if kind == 5:
+                    await messenger.send_thinking(T, "Working")
+                await answer(messenger, long[:dice.randrange(10, len(long))])
+        pages, got = await all_pages(inbox)
+        longest = max([longest, *(len(p.messages) for p in pages)])
+        if got != at_once(channel):
+            wrong.append(seed)
+    check(not wrong, "sixty mixed threads: page by page is the same as all at once", wrong)
+    check(longest <= older.SHOWN, "and never more than fifty when no text is that long", longest)
+
+    channel, messenger, inbox, _ = world()
+    channel.add(OWNER, "Before it")
+    endless = "\n".join(f"Row {n} " + "x" * 90 for n in range(20 * 260))
+    await answer(messenger, endless)
+    channel.add(OWNER, "After it")
+    total = len(channel.messages)
+    pages, got = await all_pages(inbox)
+    check(total > 250 and [m.text for m in got][0] == "Before it" and got[-1].text == "After it",
+          "one text longer than everything read at once is cut, and the pages go on to the start", (total, len(got)))
+    check(len({m.id for m in got}) == len(got) == total, "with nothing twice and nothing missing", (len(got), total))
+
+
 async def main() -> None:
-    for test in (test_who, test_what, test_secrets, test_pictures, test_pages):
+    for test in (test_who, test_what, test_secrets, test_pictures, test_pages, test_borders):
         try:
             await test()
         except Exception:
