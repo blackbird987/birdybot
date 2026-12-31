@@ -66,6 +66,13 @@ Which index, and what it costs: the finding on search in `study/findings/`.
 11. **An older version of the bot in between is no trouble**: it does not know the file,
     and the next look catches up.
 
+## A purge
+
+`scripts/event_log_purge.py` takes the whole index away, before anything else and whatever it
+was asked to take out: the copy of an old conversation does not say that something in it was
+emptied (`changed_at` stays), so the index would keep the words. It is made again at the next
+start of the bot, from what is left. A purge that stopped halfway leaves no index either.
+
 ## What is a row
 
 From the log: what somebody said with the names of its files, an answer with its error,

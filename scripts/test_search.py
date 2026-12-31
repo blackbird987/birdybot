@@ -13,6 +13,7 @@ import _bootstrap  # noqa: F401
 
 import asyncio
 import contextlib
+import io
 import json
 import logging
 import os
@@ -33,6 +34,7 @@ from typing import Any
 
 import _older_world as world
 import _search_world as searched
+import event_log_purge
 from _older_world import FRIEND, ME, OWNER, raw
 from _search_world import NOW, Data, ended, id_at, settle
 
@@ -701,6 +703,69 @@ def test_pages() -> None:
             check([type(g) for g in got] == [Superseded] * 3 + [dict] * 2 and places_in(got[3]) and not ask.search._turns, "a newer question ends the older one, and nobody else's", [type(g).__name__ for g in got])
 
 
+def test_purge() -> None:
+    print("\nTaking something out")
+    word = "beacon-" + "Marble5520"
+    vault.add(word, "BEACON")  # So it can be named below, and unknown while it is read in.
+    vault.forget("BEACON")
+
+    def scene_() -> None:
+        for name in (d.log_file, d.old_file, d.file):
+            search_store.remove(name)
+        d.log = d.new_log()
+        d.event = d.say(A, "inbound", f"the {word} is lit", ts=NOW + 1)
+        d.say(A, "result", "the harbour is quiet", ts=NOW + 2)
+        d.message = old_talk(B, (OWNER, f"an old {word}"), (ME, "an old harbour"))
+        d.old(B, d.message)
+
+    def purge(**kw: Any) -> int:
+        d.log.close()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return event_log_purge.run(d.log_file, d.folder, **{"yes": True, **kw})
+
+    def there(words_: str) -> set[int]:
+        with searching(d) as ask:
+            return {int(group["thread"]) for group in ask(words_)["found"]}
+
+    with data() as d:
+        for name, left, wanted in (("by name", set(), lambda: {"secret": "BEACON"}), ("by event", {B}, lambda: {"event": d.event}),
+                                   ("by message", {A}, lambda: {"message": int(d.message[0]["id"])})):
+            scene_()
+            both = there("marble5520")
+            vault.add(word, "BEACON")
+            try:
+                check(both == {A, B} and purge(yes=False, ask=lambda _q: "no", **wanted()) == 1 and d.file.exists(), f"{name}: a no leaves the index")
+                at_the_time = []
+                real = (event_log_purge._empty_rows, event_log_purge._empty_older)
+                with patched(event_log_purge, _empty_rows=lambda *a: (at_the_time.append(d.file.exists()), real[0](*a))[1],
+                             _empty_older=lambda *a: (at_the_time.append(d.file.exists()), real[1](*a))[1]):
+                    code = purge(**wanted())
+                check(code == 0 and at_the_time and not any(at_the_time) and not any(f.exists() for f in search_store.files(d.file)),
+                      f"{name}: the index is gone before anything is emptied", (code, at_the_time))
+            finally:
+                vault.forget("BEACON")
+            check(there("marble5520") == left and there("harbour") == {A, B}, f"{name}: made again without it, and the rest is there")
+
+        def fails(*_a: object) -> None:
+            raise sqlite3.OperationalError("disk I/O error")
+
+        scene_()
+        there("marble5520")
+        vault.add(word, "BEACON")
+        try:
+            with patched(event_log_purge, _empty_older=fails):
+                check(purge(secret="BEACON") == 3 and not d.file.exists(), "stopped halfway: no index")
+        finally:
+            vault.forget("BEACON")
+        check(there("marble5520") == {B}, "and a search finds what is still there, so it says what is true")
+
+        scene_()
+        there("marble5520")
+        with patched(search_store, remove=lambda _f: (_ for _ in ()).throw(PermissionError(13, "no"))):
+            check(purge(event=d.event) == 2, "an index that can't be removed: nothing is emptied")
+        check(there("marble5520") == {A, B}, "and it is all still there")
+
+
 def test_question_trouble() -> None:
     print("\nA question while something is wrong")
     with data() as d:
@@ -735,7 +800,7 @@ def main() -> int:
         return 0
     try:
         for test in (test_fold, test_line, test_cases, test_store, test_folds, test_index, test_old, test_trouble, test_private,
-                     test_question, test_as_it_is_now, test_pages, test_question_trouble, test_stops):
+                     test_question, test_as_it_is_now, test_pages, test_purge, test_question_trouble, test_stops):
             try:
                 test()
             except Exception:

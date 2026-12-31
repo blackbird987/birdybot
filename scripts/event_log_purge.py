@@ -19,6 +19,10 @@ removal as a ``removed`` event, rewrites the file so the old bytes are gone from
 it, and then looks for the value in the raw files. It can be run again: an
 interrupted run is finished by the next one.
 
+The index of the search (``search.db``) goes first, all of it and whatever is
+emptied, so nothing can be found by words that are on their way out. The bot makes
+it again by itself, from what is left.
+
 With a name it also looks inside the copies of files the bot sent, and an event
 whose file holds the value is emptied like the others. A copy that no event names
 any more goes too. A key that is only visible in a picture, or in a file that is
@@ -82,7 +86,8 @@ CLOSING = """\
 Also check, because this only cleaned what the bot keeps of the conversations:
 - Delete the message in Discord by hand. This does not, and Discord still shows it.
 - Revoke or replace the key anyway. The disk is btrfs, so old blocks and snapshots can outlive this.
-- A search index over the log, and the copy a phone keeps, need clearing too. A phone can hold a picture for a day, and a file it saved for good.
+- The index of the search is thrown away. The bot makes it again by itself, and until then the app says that older conversations may be missing in a search.
+- The copy a phone keeps needs clearing too. A phone can hold a picture for a day, and a file it saved for good.
 - A key in a picture, or in a file that is no text, is not found by its name. If it was in a screenshot, run this again with --event for that one, or with --message for an older conversation.
 - Not touched: the bot's logs, its list of sessions with their names, saved results and session transcripts.
 - Do this before /secret forget, and before storing a new value under the same name. After that only --event and --message can reach what is left.
@@ -208,7 +213,9 @@ def _file_holds(path: Path, value: str) -> bool:
 
 def _found_in_files(db: Path, value: str) -> list[str]:
     """Names of the raw files that still hold the value."""
-    return [path.name for path in (db, *(Path(f"{db}{end}") for end in ("-wal", "-shm", "-journal")))
+    from bot.store import search_store
+
+    return [path.name for path in search_store.files(db)
             if path.exists() and _file_holds(path, value)]
 
 
@@ -225,6 +232,18 @@ def _refuse_if_running(db: Path, root: Path) -> None:
         raise Refused(
             f"The bot is running (pid {pid}). Stop it first: systemctl --user stop {UNIT}\n"
             "Killing the process is not enough, it is started again after 10 seconds.")
+
+
+def _drop_index(file: Path) -> None:
+    """Before anything is emptied: a stop halfway leaves no index that still knows the
+    words. It can't be emptied row by row, because it does not notice a purge."""
+    from bot.store import search_store
+
+    try:
+        search_store.remove(file)
+    except OSError as e:
+        raise Refused(f"The index of the search could not be removed ({type(e).__name__}). "
+                      "No text was removed. Run this again.") from None
 
 
 def _open_alone(db: Path, knows: int, what: str) -> sqlite3.Connection:
@@ -369,9 +388,11 @@ def _not_copied(data: Path, threads: dict) -> str:
 
 def _purge(db: Path, root: Path, secret: str | None, event: int | None, message: int | None, yes: bool,
            ask: Callable[[str], str]) -> int:
+    from bot import config
     from bot.app_server.model import created_at
     from bot.store import event_log, older_store
 
+    index = db.with_name(config.SEARCH_FILE.name)
     older = db.with_name(older_store.path().name)
     if message is None and not db.exists():
         raise Refused(f"There is no event log at {db}.")
@@ -420,6 +441,7 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, message:
             print("Nothing was changed.")
             return DECLINED
 
+        _drop_index(index)
         if log is not None:
             try:
                 log.execute("PRAGMA secure_delete = ON")
@@ -468,7 +490,7 @@ def _purge(db: Path, root: Path, secret: str | None, event: int | None, message:
         print("A copy of a file could not be removed." if stayed else
               f"{len(alone)} file(s) that belong to no event removed")
     # Only now: opening and closing the file by hand drops SQLite's lock on it.
-    files = _found_in_files(db, value) + _found_in_files(older, value) if value is not None else []
+    files = _found_in_files(db, value) + _found_in_files(older, value) + _found_in_files(index, value) if value is not None else []
     if left or files:
         where = ", ".join(files) or "the events or the older conversations"
         print(f"NOT clean: something is still in {where}. The key may be split over two "

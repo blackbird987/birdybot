@@ -9,6 +9,7 @@
 
 ### Changed
 - The first page from before the event log comes without a tap when the bot has it itself. What has to come from Discord still waits for one.
+- Taking a leaked key out of the event log throws the index of the search away first. The bot makes it again by itself.
 - An old conversation that went on after it was copied still opens from the bot's own copy in the app, without Discord.
 
 ## v0.102.80, Old conversations in the bot's own copy (2026-12-31)
