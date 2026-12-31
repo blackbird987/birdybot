@@ -16,6 +16,7 @@ from bot.app_server.capture import Desk
 from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
 from bot.pictures import Kind
+from bot.store.older_store import Stored
 
 SENT = "sent"  # it is in the session's hands, and a repeat starts nothing
 HELD = "held"  # it may hold a secret: the owner settles that, here or in Discord
@@ -390,6 +391,16 @@ class Inbox(Protocol):
     async def older_copy(self, thread_id: str, before: int, limit: int | None) -> OldPage | None:
         """The same out of the bot's own copy, without Discord. None: the copy does not
         have all of this thread up to ``limit`` (None: the thread is not in the log)."""
+
+    def sent_from_app(self) -> Mapping[int, Mapping[str, str]]:
+        """Per thread, the messages in Discord that hold what the owner sent from the
+        app. A copy, taken on the loop, for ``old_said``."""
+
+    def old_said(self, kept: Sequence[Stored], me: int, sent: Mapping[str, str],
+                 go_on: Callable[[], None]) -> list[OldMessage]:
+        """What these messages of the bot's own copy (of one thread, oldest first) say,
+        like ``older_copy``. In any thread, and never waits for the loop. ``go_on`` is
+        called at every message and ends the work by raising."""
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """The picture in this place of an old message, like ``picture``."""

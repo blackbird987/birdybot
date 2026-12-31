@@ -437,8 +437,9 @@ schedules"):
 
 ## Build 8. The old conversations
 
-Status: built 2026-12-31, points 1 to 3 and the script for point 4. **The live run has still to be done**, after the merge. Its
-count (complete, gone, failed) and the comparison go here.
+Status: built and live 2026-12-31 (v0.102.80, live since 20:40 Dutch time). The copy ran that day from 17:27 to 18:17. Of
+3,977 threads in the bot's list 3,961 are complete and 16 are gone from Discord, none failed: 159,161 messages. Two
+comparisons with Discord of 20 random threads each (271 and 2,594 messages) found no difference.
 
 1. A copier reads all threads from before the event log (22 December, about 4,000) out of Discord once, slowly (at most 2
    requests a second, steps aside when the bot itself is limited), and can stop and go on. State per thread: complete,

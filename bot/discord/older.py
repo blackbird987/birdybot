@@ -171,12 +171,14 @@ def _mine(me: int, from_app: Mapping[str, str]) -> Callable[[Any], bool]:
 
 
 def read(messages: Sequence[Any], *, me: int, is_owner: Callable[[int], bool],
-         from_app: Mapping[str, str]) -> list[OldMessage]:
+         from_app: Mapping[str, str], go_on: Callable[[], None] | None = None) -> list[OldMessage]:
     """The messages worth showing, in the order they came in (oldest first)."""
     mine = _mine(me, from_app)
     answers = _answers(messages, mine)
     found = []
     for message in messages:
+        if go_on is not None:
+            go_on()
         if message.type not in _WRITTEN:
             continue
         own = mine(message)

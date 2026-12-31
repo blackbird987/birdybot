@@ -257,6 +257,17 @@ class EventReader:
             if conn is not None:
                 conn.close()
 
+    def connection(self) -> contextlib.AbstractContextManager[sqlite3.Connection]:
+        """The log as it is at this moment, for the index of the search."""
+        return self._open()
+
+    def inode(self) -> int:
+        """Another number is another file, also under the same name."""
+        try:
+            return self._path.stat().st_ino
+        except OSError:
+            raise LogUnavailable("there is no log") from None
+
     def index(self) -> LogIndex:
         """Brought up to date with what is new. One worker at a time."""
         with self._open() as conn:

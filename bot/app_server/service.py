@@ -29,6 +29,7 @@ from bot.app_server.inbox import Inbox
 from bot.app_server.pc_door import PcDoor, folder_in
 from bot.app_server.pings import Pings
 from bot.app_server.push import Pusher
+from bot.app_server.search import Search
 from bot.app_server.source import Source
 from bot.app_server.tailnet import LOOPBACK, Tailnet, TailnetDown, Whereabouts
 from bot.app_server.web import SHUTDOWN_SECS, SILENT_LOG, Api, Files
@@ -56,7 +57,7 @@ class AppServer:
                  tell_owner: Callable[[str], Awaitable[None]] | None = None,
                  push: Pusher | None = None, pings: Pings | None = None,
                  whereabouts: Whereabouts | None = None, store: Any = None,
-                 door: Path | None = None) -> None:
+                 door: Path | None = None, search: Search | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
@@ -64,6 +65,7 @@ class AppServer:
         self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired,
                         forgotten=self._forgotten, push=push, pings=pings, whereabouts=whereabouts)
         self._pings = pings
+        self._search = search
         self._tell_owner = tell_owner
         # Where this machine itself asks for a code. Not tied to the port: without a
         # paired device that is closed, and a code opens it.
@@ -155,7 +157,16 @@ class AppServer:
                 fresh = True
         self._say(problem)
         if fresh:
+            self._look()
             await self._builds.refresh()
+
+    def _look(self) -> None:
+        """The search takes in what is new. Only when there is an app to search from."""
+        try:
+            if self._search is not None and not self._stopping:
+                self._search.look()
+        except Exception as exc:
+            log.warning("App: the index of the search did not start (%s)", type(exc).__name__)
 
     async def _close(self) -> None:
         runner, self._runner = self._runner, None
@@ -194,6 +205,9 @@ class AppServer:
         # They ask the source like a page does. What they were sending stays due.
         if self._pings is not None:
             await self._pings.stop()
+        # It asks the inbox what a message says.
+        if self._search is not None:
+            await self._search.stop()
         # Then: a message that is half way has to reach the session or the
         # restart queue, and the bot drains right after this.
         try:
@@ -382,6 +396,7 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
     whereabouts = Whereabouts()
     return AppServer(
         access=access, source=source, inbox=inbox, store=store,
+        search=Search(config.SEARCH_FILE, config.EVENT_LOG_FILE, inbox),
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
         port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner,
         push=push, whereabouts=whereabouts, door=folder_in(config.DATA_DIR), pings=Pings(

@@ -44,7 +44,7 @@ import discord
 from bot import config
 from bot.app_server.events import FileRef
 from bot.app_server.inbox import (
-    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldPage, Picture, Question,
+    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, Picture, Question,
     Remarks, Settings, Start, State,
 )
 from bot.discord import app_files, attachments, copies, inbound, mirror, older, older_form, secret_door
@@ -413,6 +413,17 @@ class AppInbox(AppProjects):
     async def older_copy(self, thread_id: str, before: int, limit: int | None) -> OldPage | None:
         """See ``Inbox``."""
         return await self._from_copy(thread_id, before, limit)
+
+    def sent_from_app(self) -> dict[int, dict[str, str]]:
+        """See ``Inbox``."""
+        return mirror.all_sent_from_app(self._bot._store)
+
+    def old_said(self, kept: Sequence[older_store.Stored], me: int, sent: Mapping[str, str],
+                 go_on: Callable[[], None]) -> list[OldMessage]:
+        """See ``Inbox``. Nothing in here waits for the loop, or a stop would hang."""
+        messages = [older_form.message(m) for m in kept if not m.purged]
+        return older.read(messages, me=me, is_owner=self._bot._is_owner, go_on=go_on,
+                          from_app={**sent, **{str(m.id): m.sent for m in messages if m.sent}})
 
     async def _from_copy(self, thread_id: str, before: int, limit: int | None = None, *,
                          whatever: bool = False) -> OldPage | None:

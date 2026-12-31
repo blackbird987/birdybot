@@ -21,7 +21,7 @@ import struct
 import subprocess
 import time
 import zlib
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,7 +46,7 @@ from bot.app_server.source import Source
 from bot.app_server.text import plain_line
 from bot.claude.auth_health import REASON_RUNTIME_401, account_id, describe_reason
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
-from bot.discord import orchestrator
+from bot.discord import older as discord_older, older_form, orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
 from bot.engine import (
     fresh_start, live_state, missed, notices, owner_marks, peer_questions, pending, snooze, steering, waiting,
@@ -58,12 +58,13 @@ from bot.engine.directives import choices, suggest
 from bot.engine.plan_usage import AccountUsage
 from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
-from bot.store import event_log
+from bot.store import event_log, older_store
 from bot.store.file_store import FileStore
 from bot.store.picture_store import PictureStore
 from bot.store.records import DeployState
 from bot.store.state import StateStore
 
+OLD_ME, OLD_OWNER = 900000000000000001, 900000000000000002      # as in _older_world.py
 MIN, HOUR, DAY = 60.0, 3600.0, 86400.0
 
 
@@ -607,6 +608,14 @@ class Postbox:
             return None
         found = [m for m in self.old.get(tid, []) if int(m.id) < before]
         return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
+
+    def sent_from_app(self) -> dict[int, dict[str, str]]:
+        return {}
+
+    def old_said(self, kept: Sequence[older_store.Stored], me: int, sent: Mapping[str, str],
+                 go_on: Callable[[], None]) -> list[OldMessage]:
+        messages = [older_form.message(m) for m in kept if not m.purged]
+        return discord_older.read(messages, me=me, is_owner=lambda id_: id_ == OLD_OWNER, go_on=go_on, from_app=sent)
 
     async def older_picture(self, tid: str, message_id: str, at: int) -> bytes | None:
         self.asked.append((tid, message_id))

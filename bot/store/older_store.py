@@ -24,7 +24,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -315,6 +315,31 @@ def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, 
         found = Batch(me, [Stored(id_, json.loads(body), bool(purged)) for id_, body, purged in conn.execute(
             "SELECT id, body, purged FROM messages WHERE thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
             (thread_id, before, count))])
+    return found
+
+
+def threads() -> dict[int, Thread] | None:
+    """How far the copy is with every conversation. None: there is no copy to read."""
+    found = None
+    with _asked() as conn:
+        if conn is not None and read_me(conn) is not None:
+            found = read_threads(conn)
+    return found
+
+
+def some(thread_id: int, ids: Sequence[int]) -> Batch | None:
+    """These messages as they are now, oldest first. None when one of them is not
+    there, or not any more."""
+    found = None
+    with _asked() as conn:
+        if conn is None:
+            return None
+        me = read_me(conn)
+        rows = conn.execute(
+            f"SELECT id, body FROM messages WHERE thread_id = ? AND NOT purged AND id IN ({','.join('?' * len(ids))})"
+            " ORDER BY id", (thread_id, *ids)).fetchall()
+        if me is not None and len(rows) == len(ids):
+            found = Batch(me, [Stored(id_, json.loads(body)) for id_, body in rows])
     return found
 
 

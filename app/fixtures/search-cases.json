@@ -1,0 +1,1906 @@
+{
+ "about": "What a search has to find, for bot/app_server and for app/src/lib. 'public' is worked out: python scripts/test_search.py --write",
+ "fold": [
+  [
+   "  The **new**   Plan ",
+   "the new plan"
+  ],
+  [
+   "snake_case and _this_",
+   "snake_case and this"
+  ],
+  [
+   "a\tb\nc d",
+   "a b c d"
+  ],
+  [
+   "ΣΊΣΥΦΟΣ",
+   "σισυφοσ"
+  ],
+  [
+   "ﬁne ½ ²",
+   "fine 1⁄2 2"
+  ],
+  [
+   "İstanbul ışık",
+   "istanbul isik"
+  ],
+  [
+   "5 * 3",
+   "5 3"
+  ],
+  [
+   "~~gone~~ |cell|",
+   "gone cell"
+  ],
+  [
+   "\u0000a\u0007b",
+   "ab"
+  ]
+ ],
+ "finds": [
+  {
+   "text": "Eén voor één, zei ze",
+   "words": [
+    "een"
+   ],
+   "marked": [
+    "Eén",
+    "één"
+   ]
+  },
+  {
+   "text": "Goede coördinatie",
+   "words": [
+    "coordinatie"
+   ],
+   "marked": [
+    "coördinatie"
+   ]
+  },
+  {
+   "text": "Goede coördinatie nu",
+   "words": [
+    "coordinatie"
+   ],
+   "marked": [
+    "coördinatie"
+   ]
+  },
+  {
+   "text": "een naïef plan",
+   "words": [
+    "naief"
+   ],
+   "marked": [
+    "naïef"
+   ]
+  },
+  {
+   "text": "Het Ĳsselmeer en het ĳs",
+   "words": [
+    "ijs"
+   ],
+   "marked": [
+    "Ĳs",
+    "ĳs"
+   ]
+  },
+  {
+   "text": "In het CAFÉ bij de haven",
+   "words": [
+    "cafe"
+   ],
+   "marked": [
+    "CAFÉ"
+   ]
+  },
+  {
+   "text": "de vergunningsaanvraag is weg",
+   "words": [
+    "aanvraag"
+   ],
+   "marked": [
+    "aanvraag"
+   ]
+  },
+  {
+   "text": "Die Straße ist nass",
+   "words": [
+    "strasse"
+   ],
+   "marked": [
+    "Straße"
+   ]
+  },
+  {
+   "text": "Søren, Łódź en Æsop",
+   "words": [
+    "soren",
+    "lodz",
+    "aesop"
+   ],
+   "marked": [
+    "Søren",
+    "Łódź",
+    "Æsop"
+   ]
+  },
+  {
+   "text": "the new plan for max_tokens",
+   "words": [
+    "max_tokens",
+    "plan"
+   ],
+   "marked": [
+    "plan",
+    "max_tokens"
+   ]
+  },
+  {
+   "text": "it's ‘quoted’ \u2014 it’s",
+   "words": [
+    "it's"
+   ],
+   "marked": [
+    "it's",
+    "it’s"
+   ]
+  },
+  {
+   "text": "a wave 🌊 here and the sea",
+   "words": [
+    "🌊",
+    "sea"
+   ],
+   "marked": [
+    "🌊",
+    "sea"
+   ]
+  },
+  {
+   "text": "zero​width",
+   "words": [
+    "zerowidth"
+   ],
+   "marked": [
+    "zero​width"
+   ]
+  },
+  {
+   "text": "aanaanaan",
+   "words": [
+    "aanaan",
+    "naan"
+   ],
+   "marked": [
+    "aanaan"
+   ]
+  },
+  {
+   "text": "שלום עולם",
+   "words": [
+    "עולם"
+   ],
+   "marked": [
+    "עולם"
+   ]
+  },
+  {
+   "text": "nothing here",
+   "words": [
+    "tide"
+   ],
+   "marked": []
+  }
+ ],
+ "threads": [
+  {
+   "name": "the last words of an answer count",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "How high is the tide?",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "About two meter",
+     "data": {
+      "message_ids": [
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "About three meters",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "owner",
+     "text": "How high is the tide?"
+    },
+    {
+     "id": 2,
+     "who": "session",
+     "text": "About three meters"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "How high is the tide?",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "About two meter",
+     "data": {
+      "message_ids": [
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "About three meters",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "an edit that says the text is the same",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Moon table",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "half of it",
+     "data": {
+      "text_unchanged": true
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "bot",
+     "text": "Moon table"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Moon table",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "half of it",
+     "data": {
+      "text_unchanged": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "an edit that never arrived",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Moon table",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Sun table",
+     "data": {
+      "delivered": false
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "bot",
+     "text": "Moon table"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Moon table",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Sun table",
+     "data": {
+      "delivered": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "an edit of a text in pieces changes one piece only",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Part one and part two",
+     "data": {
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "part three",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "session",
+     "text": "Part one and part two"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Part one and part two",
+     "data": {
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "part three",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "a delete of one of two messages leaves the text",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Part one and part two",
+     "data": {
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "session",
+     "text": "Part one and part two"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Part one and part two",
+     "data": {
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "a delete of both takes it away",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Part one and part two",
+     "data": {
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {}
+    }
+   ],
+   "said": [],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Part one and part two",
+     "data": {
+      "message_ids": [
+       "900000000000000101",
+       "900000000000000102"
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "thread_id": "900000001",
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "a delete that failed",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Moon table",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "delivered": false
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "bot",
+     "text": "Moon table"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Moon table",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "delete",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "delivered": false
+     }
+    }
+   ]
+  },
+  {
+   "name": "changed while it waited, by message",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "old words",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "changed",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "newer words",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "owner",
+     "text": "newer words"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "old words",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "changed",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "newer words",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "changed while it waited, by the id from the app",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "old words",
+     "data": {
+      "client_id": "sent-1"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "changed",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "newer words",
+     "data": {
+      "client_id": "sent-1"
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "owner",
+     "text": "newer words"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "old words",
+     "data": {
+      "client_id": "sent-1"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "changed",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "newer words",
+     "data": {
+      "client_id": "sent-1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "taken back",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "never mind",
+     "data": {
+      "client_id": "sent-1"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "this one stays",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "kind": "cancelled",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "client_id": "sent-1"
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 2,
+     "who": "owner",
+     "text": "this one stays"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "never mind",
+     "data": {
+      "client_id": "sent-1"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "this one stays",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "thread_id": "900000001",
+     "kind": "cancelled",
+     "actor": "owner",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "client_id": "sent-1"
+     }
+    }
+   ]
+  },
+  {
+   "name": "what the bot wrote for a session",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "bot",
+     "source": "wake",
+     "message_id": null,
+     "instance_id": null,
+     "body": "Look at the tables again.",
+     "data": {
+      "prompt": true
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "They are right.",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 2,
+     "who": "session",
+     "text": "They are right."
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "bot",
+     "source": "wake",
+     "message_id": null,
+     "instance_id": null,
+     "body": "Look at the tables again.",
+     "data": {
+      "prompt": true
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "They are right.",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "a tap said again as a message",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "tap",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "callback": "choice:1:0",
+      "label": "Yes"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "Picked: Yes",
+     "data": {
+      "repeats": "tap"
+     }
+    }
+   ],
+   "said": [],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "tap",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "callback": "choice:1:0",
+      "label": "Yes"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "Picked: Yes",
+     "data": {
+      "repeats": "tap"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a check that found nothing new",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": "q-1",
+     "body": "Looking at the harbour",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": "q-1",
+     "body": "Nothing new in the harbour",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000103",
+     "instance_id": "q-2",
+     "body": "A ship came in",
+     "data": {}
+    },
+    {
+     "id": 4,
+     "ts": 1760000240,
+     "kind": "nothing_new",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "runs": [
+       "q-1"
+      ]
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 3,
+     "who": "bot",
+     "text": "A ship came in"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": "q-1",
+     "body": "Looking at the harbour",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": "q-1",
+     "body": "Nothing new in the harbour",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000103",
+     "instance_id": "q-2",
+     "body": "A ship came in",
+     "data": {}
+    },
+    {
+     "id": 4,
+     "ts": 1760000240,
+     "thread_id": "900000001",
+     "kind": "nothing_new",
+     "actor": "bot",
+     "source": "",
+     "message_id": null,
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "runs": [
+       "q-1"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a guest and somebody who is not known",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "guest",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "May I join?",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "Who am I?",
+     "data": {
+      "unattributed": true
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "guest",
+     "text": "May I join?"
+    },
+    {
+     "id": 2,
+     "who": "guest",
+     "text": "Who am I?"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "guest",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "May I join?",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "Who am I?",
+     "data": {
+      "unattributed": true
+     }
+    }
+   ]
+  },
+  {
+   "name": "a card with its fields",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "card",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "The tide is in",
+     "data": {
+      "title": "Harbour",
+      "fields": [
+       [
+        "Height",
+        "three meters"
+       ]
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "The tide is out",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "bot",
+     "text": "Harbour\nThe tide is out\nHeight\nthree meters"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "card",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "The tide is in",
+     "data": {
+      "title": "Harbour",
+      "fields": [
+       [
+        "Height",
+        "three meters"
+       ]
+      ]
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "The tide is out",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "files by their name",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "file",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Here they are",
+     "data": {
+      "files": [
+       {
+        "name": "tides.csv",
+        "size": 10
+       },
+       {
+        "name": "moon.png",
+        "size": 20
+       }
+      ]
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "bot",
+     "text": "Here they are\ntides.csv\nmoon.png"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "file",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Here they are",
+     "data": {
+      "files": [
+       {
+        "name": "tides.csv",
+        "size": 10,
+        "open": "text"
+       },
+       {
+        "name": "moon.png",
+        "size": 20
+       }
+      ],
+      "pictures": [
+       {
+        "at": 1
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "a message with files",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "See this",
+     "data": {
+      "attachments": [
+       "quay.png"
+      ]
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "owner",
+     "text": "See this\nquay.png"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "See this",
+     "data": {
+      "attachments": [
+       "quay.png"
+      ],
+      "pictures": [
+       {
+        "at": 0
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "an answer that failed",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Half of it",
+     "data": {
+      "status": "failed",
+      "error_text": "The tables are too wide"
+     }
+    }
+   ],
+   "said": [
+    {
+     "id": 1,
+     "who": "session",
+     "text": "Half of it\nThe tables are too wide"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "Half of it",
+     "data": {
+      "status": "failed",
+      "error_text": "The tables are too wide"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a status card that becomes a text is still a status",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "progress",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": "q-1",
+     "body": "",
+     "data": {
+      "state": "started"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": "q-1",
+     "body": "Reading",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": "q-1",
+     "body": "Read it",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 3,
+     "who": "session",
+     "text": "Read it"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "progress",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": "q-1",
+     "body": "",
+     "data": {
+      "state": "started"
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "edit",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": "q-1",
+     "body": "Reading",
+     "data": {}
+    },
+    {
+     "id": 3,
+     "ts": 1760000180,
+     "thread_id": "900000001",
+     "kind": "result",
+     "actor": "session",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": "q-1",
+     "body": "Read it",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "a text that was purged",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "purged": true
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "A line that stays",
+     "data": {}
+    }
+   ],
+   "said": [
+    {
+     "id": 2,
+     "who": "bot",
+     "text": "A line that stays"
+    }
+   ],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "purged": true
+     }
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "message",
+     "actor": "bot",
+     "source": "",
+     "message_id": "900000000000000102",
+     "instance_id": null,
+     "body": "A line that stays",
+     "data": {}
+    }
+   ]
+  },
+  {
+   "name": "a change that was purged",
+   "events": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "old words",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "kind": "changed",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "purged": true
+     }
+    }
+   ],
+   "said": [],
+   "public": [
+    {
+     "id": 1,
+     "ts": 1760000060,
+     "thread_id": "900000001",
+     "kind": "inbound",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "old words",
+     "data": {}
+    },
+    {
+     "id": 2,
+     "ts": 1760000120,
+     "thread_id": "900000001",
+     "kind": "changed",
+     "actor": "owner",
+     "source": "",
+     "message_id": "900000000000000101",
+     "instance_id": null,
+     "body": "",
+     "data": {
+      "purged": true
+     }
+    }
+   ]
+  }
+ ],
+ "pieces": [
+  {
+   "name": "one answer in three",
+   "messages": [
+    {
+     "id": "900000000000000101",
+     "at": 100,
+     "from": "session",
+     "text": "First",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000102",
+     "at": 101,
+     "from": "session",
+     "text": "second",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000103",
+     "at": 125,
+     "from": "session",
+     "text": "third",
+     "pictures": 0
+    }
+   ],
+   "joined": [
+    {
+     "ids": [
+      "900000000000000101",
+      "900000000000000102",
+      "900000000000000103"
+     ],
+     "text": "First\nsecond\nthird"
+    }
+   ]
+  },
+  {
+   "name": "two answers",
+   "messages": [
+    {
+     "id": "900000000000000101",
+     "at": 100,
+     "from": "session",
+     "text": "One",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000102",
+     "at": 131,
+     "from": "session",
+     "text": "Two",
+     "pictures": 0
+    }
+   ],
+   "joined": [
+    {
+     "ids": [
+      "900000000000000101"
+     ],
+     "text": "One"
+    },
+    {
+     "ids": [
+      "900000000000000102"
+     ],
+     "text": "Two"
+    }
+   ]
+  },
+  {
+   "name": "two notes, and a long one in two",
+   "messages": [
+    {
+     "id": "900000000000000101",
+     "at": 100,
+     "from": "bot",
+     "text": "Merged",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000102",
+     "at": 101,
+     "from": "bot",
+     "text": "Done",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000103",
+     "at": 102,
+     "from": "bot",
+     "text": "tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide ",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000104",
+     "at": 103,
+     "from": "bot",
+     "text": "the end",
+     "pictures": 0
+    }
+   ],
+   "joined": [
+    {
+     "ids": [
+      "900000000000000101"
+     ],
+     "text": "Merged"
+    },
+    {
+     "ids": [
+      "900000000000000102"
+     ],
+     "text": "Done"
+    },
+    {
+     "ids": [
+      "900000000000000103",
+      "900000000000000104"
+     ],
+     "text": "tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide tide \nthe end"
+    }
+   ]
+  },
+  {
+   "name": "an emoji counts for two",
+   "messages": [
+    {
+     "id": "900000000000000101",
+     "at": 100,
+     "from": "bot",
+     "text": "🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000102",
+     "at": 101,
+     "from": "bot",
+     "text": "the sea",
+     "pictures": 0
+    }
+   ],
+   "joined": [
+    {
+     "ids": [
+      "900000000000000101",
+      "900000000000000102"
+     ],
+     "text": "🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊\nthe sea"
+    }
+   ]
+  },
+  {
+   "name": "a picture ends it",
+   "messages": [
+    {
+     "id": "900000000000000101",
+     "at": 100,
+     "from": "session",
+     "text": "With a chart",
+     "pictures": 1
+    },
+    {
+     "id": "900000000000000102",
+     "at": 101,
+     "from": "session",
+     "text": "And more",
+     "pictures": 0
+    }
+   ],
+   "joined": [
+    {
+     "ids": [
+      "900000000000000101"
+     ],
+     "text": "With a chart"
+    },
+    {
+     "ids": [
+      "900000000000000102"
+     ],
+     "text": "And more"
+    }
+   ]
+  },
+  {
+   "name": "messages of people stay apart",
+   "messages": [
+    {
+     "id": "900000000000000101",
+     "at": 100,
+     "from": "owner",
+     "text": "One",
+     "pictures": 0
+    },
+    {
+     "id": "900000000000000102",
+     "at": 101,
+     "from": "owner",
+     "text": "Two",
+     "pictures": 0
+    }
+   ],
+   "joined": [
+    {
+     "ids": [
+      "900000000000000101"
+     ],
+     "text": "One"
+    },
+    {
+     "ids": [
+      "900000000000000102"
+     ],
+     "text": "Two"
+    }
+   ]
+  }
+ ]
+}

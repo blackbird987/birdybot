@@ -1,0 +1,75 @@
+# Search
+
+One search over what was said in every session: the event log (`event-log.md`) and
+the copy of what came before it (`older-copy.md`), all projects or one. It is Build 9
+of `leave-discord.md`.
+
+- `bot/store/search_store.py`: the file, `data/search.db`. Knows nothing of a session.
+- `bot/app_server/search_words.py`: what counts as the same words, and the line shown.
+- `bot/app_server/thread_fold.py`: what a conversation says now, out of its events.
+- `bot/app_server/search_index.py`: the thread that keeps the file in step.
+- `bot/app_server/search.py`: made and stopped by the server.
+- `app/src/lib/words.ts`: the same fold for the marks on the screen.
+
+Harness: `scripts/test_search.py`. The fold, the rules of what a conversation says and
+those of old pieces are in Python and in TypeScript, so both read the same cases:
+`app/fixtures/search-cases.json` (`app/src/lib/words.test.ts`). After a change to a
+case: `scripts/test_search.py --write`.
+
+## The file
+
+One FTS5 table without its content, with runs of three characters
+(`content=''`, `contentless_delete=1`, `detail=none`, `tokenize='trigram'`), and a
+table that says of every row which thread, which store and which messages it is.
+
+- **The number of a row is its time**, in seconds since Discord's epoch, or the next
+  free one. So newest first over both stores costs nothing, "go on from here" stays
+  right while messages come in, and an old conversation that is copied again is taken
+  out by row and put in again.
+- **It is only a hint.** `detail=none` does not know where the three characters stood,
+  so it says "maybe". Every find is read again from its own store.
+- There is nothing in it that is not somewhere else. It may be thrown away at any
+  moment, and then it is made again.
+
+Which index, and what it costs: the finding on search in `study/findings/`.
+
+## Rules that must hold
+
+1. **It is made from what a conversation says now**, and never from what an event says
+   alone. The log only grows, so words that were edited away, deleted or taken back
+   still stand in it. `ThreadFold` is `foldThread` of the app over again: change the two
+   together, with a case.
+2. **Only filtered text goes in**, filtered again when it is read.
+3. **Folding is in Python only**: over what goes in, over the question and over the text
+   that is read again. SQLite's own is off (`case_sensitive 1`).
+4. **A row and the place that was reached go in together.** Of the log the place moves
+   at the end of a look, and putting a thread in twice gives the same rows. So a kill
+   anywhere costs a part of the work and nothing else.
+5. **One thread of its own**, a daemon. It starts when the app's port opens for the
+   first time, so without a paired device there is no index. It never runs on the
+   loop, on the server's own readers or on asyncio's workers. It gives way every 3 ms
+   and looks at every message whether it has to stop.
+6. **It stops before the inbox and the source**, by a mark and `interrupt()`. The server
+   waits a second at most, and the process never waits for it.
+7. **Nothing polls.** It looks when the server starts, when the search page opens and at
+   a question. Then it also compares every old thread with the copy (`changed_at`,
+   `covered`, `messages`).
+8. **What it needs from the bot's memory is taken on the loop beforehand**
+   (`Inbox.sent_from_app`). `Inbox.old_said` runs on its thread and waits for nobody.
+9. **A file that can't be used is thrown away and made again**: missing, empty, damaged,
+   cut in half, half made, of another version, of another event log (its first event, its
+   inode, or an end that went back). One line in the log, without a path. A full disk or
+   a lock is no reason to: it says `broken`, keeps what it has and tries again at the
+   next look.
+10. **Its names are ones git ignores and a confined session can't read**: `search.db` with
+    `-wal`, `-shm` and `-journal` (`session-sandbox.md`). Never a `.tmp` or `.new`.
+11. **An older version of the bot in between is no trouble**: it does not know the file,
+    and the next look catches up.
+
+## What is a row
+
+From the log: what somebody said with the names of its files, an answer with its error,
+a message or card of the bot, and the names of files a session sent. Not: prompts the bot
+wrote itself, states of a run, buttons, a tap said over again, what was purged, and runs
+that found nothing new. From before the log: every text that the app shows, with its pieces
+joined first, so a sentence across a cut is found.
