@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Harness for the copy of the older conversations: ``data/older.db``.
 
-The file itself (``bot/store/older_store.py``) and what is kept of a message
-(``bot/discord/older_form.py``). Discord is an invented one on this machine
+The file itself (``bot/store/older_store.py``), what is kept of a message
+(``bot/discord/older_form.py``) and the copier (``scripts/older_copy.py``). Discord is an invented one on this machine
 (``scripts/_older_world.py``), and nothing here opens a file of the owner's.
 
 Every name, word, key and id is invented. Run: ``python scripts/test_older_copy.py``
@@ -14,19 +14,27 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401
 
 import contextlib
+import http.client
+import io
 import json
 import logging
 import os
+import re
 import shutil
+import signal
 import sqlite3
 import stat
+import subprocess
 import sys
 import tempfile
+import time
 import traceback
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
 import _older_world as world
+import older_copy
 from _older_world import FRIEND, ME, OWNER, as_discord, attachment, button, raw, thread_of
 
 from bot import config, keyfiles, vault
@@ -38,6 +46,8 @@ config.VAULT_DIR = TMP / "vault"
 keyfiles.CONFIG_DIR = TMP / "config"
 keyfiles.RECHECK_SECONDS = 0.0
 
+from bot.app_server.model import created_at  # noqa: E402
+from bot.app_server.older import id_at  # noqa: E402
 from bot.discord import older, older_form  # noqa: E402
 from bot.platform.formatting import format_inline_meta_line  # noqa: E402
 from bot.store import older_store as store  # noqa: E402
@@ -53,6 +63,11 @@ def check(cond: object, label: str, detail: object = "") -> None:
     print(f"  {'PASS' if cond else 'FAIL'}  {label}{'' if cond else f'  -> {detail}'}")
     if not cond:
         FAILS.append(label)
+
+
+def discord_time(id_: int) -> float:
+    """When it was made, by Discord's clock."""
+    return created_at(str(id_))
 
 
 def raises(kind: type[BaseException], do, *args, **kw) -> bool:  # noqa: ANN001
@@ -287,8 +302,441 @@ def test_bad_files() -> None:
         store.READ_TIMEOUT_SECS = was_secs
 
 
+# --- The copier ---
+
+
+THREADS = {thread_of(name): messages for name, messages in KINDS.items()}
+LOG_BEGAN = discord_time(world.FIRST_THREAD) + 40 * 86400
+
+
+class Clock:
+    """Time that only passes when somebody waits for it."""
+
+    def __init__(self) -> None:
+        self.now, self.waits = 1000.0, []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def sleep(self, secs: float) -> None:
+        self.waits.append(secs)
+        self.now += secs
+
+
+class Scene:
+    """A data folder like the bot's, an invented Discord, and the script between them."""
+
+    def __init__(self, folder: Path, threads: dict[int, list[dict]], events: list[tuple[int, float, list[int]]] = ()) -> None:
+        self.folder, self.discord, self.clock = folder, world.Discord(threads), Clock()
+        (folder / "almanac").mkdir()
+        self.state = {
+            "repos": {"almanac": str(folder / "almanac")},
+            "platform_state": {"discord": {"forum_projects": world.forum_projects(
+                {id_: f"The tides {n}" for n, id_ in enumerate(threads)})}},
+            "app_sends": {},
+        }
+        self.log([(1, LOG_BEGAN, []), *events])
+
+    def log(self, events: list[tuple[int, float, list[int]]]) -> None:
+        world.write_log(self.folder / "events.db", events)
+
+    def __call__(self, *argv: str, token: str = world.TOKEN) -> tuple[int, str]:
+        """One run of the command: its exit code and all it said."""
+        (self.folder / "state.json").write_text(json.dumps(self.state), encoding="utf-8")
+        said = io.StringIO()
+        self.discord.asked.clear()
+        self.clock.waits.clear()
+        with contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            code = older_copy.command(list(argv), self.folder, token)
+        text = said.getvalue()
+        SAID.append(text)
+        return code, text
+
+    def rows(self) -> dict[int, store.Thread]:
+        with store.reading(store.path()) as conn:
+            return store._threads(conn)
+
+    def ids(self, thread: int) -> list[int]:
+        with store.reading(store.path()) as conn:
+            return [row[0] for row in conn.execute("SELECT id FROM messages WHERE thread_id = ? ORDER BY id", (thread,))]
+
+    def right(self, threads: dict[int, list[dict]] | None = None) -> bool:
+        """Every thread whole, with nothing double and nothing missing."""
+        rows = self.rows()
+        return all(self.ids(id_) == [int(m["id"]) for m in messages] and rows[id_].messages == len(messages)
+                   and rows[id_].state == store.COMPLETE for id_, messages in (threads or self.discord.threads).items())
+
+
+SAID: list[str] = []
+
+
+@contextlib.contextmanager
+def scene(threads: dict[int, list[dict]] = THREADS, events: list[tuple[int, float, list[int]]] = ()) -> Iterator[Scene]:
+    with data_folder() as folder:
+        s = Scene(folder, dict(threads), list(events))
+        was = older_copy._connect, older_copy._now, older_copy._sleep
+        older_copy._connect = lambda: http.client.HTTPConnection("127.0.0.1", s.discord.port, timeout=10)
+        older_copy._now, older_copy._sleep = s.clock, s.clock.sleep
+        try:
+            yield s
+        finally:
+            older_copy._connect, older_copy._now, older_copy._sleep = was
+            s.discord.stop()
+            keyfiles.set_repo_roots({})
+
+
+def small(count: int, first: int = 50) -> dict[int, list[dict]]:
+    """So many threads with two messages each."""
+    ids = [world.FIRST_THREAD + (n << 30) for n in range(first, first + count)]
+    return {id_: world.Talk(id_).fill(2).messages for id_ in ids}
+
+
+def test_run() -> None:
+    print("\nA run")
+    with scene() as s:
+        code, said = s("state")
+        check(code == 0 and "no copy yet" in said and f"{len(KINDS)} not done" in said and not s.discord.asked, "nothing yet, and Discord not asked", said)
+        code, said = s("run")
+        check(code == 0 and s.right(), "every thread, whole", said)
+        # 1 for who it is; exactly 100 needs a second page to know that it was all.
+        want = 1 + sum(len(m) // 100 + 1 for m in KINDS.values())
+        check(len(s.discord.asked) == want and {m for m, _ in s.discord.asked} == {"GET"}, "with no request too many", (len(s.discord.asked), want))
+        check(f"{len(KINDS)} complete, 0 gone, 0 failed, 0 not done" in said and "The filter knows the keys of 1 projects" in said, "and the count", said)
+        gaps = s.clock.waits
+        check(sum(gaps) >= 0.5 * (want - 1) - 0.01, "half a second between two requests", sum(gaps))
+        for name in KINDS:
+            thread = thread_of(name)
+            got = store.batch(thread, store_max(), 1000)
+            check(read([older_form.message(m) for m in got.messages[::-1]]) == read(as_discord(KINDS[name], thread)), f"{name}: reads the same")
+        code, said = s("run")
+        check(code == 0 and len(s.discord.asked) == 1, "a second run has nothing to ask", s.discord.asked)
+        code, said = s("state")
+        check(code == 0 and "10 complete" in said and not s.discord.asked, "the state, without Discord", said)
+        rows = s.rows()
+        check(all(r.title.startswith("The tides") and r.project == "almanac" for r in rows.values()), "with their titles")
+        code, said = s("run", "--again")
+        check(code == 0 and len(s.discord.asked) == 1 + len(KINDS) and s.right(), "looking again costs a request for each", len(s.discord.asked))
+        late = world.Talk(thread_of("250"))
+        late.messages = list(KINDS["250"])
+        late.fill(370)
+        s.discord.threads[late.thread] = late.messages
+        code, said = s("run", "--again")
+        check(s.right() and len([p for p in s.discord.pages() if str(late.thread) in p]) == 2, "what came after is taken in, and nothing read twice", s.discord.pages())
+
+    with scene() as s:
+        code, said = s("run", "--limit", "3")
+        check(code == 0 and len(s.rows()) == 3 and "7 not done" in said, "only so many", said)
+        newest = sorted(THREADS)[-3:]
+        check(sorted(s.rows()) == newest, "the newest first")
+        s("run", "--limit", "2")
+        check(len(s.rows()) == 5, "and the next ones")
+
+
+def test_borders() -> None:
+    print("\nWhere the log begins")
+    thread, other = thread_of("250"), thread_of("101")
+    messages = KINDS["250"]
+    at = [discord_time(int(m["id"])) for m in messages]
+    # The log's clock is two minutes ahead of Discord's.
+    events = [(thread, at[200] + 120, [int(messages[200]["id"])])]
+    with scene({thread: messages, other: KINDS["101"]}, events) as s:
+        code, _ = s("run")
+        top = older_copy.next_stretch(None, id_at(at[200] + 120)).top
+        check(code == 0 and s.rows()[thread].covered == top and s.ids(thread) == [int(m["id"]) for m in messages if int(m["id"]) < top]
+              and int(messages[199]["id"]) in s.ids(thread), "up to the first event, and nothing before it skipped")
+        check(s.rows()[other].covered == int(KINDS["101"][-1]["id"]) + 1, "without events up to the newest one, by Discord's clock")
+        code, _ = s("run")
+        check(code == 0 and len(s.discord.asked) == 1, "nothing to do again")
+
+        # It goes on in the app, weeks after it was copied.
+        talk = world.Talk(other)
+        talk.messages = list(KINDS["101"])
+        for n in range(150):
+            talk.add(FRIEND, f"In between {n}", after=20 * 86400 + n * 10)
+        first = talk.add(OWNER, "On we go", after=30 * 86400)
+        s.discord.threads[other] = talk.messages
+        s.log([(other, discord_time(int(first["id"])), [int(first["id"])])])
+        check(store.batch(other, store_max(), 5, limit=id_at(discord_time(int(first["id"])))) is None, "one that went on is not covered any more")
+        code, said = s("state")
+        check("1 not done" in said, "and the state says so", said)
+        code, _ = s("run")
+        check(code == 0 and s.ids(other)[-1] >= int(talk.messages[-2]["id"]) and s.ids(other)[:251] == [int(m["id"]) for m in talk.messages[:251]]
+              and len(s.discord.pages()) == 2, "the next run takes only what lies between", s.discord.pages())
+        check(s.rows()[other].state == store.COMPLETE and s("run")[0] == 0 and not s.discord.pages(), "and then it is covered again")
+
+    new = world.FIRST_THREAD + (41 * 86400 * 1000 << 22)
+    with scene({**small(2), new: world.Talk(new).fill(3).messages}) as s:
+        s("run")
+        check(new not in s.rows() and len(s.rows()) == 2, "one that began after the log is none of its business")
+        s.state["app_sends"] = {"send-1": {"thread_id": "1", "message_ids": [KINDS["one"][0]["id"]]}}
+        s.discord.threads[thread_of("one")] = KINDS["one"]
+        s.state["platform_state"]["discord"]["forum_projects"]["almanac"]["threads"][str(thread_of("one"))] = {"topic": "One"}
+        s("run")
+        check(store.batch(thread_of("one"), store_max(), 1).messages[0].body["sent"] == "send-1", "which one the app sent is kept with it")
+
+
+def test_stops() -> None:
+    print("\nStopped halfway")
+    threads = {thread_of(n): KINDS[n] for n in ("250", "101", "one")}
+    total = 1 + sum(len(m) // 100 + 1 for m in threads.values())
+    for after in range(1, total + 1):
+        with scene(threads) as s:
+            was = older_copy.Discord._once
+
+            def once(self, path: str, was=was, after=after):  # noqa: ANN001, ANN202
+                found = was(self, path)
+                if self.requests == after:
+                    self.stop()
+                return found
+
+            older_copy.Discord._once = once
+            try:
+                code, said = s("run")
+            finally:
+                older_copy.Discord._once = was
+            first = s.discord.pages()
+            check(code == (1 if after < total else 0), f"after request {after}: says so", (code, said))
+            code, said = s("run")
+            both = first + s.discord.pages()
+            check(code == 0 and s.right() and len(both) == len(set(both)), f"after request {after}: goes on, and no page twice", both)
+
+    with scene(threads) as s:
+        was, times = older_form.stored, []
+
+        def breaks(self, *args, was=store.Writer.keep, **kw):  # noqa: ANN001, ANN002, ANN003, ANN202
+            times.append(1)
+            if len(times) == 2:
+                self._conn.execute("CREATE TEMP TRIGGER full AFTER INSERT ON main.messages BEGIN SELECT RAISE(ABORT, 'full'); END")
+            return was(self, *args, **kw)
+
+        real, store.Writer.keep = store.Writer.keep, breaks
+        try:
+            code, said = s("run")
+        finally:
+            store.Writer.keep = real
+        check(code == 1 and "could not be written" in said, "an error in the middle of a write", (code, said))
+        check(s("run")[0] == 0 and s.right(), "and the next run makes it whole")
+
+
+CHILD = """
+import http.client, os, sys
+from pathlib import Path
+sys.path[:0] = [{scripts!r}, {root!r}]
+import older_copy
+from bot import config, keyfiles
+folder = Path({folder!r})
+config.DATA_DIR, config.VAULT_DIR, keyfiles.CONFIG_DIR = folder, folder / "vault", folder / "config"
+older_copy.GAP_SECS = {gap}
+older_copy._connect = lambda: http.client.HTTPConnection("127.0.0.1", {port}, timeout=10)
+sys.exit(older_copy.command({argv!r}, folder, {token!r}))
+"""
+
+
+def child(s: Scene, *argv: str, gap: float = 0.0) -> subprocess.Popen:
+    """The script as a process of its own, that nothing here has told anything."""
+    (s.folder / "state.json").write_text(json.dumps(s.state), encoding="utf-8")
+    here = Path(__file__).resolve().parent
+    code = CHILD.format(scripts=str(here), root=str(here.parent), folder=str(s.folder), port=s.discord.port, gap=gap, argv=list(argv), token=world.TOKEN)
+    env = {k: v for k, v in os.environ.items() if k not in ("DATA_DIR",)} | {"BOT_SCRATCH_DATA_DIR": str(s.folder)}
+    return subprocess.Popen([sys.executable, "-c", code], cwd=s.folder, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def test_process() -> None:
+    print("\nA process of its own")
+    threads = {thread_of(n): KINDS[n] for n in ("250", "101", "100", "one")}
+    for name, how, want in (("SIGTERM", signal.SIGTERM, 1), ("SIGINT", signal.SIGINT, 1), ("SIGKILL", signal.SIGKILL, -9)):
+        if os.name == "nt":
+            break
+        with scene(threads) as s:
+            s.discord.delay = 0.05
+            running = child(s, "run")
+            until = time.monotonic() + 60
+            while len(s.discord.pages()) < 3 and time.monotonic() < until and running.poll() is None:
+                time.sleep(0.01)
+            running.send_signal(how)
+            said = running.communicate(timeout=60)[0]
+            check(running.returncode == want, f"{name}: ends with {want}", (running.returncode, said))
+            first, s.discord.delay = s.discord.pages(), 0.0
+            code, _ = s("run")
+            again = [p for p in s.discord.pages() if p in first]
+            check(code == 0 and s.right() and len(again) <= (1 if name == "SIGKILL" else 0), f"{name}: and the next run makes it whole", again)
+
+    # A key that has no form of its own, and stands only in a project's .env.
+    odd = "tidal" + "quay7" * 5
+    talk = world.Talk(world.FIRST_THREAD).fill(3)
+    talk.add(FRIEND, f"It is {odd} I think")
+    with scene({talk.thread: talk.messages}) as s:
+        (s.folder / "almanac" / ".env").write_text(f"ALMANAC_API_KEY={odd}\n", encoding="utf-8")
+        s.state["platform_state"]["discord"]["forum_projects"]["almanac"]["threads"][str(talk.thread)]["topic"] = f"About {odd}"
+        running = child(s, "run")
+        said = running.communicate(timeout=60)[0]
+        check(running.returncode == 0 and len(s.ids(talk.thread)) == 4, "it copies", said)
+        check(odd.encode() not in bytes_of(s.folder) and odd not in said and b"[hidden" in bytes_of(s.folder),
+              "a key that stands only in a project's .env is not in the file")
+
+
+def test_answers() -> None:
+    print("\nWhat Discord can answer")
+    code10003, code50001 = {"message": "Unknown Channel", "code": 10003}, {"message": "Missing Access", "code": 50001}
+    threads = small(4)
+    a, b, c, d = sorted(threads, reverse=True)
+    with scene(threads) as s:
+        s.discord.gone, s.discord.closed = {b}, {d}
+        code, said = s("run")
+        rows = s.rows()
+        check(code == 3 and (rows[b].state, rows[b].error, rows[d].state, rows[d].error) == (store.GONE, "http 404", store.FAILED, "http 403"),
+              "one that is gone and one that is closed", (code, said, rows))
+        check("2 complete, 1 gone, 1 failed, 0 not done" in said, "in the count", said)
+        code, said = s("state", "--failed")
+        check(f"{d}  http 403" in said and str(b) not in said, "which ones failed, when asked", said)
+        code, _ = s("run")
+        check(not any(str(b) in p for p in s.discord.pages()) and any(str(d) in p for p in s.discord.pages()), "the closed one is tried again, the gone one is not")
+        s.discord.gone, s.discord.closed = set(), set()
+        code, _ = s("run", "--gone-too")
+        check(code == 0 and s.right(), "until it is asked for")
+        s.discord.gone = {a}
+        s("run", "--again")
+        check(s.rows()[a].state == store.GONE and len(store.batch(a, store_max(), 5).messages) == 2, "a complete one that goes later is still read")
+    with scene(threads) as s:
+        s.discord.gone = {d}    # the last one: only a look at another can tell
+        code, _ = s("run")
+        check(code == 0 and s.rows()[d].state == store.GONE and s.discord.pages()[-1].endswith("limit=1"), "the last one of all is settled too", s.discord.pages())
+    with scene(threads) as s:
+        s.discord.gone = set(threads)
+        code, said = s("run")
+        check(code == 1 and not s.rows() and "something else is wrong" in said, "when no thread ever answers, nothing is said about any", (code, said))
+
+    for name, token, fault, want in (
+            ("401", "wrong", None, 2), ("401 later on", world.TOKEN, lambda p, n: (401, {"message": "401"}) if n > 3 else None, 2)):
+        with scene(threads) as s:
+            s.discord.fault = fault or s.discord.fault
+            code, said = s("run", token=token)
+            check(code == want and "does not accept" in said and "wrong" not in said, f"{name}: refused", (code, said))
+    with scene(threads) as s:
+        check(s("run", token="")[0] == 2 and not s.discord.asked, "no token: refused")
+
+    limited = {"message": "You are being rate limited.", "retry_after": 7.5, "global": False}
+    for name, body, headers in (("429", limited, {}), ("429 over everything", limited | {"global": True}, {}), ("429 without JSON", b"<html>", {"Retry-After": "7.5"})):
+        with scene(threads) as s:
+            s.discord.fault = lambda p, n, body=body, headers=headers: (429, body, headers) if n in (3, 4) else None
+            before = s.clock.now
+            code, said = s("run")
+            check(code == 0 and s.right() and 195 <= s.clock.now - before <= 200, f"{name}: what it says and a minute, then two", (code, s.clock.now - before))
+    with scene(threads) as s:
+        s.discord.fault = lambda p, n: (429, limited) if n >= 4 else None
+        code, said = s("run")
+        check(code == 1 and len(s.discord.asked) == 8 and "Try later" in said and len(s.rows()) == 2, "for ever: it stops after five", (code, len(s.discord.asked), said))
+        s.discord.fault = lambda p, n: (429, limited | {"retry_after": 3600}) if n >= 2 else None
+        code, said = s("run")
+        check(code == 1 and len(s.discord.asked) == 2, "a wait of an hour: at once", (code, said))
+
+    for name, fault in (("500", (500, {"message": "x"})), ("a cut line", "cut"), ("no JSON", (200, b"<html>")), ("a page of a server in between", (403, b"<html>")),
+                        ("a list of nothing it knows", (200, [{"tide": 1}])), ("a page that was not asked for", None)):
+        with scene(threads) as s:
+            waits = s.clock
+            if fault is None:
+                s.discord.threads[a] = world.Talk(a).fill(150).messages
+                s.discord.fault = lambda p, n: (200, s.discord.threads[a][-100:]) if "before" in p else None
+                code, _ = s("run")
+                check(code == 3 and s.rows()[a].state == store.FAILED and len(s.ids(a)) == 100, f"{name}: failed, with what there is", code)
+                continue
+            begin = waits.now
+            s.discord.fault = lambda p, n, fault=fault: fault if n == 3 else None
+            code, said = s("run")
+            if name != "a list of nothing it knows":
+                check(code == 0 and s.right() and waits.now - begin >= 5, f"{name}: once is nothing", (code, said))
+            s.discord.fault = lambda p, n, fault=fault: fault if f"/{b}/" in p else None
+            for f in s.folder.glob("older.*"):
+                f.unlink()
+            code, said = s("run")
+            check(code == 3 and s.rows()[b].state == store.FAILED and "3 complete" in said, f"{name}: one thread that always does it", (code, said))
+            s.discord.fault = lambda p, n, fault=fault: fault if n > 2 else None
+            for f in s.folder.glob("older.*"):
+                f.unlink()
+            code, said = s("run")
+            check(code == 1 and [r.state for r in s.rows().values()] == ["complete"], f"{name}: for ever, and it stops with the rest as it was", (code, said))
+            s.discord.fault = lambda p, n: None
+            check(s("run")[0] == 0 and s.right(), f"{name}: and later it goes on")
+
+    many = small(30)
+    with scene(many) as s:
+        s.discord.gone = set(sorted(many)[1:28])
+        code, said = s("run")
+        check(code == 0 and Counter(r.state for r in s.rows().values()) == {"gone": 27, "complete": 3}, "27 in a row that are really gone", said)
+    for name, status, body in (("404", 404, code10003), ("403", 403, code50001)):
+        with scene(many) as s:
+            s.discord.fault = lambda p, n, status=status, body=body: (status, body) if n > 2 else None
+            code, said = s("run")
+            check(code == 1 and len(s.rows()) == 1 and len(s.discord.asked) == 2 + 25 + 1 and f"25 times http {name}" in said,
+                  f"25 times {name} for another reason: it stops, and they are as they were", (code, len(s.discord.asked), said))
+    with scene(threads) as s:
+        s("run")
+        s.discord.me += 5
+        code, said = s("run")
+        check(code == 2 and "another bot" in said, "another bot than the one of the copy", said)
+
+
+def test_refused() -> None:
+    print("\nBefore it asks anything")
+    threads = small(2)
+    for name, change in {
+        "no projects in the state": lambda s: s.state.pop("repos"), "projects of a strange kind": lambda s: s.state.update(repos=["x"]),
+        "no threads in the state": lambda s: s.state.pop("platform_state"), "no log": lambda s: (s.folder / "events.db").unlink(),
+    }.items():
+        with scene(threads) as s:
+            change(s)
+            code, said = s("run")
+            check(code == 2 and not s.discord.asked and not store.path().exists() and said.count("\n") == 1, f"{name}: refused", (code, said))
+    with scene(threads) as s:
+        config.VAULT_DIR.mkdir(exist_ok=True)
+        broken = Path(vault._path())
+        broken.write_text("{ no vault", encoding="utf-8")
+        with logged("bot.vault"):
+            code, said = s("run")
+        broken.unlink()
+        check(code == 2 and not s.discord.asked and not store.path().exists() and "stored secrets" in said, "a vault that can't be read: refused", (code, said))
+        with store.only_one(store.lock_path()):
+            code, said = s("run")
+            check(code == 2 and "Another copier" in said and not s.discord.asked, "a second one: refused", said)
+        store.path().write_bytes(b"no database " * 900)
+        code, said = s("run")
+        check(code == 2 and store.path().read_bytes() == b"no database " * 900, "a file that is no good: refused, and left alone", said)
+
+    with scene(threads) as s:
+        was, older_form.redact_secrets = older_form.redact_secrets, lambda text: 1 / 0 if "tide of day 1" in text else text
+        try:
+            code, said = s("run")
+        finally:
+            older_form.redact_secrets = was
+        check(code == 3 and {r.error for r in s.rows().values()} == {"filter"} and b"tide of day" not in bytes_of(s.folder), "a filter that fails: nothing of it is kept", said)
+        check(s("run")[0] == 0 and s.right(), "and later it is")
+    with scene(small(8)) as s:
+        was, older_form.redact_secrets = older_form.redact_secrets, lambda text: 1 / 0 if "tide of day 1" in text else text
+        try:
+            code, said = s("run")
+        finally:
+            older_form.redact_secrets = was
+        check(code == 1 and len(s.discord.asked) == 6, "and one that always fails stops it", said)
+
+
+def test_only_reads() -> None:
+    print("\nIt can only read")
+    source = Path(older_copy.__file__).read_text(encoding="utf-8")
+    check(re.findall(r'"(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)"', source) == ["GET"] and source.count(".request(") == 1
+          and not re.search(r"\burllib\b|\brequests\.|aiohttp|websocket|import discord\b(?!_)", source), "one way to ask, and it is GET")
+    asker = older_copy.Discord(world.TOKEN)
+    for path in ("/channels/1", "/channels/1/messages", "/users/@me/guilds", "/channels/1/messages?limit=1&after=2", "//example.com/x", "/channels/1/messages/2"):
+        check(raises(ValueError, asker._once, path), f"not {path}")
+    connection = older_copy._connect()
+    check(connection.host == "discord.com" and isinstance(connection, http.client.HTTPSConnection) and connection.timeout, "one host")
+    whole = "".join(SAID)
+    check(world.TOKEN not in whole and not re.search(r"tides|tide of|Sam|Robin|almanac|/tmp|older-copy-", whole), "nothing it said has a title, a text or the token",
+          re.findall(r".*(?:tides|tide of|Sam|Robin|almanac|/tmp|older-copy-).*", whole)[:3])
+
+
 def main() -> int:
-    tests = (test_form, test_filter, test_store, test_bad_files)
+    tests = (test_form, test_filter, test_store, test_bad_files, test_run, test_borders, test_stops, test_process,
+             test_answers, test_refused, test_only_reads)
     for test in tests:
         try:
             test()

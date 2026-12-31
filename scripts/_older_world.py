@@ -152,14 +152,14 @@ class Discord:
     """Answers the two reads there are over HTTP, on this machine only.
 
     ``fault(path, count)`` may give another answer for a request: a status with a
-    body, or "cut" for a connection that breaks. ``asked`` is everything that came in.
+    body, and headers if it has any, or "cut" for a connection that breaks. ``asked`` is everything that came in.
     """
 
     def __init__(self, threads: dict[int, list[dict]]) -> None:
         self.threads = threads
         self.asked: list[tuple[str, str]] = []
         self.at: list[float] = []
-        self.fault: Callable[[str, int], tuple[int, Any] | str | None] = lambda path, count: None
+        self.fault: Callable[[str, int], tuple | str | None] = lambda path, count: None
         self.gone: set[int] = set()
         self.closed: set[int] = set()
         self.me = ME
@@ -199,11 +199,13 @@ class Discord:
             on.close_connection = True
             on.connection.close()
             return
-        status_, body = found
+        status_, body, *headers = found
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
         on.send_response(status_)
         on.send_header("Content-Type", "application/json")
         on.send_header("Content-Length", str(len(data)))
+        for name, value in dict(*headers).items():
+            on.send_header(name, value)
         on.end_headers()
         on.wfile.write(data)
 

@@ -75,3 +75,86 @@ Discord, as before.
 The app reads from the copy when `covered` is set and the thread has nothing in the
 event log, when `covered` goes up to where the log begins for it, or when it is
 `gone` and there is something of it. The state of a later try does not matter.
+
+## The copier
+
+By hand, from the main checkout, while the bot goes on working:
+
+```bash
+python scripts/older_copy.py run --limit 20      # a small first run
+python scripts/older_copy.py run                 # the rest, or go on after a stop
+python scripts/older_copy.py run --again         # what came since, in threads without events
+python scripts/older_copy.py run --gone-too      # ask once more for the ones Discord did not know
+python scripts/older_copy.py state [--failed]    # how far it is; asks Discord nothing
+```
+
+It is a script and not a task in the bot, because it runs once now and once before
+Discord goes, and every restart would cut it. From a session it is one background
+command with a long timeout and its output in a file
+(`>> data/logs/older-copy.log 2>&1`). When it is cut, run it again.
+
+Exit 0 done, 1 stopped halfway (run it again), 2 refused, 3 done but some threads
+failed. With `--limit` it is 0 when those went well.
+
+What holds for it:
+
+1. **It can only read.** One function asks, with GET written in it, one host, and
+   only `/users/@me` and a page of messages. Never the gateway: a second connection
+   with the bot's token would take the bot's away.
+2. **At least half a second between two requests.** After "too much" (429) it waits
+   what Discord says plus a minute, and that minute doubles each time in a row. After
+   five in a row, or a wait of more than 15 minutes, it stops by itself.
+3. **`top` is fixed when a stretch begins, and comes from Discord.** With events it
+   is where the log begins for the thread (`older._limit`). Without, it is the newest
+   message that came back plus one. Never this machine's clock: it and Discord's
+   differ, and a message in between would be skipped for good.
+4. **A refusal is about the thread only when another thread answers after it.**
+   Until then nothing is written about it. After 25 refusals in a row, or two threads
+   in a row that can't be read, and at the end of a run, it asks for one message of a
+   thread that did answer. When that fails too, something else is wrong: it stops and
+   those threads are as they were.
+5. **It says numbers only.** No title, no text, and an id only for `state --failed`.
+6. **One at a time** (`older.lock`, free when the process dies). The purge takes the
+   same lock.
+
+It begins with the newest threads: they are what somebody looks for. It takes all of
+a page, filters it, writes it and forgets it.
+
+A thread that goes on after it was copied gets events above `covered`, so the app
+asks Discord for it again. The next run copies only what lies between, and then it is
+covered again.
+
+It doesn't look at whether the bot itself is being limited. The bot's log has mostly
+limits on edits, which say nothing about reading, and a limit over everything hits
+the copier's own next request.
+
+## When something goes wrong
+
+| It says | What to do |
+|---|---|
+| Stopped on request, too much, does not answer | Run it again, later. It goes on where it was. |
+| Another copier is running, or the purge is | Wait for that one. |
+| No projects, stored secrets can't be read | The filter would not know every key. Look at `state.json` and the vault first. |
+| Discord does not accept the bot's token | The token in `.env` is not the one of the bot any more. |
+| Discord gives no thread any more | The bot is out of the server, or lost a permission. |
+| `older.db` can't be used, is damaged, or has another version | The file is newer or damaged. It was left as it is: move `older.db` away and copy again, but read "Known gaps" about purge marks first. |
+| Some threads failed | `state --failed` says which and why; a next run tries them again. |
+
+## Known gaps
+
+- **A message that is deleted in Discord stays in the copy.** The bot doesn't listen
+  for that, would miss the ones from while it was off, and only reads this file. By
+  hand: `scripts/event_log_purge.py --message ID`. The comparison names such messages.
+- **Messages that came after the copy and never became an event** are not in it: words
+  of other bots and webhooks, of people without access, and from while the bot or its
+  log was off. In a thread without events Discord still showed those. `run --again`
+  takes them in, so run that once more before Discord goes. In a thread with events the
+  app shows from Discord only what is older than the first one, so nothing changed there.
+- **113 old threads are not copied** (about 4,500 messages, counted on 31 December
+  2026): control rooms, archives, monitor posts and the like. They are not in the bot's
+  list, and the app can't open them. The report on leaving Discord decides about them.
+- **Pictures are not copied** (about 7 GB). They come from Discord as before.
+- **The names of roles** that somebody mentioned are not in it, only their ids.
+- **A purge mark is only in this file.** When it is lost, damaged or from a newer
+  version, the app reads from Discord and shows such a message again. Deleting it in
+  Discord is the real remedy.

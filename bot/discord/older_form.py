@@ -18,6 +18,7 @@ Design note: ``docs/design/older-copy.md``.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping
 from pathlib import PurePosixPath
 from types import SimpleNamespace
@@ -28,6 +29,8 @@ import discord
 
 from bot.platform.redact import PLAIN_MARKER, redact_secrets
 from bot.store.older_store import Stored
+
+_PLACE = re.compile(r"<#(\d+)>")
 
 
 # --- The filter ---
@@ -149,7 +152,7 @@ def stored(raw: Mapping[str, Any], *, sent: str | None = None, places: Mapping[s
     names. Raises when the filter does, and then nothing of it may be kept."""
     author = raw.get("author") or {}
     text = str(raw.get("content") or "")
-    named = {id_: _text(name) for id_, name in (places or {}).items() if f"<#{id_}>" in text}
+    named = {id_: _text(places[id_]) for id_ in _PLACE.findall(text) if id_ in places} if places else {}
     reply = raw.get("message_reference") or {}
     form = {
         "type": raw.get("type", 0),
