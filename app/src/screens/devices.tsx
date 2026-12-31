@@ -15,7 +15,8 @@ import { type Login, LoginContext } from "../lib/login";
 import { NoteContext } from "../lib/note";
 import { LATE, type Notifications, useNotifications } from "../lib/notifications";
 import { whyNot } from "../lib/refused";
-import { accountsHref } from "../lib/router";
+import { accountsHref, settingsHref } from "../lib/router";
+import { listed } from "../lib/schedules";
 import { isNewer, openInApp, type Shell, shellOf } from "../lib/shell";
 import { cn } from "../lib/utils";
 
@@ -483,13 +484,16 @@ function Forget({ device, devices, close }: { device: KnownDevice; devices: read
   const [state, setState] = useState<{ busy: boolean; problem: string | null }>({ busy: false, problem: null });
   // Not on another one: Enter must not go through on its own.
   useEffect(() => cancel.current?.focus(), []);
+  /** What goes on without it, once it is gone. */
+  const [goesOn, setGoesOn] = useState<readonly string[] | null>(null);
   const added = devices.filter(({ id }) => device.added.includes(id));
   const forget = async (withAdded: boolean) => {
     if (!login || state.busy) return;
     setState({ busy: true, problem: null });
     try {
-      const gone = await login.forget(device, withAdded);
-      close();
+      const { gone, schedules } = await login.forget(device, withAdded);
+      if (schedules.length > 0) setGoesOn(schedules);
+      else close();
       note({ text: gone > 1 ? `${gone} devices are forgotten` : `${device.name} is forgotten` });
       askAgain();
     } catch (error) {
@@ -498,6 +502,23 @@ function Forget({ device, devices, close }: { device: KnownDevice; devices: read
       askAgain();
     }
   };
+  if (goesOn !== null)
+    return (
+      <div className="flex flex-col gap-4 px-2 pt-1">
+        <p role="status" className="wrap-anywhere">
+          It is forgotten. {goesOn.length === 1 ? "A schedule" : `${goesOn.length} schedules`} made from there{" "}
+          {goesOn.length === 1 ? "goes" : "go"} on: {listed(goesOn.map((name) => `"${name}"`))}.
+        </p>
+        <div className="flex flex-col gap-2">
+          <a href={settingsHref()} className={buttonVariants({ variant: "primary" })}>
+            See your schedules
+          </a>
+          <Button variant="ghost" autoFocus onClick={close}>
+            Leave them on
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <div className="flex flex-col gap-4 px-2 pt-1">
       {added.length > 0 && (

@@ -47,7 +47,7 @@ export interface WaitingItem {
 }
 
 /** Something that waits for the owner without being a session. */
-export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline" | "got_it";
+export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline" | "got_it" | "run_again";
 
 export interface ItemFact {
   what: "key" | "project" | "reason" | "command" | "folder" | "changes" | "last_try" | "commits" | "question" | "working";
@@ -868,6 +868,8 @@ export interface ForgetRequest {
 export interface ForgetResponse {
   /** How many are no longer let in. */
   gone: number;
+  /** The names of the schedules they made, which go on without them. */
+  schedules: string[];
 }
 
 /**
@@ -885,6 +887,9 @@ export interface BotSettings {
   quiet: QuietHours;
   /** Null when the bot is set up without one. */
   brake: Brake | null;
+  /** Yours: the ones made here or in Discord. */
+  schedules: OwnSchedule[];
+  nudges: Nudge[];
   bot: BotSelf;
 }
 
@@ -933,6 +938,97 @@ export interface Brake {
 
 /** `POST settings/brake`: how much is kept, or off until the week starts again. Setting how much ends an off. */
 export type BrakeRequest = { to: "on" | "off" } | { kept: number };
+
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+/** By the clock in `QuietHours.zone`. No `days` is every day. */
+export interface AtTime {
+  /** @pattern ^([01][0-9]|2[0-3]):[0-5][0-9]$ */
+  at: string;
+  days: Weekday[];
+}
+
+export interface EverySecs {
+  /** Whole hours for one that is made here, a week at most. */
+  every_secs: number;
+}
+
+export interface OnceAt {
+  /** `YYYY-MM-DDTHH:MM`, by the clock in `QuietHours.zone`. */
+  once: string;
+}
+
+export type ScheduleWhen = AtTime | EverySecs | OnceAt;
+
+export interface ScheduleRun {
+  at: number;
+  /** `cut`: the bot stopped halfway. Null when it ran and nothing was written down about it. */
+  how: "ok" | "failed" | "cut" | null;
+  /** The start of what it answered, or why it failed. Can be empty. */
+  said: string;
+  /** You asked for that run. */
+  by_hand: boolean;
+}
+
+/** What you let the bot do by itself. */
+export interface OwnSchedule {
+  id: string;
+  /** The first line of its text. */
+  name: string;
+  text: string;
+  repo: string;
+  /** Else it may only read. */
+  change_files: boolean;
+  when: ScheduleWhen;
+  paused: boolean;
+  running: boolean;
+  /** It should have run, and waits for the weekly brake. */
+  held: boolean;
+  /** It is paused and its only moment has gone by, so going on takes a new one. */
+  over: boolean;
+  /** Null while it is paused. */
+  next: number | null;
+  last: ScheduleRun | null;
+}
+
+/** One out of a file on the bot's computer. It can only be seen here: every start puts it back. */
+export interface Nudge {
+  id: string;
+  text: string;
+  repo: string;
+  every_secs: number;
+  next: number | null;
+}
+
+/** `POST settings/schedules`. What looks like a key in the text is refused. */
+export interface NewScheduleRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  repo: string;
+  text: string;
+  when: ScheduleWhen;
+  change_files: boolean;
+}
+
+export type ScheduleAction = "pause" | "resume" | "run_now" | "delete";
+
+/**
+ * `POST settings/schedules/{id}`. `run_now` changes nothing about when it runs
+ * next, and does nothing while it runs already.
+ */
+export interface ScheduleRequest {
+  /**
+   * Like the one of `SayRequest`.
+   * @pattern ^[A-Za-z0-9_-]{16,64}$
+   */
+  id: string;
+  action: ScheduleAction;
+  /** With `resume`, for one that is `over`. */
+  once?: string;
+}
 
 /** The bot itself: what runs, and starting it again. */
 export interface BotSelf {

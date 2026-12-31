@@ -21,7 +21,7 @@ import struct
 import subprocess
 import time
 import zlib
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,7 +31,10 @@ from unittest import mock
 
 from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
-from bot.app_server.bot_settings import BotSelf, BotSettings, Brake, Newer, QuietHours, Restart, Times
+from bot.app_server.bot_settings import (
+    AtTime, BotSelf, BotSettings, Brake, Every, Newer, NewSchedule, Nudge, Once, OwnSchedule, QuietHours, Restart, ScheduleRun,
+    ScheduleAction, Times,
+)
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
@@ -413,6 +416,17 @@ class Postbox:
         self.restart_waits: Restart | None = None
         self.quiet_hours = QuietHours(True, Times("23:00", "07:30"), "Europe/Amsterdam", None, None, False, 20)
         self.brake = Brake(10, (0, 5, 10, 15, 20), "open", None, (), None, False)
+        now = self._stage.now
+        self.schedules: dict[str, OwnSchedule] = {row.id: row for row in (
+            OwnSchedule("sched-1", "Check the tides of the week", "Check the tides of the week", "harbor", False,
+                        AtTime("08:00", ()), False, False, False, False, now + 5 * HOUR,
+                        ScheduleRun(now - 19 * HOUR, "failed", "The page of the tides did not answer within 30 seconds.", False)),
+            OwnSchedule("sched-3", "Count the crates", "Count the crates\nand say which are empty.", "orchard", True,
+                        Every(6 * HOUR), False, True, False, False, now - 2 * MIN, ScheduleRun(now - 6 * HOUR, None, "", False)),
+            OwnSchedule("sched-4", "Look at the frost of last night", "Look at the frost of last night", "orchard", False,
+                        Once("2026-01-05T07:00"), True, False, False, True, None, ScheduleRun(now - DAY, "cut", "", True)),
+        )}
+        self.made_by: dict[str, str] = {}
         self.new: list[NewProject] = []        # the projects that were added
         # What Discord still has of the pictures from before there were copies.
         self.in_discord: dict[tuple[str, int], bytes] = {}   # (message id, place)
@@ -890,6 +904,8 @@ class Postbox:
         s = self._stage
         return BotSettings(
             public_usage(s.usage, datetime.fromtimestamp(s.now, timezone.utc)), None, self.quiet_hours, self.brake,
+            tuple(self.schedules.values()),
+            (Nudge("nudge-1", "Look whether the lanterns are lit.", "harbor", 7 * DAY, s.now + 2 * DAY),),
             BotSelf("1.4.0", s.now - 26 * HOUR, Newer("1.5.0", ("The berth list loads twice as fast",)),
                     self.restart_waits, self.works, 60, 120))
 
@@ -919,6 +935,40 @@ class Postbox:
         self.brake = replace(
             self.brake, kept=to if isinstance(to, int) else self.brake.kept, standing="off" if off else "open", waits=(),
             lifts_at=None, off_until=self._stage.now + 2 * DAY if off else None)
+
+    def schedules_of(self, devices: Collection[str]) -> tuple[str, ...]:
+        return tuple(self.schedules[sid].name for sid, by in self.made_by.items() if by in devices and sid in self.schedules)
+
+    async def add_schedule(self, client_id: str, wanted: NewSchedule, device: str) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id in self.taken:
+            return
+        if wanted.repo not in self._stage.store.list_repos():
+            raise NotSent("stale", "That project is not there any more. Pick another one.")
+        self._take("", client_id, f"schedule {wanted.repo} {wanted.when}")
+        sid = f"made-{len(self.made_by) + 1}"
+        self.made_by[sid] = device
+        self.schedules[sid] = OwnSchedule(sid, wanted.text.splitlines()[0], wanted.text, wanted.repo, wanted.change_files,
+                                          wanted.when, False, False, False, False, self._stage.now + HOUR, None)
+
+    async def on_schedule(self, client_id: str, sid: str, action: ScheduleAction, once: str | None = None) -> None:
+        if self.stopped:
+            raise NotSent("unavailable")
+        if client_id in self.taken:
+            return
+        if sid not in self.schedules:
+            raise NotSent("stale", "That schedule is not there any more.")
+        row = self.schedules[sid]
+        if action == "resume" and row.over and once is None:
+            raise NotSent("bad_request", "It was meant for one moment, and that is over. Pick a new one.")
+        self._take("", client_id, f"{action} {sid}" + (f" {once}" if once else ""))
+        if action == "delete":
+            del self.schedules[sid]
+        elif action == "run_now":
+            self.schedules[sid] = replace(row, running=True)
+        else:
+            self.schedules[sid] = replace(row, paused=action == "pause", over=False, when=Once(once) if once else row.when)
 
     # Two of them are in the project list as something else already.
     FOLDERS = (("folder-1", "sail-loft", None, HOUR), ("folder-2", "harbour", None, 3 * HOUR),

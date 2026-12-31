@@ -184,6 +184,8 @@ class Desk:
     busy: frozenset[str] = frozenset()        # keys of items that are being done
     outcomes: tuple[Outcome, ...] = ()
     deployed: Mapping[str, LastRun] = field(default_factory=dict)   # by repo
+    # The owner's schedules that can be run now, and whether each does already.
+    schedules: Mapping[str, bool] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

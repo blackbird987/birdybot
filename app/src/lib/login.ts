@@ -1,6 +1,6 @@
 import { createContext, use, useSyncExternalStore } from "react";
 import type {
-  AccountAction, AccountsResponse, AddProjectRequest, AddProjectResponse, BotSettings, BrakeRequest, ChosenSettings, CloseResponse, CodeResponse, ItemAction, KnownDevice, PushRequest, ProjectRequest, ProjectResponse, PushTestResponse, PutOffResponse, QuietRequest,
+  AccountAction, AccountsResponse, AddProjectRequest, AddProjectResponse, BotSettings, BrakeRequest, ChosenSettings, CloseResponse, CodeResponse, ForgetResponse, ItemAction, KnownDevice, NewScheduleRequest, PushRequest, ProjectRequest, ProjectResponse, PushTestResponse, PutOffResponse, QuietRequest, ScheduleRequest,
   SentResponse, SessionAction, StartResponse, ToClose, UndoCloseResponse,
 } from "../../contract";
 import type { Moment } from "./later";
@@ -86,9 +86,10 @@ export interface Login {
   addDevice(): Promise<CodeResponse>;
   /**
    * Takes a device's way in away, and with `withAdded` that of every one it
-   * let in. This one itself is then logged out here too. Says how many went.
+   * let in. This one itself is then logged out here too. Says how many went,
+   * and which schedules of theirs go on.
    */
-  forget(device: KnownDevice, withAdded: boolean): Promise<number>;
+  forget(device: KnownDevice, withAdded: boolean): Promise<ForgetResponse>;
   /** What this browser needs to make an address for notifications of this bot. */
   pushKey(): Promise<string>;
   /** Has the bot send them to that address, for this device and no other one. Rejects like `pair`. */
@@ -109,6 +110,10 @@ export interface Login {
   setQuiet(to: QuietRequest): Promise<BotSettings>;
   /** The same for how much of the week is kept. */
   setBrake(to: BrakeRequest): Promise<BotSettings>;
+  /** Has the bot do something by the clock. Rejects like `pair`. */
+  addSchedule(wanted: NewScheduleRequest): Promise<BotSettings>;
+  /** Does one thing about a schedule. Rejects like `pair`, with `stale` when it is gone. */
+  onSchedule(schedule: string, what: ScheduleRequest): Promise<BotSettings>;
   /** Makes a project of a folder, or a new one. Rejects like `pair`, with `similar` when it looks like another one. */
   addProject(wanted: AddProjectRequest): Promise<AddProjectResponse>;
   /** Sets one thing about a project. Rejects like `pair`. */

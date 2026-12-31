@@ -146,7 +146,8 @@
         "later",
         "run",
         "decline",
-        "got_it"
+        "got_it",
+        "run_again"
       ],
       "description": "Something that waits for the owner without being a session."
     },
@@ -5418,10 +5419,18 @@
         "gone": {
           "type": "number",
           "description": "How many are no longer let in."
+        },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The names of the schedules they made, which go on without them."
         }
       },
       "required": [
-        "gone"
+        "gone",
+        "schedules"
       ],
       "additionalProperties": false
     },
@@ -5465,6 +5474,19 @@
           ],
           "description": "Null when the bot is set up without one."
         },
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/OwnSchedule"
+          },
+          "description": "Yours: the ones made here or in Discord."
+        },
+        "nudges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Nudge"
+          }
+        },
         "bot": {
           "$ref": "#/definitions/BotSelf"
         }
@@ -5474,6 +5496,8 @@
         "usage_note",
         "quiet",
         "brake",
+        "schedules",
+        "nudges",
         "bot"
       ],
       "additionalProperties": false,
@@ -5611,6 +5635,218 @@
       ],
       "additionalProperties": false,
       "description": "The last part of the week is kept for you: what starts by itself waits then."
+    },
+    "OwnSchedule": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string",
+          "description": "The first line of its text."
+        },
+        "text": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "change_files": {
+          "type": "boolean",
+          "description": "Else it may only read."
+        },
+        "when": {
+          "$ref": "#/definitions/ScheduleWhen"
+        },
+        "paused": {
+          "type": "boolean"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "held": {
+          "type": "boolean",
+          "description": "It should have run, and waits for the weekly brake."
+        },
+        "over": {
+          "type": "boolean",
+          "description": "It is paused and its only moment has gone by, so going on takes a new one."
+        },
+        "next": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Null while it is paused."
+        },
+        "last": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ScheduleRun"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "text",
+        "repo",
+        "change_files",
+        "when",
+        "paused",
+        "running",
+        "held",
+        "over",
+        "next",
+        "last"
+      ],
+      "additionalProperties": false,
+      "description": "What you let the bot do by itself."
+    },
+    "ScheduleWhen": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/AtTime"
+        },
+        {
+          "$ref": "#/definitions/EverySecs"
+        },
+        {
+          "$ref": "#/definitions/OnceAt"
+        }
+      ]
+    },
+    "AtTime": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Weekday"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "days"
+      ],
+      "additionalProperties": false,
+      "description": "By the clock in `QuietHours.zone`. No `days` is every day."
+    },
+    "Weekday": {
+      "type": "string",
+      "enum": [
+        "mon",
+        "tue",
+        "wed",
+        "thu",
+        "fri",
+        "sat",
+        "sun"
+      ]
+    },
+    "EverySecs": {
+      "type": "object",
+      "properties": {
+        "every_secs": {
+          "type": "number",
+          "description": "Whole hours for one that is made here, a week at most."
+        }
+      },
+      "required": [
+        "every_secs"
+      ],
+      "additionalProperties": false
+    },
+    "OnceAt": {
+      "type": "object",
+      "properties": {
+        "once": {
+          "type": "string",
+          "description": "`YYYY-MM-DDTHH:MM`, by the clock in `QuietHours.zone`."
+        }
+      },
+      "required": [
+        "once"
+      ],
+      "additionalProperties": false
+    },
+    "ScheduleRun": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number"
+        },
+        "how": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "ok",
+            "failed",
+            "cut",
+            null
+          ],
+          "description": "`cut`: the bot stopped halfway. Null when it ran and nothing was written down about it."
+        },
+        "said": {
+          "type": "string",
+          "description": "The start of what it answered, or why it failed. Can be empty."
+        },
+        "by_hand": {
+          "type": "boolean",
+          "description": "You asked for that run."
+        }
+      },
+      "required": [
+        "at",
+        "how",
+        "said",
+        "by_hand"
+      ],
+      "additionalProperties": false
+    },
+    "Nudge": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "every_secs": {
+          "type": "number"
+        },
+        "next": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "repo",
+        "every_secs",
+        "next"
+      ],
+      "additionalProperties": false,
+      "description": "One out of a file on the bot's computer. It can only be seen here: every start puts it back."
     },
     "BotSelf": {
       "type": "object",
@@ -5781,6 +6017,69 @@
         }
       ],
       "description": "`POST settings/brake`: how much is kept, or off until the week starts again. Setting how much ends an off."
+    },
+    "NewScheduleRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "when": {
+          "$ref": "#/definitions/ScheduleWhen"
+        },
+        "change_files": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "repo",
+        "text",
+        "when",
+        "change_files"
+      ],
+      "additionalProperties": false,
+      "description": "`POST settings/schedules`. What looks like a key in the text is refused."
+    },
+    "ScheduleAction": {
+      "type": "string",
+      "enum": [
+        "pause",
+        "resume",
+        "run_now",
+        "delete"
+      ]
+    },
+    "ScheduleRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Like the one of `SayRequest`.",
+          "pattern": "^[A-Za-z0-9_-]{16,64}$"
+        },
+        "action": {
+          "$ref": "#/definitions/ScheduleAction"
+        },
+        "once": {
+          "type": "string",
+          "description": "With `resume`, for one that is `over`."
+        }
+      },
+      "required": [
+        "id",
+        "action"
+      ],
+      "additionalProperties": false,
+      "description": "`POST settings/schedules/{id}`. `run_now` changes nothing about when it runs next, and does nothing while it runs already."
     },
     "RestartRequest": {
       "type": "object",

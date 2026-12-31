@@ -9,6 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+ScheduleAction = Literal["pause", "resume", "run_now", "delete"]
+
 
 @dataclass(frozen=True)
 class Newer:
@@ -66,9 +68,74 @@ class Brake:
 
 
 @dataclass(frozen=True)
+class AtTime:
+    """By the clock on the owner's wall."""
+    at: str                      # "HH:MM"
+    days: tuple[str, ...]        # none is every day
+
+
+@dataclass(frozen=True)
+class Every:
+    every_secs: int
+
+
+@dataclass(frozen=True)
+class Once:
+    once: str                    # "YYYY-MM-DDTHH:MM", on the same clock
+
+
+When = AtTime | Every | Once
+
+
+@dataclass(frozen=True)
+class ScheduleRun:
+    at: float
+    how: Literal["ok", "failed", "cut"] | None     # None: it ran and nobody wrote that down
+    said: str
+    by_hand: bool
+
+
+@dataclass(frozen=True)
+class OwnSchedule:
+    """One the owner made, in the app or with ``/schedule``."""
+    id: str
+    name: str                    # the first line of its text
+    text: str
+    repo: str
+    change_files: bool
+    when: When
+    paused: bool
+    running: bool
+    held: bool                   # it is due, and the weekly brake keeps it
+    over: bool                   # paused past its only moment, so it needs a new one
+    next: float | None
+    last: ScheduleRun | None
+
+
+@dataclass(frozen=True)
+class Nudge:
+    """Out of config/nudges.json, so only to be seen."""
+    id: str
+    text: str
+    repo: str
+    every_secs: int
+    next: float | None
+
+
+@dataclass(frozen=True)
+class NewSchedule:
+    repo: str
+    text: str
+    when: When
+    change_files: bool
+
+
+@dataclass(frozen=True)
 class BotSettings:
     usage: list[dict]            # ``Usage[]``, from model.public_usage
     usage_note: str | None       # that the brake is near
     quiet: QuietHours
     brake: Brake | None          # None: the bot is set up without one
+    schedules: tuple[OwnSchedule, ...]
+    nudges: tuple[Nudge, ...]
     bot: BotSelf

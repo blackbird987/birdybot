@@ -162,6 +162,7 @@ class Forgotten(NamedTuple):
     """The names of who is out, and of who those had added and is still in."""
     gone: list[str]
     left: list[str]
+    ids: list[str]                # of who is out
 
 
 class _Code(NamedTuple):
@@ -515,7 +516,8 @@ class Access:
                 raise LastDevice
             self._save(kept)
             self._void_code_of(gone)
-            return Forgotten([d.name for d in out], [d.name for d in added if d.hash not in gone])
+            return Forgotten([d.name for d in out], [d.name for d in added if d.hash not in gone],
+                             [d.id for d in out])
 
     def wanted(self) -> bool:
         """Whether anybody could use a listener now. Raises ``DevicesUnreadable``."""

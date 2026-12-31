@@ -24,7 +24,7 @@ from bot.discord.access import (
 from bot.claude.types import InstanceStatus
 from bot.discord.modals import SecretAddModal
 from bot.discord.monitoring import monitor_setup
-from bot.engine import commands, fresh_start, sandbox_cmds
+from bot.engine import commands, fresh_start, sandbox_cmds, schedules
 from bot.engine import sessions as sessions_mod
 from bot.platform.formatting import (
     EFFORT_USAGE, MODE_DISPLAY, VALID_MODES, format_age, model_suggestions,
@@ -1167,8 +1167,8 @@ def setup(bot: ClaudeBot) -> None:
                 f"Or type the code there: `{offer.code}`\n"
                 "It works once, for five minutes. That device can then read your sessions, start "
                 "new ones and write to them as you, and tap what you can tap here: merge and "
-                "stop, approve and start deploys at any time, let a project use a stored key, update the "
-                "bot, and add or forget devices. Until you lock it out with `/app forget`."
+                "stop, approve and start deploys at any time, let a project use a stored key, update or "
+                "restart the bot, and add projects, schedules and devices. Until you lock it out with `/app forget`."
                 + ("\nA newer version of the app is being built. Reload in a few minutes."
                    if offer.outdated else "")
                 + (f"\n{offer.note}" if offer.note else "")
@@ -1184,8 +1184,8 @@ def setup(bot: ClaudeBot) -> None:
                      for d in devices] or ["No device is paired. Run `/app pair`."]
             if devices:
                 lines.append("They can read your sessions, write to them as you, merge and stop them, "
-                             "approve and start deploys at any time, let a project use a stored key, update the "
-                             "bot, and add or forget devices.")
+                             "approve and start deploys at any time, let a project use a stored key, update or "
+                             "restart the bot, and add projects, schedules and devices.")
             return "\n".join([*lines, note] if note else lines)
         await _app_reply(interaction, answer)
 
@@ -1196,11 +1196,14 @@ def setup(bot: ClaudeBot) -> None:
             done = server.forget(device)
             if done is None:
                 return "No paired device has that name. See `/app devices`."
-            if not done.left:
-                return "It can no longer open the app."
-            left = ", ".join(f"`{name}`" for name in done.left)
-            return ("It can no longer open the app. These came in through it and still can: "
-                    f"{left}. Forget them the same way if they are not yours.")
+            said = ["It can no longer open the app."]
+            if done.left:
+                left = ", ".join(f"`{name}`" for name in done.left)
+                said.append(f"These came in through it and still can: {left}. Forget them the same way if they are not yours.")
+            if made := schedules.made_by(bot._store, done.ids):
+                said.append("It made schedules that go on: " + ", ".join(f'"{name}"' for name in made)
+                            + ". Pause or delete them on the app's Settings page, or with `/schedule delete`.")
+            return " ".join(said)
         await _app_reply(interaction, answer)
 
     bot.tree.add_command(app_group)

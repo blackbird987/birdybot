@@ -80,7 +80,7 @@ const doing: { [n: number]: Doing } = {
   ], "b8e2a45d90c17f63"),
   44: does([], [fact("command", "./publish-tides.sh"), fact("changes", "Moon phase on the chart", "Larger numbers")], "03c9d7e6f2a81b54", true),
   45: says(45, { to: "devices", id: "" }),
-  46: says(46, { to: "repo", id: "tide-tables" }),
+  46: { ...says(46, { to: "repo", id: "tide-tables" }), actions: ["run_again", "got_it"] },
   47: says(47, null, 12),
   48: says(48),
 };

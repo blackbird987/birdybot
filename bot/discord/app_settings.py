@@ -17,7 +17,7 @@ from bot.app_server.inbox import NotSent
 from bot.app_server.model import TITLE_CHARS, public_usage
 from bot.app_server.text import plain_line
 from bot.claude.types import InstanceType
-from bot.discord.app_accounts import AppAccounts
+from bot.discord.app_schedules import AppSchedules
 from bot.discord.dashboard import RUNNING_VERSION
 from bot.engine import cmd_state, live_state, owner_marks, plan_usage, quiet, usage_brake, usage_forecast, waiting
 
@@ -39,7 +39,7 @@ def _times(window: quiet.Window) -> Times:
     return Times(*quiet.format_window(window).split("-"))
 
 
-class AppSettings(AppAccounts):
+class AppSettings(AppSchedules):
     """The settings of the bot, on top of the other taps."""
 
     async def bot_settings(self) -> BotSettings:
@@ -53,7 +53,7 @@ class AppSettings(AppAccounts):
                 usage, now, usage_brake.reserve_pct(store),
                 on=config.USAGE_BRAKE_ENABLED and usage_brake.off_until(store) is None,
                 holding=usage_brake.holding_now(store).holding),
-            self._quiet_hours(), self._brake(), self._itself())
+            self._quiet_hours(), self._brake(), self._schedules(), self._nudges(), self._itself())
 
     # --- quiet hours ---
 

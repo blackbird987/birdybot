@@ -16546,6 +16546,81 @@
    "off_until": null,
    "off_guess": false
   },
+  "schedules": [
+   {
+    "id": "sched-1",
+    "name": "Check the tides of the week",
+    "text": "Check the tides of the week",
+    "repo": "harbor",
+    "change_files": false,
+    "when": {
+     "at": "08:00",
+     "days": []
+    },
+    "paused": false,
+    "running": false,
+    "held": false,
+    "over": false,
+    "next": 1800018000.0,
+    "last": {
+     "at": 1799931600.0,
+     "how": "failed",
+     "said": "The page of the tides did not answer within 30 seconds.",
+     "by_hand": false
+    }
+   },
+   {
+    "id": "sched-3",
+    "name": "Count the crates",
+    "text": "Count the crates\nand say which are empty.",
+    "repo": "orchard",
+    "change_files": true,
+    "when": {
+     "every_secs": 21600.0
+    },
+    "paused": false,
+    "running": true,
+    "held": false,
+    "over": false,
+    "next": 1799999880.0,
+    "last": {
+     "at": 1799978400.0,
+     "how": null,
+     "said": "",
+     "by_hand": false
+    }
+   },
+   {
+    "id": "sched-4",
+    "name": "Look at the frost of last night",
+    "text": "Look at the frost of last night",
+    "repo": "orchard",
+    "change_files": false,
+    "when": {
+     "once": "2026-01-05T07:00"
+    },
+    "paused": true,
+    "running": false,
+    "held": false,
+    "over": true,
+    "next": null,
+    "last": {
+     "at": 1799913600.0,
+     "how": "cut",
+     "said": "",
+     "by_hand": true
+    }
+   }
+  ],
+  "nudges": [
+   {
+    "id": "nudge-1",
+    "text": "Look whether the lanterns are lit.",
+    "repo": "harbor",
+    "every_secs": 604800.0,
+    "next": 1800172800.0
+   }
+  ],
   "bot": {
    "version": "1.4.0",
    "since": 1799906400.0,

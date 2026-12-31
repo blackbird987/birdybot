@@ -608,7 +608,7 @@ async def test_devices() -> None:
             open_code = (await tablet.post("devices", {}))[1]["code"]
             SECRETS.append(open_code)
             status, got = await phone.post(forget, {"with_added": False})
-            check(status == 200 and got == {"gone": 1}, "one goes", got)
+            check(status == 200 and got == {"gone": 1, "schedules": []}, "one goes", got)
             check((await tablet.get("home"))[0] == 401 and (await desk.get("home"))[0] == 200, "at once, and only that one")
             check((await Phone(server).pair(open_code, "x"))[0] == 401, "and its open code is void")
             check((await phone.post(forget, {"with_added": False}))[0] == 404, "a second time finds nobody")
@@ -2240,6 +2240,57 @@ async def test_settings_of_the_bot() -> None:
             check(not (await phone.post(hours, {"to": "off"}))[1]["quiet"]["on"], "off")
             check((await phone.post(week, {"kept": 20}))[1]["brake"]["kept"] == 20, "another part of the week")
             check((await phone.post(week, {"to": "off"}))[1]["brake"]["off_until"] is not None, "and off")
+
+
+async def test_schedules() -> None:
+    print("\nSchedules")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        async with serving(s, inbox=inbox, world_secs=0) as server:
+            stranger, phone = Phone(server), await paired(server)
+            made = "settings/schedules"
+            new = {"id": "schedule-00000001", "repo": "harbor", "text": " Read the log of the night.\nSay what is odd. ",
+                   "when": {"at": "08:00", "days": ["fri", "mon"]}, "change_files": False}
+            check((await stranger.post(made, new))[0] == 401 and (await stranger.post(f"{made}/sched-1", {"id": "x" * 16, "action": "delete"}))[0] == 401,
+                  "only for a device that is let in")
+            before = (await phone.get("settings"))[1]
+            check([row["id"] for row in before["schedules"]] == ["sched-1", "sched-3", "sched-4"] and len(before["nudges"]) == 1, "what there is")
+            for wrong in ({"when": None}, {"when": {"at": "8:00", "days": []}}, {"when": {"at": "24:00", "days": []}}, {"when": {"at": "08:00"}},
+                          {"when": {"at": "08:00", "days": ["mon", "mon"]}}, {"when": {"at": "08:00", "days": ["monday"]}},
+                          {"when": {"at": "08:00", "days": [["mon"]]}}, {"when": {"at": "08:00", "days": [], "once": "2027-01-04T08:00"}},
+                          {"when": {"every_secs": 0}}, {"when": {"every_secs": 1800}}, {"when": {"every_secs": 169 * 3600}}, {"when": {"every_secs": True}},
+                          {"when": {"once": "2027-02-30T08:00"}}, {"when": {"once": "2027-01-04T08:00+01:00"}}, {"when": {"once": "tomorrow"}},
+                          {"text": "  "}, {"text": 5}, {"repo": None}, {"change_files": "no"}, {"id": "short"}):
+                check((await phone.post(made, {**new, **wrong}))[0] == 400, f"not with {wrong}")
+            check((await phone.post(made, {**new, "text": "x" * 8001}))[0] == 413, "nor with a book")
+            status, answer = await phone.post(made, {**new, "repo": "attic"})
+            check(status == 409 and answer["error"]["code"] == "stale", "nor in a project that is not there", answer)
+            check((await phone.get("settings"))[1] == before and inbox.got == [], "and nothing has changed")
+            status, after = await phone.post(made, new)
+            await phone.post(made, new)
+            row = after["schedules"][-1]
+            check(status == 200 and len(inbox.got) == 1 and row["when"] == {"at": "08:00", "days": ["mon", "fri"]} and not row["change_files"]
+                  and row["text"] == "Read the log of the night.\nSay what is odd.", "added once, with its days in order", row)
+            every_day = {**new, "id": "schedule-00000002", "when": {"at": "07:00", "days": ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]}}
+            check((await phone.post(made, every_day))[1]["schedules"][-1]["when"] == {"at": "07:00", "days": []}, "all seven is every day")
+
+            act = lambda n, action, sid="sched-1", **more: phone.post(f"{made}/{sid}", {"id": f"act-on-schedule-{n}", "action": action, **more})  # noqa: E731
+            check((await act(1, "stop"))[0] == 400 and (await act(1, "resume", once="soon"))[0] == 400, "only what a schedule can do")
+            check((await act(2, "pause"))[1]["schedules"][0]["paused"] is True, "paused")
+            check((await act(3, "resume"))[1]["schedules"][0]["paused"] is False, "and on again")
+            check((await act(4, "run_now"))[1]["schedules"][0]["running"] is True, "run now")
+            status, answer = await act(5, "resume", "sched-4")
+            check(status == 400 and "Pick a new one" in answer["error"]["message"], "one whose moment is over asks for a new one", answer)
+            after = (await act(6, "resume", "sched-4", once="2027-01-04T08:00"))[1]
+            check(after["schedules"][2]["when"] == {"once": "2027-01-04T08:00"}, "and gets it")
+            check("sched-1" not in {row["id"] for row in (await act(7, "delete"))[1]["schedules"]}, "deleted")
+            check((await act(8, "pause"))[0] == 409, "one that is gone is not paused")
+
+            await paired(server, "Tablet")
+            me = next(d["id"] for d in (await phone.get("devices"))[1]["devices"] if d["this"])
+            status, gone = await phone.post(f"devices/{me}/forget", {"with_added": False})
+            check(status == 200 and gone == {"gone": 1, "schedules": ["Read the log of the night.", "Read the log of the night."]},
+                  "forgetting the device says what it leaves behind", gone)
 
 
 async def test_projects() -> None:
@@ -4341,7 +4392,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_schedules, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

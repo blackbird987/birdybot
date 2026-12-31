@@ -258,10 +258,13 @@ def look_again(store: Any, *, started: bool = False) -> None:
         if not standing:
             return
         if "schedule_failed" in standing:
+            from bot.engine import schedules
             for notice in read(store).values():
                 # One that runs once is switched off after its run, and that is no answer.
+                # Nor is a pause: it can be run again while it is paused.
                 if notice.kind.name == "schedule_failed" and not (
-                        (row := store.get_schedule(notice.subject)) and (row.enabled or not row.is_recurring)):
+                        (row := store.get_schedule(notice.subject))
+                        and (row.enabled or not row.is_recurring or schedules.is_paused(store, row))):
                     clear(store, "schedule_failed", notice.subject)
         if standing & {"monitor_down", "monitor_level"}:
             monitors = store.get_platform_state(PLATFORM).get("monitors") or {}

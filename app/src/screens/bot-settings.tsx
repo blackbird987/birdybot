@@ -6,6 +6,7 @@ import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
 import { LeadsOn } from "../components/part";
 import { QuietHours } from "../components/quiet-hours";
+import { Nudges, Schedules } from "../components/schedules";
 import { UsageAccount } from "../components/usage";
 import { useChanging } from "../lib/changing";
 import { useBotSettings, useData } from "../lib/data";
@@ -43,15 +44,17 @@ function Parts({ now, take }: { now: BotSettings; take: (now: BotSettings) => vo
           <LeadsOn href={devicesHref()} title="Pings on this device" line="Whether you get them here, and what about." />
         </Panel>
       </Section>
-      {now.brake && (
-        <Section title="By itself" side={null}>
+      <Section title="By itself" side={null}>
+        <Schedules now={now} changing={changing} />
+        <Nudges nudges={now.nudges} />
+        {now.brake && (
           <Panel className="divided bg-card">
             <ul>
               <Brake brake={now.brake} changing={changing} />
             </ul>
           </Panel>
-        </Section>
-      )}
+        )}
+      </Section>
       <Section title="The bot" side={null}>
         <Panel className="divided bg-card">
           <ul>

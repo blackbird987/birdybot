@@ -3,6 +3,7 @@ import type { QuietHours as Quiet, QuietTimes } from "../../contract";
 import { type Changing, problemOf } from "../lib/changing";
 import { useData } from "../lib/data";
 import { clock, clockIn } from "../lib/format";
+import { otherClock } from "../lib/schedules";
 import { Part, Problem } from "./part";
 import { Button } from "./ui/button";
 import { Switch } from "./ui/switch";
@@ -12,8 +13,6 @@ const PLACE = "quiet";
 const TYPING_MS = 1200;
 
 const between = ({ start, end }: QuietTimes) => `${start} to ${end}`;
-/** `America/New_York` is New York to a person. */
-const placeOf = (zone: string) => zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
 
 function Times({ times, disabled, set }: { times: QuietTimes; disabled: boolean; set(times: QuietTimes): Promise<void> }) {
   /** What was picked here and the bot does not have yet. */
@@ -65,7 +64,7 @@ export function QuietHours({ quiet, changing }: { quiet: Quiet; changing: Changi
   const now = useData().now();
   const { on, times, zone, usual, until, awake, away_min } = quiet;
   const { busy, ask } = changing;
-  const there = clockIn(zone, now);
+  const elsewhere = otherClock(zone, now);
   return (
     <Part
       title="Quiet hours"
@@ -97,9 +96,9 @@ export function QuietHours({ quiet, changing }: { quiet: Quiet; changing: Changi
         {until !== null && `They hold now, until ${clockIn(zone, until) ?? clock(until)}.`}
         {awake && `You were here just now, so they hold nothing until you are away for ${away_min} minutes.`}
       </div>
-      {there !== null && there !== clock(now) && (
+      {elsewhere !== null && (
         <p className="text-[0.9375rem] text-medium">
-          {on ? "These are times" : `They come back at ${between(times)}`} in {placeOf(zone)}, where it is {there} now.
+          {on ? "These are times" : `They come back at ${between(times)}`} in {elsewhere}.
         </p>
       )}
       <Problem>{problemOf(changing, PLACE) ?? problemOf(changing, "times")}</Problem>

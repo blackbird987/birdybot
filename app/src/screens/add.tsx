@@ -1,6 +1,7 @@
 import { ChevronRight, Folder, FolderPlus } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { AddProjectResponse, PickFolder, ProjectFolders } from "../../contract";
+import { Pick, Sure } from "../components/form";
 import { BackLink, useHasBack, WHOLE_ROW } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Empty, Panel, Section } from "../components/panel";
@@ -18,50 +19,6 @@ const NAME_CHARS = 64;
 
 /** What a folder is called, as far as a project can be called that. */
 const nameFrom = (folder: string): string => folder.replace(/[^A-Za-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, NAME_CHARS);
-
-/** One of a few, or something to go along: a whole line to tap. */
-const Pick = ({ type, group, checked, onChange, children }: {
-  type: "radio" | "checkbox";
-  group?: string;
-  checked: boolean;
-  onChange(checked: boolean): void;
-  children: ReactNode;
-}) => (
-  <label className="flex min-h-11 items-center gap-3 px-1">
-    <input
-      type={type}
-      name={group}
-      checked={checked}
-      onChange={(event) => onChange(event.target.checked)}
-      className="size-5 shrink-0 accent-foreground"
-    />
-    <span className="min-w-0 wrap-anywhere">{children}</span>
-  </label>
-);
-
-/** Something to say yes to first: why, a way back, and going on. */
-const Sure = ({ children, back, on, busy, onBack, onGo }: {
-  children: ReactNode;
-  back: string;
-  on: string;
-  busy: boolean;
-  onBack(): void;
-  onGo(): void;
-}) => (
-  <div className="flex flex-col gap-3">
-    <p role="alert" className="px-1 font-medium wrap-anywhere">
-      {children}
-    </p>
-    <div className="flex gap-[0.5625rem] *:flex-1">
-      <Button disabled={busy} onClick={onBack}>
-        {back}
-      </Button>
-      <Button variant="primary" disabled={busy} onClick={onGo}>
-        {busy ? "Adding" : on}
-      </Button>
-    </div>
-  </div>
-);
 
 /** `folder`: null for a new one. */
 function Form({ folder, found: { roots, github }, stale }: { folder: PickFolder | null; found: ProjectFolders; stale(): void }) {
@@ -166,11 +123,11 @@ function Form({ folder, found: { roots, github }, stale }: { folder: PickFolder 
         </Pick>
       )}
       {similar ? (
-        <Sure back="Another name" on="Add it anyway" busy={waits} onBack={again} onGo={() => void add(true)}>
+        <Sure back="Another name" on="Add it anyway" going="Adding" busy={waits} onBack={again} onGo={() => void add(true)}>
           {no.text}
         </Sure>
       ) : asking ? (
-        <Sure back="Not yet" on="Make both" busy={waits} onBack={() => setAsking(false)} onGo={() => void add()}>
+        <Sure back="Not yet" on="Make both" going="Adding" busy={waits} onBack={() => setAsking(false)} onGo={() => void add()}>
           Makes a private repo on GitHub under your account.
         </Sure>
       ) : (

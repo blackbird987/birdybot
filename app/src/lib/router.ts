@@ -40,6 +40,8 @@ export type Route =
   | { page: "accounts" }
   /** What is set for the whole bot. */
   | { page: "settings" }
+  /** Has the bot do something by the clock. */
+  | { page: "schedule" }
   /** Makes a project of a folder, or a new one. */
   | { page: "add" }
   /** What another app shared with this one. `again`: it came before the app could take it. */
@@ -100,6 +102,7 @@ export function parseRoute(hash: string): Route {
   if (page === "devices" && arg === undefined) return { page: "devices" };
   if (page === "accounts" && arg === undefined) return { page: "accounts" };
   if (page === "settings" && arg === undefined) return { page: "settings" };
+  if (page === "settings" && arg === "schedule" && rest.length === 0) return { page: "schedule" };
   if (page === "add" && arg === undefined) return { page: "add" };
   if (page === "share" && rest.length === 0 && (arg === undefined || arg === "again")) return { page: "share", again: arg === "again" };
   if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
@@ -131,6 +134,7 @@ export const pictureHref = (id: string, { event, at }: PicturePlace): string =>
 export const devicesHref = (): string => "#/devices";
 export const accountsHref = (): string => "#/accounts";
 export const settingsHref = (): string => "#/settings";
+export const newScheduleHref = (): string => "#/settings/schedule";
 export const addHref = (): string => "#/add";
 export const shareHref = (again = false): string => (again ? "#/share/again" : "#/share");
 export const pairHref = (): string => "#/pair";
@@ -157,6 +161,8 @@ export function pageAddress(route: Route): string | null {
       return accountsHref();
     case "settings":
       return settingsHref();
+    case "schedule":
+      return newScheduleHref();
     case "add":
       return addHref();
     case "share":

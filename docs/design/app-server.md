@@ -444,6 +444,15 @@ Each new button is a decision about this paragraph, so it changes with it:
   about a new device pings anyway. The times before it are kept, so it is put back in two taps.
 - **The weekly brake** (2026-12-31): off or lower, and what starts by itself can use up the week.
   Sending messages did that already. It is on again with the next week, and in the same place.
+- **Schedules** (2026-12-31): they could have the bot do something every day, also with the right
+  to change files, or pause and delete the owner's own. A session they start could do the same
+  work already. What is new is that **a schedule goes on after the phone was forgotten**, so each
+  one remembers the device it was made on, and forgetting a device, in the app and with
+  `/app forget`, names the ones it and the devices it added made. They are not stopped by it: they
+  may well be the owner's. One that was changed elsewhere, or made with `/schedule`, is in the
+  same list under Settings.
+- **Run a schedule now** (2026-12-31): also from the notice of one that failed. The brake does not
+  hold it. Sending a message did that already.
 - **Add a project** (2026-12-31): they could register a folder that is next to the owner's
   projects, or make an empty one. A session elsewhere could read those folders already. They see
   the names of the folders there, which they did not before.
@@ -690,6 +699,12 @@ and with nothing awaited, so all of it is of one moment.
    waits can take an hour, and no answer in that hour is something else.
 6. **Quiet hours and the brake are changed by the functions `/quiet` and `/brake` call**, and what
    the page says of them is a reading of the same state (`quiet-hours.md`, `weekly-brake.md`).
+7. **Only the owner's own schedules can be changed** (`POST /settings/schedules` and
+   `/settings/schedules/{id}`), and what they do is in `watches.md`, "The owner's schedules".
+   Deleting one that is gone is fine, anything else about it is `stale`. A clock time and a single
+   moment go by the zone of the quiet hours, never by the one of the phone, and the page says
+   which when they differ. The form at `#/settings/schedule` reads back what it understood
+   before anything is kept: no model guesses a time out of a text.
 
 ## Projects: rules that must hold
 

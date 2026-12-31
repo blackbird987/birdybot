@@ -154,7 +154,7 @@ because Discord has the message itself: they come in through `also=`.
 | `code` | `AppServer._code_made` | asks | event | always | the device that came in with it |
 | `device` | `AppServer._paired` | asks | event | always, also in quiet hours | that device is forgotten, or `/app devices` in Discord |
 | `login_not_held` | `AppAccounts._not_held`, a minute after signing in from the app | wrong | event | always | the next login that is made there |
-| `schedule_failed` | `app._tell_schedule_result` | wrong | event | always | its next good run, a pause or a delete |
+| `schedule_failed` | `app._tell_schedule_result` | wrong | event | always | its next good run, or a delete. "Run again" does not clear it, and a paused one keeps it (`watches.md`, "The owner's schedules") |
 | `update_failed` | `auto_update_loop` | wrong | state | always | an update that worked, or nothing to update |
 | `restart_refused` | `RestartCheck._tell` | wrong | state | always | the next check that passes, or any start |
 | `older_version` | `post_way_back_notice` | wrong | state | always | a start of the version in the checkout |

@@ -2,14 +2,12 @@ import type { Brake as State } from "../../contract";
 import { type Changing, problemOf } from "../lib/changing";
 import { useData } from "../lib/data";
 import { when } from "../lib/format";
+import { listed } from "../lib/schedules";
 import { Choose, Part, Problem } from "./part";
 import { Button } from "./ui/button";
 
 const KEPT = "kept";
 const PLACE = "brake";
-
-const listed = (things: readonly string[]) =>
-  things.length < 2 ? (things[0] ?? "") : `${things.slice(0, -1).join(", ")} and ${things.at(-1)}`;
 
 function standing({ standing, kept, lifts_at, waits }: State, now: number): string | null {
   const lifts = lifts_at === null ? "" : ` until ${when(lifts_at, now)}, or until less is used`;

@@ -7,11 +7,11 @@ has its own (scripts/_app_world.py).
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal, Protocol, get_args
 
-from bot.app_server.bot_settings import BotSettings, Times
+from bot.app_server.bot_settings import BotSettings, NewSchedule, ScheduleAction, Times
 from bot.app_server.capture import Desk
 from bot.app_server.events import FileRef
 from bot.app_server.offers import ItemAction
@@ -405,6 +405,18 @@ class Inbox(Protocol):
     async def set_brake(self, to: Literal["on", "off"] | int) -> None:
         """How much of the week is kept, or not at all until it starts again. Raises
         ``NotSent``."""
+
+    async def add_schedule(self, client_id: str, wanted: NewSchedule, device: str) -> None:
+        """``device``: the id of the one that asks. The same id adds one. Raises
+        ``NotSent``, and keeps nothing of a text with a key in it."""
+
+    async def on_schedule(self, client_id: str, sid: str, action: ScheduleAction, once: str | None = None) -> None:
+        """``once``: a new moment for one that was paused past its only one. A second
+        ``run_now`` while it runs starts nothing. Raises ``NotSent``."""
+
+    def schedules_of(self, devices: Collection[str]) -> tuple[str, ...]:
+        """The names of the schedules that these devices made and that go on. By id."""
+        ...
 
     async def project_folders(self) -> Folders:
         """What a project can be made of. Raises ``NotSent``."""

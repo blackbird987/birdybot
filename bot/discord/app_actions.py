@@ -43,7 +43,8 @@ from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
 from bot.discord.access import AccessResult
 from bot.discord.app_files import AppFile
 from bot.engine import (
-    fresh_start, live_state, missed, notices, peer_questions, pending, quiet, recap, steering, waiting, watches,
+    fresh_start, live_state, missed, notices, peer_questions, pending, quiet, recap, schedules, steering, waiting,
+    watches,
 )
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
@@ -76,6 +77,8 @@ _ON_ANSWER: tuple[Action, ...] = get_args(offers.OnAnswer)
 _STALE_BRANCH = "This branch can't be merged or discarded right now. Nothing was done."
 _STALE_RUN = "That run is already over. Nothing was stopped."
 _STALE = "That changed in the meantime. Nothing was done."
+NO_SCHEDULE = "That schedule is not there any more."
+_STARTS_NOTHING = "The bot is about to restart, so nothing starts now. Try again in a moment."
 _NOT_BY_THIS_ONE = ("This is about this device itself, so another one has to say that it is fine. Or look at "
                     "`/app devices` in Discord, and it is gone.")
 
@@ -420,6 +423,8 @@ class AppActions:
                 work = self._on_deploy(key, about.rpartition(":")[0], action, cap)
             elif kind == "update":
                 work = self._on_update(key, about, action)
+            elif action == "run_again":
+                work = self._run_schedule(cap.notices[key].subject)
             elif kind == "notice":
                 work = notices.got_it(store, key)
             else:
@@ -437,7 +442,23 @@ class AppActions:
         self._outcomes = {key: o for key, o in self._outcomes.items() if now - o.at < OUTCOME_SECS}
         return capture.Desk(deploying=deploy_flow.deploying(), busy=frozenset(self._busy),
                             outcomes=tuple(sorted(self._outcomes.values(), key=lambda o: -o.at)),
-                            deployed=deploy_flow.last_runs())
+                            deployed=deploy_flow.last_runs(), schedules=self._schedules_to_run())
+
+    def _schedules_to_run(self) -> dict[str, bool]:
+        """By id, and whether it runs already."""
+        scheduler = self._bot._scheduler
+        if scheduler is None:
+            return {}
+        runs = scheduler.running()
+        return {row.id: row.id in runs for row in self._bot._store.all_schedules() if schedules.is_own(row)}
+
+    def _run_schedule(self, sid: str) -> None:
+        """Start it, whatever its time. One that runs already goes on as it is."""
+        runs = self._schedules_to_run().get(sid)
+        if runs is None:
+            raise NotSent("stale", NO_SCHEDULE)
+        if not runs and not self._bot._scheduler.run_now(sid):
+            raise NotSent("unavailable", _STARTS_NOTHING)
 
     def _on_key(self, token: str, action: ItemAction) -> _Work:
         bot = self._bot

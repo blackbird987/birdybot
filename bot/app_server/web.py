@@ -29,6 +29,7 @@ import re
 import secrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, TypeVar, get_args
 from urllib.parse import urlsplit
@@ -42,7 +43,7 @@ from bot.app_server.access import (
     PINGS, Access, AppProblem, DevicesFull, DevicesUnreadable, LastDevice, NotPaired, Offer, Paired, Push,
     TooManyTries, with_added,
 )
-from bot.app_server.bot_settings import Times
+from bot.app_server.bot_settings import AtTime, Every, NewSchedule, Once, ScheduleAction, Times, When
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
     ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NewProject, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
@@ -56,6 +57,7 @@ from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, Whereabouts, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
+from bot.engine.schedules import DAYS
 from bot.engine.usage_brake import MAX_RESERVE_PCT
 from bot.fsutil import open_contained
 from bot.pictures import TYPES, Kind, kind_of
@@ -74,7 +76,9 @@ LIVE_PAGE_SCRIPT = config.CHECKOUT_ROOT / "scripts" / "live_page.py"
 
 SHUTDOWN_SECS = 2.0
 PAIR_BYTES = 4096
-MANY_BYTES = 64 * 1024   # a list of sessions
+MANY_BYTES = 64 * 1024   # a list of sessions, or the text of a schedule
+SCHEDULE_CHARS = 8_000
+MOST_HOURS = 7 * 24       # between two runs
 # A long message in a script that takes four bytes for each character, and JSON.
 SAY_CHARS = 16_000
 SAY_BYTES = 80_000
@@ -131,6 +135,7 @@ _NOT_NEWS = ("generated_at", "latest_id", "next_after")
 # The app makes one for every message, and sends it again with every retry.
 _CLIENT_ID = re.compile(r"[A-Za-z0-9_-]{16,64}")
 _CLOCK = re.compile(r"([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
+_MOMENT = re.compile(r"2[0-9]{3}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]", re.ASCII)
 _NOT_SENT = {
     "not_found": (404, "The bot does not know this session."),
     "unavailable": (503, "The bot can't take messages right now. Try again in a moment."),
@@ -268,6 +273,32 @@ def _client_id(asked: dict) -> str:
     return client_id
 
 
+def _moment(once: Any) -> str:
+    """On the owner's clock. Whether it is still to come is for the inbox to say."""
+    try:
+        if isinstance(once, str) and _MOMENT.fullmatch(once):
+            datetime.fromisoformat(once)
+            return once
+    except ValueError:
+        pass
+    raise Refused(400, "bad_request", "Pick a day and a time.")
+
+
+def _when(asked: Any) -> When:
+    """One of the three ways a schedule can be made here, and only that."""
+    match asked:
+        case {"at": str(at), "days": list(days), **rest} if not rest and _CLOCK.fullmatch(at):
+            if len({*map(str, days)}) == len(days) and all(day in DAYS for day in days):
+                # Every one of them is every day, and that is written one way.
+                return AtTime(at, () if len(days) == len(DAYS) else tuple(d for d in DAYS if d in days))
+        case {"every_secs": int(secs), **rest} if not rest and not isinstance(secs, bool):
+            if secs % 3600 == 0 and 1 <= secs // 3600 <= MOST_HOURS:
+                return Every(secs)
+        case {"once": once, **rest} if not rest:
+            return Once(_moment(once))
+    raise Refused(400, "bad_request", "Say when it has to run.")
+
+
 def _json_object(body: bytes) -> dict:
     try:
         value = json.loads(body)
@@ -283,6 +314,7 @@ def _not_paired() -> Refused:
                                         "or with /app pair in Discord.")
 
 
+_LONG_SCHEDULE = f"That is too long for a schedule, {SCHEDULE_CHARS:,} characters is the most."
 _NO_REMARK = "Send remarks on the parts of one answer."
 _PIECE_GONE = ("A part you made a remark on does not stand in that answer any more, so nothing was sent. "
                "Take that remark out, or make it again.")
@@ -682,6 +714,8 @@ class Api:
         app.router.add_post("/api/v1/settings/restart", self.restart)
         app.router.add_post("/api/v1/settings/quiet", self.set_quiet)
         app.router.add_post("/api/v1/settings/brake", self.set_brake)
+        app.router.add_post("/api/v1/settings/schedules", self.add_schedule)
+        app.router.add_post("/api/v1/settings/schedules/{id}", self.on_schedule)
         app.router.add_post("/api/v1/projects", self.add_project)
         app.router.add_post("/api/v1/repos/{name}/settings", self.set_project)
         app.router.add_post("/api/v1/push", self.set_push)
@@ -1266,7 +1300,9 @@ class Api:
             raise Refused(404, "not_found", "That device was forgotten already.")
         log.info("App: %d of the devices forgotten from the app", len(gone.gone))
         self._forgotten()
-        return web.json_response({"gone": len(gone.gone)}, headers={"Cache-Control": "no-store"})
+        # What it asked for goes on by itself, and nobody sees that on this page.
+        return web.json_response({"gone": len(gone.gone), "schedules": self._inbox.schedules_of(gone.ids)},
+                                 headers={"Cache-Control": "no-store"})
 
     # --- Claude accounts ---
 
@@ -1361,6 +1397,28 @@ class Api:
             case _:
                 raise Refused(400, "bad_request", "Say how much of the week to keep.")
         return await self._set(request, lambda: self._inbox.set_brake(to))
+
+    async def add_schedule(self, request: web.Request) -> web.Response:
+        asked = await _sent_json(request, MANY_BYTES, too_long=_LONG_SCHEDULE)
+        client_id, when = _client_id(asked), _when(asked.get("when"))
+        match asked:
+            case {"repo": str(repo), "text": str(text), "change_files": bool(change_files)} if text.strip():
+                if len(text) > SCHEDULE_CHARS:
+                    raise Refused(413, "bad_request", _LONG_SCHEDULE)
+                wanted = NewSchedule(repo, text.strip(), when, change_files)
+            case _:
+                raise Refused(400, "bad_request", "Send a project, what has to happen, and when.")
+        device = self._access.id_of(request["device"])
+        return await self._set(request, lambda: self._inbox.add_schedule(client_id, wanted, device))
+
+    async def on_schedule(self, request: web.Request) -> web.Response:
+        asked, sid = await _sent_json(request, PAIR_BYTES), request.match_info["id"]
+        client_id, action, once = _client_id(asked), asked.get("action"), asked.get("once")
+        if action not in get_args(ScheduleAction):
+            raise Refused(400, "bad_request", "That is not something a schedule can do.")
+        if once is not None:
+            once = _moment(once)
+        return await self._set(request, lambda: self._inbox.on_schedule(client_id, sid, action, once))
 
     # --- Projects ---
 

@@ -5,7 +5,7 @@ import { accountsHref, devicesHref, repoHref, threadHref } from "../lib/router";
 import { timesText } from "../lib/waiting";
 import { cn } from "../lib/utils";
 import { CARD, NEED, Options } from "./acting";
-import { useItemActing } from "./actions";
+import { itemGoing, useItemActing } from "./actions";
 import { ItemFacts } from "./item-facts";
 import { Slide } from "./motion";
 import { Panel, Section } from "./panel";
@@ -59,6 +59,9 @@ function BotMessage({ item, here, need = false }: { item: WaitingItem; here?: st
         {detail && <p className={cn("wrap-anywhere", soft)}>{detail}</p>}
         {often && <p className={cn("text-sm", need ? "opacity-75" : "text-muted-foreground")}>{often}</p>}
         <ItemFacts item={item} />
+        <p role="status" className="font-medium empty:hidden">
+          {item.busy && itemGoing(item)}
+        </p>
         {options.length > 0 && <Options acting={acting} options={options} need={need} narrow className="pt-1.5" />}
       </div>
     </div>

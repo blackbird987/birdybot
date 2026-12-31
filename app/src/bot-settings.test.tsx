@@ -1,7 +1,7 @@
 // @vitest-environment-options { "url": "https://bot.example.ts.net:8443/" }
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { BotSettings, Usage } from "../contract";
+import type { BotSettings, OwnSchedule, Usage } from "../contract";
 import { botSettings as sample } from "../fixtures/bot-settings";
 import { NOW } from "../fixtures/build";
 import { busyHome } from "../fixtures/home";
@@ -9,7 +9,7 @@ import { App } from "./app";
 import { createClient } from "./lib/client";
 import { DataContext } from "./lib/data";
 import { createDevice, LoginContext } from "./lib/login";
-import { accountsHref, devicesHref, homeHref, settingsHref } from "./lib/router";
+import { accountsHref, devicesHref, homeHref, newScheduleHref, settingsHref } from "./lib/router";
 
 /** The page with what is set for the whole bot, against a scripted server. */
 
@@ -280,5 +280,106 @@ describe("the brake", () => {
     bot = { ...bot, brake: null };
     await start();
     expect(text()).not.toContain("Kept for you each week");
+  });
+});
+
+describe("schedules", () => {
+  const first = sample.schedules[0]!;
+  const list = (...schedules: Partial<OwnSchedule>[]) => (bot = { ...bot, schedules: schedules.map((more) => ({ ...first, ...more })) });
+  const turn = () => main().getByRole("switch", { name: first.name });
+  const click = (name: string | RegExp) => act(async () => void fireEvent.click(main().getByRole("button", { name })));
+  const text = () => screen.getByRole("main").textContent!;
+
+  it("begins with one sentence and a way to make one", async () => {
+    list();
+    await start();
+    const add = main().getByRole("link", { name: /^Add a schedule/ });
+    expect(add.getAttribute("href")).toBe(newScheduleHref());
+    expect(add.textContent).toContain("You have none yet.");
+  });
+
+  it("says when, where, what came of it, and what comes next", async () => {
+    await start();
+    expect(text()).toContain("Every day at 08:00, harbor");
+    expect(text()).toContain("Every Mon and Thu at 06:15, tide-tables");
+    expect(text()).toContain("Every 6 hours, orchard");
+    expect(text()).toContain("Next run in 3h.");
+    expect(text()).toContain("Worked 21h ago");
+    expect(text()).toContain("Failed 9h ago, started by you");
+    expect(text()).toContain("Nothing is double booked.");
+  });
+
+  it.each([
+    [{ running: true }, "It runs now."],
+    [{ held: true }, "waits for what is kept of the week"],
+    [{ last: { at: NOW - 7200, how: "cut" as const, said: "", by_hand: true } }, "Cut off by a restart 2h ago, started by you. It did not start again."],
+  ])("tells %j", async (more, said) => {
+    list(more);
+    await start();
+    expect(text()).toContain(said);
+  });
+
+  it("pauses and goes on at the tap", async () => {
+    answers["settings/schedules/s-1"] = ({ action }) => [200, list(action === "pause" ? { paused: true, next: null } : {})];
+    list({});
+    await start();
+    await act(async () => void fireEvent.click(turn()));
+    expect(posted.at(-1)).toMatchObject({ path: "settings/schedules/s-1", body: { action: "pause" } });
+    expect(turn().getAttribute("aria-checked")).toBe("false");
+    expect(text()).toContain("Off.");
+    await act(async () => void fireEvent.click(turn()));
+    expect(posted.at(-1)!.body).toEqual({ id: expect.any(String), action: "resume" });
+    expect(turn().getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("asks for a new moment when the only one has gone by", async () => {
+    list({ when: { once: "2026-10-20T09:00" }, paused: true, over: true, next: null });
+    answers["settings/schedules/s-1"] = ({ once }) => [200, list({ when: { once: String(once) } })];
+    await start();
+    expect(text()).toContain("Once, on Tuesday 20 October at 09:00, harbor");
+    await act(async () => void fireEvent.click(turn()));
+    expect(posted).toEqual([]);
+    fireEvent.change(main().getByLabelText("When it has to run"), { target: { value: "2027-03-02T14:30" } });
+    await click("Turn it on");
+    expect(posted[0]!.body).toMatchObject({ action: "resume", once: "2027-03-02T14:30" });
+    expect(text()).toContain("Once, on Tuesday 2 March at 14:30");
+    expect(main().queryByLabelText("When it has to run")).toBeNull();
+  });
+
+  it("runs now, and says why when it can't", async () => {
+    list({});
+    answers["settings/schedules/s-1"] = () => no(409, "stale", "It runs already.");
+    await start();
+    await click(`More about ${first.name}`);
+    expect(text()).toContain("Name the ones that are double booked");
+    expect(text()).toContain("It may read, not change files.");
+    await click("Run now");
+    expect(main().getByRole("alert").textContent).toContain("It runs already.");
+    answers["settings/schedules/s-1"] = () => [200, list({ running: true })];
+    await click("Run now");
+    expect(main().getByRole<HTMLButtonElement>("button", { name: "It runs now" }).disabled).toBe(true);
+  });
+
+  it("asks once more by name before it deletes", async () => {
+    list({});
+    answers["settings/schedules/s-1"] = () => [200, list()];
+    await start();
+    await click(`More about ${first.name}`);
+    await click("Delete");
+    expect(main().getByRole("alert").textContent).toContain(`Delete "${first.name}"?`);
+    expect(document.activeElement!.textContent).toBe("Keep it");
+    expect(posted).toEqual([]);
+    await click("Delete it");
+    expect(posted[0]!.body).toMatchObject({ action: "delete" });
+    expect(main().queryByRole("switch", { name: first.name })).toBeNull();
+    expect(screen.getByText(`Deleted: ${first.name}`)).toBeTruthy();
+  });
+
+  it("shows the ones out of a file, and offers nothing about them", async () => {
+    await start();
+    await click(/^1 from a file on the PC/);
+    expect(text()).toContain("Every 7 days, copper-fox. Next run in 2d");
+    expect(text()).toContain(sample.nudges[0]!.text);
+    expect(main().queryByRole("switch", { name: sample.nudges[0]!.text })).toBeNull();
   });
 });
