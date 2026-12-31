@@ -84,8 +84,8 @@ beforeEach(() => {
     json: (value: unknown) => new Response(JSON.stringify(value)),
     redirect: (url: string, status: number) => ({ url, status }),
   };
-  const Answer = Object.assign(function (file: File, init: ResponseInit) {
-    return new Response(file.name, init);
+  const Answer = Object.assign(function (body: File | string, init: ResponseInit) {
+    return new Response(typeof body === "string" ? body : body.name, init);
   }, answers);
   new Function("self", "Response", CODE)(self, Answer);
 });
@@ -248,13 +248,15 @@ const TAKEN = { url: `${SCOPE}#/share`, status: 303 };
 const AGAIN = { url: `${SCOPE}#/share/again`, status: 303 };
 
 describe("what another app shares", () => {
-  it("is the only thing it answers", () => {
+  it("is the only thing it answers, next to opening the app", () => {
     const respondWith = vi.fn();
-    for (const [method, url] of [
+    for (const [method, url, mode] of [
       ["GET", SCOPE], ["GET", `${SCOPE}index.html`], ["GET", `${SCOPE}assets/index-abc.js`], ["GET", `${SCOPE}share`],
       ["GET", `${SCOPE}api/v1/home`], ["POST", `${SCOPE}api/v1/push/test`], ["POST", SCOPE], ["POST", `${SCOPE}share/`],
       ["POST", `${SCOPE}share?a=1`], ["POST", "https://example.org/share"], ["PUT", `${SCOPE}share`],
-    ]) on.fetch!({ request: { method, url }, respondWith });
+      ["GET", SCOPE, "cors"], ["GET", SCOPE, "same-origin"], ["POST", SCOPE, "navigate"], ["GET", `${SCOPE}api/v1/home`, "navigate"],
+      ["GET", `${SCOPE}assets/index-abc.js`, "navigate"], ["GET", `${SCOPE}worker.js`, "navigate"], ["GET", "https://example.org/", "navigate"],
+    ]) on.fetch!({ request: { method, url, mode }, respondWith });
     expect(respondWith).not.toHaveBeenCalled();
   });
 
@@ -306,9 +308,80 @@ describe("what another app shares", () => {
   });
 });
 
+describe("opening the app", () => {
+  const open = async (server: () => Promise<Response>, url = `${SCOPE}#/thread/90000000`) => {
+    const asked = vi.fn(server);
+    vi.stubGlobal("fetch", asked);
+    const request = { method: "GET", mode: "navigate", url };
+    const answers: Promise<Response>[] = [];
+    on.fetch!({ request, respondWith: (one: Promise<Response>) => answers.push(one) });
+    expect(asked.mock.calls).toEqual([[request]]);
+    return answers[0]!;
+  };
+  /** Everything of the server has it, see `HEADERS` in bot/app_server/web.py. */
+  const headers = { "Referrer-Policy": "no-referrer" };
+  const title = async (answer: Response) => new DOMParser().parseFromString(await answer.text(), "text/html").title;
+
+  it("hands on every answer of the server as it came, an error too", async () => {
+    for (const status of [200, 404, 421, 500, 502, 503]) {
+      const real = new Response("the app", { status, headers });
+      expect(await open(async () => real)).toBe(real);
+    }
+    // Somebody else in between, and not that one 502.
+    const other = new Response("", { status: 403 });
+    expect(await open(async () => other)).toBe(other);
+  });
+
+  it("says that the PC can't be reached when nothing answers", async () => {
+    const answer = await open(() => Promise.reject(new TypeError("Failed to fetch")));
+    expect([answer.status, answer.headers.get("Cache-Control")]).toEqual([503, "no-store"]);
+    const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+    expect([page.documentElement.lang, page.querySelectorAll("h1").length, page.querySelectorAll("button").length]).toEqual(["en", 1, 1]);
+    expect(page.querySelector("h1")!.textContent).toBe("The PC can\u2019t be reached");
+    // Tailscale first, and that it does not know.
+    expect(page.querySelector("main")!.textContent).toMatch(/Tailscale is off[^]*PC with the bot is off[^]*can\u2019t tell which/);
+    // There is nobody to get anything else from.
+    expect(page.querySelector("[src], [href], img, link")).toBeNull();
+    const csp = answer.headers.get("Content-Security-Policy")!;
+    for (const tag of ["style", "script"]) {
+      const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(page.querySelector(tag)!.textContent));
+      expect(csp).toContain(`${tag}-src 'sha256-${btoa(String.fromCharCode(...new Uint8Array(sum)))}'`);
+    }
+    expect(csp).toContain("default-src 'none'; connect-src 'self'");
+  });
+
+  it("does not wait for ever", async () => {
+    vi.useFakeTimers();
+    try {
+      const answer = open(() => new Promise(() => {}));
+      await vi.advanceTimersByTimeAsync(12_000);
+      vi.useRealTimers();
+      expect(await title(await answer)).toBe("The PC can\u2019t be reached");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("tells a PC without the bot apart, and does not claim to know why", async () => {
+    const answer = await open(async () => new Response("", { status: 502 }));
+    const page = new DOMParser().parseFromString(await answer.text(), "text/html");
+    expect(page.title).toBe("The bot isn\u2019t answering right now");
+    expect(page.querySelector("main")!.textContent).toContain("The bot may be starting");
+  });
+
+  it("keeps nothing of it", async () => {
+    await open(async () => new Response("the app", { headers }));
+    await open(() => Promise.reject(new TypeError("Failed to fetch")));
+    expect(names()).toEqual([]);
+  });
+});
+
 it("takes over from an older one right away, and stays away from the login", () => {
   on.install!({});
   expect(skipWaiting).toHaveBeenCalledOnce();
   expect(Object.keys(on).sort()).toEqual(["fetch", "install", "notificationclick", "push"]);
-  expect(CODE.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "")).not.toMatch(/localStorage|indexedDB|api\/|\bfetch\(/);
+  const code = CODE.replace(/\/\*[\s\S]*?\*\/|\/\/.*/g, "");
+  expect(code).not.toMatch(/localStorage|indexedDB|api\//);
+  // Opening the app, as it was asked, and its own page that looks whether there is an answer again.
+  expect(code.match(/\bfetch\(\w*/g)).toEqual(["fetch(location", "fetch(request"]);
 });

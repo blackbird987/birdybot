@@ -53,7 +53,7 @@ from bot.app_server.pictures import Gone, NotNow, Pictures, SentFiles
 from bot.app_server.pings import Pings
 from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
-from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
+from bot.app_server.tailnet import FUNNEL_HEADER, Whereabouts, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
 from bot.fsutil import open_contained
 from bot.pictures import TYPES, Kind, kind_of
@@ -596,7 +596,7 @@ class Api:
     def __init__(self, access: Access, source: Source, inbox: Inbox, files: Files,
                  hosts: Callable[[], frozenset[str]], *, offer: Callable[[str], Awaitable[Offer]],
                  paired: Callable[[Paired], None], push: Pusher | None = None,
-                 pings: Pings | None = None) -> None:
+                 pings: Pings | None = None, whereabouts: Whereabouts | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
@@ -606,6 +606,7 @@ class Api:
         self._paired = paired   # told of each device that came in
         self._push = push       # None: this bot sends no pings
         self._pings = pings     # told what a device has seen, and that it wants no more
+        self._whereabouts = whereabouts     # told where each device asks from
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
         self._pictures = Pictures(source, inbox)
@@ -701,6 +702,8 @@ class Api:
         if device is None:
             raise _not_paired()
         request["device"] = device
+        if self._whereabouts is not None:
+            self._whereabouts.came_from(device, _who(request))
 
     async def _ask(self, request: web.Request, question: Callable[[World], dict | None]) -> web.Response:
         known = request.headers.get("If-None-Match", "")

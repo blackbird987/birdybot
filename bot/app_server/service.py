@@ -26,7 +26,7 @@ from bot.app_server.inbox import Inbox
 from bot.app_server.pings import Pings
 from bot.app_server.push import Pusher
 from bot.app_server.source import Source
-from bot.app_server.tailnet import LOOPBACK, Tailnet, TailnetDown
+from bot.app_server.tailnet import LOOPBACK, Tailnet, TailnetDown, Whereabouts
 from bot.app_server.web import SHUTDOWN_SECS, SILENT_LOG, Api, Files
 
 log = logging.getLogger(__name__)
@@ -47,13 +47,14 @@ class AppServer:
     def __init__(self, *, access: Access, source: Source, inbox: Inbox, builds: Builds,
                  files: Files, port: int, host: str = "",
                  tell_owner: Callable[[str], Awaitable[None]] | None = None,
-                 push: Pusher | None = None, pings: Pings | None = None) -> None:
+                 push: Pusher | None = None, pings: Pings | None = None,
+                 whereabouts: Whereabouts | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
         self._builds = builds
         self._api = Api(access, source, inbox, files, self._hosts, offer=self.pair, paired=self._paired,
-                        push=push, pings=pings)
+                        push=push, pings=pings, whereabouts=whereabouts)
         self._pings = pings
         self._tell_owner = tell_owner
         self._telling: set[asyncio.Task] = set()
@@ -326,12 +327,13 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
                     pictures=picture_store.current() or picture_store.PictureStore(config.PICTURES_DIR),
                     files=file_store.current() or file_store.FileStore(config.FILES_DIR))
     push = Pusher(config.APP_PUSH_KEY_FILE)
+    whereabouts = Whereabouts()
     return AppServer(
         access=access, source=source, inbox=inbox,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
         port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner,
-        push=push, pings=Pings(
+        push=push, whereabouts=whereabouts, pings=Pings(
             access, source, push, config.APP_PINGS_FILE,
             # Before that every session looks as if it were gone, or at rest.
             ready=lambda: bot._ready_event.is_set() and bot.is_ready() and resumed(),
-            quiet=lambda: quiet.quiet_until(store) is not None))
+            quiet=lambda: quiet.quiet_until(store) is not None, away=whereabouts.is_away))

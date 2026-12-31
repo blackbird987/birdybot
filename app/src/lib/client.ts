@@ -9,7 +9,8 @@ import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
 import { createOutbox, type Outgoing, type Parts } from "./outbox";
 import type { Remarks } from "./pieces";
-import { Refused } from "./refused";
+import { isProxys } from "./reach";
+import { NoAnswer, Refused } from "./refused";
 import { parseRoute, type Route } from "./router";
 
 /** A phone that changes networks leaves requests behind that never end. */
@@ -70,8 +71,12 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       signal: AbortSignal.timeout(timeout),
     }).catch((error: unknown) => {
       silent = true;
-      throw error;
+      throw new NoAnswer("Nothing answered", { cause: error });
     });
+    if (isProxys(response.status, null)) {
+      silent = true;
+      return response;
+    }
     // Nothing tells a page that the bot is back, except the bot.
     if (silent) void outbox.goOn();
     silent = false;

@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useLayoutEffect, useState } from "react";
-import type { Loaded } from "../lib/data";
+import { askAgain, type Loaded } from "../lib/data";
 import { usePageMemory } from "../lib/pages";
+import { AWAY, useAway } from "../lib/reach";
 import { useRestarting } from "../lib/restart";
 import { homeHref } from "../lib/router";
 import { cn } from "../lib/utils";
@@ -42,11 +43,25 @@ export const Loading = () => (
 const RESTARTING = "The bot is restarting. This comes back by itself.";
 
 function Failed() {
-  if (useRestarting()) {
+  const restarting = useRestarting();
+  const away = useAway();
+  if (restarting) {
     return (
       <p role="status" className="px-5 py-6 font-semibold">
         {RESTARTING}
       </p>
+    );
+  }
+  if (away) {
+    return (
+      <div className="flex flex-col items-start gap-4 px-5 py-6">
+        <p role="alert" className="font-semibold">{AWAY[away]}</p>
+        <p className="text-medium">This page keeps trying by itself.</p>
+        {/* Not by loading the app again: there is nobody to load it from. */}
+        <Button variant="primary" onClick={askAgain}>
+          Try again
+        </Button>
+      </div>
     );
   }
   return (
@@ -59,11 +74,15 @@ function Failed() {
   );
 }
 
-export const Outdated = ({ className }: { className?: string }) => (
-  <p role="status" className={cn("rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium", className)}>
-    {useRestarting() ? RESTARTING : "This is from earlier. The newest could not be loaded."}
-  </p>
-);
+export function Outdated({ className }: { className?: string }) {
+  const restarting = useRestarting();
+  const away = useAway();
+  return (
+    <p role="status" className={cn("rounded-[0.875rem] border bg-muted px-4 py-2.5 text-sm text-medium", className)}>
+      {restarting ? RESTARTING : `This is from earlier. ${away ? AWAY[away] : "The newest could not be loaded."}`}
+    </p>
+  );
+}
 
 /** What a page shows, or why it does not yet. `footer`: a bar at the bottom of the page says when it is outdated. */
 export function Content<T>({ loaded, footer = false, children }: {

@@ -256,6 +256,10 @@ const CHOICES: readonly [value: Pings | "off", name: string][] = [
   ["off", "Off"],
 ];
 
+/** A ping comes in without Tailscale, the page behind it does not. */
+const KEEP_ON =
+  "Without it a notification still comes in, but nothing behind it opens. If your phone has \"Always-on VPN\", that keeps it connected: in the settings of the phone under VPN, the gear next to Tailscale. Leave \"Block connections without VPN\" off, or the phone has no internet whenever Tailscale is off.";
+
 /** For this device only. Each other one does it for itself. */
 function NotificationsHere({ login, here }: { login: Login; here: KnownDevice }) {
   const state = useNotifications(login, here);
@@ -320,6 +324,7 @@ function NotificationsHere({ login, here }: { login: Login; here: KnownDevice })
               </div>
             )}
           </Part>
+          {/Android/.test(navigator.userAgent) && <Part title="Keep Tailscale on" line={KEEP_ON} />}
         </ul>
       </Panel>
     </Section>

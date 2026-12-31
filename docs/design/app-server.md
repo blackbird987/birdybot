@@ -653,9 +653,11 @@ this device go and, when it says so, which ones it gets. `POST /api/v1/push/off`
    whether the browser took the notification. What the phone then does with it nobody can
    read, so the page says "if you saw nothing, your phone hid it". And "taken" proves little:
    Google still took pings for an address that had just been given up.
-8. **The worker handles a ping, a tap on one and the share address**, and nothing else. It
-   never answers for a page, a file or `/api/`, so it cannot show an old app, and it never
-   touches the login. A tap only opens an address that starts with `#/`, in the app itself.
+8. **The worker handles a ping, a tap on one, the share address, and opening the app while
+   nothing answers**, and nothing else. It keeps no page and no file of the app and never answers
+   for one the server answers for, nor for a file or `/api/` at all, so it cannot show an old app,
+   and it never touches the login. The one page it has is its own ("When nothing answers").
+   A tap only opens an address that starts with `#/`, in the app itself.
    It needs https, so on the plain address the page says where to go instead.
 
 ### Which pings, and when
@@ -698,6 +700,15 @@ pings on. `scripts/test_app_pings.py` holds these.
     Discord is there and what a restart cut off was started again.
 11. **`data/app_pings.json` has ids and times only**, and is readable by the bot's user only. An
     older version does not know the file and leaves it alone.
+12. **A device that is off the tailnet gets one line more**: "Turn on Tailscale to open this". A
+    ping comes in through Google without it, and the app behind it cannot open. The bot keeps in
+    memory which tailnet address a device last asked from (`tailnet.Whereabouts`), and looks in
+    `tailscale status` whether that machine is online: in a worker, at most once a minute, only
+    when a ping is about to go, 2 seconds at most. Only a clear "not online", from a look made
+    after the device last asked, adds the line. A failure, an unknown machine or a restart changes
+    nothing. A program on this machine can make such an address up, so it only picks words and opens
+    no door. It is on no disk, in no log and in no answer. The line is never cut off for a long
+    text, and the ping has the same size with it.
 
 ### On the device: `app/public/worker.js` and `app/src/lib/shown.ts`
 
@@ -717,6 +728,32 @@ pings on. `scripts/test_app_pings.py` holds these.
 5. **Off goes to the bot first and then to the browser.** The other way around the bot would go on
    sending to an address that is gone. Turning them on again keeps what was chosen, all or only
    what asks.
+
+### When nothing answers: the page in the worker and `app/src/lib/reach.ts`
+
+The browser's own page says "this site can't be reached" and not why, on a phone where the
+notification behind it had just come in.
+
+1. **Only opening the app itself**, so a GET of the root by the browser. A file, `/api/`, the
+   login and any other address are left to the browser.
+2. **Any answer of the server goes through as it is**, an error too. Only no answer within 12
+   seconds gives the page: a slow phone needs a few, and longer than that nobody waits.
+3. **"The PC can't be reached" and "The bot isn't answering" are told apart** by the 502 that
+   `tailscale serve` gives itself when nothing listens behind it. The bot puts `Referrer-Policy` on
+   everything it sends and never sends a 502 (`scripts/test_app_server.py` pins both). Tried
+   with Go's own proxy, which `tailscale serve` is built on: an empty 502. Its text says "may be
+   starting", because a crash looks the same.
+4. **The page says what is likely and that it does not know.** Tailscale off on this device comes
+   first, then a PC that is off. There is no link that opens Tailscale, because none is
+   documented.
+5. **It goes on by itself.** While it is on the screen it asks for the root every 4 seconds and
+   loads again on a real answer. The address keeps the place, so the same session opens.
+6. **It is one fixed text in the worker** with a content policy of its own, and needs no file.
+7. **The open app says the same** instead of "This could not be loaded", keeps what is on the screen,
+   and asks again on a tap. When the server did answer, its words stay as they were.
+8. **Not in the installed apps and not on the plain address**: there is no worker there. Those
+   apps have a screen of their own (`shells.md`). And the first time the app is opened on a
+   device the worker is not there yet.
 
 ### What leaves the house
 
@@ -1048,7 +1085,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 
 ## Known limits
 
-- The plain address has no microphone and no pings, and no address works offline.
+- The plain address has no microphone and no pings, and no address works offline. The https one
+  says so with a page of its own, once the app was opened there before.
+- Without Tailscale on the phone a ping comes in and the app does not open. Only the phone can keep
+  it on. The devices screen points to Android's "Always-on VPN": Tailscale describes it for Android
+  TV only, and for phones there were only guides of others, so it says "if your phone has it".
 - A ping shows on the owner's phone (they said so on 2026-12-30). Whether the app is in its
   share menu only that phone can say, and sending what was shared waits for that answer. On
   another phone a policy may let a ping in and hide it.

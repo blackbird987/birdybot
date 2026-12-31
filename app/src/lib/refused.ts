@@ -13,6 +13,9 @@ export class Refused extends Error {
   }
 }
 
+/** Nothing answered, or not in time. */
+export class NoAnswer extends Error {}
+
 /** It never left this device. The message is made to be read. */
 export class Unsendable extends Error {}
 

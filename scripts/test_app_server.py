@@ -2653,6 +2653,53 @@ async def test_held_question() -> None:
             check((await answer(3, after["hold"], "secret"))[0] == 409, "and that is final")
 
 
+async def test_whereabouts() -> None:
+    print("\nWhether a device is on the tailnet")
+    status = {"BackendState": "Running", "Peer": {
+        "a": {"TailscaleIPs": ["100.64.0.5", "fd7a:115c:a1e0::5"], "Online": False},
+        "b": {"TailscaleIPs": ["100.64.0.6"], "Online": True}, "c": {"TailscaleIPs": ["100.64.0.7"]}, "d": {"Online": False}}}
+    asked = []
+
+    def run(*args: str, **_: object) -> str:
+        asked.append(args)
+        return status if isinstance(status, str) else json.dumps(status)
+
+    with patched(tailnet, _run=run):
+        now = [1000.0]
+        where = tailnet.Whereabouts(clock=lambda: now[0])
+        check(not where.is_away("phone") and not asked, "nothing is known of one that was never here, and nobody is asked")
+        for device, address in {"phone": "100.64.0.5", "six": "fd7a:115c:a1e0::5", "tablet": "100.64.0.6", "old": "100.64.0.7",
+                                "stranger": "100.64.0.99", "home": "192.168.1.9", "local": "127.0.0.1", "none": "None"}.items():
+            where.came_from(device, address)
+        now[0] += 5
+        away = [d for d in ("phone", "six", "tablet", "old", "stranger", "home", "local", "none") if where.is_away(d)]
+        check(away == ["phone", "six"], "only a clear no counts, and not that it is unknown", away)
+        check(asked == [("status", "--json")], "one look does for all of them", asked)
+        now[0] += 30
+        where.came_from("phone", "100.64.0.5")
+        check(not where.is_away("phone") and len(asked) == 1, "one that was here after the look is not away")
+        now[0] += 31
+        check(where.is_away("phone") and len(asked) == 2, "a look holds for a minute", len(asked))
+        for broken in ("not json", "[]", '{"BackendState": "Stopped"}', '{"BackendState": "Running", "Peer": [1]}'):
+            status = broken
+            now[0] += 61
+            check(not where.is_away("phone"), f"an answer that says nothing changes nothing: {broken}")
+        n = len(asked)
+        check(not where.is_away("phone") and len(asked) == n, "and is not asked for again at once")
+    with stage() as (s, _):
+        where = tailnet.Whereabouts(lambda: {"100.64.0.5": False})
+        async with serving(s, whereabouts=where) as server:
+            phone = await paired(server)
+            [device] = server._access.devices()
+            await phone.get("home", X_Forwarded_For="100.64.0.5")
+            check(list(where._last) == [device.hash] and where._last[device.hash][0] == "100.64.0.5", "a request says where the device is", where._last)
+            await Phone(server).ask("GET", "/api/v1/home", X_Forwarded_For="100.64.0.6")
+            check(len(where._last) == 1, "one without a login does not")
+            _, got = await phone.get("devices")
+            kept = b"".join(f.read_bytes() for f in server.folder.rglob("*") if f.is_file())
+            check("100.64.0.5" not in json.dumps(got) and b"100.64.0.5" not in kept, "and it is shown and kept nowhere")
+
+
 async def test_headers() -> None:
     print("\nHeaders and files")
     with stage() as (s, _):
@@ -2665,6 +2712,13 @@ async def test_headers() -> None:
                       and headers["X-Content-Type-Options"] == "nosniff" and headers["Referrer-Policy"] == "no-referrer"
                       and "Server" not in headers and not any(h.startswith("Access-Control") for h in headers)
                       and "Set-Cookie" not in headers, f"every answer has the safe headers: {path} {status}", (got, dict(headers)))
+            # A 502 without this header is how the app knows that nothing is behind
+            # `tailscale serve` (openApp in app/public/worker.js, isProxys in lib/reach.ts).
+            own = [*(ROOT / "bot" / "app_server").glob("*.py"), *(ROOT / "bot" / "discord").glob("app_*.py")]
+            check(len(own) > 10 and not [f.name for f in own if re.search(r"\b502\b|BadGateway|BAD_GATEWAY", f.read_text(encoding="utf-8"))],
+                  "the bot never gives a 502 itself")
+            check((ROOT / "app" / "public" / "worker.js").read_text(encoding="utf-8").count('has("Referrer-Policy")') == 2
+                  and "Referrer-Policy" in web.HEADERS, "and the app knows its answers by a header they all have")
             _, headers, body = await phone.ask("GET", "/")
             check(headers["Cache-Control"] == "no-cache" and b"2-new" in body, "the page is the current build")
             _, headers, body = await phone.ask("GET", "/assets/index-new12345.js", Accept_Encoding="gzip")
@@ -4049,7 +4103,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

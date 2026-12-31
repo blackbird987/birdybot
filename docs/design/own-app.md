@@ -140,8 +140,9 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   https, a manifest with a name, icons of 192 and 512 pixels, a `start_url`, a `display`
   that is not a browser tab, and no `prefer_related_applications`. Then one tap and about
   30 seconds on the page. A service worker is not on that list. There is
-  one since 2026-12-30, for pings and the share menu only: it never answers for a page or a
-  file (`app-server.md`, "Pings").
+  one since 2026-12-30, for pings and the share menu, and since 2026-12-31 for a page of its own
+  that says the PC can't be reached. It never answers for a page or a file that the server answers
+  for, and keeps no copy of the app (`app-server.md`, "Pings").
   Still planned and not there: a local copy of threads on the phone that shows first and
   syncs after, and carrying on from a log cursor after a dropped connection.
 - **Push:** Web Push. It was the first plan, went with the PWA, and is back now that the

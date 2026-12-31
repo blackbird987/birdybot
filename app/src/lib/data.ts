@@ -7,6 +7,7 @@ import { foldThread, settleRuns, type ViewItem } from "./fold";
 import { olderItems } from "./older";
 import { useKept, usePageMemory } from "./pages";
 import { withoutWaiting } from "./queue";
+import { awayBy, noteAway } from "./reach";
 import type { PicturePlace, RowPlace, Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
@@ -127,11 +128,13 @@ function usePage<T>(
         (fresh) =>
           then(() => {
             failures = 0;
+            noteAway(null);
             answer(fresh);
           }),
-        () =>
+        (error: unknown) =>
           then(() => {
             failures++;
+            noteAway(awayBy(error));
             noAnswer();
           }),
       );

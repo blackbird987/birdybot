@@ -11,6 +11,9 @@ from __future__ import annotations
 import ipaddress
 import json
 import shutil
+import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -18,6 +21,9 @@ from bot.procutil import run_capture
 
 RANGES = (ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48"))
 READ_TIMEOUT_SECS = 5.0
+# For a look that a ping waits on. It is only about one line under the text.
+PEERS_TIMEOUT_SECS = 2.0
+PEERS_FOR_SECS = 60.0
 # Where the https proxy of ``tailscale serve`` finds the app.
 LOOPBACK = "127.0.0.1"
 # Tailscale sets it, and takes it off when a client sends it, on everything that
@@ -80,12 +86,12 @@ def may_connect(peer: str) -> bool:
     return address is not None and (address.is_loopback or in_tailnet(peer))
 
 
-def _run(*args: str) -> str:
+def _run(*args: str, timeout: float = READ_TIMEOUT_SECS) -> str:
     exe = shutil.which("tailscale")
     if exe is None:
         raise TailnetDown("Tailscale is not installed on this machine.")
     try:
-        done = run_capture([exe, *args], timeout=READ_TIMEOUT_SECS)
+        done = run_capture([exe, *args], timeout=timeout)
     except Exception:
         raise TailnetDown("Tailscale did not answer on this machine.") from None
     if done.returncode != 0:
@@ -154,3 +160,52 @@ def read(app_port: int = 0) -> Tailnet:
         except TailnetDown:
             pass  # plain http will do
     return Tailnet(addresses, tuple(names), https, has_certs)
+
+
+def read_peers() -> dict[str, bool]:
+    """Which addresses of the tailnet are connected right now. Runs ``tailscale``:
+    call it off the loop. Raises ``TailnetDown``."""
+    try:
+        status = json.loads(_run("status", "--json", timeout=PEERS_TIMEOUT_SECS))
+        if status.get("BackendState") != "Running":
+            raise TailnetDown("Tailscale is not connected on this machine.")
+        return {str(address): peer["Online"] for peer in (status.get("Peer") or {}).values()
+                if isinstance(peer.get("Online"), bool) for address in peer.get("TailscaleIPs") or ()}
+    except (ValueError, AttributeError, TypeError):
+        raise TailnetDown("Tailscale gave an answer that could not be read.") from None
+
+
+class Whereabouts:
+    """Whether a device can be told that its Tailscale is off. In memory only: the
+    addresses are written nowhere and shown to nobody. A program on this machine can
+    make one up (``web._who``), so this only picks words and opens no door."""
+
+    def __init__(self, read: Callable[[], dict[str, bool]] = read_peers,
+                 clock: Callable[[], float] = time.time) -> None:
+        self._read = read
+        self._clock = clock
+        self._last: dict[str, tuple[str, float]] = {}
+        self._peers: dict[str, bool] = {}
+        self._looked_at: float | None = None
+        self._looking = threading.Lock()
+
+    def came_from(self, device: str, address: str) -> None:
+        """A request with the token of ``device`` (its hash) that was let in."""
+        if in_tailnet(address):
+            self._last[device] = (address, self._clock())
+
+    def is_away(self, device: str) -> bool:
+        """Only when Tailscale clearly says so, after the last time it was here.
+        Can run ``tailscale``: call it off the loop."""
+        last = self._last.get(device)
+        if last is None:
+            return False
+        with self._looking:
+            now = self._clock()
+            if self._looked_at is None or not 0 <= now - self._looked_at < PEERS_FOR_SECS:
+                self._looked_at = now
+                try:
+                    self._peers = self._read()
+                except Exception:       # a ping never waits for this, and never fails on it
+                    self._peers = {}
+            return self._looked_at > last[1] and self._peers.get(last[0]) is False

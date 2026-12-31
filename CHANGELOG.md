@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+- **When the PC can't be reached, the app says so.** Opening the app or tapping a notification shows a page of the bot's own instead of the browser's error: most likely Tailscale is off on this device, or the PC is off. It keeps trying and opens the same session once there is an answer. When only the bot is away it says that. A page that is already open says the same and keeps what it shows.
+- **A notification says "Turn on Tailscale to open this"** when the phone it goes to is not on Tailscale at that moment.
+- The devices page on an Android phone says how to keep Tailscale on.
+
 ## v0.102.77, Answers written for the app, and a fresh start with a summary (2026-12-31)
 
 ### Added

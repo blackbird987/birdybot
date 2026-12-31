@@ -288,7 +288,8 @@ Done when: scripted runs show interrupt, wait, change, cancel and both orders of
 
 ## Build 5. Answers written for the app, and answering in fewer taps
 
-Status: built 2026-12-31, all seven points and the fix for a spawn wave that was released early.
+Status: built 2026-12-31 (v0.102.77), live since 2026-12-31 06:11, all seven points and the fix for a spawn wave that
+was released early.
 
 Why: of 614 typed messages in a week 142 were five words or fewer, 49 of them a plain "go" or "yes".
 1. **A suggested reply**, grey in the empty message field. One tap puts it in, it can be changed, and it is never sent by
@@ -356,15 +357,19 @@ order. A build that would not move that number can wait.
 
 ## Build 6. What only Discord tells the owner, or lets them fix
 
-1. Alerts that only exist in Discord become notices in the app and ping: failed or changed schedule, update failed, back
+1. **When the PC can't be reached, the app says so.** A ping comes in through the browser's push service, also when the
+   phone is not on the tailnet, and then nothing behind it opens and nothing says why. That looks like a broken app, and it
+   sends the owner back to Discord. So: a page of our own instead of the browser's, the same words in the open app, one
+   line in a ping for a device that is off the tailnet, and a word on how a phone keeps Tailscale on.
+2. Alerts that only exist in Discord become notices in the app and ping: failed or changed schedule, update failed, back
    after out-of-memory, monitor alert, protection missing, weekly brake, auto-fix held, undeliverable report, log finding,
    login of an account, new device, guest joined. They do not share one way out today (`NotificationService` covers a part;
    `account_alerts`, `resource_alerts` and `autonomy` post by themselves), so: list every sender, one function they all
    call. Stored briefly, "Got it" clears one.
-2. Sign in to a Claude account again from the app (the Auth panel).
 3. Deploy or restart a project whenever the owner wants, not only when one waits for approval.
 4. A pairing code from the PC, without Discord. A paired device can already make one (`web.add_device`); only the PC road is
    new. Every paired device is told.
+5. Sign in to a Claude account again from the app (the Auth panel).
 
 Done when: every sender in the list reaches the app in a test; a login is walked through with a scripted CLI.
 

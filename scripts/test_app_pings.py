@@ -395,13 +395,15 @@ class Bot:
         self.access = Access(self.folder / "devices.json", clock=lambda: s.now)
         self.pusher = Pusher(self.folder / "key.json", hosts=(service.host,), tls=service.trusts)
         self.ready, self.quiet = True, False
+        self.away: set[str] = set()     # hashes of devices that are off the tailnet
         self.start()
 
     def start(self) -> None:
         """Also a restart: only the files are left."""
         self.s.sources.append(self.s.source())
         self.pings = Pings(self.access, self.s.sources[-1], self.pusher, self.file,
-                           ready=lambda: self.ready, quiet=lambda: self.quiet, clock=lambda: self.s.now)
+                           ready=lambda: self.ready, quiet=lambda: self.quiet, away=lambda device: device in self.away,
+                           clock=lambda: self.s.now)
 
     def phone(self, name: str = "Phone", says: str = "201", pings: str | None = None) -> Phone:
         self.access._tries.clear()
@@ -662,6 +664,8 @@ async def test_many() -> None:
     check("open" not in big and big["places"] == small["places"], "a long list is left out and never cut", big)
     long = pings_mod._fitting(small | {"body": "\U0001f600" * 900})
     check(len(json.dumps(long, ensure_ascii=False, separators=(",", ":")).encode()) <= TEXT_BYTES and long["body"], "and then the text gets shorter")
+    cut = pings_mod._fitting(small | {"body": "\U0001f600" * 900}, pings_mod.TURN_ON)
+    check(push_mod.fits(cut) and cut["body"].endswith("\U0001f600\n" + pings_mod.TURN_ON), "and what the last line says stays", cut["body"][-60:])
 
 
 async def test_sound() -> None:
@@ -948,6 +952,20 @@ async def test_refusals() -> None:
         check("Other" in [p["for"] for p in sent], "holds up no other", sent)
 
 
+async def test_away() -> None:
+    print("\nA device that is off the tailnet")
+    async with pinging() as (s, bot, phone):
+        other = bot.phone("Tablet")
+        PHONES.append(other)
+        await settled(bot)
+        bot.away = {phone.device.hash}
+        before, tid = len(bot.service.pings), session(s)
+        answer(s, tid)
+        told = {ping["for"]: ping["body"] for ping in await bot.go()}
+        check(told["Phone"] == told["Tablet"] + "\nTurn on Tailscale to open this", "it says what to do, under what it says anyway", told)
+        check({len(ping.body) for ping in bot.service.pings[before:]} == {2151}, "and is as large as every other one")
+
+
 async def test_what_leaves() -> None:
     print("\nWhat leaves the house")
     async with pinging() as (s, bot, _phone):
@@ -977,7 +995,8 @@ async def test_what_leaves() -> None:
 # --- Every test ---------------------------------------------------------------
 
 TESTS = [test_kinds, test_places, test_each_kind_is_told, test_what_is_new, test_no_ping, test_setting, test_many,
-         test_sound, test_settling, test_restarts, test_long_standing, test_quiet, test_refusals, test_what_leaves]
+         test_sound, test_settling, test_restarts, test_long_standing, test_quiet, test_refusals, test_away,
+         test_what_leaves]
 
 
 def main() -> int:
