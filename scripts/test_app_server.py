@@ -2791,6 +2791,72 @@ async def test_suggested_reply() -> None:
             check(await shown() is None, "and with that it is gone")
 
 
+async def test_remarks() -> None:
+    print("\nRemarks on pieces of an answer")
+    with stage() as (s, t):
+        with_answers(s, t)
+        tid, long = t["answer"], "A long piece. " * 80
+        body = f"# Tiles\n\n- One\n- Two **bold**\n\n{long}\n\nThe key {KEY} was in here."
+        it = s.say(tid, "result", body, 50)
+        card = s.say(tid, "card", "A card with One in it", 49)
+        elsewhere = s.say(t["parent"], "result", "- One", 48)
+        [served] = [e["body"] for e in EventReader(s.log_file).page(tid).events if e["id"] == it]
+        clock, inbox = Clock(), Postbox(s)
+        access = Access(Path(tempfile.mkdtemp(dir=TMP)) / "devices.json", clock=clock)
+        async with serving(s, access=access, inbox=inbox, world_secs=0) as server:
+            phone, ids = await paired(server), iter(range(1, 1000))
+            to = f"{tid}/messages"
+
+            async def send(items: object, *, answer: object = it, text: str = "", **more: object):  # noqa: ANN202
+                clock.now += SENDS_SECS
+                return await phone.send(to, {"id": f"remarks-{next(ids):09}", "text": text,
+                                             "remarks": {"answer": answer, "items": items}} | more)
+
+            one = {"piece": "- One", "text": "Why?"}
+            for label, items in {
+                "no list": one, "none": [], "no piece": [{"text": "x"}], "an empty piece": [{"piece": " ", "text": "x"}],
+                "nothing said": [{"piece": "- One"}], "only spaces": [{"piece": "- One", "text": " \n"}],
+                "typed and said": [one | {"clip": 0}], "a clip and no form": [{"piece": "- One", "clip": 0}],
+                "a clip by a bool": [{"piece": "- One", "clip": False}],
+            }.items():
+                got = await send(items)
+                check(got[0] == 400, f"refused: {label}", got)
+            for wrong in ("41", None, True, 0, 2**63):
+                check((await send([one], answer=wrong))[0] == 400, f"refused: answer {wrong!r}")
+            check((await send([one] * 21))[0] == 413 and (await send([one | {"text": "x" * 6000}] * 3))[0] == 413, "refused: too many, or too long together")
+            for label, answer, piece in (("not in it", it, "- Three"), ("of a card", card, "One"), ("of another session", elsewhere, "- One"),
+                                         ("of nothing", 9_999_999, "- One"), ("with the key that was taken out", it, f"The key {KEY} was in here.")):
+                got = await send([one, {"piece": piece, "text": "x"}], answer=answer)
+                check(got[0] == 409 and got[1]["error"]["code"] == "stale" and "nothing was sent" in got[1]["error"]["message"], f"stale: a piece {label}", got)
+            check(not inbox.got and not inbox.remarks, "none of these reached the session", inbox.got)
+
+            [redacted] = [p for p in served.split("\n\n") if "was in here" in p]
+            same = {"id": "remarks-that-go-in"}
+            got = [await send([one, {"piece": long[:601], "text": "Shorter"}, {"piece": redacted, "text": " Which? "}], **same) for _ in range(2)]
+            check([g[0] for g in got] == [200, 200] and inbox.got == [(tid, "Why?\n\nShorter\n\nWhich?")], "three go as one message, once", (got, inbox.got))
+            pieces = [r.piece for r in inbox.remarks["remarks-that-go-in"].items]
+            check(pieces[0] == "- One" and pieces[1] == long[:600].rstrip() + " (it goes on)" and pieces[2] == redacted, "each with its piece, a long one cut", pieces)
+            check((await send([{"piece": "- Three", "text": "x"}], **same))[0] == 200 and len(inbox.got) == 1, "one that is in already is not compared again")
+
+            async def form(name: str, asked: object, *parts: tuple):  # noqa: ANN202
+                clock.now += SENDS_SECS
+                return await phone.say_with(tid, name, how({"remarks": {"answer": it, "items": asked}}), *parts)
+
+            said = [{"piece": "- Two **bold**", "clip": 1}, one]
+            got = await form("remarks-with-clips1", said, clip(), clip())
+            check(got[0] == 200, "one can be said", got)
+            body = inbox.got[-1][1]
+            check(body == f"{Postbox.HEARD[0]}\n\n{Postbox.HEARD[1]}\n\nWhy?", "a clip that belongs to no remark is their own", body)
+            check((await form("remarks-with-clips2", said, clip()))[0] == 400, "refused: a clip that is not there")
+            check((await form("remarks-with-clips3", [said[0], said[0]], clip(), clip()))[0] == 400, "refused: one clip for two")
+            got = await form("remarks-with-clips4", [{"piece": "- Three", "text": "x"}], clip())
+            check(got[0] == 409, "a piece that is not in it is stale in a form too", got)
+            clock.now += SENDS_SECS
+            waits = s.waits(tid, "Wait, not yet.", 1)
+            got = await phone.send(f"{tid}/waiting/{waits.id}", {"id": "remarks-on-a-change", "text": "", "revision": waits.revision, "remarks": {"answer": it, "items": [one]}})
+            check(got[0] == 400, "new words for one that waits can't be only remarks", got)
+
+
 async def test_named_threads() -> None:
     print("\nOther threads that an answer names")
     with stage() as (s, t):
@@ -3948,7 +4014,7 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_suggested_reply, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_held_question, test_headers, test_questions, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
     test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 

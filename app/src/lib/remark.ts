@@ -228,6 +228,44 @@ export function remarkFold() {
   };
 }
 
+/** Nothing to say something about. */
+const NO_PIECE = new Set<string>(["thematicBreak", "definition", "footnoteDefinition"]);
+
+/**
+ * Marks what you can make a remark on: every block, and in a list every item.
+ * `data-from` and `data-to` are where it stands in the text of the message, so
+ * what goes to the bot is what the session wrote and not what is drawn here.
+ * The title of a part that folds is a button already.
+ *
+ * After everything that looks at what the blocks are.
+ */
+export function remarkPieces() {
+  const where = ({ position }: RootContent): Record<string, string> | null => {
+    const [from, to] = [position?.start.offset, position?.end.offset];
+    return from === undefined || to === undefined ? null : { "data-from": String(from), "data-to": String(to) };
+  };
+  const pieces = (nodes: readonly RootContent[]): RootContent[] =>
+    nodes.map((node) => {
+      if (node.type === "list") {
+        for (const item of node.children) item.data = { ...item.data, hProperties: { ...item.data?.hProperties, ...where(item) } };
+        return node;
+      }
+      const place = where(node);
+      if (!place || NO_PIECE.has(node.type)) return node;
+      return { type: "piece", children: [node], data: { hName: "piece", hProperties: place } } as unknown as RootContent;
+    });
+  return (root: Root): void => {
+    root.children = root.children.flatMap((node) => {
+      if ((node.type as string) !== "section") return pieces([node]);
+      const section = node as unknown as Section;
+      const [title, ...inside] = section.children;
+      const folds = "data-hint" in section.data.hProperties;
+      section.children = [...(folds ? [title!] : pieces([title!])), ...pieces(inside)];
+      return [node];
+    });
+  };
+}
+
 /** The id of a thread, bare or the way Discord writes a link to one. */
 const THREAD_ID = /<#(\d{17,20})>|(?<!\d)\d{17,20}(?!\d)/g;
 

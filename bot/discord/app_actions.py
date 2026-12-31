@@ -36,7 +36,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, get_args
 
 from bot.app_server import capture, offers, resting
-from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Picture, State
+from bot.app_server.inbox import ACTIONS, HELD, SENT, Action, NotSent, Picture, Remarks, State
 from bot.app_server.model import INBOX_FOR
 from bot.app_server.offers import ItemAction
 from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
@@ -112,6 +112,8 @@ class _Send:
     resumed: bool = False
     source: str | None = None   # only for a branch: the session it comes from
     suggested: str | None = None   # the suggested reply the owner began from
+    # The pieces of an answer stay here while the door reads what they said about them.
+    remarks: Remarks | None = field(default=None, repr=False)
 
 
 class AppActions:

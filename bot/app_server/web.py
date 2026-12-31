@@ -28,7 +28,7 @@ import logging
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal, TypeVar
 from urllib.parse import urlsplit
@@ -44,7 +44,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, File, Inbox, NotSent, Picture, Settings, Start, State, Stayed, ToClose,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, File, Inbox, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
@@ -74,6 +74,10 @@ MANY_BYTES = 64 * 1024   # a list of sessions
 # A long message in a script that takes four bytes for each character, and JSON.
 SAY_CHARS = 16_000
 SAY_BYTES = 80_000
+# Remarks on parts of an answer in one message, and how much of a part goes along.
+# The app sends one character more than that, so that the bot can say it goes on.
+REMARKS = 20
+PIECE_CHARS = 600
 READ_SECS = 10.0
 # A message with voice or pictures, all of it together. The app keeps to the same
 # limits (app/src/lib/clips.ts and pictures.ts), and waits longer than UPLOAD_SECS
@@ -260,6 +264,9 @@ def _not_paired() -> Refused:
                                         "or with /app pair in Discord.")
 
 
+_NO_REMARK = "Send remarks on the parts of one answer."
+_PIECE_GONE = ("A part you made a remark on does not stand in that answer any more, so nothing was sent. "
+               "Take that remark out, or make it again.")
 _BEING_BUILT = "A newer version of the app is being built, so reload it in a few minutes."
 _NO_LIST = "The list of paired devices can't be read, so nothing changed."
 _TOO_LONG = f"That message is too long. {SAY_CHARS:,} characters is the most."
@@ -284,6 +291,32 @@ class How:
     """What a message says about itself, next to what is in it."""
     interrupt: bool = False   # stop what the session does now
     suggested: str | None = None   # the suggested reply it was made from
+    remarks: Remarks | None = None   # on parts of an answer, not yet compared with it
+
+
+def _remarks(sent: Any) -> Remarks | None:
+    if sent is None:
+        return None
+    answer, items = (sent.get("answer"), sent.get("items")) if isinstance(sent, dict) else (None, None)
+    if type(answer) is not int or not 0 < answer < 2**63 or not isinstance(items, list) or not items:
+        raise Refused(400, "bad_request", _NO_REMARK)
+    if len(items) > REMARKS:
+        raise Refused(413, "bad_request", f"{REMARKS} remarks is the most for one message.")
+    read = []
+    for one in items:
+        piece, text, clip = ((one.get("piece"), one.get("text"), one.get("clip"))
+                             if isinstance(one, dict) else (None, None, None))
+        # Typed or said, and never both.
+        said = type(clip) is int and clip >= 0 if text is None else clip is None and isinstance(text, str)
+        if not (said and isinstance(piece, str) and piece.strip()):
+            raise Refused(400, "bad_request", _NO_REMARK)
+        if text is not None and not (text := _typed(text)):
+            raise Refused(400, "bad_request", _NOTHING_IN_IT)
+        read.append(Remark(piece, text or "", clip))
+    clips = [one.clip for one in read if one.clip is not None]
+    if len(set(clips)) != len(clips):
+        raise Refused(400, "bad_request", _NO_REMARK)
+    return Remarks(answer, tuple(read))
 
 
 def _how(asked: dict) -> How:
@@ -292,16 +325,17 @@ def _how(asked: dict) -> How:
         raise Refused(400, "bad_request", "Say whether it interrupts with true or false.")
     if suggested is not None and not isinstance(suggested, str):
         raise Refused(400, "bad_request", "Name the suggested reply by its id.")
-    return How(interrupt, suggested)
+    return How(interrupt, suggested, _remarks(asked.get("remarks")))
 
 
-async def _sent_text(request: web.Request) -> tuple[dict, str]:
-    """The body of a request that sends something the owner typed, and those words."""
+async def _sent_text(request: web.Request, *, remarks: bool = False) -> tuple[dict, str]:
+    """The body of a request that sends something the owner typed, and those words.
+    Those can be missing where it may have ``remarks`` in it, and has."""
     asked = await _sent_json(request, SAY_BYTES, too_long=_TOO_LONG)
     text = asked.get("text")
     if not isinstance(text, str):
         raise Refused(400, "bad_request", "Send a text.")
-    if not (text := _typed(text)):
+    if not (text := _typed(text)) and not (remarks and asked.get("remarks")):
         raise Refused(400, "bad_request", _NOTHING_IN_IT)
     return asked, text
 
@@ -352,7 +386,7 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
                     raise Refused(400, "bad_request", _NO_FORM)
                 opening = _opening(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
             elif part.name == "how" and not (opens or text or clips or pictures or files):
-                how = _how(_json_object(await whole(part, PAIR_BYTES, _NO_FORM)))
+                how = _how(_json_object(await whole(part, SAY_BYTES, _TOO_LONG)))
             elif part.name == "text" and not (text or clips or pictures or files):
                 text = _typed((await whole(part, SAY_BYTES, _TOO_LONG)).decode("utf-8", "replace"))
             elif part.name == "picture":
@@ -384,6 +418,8 @@ async def _sent_form(request: web.Request, *, opens: bool, hears: bool) -> Form:
         raise Refused(400, "bad_request", _NO_FORM) from None
     if not (clips or pictures or files) or not all(clip.audio for clip in clips):
         raise Refused(400, "bad_request", _NOTHING_IN_IT)
+    if how.remarks and any(one.clip is not None and one.clip >= len(clips) for one in how.remarks.items):
+        raise Refused(400, "bad_request", _NO_REMARK)
     return Form(text, clips, pictures, files, opening, how)
 
 
@@ -793,13 +829,19 @@ class Api:
     # --- What the owner sends ---
 
     async def say(self, request: web.Request) -> web.Response:
-        asked, text = await _sent_text(request)
+        asked, text = await _sent_text(request, remarks=True)
         tid = request.match_info["id"]
         how = _how(asked)
+        if how.remarks and any(one.clip is not None for one in how.remarks.items):
+            raise Refused(400, "bad_request", _NO_REMARK)
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.say(
-                tid, client_id, text, interrupt=how.interrupt, suggested=how.suggested))
+            state = await self._inbox.earlier(tid, client_id) if how.remarks else None
+            if state is None:
+                state = await self._inbox.say(
+                    tid, client_id, text, interrupt=how.interrupt, suggested=how.suggested,
+                    remarks=await self._standing(tid, how.remarks, text))
+            return self._sent(client_id, state)
 
         return await self._send(request, asked, send)
 
@@ -816,10 +858,26 @@ class Api:
                 sent = await self._upload(request, client_id)
                 state = await self._inbox.say(tid, client_id, sent.text, sent.clips, sent.pictures,
                                               sent.files, interrupt=sent.how.interrupt,
-                                              suggested=sent.how.suggested)
+                                              suggested=sent.how.suggested,
+                                              remarks=await self._standing(tid, sent.how.remarks, sent.text))
             return self._sent(client_id, state)
 
         return await self._send(request, {"id": request.match_info["send"]}, send)
+
+    async def _standing(self, tid: str, remarks: Remarks | None, text: str) -> Remarks | None:
+        """The remarks, when each is on a piece that stands in the answer it names. A
+        piece goes to the session as part of what that said itself, so it is never
+        taken on the app's word."""
+        if remarks is None:
+            return None
+        body = await self._source.run(self._source.events.answer, tid, remarks.answer)
+        if body is None or not all(one.piece in body for one in remarks.items):
+            raise NotSent("stale", _PIECE_GONE)
+        items = tuple(replace(one, piece=f"{one.piece[:PIECE_CHARS].rstrip()} (it goes on)"
+                              if len(one.piece) > PIECE_CHARS else one.piece) for one in remarks.items)
+        if len(text) + sum(len(one.piece) + len(one.text) for one in items) > SAY_CHARS:
+            raise Refused(413, "bad_request", _TOO_LONG)
+        return Remarks(remarks.answer, items)
 
     async def change(self, request: web.Request) -> web.Response:
         """New words for a message that waits."""

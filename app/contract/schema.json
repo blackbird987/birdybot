@@ -2160,6 +2160,46 @@
                 "not"
               ],
               "description": "The answer before it had a suggested reply. What the owner did with it."
+            },
+            "remarks": {
+              "type": "object",
+              "properties": {
+                "answer": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "piece": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "voice": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "piece",
+                      "text"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "answer",
+                "text",
+                "items"
+              ],
+              "additionalProperties": false,
+              "description": "It has remarks on pieces of the answer with event id `answer`. The body has all of the person's words, and here they are apart: `text` is what is about no piece."
             }
           }
         }
@@ -5265,6 +5305,30 @@
         "suggested": {
           "type": "string",
           "description": "The `SuggestedReply` this was made from, by id. When that one does not stand any more the message is refused as `stale`, because the owner has not seen what came after it. Without this it goes. In a form it is part of `how`."
+        },
+        "remarks": {
+          "type": "object",
+          "properties": {
+            "answer": {
+              "type": "integer",
+              "description": "The event of the answer."
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/SentRemark"
+              },
+              "description": "In the order the session gets them.",
+              "minItems": 1,
+              "maxItems": 20
+            }
+          },
+          "required": [
+            "answer",
+            "items"
+          ],
+          "additionalProperties": false,
+          "description": "Remarks on pieces of one answer. `text` can be empty with these. In a form they are part of `how`. When a piece does not stand in that answer any more, for example because a key in it is known now, the message is refused as `stale`."
         }
       },
       "required": [
@@ -5273,6 +5337,27 @@
       ],
       "additionalProperties": false,
       "description": "Something the owner says to a session, the same as typing it in Discord."
+    },
+    "SentRemark": {
+      "type": "object",
+      "properties": {
+        "piece": {
+          "type": "string",
+          "description": "As it stands in the event's body. The bot keeps the first 600 characters, so one more is enough."
+        },
+        "text": {
+          "type": "string"
+        },
+        "clip": {
+          "type": "integer",
+          "description": "The place among the clips of the form, from 0. Instead of `text`, and each clip once."
+        }
+      },
+      "required": [
+        "piece"
+      ],
+      "additionalProperties": false,
+      "description": "What the owner says about one piece of an answer: typed, or in a clip of the form."
     },
     "ChangeRequest": {
       "type": "object",

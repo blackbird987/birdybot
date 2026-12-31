@@ -1,5 +1,5 @@
 import { isKnownEvent } from "../../contract";
-import type { Actor, Button, CardColor, FileInfo, KnownEvent, PictureInfo, SendData, ThreadEvent } from "../../contract";
+import type { Actor, Button, CardColor, FileInfo, InboundEvent, KnownEvent, PictureInfo, SendData, ThreadEvent } from "../../contract";
 import { tappedName } from "./doing";
 
 /** A button on a message. `choice` ones answer a question the bot asked. */
@@ -47,6 +47,8 @@ export interface SaidItem extends MessageItem {
   attachments: string[];
   /** Which of those can be seen here. */
   pictures: PictureInfo[];
+  /** What was said about parts of an answer, and what about none of them. The body has the words of both. */
+  remarks: Omit<NonNullable<InboundEvent["data"]["remarks"]>, "answer"> | null;
   /** What the app called it, when it was sent from there. */
   clientId: string | null;
   /** Taken back while it waited: the session never got it. */
@@ -237,6 +239,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
             envSummary: d.env_summary ?? null,
             attachments: d.attachments ?? [],
             pictures: d.pictures ?? [],
+            remarks: d.remarks ?? null,
             clientId: d.client_id ?? null,
             cancelled: false,
           },

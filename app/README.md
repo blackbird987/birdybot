@@ -63,7 +63,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   archived or a family, `waiting.ts` holds names and order for what waits on the
   owner, `project.ts` picks a project's colour, `diff.ts` reads
   a code block as a diff and `remark.ts` an answer: its marked blocks, the headings it folds under and the
-  links to other sessions. `parts.ts` remembers which parts are open on this device, `colours.ts` colours
+  links to other sessions. `parts.ts` remembers which parts are open on this device, `pieces.ts` says what a part of an answer and a remark on it are, `colours.ts` colours
   code and is loaded when there is code to colour, `languages.ts` knows which ones and how long. `data.ts` is what the screens call for data, and
   asks again while the page is visible. `doing.ts` has the words of every button and what
   it asks first, `resting.ts` says what a session waits for and until when, `older.ts` turns
@@ -93,7 +93,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   gives a state its icon, colour and word, `markdown.tsx` the only one that
   renders message text, with the folded parts, marked blocks and code in it, `motion.tsx` the only one that names a transition
   between two views. How each of them moves is in `index.css`. `composer.tsx` is
-  the text box and the bubbles of what is on its way, `suggestion.tsx` the reply an answer suggests, `voice.tsx` the microphone, the
+  the text box and the bubbles of what is on its way, `bar.tsx` what it stands in at the bottom, `suggestion.tsx` the reply an answer suggests, `remarks.tsx` all of saying something about a part of an answer, `voice.tsx` the microphone, the
   recording bar and the clips, `pictures.tsx` the button for pictures and files, paste and drop and what is
   added, `gallery.tsx` the pictures in a conversation, `sent-files.tsx` the other files a session sent, `viewer.tsx` one over the whole
   screen, `newest.tsx` where a session opens and the button to the newest, `message.tsx` holds the

@@ -106,6 +106,24 @@ class File:
 
 
 @dataclass(frozen=True)
+class Remark:
+    """What the owner says about one piece of an answer: typed, or in one of the
+    message's clips."""
+
+    piece: str
+    text: str = ""
+    clip: int | None = None   # its place among the clips
+
+
+@dataclass(frozen=True)
+class Remarks:
+    """Remarks on one answer. Every piece stands in there: web.py has looked."""
+
+    answer: int   # its event in the log
+    items: tuple[Remark, ...]
+
+
+@dataclass(frozen=True)
 class FileKind:
     """Files a session can use: the endings of their names, and how many bytes one
     can have at the most. The app looks before it sends, the bot looks again."""
@@ -195,9 +213,11 @@ class Inbox(Protocol):
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False, suggested: str | None = None) -> State:
+                  interrupt: bool = False, suggested: str | None = None,
+                  remarks: Remarks | None = None) -> State:
         """Send ``text`` and then what is said in ``clips`` to a session as the
         owner's words, with ``pictures`` and ``files``, all of it or nothing. Raises ``NotSent``.
+        ``remarks`` come after their other words. A clip that belongs to one is said there.
         ``interrupt``: stop what the session does now, instead of waiting for it.
         ``suggested``: the suggested reply it was made from, by id. When that one does not
         stand any more the message is ``stale``: they have not seen what came after it."""

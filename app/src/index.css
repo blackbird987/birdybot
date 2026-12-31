@@ -115,6 +115,10 @@
     /* The bars must not hide what the keyboard moved to. */
     scroll-padding-block: 8rem 6rem;
   }
+  /* The field stands in that bar itself: the page would move on with every letter you type. */
+  html:has(footer textarea:focus) {
+    scroll-padding-bottom: 0;
+  }
   body {
     min-height: 100dvh;
     background: var(--color-background);
@@ -399,7 +403,8 @@ html:has(:is(.sheet, .viewer)[open]) {
 }
 .md > div > :first-child,
 .md > :first-child,
-.md .part > :first-child {
+.md .part > :first-child,
+.md .piece:first-child > :first-child {
   margin-top: 0;
 }
 /* A row that opens, with a line above it and under the last one. */

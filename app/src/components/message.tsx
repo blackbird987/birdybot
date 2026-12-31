@@ -7,6 +7,7 @@ import { Refused, whyNotSent } from "../lib/refused";
 import { cn } from "../lib/utils";
 import { Gallery } from "./gallery";
 import { AnswerText, Markdown } from "./markdown";
+import { SaidRemarks } from "./remarks";
 import { SentFile } from "./sent-files";
 import { statusOf, StatusIcon } from "./status";
 
@@ -104,7 +105,8 @@ export function MessageBody({ item, text = item.body }: { item: ContentItem; tex
         </h3>
       )}
       {text && item.type === "answer" && <AnswerText id={item.key} text={text} />}
-      {text && item.type !== "answer" && (
+      {item.type === "said" && item.remarks && <SaidRemarks remarks={item.remarks} />}
+      {text && item.type !== "answer" && !(item.type === "said" && item.remarks) && (
         <Markdown text={text} as={titled ? "inside" : item.type === "said" && !item.automated ? "said" : "plain"} />
       )}
       {item.type === "answer" && item.errorText && (

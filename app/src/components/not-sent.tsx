@@ -12,6 +12,7 @@ import { Slide } from "./motion";
 import { Panel, Section } from "./panel";
 import { FilesLine, PicturesLine } from "./pictures";
 import { ProjectMark } from "./project";
+import { RemarksLine } from "./remarks";
 import { statusOf, StatusIcon } from "./status";
 import { Button, buttonVariants } from "./ui/button";
 import { ClipsLine } from "./voice";
@@ -48,7 +49,7 @@ export const useOnItsWay = (): readonly OnItsWay[] => useOutbox<readonly OnItsWa
 function Stuck({ message }: { message: Addressed }) {
   const outbox = use(LoginContext)?.outbox;
   const note = useSentNote();
-  const { id, to, title, repo, text, clips, pictures, files, state, problem, asks } = message;
+  const { id, to, title, repo, text, clips, pictures, files, remarks, state, problem, asks } = message;
   const held = state === "held";
   const status = statusOf(held ? "waiting" : "failed");
   return (
@@ -60,6 +61,7 @@ function Stuck({ message }: { message: Addressed }) {
             {title || "Untitled session"}
           </h3>
           {text !== "" && <p className="mt-0.5 line-clamp-2 text-[0.9375rem] text-muted-foreground wrap-anywhere">{text}</p>}
+          {remarks && <RemarksLine remarks={remarks} />}
           {clips.length > 0 && <ClipsLine clips={clips} />}
           {pictures.length > 0 && <PicturesLine pictures={pictures} />}
           {files.length > 0 && <FilesLine files={files} />}

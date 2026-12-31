@@ -73,7 +73,9 @@ that do not block the writer, and full-text search within reach for phase 2.
 - `inbound`: what started a turn. From a person: their words, with `attachments`
   (names), `voice`, `ref`, `client_id` (sent from the own app: the id the app gave
   it, so its bubble can make way for this event), `env_summary` (the door took a
-  `.env` file: its own account of it, names and no values), `suggested` (there was a suggested
+  `.env` file: its own account of it, names and no values), `remarks` (what they said about
+  parts of an answer: its event, their other words, and each piece with its remark; the body
+  has the owner's words only, and a purge takes the pieces too), `suggested` (there was a suggested
   reply: it was sent `as_it_was`, `changed` or `not`) and `test_webhook` (an
   armed test webhook passes as the owner and is not them). Anything else is the
   prompt as the session got it, with `prompt: true`, by `system` or `peer`.

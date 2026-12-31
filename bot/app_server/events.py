@@ -302,6 +302,14 @@ class EventReader:
                         f"SELECT id, body FROM events WHERE id IN ({','.join('?' * len(some))})", some))
         return found
 
+    def answer(self, thread_id: str, event_id: int) -> str | None:
+        """The answer this event is, the way the app got it. None for anything else
+        and for one of another thread."""
+        with self._open() as conn:
+            row = conn.execute("SELECT body FROM events WHERE id = ? AND thread_id = ? AND kind = 'result'",
+                               (event_id, thread_id)).fetchone()
+        return _again(row[0] or "") if row else None
+
     def begin(self, thread_id: str) -> Begin:
         with self._open() as conn:
             first = conn.execute("SELECT ts FROM events WHERE thread_id = ? ORDER BY id LIMIT 1", (thread_id,)).fetchone()

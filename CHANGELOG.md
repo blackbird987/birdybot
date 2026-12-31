@@ -6,6 +6,7 @@
 - **A long answer in the app opens with what matters and folds the rest under its headings.** A tap opens a part, and it stays open on that device. A part with a decision or a warning in it is never folded. Copy gives the whole answer.
 - **A result, a warning and a decision for you stand out in an answer.** Only the decision is amber, like everything else that waits on you.
 - **A session can suggest your next message.** It stands grey in the empty message field, a tap puts it in, and you can change it before you send it. It goes away as soon as anything else happens in that session, and it never sends itself. Discord does not show it.
+- **You can reply to a part of an answer.** Tap a paragraph or a point, type or say your remark, and go on to the next one. They stand under the parts they are about and go as one message, so the session knows which remark belongs where. They stay on your device until you send them. "Reply to a part" under an answer does the same with buttons.
 - **Code has colours in the app,** and a session named in an answer is a link that opens it.
 
 ### Changed
@@ -16,6 +17,7 @@
 
 ### Fixed
 - **A session is not told that a helper is gone while that helper waits for a restart of the bot.** A chain that stops between two steps for a restart looked like one that nobody runs any more, so after 45 minutes the wave was "released early". The app shows such a session as going on after the restart.
+- The page no longer moves up with every letter you type in the message field.
 
 ## v0.102.76, Steer a working session from the app, and files both ways (2026-12-30)
 

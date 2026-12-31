@@ -32,7 +32,7 @@ from bot.app_server import capture, offers
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
-    Settings, Start, State, Stayed, ToClose, Who,
+    Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
@@ -392,6 +392,7 @@ class Postbox:
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.old_secs = 0.0                                  # how long one page takes
         self.interrupting: set[str] = set()                  # client ids that asked to go first
+        self.remarks: dict[str, Remarks] = {}                # client id -> what came with it
         self.closings: dict[str, tuple[Closed, dict[str, float | None]]] = {}   # and closed_at before
 
     def _check(self, tid: str, client_id: str) -> None:
@@ -416,7 +417,8 @@ class Postbox:
 
     async def say(self, tid: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False, suggested: str | None = None) -> State:
+                  interrupt: bool = False, suggested: str | None = None,
+                  remarks: Remarks | None = None) -> State:
         if (earlier := await self.earlier(tid, client_id)) is not None:
             return earlier
         now = suggest.offered(self._stage.store, now=self._stage.now).get(tid)
@@ -425,6 +427,8 @@ class Postbox:
         suggest.retire(self._stage.store, tid)
         if interrupt:
             self.interrupting.add(client_id)
+        if remarks:
+            self.remarks[client_id] = remarks
         task = self._hearing[client_id] = asyncio.create_task(self._say(tid, client_id, text, clips, pictures, files))
         task.add_done_callback(lambda _: self._hearing.pop(client_id, None))
         return await asyncio.shield(task)
@@ -478,9 +482,18 @@ class Postbox:
 
     def _sent(self, tid: str, client_id: str, text: str, heard: list[str],
               pictures: Sequence[Picture], files: Sequence[File]) -> State:
+        more: dict = {}
+        about = self.remarks.get(client_id)
+        if about:
+            items = [{"piece": r.piece, "text": r.text} if r.clip is None else
+                     {"piece": r.piece, "text": heard[r.clip], "voice": True} for r in about.items]
+            heard = [words for at, words in enumerate(heard) if at not in {r.clip for r in about.items}]
         said = "\n\n".join(filter(None, (text, *heard)))
+        if about:
+            more["remarks"] = {"answer": about.answer, "text": said, "items": items}
+            said = "\n\n".join(filter(None, (said, *(i["text"] for i in items))))
         mid = self._take(tid, client_id, said)
-        more: dict = {"voice": True} if heard else {}
+        more |= {"voice": True} if heard else {}
         added = [{"name": f"picture-{n}.{p.kind}", "size": len(p.data), "kind": "picture"}
                  for n, p in enumerate(pictures, 1)]
         added += [{"name": f.name, "size": len(f.data), "kind": "file"} for f in files]
@@ -496,7 +509,7 @@ class Postbox:
         if _get_channel_lock(tid).locked():
             entry = self._stage.waits(tid, said, self._stage.ago(), own={
                 "client_id": client_id, "post_ids": [mid], "posted_by_bot": True,
-                "attachments": added})
+                "attachments": added, "fixed": bool(about)})
             if client_id in self.interrupting:
                 self._now(entry.id)
         return SENT

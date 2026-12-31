@@ -8,6 +8,7 @@ import type {
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
 import { createOutbox, type Outgoing, type Parts } from "./outbox";
+import type { Remarks } from "./pieces";
 import { Refused } from "./refused";
 import { parseRoute, type Route } from "./router";
 
@@ -38,6 +39,12 @@ async function refusal(response: Response): Promise<Refused> {
   const body = (await response.json().catch(() => null)) as Partial<ErrorResponse> | null;
   const error = body?.error;
   return new Refused(response.status, error?.code ?? null, error?.message ?? null, error?.retry_after ?? null);
+}
+
+/** Their clips are the last ones of all `clips`. */
+function sentRemarks({ answer, items }: Remarks, clips: number): NonNullable<SayRequest["remarks"]> {
+  let at = clips - items.filter(({ clip }) => clip).length;
+  return { answer, items: items.map(({ piece, text, clip }) => ({ piece: piece.text, ...(clip ? { clip: at++ } : { text: text.trim() }) })) };
 }
 
 /** The project a session is started in there, and what it is about. Null where none is started. */
@@ -153,13 +160,17 @@ export function createClient(device: Device): { data: AppData; login: Login } {
 
   /** To a thread, or from a screen that starts a session, see `Outbox`. */
   function say(
-    to: string, { id, text, settings, interrupt, rewords, suggested }: Outgoing, parts: Parts,
+    to: string, { id, text, remarks, settings, interrupt, rewords, suggested }: Outgoing, parts: Parts,
   ): Promise<SentResponse & { thread_id?: string }> {
     const opens = openedAt(parseRoute(to));
     const more = parts.clips.length + parts.pictures.length + parts.files.length > 0;
     if (rewords) return tell(`threads/${to}/waiting/${rewords.message}`, { id, text, revision: rewords.revision });
     if (opens === null) {
-      const how = { ...(interrupt && { interrupt }), ...(suggested !== null && { suggested }) };
+      const how = {
+        ...(interrupt && { interrupt }),
+        ...(suggested !== null && { suggested }),
+        ...(remarks && { remarks: sentRemarks(remarks, parts.clips.length) }),
+      };
       return more
         ? upload(`threads/${to}/voice/${id}`, text, parts, Object.keys(how).length > 0 ? { how } : {})
         : tell(`threads/${to}/messages`, { id, text, ...how });

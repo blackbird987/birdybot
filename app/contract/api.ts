@@ -882,6 +882,36 @@ export interface SayRequest {
    * after it. Without this it goes. In a form it is part of `how`.
    */
   suggested?: string;
+  /**
+   * Remarks on pieces of one answer. `text` can be empty with these. In a form they are
+   * part of `how`. When a piece does not stand in that answer any more, for example
+   * because a key in it is known now, the message is refused as `stale`.
+   */
+  remarks?: {
+    /**
+     * The event of the answer.
+     * @asType integer
+     */
+    answer: number;
+    /**
+     * In the order the session gets them.
+     * @minItems 1
+     * @maxItems 20
+     */
+    items: SentRemark[];
+  };
+}
+
+/** What the owner says about one piece of an answer: typed, or in a clip of the form. */
+export interface SentRemark {
+  /** As it stands in the event's body. The bot keeps the first 600 characters, so one more is enough. */
+  piece: string;
+  text?: string;
+  /**
+   * The place among the clips of the form, from 0. Instead of `text`, and each clip once.
+   * @asType integer
+   */
+  clip?: number;
 }
 
 /** New words for a `WaitingMessage`. They go through everything a new message goes through. */

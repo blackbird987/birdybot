@@ -109,6 +109,11 @@ export type InboundEvent = EventBase<
     message_ids?: string[];
     /** The answer before it had a suggested reply. What the owner did with it. */
     suggested?: "as_it_was" | "changed" | "not";
+    /**
+     * It has remarks on pieces of the answer with event id `answer`. The body has all of the
+     * person's words, and here they are apart: `text` is what is about no piece.
+     */
+    remarks?: { answer: number; text: string; items: { piece: string; text: string; voice?: boolean }[] };
   }
 >;
 

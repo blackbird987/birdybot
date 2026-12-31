@@ -17,6 +17,7 @@ import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../comp
 import { type Side, ToNewest, useNewest } from "../components/newest";
 import { Content, HomeLink, Loading, Message, useTitle } from "../components/page";
 import { ProjectName } from "../components/project";
+import { Remarking, RemarksOn } from "../components/remarks";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
@@ -201,26 +202,33 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
 const NONE_LINKED = {};
 
 /** `pictures`: what was posted with it. */
-function Answer({ item, pictures }: { item: AnswerItem; pictures: readonly FilesItem[] }) {
+function Answer({ item, pictures, repo }: { item: AnswerItem; pictures: readonly FilesItem[]; repo: string }) {
   const asks = isOpenQuestion(item);
   const { before, question } = asks ? splitQuestion(item.body) : { before: item.body, question: null };
   const cost = costOf(item);
   return (
-    <article className="space-y-3">
-      <MessageBody item={item} text={before} />
-      {pictures.map((posted) => (
-        <Posted key={posted.key} item={posted} />
-      ))}
-      <Flags item={item} />
-      <div className="flex min-h-5 flex-wrap items-center gap-x-1">
-        <Time ts={item.ts}>
-          {item.meta.Duration && `, took ${item.meta.Duration}`}
-          {cost !== null && `, ${dollars(cost)}`}
-        </Time>
-        <CopyButton text={item.body} whole="Copy the whole answer" />
-        {item.messageId !== null && <BranchFrom message={item.messageId} />}
-        {item.instanceId !== null && <MissedMenu run={item.instanceId} />}
-      </div>
+    <article data-project={projectColor(repo)} className="space-y-3">
+      <RemarksOn item={item}>
+        {(replyToPart) => (
+          <>
+            <MessageBody item={item} text={before} />
+            {pictures.map((posted) => (
+              <Posted key={posted.key} item={posted} />
+            ))}
+            <Flags item={item} />
+            <div className="flex min-h-5 flex-wrap items-center gap-x-1">
+              <Time ts={item.ts}>
+                {item.meta.Duration && `, took ${item.meta.Duration}`}
+                {cost !== null && `, ${dollars(cost)}`}
+              </Time>
+              <CopyButton text={item.body} whole="Copy the whole answer" />
+              {item.messageId !== null && <BranchFrom message={item.messageId} />}
+              {item.instanceId !== null && <MissedMenu run={item.instanceId} />}
+              {replyToPart}
+            </div>
+          </>
+        )}
+      </RemarksOn>
       {item.instanceId !== null && <AnswerOffers run={item.instanceId} />}
       {asks && (
         <Ask item={item}>
@@ -283,7 +291,7 @@ function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: read
     case "said":
       return item.automated ? <Prompt item={item} /> : <Bubble item={item} thread={thread} />;
     case "answer":
-      return <Answer item={item} pictures={pictures} />;
+      return <Answer item={item} pictures={pictures} repo={thread.repo} />;
     case "note":
     case "card":
     case "files":
@@ -617,7 +625,15 @@ function useAnswered(about: Heading | null): (at: number | null) => void {
 }
 
 /** `family` and `picture`: what is open on top of it. */
-export function ThreadScreen({ id, family: familyOpen, picture }: { id: string; family: boolean; picture: PicturePlace | null }) {
+type Shown = { id: string; family: boolean; picture: PicturePlace | null };
+
+export const ThreadScreen = (shown: Shown) => (
+  <Remarking key={shown.id} to={shown.id}>
+    <WholeThread {...shown} />
+  </Remarking>
+);
+
+function WholeThread({ id, family: familyOpen, picture }: Shown) {
   const page = usePageMemory();
   const root = useRef<HTMLDivElement>(null);
   const loaded = useThread(id);

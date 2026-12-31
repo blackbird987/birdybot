@@ -45,7 +45,7 @@ from bot import config
 from bot.app_server.events import FileRef
 from bot.app_server.inbox import (
     HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldPage, Picture, Question,
-    Settings, Start, State,
+    Remarks, Settings, Start, State,
 )
 from bot.discord import app_files, attachments, copies, inbound, mirror, older, secret_door
 from bot.discord.app_actions import OWNER, _seen, _Send
@@ -53,6 +53,7 @@ from bot.discord.app_closing import AppClosing
 from bot.engine import pending, quiet, steering
 from bot.engine.directives import choices, suggest
 from bot.engine.images import pack_messages
+from bot.peer_confine import neutralise
 from bot.platform.recording import person, send_line
 from bot.services import audio
 from bot.store import event_log, picture_store
@@ -93,6 +94,30 @@ _OLDER_ROUNDS = 4
 _FILE_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
 
 
+# Above remarks on parts of an answer, for the session.
+_REMARKS = ("[From the bot: the user marked parts of an answer you gave in this conversation and made a remark "
+            "on each. The lines that begin with > are quoted from that answer, only to show what a remark is "
+            "about. The user's remark stands under each quote.]")
+
+
+@dataclass(frozen=True)
+class _Remark:
+    """What the owner said about one piece of an answer."""
+
+    piece: str = field(repr=False)
+    words: str = field(repr=False)
+    spoken: bool = False
+
+    @property
+    def marked(self) -> str:
+        return f"[Voice message] {self.words}" if self.spoken else self.words
+
+    @property
+    def quoted(self) -> str:
+        """The piece for the session. An order to the bot in it is not given again."""
+        return "\n".join(f"> {line}".rstrip() for line in neutralise(self.piece).splitlines())
+
+
 @dataclass(frozen=True)
 class _Words:
     """What the owner wrote and said, after the secret door."""
@@ -104,16 +129,22 @@ class _Words:
     env_summary: str = ""
     sanitized: dict[int, str] = field(default_factory=dict, repr=False)
     consumed: set[int] = field(default_factory=set)
+    remarks: tuple[_Remark, ...] = ()
+
+    @property
+    def _own(self) -> tuple[str, ...]:
+        return tuple(filter(None, (self.typed, *(f"[Voice message] {w}" for w in self.spoken))))
 
     @property
     def text(self) -> str:
         """For Discord, the way a voice note there reads."""
-        return "\n\n".join(filter(None, (self.typed, *(f"[Voice message] {w}" for w in self.spoken))))
+        return "\n\n".join((*self._own, *(f"{mirror.piece(r.piece)}\n{r.marked}" for r in self.remarks)))
 
     @property
     def prompt(self) -> str:
         """For the session. The files come after this."""
-        return "\n\n".join(filter(None, (self.text, self.env_summary)))
+        remarks = (_REMARKS, *(f"{r.quoted}\n\n{r.marked}" for r in self.remarks)) if self.remarks else ()
+        return "\n\n".join(filter(None, (*self._own, *remarks, self.env_summary)))
 
 
 @dataclass(frozen=True)
@@ -157,7 +188,8 @@ class AppInbox(AppClosing):
 
     async def say(self, thread_id: str, client_id: str, text: str, clips: Sequence[Clip] = (),
                   pictures: Sequence[Picture] = (), files: Sequence[File] = (), *,
-                  interrupt: bool = False, suggested: str | None = None) -> State:
+                  interrupt: bool = False, suggested: str | None = None,
+                  remarks: Remarks | None = None) -> State:
         # No suspension when that is None, so nobody else can take the id.
         if (earlier := await self.earlier(thread_id, client_id)) is not None:
             return earlier
@@ -167,7 +199,7 @@ class AppInbox(AppClosing):
             if standing is None or standing["id"] != suggested:
                 raise NotSent("stale", MOVED_ON)
         send = self._open[client_id] = _Send(
-            thread_id, pictures=pictures, interrupt=interrupt, suggested=suggested)
+            thread_id, pictures=pictures, interrupt=interrupt, suggested=suggested, remarks=remarks)
         send.task = asyncio.create_task(self._say(send, client_id, text, clips, files))
         send.task.add_done_callback(_seen)
         # Shielded: a phone that hangs up must not stop a message half way.
@@ -310,7 +342,7 @@ class AppInbox(AppClosing):
             self._check(send.thread_id)
             if start.about:
                 await self._post_about(thread, start.about)
-            return await self._screen(send, client_id, start.text, heard)
+            return await self._screen(send, client_id, [start.text], heard)
 
         try:
             return await self._freeing(client_id, open_and_say())
@@ -444,18 +476,20 @@ class AppInbox(AppClosing):
         async def hear_and_say() -> State:
             send.files = await _checked(files)
             # Not in the thread's turn yet: a long clip holds up nothing else.
-            return await self._screen(send, client_id, text, await self._hear(clips))
+            remarks = send.remarks.items if send.remarks else ()
+            return await self._screen(send, client_id, [text, *(r.text for r in remarks if r.clip is None)],
+                                      await self._hear(clips))
 
         return await self._freeing(client_id, hear_and_say())
 
-    async def _screen(self, send: _Send, client_id: str, text: str, heard: list[str]) -> State:
+    async def _screen(self, send: _Send, client_id: str, typed: list[str], heard: list[str]) -> State:
         """Everything from the secret door up to the started turn."""
 
         async def resume(door: secret_door.DoorResult) -> None:
             """The owner settled the hold. Runs in the task of their tap."""
             send.held, send.resumed = False, True
             send.task = asyncio.create_task(self._freeing(
-                client_id, self._resumed(send, client_id, _after(door))))
+                client_id, self._resumed(send, client_id, _after(door, send.remarks))))
             await asyncio.wait({send.task})
             if send.task.cancelled() or send.task.exception():
                 await self._say_it_failed(send.thread_id)
@@ -464,7 +498,7 @@ class AppInbox(AppClosing):
             channel = await self._channel(send.thread_id)
             try:
                 door = await secret_door.screen_app(
-                    self._bot, channel, OWNER, text, heard, send.files, resume=resume,
+                    self._bot, channel, OWNER, typed, heard, send.files, resume=resume,
                     on_drop=lambda: self._open.pop(client_id, None), app_id=client_id)
             except attachments.Unreadable as problem:
                 raise NotSent("bad_request", f"{problem} Nothing was sent.".replace("**", "")) from None
@@ -472,7 +506,7 @@ class AppInbox(AppClosing):
                 # Settled before this line? Then the id is with ``resume``.
                 send.held = not send.resumed
                 return HELD
-            return await self._send(send, client_id, channel, _after(door))
+            return await self._send(send, client_id, channel, _after(door, send.remarks))
 
     async def _resumed(self, send: _Send, client_id: str, words: _Words) -> State:
         async with self._in_order(send.thread_id):
@@ -515,21 +549,25 @@ class AppInbox(AppClosing):
         store.put_app_send(client_id, thread_id, message_ids)
         # The bot compares and does not take the app's word for it. Only a message of
         # nothing but words can be the suggested one.
-        only_words = not (words.spoken or words.env_summary or send.note or names)
+        only_words = not (words.spoken or words.remarks or words.env_summary or send.note or names)
         how = suggest.answered(suggest.current(store, thread_id), words.typed if only_words else "",
                                began=send.suggested)
         source = suggest.SOURCE if how == "as_it_was" else "user_message"
         suggest.retire(store, thread_id)
         # Their own words only, like ``inbound.log_said`` has them.
+        own = "\n\n".join(filter(None, (words.typed, *words.spoken)))
         event_log.record(
-            "inbound", thread_id, "\n\n".join(filter(None, (words.typed, *words.spoken))),
+            "inbound", thread_id, "\n\n".join(filter(None, (own, *(r.words for r in words.remarks)))),
             actor=person(OWNER.is_owner), source=source, message_id=message_ids[0],
             data={"client_id": client_id, "message_ids": message_ids}
             | ({"voice": True} if words.spoken else {})
             | ({"attachments": names} if names else {})
             | ({"pictures": kept} if kept else {})
             | ({"env_summary": words.env_summary} if words.env_summary else {})
-            | ({"suggested": how} if how else {}),
+            | ({"suggested": how} if how else {})
+            | ({"remarks": {"answer": send.remarks.answer, "text": own, "items": [
+                {"piece": r.piece, "text": r.words} | ({"voice": True} if r.spoken else {})
+                for r in words.remarks]}} if words.remarks else {}),
         )
         self._start_turn(self._run(send, client_id, channel, words, message_ids, not_here, prompt, paths, names, source))
         return SENT
@@ -575,7 +613,7 @@ class AppInbox(AppClosing):
             await inbound.run_typed(self._bot, inbound.Said(
                 channel=channel, user_id=self._bot._discord_user_id, user_name=self._owner_name(channel),
                 access=OWNER, text=prompt, note=send.note, image_paths=paths,
-                typed=words.typed, spoken=words.spoken, message_id=message_ids[0], logged=True,
+                typed=words.typed, spoken=words.spoken, remarks=[r.words for r in words.remarks], message_id=message_ids[0], logged=True,
                 client_id=client_id, post_ids=message_ids, not_here=not_here, interrupt=send.interrupt, source=source,
                 env_summary=words.env_summary,
                 files=[{"name": name, "size": len(p.data), "kind": "picture"}
@@ -622,7 +660,7 @@ class AppInbox(AppClosing):
         async def screen() -> State:
             try:
                 door = await secret_door.screen_app(
-                    self._bot, await self._channel(send.thread_id), OWNER, text, [],
+                    self._bot, await self._channel(send.thread_id), OWNER, [text], [],
                     resume=resume, on_drop=dropped, app_id=client_id)
                 if door is None:
                     send.held = not send.resumed
@@ -668,9 +706,13 @@ class AppInbox(AppClosing):
         ))
 
 
-def _after(door: secret_door.DoorResult) -> _Words:
-    return _Words((door.text or "").strip(), [door.transcripts[k] for k in sorted(door.transcripts)],
-                  door.env_summary, door.sanitized, door.consumed)
+def _after(door: secret_door.DoorResult, remarks: Remarks | None = None) -> _Words:
+    """What the door let through, each part back in the place it came from."""
+    typed, spoken = iter(door.typed), dict(door.transcripts)
+    own = next(typed).strip()
+    about = tuple(_Remark(r.piece, next(typed) if r.clip is None else spoken.pop(r.clip), r.clip is not None)
+                  for r in (remarks.items if remarks else ()))
+    return _Words(own, [spoken[k] for k in sorted(spoken)], door.env_summary, door.sanitized, door.consumed, about)
 
 
 async def _checked(files: Sequence[File]) -> list[app_files.AppFile]:

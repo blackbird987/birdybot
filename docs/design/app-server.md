@@ -189,6 +189,20 @@ key. For the buttons see "The two doors for a button".
 14. **`suggested` names the suggested reply a message was made from**, and the message goes only
     while that one stands (`suggested-reply.md`). Otherwise the answer is `stale`, before
     anything is posted, and the app asks.
+15. **`remarks` is what the owner said about parts of one answer**: `{answer, items}`, at most
+    20, each a `piece` with a text or a clip. A piece reaches the session as something it
+    wrote itself, so it is never taken on trust: the bot reads the event with that id, in that
+    thread and of kind `result`, takes the known keys out, and takes only a piece that stands
+    in there. Anything else is `stale`, before anything is posted. After that it is cut at 600
+    characters. Pieces, remarks and the owner's other words share the limit of one message.
+    - **The secret door reads the remarks and never the pieces**: those are the session's own
+      words. It takes a list of typed parts and gives that list back, also when it held the
+      message, so a key taken out of one remark leaves the others with their own piece.
+    - **The session gets a line of the bot's, then each piece with `> ` before every line and
+      then the remark** (`Said.remarks`). A directive in a piece is made harmless.
+    - In Discord every line of a piece starts with `mirror.PIECE`, so `mirror.words` leaves
+      them out and nobody reads a piece as the owner's words, in a second message either.
+    - A message with remarks that waits can be cancelled or sent now, not changed.
 
 ## Messages that wait: rules that must hold
 
@@ -825,6 +839,18 @@ What a session writes is a stranger's text. The app reads it into its own parts
    ids its texts mention that the app can open, with their names. Nothing else becomes a link.
 6. **Code gets colours from a package that gives parts, not HTML**, loaded when the first block
    comes along. Over 20,000 characters or in a language it does not know, code stays plain.
+
+### Remarks on parts of it
+
+- **A piece is a block or a point of a list, exactly as the session wrote it**: a slice of
+  the text the bot served, by the place the parser gives. Never what the screen shows, because
+  the bot looks the slice up. `app/src/remarks.test.tsx` holds that every slice fits.
+- **A tap only marks.** Nothing is written, and no keyboard comes up. A link, a button, code, a
+  table that scrolls, selected text and a long press stay the browser's. "Reply to a part" under the
+  answer makes a real button of every piece, for a keyboard and a screen reader.
+- **Remarks are a draft of one answer**, kept on the device at every letter. A newer answer
+  leaves them there. Starting on another one asks to send or remove them first.
+- An answer that was edited later, or that came from another machine, has none.
 
 ## Files in a conversation: rules that must hold
 

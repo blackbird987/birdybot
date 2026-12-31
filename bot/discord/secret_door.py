@@ -92,6 +92,9 @@ class DoorResult:
     by attachment id, so the second pass neither transcribes nor asks again.
     Only ``resolve_hold`` fills it. For what the own app sent it holds the words of
     every clip, by its place. It stays out of the repr.
+
+    ``typed`` is what the own app sent as typed, in the parts it came in. Only
+    ``screen_app`` fills it, instead of ``text``.
     """
 
     proceed: bool = True
@@ -102,6 +105,7 @@ class DoorResult:
     sanitized: dict[int, str] = field(default_factory=dict)
     consumed: set[int] = field(default_factory=set)
     transcripts: dict[int, str] = field(default_factory=dict, repr=False)
+    typed: list[str] = field(default_factory=list, repr=False)
 
 
 @dataclass
@@ -953,6 +957,7 @@ async def resolve_hold(
                 mapping[f.value] = await _store(f.value, f.suggested_name, report, hold.channel_id)
         if door.text:
             door.text = _replace_values(door.text, mapping)
+        door.typed = [_replace_values(part, mapping) for part in door.typed]
         door.env_summary = _replace_values(door.env_summary, mapping)
         for att_id, body in door.sanitized.items():
             door.sanitized[att_id] = _replace_values(body, mapping)
@@ -1107,17 +1112,18 @@ class HoldNotOpened(Exception):
 
 
 async def screen_app(
-    bot: ClaudeBot, channel: Any, access: AccessResult, text: str, heard: Sequence[str] = (),
+    bot: ClaudeBot, channel: Any, access: AccessResult, typed: Sequence[str], heard: Sequence[str] = (),
     files: Sequence[Any] = (), *,
     resume: Callable[[DoorResult], Awaitable[None]], on_drop: Callable[[], None], app_id: str = "",
 ) -> DoorResult | None:
     """Screen what someone sent from the own app, before any of it is posted.
 
-    ``text`` is what they typed and ``heard`` the words of each voice clip. Those
+    ``typed`` is what they typed, in parts that stay apart (their message, and each
+    remark on an answer), and ``heard`` the words of each voice clip. Those
     follow the rules of a voice note: a clip goes as a whole or not at all, and
     nothing that was heard is stored. ``files`` follow the rules of an attachment.
 
-    Returns what to go on with (``text``, ``transcripts`` by the clip's place, and
+    Returns what to go on with (``typed`` in the same parts, ``transcripts`` by the clip's place, and
     ``sanitized`` by a file's id), or None when it is now on hold: the owner settles
     that in Discord or in the app (``app_question``, by ``app_id``), one question after
     the other, and ``resume`` or ``on_drop`` is called once. Anything raised means
@@ -1125,13 +1131,13 @@ async def screen_app(
     """
     # Every scan before anything is done about one: a scan that raises must not
     # leave a key stored or a line posted.
-    typed = _without_dismissed(await asyncio.to_thread(secret_detect.scan, text))
+    in_typed = [_without_dismissed(await asyncio.to_thread(secret_detect.scan, part)) for part in typed]
     spoken = [_without_dismissed(await asyncio.to_thread(secret_detect.scan_speech, words))
               for words in heard]
-    door = DoorResult(text=text, transcripts=dict(enumerate(heard)))
+    door = DoorResult(typed=list(typed), transcripts=dict(enumerate(heard)))
     bodies, env_files = await _read_bodies(files, door, refused=_refuse)
     names = any(_without_dismissed(secret_detect.scan(f.filename, attachment=True)) for f in files)
-    if not (typed or any(spoken) or any(bodies.values()) or env_files or names):
+    if not (any(in_typed) or any(spoken) or any(bodies.values()) or env_files or names):
         return door
     channel_id = str(channel.id)
     report = _Report(repo=door_repo(bot, channel), from_app=True)
@@ -1142,12 +1148,14 @@ async def screen_app(
     door.env_summary = "\n".join([
         await _screen_env_file(file, body, is_owner, report, channel_id) for file, body in env_files
     ])
-    asks = _open_asks(typed)
-    door.text = await _take_certain(text, typed, is_owner, report, channel_id)
-    for file_id, findings in bodies.items():
+    asks: list[Finding] = []
+    for findings in (*in_typed, *bodies.values()):
         # One question for a value, also when it is in two places.
         known = {a.value for a in asks}
         asks += [a for a in _open_asks(findings) if a.value not in known]
+    door.typed = [await _take_certain(part, findings, is_owner, report, channel_id)
+                  for part, findings in zip(typed, in_typed, strict=True)]
+    for file_id, findings in bodies.items():
         door.sanitized[file_id] = await _take_certain(
             door.sanitized[file_id], findings, is_owner, report, channel_id,
         )

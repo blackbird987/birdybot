@@ -3,6 +3,7 @@ import type { Clip } from "./clips";
 import { type Attached, FULL as FULL_OF_FILES, kindOf, MAX_FILES, NoFile, take, unknownKind } from "./files";
 import { createKeep } from "./kept";
 import { COUNTS_FOR, type OnItsWay } from "./overlay";
+import { clipsOf, MAX_REMARKS, type Piece, type Remark, type Remarks } from "./pieces";
 import { canBePicture, FULL, MAX_PICTURES, NoPicture, type Picture, prepare } from "./pictures";
 import { Refused, UNKNOWN, Unsendable, whyNotSent } from "./refused";
 import { SETTINGS } from "./settings";
@@ -39,6 +40,8 @@ export interface Unsent extends About {
   pictures: readonly Picture[];
   /** And last. */
   files: readonly Attached[];
+  /** What is said about parts of an answer. The text is then what is about none of them. */
+  remarks: Remarks | null;
   /** What the session it starts gets. They belong to the message, so another try asks for the same. */
   settings: ChosenSettings;
   /** It stops what the session does then. Another try asks for the same. */
@@ -100,7 +103,7 @@ export interface Outbox {
   /** The same message once more. */
   retry(to: string, id: string): Promise<Delivered>;
   remove(to: string, ids: readonly string[]): void;
-  /** Takes a clip, a picture or a file out of a message that failed, and the message with the last of it. */
+  /** Takes a clip, a picture, a file or a remark out of a message that failed, and the message with the last of it. */
   leaveOut(to: string, id: string, partId: string): void;
   /** What failed or is held, for every thread there is, oldest first. The same list like with `of`. */
   stuck(): readonly Addressed[];
@@ -135,6 +138,17 @@ export interface Outbox {
   /** One more of them, just recorded. */
   keepClip(to: string, sound: Blob, seconds: number): void;
   dropClip(to: string, clipId: string): void;
+  /** What you said about parts of one answer. The same object like with `of`. */
+  draftRemarks(to: string): Remarks | null;
+  /**
+   * Says this about a piece, in the place of what was said about it. Without a
+   * word there is no remark. Nothing happens while there are some on another answer.
+   */
+  remark(to: string, answer: number, piece: Piece, text: string): void;
+  /** The same, with a clip that was just recorded. */
+  remarkClip(to: string, answer: number, piece: Piece, sound: Blob, seconds: number): void;
+  /** All of them without `piece`. */
+  dropRemarks(to: string, piece?: Piece): void;
   /** The pictures that go with it. The same list like with `of`. */
   draftPictures(to: string): readonly Picture[];
   /** The files that go with it. The same list like with `of`. */
@@ -169,6 +183,7 @@ const DRAFT = "own-app:draft:";
 const DRAFT_CLIPS = "own-app:draft-clips:";
 const DRAFT_PICTURES = "own-app:draft-pictures:";
 const DRAFT_FILES = "own-app:draft-files:";
+const DRAFT_REMARKS = "own-app:draft-remarks:";
 const DRAFT_SETTINGS = "own-app:draft-settings:";
 const DRAFT_FROM = "own-app:draft-from:";
 const PUT_AWAY = "own-app:put-away:";
@@ -207,6 +222,20 @@ const isFile = (value: unknown): value is Attached => {
 };
 const filesIn = (value: unknown): Attached[] => (Array.isArray(value) ? value.filter(isFile) : []);
 
+const remarksIn = (value: unknown): Remarks | null => {
+  if (typeof value !== "object" || value === null) return null;
+  const { answer, items } = value as Partial<Record<keyof Remarks, unknown>>;
+  if (typeof answer !== "number" || !Array.isArray(items)) return null;
+  const read = items.flatMap((item: Partial<Record<keyof Remark, unknown>> | null): Remark[] => {
+    const piece = item?.piece as Partial<Record<keyof Piece, unknown>> | undefined;
+    if (typeof item?.id !== "string" || typeof piece?.from !== "number" || typeof piece.text !== "string") return [];
+    const text = typeof item.text === "string" ? item.text : "";
+    const clip = isClip(item.clip) ? item.clip : null;
+    return text !== "" || clip ? [{ id: item.id, piece: { from: piece.from, text: piece.text }, text, clip }] : [];
+  });
+  return read.length > 0 ? { answer, items: read } : null;
+};
+
 const settingsIn = (value: unknown): ChosenSettings => {
   const all = (typeof value === "object" && value !== null ? value : {}) as Partial<Record<keyof ChosenSettings, unknown>>;
   return Object.fromEntries(SETTINGS.flatMap(({ name }) => (typeof all[name] === "string" ? [[name, all[name]]] : [])));
@@ -226,6 +255,7 @@ const whole = (message: Unsent): Unsent => ({
   clips: clipsIn(message.clips),
   pictures: picturesIn(message.pictures),
   files: filesIn(message.files),
+  remarks: remarksIn(message.remarks),
   settings: settingsIn(message.settings),
   interrupt: message.interrupt === true,
   rewords: rewordsIn(message.rewords),
@@ -269,14 +299,16 @@ type Answer = SentResponse & { thread_id?: string };
 const same = (a: HoldQuestion | null, b: HoldQuestion | null): boolean => a?.hold === b?.hold;
 
 /** What the bot gets to see of a message, next to what goes with it. */
-export type Outgoing = Pick<Unsent, "id" | "text" | "settings" | "interrupt" | "rewords" | "suggested">;
+export type Outgoing = Pick<Unsent, "id" | "text" | "remarks" | "settings" | "interrupt" | "rewords" | "suggested">;
 
-/** What goes with a message, in the order it was added in. */
+/** What goes with a message, in the order it was added in. The clips of remarks come after the others. */
 export interface Parts {
   clips: readonly Blob[];
   pictures: readonly Blob[];
   files: readonly { data: Blob; name: string }[];
 }
+
+const allClips = ({ clips, remarks }: Pick<Unsent, "clips" | "remarks">): Clip[] => [...clips, ...clipsOf(remarks)];
 
 /** `find` gives what became of the message with this id, null when the bot has nothing like it. */
 export function createOutbox(
@@ -298,6 +330,8 @@ export function createOutbox(
   /** For `draftFiles`. */
   const enclosed = new Map<string, readonly Attached[]>();
   const adding = new Map<string, Adding>();
+  /** For `draftRemarks`. */
+  const remarked = new Map<string, Remarks | null>();
   /** And for `draftSettings`. */
   const chosen = new Map<string, ChosenSettings>();
   const backs = new Map<string, number>();
@@ -338,19 +372,20 @@ export function createOutbox(
     }
   };
   /** What went with messages that are gone. */
-  const drop = (messages: readonly Pick<Unsent, "clips" | "pictures" | "files">[]) => {
-    void sounds.drop(messages.flatMap((m) => m.clips.map((clip) => clip.id)));
+  const drop = (messages: readonly Pick<Unsent, "clips" | "pictures" | "files" | "remarks">[]) => {
+    void sounds.drop(messages.flatMap((m) => allClips(m).map((clip) => clip.id)));
     void photos.drop(messages.flatMap((m) => m.pictures.map((picture) => picture.id)));
     void papers.drop(messages.flatMap((m) => m.files.map((file) => file.id)));
   };
   sweep();
   window.addEventListener("storage", ({ key }) => {
-    const ours = [UNSENT, DRAFT_CLIPS, DRAFT_PICTURES, DRAFT_FILES, DRAFT_SETTINGS];
+    const ours = [UNSENT, DRAFT_CLIPS, DRAFT_PICTURES, DRAFT_FILES, DRAFT_REMARKS, DRAFT_SETTINGS];
     if (key !== null && !ours.some((prefix) => key.startsWith(prefix))) return;
     shown.clear();
     drafted.clear();
     attached.clear();
     enclosed.clear();
+    remarked.clear();
     chosen.clear();
     tell();
   });
@@ -376,6 +411,26 @@ export function createOutbox(
     enclosed.delete(to);
     tell();
   };
+  const loadRemarks = (to: string) => remarksIn(parse(storage.read(DRAFT_REMARKS + to)));
+  const changeRemarks = (to: string, next: Remarks | null) => {
+    storage.write(DRAFT_REMARKS + to, next && next.items.length > 0 ? JSON.stringify(next) : null);
+    remarked.delete(to);
+    tell();
+  };
+  /** Gives whether it is there now. */
+  function putRemark(to: string, answer: number, piece: Piece, said: Pick<Remark, "text" | "clip">): boolean {
+    const before = loadRemarks(to);
+    if (before && before.answer !== answer) return false;
+    const items = before?.items ?? [];
+    const was = items.find((one) => one.piece.from === piece.from);
+    if (!was && items.length >= MAX_REMARKS) return false;
+    const others = items.filter((one) => one !== was);
+    const keeps = said.text.trim() !== "" || said.clip !== null;
+    const now = keeps ? [...others, { id: was?.id ?? newId(), piece, ...said }] : others;
+    changeRemarks(to, { answer, items: now.sort((a, b) => a.piece.from - b.piece.from) });
+    if (was?.clip) void sounds.drop([was.clip.id]);
+    return keeps;
+  }
   const addingTo = (to: string) => adding.get(to) ?? NOT_ADDING;
   const changeAdding = (to: string, next: Partial<Adding>) => {
     const now = { ...addingTo(to), ...next };
@@ -425,7 +480,8 @@ export function createOutbox(
   void sounds.sweep((id) =>
     [
       ...storage.under(DRAFT_CLIPS).flatMap(loadClips),
-      ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => (m.state === "sent" ? [] : m.clips))),
+      ...storage.under(DRAFT_REMARKS).flatMap((to) => clipsOf(loadRemarks(to))),
+      ...storage.under(UNSENT).flatMap((to) => load(to).flatMap((m) => (m.state === "sent" ? [] : allClips(m)))),
     ].some((clip) => clip.id === id),
   );
   void photos.sweep((id) =>
@@ -452,7 +508,7 @@ export function createOutbox(
     }
     if (state === "sent") {
       went({ threadId: thread, title, repo, at });
-      void sounds.drop(message.clips.map((clip) => clip.id));
+      void sounds.drop(allClips(message).map((clip) => clip.id));
       void papers.drop(message.files.map((file) => file.id));
     }
     if (thread === to) change(to, (list) => list.map((m) => (m.id === id ? now : m)));
@@ -478,7 +534,7 @@ export function createOutbox(
       // It may have arrived all the same, and then there is nothing to upload.
       const before = again ? await find(id).catch(() => null) : null;
       if (before) return before;
-      const clips = await all(sounds, message.clips, lostClip);
+      const clips = await all(sounds, allClips(message), lostClip);
       const pictures = await all(photos, message.pictures, lostPicture);
       const files = await all(papers, message.files, lostFile);
       return say(to, message, { clips, pictures, files: message.files.map(({ name }, at) => ({ name, data: files[at]! })) });
@@ -488,14 +544,14 @@ export function createOutbox(
   }
 
   async function deliver(to: string, message: Unsent, again = false): Promise<Delivered> {
-    const { id, clips, pictures, files } = message;
+    const { id, pictures, files } = message;
     /** Not when it is gone by now: its event came before the answer did. */
     const become = (how: Pick<Unsent, "state" | "problem" | "asks"> & Partial<Unsent>) =>
       change(to, (list) => list.map((m) => (m.id === id ? { ...m, ...how } : m)));
     inFlight.add(id);
     become({ state: "sending", problem: null, asks: false });
     try {
-      const answer = await (clips.length + pictures.length + files.length > 0
+      const answer = await (allClips(message).length + pictures.length + files.length > 0
         ? upload(to, message, again)
         : say(to, message, { clips: [], pictures: [], files: [] }));
       inFlight.delete(id);
@@ -527,7 +583,7 @@ export function createOutbox(
   /** Puts it on the list and sends it. */
   function start(to: string, message: Pick<Unsent, "title" | "repo" | "text"> & Partial<Unsent>): Promise<Delivered> {
     const whole: Unsent = {
-      clips: [], pictures: [], files: [], settings: {}, interrupt: false, rewords: null, suggested: null, ...message,
+      clips: [], pictures: [], files: [], remarks: null, settings: {}, interrupt: false, rewords: null, suggested: null, ...message,
       id: newId(), at: Date.now(), state: "sending", problem: null, asks: false, question: null,
     };
     inFlight.add(whole.id);
@@ -575,11 +631,15 @@ export function createOutbox(
     went,
     async send(to, { title, repo }, text, { interrupt = false, suggested = null } = {}) {
       const [clips, pictures, files, settings] = [loadClips(to), loadPictures(to), loadFiles(to), loadSettings(to)];
+      const remarks = loadRemarks(to);
       sweep();
-      const sent = start(to, { title, repo, text, clips, pictures, files, settings, interrupt, suggested });
+      // With remarks it is an answer of your own, also when these words were suggested.
+      const from = remarks ? null : suggested;
+      const sent = start(to, { title, repo, text, clips, pictures, files, remarks, settings, interrupt, suggested: from });
       if (clips.length > 0) changeClips(to, () => []);
       if (pictures.length > 0) changePictures(to, () => []);
       if (files.length > 0) changeFiles(to, () => []);
+      if (remarks) changeRemarks(to, null);
       changeAdding(to, { notice: null });
       if (Object.keys(settings).length > 0) keepSettings(to, {});
       return sent;
@@ -603,16 +663,20 @@ export function createOutbox(
     leaveOut(to, id, partId) {
       if (inFlight.has(id)) return;
       const others = (part: { id: string }) => part.id !== partId;
+      const less = (m: Unsent): Unsent => ({
+        ...m,
+        clips: m.clips.filter(others),
+        pictures: m.pictures.filter(others),
+        files: m.files.filter(others),
+        remarks: m.remarks && remarksIn({ ...m.remarks, items: m.remarks.items.filter(others) }),
+      });
+      const message = load(to).find((m) => m.id === id);
       change(to, (list) =>
         list
-          .map((m) =>
-            m.id === id
-              ? { ...m, clips: m.clips.filter(others), pictures: m.pictures.filter(others), files: m.files.filter(others) }
-              : m,
-          )
-          .filter((m) => m.id !== id || m.text !== "" || m.clips.length + m.pictures.length + m.files.length > 0),
+          .map((m) => (m.id === id ? less(m) : m))
+          .filter((m) => m.id !== id || m.text !== "" || m.remarks || m.clips.length + m.pictures.length + m.files.length > 0),
       );
-      void sounds.drop([partId]);
+      void sounds.drop([partId, ...(message?.remarks?.items ?? []).flatMap((one) => (one.id === partId && one.clip ? [one.clip.id] : []))]);
       void photos.drop([partId]);
       void papers.drop([partId]);
     },
@@ -654,6 +718,29 @@ export function createOutbox(
     dropClip(to, clipId) {
       changeClips(to, (clips) => clips.filter((clip) => clip.id !== clipId));
       void sounds.drop([clipId]);
+    },
+    draftRemarks(to) {
+      let remarks = remarked.get(to);
+      if (remarks === undefined) remarked.set(to, (remarks = loadRemarks(to)));
+      return remarks;
+    },
+    remark: (to, answer, piece, text) => void putRemark(to, answer, piece, { text, clip: null }),
+    remarkClip(to, answer, piece, sound, seconds) {
+      const clip: Clip = { id: newId(), seconds, bytes: sound.size };
+      if (!putRemark(to, answer, piece, { text: "", clip })) return;
+      void sounds.put(clip.id, sound).then((stays) => {
+        const now = stays ? null : loadRemarks(to);
+        if (!now) return;
+        const items = now.items.map((one): Remark => (one.clip?.id === clip.id ? { ...one, clip: { ...clip, fleeting: true } } : one));
+        changeRemarks(to, { ...now, items });
+      });
+    },
+    dropRemarks(to, piece) {
+      const before = loadRemarks(to);
+      if (!before) return;
+      const gone = before.items.filter((one) => !piece || one.piece.from === piece.from);
+      changeRemarks(to, { ...before, items: before.items.filter((one) => !gone.includes(one)) });
+      void sounds.drop(gone.flatMap((one) => one.clip?.id ?? []));
     },
     draftPictures(to) {
       let pictures = attached.get(to);
