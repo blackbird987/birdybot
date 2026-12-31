@@ -13,6 +13,14 @@
 - **Sign in to a Claude account again from your phone.** "Claude accounts" in the app says whether each one works and why not. "Sign in again" gives a link, you sign in there, and you paste the code it shows. The bot checks that it is the same account before anything changes, and until then the old login stays. The code and the link are kept nowhere. "Check again", "Try it again now" and "Wait with this" are there too.
 - A deploy that failed, and an auto-fix that gave up, are told at all. The one was deleted or only logged, the other only logged.
 
+### Changed
+- "Ignore for 7d" on a Claude account takes it off the lists in Discord too, not only the message in The Ark. After the week it comes back as new.
+- "Refresh" on the Auth panel in Discord looks at the login files again.
+- A login fetched from the other machine is only taken from a message that this bot or the other machine's bot wrote. That needs `PEER_BOT_ID` for the other machine.
+
+### Fixed
+- A new login is written in one step, with rights for the owner only, and the logins of MCP servers in the same file stay.
+
 ## v0.102.77, Answers written for the app, and a fresh start with a summary (2026-12-31)
 
 ### Added
