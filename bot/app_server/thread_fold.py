@@ -106,7 +106,8 @@ class ThreadFold:
             new.kind, new.who = "said", _who(actor, facts)
             new.automated = facts.get("prompt") is True
             new.client_id = facts.get("client_id")
-            new.parts = [body, *_strings(facts.get("attachments"))]
+            # What the bot wrote itself is never found, so it takes no room either.
+            new.parts = [""] if new.automated else [body, *_strings(facts.get("attachments"))]
         elif kind == "result":
             new.kind, new.who = "answer", "session"
             new.parts = [body, str(facts.get("error_text") or "")]

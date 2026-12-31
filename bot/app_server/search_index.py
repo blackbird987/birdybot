@@ -115,10 +115,11 @@ class Folds:
         return fold_
 
 
-def text_of(item: Item) -> str:
+def text_of(item: Item, *, as_logged: bool = False) -> str:
     """The words of something in the log, as they are on the screen. Filtered once
-    more: a key can have been stored after it was logged."""
-    return "\n".join(visible(redact_secrets(part)) for part in item.parts if part.strip())
+    more: a key can have been stored after it was logged. ``as_logged`` leaves that
+    out, for a look that nobody hears about."""
+    return "\n".join(visible(part if as_logged else redact_secrets(part)) for part in item.parts if part.strip())
 
 
 class Index:

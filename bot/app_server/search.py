@@ -26,7 +26,7 @@ from bot.app_server.model import World
 from bot.app_server.older import log_begins
 from bot.app_server.search_index import STOP_SECS, Folds, Index, Sent, text_of
 from bot.app_server.search_words import fold, holds, line, match, visible, words
-from bot.app_server.thread_fold import join_pieces
+from bot.app_server.thread_fold import ThreadFold, join_pieces
 from bot.platform.redact import redact_secrets
 from bot.store import older_store, search_store
 
@@ -39,6 +39,9 @@ PROJECTS = 5
 # How long a question waits for what was said just now, and how long it looks.
 WAIT_SECS = 0.15
 LOOK_SECS = 1.0
+# The conversations it keeps worked out, in characters. One question goes through most
+# of them, and working one out takes milliseconds.
+ROOM_CHARS = 10_000_000
 # The sessions a later page leaves out, because their first lines are there already.
 MAX_LEFT_OUT = 100
 _CURSOR = re.compile(r"\d{1,19}(?:~\d{1,20}){0,%d}" % MAX_LEFT_OUT)
@@ -106,7 +109,7 @@ class Search:
         self._file = file
         self._index = index or Index(file, EventReader(events_file), inbox)
         self._events = EventReader(events_file)
-        self._folds = Folds(self._events)
+        self._folds = Folds(self._events, ROOM_CHARS)
         self._pool = ThreadPoolExecutor(1, thread_name_prefix="app-search")
         self._turns: dict[str, _Turn] = {}
         self._names: dict[str, str] = {}
@@ -259,11 +262,12 @@ class _Reader:
         self._sent = sent
         self._turn = turn
         self._begins: dict[int, Begin] = {}
+        self._now: dict[int, ThreadFold] = {}
 
     def hit(self, row: search_store.Found, wanted: list[str]) -> dict | None:
         """``SearchHit``, or None when the words are not there, or not any more. The
         index is no more than a hint: it can be behind, and it says "maybe"."""
-        found = self._said(row) if row.store == search_store.LOG else self._said_before(row)
+        found = self._said(row, wanted) if row.store == search_store.LOG else self._said_before(row, wanted)
         if found is None:
             return None
         at, who, text = found
@@ -272,11 +276,31 @@ class _Reader:
         place = str(row.place) if row.store == search_store.LOG else f"old-{row.place}"
         return {"at": at, "from": who, "place": place, "line": line(text, wanted)}
 
-    def _said(self, row: search_store.Found) -> tuple[float, str, str] | None:
-        item = self._folds.get(row.thread, go_on=self._turn.go_on).said(row.place)
-        return (item.ts, item.who, text_of(item)) if item is not None else None
+    def _said(self, row: search_store.Found, wanted: list[str]) -> tuple[float, str, str] | None:
+        # Looked at once in a question, which is a second at most.
+        now = self._now.get(row.thread)
+        if now is None:
+            now = self._now[row.thread] = self._folds.get(row.thread, go_on=self._turn.go_on)
+        item = now.said(row.place)
+        # Most of what the index says "maybe" about does not have the words, and the
+        # filter costs far more than looking. What passes here is filtered and looked at.
+        if item is None or not holds(fold(text_of(item, as_logged=True)), wanted):
+            return None
+        return item.ts, item.who, text_of(item)
 
-    def _said_before(self, row: search_store.Found) -> tuple[float, str, str] | None:
+    def _said_before(self, row: search_store.Found, wanted: list[str]) -> tuple[float, str, str] | None:
+        kept = older_store.some(row.thread, row.ids)
+        if kept is None:
+            return None
+        for as_kept in (True, False):       # as in ``_said``
+            whole = join_pieces(self._inbox.old_said(
+                kept.messages, kept.me, self._sent.get(row.thread, {}), self._turn.go_on, as_kept=as_kept))
+            # Something of it is gone or shows as something else now: the index is behind.
+            if len(whole) != 1 or whole[0].ids != row.ids:
+                return None
+            text = visible(whole[0].text)
+            if as_kept and not holds(fold(text), wanted):
+                return None
         # As ``Older.page``: from where the log begins it is the log that counts.
         begin = self._begins.get(row.thread)
         if begin is None:
@@ -284,15 +308,7 @@ class _Reader:
         limit = log_begins(begin)
         if any(id_ >= limit or str(id_) in begin.message_ids for id_ in row.ids):
             return None
-        kept = older_store.some(row.thread, row.ids)
-        if kept is None:
-            return None
-        said = self._inbox.old_said(kept.messages, kept.me, self._sent.get(row.thread, {}), self._turn.go_on)
-        whole = join_pieces(said)
-        # Something of it is gone or shows as something else now: the index is behind.
-        if len(whole) != 1 or whole[0].ids != row.ids:
-            return None
-        return whole[0].at, whole[0].who, visible(whole[0].text)
+        return whole[0].at, whole[0].who, text
 
 
 def _cursor(before: int, full: Iterable[int]) -> str:

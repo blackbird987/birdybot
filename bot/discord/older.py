@@ -159,9 +159,10 @@ def _card_text(card: Any) -> str:
     return "\n\n".join(p for p in parts if p.strip())
 
 
-def _clean(text: str) -> str:
+def _clean(text: str, as_kept: bool = False) -> str:
     # Filtered before it is cut, so half a key never gets past the filter.
-    return redact_secrets(text.strip())[:MAX_CHARS]
+    text = text.strip()
+    return (text if as_kept else redact_secrets(text))[:MAX_CHARS]
 
 
 def _mine(me: int, from_app: Mapping[str, str]) -> Callable[[Any], bool]:
@@ -171,8 +172,10 @@ def _mine(me: int, from_app: Mapping[str, str]) -> Callable[[Any], bool]:
 
 
 def read(messages: Sequence[Any], *, me: int, is_owner: Callable[[int], bool],
-         from_app: Mapping[str, str], go_on: Callable[[], None] | None = None) -> list[OldMessage]:
-    """The messages worth showing, in the order they came in (oldest first)."""
+         from_app: Mapping[str, str], go_on: Callable[[], None] | None = None,
+         as_kept: bool = False) -> list[OldMessage]:
+    """The messages worth showing, in the order they came in (oldest first).
+    ``as_kept`` leaves the filter out, for a look that nobody hears about."""
     mine = _mine(me, from_app)
     answers = _answers(messages, mine)
     found = []
@@ -199,7 +202,7 @@ def read(messages: Sequence[Any], *, me: int, is_owner: Callable[[int], bool],
             words = mirror.words(message.content) if sent_here else message.content
             text = "\n\n".join(filter(None, [words, _names(message)]))
         pictures = _pictures(message, own=own)
-        text = _clean(text)
+        text = _clean(text, as_kept)
         if text or pictures:
             found.append(OldMessage(str(message.id), message.created_at.timestamp(), who, text, pictures))
     return found

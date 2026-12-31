@@ -644,9 +644,10 @@ class Postbox:
         return {}
 
     def old_said(self, kept: Sequence[older_store.Stored], me: int, sent: Mapping[str, str],
-                 go_on: Callable[[], None]) -> list[OldMessage]:
+                 go_on: Callable[[], None], *, as_kept: bool = False) -> list[OldMessage]:
         messages = [older_form.message(m) for m in kept if not m.purged]
-        return discord_older.read(messages, me=me, is_owner=lambda id_: id_ == OLD_OWNER, go_on=go_on, from_app=sent)
+        return discord_older.read(messages, me=me, is_owner=lambda id_: id_ == OLD_OWNER, go_on=go_on, from_app=sent,
+                                  as_kept=as_kept)
 
     async def older_picture(self, tid: str, message_id: str, at: int) -> bytes | None:
         self.asked.append((tid, message_id))

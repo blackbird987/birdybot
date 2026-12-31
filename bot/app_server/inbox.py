@@ -419,10 +419,12 @@ class Inbox(Protocol):
         app. A copy, taken on the loop, for ``old_said``."""
 
     def old_said(self, kept: Sequence[Stored], me: int, sent: Mapping[str, str],
-                 go_on: Callable[[], None]) -> list[OldMessage]:
+                 go_on: Callable[[], None], *, as_kept: bool = False) -> list[OldMessage]:
         """What these messages of the bot's own copy (of one thread, oldest first) say,
         like ``older_copy``. In any thread, and never waits for the loop. ``go_on`` is
-        called at every message and ends the work by raising."""
+        called at every message and ends the work by raising. ``as_kept`` leaves out
+        the filter as it is today: only to look whether the filtered text is worth
+        making, and never to show or to say anything about."""
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """The picture in this place of an old message, like ``picture``."""

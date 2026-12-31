@@ -172,16 +172,23 @@ _FRAGMENTS = 3
 
 def places(text: str, wanted: Sequence[str]) -> list[tuple[int, int]]:
     """Where they are in ``text``, from and to, in order and none over another."""
-    found, where = folded(text)
     spans = []
-    for word in wanted:
-        at = found.find(word)
-        while word and at >= 0:
-            end = where[at + len(word) - 1] + 1
-            while end < len(text) and not _TABLE[ord(text[end])]:
-                end += 1    # the accent that belongs to it
-            spans.append((where[at], end))
-            at = found.find(word, at + len(word))
+    begin = 0
+    for row in text.split("\n"):
+        # A word has no space in it, so it never goes on in the next line, and most
+        # lines need no map.
+        whole = fold(row)
+        if any(word in whole for word in wanted):
+            found, where = folded(row)
+            for word in wanted:
+                at = found.find(word)
+                while word and at >= 0:
+                    end = begin + where[at + len(word) - 1] + 1
+                    while end < len(text) and not _TABLE[ord(text[end])]:
+                        end += 1    # the accent that belongs to it
+                    spans.append((begin + where[at], end))
+                    at = found.find(word, at + len(word))
+        begin += len(row) + 1
     spans.sort()
     merged: list[tuple[int, int]] = []
     for start, end in spans:

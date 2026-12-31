@@ -4647,11 +4647,12 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_files(s, t, inbox)
         with_older(s, t, inbox)
         with_answers(s, t)
+        into_copy(inbox, t["old_start"])
         inbox.old_secs = 0.8
         access, source = Access(TMP / "serve.json"), s.source(2.0)
         pusher = Pusher(TMP / "key.json", hosts=(pushes.host,), tls=pushes.trusts)
         server = AppServer(access=access, source=source, inbox=inbox, builds=Build(app_dir),
-                           files=web.Files(app_dir), port=port, host=HOST, push=pusher,
+                           files=web.Files(app_dir), port=port, host=HOST, push=pusher, search=searcher(s, inbox),
                            pings=Pings(access, source, pusher, TMP / "pings.json", ready=lambda: True, quiet=lambda: False))
         task = asyncio.create_task(server.run())
         # A test browser hands one of these to the page instead of asking for a

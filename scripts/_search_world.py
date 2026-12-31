@@ -36,10 +36,10 @@ class Inbox:
         return self.sent
 
     def old_said(self, kept: Sequence[older_store.Stored], me: int, sent: Mapping[str, str],
-                 go_on: Callable[[], None]) -> list:
+                 go_on: Callable[[], None], *, as_kept: bool = False) -> list:
         self.read += len(kept)
         messages = [older_form.message(m) for m in kept if not m.purged]
-        return older.read(messages, me=me, is_owner=lambda id_: id_ == world.OWNER, go_on=go_on,
+        return older.read(messages, me=me, is_owner=lambda id_: id_ == world.OWNER, go_on=go_on, as_kept=as_kept,
                           from_app={**sent, **{str(m.id): m.sent for m in messages if m.sent}})
 
 

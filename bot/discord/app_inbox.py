@@ -420,10 +420,10 @@ class AppInbox(AppProjects):
         return mirror.all_sent_from_app(self._bot._store)
 
     def old_said(self, kept: Sequence[older_store.Stored], me: int, sent: Mapping[str, str],
-                 go_on: Callable[[], None]) -> list[OldMessage]:
+                 go_on: Callable[[], None], *, as_kept: bool = False) -> list[OldMessage]:
         """See ``Inbox``. Nothing in here waits for the loop, or a stop would hang."""
         messages = [older_form.message(m) for m in kept if not m.purged]
-        return older.read(messages, me=me, is_owner=self._bot._is_owner, go_on=go_on,
+        return older.read(messages, me=me, is_owner=self._bot._is_owner, go_on=go_on, as_kept=as_kept,
                           from_app={**sent, **{str(m.id): m.sent for m in messages if m.sent}})
 
     async def _from_copy(self, thread_id: str, before: int, limit: int | None = None,

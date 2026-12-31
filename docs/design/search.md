@@ -119,6 +119,10 @@ joined first, so a sentence across a cut is found.
 6. **The newest question of a device counts.** An older one stops between two finds, and inside
    SQLite at the next look at the clock, and gets a 409 that the app ignores. A question looks
    for a second at most. Then it gives what it has, says `stopped`, and its cursor goes on.
+   Most finds are a "maybe" that turns out wrong, and the filter for keys is by far the slowest
+   part of looking. So a find is first looked at without it (`as_kept`, `as_logged`), and one
+   that has the words is made again with the filter and looked at once more. Nothing of the
+   first look is ever shown or said.
 7. **It has a thread, a reader and a connection of its own**, so a slow question holds up no page.
 8. **It waits 0.15 s for what was said just now** and never for the first build.
 9. **The state is in every answer** (`SearchState`): how far the first build is, whether the old
