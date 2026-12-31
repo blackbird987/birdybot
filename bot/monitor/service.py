@@ -9,8 +9,9 @@ from typing import Any
 
 import discord
 
-from bot.textutil import parse_iso_utc
+from bot.engine import notices
 from bot.monitor import fetcher, formatter
+from bot.textutil import parse_iso_utc
 
 log = logging.getLogger(__name__)
 
@@ -188,20 +189,18 @@ class MonitorService:
             await self._edit_or_recreate(channel, name, mon, "dashboard_msg_id", embed)
             should_alert = self._should_alert_failure(mon, failures)
             self._save_monitor_state(name, mon)
-            if should_alert and self._notifier:
+            if should_alert:
                 last_ok = mon.get("last_successful_fetch")
                 detail = (
                     f" -- no data since {formatter._describe_age(last_ok)}"
                     if failures > 1 else ""
                 )
-                try:
-                    await self._notifier.broadcast(
-                        f"\u26a0\ufe0f Monitor **{name}**: authentication failed"
-                        f" ({failures}x){detail}",
-                        ttl=30,
-                    )
-                except Exception:
-                    pass
+                await self._tell(
+                    "monitor_down", cfg,
+                    f"Its sign-in is refused. Last data: {formatter._describe_age(last_ok)}.",
+                    f"\u26a0\ufe0f Monitor **{name}**: authentication failed"
+                    f" ({failures}x){detail}",
+                )
             return
 
         if all_failed:
@@ -217,19 +216,19 @@ class MonitorService:
 
             should_alert = self._should_alert_failure(mon, failures)
             self._save_monitor_state(name, mon)
-            if should_alert and self._notifier:
+            if should_alert:
                 last_ok = mon.get("last_successful_fetch")
-                try:
-                    await self._notifier.broadcast(
-                        f"\U0001f534 Monitor **{name}**: {failures} consecutive failures"
-                        f" -- no data since {formatter._describe_age(last_ok)}",
-                        ttl=30,
-                    )
-                except Exception:
-                    pass
+                await self._tell(
+                    "monitor_down", cfg,
+                    f"{failures} times in a row without an answer. "
+                    f"Last data: {formatter._describe_age(last_ok)}.",
+                    f"\U0001f534 Monitor **{name}**: {failures} consecutive failures"
+                    f" -- no data since {formatter._describe_age(last_ok)}",
+                )
             return
 
         # Success path
+        notices.clear(self._store, "monitor_down", name)
         prev_attention = mon.get("last_attention_level", "ok")
         mon["consecutive_failures"] = 0
         now_iso = datetime.now(timezone.utc).isoformat()
@@ -271,19 +270,18 @@ class MonitorService:
         await self._edit_or_recreate(channel, name, mon, "history_msg_id", history_embed)
 
         # Alert if attention worsened
-        attention_worsened = (
-            formatter._ATTENTION_ORDER.get(attention, 0)
-            > formatter._ATTENTION_ORDER.get(prev_attention, 0)
-        )
-        if attention_worsened and self._notifier:
+        level = formatter._ATTENTION_ORDER.get(attention, 0)
+        level_before = formatter._ATTENTION_ORDER.get(prev_attention, 0)
+        attention_worsened = level > level_before
+        if level < level_before:
+            notices.clear(self._store, "monitor_level", name)
+        if attention_worsened:
             emoji = formatter._ATTENTION_EMOJI.get(attention, "\u26a0\ufe0f")
-            try:
-                await self._notifier.broadcast(
-                    f"{emoji} Monitor **{name}** attention level: {prev_attention} \u2192 {attention}",
-                    ttl=30,
-                )
-            except Exception:
-                pass
+            await self._tell(
+                "monitor_level", cfg, f"It went from {prev_attention} to {attention}.",
+                f"{emoji} Monitor **{name}** attention level: {prev_attention} \u2192 {attention}",
+                level=level,
+            )
 
         # Trigger auto-fix diagnostic on critical (independent of notifier)
         if attention_worsened and attention == "critical" and prev_attention != "critical" and self._on_critical:
@@ -291,6 +289,14 @@ class MonitorService:
                 await self._on_critical(name, cfg.repo_name, snap_data)
             except Exception:
                 log.exception("on_critical callback failed for %s", name)
+
+    async def _tell(self, kind: str, cfg, text: str, alert: str, *, level: int = 0) -> None:
+        try:
+            await notices.tell(
+                self._store, kind, cfg.name, text, name=cfg.name, repo=cfg.repo_name, level=level,
+                send=(lambda: self._notifier.broadcast(alert, ttl=30)) if self._notifier else None)
+        except Exception:
+            log.debug("Could not send the alert of %s", cfg.name, exc_info=True)
 
     async def _edit_or_recreate(
         self,
@@ -608,6 +614,8 @@ class MonitorService:
         mon["enabled"] = False
         self._save_monitor_state(name, mon)
         self._configs.pop(name, None)
+        notices.clear(self._store, "monitor_down", name)
+        notices.clear(self._store, "monitor_level", name)
         return True
 
     def list_monitors(self) -> list[dict]:

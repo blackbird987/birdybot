@@ -13,6 +13,9 @@ export class Refused extends Error {
   }
 }
 
+/** Nothing answered, or not in time. */
+export class NoAnswer extends Error {}
+
 /** It never left this device. The message is made to be read. */
 export class Unsendable extends Error {}
 
@@ -30,4 +33,10 @@ export function whyNotSent(error: unknown): string {
     if (error.said !== null && error.code !== null && error.code !== "internal") return error.said;
   }
   return UNKNOWN;
+}
+
+/** For what is asked from a page and has no place in the outbox. */
+export function whyNot(error: unknown): string {
+  if (error instanceof Unsendable) return error.message;
+  return (error instanceof Refused && error.said) || "The bot could not be reached. Is Tailscale on?";
 }

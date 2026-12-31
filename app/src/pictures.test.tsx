@@ -370,6 +370,7 @@ describe("pictures with a message", () => {
     await screen.findByText(/10 pictures is the most/);
     press("Send");
     await waitFor(() => expect(pictures(uploads[0])).toHaveLength(MAX_PICTURES));
+    await home();
     await open();
     weigh = () => 7_000_000;
     pick(file(`${JPEG}|a`), file(`${JPEG}|b`), file(`${JPEG}|c`), file(`${JPEG}|d`));

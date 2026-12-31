@@ -181,3 +181,52 @@ date, which is what the bot now prompts for.
 
 Harness: `scripts/test_account_alerts.py` (`login-expiry-probe`,
 `login-expiry-warning`).
+
+### Signing in from the app
+
+`GET /api/v1/accounts` is the page "Claude accounts" in the app, opened from what the Inbox says of an
+account and from "Devices and apps". `POST /api/v1/accounts/{id}/action` with `{action}` does one of
+`check`, `retry`, `wait` and `sign_in`, `POST /api/v1/sign-in/{id}/code` with `{code}` hands in the code and
+`/api/v1/sign-in/{id}/stop` stops. Each answers with the whole page as it is after that. What a tap does is in
+`bot/discord/taps.py`, where the Auth panel in Discord gets it too. `bot/discord/app_accounts.py` says what an
+account can do now and asks that again at the tap.
+
+- **The CLI signs in, the bot only passes things on.** `bot/services/account_login.py` runs
+  `claude auth login` in an empty 0700 folder in the bot's data, as HOME and as config folder, with an
+  environment that is named one by one, so no key of the bot's gets in. The bot does not talk to the login
+  service and refreshes no token. No terminal is needed (finding
+  `2026-12-31-the-cli-gives-a-sign-in-link-without-a-terminal`).
+- **One at a time, ten minutes at most.** Stopped, failed, out of time or cut off by a restart: no process and
+  no folder stays. What a dead bot left goes at the next start, processes too, found by the folder in their
+  environment.
+- **The link and the code open the account while they live.** They are in memory only: in no log, event, notice,
+  ping, error text or record of a run. A failure is logged by its name, never by what the CLI said. The app
+  gets a link only when it is https on exactly `claude.ai`. The code has a field and an address of its own, so
+  it never passes the message field, the outbox or the secret door. The state of a login is on the server,
+  because the phone leaves the app to open the link.
+- **Proven before anything is touched.** `claude auth status` says it is signed in, and the account's id
+  (`oauthAccount.accountUuid` in `.claude.json`) is the one the folder already has, and the organisation too
+  when both name one. Another account, or a folder that never knew one, is refused with "at the PC". For the
+  default folder the CLI keeps `.claude.json` next to it, not in it.
+- **Then only `.credentials.json` is replaced, in one step** (`auth_sync.put_credentials`): written next to it,
+  0600, forced to disk, moved over it, read back. The logins of MCP servers that share the file stay. The old
+  text is in memory for that moment and goes back only when the new one did not arrive, with its old time.
+  **Never put the old login back after that.** A refresh token is replaced when it is used, so the old one can
+  be dead, and any newer file counts as "signed in again" and would close the alert for nothing.
+- **A minute later the bot looks once more.** A session that still ran on the old login can write it back. Then
+  the page says so and the notice `login_not_held` stands in the Inbox.
+- **After it, the same as after a login at the PC**: the cached look at the files goes, `retry_account_now`
+  drops the sideline, and `account_alerts.look` does its round at once, which gives the all-clear and closes the
+  warning about the end date. Nothing hands a run to another account.
+- **The buttons follow the reason, as in Discord**: no sign-in for `NO_LOGIN_REASONS`, "Try it again now" only
+  for `RUNTIME_REJECTION_REASONS`. An account that works can be signed in again too, ahead of its end date.
+- **"Wait with this" takes the item off every "Needs you" list** for `SNOOZE_DAYS`, not only the app's. The list read
+  the snooze nowhere before, so the button only quieted The Ark. When the time is over it comes back as new.
+- **Linux only.** Elsewhere the page says to do it at the PC.
+- **"Fetch from the other machine" is not in the app.** Its message has the credentials and not whose they are,
+  so nothing can check that they belong in that folder. In Discord it works as before, but takes only messages
+  this bot or the known bot of the other machine wrote (`PEER_BOT_ID`): anybody else in that channel could hand
+  the bot a login, because the key of those messages is no secret. Without `PEER_BOT_ID` it takes none of the
+  other machine.
+
+Harness: `scripts/test_account_login.py`, with a stand-in for the CLI. Giving the real one a code was never tried.

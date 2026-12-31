@@ -53,6 +53,7 @@ from bot.discord import memes
 from bot.discord import peer_turns
 from bot.discord import secret_door
 from bot.engine import commands
+from bot.engine import notices
 from bot.engine import owner_marks
 from bot.engine import quiet as quiet_mod
 from bot.engine import recap
@@ -567,29 +568,43 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
                 "Guest role %r not found — %s (%s) joined UNRESTRICTED",
                 config.GUEST_AUTO_ROLE, member.name, member.id,
             )
-            await self._alert_owner(
-                f"⚠️ **{member.name}** joined but the `{config.GUEST_AUTO_ROLE}` "
-                "role does not exist — they can see the public channels. "
-                "Create the role and assign it manually.",
-            )
+            await notices.tell(
+                self._store, "guest_open", str(member.id),
+                f"{member.name} joined your Discord server and can see the public channels: "
+                f"the role {config.GUEST_AUTO_ROLE} does not exist. Make it and give it by hand.",
+                send=lambda: self._alert_owner(
+                    f"⚠️ **{member.name}** joined but the `{config.GUEST_AUTO_ROLE}` "
+                    "role does not exist — they can see the public channels. "
+                    "Create the role and assign it manually.",
+                ))
             return
         if role in member.roles:
+            notices.clear(self._store, "guest_open", str(member.id))
             return
         try:
             await member.add_roles(role, reason="Named guest — no-access lockdown")
         except Exception:
             log.exception("Failed to apply guest role to %s (%s)", member.name, member.id)
-            await self._alert_owner(
-                f"⚠️ Could not give **{member.name}** the `{role.name}` role "
-                "— assign it by hand now, they can currently see the public channels.",
-            )
+            await notices.tell(
+                self._store, "guest_open", str(member.id),
+                f"{member.name} joined your Discord server and can see the public channels: "
+                f"giving the role {role.name} did not work. Give it by hand now.",
+                send=lambda: self._alert_owner(
+                    f"⚠️ Could not give **{member.name}** the `{role.name}` role "
+                    "— assign it by hand now, they can currently see the public channels.",
+                ))
             return
         log.info("Applied guest role to %s (%s) via %s", member.name, member.id, source)
-        await self._alert_owner(
-            f"🔒 **{member.name}** (`{member.id}`) joined and was locked down with "
-            f"`{role.name}` — they can see nothing. Grant their repo with "
-            f"`/access grant`.",
-        )
+        notices.clear(self._store, "guest_open", str(member.id))
+        await notices.tell(
+            self._store, "guest", str(member.id),
+            f"{member.name} joined your Discord server and can see nothing yet. "
+            "A project is given with /access grant in Discord.",
+            send=lambda: self._alert_owner(
+                f"🔒 **{member.name}** (`{member.id}`) joined and was locked down with "
+                f"`{role.name}` — they can see nothing. Grant their repo with "
+                f"`/access grant`.",
+            ))
 
     async def _alert_owner(self, text: str) -> None:
         """Best-effort notice to The Ark. Never let it break the join path."""
@@ -713,10 +728,11 @@ class ClaudeBot(StartupMixin, ThreadContextMixin, UsageGateMixin, PendingImagesM
         if not webhook_gate.should_alert(message.webhook_id):
             return
         notifier = getattr(self, "_notifier", None)
-        if not notifier:
-            return
         try:
-            await notifier.broadcast(webhook_gate.ALERT_TEXT)
+            await notices.tell(
+                self._store, "test_message", str(message.webhook_id),
+                "It was ignored. If you did not test anything, replace that address in Discord.",
+                send=(lambda: notifier.broadcast(webhook_gate.ALERT_TEXT)) if notifier else None)
         except Exception:
             log.exception("Could not send the unarmed test-webhook alert")
 

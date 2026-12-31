@@ -65,6 +65,8 @@ TITLE_CHARS = 120
 BODY_CHARS = 300
 # The tag of that one. Also in app/public/worker.js and app/src/lib/shown.ts.
 COUNT_TAG = "inbox"
+# Under a ping for a device that is off the tailnet: what it opens is not there then.
+TURN_ON = "Turn on Tailscale to open this"
 
 
 @dataclass(frozen=True)
@@ -133,10 +135,12 @@ def _back_from_later(place: Place, mark: Mark | None) -> Mark | None:
 
 class Pings:
     """Made and used on the event loop only. ``ready``: the sessions are known and
-    what a restart cut off was started again. ``quiet``: nothing may be sent now."""
+    what a restart cut off was started again. ``quiet``: nothing may be sent now.
+    ``away``: whether a device (its hash) is off the tailnet, asked in a worker."""
 
     def __init__(self, access: Access, source: Source, pusher: Pusher, file: Path, *,
                  ready: Callable[[], bool], quiet: Callable[[], bool],
+                 away: Callable[[str], bool] = lambda _device: False,
                  clock: Callable[[], float] = time.time) -> None:
         self._access = access
         self._source = source
@@ -144,6 +148,7 @@ class Pings:
         self._file = file
         self._ready = ready
         self._quiet = quiet
+        self._away = away
         self._clock = clock
         self._rows: dict[str, Row] | None = None     # None: not read yet
         self._written: dict | None = None
@@ -253,9 +258,18 @@ class Pings:
         row = rows[device.id]
         new = self._find_due(device, row, places, now)
         self._prune(row, {p.id for p in places}, now)
-        ripe = [d for d in new if d.settled]
+        urgent = [d for d in new if d.settled and d.place.urgent]
+        ripe = [d for d in new if d.settled and not d.place.urgent]
         if quiet:
             row.held = row.held or bool(ripe)
+        # By itself and never in a count, and what quiet hours held stays held.
+        for one in sorted(urgent, key=lambda d: d.news.at or 0):
+            if not self._may_try(device, [one]):
+                return
+            told = await self._source.run(_one, world, one, True)
+            if not await self._send(device, row, [one], told, world, places):
+                return
+        if quiet:
             return
         if not new:
             row.held = False
@@ -330,8 +344,10 @@ class Pings:
         push = await self._source.run(self._access.push_of, device.hash)
         if push is None or device.push is None or push.endpoint != device.push.endpoint:
             return False        # turned off, forgotten or moved a moment ago
+        away = await asyncio.to_thread(self._away, device.hash)
         message = _fitting({
-            "v": 1, "id": secrets.token_urlsafe(12), "at": world.now, **told, "open": [p.id for p in places]})
+            "v": 1, "id": secrets.token_urlsafe(12), "at": world.now, **told, "open": [p.id for p in places],
+        }, TURN_ON if away else "")
         try:
             outcome = (await self._pusher.send(push, message, ttl=TTL_SECS)).outcome
         except (BadAddress, NoKey) as exc:
@@ -457,13 +473,18 @@ def _count(world: World, new: list[_Due]) -> dict[str, Any]:
             "sound": True, "places": [d.place.id for d in new]}
 
 
-def _fitting(message: dict[str, Any]) -> dict[str, Any]:
+def _fitting(message: dict[str, Any], last_line: str = "") -> dict[str, Any]:
     """Everything in one ping. A list is left out whole and never cut: the page
-    would take away what is missing from it."""
+    would take away what is missing from it. ``last_line`` stays whatever goes."""
+    text = message["body"]
+
+    def with_text(body: str) -> dict[str, Any]:
+        return message | {"body": "\n".join(filter(None, (body, last_line)))}
+
     for name in ("open", "places"):
-        if fits(message):
-            return message
+        if fits(with_text(text)):
+            return with_text(text)
         message = {k: v for k, v in message.items() if k != name}
-    while not fits(message) and message["body"]:
-        message = message | {"body": message["body"][:len(message["body"]) // 2]}
-    return message
+    while not fits(with_text(text)) and text:
+        text = text[:len(text) // 2]
+    return with_text(text)

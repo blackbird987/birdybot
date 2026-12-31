@@ -26,6 +26,7 @@ import sys
 import time
 import traceback
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -41,7 +42,7 @@ from bot.app_server.inbox import HELD, SENT
 from bot.claude.types import InstanceOrigin, InstanceStatus, Watch
 from bot.discord import deploy_flow, orchestrator, peer_turns, secret_door, taps
 from bot.discord.app_inbox import AppInbox
-from bot.engine import cmd_state, fresh_start, live_state, missed, peer_questions, recap
+from bot.engine import cmd_state, fresh_start, live_state, missed, notices, peer_questions, recap
 from bot.store.records import DeployState
 
 config.USAGE_QUEUE_FILE = TMP / "queue.json"
@@ -515,7 +516,48 @@ async def test_deploy() -> None:
                 check(inbox.desk().outcomes == (), "that is gone after a while")
             check(await refused(inbox.item(new_id(), "deploy:harbor:zz", "deploy", first.stamp)) == "stale", "another state of the project")
 
+        print("  whenever the owner wants")
+        store.set_deploy_state("harbor", DeployState(boot_ref="b2", current_ref="b2"))
+        deploy_flow._last.clear()
+        waited, key = key, "deploy:harbor:"
+        ran: list[str] = []
+
+        async def runs_it(_bot, repo: str, settings: dict, **_more: object):  # noqa: ANN001, ANN202
+            ran.append(settings["command"])
+            return len(ran) > 1, f"built with {base.KEY}", "exit 1"
+
+        with patched(deploy_flow, _run_deploy=runs_it):
+            check(offers.for_item(inbox._look(time.time()), waited) is None, "nothing waits: that offer is gone")
+            now = offer()
+            check(now.actions == ("deploy",) and dict(now.about) == {"command": (command,)}, "and the command as it stands can run", now)
+            for changed in ({"command": "rm -r build"}, {"command": command, "cwd": "sub"}):
+                store.set_deploy_config("harbor", changed | {"approved": True})
+                check(await refused(inbox.item(new_id(), key, "deploy", now.stamp)) == "stale" and not ran, f"not when it changed: {changed}")
+                store.set_deploy_config("harbor", changed | {"approved": False})
+                check(await refused(inbox.item(new_id(), key, "approve", now.stamp)) == "stale" and not store.get_deploy_config("harbor")["approved"], "nor is that approved")
+            check(dict(offer().about)["folder"][0].endswith("/sub"), "a folder of its own is said", offer())
+            store.set_deploy_config("harbor", {"command": command, "approved": True})
+            check([await refused(inbox.item(new_id(), key, "deploy", now.stamp)) for _ in range(2)] == ["no: sent", "stale"] and offer().busy, "of two taps one runs")
+            await settle()
+            last = inbox.desk().deployed["harbor"]
+            check(len(ran) == 1 and not last.ok and "exit 1" in last.error and last.output and base.KEY not in last.output, "what it said is kept, without a key", last)
+            check(await inbox.item(new_id(), key, "deploy", now.stamp) == SENT, "and again")
+            await settle()
+            check(len(ran) == 2 and inbox.desk().deployed["harbor"].ok, "the last one is the one that counts", ran)
+        Path(store.list_repos()["harbor"]).mkdir(exist_ok=True)
+        well = await deploy_flow._post_deploy_healthcheck(
+            bot, "harbor", {}, {"delay_secs": 0, "commands": [f"echo no answer, {base.KEY}; exit 3"]})
+        last = inbox.desk().deployed["harbor"]
+        kept = [n.text for n in notices.read(store).values() if n.kind.name == "deploy_failed"]
+        check(not well and not last.ok and "exit 3" in last.error and "no answer" in last.output
+              and base.KEY not in f"{last} {kept}" and len(kept) == 1 and "exit 3" in kept[0],
+              "a check that fails after a good one: the page and the notice say the same", (last.ok, last.error, kept))
         store.set_deploy_config("harbor", {"method": "self", "approved": True})
+        check(offer() is None and await refused(inbox.item(new_id(), key, "deploy", offers.stamp(("self", "")))) == "stale"
+              and not bot._runner.request_reboot.called, "the bot itself is not restarted this way")
+
+        store.set_deploy_state("harbor", DeployState(boot_ref="a1", current_ref="b2", pending_sessions=["s"], pending_changes=["A louder horn"]))
+        key = waited
         first = offer()
         check(dict(first.about)["command"] == ("self",) and await inbox.item(new_id(), key, "deploy", first.stamp) == SENT, "the bot itself: a restart")
         await settle()

@@ -32,20 +32,29 @@ export interface WaitingItem {
   actions: ItemAction[];
   /** What the owner has to see before they choose one. */
   about: ItemFact[];
-  /** Of the command in `about`. Goes back with the action, so nothing else is approved. */
+  /** Of the command in `about` and its folder. Goes back with the action, so nothing else is approved. */
   stamp: string | null;
   /** It is being done, wherever that was started. */
   busy: boolean;
+  /**
+   * Where it belongs, for what has no `thread_id` and still has a place. `id` is of
+   * the thread, the name of the project or a `ClaudeAccount`, and empty for `devices`.
+   * Null when it has none.
+   */
+  opens: { to: "thread" | "repo" | "devices" | "accounts"; id: string } | null;
+  /** How often it happened since `since`. */
+  count: number;
 }
 
 /** Something that waits for the owner without being a session. */
-export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline";
+export type ItemAction = "allow" | "deny" | "approve" | "deploy" | "apply" | "later" | "run" | "decline" | "got_it";
 
 export interface ItemFact {
-  what: "key" | "project" | "reason" | "command" | "changes" | "last_try" | "commits" | "question";
+  what: "key" | "project" | "reason" | "command" | "folder" | "changes" | "last_try" | "commits" | "question" | "working";
   /**
    * At least one, in the words of whoever wrote it. A `command` of only `self`
-   * means that the bot restarts itself.
+   * means that the bot restarts itself. `folder` is only there when it is not the
+   * project's own, and `working` names the sessions a deploy does not wait for.
    */
   lines: string[];
 }
@@ -347,6 +356,28 @@ export interface BranchEntry {
  * members in other projects. A member of a family from elsewhere is a session
  * like any other, and its `parent` says where it came from.
  */
+/** How a project goes out, whenever the owner wants it. */
+export interface ProjectDeploy {
+  /**
+   * What can be done about it now, with the command. Null when a deploy waits, for
+   * then it is offered in `waiting` and only there, and for the bot's own project.
+   */
+  item: WaitingItem | null;
+  /** This is the bot itself. It is not restarted from here. */
+  bot: boolean;
+  /** What the project calls it: "Deploy", "Restart". */
+  label: string;
+  /** How the last one went, for a day. */
+  last: {
+    ok: boolean;
+    /** What went wrong. Empty when nothing did. */
+    text: string;
+    /** The end of what the command said. */
+    output: string[];
+    at: number;
+  } | null;
+}
+
 export interface RepoResponse extends ActiveSessions {
   repo: RepoSummary;
   /**
@@ -364,6 +395,8 @@ export interface RepoResponse extends ActiveSessions {
   };
   /** Newest first. */
   branches: BranchEntry[];
+  /** Null when the bot has no command for it. */
+  deploy: ProjectDeploy | null;
   /** What the Live page of this project holds. Null when it puts out nothing. */
   live_page: {
     /** @asType integer */
@@ -789,7 +822,7 @@ export interface KnownDevice {
   last_seen_at: number;
   /** The one that asks. */
   this: boolean;
-  /** What the device that made its code was called. Null for a code from Discord. */
+  /** What the device that made its code was called. Null for a code from Discord or from the bot's PC. */
   added_by: string | null;
   /** The ids of those that came in through it, and through those. */
   added: string[];
@@ -829,6 +862,69 @@ export interface ForgetRequest {
 export interface ForgetResponse {
   /** How many are no longer let in. */
   gone: number;
+}
+
+/**
+ * What can be done about a Claude account: `check` looks again whether it works,
+ * `retry` lets the next task try it, `wait` is quiet about it for a week, and
+ * `sign_in` starts a `SignIn`.
+ */
+export type AccountAction = "check" | "retry" | "wait" | "sign_in";
+
+/** One of the Claude accounts the bot works with. */
+export interface ClaudeAccount {
+  /** @pattern ^[0-9a-f]{12}$ */
+  id: string;
+  /** What the bot calls it. Not its address. */
+  label: string;
+  /** `limit` waits for its plan and comes back by itself, `out` is not used until something is done. */
+  state: "works" | "limit" | "out";
+  /** Why it is out, as a part of a sentence. */
+  text: string | null;
+  /** Since when it is out. */
+  since: number | null;
+  /** When its limit is over. */
+  until: number | null;
+  /** When its login ends, as far as the bot knows. */
+  ends: number | null;
+  /** The owner said to wait with it, until then. */
+  waits_until: number | null;
+  can: AccountAction[];
+}
+
+/**
+ * A login that goes on, or how the last one ended. `code` waits for the code that
+ * the page at `link` shows. The app may keep neither: both open the account.
+ */
+export interface SignIn {
+  /** @pattern ^[0-9a-f]{16}$ */
+  id: string;
+  /** Of the `ClaudeAccount`. */
+  account: string;
+  step: "starting" | "code" | "checking" | "saving" | "done" | "failed";
+  /** Only in step `code`. */
+  link: string | null;
+  /** How it ended. Empty before that. */
+  text: string;
+  /** When it stops by itself. */
+  until: number;
+}
+
+/** What `GET accounts` and everything done there answer. */
+export interface AccountsResponse {
+  accounts: ClaudeAccount[];
+  sign_in: SignIn | null;
+  /** Why nobody can sign in from the app with this bot. */
+  why_not: string | null;
+}
+
+export interface AccountActionRequest {
+  action: AccountAction;
+}
+
+/** `stale` when that login does not wait for a code. */
+export interface SignInCodeRequest {
+  code: string;
 }
 
 /** What a browser needs before it makes an address for notifications of this bot. */

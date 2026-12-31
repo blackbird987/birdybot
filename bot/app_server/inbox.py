@@ -191,6 +191,41 @@ class PutOff:
     until: float | None = None
 
 
+AccountAction = Literal["check", "retry", "wait", "sign_in"]
+
+
+@dataclass(frozen=True)
+class ClaudeAccount:
+    """``ClaudeAccount`` of the contract."""
+    id: str
+    label: str
+    state: Literal["works", "limit", "out"]
+    text: str | None
+    since: float | None
+    until: float | None
+    ends: float | None
+    waits_until: float | None
+    can: tuple[AccountAction, ...]
+
+
+@dataclass(frozen=True)
+class SignIn:
+    """``SignIn`` of the contract. The link is a secret."""
+    id: str
+    account: str
+    step: str
+    link: str | None = field(repr=False)
+    text: str
+    until: float
+
+
+@dataclass(frozen=True)
+class Accounts:
+    accounts: tuple[ClaudeAccount, ...]
+    sign_in: SignIn | None
+    why_not: str | None
+
+
 class NotSent(Exception):
     """Nothing was sent and nothing was started, so the same id may be used
     again. ``code`` is an ``ErrorCode`` of app/contract/api.ts."""
@@ -249,9 +284,11 @@ class Inbox(Protocol):
         """Take the close with this id back, as if it never was. Gives its sessions.
         ``stale`` when it is too late. Raises ``NotSent``."""
 
-    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None) -> State:
+    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None,
+                   device: str = "") -> State:
         """The same for what waits for the owner next to the sessions, by the key of
-        its ``WaitingItem`` and the ``stamp`` it was shown with. Raises ``NotSent``."""
+        its ``WaitingItem`` and the ``stamp`` it was shown with. ``device``: the id of
+        the one that asks. Raises ``NotSent``."""
 
     def desk(self) -> Desk:
         """What of that is going on, and how it ended."""
@@ -314,6 +351,21 @@ class Inbox(Protocol):
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """The picture in this place of an old message, like ``picture``."""
+
+    async def accounts(self) -> Accounts:
+        ...
+
+    async def on_account(self, account: str, action: AccountAction) -> None:
+        """``stale`` when that can't be done about it any more."""
+        ...
+
+    async def sign_in_code(self, sign_in: str, code: str) -> None:
+        """The code goes to the CLI and nowhere else."""
+        ...
+
+    async def stop_sign_in(self, sign_in: str) -> None:
+        """Nothing to stop is fine too."""
+        ...
 
     async def stop(self) -> None:
         """Take nothing new, and finish what is half way."""

@@ -11,7 +11,7 @@ import { KINDS } from "../src/lib/recorder";
 import { type Entry, type Groups, groupSessions, isFamilyActive, waitingGroup } from "../src/lib/sessions";
 import { SCHEMA_PATH } from "./generate.mjs";
 import {
-  type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
+  type AccountsResponse, type ActiveSessions, type ArchivePage, type CodeResponse, type DevicesResponse, type ErrorResponse, type FamilyPage,
   type HomeResponse, isKnownEvent, type LatestResponse, type LivePageResponse, type LiveRowResponse, type OlderResponse, type Outcome, type PushKeyResponse,
   type PushOffResponse, type PushResponse, type PushTestResponse, type PutOffResponse, type RepoResponse,
   type SentResponse, type StartResponse, type ThreadResponse,
@@ -46,11 +46,15 @@ interface Answers {
   /** A code made on a device that is in already, and who is in after it was used. */
   offer: CodeResponse;
   devices: DevicesResponse;
+  /** One account that is out, before and while somebody signs in again. */
+  accounts: AccountsResponse[];
   /** Where one of them wants its notifications, and a test the push service took and one it refused. */
   push: { key: PushKeyResponse; on: PushResponse; off: PushOffResponse; tests: PushTestResponse[] };
   /** Sessions that wait for a time, a job, a limit or each other, and some that asked long ago. */
   with_waits: { repo: RepoResponse; home: HomeResponse; threads: Record<string, ThreadResponse> };
   with_items: { home: HomeResponse; threads: Record<string, ThreadResponse> };
+  /** A project that can go out whenever, and one whose deploy waits. */
+  deploys: Record<string, RepoResponse>;
   outcomes: Outcome[];
   /** Several put off at once: which went, and which stayed and why. */
   sent_later: PutOffResponse;
@@ -74,6 +78,15 @@ const activeIds = (entries: readonly Entry[]) =>
   new Set(entries.flatMap(({ key, family }) => (family ? [family.parent, ...family.active].map((t) => t.id) : [key])));
 
 describe("the server's answers", () => {
+  it("offer a deploy once for each project", () => {
+    for (const [name, page] of Object.entries(answers.deploys)) {
+      expect(errorsOf("RepoResponse", page), name).toEqual([]);
+      const waits = page.waiting.some(({ kind }) => kind === "deploy");
+      expect(page.deploy?.item === null, name).toBe(waits);
+    }
+    expect(answers.deploys.harbor!.deploy).toMatchObject({ label: "Restart", item: { actions: ["deploy"] }, last: { ok: false } });
+  });
+
   it("fit the contract", () => {
     for (const page of [answers.home, answers.snoozed.home]) expect(errorsOf("HomeResponse", page)).toEqual([]);
     for (const [name, page] of repos) expect(errorsOf("RepoResponse", page), name).toEqual([]);
@@ -102,6 +115,8 @@ describe("the server's answers", () => {
     expect(errorsOf("DevicesResponse", answers.devices)).toEqual([]);
     expect(answers.devices.devices.filter((device) => device.this)).toHaveLength(1);
     expect(answers.devices.devices.filter((device) => device.push)).toHaveLength(1);
+    for (const page of answers.accounts) expect(errorsOf("AccountsResponse", page)).toEqual([]);
+    expect(answers.accounts.map(({ sign_in }) => sign_in?.step ?? null)).toEqual([null, "code"]);
     expect(errorsOf("PushKeyResponse", answers.push.key)).toEqual([]);
     expect(errorsOf("PushResponse", answers.push.on)).toEqual([]);
     expect(errorsOf("PushOffResponse", answers.push.off)).toEqual([]);

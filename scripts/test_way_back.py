@@ -319,6 +319,14 @@ class Bot:
         self._lobby_channel_id = ARK
         self.messenger = self
         self.sent, self.resumed, self.gone = [], [], set(gone)
+        self.state = {}
+        self._store = self      # the notices of the app keep themselves in it
+
+    def get_platform_state(self, _platform):
+        return dict(self.state)
+
+    def set_platform_state(self, _platform, state, **_k):
+        self.state = state
 
     async def send_text(self, place, text, *_a, **_k):
         if place in self.gone:

@@ -20,8 +20,8 @@ A new session (``start``) is an empty thread and then the same four steps in it.
 Its clips are written out before that thread is made, and its mode, effort and
 model are on the thread before the first turn reads them.
 
-What the owner taps instead of says is in app_actions.py, app_later.py and
-app_closing.py, on which this is built.
+What the owner taps instead of says is in app_actions.py, app_later.py,
+app_closing.py and app_accounts.py, on which this is built.
 
 Up to step 3 a failure leaves nothing behind: posts are taken back, a thread that
 was made for it is removed, and the id is free again. Text is never written to
@@ -48,8 +48,8 @@ from bot.app_server.inbox import (
     Remarks, Settings, Start, State,
 )
 from bot.discord import app_files, attachments, copies, inbound, mirror, older, secret_door
+from bot.discord.app_accounts import AppAccounts
 from bot.discord.app_actions import OWNER, _seen, _Send
-from bot.discord.app_closing import AppClosing
 from bot.engine import pending, quiet, steering
 from bot.engine.directives import choices, suggest
 from bot.engine.images import pack_messages
@@ -159,7 +159,7 @@ class _Upload:
         return len(self.data)
 
 
-class AppInbox(AppClosing):
+class AppInbox(AppAccounts):
     """What the app says, on top of what it taps."""
 
     def __init__(self, bot: ClaudeBot) -> None:
@@ -314,7 +314,7 @@ class AppInbox(AppClosing):
     async def stop(self) -> None:
         """Take nothing new. A message that is posted gets stored, and a turn
         that was just started gets the time to reach the restart queue."""
-        self._stopping = True
+        await super().stop()
         # Nothing of these is posted yet, and one can take minutes.
         for task in self._hearing:
             task.cancel()

@@ -31,11 +31,12 @@ async def spawn_fix_session(
     2. Runs diagnosis query (plan mode)
     3. Chains into autopilot with cost budget
     4. On success calls ``on_success`` callback (e.g. redeploy)
-    5. On failure/exhaustion notifies owner
+    5. With no tries left it starts nothing and the owner gets a notice in the app.
+       Discord hears nothing more: the failure and the threads of the tries are there
     """
     from bot.claude.types import InstanceStatus
     from bot.engine import commands as engine_commands
-    from bot.engine import cut_off, usage_brake
+    from bot.engine import cut_off, notices, usage_brake
     from bot.engine import workflows
 
     store = bot._store
@@ -44,11 +45,20 @@ async def spawn_fix_session(
     if state.attempt >= max_retries:
         log.info("Auto-fix exhausted for %s/%s (%d/%d)",
                  repo_name, trigger, state.attempt, max_retries)
+        notices.keep(
+            store, "fix_gave_up", f"{repo_name}:{trigger}",
+            f"{trigger.replace('_', ' ').capitalize()} fails again after {state.attempt} "
+            f"{'try' if state.attempt == 1 else 'tries'} to repair it.",
+            name=repo_name, repo=repo_name, thread_id=state.thread_id)
         return
 
     # Near the weekly limit nothing starts, and the attempt is not used up: the
     # next failure of this kind may try again.
     if await usage_brake.skip_round(store, f"the {trigger} auto-fix for {repo_name}"):
+        notices.keep(
+            store, "fix_held", f"{repo_name}:{trigger}",
+            f"{trigger.replace('_', ' ').capitalize()} failed. No repair was started, because the "
+            "weekly brake is on.", name=repo_name, repo=repo_name)
         if getattr(bot, "_lobby_channel_id", None):
             try:
                 await bot.messenger.send_text(

@@ -5,10 +5,10 @@ Does it come from this tailnet (or this machine), is it meant for this machine
 by name, and, for anything but the app's own files and the pairing itself, does
 it carry the token of a paired device. What sends something (a message, a tap, a
 merge, a stop or another action, the answer to what is on hold, a setting, a new
-session, a device to add or forget, where to send this device's pings, a test ping,
-the pairing) must also come from a page of this server and be JSON, or a form for a
-message with voice or pictures in it. The one exception is ``/share``, which changes
-nothing and reads nothing.
+session, a device to add or forget, an account to sign in, where to send this
+device's pings, a test ping, the pairing) must also come from a page of this
+server and be JSON, or a form for a message with voice or pictures in it. The one
+exception is ``/share``, which changes nothing and reads nothing.
 Tailscale's identity headers are never looked at: without ``tailscale serve`` in
 front anybody can send them.
 
@@ -28,9 +28,9 @@ import logging
 import re
 import secrets
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal, TypeVar
+from typing import Any, Literal, TypeVar, get_args
 from urllib.parse import urlsplit
 
 from aiohttp import BodyPartReader, web
@@ -44,7 +44,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.events import MAX_LIMIT, LogUnavailable
 from bot.app_server.inbox import (
-    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, Clip, File, Inbox, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
+    ACTIONS, HELD, HOLD_CHOICES, NO_VOICE, SENT, AccountAction, Clip, File, Inbox, NotSent, Picture, Remark, Remarks, Settings, Start, State, Stayed, ToClose,
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
@@ -53,11 +53,12 @@ from bot.app_server.pictures import Gone, NotNow, Pictures, SentFiles
 from bot.app_server.pings import Pings
 from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.source import Source
-from bot.app_server.tailnet import FUNNEL_HEADER, may_connect, parse_address
+from bot.app_server.tailnet import FUNNEL_HEADER, Whereabouts, may_connect, parse_address
 from bot.engine.images import MAX_IMAGE_BYTES
 from bot.fsutil import open_contained
 from bot.pictures import TYPES, Kind, kind_of
 from bot.platform.modes import MODEL_CLEAR_WORDS, VALID_EFFORTS, VALID_MODES, normalize_model
+from bot.services.account_login import good_code
 
 log = logging.getLogger(__name__)
 K = TypeVar("K", bound=str)
@@ -595,8 +596,9 @@ class Files:
 class Api:
     def __init__(self, access: Access, source: Source, inbox: Inbox, files: Files,
                  hosts: Callable[[], frozenset[str]], *, offer: Callable[[str], Awaitable[Offer]],
-                 paired: Callable[[Paired], None], push: Pusher | None = None,
-                 pings: Pings | None = None) -> None:
+                 paired: Callable[[Paired], None],
+                 forgotten: Callable[[], None] = lambda: None, push: Pusher | None = None,
+                 pings: Pings | None = None, whereabouts: Whereabouts | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
@@ -604,8 +606,10 @@ class Api:
         self._hosts = hosts
         self._offer = offer     # a code for one more device, asked for by this one
         self._paired = paired   # told of each device that came in
+        self._forgotten = forgotten     # and that some are out
         self._push = push       # None: this bot sends no pings
         self._pings = pings     # told what a device has seen, and that it wants no more
+        self._whereabouts = whereabouts     # told where each device asks from
         # The form each device is uploading: its message's id, and the reading.
         self._uploads: dict[str, tuple[str, asyncio.Task]] = {}
         self._pictures = Pictures(source, inbox)
@@ -634,6 +638,7 @@ class Api:
             "/api/v1/threads/{id}/events/{event}/files/{at}": self.sent_file,
             "/api/v1/sends/{id}": self.send_state,
             "/api/v1/devices": self.devices,
+            "/api/v1/accounts": self.accounts,
             "/api/v1/push": self.push_key,
         }.items():
             app.router.add_get(path, handler, allow_head=False)
@@ -656,6 +661,9 @@ class Api:
         app.router.add_post("/api/v1/threads/{id}/name", self.rename)
         app.router.add_post("/api/v1/devices", self.add_device)
         app.router.add_post("/api/v1/devices/{id}/forget", self.forget_device)
+        app.router.add_post("/api/v1/accounts/{id}/action", self.on_account)
+        app.router.add_post("/api/v1/sign-in/{id}/code", self.sign_in_code)
+        app.router.add_post("/api/v1/sign-in/{id}/stop", self.stop_sign_in)
         app.router.add_post("/api/v1/push", self.set_push)
         app.router.add_post("/api/v1/push/off", self.end_push)
         app.router.add_post("/api/v1/push/test", self.test_push)
@@ -701,6 +709,8 @@ class Api:
         if device is None:
             raise _not_paired()
         request["device"] = device
+        if self._whereabouts is not None:
+            self._whereabouts.came_from(device, _who(request))
 
     async def _ask(self, request: web.Request, question: Callable[[World], dict | None]) -> web.Response:
         known = request.headers.get("If-None-Match", "")
@@ -978,7 +988,8 @@ class Api:
             raise Refused(400, "bad_request", "Send an action.")
 
         async def send(client_id: str) -> dict:
-            return self._sent(client_id, await self._inbox.item(client_id, key, action, stamp))
+            return self._sent(client_id, await self._inbox.item(
+                client_id, key, action, stamp, self._access.id_of(request["device"])))
 
         return await self._send(request, asked, send)
 
@@ -1236,7 +1247,51 @@ class Api:
         if gone is None:
             raise Refused(404, "not_found", "That device was forgotten already.")
         log.info("App: %d of the devices forgotten from the app", len(gone.gone))
+        self._forgotten()
         return web.json_response({"gone": len(gone.gone)}, headers={"Cache-Control": "no-store"})
+
+    # --- Claude accounts ---
+
+    async def _accounts_now(self) -> web.Response:
+        try:
+            now = await self._inbox.accounts()
+        except NotSent as exc:
+            raise _no(exc) from None
+        return web.json_response(asdict(now), headers={"Cache-Control": "no-store"})
+
+    async def _about_accounts(self, request: web.Request, do: Callable[[str], Awaitable[None]]) -> web.Response:
+        """Answers how it is after that, so the page needs no second question."""
+        try:
+            self._access.count_send(request["device"])
+            await do(request.match_info["id"])
+        except TooManyTries as exc:
+            raise Refused(429, "rate_limited", "That is a lot at once. Wait a moment.", exc.retry_after) from None
+        except NotSent as exc:
+            raise _no(exc) from None
+        finally:
+            self._source.drop()
+        return await self._accounts_now()
+
+    async def accounts(self, _request: web.Request) -> web.Response:
+        return await self._accounts_now()
+
+    async def on_account(self, request: web.Request) -> web.Response:
+        action = (await _sent_json(request, PAIR_BYTES)).get("action")
+        if action not in get_args(AccountAction):
+            raise Refused(400, "bad_request", "That is not something an account can do.")
+        return await self._about_accounts(request, lambda id_: self._inbox.on_account(id_, action))
+
+    async def sign_in_code(self, request: web.Request) -> web.Response:
+        """The code is a secret: no answer and no log line has it."""
+        code = (await _sent_json(request, PAIR_BYTES)).get("code")
+        code = code.strip() if isinstance(code, str) else ""
+        if not good_code(code):
+            raise Refused(400, "bad_request", "That does not look like the code. Copy the whole of it.")
+        return await self._about_accounts(request, lambda id_: self._inbox.sign_in_code(id_, code))
+
+    async def stop_sign_in(self, request: web.Request) -> web.Response:
+        await _sent_json(request, PAIR_BYTES)
+        return await self._about_accounts(request, self._inbox.stop_sign_in)
 
     # --- Pings ---
 

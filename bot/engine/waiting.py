@@ -105,6 +105,9 @@ _RANK |= {
     "late_wait": _RANK["open_items"] - 0.6,
     "owner_wait": _RANK["open_items"] - 0.5,
 }
+# And what the bot has to say that is not about a session (bot/engine/notices.py).
+NOTICE_OF = {"asks": "notice_ask", "wrong": "notice_wrong", "news": "notice_news"}
+_RANK |= {kind: _RANK["account"] + 0.2 * n for n, kind in enumerate(NOTICE_OF.values(), 1)}
 
 _NOT_A_TURN = NOT_A_TURN  # the app's server and chain_git read it here
 # A failed plan-check decision pauses its chain, which is the item that shows.
@@ -391,8 +394,9 @@ class _Ctx:
         return ref is not None and ref.session_id in self.running
 
     def out_of_inbox(self, item: WaitingItem) -> bool:
-        """Never for Discord, whose lists have no such limit."""
-        return (self.inbox_for is not None and item.since is not None
+        """Never for Discord, whose lists have no such limit, nor for what the bot
+        has to say itself, which goes by its own rules."""
+        return (item.kind not in NOTICE_OF.values() and self.inbox_for is not None and item.since is not None
                 and self.now - max(item.since, item.back_at or 0) > self.inbox_for)
 
     def dormant(self, repo: str | None) -> bool:
@@ -487,14 +491,20 @@ def _deploys(c: _Ctx) -> Iterable[WaitingItem]:
 
 def _accounts(c: _Ctx) -> Iterable[WaitingItem]:
     from bot import config
-    from bot.claude.auth_health import account_label
+    from bot.claude.auth_health import NO_LOGIN_REASONS, account_label, describe_reason
     rotation = set(config.CLAUDE_ACCOUNTS)
     for acct, rec in (c.store.get_account_alerts() or {}).items():
         if rec.get("resolved") or (rotation and acct not in rotation):
             continue
-        reason = str(rec.get("reason") or "signed out").replace("_", " ")
+        put_off = _epoch(rec.get("snooze_until"))
+        if put_off is not None and c.now < put_off:
+            continue
+        reason = str(rec.get("reason") or "signed out")
+        fix = "" if reason in NO_LOGIN_REASONS else ", sign in again"
+        # Put off and back again is news, so it counts from then.
+        since = [at for at in (_epoch(rec.get("since")), put_off, _epoch(rec.get("back_at"))) if at is not None]
         yield c.item("account", f"account:{acct}", title=account_label(acct),
-                     detail=f"{reason}, tap Claude Login", since=_epoch(rec.get("since")))
+                     detail=describe_reason(reason).replace("_", " ") + fix, since=max(since, default=None))
     for acct, expiry in (c.store.get_login_expiry_warnings() or {}).items():
         if rotation and acct not in rotation:
             continue

@@ -122,7 +122,7 @@ describe("who is let in", () => {
     expect(rows[0]!.textContent).toContain("This device");
     expect(rows[1]!.textContent).toContain("Seen 4 min ago");
     expect(rows[1]!.textContent).toContain("Added 90 min ago from Android app");
-    expect(rows[3]!.textContent).toContain("Added 40 days ago with /app pair");
+    expect(rows[3]!.textContent).toContain("Added 40 days ago with a code from the bot");
   });
 
   it("only shows them where nothing can be changed", async () => {

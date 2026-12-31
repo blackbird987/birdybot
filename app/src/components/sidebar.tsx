@@ -33,8 +33,9 @@ function useOwnScroll(ready: boolean) {
 }
 
 function Head({ home, atHome }: { home: HomeResponse | null; atHome: boolean }) {
-  const { notices } = home ? groupSessions(home) : { notices: [] };
-  const first = notices[0];
+  const { bot, notices } = home ? groupSessions(home) : { bot: [], notices: [] };
+  const apart = [...bot, ...notices];
+  const first = apart[0];
   return (
     <div className="sticky top-0 z-10 flex items-center gap-2 bg-background p-3">
       <a
@@ -48,7 +49,7 @@ function Head({ home, atHome }: { home: HomeResponse | null; atHome: boolean }) 
         {first && (
           <span className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] font-medium text-medium">
             <StatusIcon status={waitingStatus(first.kind)} hidden className="size-3.5" />
-            <span className="truncate">{noticesText(notices)}</span>
+            <span className="truncate">{noticesText(apart)}</span>
           </span>
         )}
       </a>
@@ -68,7 +69,7 @@ function List({ home: answer }: { home: HomeResponse }) {
           <Empty>{empty}</Empty>
         </div>
       )}
-      <ActiveGroups groups={{ ...groups, notices: [], outcomes: [] }} />
+      <ActiveGroups groups={{ ...groups, bot: [], notices: [], outcomes: [] }} />
     </>
   );
 }

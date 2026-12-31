@@ -197,6 +197,9 @@ class AccountsMixin:
         if record is None:
             return
         record["notified"] = True
+        if record.get("snooze_until"):
+            # When it came back. The app tells of it by this moment.
+            record["back_at"] = record["snooze_until"]
         record["snooze_until"] = None
         self.save()
 

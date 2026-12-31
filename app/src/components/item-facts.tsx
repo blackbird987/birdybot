@@ -6,13 +6,15 @@ const NAMES: { readonly [what in ItemFact["what"]]: string } = {
   project: "Project",
   reason: "What for",
   command: "Command",
+  folder: "Runs in",
   changes: "What goes out",
   last_try: "The last try",
   commits: "What is new",
   question: "Question",
+  working: "Working here now",
 };
 
-const isList = ({ what, lines }: ItemFact): boolean => lines.length > 1 || what === "changes" || what === "commits";
+const isList = ({ what, lines }: ItemFact): boolean => lines.length > 1 || what === "changes" || what === "commits" || what === "working";
 
 function Lines({ fact }: { fact: ItemFact }) {
   const { what, lines } = fact;

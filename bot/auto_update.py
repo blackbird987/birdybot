@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from bot import config
 from bot.claude.gitpaths import ref_sha
 from bot.claude.runner import ClaudeRunner
+from bot.engine import notices
 from bot.platform.base import ButtonSpec, NotificationService
 from bot.procutil import run_capture
 
@@ -278,11 +279,14 @@ async def finish_update(
     })
 
     # Notify (best-effort: the reboot is already queued)
+    notices.clear(runner._store, "update_failed")
     try:
-        await notifier.broadcast(
-            f"🔄 Auto-update: {count_str}{detail}\nRebooting...",
-            ttl=10,
-        )
+        await notices.tell(
+            runner._store, "updated", "bot", f"It {count_str}{detail}.",
+            send=lambda: notifier.broadcast(
+                f"🔄 Auto-update: {count_str}{detail}\nRebooting...",
+                ttl=10,
+            ))
     except Exception:
         log.warning("Auto-update: notification failed (reboot still queued)")
 
@@ -307,8 +311,15 @@ async def auto_update_loop(
             return
         if log_args:
             log.warning(*log_args)
-        await notifier.broadcast(broadcast, ttl=10)
+        await notices.tell(runner._store, "update_failed", "bot", broadcast,
+                           send=lambda: notifier.broadcast(broadcast, ttl=10))
         failure_notified = True
+
+    def _works() -> None:
+        # Also when this process never said that it failed: the one before may have.
+        nonlocal failure_notified
+        failure_notified = False
+        notices.clear(runner._store, "update_failed")
 
     while not stop_event.is_set():
         if not first_check:
@@ -342,7 +353,7 @@ async def auto_update_loop(
                     continue
 
                 if local_sha == remote_sha:
-                    failure_notified = False  # reset on success
+                    _works()
                     continue
 
                 # 3. Get commit log for notification
@@ -365,7 +376,7 @@ async def auto_update_loop(
                          n_commits, branch)
 
                 if config.AUTO_UPDATE_APPROVAL:
-                    failure_notified = False
+                    _works()
                     await _offer_update(runner, notifier, branch, local_sha, remote_sha, commits)
                     continue
 
@@ -388,7 +399,7 @@ async def auto_update_loop(
                     continue
 
             # 5. Install, reboot, notify
-            failure_notified = False
+            _works()
             await finish_update(runner, notifier, n_commits, latest_msg)
             return  # reboot requested, exit loop
 

@@ -1,8 +1,12 @@
 /*
  * Runs in the browser next to the pages of the app, also when none is open.
- * It handles three things: a ping, a tap on one, and what another app shares
- * with this one. It never answers for a page or a file of the app, so it can't
- * show an old version of either, and it never touches the login or `api/`.
+ * It handles four things: a ping, a tap on one, what another app shares with
+ * this one, and opening the app when nothing answers.
+ *
+ * It keeps no page and no file of the app and never answers for one that the
+ * server answers for, an error included. So it can't show an old version, and it
+ * never touches the login or `api/`. Only when there is no answer at all it says
+ * so itself, with the page below, where the browser would show its own error.
  *
  * It is sent as it is, without the build. What it keeps for the page is read by
  * src/lib/worker.ts, and src/worker.test.ts holds the two together. The page takes
@@ -177,7 +181,126 @@ async function takeShared(request) {
     return Response.redirect(here("#/share/again"), 303);
   }
 }
+
+// --- Nothing answers ---
+
+/** A slow line and a bot that is busy both stay under this. Without Tailscale there may never be an answer. */
+const PATIENCE = 12_000;
+
+const PC_AWAY = {
+  title: "The PC can\u2019t be reached",
+  text: "Most likely Tailscale is off on this device. Or the PC with the bot is off, asleep or not on the internet. From here I can\u2019t tell which.",
+  then: "Turn on Tailscale and come back. This page then goes on by itself, where you were.",
+};
+const BOT_AWAY = {
+  title: "The bot isn\u2019t answering right now",
+  text: "The PC does, so Tailscale is on. The bot may be starting.",
+  then: "This page goes on by itself once the bot answers. If that takes more than a few minutes, look at the PC.",
+};
+
+const STYLE = `
+:root { color-scheme: dark; }
+body { margin: 0; background: #0b0c0e; color: #f1f2f4; font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { box-sizing: border-box; min-height: 100vh; min-height: 100dvh; max-width: 28rem; margin: 0 auto; padding: 1.5rem;
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1rem; }
+h1 { margin: 0; font-size: 1.25rem; line-height: 1.3; letter-spacing: -0.02em; }
+p { margin: 0; color: #c3c8d1; }
+button { min-height: 2.75rem; padding: 0 1rem; border: 0; border-radius: 0.8125rem; background: #f1f2f4; color: #0b0c0e;
+  font: inherit; font-size: 0.9375rem; font-weight: 600; cursor: pointer; }
+button:focus-visible { outline: 2px solid #7db0ff; outline-offset: 3px; }
+[role="status"] { min-height: 1.5rem; font-size: 0.875rem; }
+`;
+
+/*
+ * Asks for the app itself, and only while somebody can see it. The server's own answers
+ * all carry this header. The 502 that `tailscale serve` gives without the bot does not.
+ */
+const SCRIPT = `
+const said = document.querySelector("[role=status]");
+let timer, asking = false, tell = false;
+async function ask(tapped) {
+  clearTimeout(timer);
+  // A tap while it asks already gets its answer too, and not a dead button.
+  if (tapped) { tell = true; said.textContent = "Trying"; }
+  if (asking) return;
+  asking = true;
+  let there = false;
+  try {
+    const answer = await fetch(location.pathname, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(10000) });
+    there = answer.status !== 502 || answer.headers.has("Referrer-Policy");
+  } catch {}
+  asking = false;
+  if (there) return location.reload();
+  if (tell) said.textContent = "Still no answer. This page keeps trying.";
+  tell = false;
+  if (!document.hidden) timer = setTimeout(() => ask(false), 4000);
+}
+document.querySelector("button").addEventListener("click", () => ask(true));
+document.addEventListener("visibilitychange", () => (document.hidden ? clearTimeout(timer) : ask(false)));
+addEventListener("online", () => ask(false));
+timer = setTimeout(() => ask(false), 4000);
+`;
+
+async function hashOf(text) {
+  const sum = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(sum)))}'`;
+}
+
+/** Needs nothing else: there is nobody to get it from. */
+async function awayPage({ title, text, then }) {
+  const page = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<title>${title}</title>
+<style>${STYLE}</style>
+</head>
+<body>
+<main>
+<h1>${title}</h1>
+<p>${text}</p>
+<p>${then}</p>
+<button type="button">Try again</button>
+<p role="status"></p>
+</main>
+<script>${SCRIPT}</script>
+</body>
+</html>`;
+  const csp =
+    `default-src 'none'; connect-src 'self'; style-src ${await hashOf(STYLE)}; script-src ${await hashOf(SCRIPT)}; ` +
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+  return new Response(page, {
+    status: 503,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": csp, "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
+async function openApp(request) {
+  let timer;
+  try {
+    const tooLong = new Promise((_, fail) => (timer = setTimeout(() => fail(new Error("No answer")), PATIENCE)));
+    // As it came: one that is made again is no longer the opening of a page.
+    const answer = await Promise.race([fetch(request), tooLong]);
+    if (answer.status !== 502 || answer.headers.has("Referrer-Policy")) return answer;
+    return await awayPage(BOT_AWAY);
+  } catch {
+    return await awayPage(PC_AWAY);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The app has one page, and what is open in it stands after the `#`. */
+const opensApp = ({ method, mode, url }) =>
+  method === "GET" && mode === "navigate" && url.replace(/[?#].*$/, "") === here("");
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method === "POST" && request.url === here("share")) event.respondWith(takeShared(request));
+  else if (opensApp(request)) event.respondWith(openApp(request));
 });

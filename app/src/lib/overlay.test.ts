@@ -10,7 +10,7 @@ const thread = (id: string, state: ThreadState, parent: ThreadSummary["parent"] 
   id, title: `Thread ${id}`, repo: "harbor", state, last_line: "", last_activity_at: NOW, pinned: false, pinned_at: null, target: `q-${id}`, parent,
 });
 const asks = (threadId: string, since: number | null = SENT - 60, kind = "your_turn"): WaitingItem => ({
-  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, target: threadId && `q-${threadId}`, hidden: false, actions: [], about: [], stamp: null, busy: false,
+  kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "", since, back_at: null, target: threadId && `q-${threadId}`, hidden: false, actions: [], about: [], stamp: null, busy: false, opens: null, count: 1,
 });
 const page = (some: Partial<ActiveSessions> = {}): ActiveSessions => ({ generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [], outcomes: [], ...some });
 const send = (threadId: string, at: number | null = SENT): OnItsWay => ({ threadId, title: `Thread ${threadId}`, repo: "harbor", at });

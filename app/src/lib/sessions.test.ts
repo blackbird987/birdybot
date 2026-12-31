@@ -19,7 +19,7 @@ const child = (id: string, round: number | null, state?: ThreadState, repo = "ha
 };
 const waits = (threadId: string | null, kind: string, ago = 60): WaitingItem => ({
   kind, key: `${kind}:${threadId}`, repo: "harbor", thread_id: threadId, title: `Thread ${threadId}`, detail: "",
-  since: NOW - ago, back_at: null, target: null, hidden: false, actions: [], about: [], stamp: null, busy: false,
+  since: NOW - ago, back_at: null, target: null, hidden: false, actions: [], about: [], stamp: null, busy: false, opens: null, count: 1,
 });
 const runs = (threadId: string, ago = 60, headline = ""): LiveSession => ({
   instance_id: `q-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, headline, activity: "",
@@ -37,11 +37,11 @@ const family = (active: ThreadSummary[], done: FamilySummary["done"] = []): Fami
 };
 const NOTHING: ActiveSessions = { generated_at: NOW, waiting: [], running: [], resting: [], snoozed: [], families: [], outcomes: [] };
 const group = (some: Partial<ActiveSessions>, threads?: ThreadSummary[]) => {
-  const { inbox, working, resting, pinned, notices } = groupSessions({ ...NOTHING, ...some }, threads);
+  const { inbox, working, resting, pinned, bot, notices } = groupSessions({ ...NOTHING, ...some }, threads);
   const keys = (entries: Entry[]) => entries.map((e) => e.key);
-  return { inbox: keys(inbox), working: keys(working), resting: keys(resting), pinned: keys(pinned), notices: notices.map((item) => item.key) };
+  return { inbox: keys(inbox), working: keys(working), resting: keys(resting), pinned: keys(pinned), bot: bot.map((item) => item.key), notices: notices.map((item) => item.key) };
 };
-const NONE = { inbox: [], working: [], resting: [], pinned: [], notices: [] };
+const NONE = { inbox: [], working: [], resting: [], pinned: [], bot: [], notices: [] };
 /** Wakes by itself. */
 const rests = (threadId: string, until: number | null = NOW + 3600, more: Partial<RestingItem> = {}): RestingItem => ({
   id: `w-${threadId}`, thread_id: threadId, repo: "harbor", title: `Thread ${threadId}`, why: "wake", what: "", since: NOW - 60, until, count: 0, can: [], ...more,
@@ -81,7 +81,14 @@ describe("which group a session is in", () => {
   });
   it("what is not a session has its own line, and does not get too old", () => {
     const waiting = [waits(null, "update_ready", 9 * 86_400), waits(null, "deploy"), waits("7", "account"), waits(null, "question")];
-    expect(group({ waiting })).toEqual({ ...NONE, notices: ["update_ready:null", "deploy:null", "account:7", "question:null"] });
+    expect(group({ waiting })).toEqual({ ...NONE, bot: ["account:7"], notices: ["update_ready:null", "deploy:null", "question:null"] });
+  });
+  it("what the bot has to say itself stands together: what asks first, then the newest, and never too old", () => {
+    const waiting = [
+      waits(null, "notice_news", 5), waits("7", "notice_wrong", 9 * 86_400), waits("8", "notice_wrong", 60), waits(null, "notice_ask", 500), waits("9", "account", 900),
+    ];
+    // One that belongs to a session does not put that session in the inbox.
+    expect(group({ waiting })).toEqual({ ...NONE, bot: ["account:9", "notice_ask:null", "notice_wrong:8", "notice_wrong:7", "notice_news:null"] });
   });
   it("one that goes on by itself, the first to do so first", () => {
     const resting = [rests("7", null), rests("8", NOW + 900), rests("9", NOW + 60)];

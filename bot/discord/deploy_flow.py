@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from pathlib import Path
+import time
 from typing import TYPE_CHECKING
 
 import discord
@@ -19,6 +19,8 @@ from bot import config as bot_config
 from bot.claude import sandbox
 from bot.claude.runner import missing_predecessor_release
 from bot.discord.taps import Tap
+from bot.engine import notices
+from bot.engine.deploy import LastRun, what_runs
 from bot.platform.redact import redact_secrets
 
 if TYPE_CHECKING:
@@ -36,8 +38,18 @@ _deploy_status_msgs: dict[str, int] = {}  # repo_name → message_id
 _deploying: set[str] = set()
 
 
+# How the last one of each repo went, whoever started it. In memory: a failure is
+# also a notice, and that one is kept.
+_last: dict[str, LastRun] = {}
+OUTPUT_CHARS = 1500
+
+
 def deploying() -> frozenset[str]:
     return frozenset(_deploying)
+
+
+def last_runs() -> dict[str, LastRun]:
+    return dict(_last)
 
 
 class DeployStatus:
@@ -132,34 +144,32 @@ async def _start_deploy_status(
     return DeployStatus(channel, msg, repo_name, store=store)
 
 
-async def approve_deploy(bot: ClaudeBot, repo_name: str, *, command: str | None = None) -> Tap:
+_CHANGED = "The deploy command changed. Look at it again."
+
+
+async def approve_deploy(bot: ClaudeBot, repo_name: str, *, shown: tuple[str, str] | None = None) -> Tap:
     """Approve a file-sourced deploy config, so the repo can be deployed.
 
-    ``command`` is what the one who approves was shown. The file can change while
-    they look at it, and then it is not what they said yes to.
+    ``shown`` is what the one who approves has read, see ``what_runs``. The file can
+    change while they look at it, and then it is not what they said yes to.
     """
     config = bot._store.get_deploy_config(repo_name)
     if not config:
         return Tap("stale", "No deploy config found.")
-    shown = deploy_command(config)
-    fingerprint = None
     repo_path = bot._store.list_repos().get(repo_name)
+    now = what_runs(config, repo_path or "")
+    fingerprint = None
     if repo_path and sandbox.is_sandboxed(bot._store, repo_path):
         fingerprint = await asyncio.to_thread(sandbox.deploy_fingerprint, repo_path, config)
         config = bot._store.get_deploy_config(repo_name) or {}
-    if deploy_command(config) != shown or (command is not None and command != shown):
-        return Tap("stale", "The deploy command changed. Look at it again.")
+    if what_runs(config, repo_path or "") != now or shown not in (None, now):
+        return Tap("stale", _CHANGED)
     config["approved"] = True
     if fingerprint is not None:
         config["approved_fingerprint"] = fingerprint
     bot._store.set_deploy_config(repo_name, config)
     asyncio.create_task(bot._forums.refresh_control_room(repo_name))
-    return Tap("done", f"Deploy approved for **{repo_name}**: `{shown}`")
-
-
-def deploy_command(config: dict) -> str:
-    """What runs, as it is shown to whoever approves it."""
-    return str(config.get("command") or "self")
+    return Tap("done", f"Deploy approved for **{repo_name}**: `{now[0]}`")
 
 
 async def _handle_approve_deploy(
@@ -171,6 +181,34 @@ async def _handle_approve_deploy(
 
 
 async def execute_deploy(
+    bot: ClaudeBot,
+    repo_name: str,
+    deploy_config: dict,
+    *,
+    status_callback=None,
+) -> tuple[bool, str, str]:
+    """``_run_deploy``, and what stays of it: how it went, and for a failure the
+    owner's notice, which stands until a good one. What a command prints can hold
+    a key, so it is redacted here, before anything is cut."""
+    success, output, error = await _run_deploy(
+        bot, repo_name, deploy_config, status_callback=status_callback)
+    output, error = redact_secrets(output).strip("\n"), redact_secrets(error)
+    _note_last(bot, repo_name, success, error, output)
+    return success, output[:OUTPUT_CHARS], error
+
+
+def _note_last(bot: ClaudeBot, repo_name: str, ok: bool, error: str, output: str) -> None:
+    """How it went, for the project's page and as a notice, so the two never say
+    something else. ``error`` and ``output`` are redacted."""
+    # The end, because that is where it says what went wrong.
+    _last[repo_name] = LastRun(ok, error, output[-OUTPUT_CHARS:], time.time())
+    if ok:
+        notices.clear(bot._store, "deploy_failed", repo_name)
+    else:
+        notices.keep(bot._store, "deploy_failed", repo_name, error, name=repo_name, repo=repo_name)
+
+
+async def _run_deploy(
     bot: ClaudeBot,
     repo_name: str,
     deploy_config: dict,
@@ -189,14 +227,7 @@ async def execute_deploy(
     if not repo_path:
         return False, "", f"Repo `{repo_name}` not found"
 
-    raw_cwd = deploy_config.get("cwd")
-    if raw_cwd:
-        cwd_path = Path(raw_cwd)
-        if not cwd_path.is_absolute():
-            cwd_path = Path(repo_path) / cwd_path
-        cwd = str(cwd_path.resolve())
-    else:
-        cwd = repo_path
+    _, cwd = what_runs(deploy_config, repo_path)
 
     async def _status(msg: str) -> None:
         if status_callback:
@@ -214,7 +245,7 @@ async def execute_deploy(
             return False, "", (
                 f"Deploy refused: **{repo_name}** is sandboxed and its deploy command or "
                 "script changed since you approved it. Read the change, then approve it "
-                "again in the Control Room."
+                "again on the project's page in the app or in the Control Room."
             )
 
     # Release containment gate. This runs before the push, not after: the
@@ -276,7 +307,7 @@ async def execute_deploy(
         raw_timeout = deploy_config.get("timeout", 600)
         deploy_timeout = max(10, min(int(raw_timeout), 3600)) if isinstance(raw_timeout, (int, float)) else 600
         stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=deploy_timeout)
-        output = stdout.decode(errors="replace")[:1500]
+        output = stdout.decode(errors="replace")
 
         if proc.returncode == 0:
             if ds:
@@ -298,7 +329,7 @@ async def execute_deploy(
                 for line in reversed(output.strip().splitlines()):
                     line = line.strip()
                     if line and not line.startswith("---"):
-                        err_summary = line[:200]
+                        err_summary = redact_secrets(line)[:200]
                         break
             err_summary = err_summary or f"Exit code {proc.returncode}"
             if ds:
@@ -404,6 +435,10 @@ async def _post_deploy_healthcheck(
 
     repo_path = bot._store.list_repos().get(repo_name, "")
 
+    def unwell(what: str, output: str = "") -> None:
+        """The deploy itself worked, and what it put there does not."""
+        _note_last(bot, repo_name, False, redact_secrets(what), redact_secrets(output).strip("\n"))
+
     for cmd in commands:
         try:
             proc = await asyncio.create_subprocess_shell(
@@ -412,9 +447,11 @@ async def _post_deploy_healthcheck(
             )
             stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=30)
             if proc.returncode != 0:
-                error_output = stdout.decode(errors="replace")[:1500]
+                output = stdout.decode(errors="replace")
+                error_output = output[:1500]
                 log.warning("Health check failed for %s: %s (exit %d)",
                             repo_name, cmd, proc.returncode)
+                unwell(f"The check after it failed (exit {proc.returncode}): {cmd}", output)
 
                 if deploy_config.get("auto_fix"):
                     prompt = (
@@ -441,9 +478,11 @@ async def _post_deploy_healthcheck(
                 return False
         except asyncio.TimeoutError:
             log.warning("Health check timed out for %s: %s", repo_name, cmd)
+            unwell(f"The check after it took too long: {cmd}")
             return False
         except Exception:
             log.exception("Health check error for %s: %s", repo_name, cmd)
+            unwell(f"The check after it could not run: {cmd}")
             return False
 
     log.info("All health checks passed for %s", repo_name)
@@ -464,13 +503,18 @@ async def _handle_reboot_repo(
 
 def start_deploy(
     bot: ClaudeBot, repo_name: str, channel: discord.abc.Messageable, channel_id: str,
+    *, shown: tuple[str, str] | None = None,
 ) -> Tap:
     """Reboot or deploy a repo, as its config says. ``channel`` is where the status
-    goes, the repo's Control Room. Claims the repo: ``after`` must be run. It gives
-    whether the deploy worked and what went wrong, or None for a restart."""
+    goes, the repo's Control Room. ``shown`` is what whoever tapped has read, see
+    ``what_runs``: another command by now does not run. Claims the repo: ``after``
+    must be run. It gives whether the deploy worked and what went wrong, or None for
+    a restart."""
     config = bot._store.get_deploy_config(repo_name)
     if not config or not config.get("approved"):
         return Tap("refused", "Deploy not configured or not approved.")
+    if shown is not None and shown != what_runs(config, bot._store.list_repos().get(repo_name) or ""):
+        return Tap("stale", _CHANGED)
     if repo_name in _deploying:
         return Tap("stale", "A deploy of this repo is already running.")
     if config.get("method", "command") == "self":

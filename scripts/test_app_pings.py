@@ -26,6 +26,8 @@ import time
 import traceback
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -47,7 +49,7 @@ from bot.app_server.pings import Pings  # noqa: E402
 from bot.app_server.push import TEXT_BYTES, Pusher, Sent  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
 from bot.discord import orchestrator  # noqa: E402
-from bot.engine import owner_marks, peer_questions, snooze, waiting  # noqa: E402
+from bot.engine import notices, owner_marks, peer_questions, snooze, waiting  # noqa: E402
 from bot.store.records import DeployState  # noqa: E402
 
 NOW = 1_800_000_000.0
@@ -161,6 +163,11 @@ def deploy(s: Stage, _tid: str = "", ref: str = "") -> None:
         boot_ref="a1", current_ref=ref or f"b{int(s.now)}", pending_sessions=["s1"], pending_changes=["Less noise"]))
 
 
+def notice(kind: str) -> Callable[[Stage, str], object]:
+    """One more of these, about something else each time."""
+    return lambda s, tid: s.notice(kind, f"n{s.now}", "It says <b>PRIVATE WORDS</b>.", name="Tides")
+
+
 def account(s: Stage, _tid: str) -> None:
     s.store._account_alerts["/somewhere/main"] = {"reason": "signed_out", "since": iso(s.now)}
 
@@ -203,7 +210,7 @@ KINDS: dict[str, Callable[[Stage, str], object]] = {
     "manual_recovery": lambda s, tid: s.run(tid, "failed", ago=0, manual_recovery_needed=True, manual_recovery_reason="Look first"),
     "ready_to_merge": _built, "open_items": open_items,
     "decided_away": lambda s, tid: answer(s, tid, decided_away=True), "your_turn": answer,
-    "start_pick": start_pick,
+    "start_pick": start_pick, "notice_ask": notice("guest"), "notice_wrong": notice("schedule_failed"), "notice_news": notice("schedule_news"),
     # Late from a quarter of an hour on, and new by the time it had to go.
     "late_wait": lambda s, tid: _wake_anew(s, tid, -20 * MIN),
     "owner_wait": lambda s, tid: (answer(s, tid), _wake_anew(s, tid, 60 * DAY, asks_owner=True)),
@@ -213,7 +220,7 @@ LATER = (10.0, HOUR, 20 * HOUR)   # after the first look
 
 async def test_kinds() -> None:
     print("\nEvery kind: the same while nothing happens, new when something does")
-    known = {kind.name for kind in waiting.KINDS} | {"start_pick", "late_wait", "owner_wait"}
+    known = {kind.name for kind in waiting.KINDS} | {"start_pick", "late_wait", "owner_wait", *waiting.NOTICE_OF.values()}
     check(set(KINDS) == known, "every kind there is, is here", set(KINDS) ^ known)
     for kind, make in (*KINDS.items(), ("account", login_ends)):
         label = "account, its login ends" if make is login_ends else kind
@@ -227,7 +234,7 @@ async def test_kinds() -> None:
             (id_, place), = first.items()
             check(place.newest.item.kind == kind and place.id == (id_ if kind in NOTICES else tid)
                   and (place.thread_id is None) == (kind in NOTICES), "  as what it is", place)
-            check((place.asks is not None) == (place.group != "your_turn"), "  and whether it asks", place)
+            check((place.asks is not None) == (place.group != "your_turn" and kind != "notice_news"), "  and whether it asks", place)
             if kind != "deploy":
                 check(place.newest.at is not None and (place.newest.at <= NOW or make is login_ends), "  since when", place.newest.at)
             same = []
@@ -395,13 +402,15 @@ class Bot:
         self.access = Access(self.folder / "devices.json", clock=lambda: s.now)
         self.pusher = Pusher(self.folder / "key.json", hosts=(service.host,), tls=service.trusts)
         self.ready, self.quiet = True, False
+        self.away: set[str] = set()     # hashes of devices that are off the tailnet
         self.start()
 
     def start(self) -> None:
         """Also a restart: only the files are left."""
         self.s.sources.append(self.s.source())
         self.pings = Pings(self.access, self.s.sources[-1], self.pusher, self.file,
-                           ready=lambda: self.ready, quiet=lambda: self.quiet, clock=lambda: self.s.now)
+                           ready=lambda: self.ready, quiet=lambda: self.quiet, away=lambda device: device in self.away,
+                           clock=lambda: self.s.now)
 
     def phone(self, name: str = "Phone", says: str = "201", pings: str | None = None) -> Phone:
         self.access._tries.clear()
@@ -482,6 +491,8 @@ async def test_each_kind_is_told() -> None:
                 check(ping["to"] == ("#/" if kind in NOTICES else f"#/thread/{tid}") and ping["title"] and ping["sound"] is True
                       and ping["open"] == standing and ping["v"] == 1 and ping["at"] <= s.now, "  it says where, and what stands there", ping)
             check(await bot.go(5 * MIN, 50) == [], "  and no second one")
+            if kind.startswith("notice_"):
+                check("PRIVATE" not in str(sent) and "Tides" in sent[0]["title"], "  whose it is, and never what somebody wrote", sent)
             if kind == "secret_request":
                 check("SHOP_TOKEN" in str(sent), "  with the name of the key", sent)
 
@@ -662,6 +673,8 @@ async def test_many() -> None:
     check("open" not in big and big["places"] == small["places"], "a long list is left out and never cut", big)
     long = pings_mod._fitting(small | {"body": "\U0001f600" * 900})
     check(len(json.dumps(long, ensure_ascii=False, separators=(",", ":")).encode()) <= TEXT_BYTES and long["body"], "and then the text gets shorter")
+    cut = pings_mod._fitting(small | {"body": "\U0001f600" * 900}, pings_mod.TURN_ON)
+    check(push_mod.fits(cut) and cut["body"].endswith("\U0001f600\n" + pings_mod.TURN_ON), "and what the last line says stays", cut["body"][-60:])
 
 
 async def test_sound() -> None:
@@ -877,6 +890,64 @@ async def test_quiet() -> None:
         answer(s, three)
         check(sorted(tags(await bot.go())) == sorted([two, three]), "and by day two are two again")
 
+    async with pinging() as (s, bot, _phone):
+        one, two = (session(s, f"Quay {n}") for n in range(2))
+        await settled(bot)
+        bot.quiet = True
+        for tid in (one, two):
+            answer(s, tid)
+        s.notice("schedule_failed", "a", "It failed.", name="Tides")
+        check(await bot.go(5 * MIN, 50) == [], "something that went wrong waits for the morning")
+        came = [s.notice("device", "d1", "Tablet came in."), s.notice("guest", "g1", "Robin came in.")]
+        sent = await bot.go(5 * MIN, 50)
+        check(sorted(tags(sent)) == sorted(came) and all(p["sound"] for p in sent), "a device or guest that came in does not, each once and by itself", sent)
+        check(await bot.go(HOUR, 50) == [], "and that was it for the night")
+        bot.quiet = False
+        sent = await bot.go()
+        check(tags(sent) == ["inbox"] and sent[0]["title"] == "3 new in the Inbox", "the morning still says what is left", sent)
+        check(await bot.go(3 * MIN) == [], "once")
+
+
+async def test_notices() -> None:
+    print("\nThe same notice again")
+    async with pinging() as (s, bot, _phone):
+        await settled(bot)
+
+        def fails(level: int = 0) -> str:
+            return s.notice("monitor_down", "tides", "No answer.", name="tides", level=level)
+
+        key, sent = "", []
+        for _ in range(100):
+            key = fails()
+            sent += await bot.go(MIN)
+        check(tags(sent) == [key], "a monitor that fails a hundred times is one notice and one ping", tags(sent))
+        with mock.patch.object(notices, "time", SimpleNamespace(time=lambda: s.now)):
+            [one] = notices.read(s.store).values()
+            check(one.count == 100, "which says how often", one)
+            notices.got_it(s.store, key)
+        await bot.go(3 * MIN)
+        fails()
+        check(tags(await bot.go()) == [key], "after Got it the next one is new")
+        # It comes and goes.
+        sent = []
+        for _ in range(10):
+            with mock.patch.object(notices, "time", SimpleNamespace(time=lambda: s.now)):
+                notices.clear(s.store, "monitor_down", "tides")
+            await bot.go(3 * MIN)
+            fails()
+            sent += await bot.go(3 * MIN)
+        check(sent == [], "one that comes and goes does not ping every time", tags(sent))
+        fails(level=2)
+        check(tags(await bot.go()) == [key], "but it does when it got worse")
+
+    async with pinging(pings="asks") as (s, bot, _phone):
+        await settled(bot)
+        s.notice("brake_off", "", "Work goes on.")
+        check(await bot.go() == [], "only what asks: a change is not told")
+        both = [s.notice("schedule_failed", "a", "It failed."), s.notice("protection", "io", "It is off.")]
+        check(sorted(tags(await bot.go(3 * MIN))) == sorted(both), "but what went wrong is, and what asks")
+
+
 
 async def test_refusals() -> None:
     print("\nNobody there")
@@ -948,6 +1019,20 @@ async def test_refusals() -> None:
         check("Other" in [p["for"] for p in sent], "holds up no other", sent)
 
 
+async def test_away() -> None:
+    print("\nA device that is off the tailnet")
+    async with pinging() as (s, bot, phone):
+        other = bot.phone("Tablet")
+        PHONES.append(other)
+        await settled(bot)
+        bot.away = {phone.device.hash}
+        before, tid = len(bot.service.pings), session(s)
+        answer(s, tid)
+        told = {ping["for"]: ping["body"] for ping in await bot.go()}
+        check(told["Phone"] == told["Tablet"] + "\nTurn on Tailscale to open this", "it says what to do, under what it says anyway", told)
+        check({len(ping.body) for ping in bot.service.pings[before:]} == {2151}, "and is as large as every other one")
+
+
 async def test_what_leaves() -> None:
     print("\nWhat leaves the house")
     async with pinging() as (s, bot, _phone):
@@ -976,8 +1061,9 @@ async def test_what_leaves() -> None:
 
 # --- Every test ---------------------------------------------------------------
 
-TESTS = [test_kinds, test_places, test_each_kind_is_told, test_what_is_new, test_no_ping, test_setting, test_many,
-         test_sound, test_settling, test_restarts, test_long_standing, test_quiet, test_refusals, test_what_leaves]
+TESTS = [test_kinds, test_places, test_each_kind_is_told, test_notices, test_what_is_new, test_no_ping, test_setting, test_many,
+         test_sound, test_settling, test_restarts, test_long_standing, test_quiet, test_refusals, test_away,
+         test_what_leaves]
 
 
 def main() -> int:

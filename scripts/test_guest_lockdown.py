@@ -8,11 +8,14 @@ community server -- that an ordinary joiner is never given it.
 """
 import _bootstrap  # noqa: F401  -- relaunches under .venv if deps are missing
 
-import asyncio, os, sys, types
+import asyncio, os, sys, tempfile, types
+from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from bot import config
 from bot.discord.bot import ClaudeBot
+from bot.engine import notices
+from bot.store.state import StateStore
 
 fails = []
 def check(label, got, want):
@@ -41,9 +44,14 @@ class Chan:
     def __init__(self): self.sent = []
     async def send(self, t): self.sent.append(t)
 
+FOLDER = tempfile.TemporaryDirectory(prefix="guest_lockdown_")
+
 class FakeBot:
     _guild_id = 1
-    def __init__(self, chan): self._lobby_channel_id = 99; self._chan = chan
+    def __init__(self, chan):
+        self._lobby_channel_id = 99; self._chan = chan
+        folder = Path(tempfile.mkdtemp(dir=FOLDER.name))
+        self._store = StateStore(folder / "state.json", folder / "results")
     def get_channel(self, cid): return self._chan
     _alert_owner = ClaudeBot._alert_owner
 
@@ -55,16 +63,18 @@ def run(member, roles=(GUEST,)):
     chan = Chan(); bot = FakeBot(chan)
     member.guild.roles = [Role(r) for r in roles]
     asyncio.run(ClaudeBot._apply_guest_role(bot, member, source="join"))
+    chan.kept = [key.split(":")[1] for key in notices.read(bot._store)]
     return member, chan
 
 g = Guild([])
 m, c = run(Member("vinski11", g))
 check("named guest gets the role", m.added, [GUEST])
 check("owner is told", len(c.sent), 1)
+check("...in the app too", c.kept, ["guest"])
 
 m, c = run(Member("SomeGuy", g))
 check("ordinary community joiner untouched", m.added, [])
-check("...and no alert spam", c.sent, [])
+check("...and no alert spam", c.sent + c.kept, [])
 
 m, c = run(Member("Vinski11", g))
 check("username match is case-insensitive", m.added, [GUEST])
@@ -78,9 +88,10 @@ check("idempotent when already held", m.added, [])
 m, c = run(Member("vinski11", g), roles=("Analyst",))
 check("missing role -> not silent", (m.added, len(c.sent)), ([], 1))
 check("...and the alert says they are exposed", "manually" in c.sent[0], True)
+check("...in the app too", c.kept, ["guest_open"])
 
 m, c = run(Member("vinski11", g, boom=True))
-check("assignment failure -> owner warned", (m.added, len(c.sent)), ([], 1))
+check("assignment failure -> owner warned", (m.added, len(c.sent), c.kept), ([], 1, ["guest_open"]))
 
 config.GUEST_AUTO_ROLE_USERS = ()
 m, c = run(Member("vinski11", g))

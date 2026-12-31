@@ -2,6 +2,27 @@
 
 ## [Unreleased]
 
+## v0.102.78, Alerts, deploys and Claude sign-in from the app (2026-12-31)
+
+### Added
+- **When the PC can't be reached, the app says so.** Opening the app or tapping a notification shows a page of the bot's own instead of the browser's error: most likely Tailscale is off on this device, or the PC is off. It keeps trying and opens the same session once there is an answer. When only the bot is away it says that. A page that is already open says the same and keeps what it shows.
+- **A notification says "Turn on Tailscale to open this"** when the phone it goes to is not on Tailscale at that moment.
+- The devices page on an Android phone says how to keep Tailscale on.
+- **What the bot itself has to say is in the app now, and pings.** A schedule that failed or found something, a monitor, an update that failed, a deploy that broke, a session stopped for memory, the weekly brake, a new device or a guest: until now only Discord told you. They stand above the Inbox under "From the bot". Tap one to go where it belongs, "Got it" clears it, and what is over goes by itself.
+- **A new device or a guest that comes in pings during quiet hours too**, on every device you have paired. A device can't clear the notice about itself.
+- **Deploy or restart a project whenever you want, from its page.** It shows the command and where it runs, asks once more, and names a session that is working there. A command you never approved is approved first, and nothing runs when it changed after you saw it. Below it stands how the last one went, with what the command said. The bot itself can't be restarted there yet.
+- **A pairing code from the PC, without Discord.** `python scripts/app_pair.py` on the bot's machine prints the link and the code. Every device that is in already hears of it.
+- **Sign in to a Claude account again from your phone.** "Claude accounts" in the app says whether each one works and why not. "Sign in again" gives a link, you sign in there, and you paste the code it shows. The bot checks that it is the same account before anything changes, and until then the old login stays. The code and the link are kept nowhere. "Check again", "Try it again now" and "Wait with this" are there too.
+- **A deploy that failed, and an auto-fix that has no tries left, stay in the app until you have seen them.** Until now they could go by with only a line in the log. A deploy whose health check fails afterwards counts as failed too.
+
+### Changed
+- "Ignore for 7d" on a Claude account takes it off the lists in Discord too, not only the message in The Ark. After the week it comes back as new.
+- "Refresh" on the Auth panel in Discord looks at the login files again.
+- A login fetched from the other machine is only taken from a message that this bot or the other machine's bot wrote. That needs `PEER_BOT_ID` for the other machine.
+
+### Fixed
+- A new login is written in one step, with rights for the owner only, and the logins of MCP servers in the same file stay.
+
 ## v0.102.77, Answers written for the app, and a fresh start with a summary (2026-12-31)
 
 ### Added

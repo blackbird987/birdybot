@@ -73,11 +73,45 @@
             "string",
             "null"
           ],
-          "description": "Of the command in `about`. Goes back with the action, so nothing else is approved."
+          "description": "Of the command in `about` and its folder. Goes back with the action, so nothing else is approved."
         },
         "busy": {
           "type": "boolean",
           "description": "It is being done, wherever that was started."
+        },
+        "opens": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "thread",
+                    "repo",
+                    "devices",
+                    "accounts"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where it belongs, for what has no `thread_id` and still has a place. `id` is of the thread, the name of the project or a `ClaudeAccount`, and empty for `devices`. Null when it has none."
+        },
+        "count": {
+          "type": "number",
+          "description": "How often it happened since `since`."
         }
       },
       "required": [
@@ -94,7 +128,9 @@
         "actions",
         "about",
         "stamp",
-        "busy"
+        "busy",
+        "opens",
+        "count"
       ],
       "additionalProperties": false,
       "description": "Something that waits on the owner. `kind` is one of `WAITING_KINDS` in `src/lib/waiting.ts`. An unknown one is legal and gets a neutral row."
@@ -109,7 +145,8 @@
         "apply",
         "later",
         "run",
-        "decline"
+        "decline",
+        "got_it"
       ],
       "description": "Something that waits for the owner without being a session."
     },
@@ -123,10 +160,12 @@
             "project",
             "reason",
             "command",
+            "folder",
             "changes",
             "last_try",
             "commits",
-            "question"
+            "question",
+            "working"
           ]
         },
         "lines": {
@@ -134,7 +173,7 @@
           "items": {
             "type": "string"
           },
-          "description": "At least one, in the words of whoever wrote it. A `command` of only `self` means that the bot restarts itself."
+          "description": "At least one, in the words of whoever wrote it. A `command` of only `self` means that the bot restarts itself. `folder` is only there when it is not the project's own, and `working` names the sessions a deploy does not wait for."
         }
       },
       "required": [
@@ -252,11 +291,45 @@
             "string",
             "null"
           ],
-          "description": "Of the command in `about`. Goes back with the action, so nothing else is approved."
+          "description": "Of the command in `about` and its folder. Goes back with the action, so nothing else is approved."
         },
         "busy": {
           "type": "boolean",
           "description": "It is being done, wherever that was started."
+        },
+        "opens": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "enum": [
+                    "thread",
+                    "repo",
+                    "devices",
+                    "accounts"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "to",
+                "id"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where it belongs, for what has no `thread_id` and still has a place. `id` is of the thread, the name of the project or a `ClaudeAccount`, and empty for `devices`. Null when it has none."
+        },
+        "count": {
+          "type": "number",
+          "description": "How often it happened since `since`."
         },
         "until": {
           "type": "number"
@@ -271,10 +344,12 @@
         "actions",
         "back_at",
         "busy",
+        "count",
         "detail",
         "hidden",
         "key",
         "kind",
+        "opens",
         "repo",
         "since",
         "stamp",
@@ -1191,6 +1266,75 @@
       "additionalProperties": false,
       "description": "A branch with work in it, or one that was merged."
     },
+    "ProjectDeploy": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/WaitingItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What can be done about it now, with the command. Null when a deploy waits, for then it is offered in `waiting` and only there, and for the bot's own project."
+        },
+        "bot": {
+          "type": "boolean",
+          "description": "This is the bot itself. It is not restarted from here."
+        },
+        "label": {
+          "type": "string",
+          "description": "What the project calls it: \"Deploy\", \"Restart\"."
+        },
+        "last": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "ok": {
+                  "type": "boolean"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What went wrong. Empty when nothing did."
+                },
+                "output": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The end of what the command said."
+                },
+                "at": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "ok",
+                "text",
+                "output",
+                "at"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the last one went, for a day."
+        }
+      },
+      "required": [
+        "item",
+        "bot",
+        "label",
+        "last"
+      ],
+      "additionalProperties": false,
+      "description": "How a project goes out, whenever the owner wants it."
+    },
     "RepoResponse": {
       "type": "object",
       "properties": {
@@ -1284,6 +1428,17 @@
           },
           "description": "Newest first."
         },
+        "deploy": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProjectDeploy"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Null when the bot has no command for it."
+        },
         "live_page": {
           "anyOf": [
             {
@@ -1335,6 +1490,7 @@
       "required": [
         "archive",
         "branches",
+        "deploy",
         "families",
         "files",
         "generated_at",
@@ -1349,8 +1505,7 @@
         "voice",
         "waiting"
       ],
-      "additionalProperties": false,
-      "description": "One project. `families` holds those whose parent lives here, with their members in other projects. A member of a family from elsewhere is a session like any other, and its `parent` says where it came from."
+      "additionalProperties": false
     },
     "ThreadRequest": {
       "anyOf": [
@@ -5092,7 +5247,7 @@
             "string",
             "null"
           ],
-          "description": "What the device that made its code was called. Null for a code from Discord."
+          "description": "What the device that made its code was called. Null for a code from Discord or from the bot's PC."
         },
         "added": {
           "type": "array",
@@ -5223,6 +5378,201 @@
         "gone"
       ],
       "additionalProperties": false
+    },
+    "AccountAction": {
+      "type": "string",
+      "enum": [
+        "check",
+        "retry",
+        "wait",
+        "sign_in"
+      ],
+      "description": "What can be done about a Claude account: `check` looks again whether it works, `retry` lets the next task try it, `wait` is quiet about it for a week, and `sign_in` starts a `SignIn`."
+    },
+    "ClaudeAccount": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{12}$"
+        },
+        "label": {
+          "type": "string",
+          "description": "What the bot calls it. Not its address."
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "works",
+            "limit",
+            "out"
+          ],
+          "description": "`limit` waits for its plan and comes back by itself, `out` is not used until something is done."
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why it is out, as a part of a sentence."
+        },
+        "since": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "Since when it is out."
+        },
+        "until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When its limit is over."
+        },
+        "ends": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "When its login ends, as far as the bot knows."
+        },
+        "waits_until": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "The owner said to wait with it, until then."
+        },
+        "can": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AccountAction"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "state",
+        "text",
+        "since",
+        "until",
+        "ends",
+        "waits_until",
+        "can"
+      ],
+      "additionalProperties": false,
+      "description": "One of the Claude accounts the bot works with."
+    },
+    "SignIn": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16}$"
+        },
+        "account": {
+          "type": "string",
+          "description": "Of the `ClaudeAccount`."
+        },
+        "step": {
+          "type": "string",
+          "enum": [
+            "starting",
+            "code",
+            "checking",
+            "saving",
+            "done",
+            "failed"
+          ]
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Only in step `code`."
+        },
+        "text": {
+          "type": "string",
+          "description": "How it ended. Empty before that."
+        },
+        "until": {
+          "type": "number",
+          "description": "When it stops by itself."
+        }
+      },
+      "required": [
+        "id",
+        "account",
+        "step",
+        "link",
+        "text",
+        "until"
+      ],
+      "additionalProperties": false,
+      "description": "A login that goes on, or how the last one ended. `code` waits for the code that the page at `link` shows. The app may keep neither: both open the account."
+    },
+    "AccountsResponse": {
+      "type": "object",
+      "properties": {
+        "accounts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ClaudeAccount"
+          }
+        },
+        "sign_in": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SignIn"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "why_not": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Why nobody can sign in from the app with this bot."
+        }
+      },
+      "required": [
+        "accounts",
+        "sign_in",
+        "why_not"
+      ],
+      "additionalProperties": false,
+      "description": "What `GET accounts` and everything done there answer."
+    },
+    "AccountActionRequest": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/definitions/AccountAction"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "additionalProperties": false
+    },
+    "SignInCodeRequest": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "additionalProperties": false,
+      "description": "`stale` when that login does not wait for a code."
     },
     "PushKeyResponse": {
       "type": "object",

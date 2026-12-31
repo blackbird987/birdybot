@@ -1,4 +1,4 @@
-import type { ItemFact, Outcome, RestingItem, SnoozedItem, WaitingItem } from "../contract";
+import type { ItemFact, Outcome, ProjectDeploy, RestingItem, SnoozedItem, WaitingItem } from "../contract";
 import { daysAgo, fakeId, hoursAgo, minutesAgo, NOW } from "./build";
 import { MOSS_PAGES } from "./families";
 
@@ -51,12 +51,18 @@ const rows: Row[] = [
   ["owner_wait", "kettle", "Parts for the new lid", "Tell me when the parts are in", hoursAgo(3)],
   ["deploy", "paper-lantern", "Shop pages", "1 commit since the last one", minutesAgo(25)],
   ["deploy", "tide-tables", "Tide pages", "2 commits since the last one", minutesAgo(5)],
+  ["notice_ask", null, "A new device can open your app", "Kitchen tablet came in with a code from Phone. If that was not you, forget it under Devices and apps, and Phone as well.", minutesAgo(16)],
+  ["notice_wrong", "tide-tables", "A schedule failed: Tides of the week", "The page with the figures did not load.", hoursAgo(9)],
+  ["notice_wrong", null, "A monitor gets no data: Buoy 4", "No answer from the buoy.", hoursAgo(2)],
+  ["notice_news", null, "The bot was away", "3 minutes, from 14:02. Everything that was running went on by itself.", hoursAgo(5)],
 ];
 
-type Doing = Pick<WaitingItem, "actions" | "about" | "stamp" | "busy">;
+type Doing = Pick<WaitingItem, "actions" | "about" | "stamp" | "busy" | "opens" | "count">;
 const fact = (what: ItemFact["what"], ...lines: string[]): ItemFact => ({ what, lines });
 const does = (actions: WaitingItem["actions"], about: ItemFact[], stamp: string | null = null, busy = false): Doing =>
-  ({ actions, about, stamp, busy });
+  ({ actions, about, stamp, busy, opens: null, count: 1 });
+/** Something that the bot says itself. */
+const says = (at: number, opens: WaitingItem["opens"] = null, count = 1): Doing => ({ ...does(["got_it"], [], `${at}`), opens, count });
 const NOTHING_HERE = does([], []);
 
 /** What can be done about them from here, by their place in `rows`. */
@@ -73,9 +79,38 @@ const doing: { [n: number]: Doing } = {
     fact("last_try", "Error: the shop did not answer within 30 seconds"),
   ], "b8e2a45d90c17f63"),
   44: does([], [fact("command", "./publish-tides.sh"), fact("changes", "Moon phase on the chart", "Larger numbers")], "03c9d7e6f2a81b54", true),
+  45: says(45, { to: "devices", id: "" }),
+  46: says(46, { to: "repo", id: "tide-tables" }),
+  47: says(47, null, 12),
+  48: says(48),
 };
 
-const NO_THREAD = new Set(["update_ready", "account", "deploy", "peer_run_once"]);
+/** A deploy that nothing waits for, as a project's own page has it. */
+const whenever = (repo: string, label: string, act: WaitingItem["actions"][number], about: ItemFact[], stamp: string): WaitingItem => ({
+  ...does([act], about, stamp),
+  kind: "deploy", key: `deploy:${repo}:`, repo, thread_id: null, title: label, detail: "", since: null, back_at: null, target: null, hidden: false,
+});
+
+/** How each project goes out. One that is not in here has no command for it. */
+export const deploys: { [repo: string]: ProjectDeploy } = {
+  kettle: {
+    bot: false, label: "Restart",
+    item: whenever("kettle", "Restart", "deploy", [
+      fact("command", "make firmware && systemctl --user restart kettle-hub"), fact("folder", "~/kettle/hub"),
+      fact("working", "Boil curve per litre", "Quieter lid"),
+    ], "2f7b90c4d1e8a635"),
+    last: { ok: true, text: "", output: ["Built hub 2.4.1", "Restarted kettle-hub"], at: hoursAgo(5) },
+  },
+  "copper-fox": {
+    bot: false, label: "Deploy",
+    item: whenever("copper-fox", "Deploy", "approve", [fact("command", "./put-online.sh --all-maps")], "90ad3e5c7b1f2468"),
+    last: { ok: false, text: "exit 1: no space left for the winter maps", output: ["Copying 412 maps", "exit 1: no space left for the winter maps"], at: hoursAgo(2) },
+  },
+  harbor: { bot: false, label: "Deploy", item: null, last: null },
+  "orchard-cam": { bot: true, label: "Restart", item: null, last: null },
+};
+
+const NO_THREAD = new Set(["update_ready", "account", "deploy", "peer_run_once", "notice_ask", "notice_wrong", "notice_news"]);
 
 /** What waits on the made-up owner: every known kind, and one that is not. */
 export const waiting: WaitingItem[] = rows.map(([kind, repo, title, detail, since], n) => ({

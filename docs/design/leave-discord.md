@@ -288,7 +288,8 @@ Done when: scripted runs show interrupt, wait, change, cancel and both orders of
 
 ## Build 5. Answers written for the app, and answering in fewer taps
 
-Status: built 2026-12-31, all seven points and the fix for a spawn wave that was released early.
+Status: built 2026-12-31 (v0.102.77), live since 2026-12-31 06:11, all seven points and the fix for a spawn wave that
+was released early.
 
 Why: of 614 typed messages in a week 142 were five words or fewer, 49 of them a plain "go" or "yes".
 1. **A suggested reply**, grey in the empty message field. One tap puts it in, it can be changed, and it is never sent by
@@ -356,17 +357,43 @@ order. A build that would not move that number can wait.
 
 ## Build 6. What only Discord tells the owner, or lets them fix
 
-1. Alerts that only exist in Discord become notices in the app and ping: failed or changed schedule, update failed, back
+Status: built 2026-12-31, all five points.
+
+1. **When the PC can't be reached, the app says so.** A ping comes in through the browser's push service, also when the
+   phone is not on the tailnet, and then nothing behind it opens and nothing says why. That looks like a broken app, and it
+   sends the owner back to Discord. So: a page of our own instead of the browser's, the same words in the open app, one
+   line in a ping for a device that is off the tailnet, and a word on how a phone keeps Tailscale on.
+2. Alerts that only exist in Discord become notices in the app and ping: failed or changed schedule, update failed, back
    after out-of-memory, monitor alert, protection missing, weekly brake, auto-fix held, undeliverable report, log finding,
    login of an account, new device, guest joined. They do not share one way out today (`NotificationService` covers a part;
    `account_alerts`, `resource_alerts` and `autonomy` post by themselves), so: list every sender, one function they all
-   call. Stored briefly, "Got it" clears one.
-2. Sign in to a Claude account again from the app (the Auth panel).
+   call. Stored briefly, "Got it" clears one. Which there are, and which ping: `needs-you.md`, "Notices".
 3. Deploy or restart a project whenever the owner wants, not only when one waits for approval.
 4. A pairing code from the PC, without Discord. A paired device can already make one (`web.add_device`); only the PC road is
    new. Every paired device is told.
+5. Sign in to a Claude account again from the app (the Auth panel).
 
 Done when: every sender in the list reaches the app in a test; a login is walked through with a scripted CLI.
+
+**As built (31 December), where it differs from the above:**
+- **The Inbox keeps its name.** "From the bot" stands above it, and the word "Inbox" shows as a heading only then.
+- **Only the app hears** that the bot was away without being asked to restart, and that an auto-fix has no tries left. Discord
+  has cards that say the same.
+- **What flaps pings once in six hours.** A state that ends and comes back within that time keeps its old moment.
+- A failed schedule has no "Run again" yet: nothing starts one in one call. It comes with the schedules (Build 7).
+- Reading `/app devices` in Discord counts as having seen the notices about codes and devices.
+- **A deploy that waits stays at the top of the project's page.** The part "Deploy" further down only points to it.
+- How the last deploy went is kept in memory, for a day. After a restart only the notice of a failed one is left.
+- The bot's own project has no restart there. "Restart when idle" is in Build 7.
+- **The code from the PC needs the running bot.** `scripts/app_pair.py` asks it over a socket that only the same user reaches,
+  and nobody in a sandbox. A session without a sandbox is that same user, so every device hears of every code.
+- **No copy of the old login is kept "until the new one has answered once".** The new one proves itself first, in a folder of
+  its own, and only then takes the place of the old one. A copy could be dead by then, and putting it back would look like
+  a new login (`multi-account.md`, "Signing in from the app").
+- **Fetching a login from the other machine is not in the app**: its message does not say whose login it is. In Discord it
+  now takes only messages that a bot of ours wrote.
+- "Wait with this" on an account takes it off the lists in Discord too, for a week.
+- Giving the real CLI a code was never tried, only a stand-in. The first real sign-in from the phone is the test.
 
 ## Build 7. Projects and settings
 

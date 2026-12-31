@@ -7,7 +7,7 @@ apps to install for Android and the Linux desktop, which are in `shells/`
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
-Discord lets the first device in, and any device that is in lets in the next. What the
+Discord or `python scripts/app_pair.py` at the bot's machine lets the first device in, and any device that is in lets in the next. What the
 owner does with a button in Discord can be done here, and no screen links to Discord. What
 a device may do, and what that means for a lost phone, is in "The two doors for a button"
 of the server's note. What is not here is in its "Known limits". The rules for colour,
@@ -76,13 +76,15 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   before it is sent, `files.ts` says whether the bot can read a file, by the list the bot gives,
   `kept.ts` holds all three in the browser until they are, `overlay.ts` shows a
   session you just wrote to as working before the bot does, `refused.ts` says why
-  something was not sent, `settings.ts` puts mode, effort and model in the order they are
+  something was not sent, `reach.ts` whether it is the PC or the bot that does not answer, `settings.ts` puts mode, effort and model in the order they are
   shown in (what there is to choose comes from the bot),
   `later.ts` when "tonight" is, `next.ts` finds what comes next in the inbox, `several.ts`
   names the sessions that stayed, `picking.ts` picks rows and tells holding one from scrolling, `shell.ts` knows whether the page runs in an installed app and makes the link that opens it, `install.ts` keeps Chrome's offer to install the
   page until somebody taps the button, `newest.ts` says what in a session is worth coming
   back for, `gallery.ts` which pictures go together and what each one is called, `sent-files.ts` how a file is saved and where that works, `zoom.ts`
   how an open picture sits on the screen, `version.ts` sees that the bot has a newer app,
+  `waiting.ts` has the icon and colour of what waits outside a session, with what the bot itself has to say
+  (`components/from-bot.tsx`),
   `notifications.ts` starts the worker, turns pings on
   and off, chooses which ones and says what is true about them on this device, `shown.ts` takes a
   notification away once it is dealt with, `worker.ts` reads what the worker wrote
@@ -103,7 +105,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `later.tsx` the menu to put a session off, `not-sent.tsx` what did not get out,
   `entries.tsx` the list itself and the thin lines above it, `sidebar.tsx` that list next to
   a page on a computer. `projects.tsx` the projects on home, which open in their place, and
-  `tabs.tsx` the switch above a page with sides. `picking.tsx` is the bar and the button for
+  `tabs.tsx` the switch above a page with sides, `part.tsx` a part of a settings page and what came of a tap in it. `picking.tsx` is the bar and the button for
   picking several. `sheet.tsx` is what slides up from the bottom, for every menu here,
   `settings.tsx` mode, effort and model, `new-session.tsx` the way to a new session with
   the list of projects. `live/` draws the Live
@@ -112,15 +114,15 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
   (`live.tsx`), starting a session, from there or about nothing yet (`ask.tsx`), thread,
-  pairing (`pair.tsx`), devices and apps with the notifications (`devices.tsx`), and what
+  pairing (`pair.tsx`), devices and apps with the notifications (`devices.tsx`), the Claude accounts and signing in to one (`accounts.tsx`), and what
   another app shared (`share.tsx`).
 - `src/icon.svg`: the icon, also of the desktop app. Android has its own copy as a drawable,
   and `scripts/test_shells.py` compares the two.
 - `public/`: what Chrome installs the page with, copied into a build as it is.
   `app.webmanifest` has the name, the colours and the four icons. The icons are made from
   `src/icon.svg`, see "The icons" below. `worker.js` is there too: it runs in the browser
-  next to the pages, for a ping, a tap on one and what another app shares, and never
-  answers for a page or a file. It is plain JavaScript that no build step touches, and
+  next to the pages, for a ping, a tap on one, what another app shares, and a page that says
+  the PC can't be reached. It never answers for a page or a file that the server answers for. It is plain JavaScript that no build step touches, and
   `src/worker.test.ts` runs it as it is.
 - `src/index.css`: the colours, sizes and fonts. Both fonts are bundled.
 

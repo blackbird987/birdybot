@@ -12,6 +12,7 @@ that shows these pages has a note of its own (`shells.md`).
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
 - `access.py`: pairing codes and paired devices.
+- `pc_door.py`: a pairing code for the owner at this machine, over a Unix socket.
 - `web.py`: the HTTP side, headers and errors.
 - `capture.py`: copies the bot's state on the event loop.
 - `source.py`: makes one shared `World` from it in a worker.
@@ -53,6 +54,8 @@ a device that is on the tailnet and tap Connect. Every next one can also come fr
 device that is in already: **Devices and apps**, at the bottom of home, gives the same
 link and code, lists what is paired, forgets one, installs the page from Chrome and
 hands out the Android app.
+At the bot's machine `python scripts/app_pair.py` asks the running bot for a code, also for the
+first device, and needs no Discord.
 In Discord `/app devices` and `/app forget` do the last two, also when no device is left.
 All three commands are owner-only and only the owner sees the answer.
 `APP_PORT` in `.env` moves the port (8082), `0` turns the app off.
@@ -65,7 +68,7 @@ All three commands are owner-only and only the owner sees the answer.
    by default, which is all of the unit's `TimeoutStopSec`, so the timeout here
    is about 2 s.
 2. **It listens only while somebody could use it**: a device is paired or a code
-   is open. A bot whose owner never ran `/app pair` opens nothing, and that
+   is open. A bot whose owner never asked for a code opens no port, and that
    includes the second machine.
 3. **Only on this machine's tailnet addresses and on 127.0.0.1, never 0.0.0.0.** The
    answer of `tailscale ip` is checked against Tailscale's ranges before anything
@@ -396,9 +399,20 @@ What each one may do:
   project and the reason. Allow gives that project the stored key, as in Discord. **The
   value is never in an answer, a log line or an event.** A new key cannot be typed in here.
 - **Approve, Deploy**: the whole command is in the item with its line ends, and `stamp`
-  is a hash of it. A tap without the stamp of the command as it is now is `stale`, so
-  nobody approves a command they did not see. Approving does not deploy. One deploy per
-  project at a time, whoever started it.
+  is a hash of it and of the folder it runs in (`deploy.what_runs`). A tap without the stamp of
+  the command as it is now is `stale`, so nobody approves a command they did not see. The tap is
+  compared once more in `deploy_flow` itself, with no await before the project is claimed.
+  Approving does not deploy. One deploy per project at a time, whoever started it.
+- **Deploy or restart whenever** (`deploy` in a project's answer): the same item, under the key
+  `deploy:<repo>:` with nothing after the last colon, when no merged work waits. When some does,
+  that item is the only offer and the project's page points to it, so there is never a second
+  button with its own busy state. The item names the sessions that work in the project, because a
+  deploy does not wait for them. How the last one went is there for a day, with the end of what the
+  command said, redacted before it is cut, in memory only. A failed one is a notice too
+  (`needs-you.md`) and stands until a good one. A deploy whose own check fails afterwards
+  counts as failed in both places.
+  **The bot's own project has no such button, and the server refuses it**: its restart goes on
+  after five minutes whatever runs. That comes with the settings.
 - **Update, Later** (an update of the bot): lands the commit that was shown
   (`peer-link.md`). When the bot has to restart, for this or for its own deploy, the item
   stays `busy`, for at most 5 minutes: whoever comes up answers for itself.
@@ -411,7 +425,7 @@ Whoever holds the owner's phone unlocked can do everything above: read all sessi
 them to do anything, merge, approve a deploy command and start it, give a project a key
 the bot has stored, and update the bot. The app asks to confirm the ones that cannot be
 taken back, and that is there against a slip, not against a person. They cannot see
-the value of a key, or log in a Claude account. They can turn on pings for that phone, choose
+the value of a key. They can turn on pings for that phone, choose
 which ones, and send it a test, five times in five minutes. That makes the bot call a push
 service, but only one it knows, and never an address in the house. **A phone that is locked can
 show something too**: a ping has the project, the title of the session and its first line, and
@@ -419,6 +433,9 @@ whether the lock screen shows those is a setting of the phone. **The answer is t
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
 Each new button is a decision about this paragraph, so it changes with it:
 
+- **Deploy or restart whenever** (2026-12-31): they could run a project's command at any moment
+  and as often as they like, not only when merged work waits. They cannot change the command
+  there. But a session they start can change a script it calls, and that was so before.
 - **Close, also many at once** (2026-12-30): they could empty the owner's list in one go, up
   to 400 sessions. Nothing is lost by it: a closed session is in the archive of its project,
   its work is untouched, one with a branch stays open, Undo works for a minute, and a word
@@ -457,6 +474,16 @@ Each new button is a decision about this paragraph, so it changes with it:
   summary. Only when it is nearly full and nothing of it is still to come, and until the next
   message "Go on in the old one" undoes it. After that the old conversation is still there to
   read, but the session no longer knows it.
+- **Sign in to a Claude account again** (2026-12-31): the heaviest one here. They could renew the login
+  of an account, but only with a login of that same account: the page of Claude asks who they are, and
+  the bot refuses any other account. So a phone where the browser is still signed in to Claude is
+  enough, and that phone could do the same on Claude's own page. They can't see the login that is there,
+  take it away or put another account in its place. What they can do is start one again and again: one
+  at a time, and nothing changes until one is proven. "Wait with this" could keep an account that is out
+  off the owner's list for a week.
+- **"Got it" on a notice** (2026-12-31): they could clear a warning before the owner sees it. A
+  state that still holds is back at the next look, the log and Discord keep the rest, and a device
+  can't clear the notice about itself or about one it let in.
 - **This got past everything** (2026-12-30): they could spoil a count that only says how well
   the checks work. Nothing acts on it by itself.
 
@@ -579,13 +606,17 @@ merged or discarded, with the instance to name and whether that is already going
 3. **A code is void when the device that asked for it is forgotten**, and a device that
    was forgotten while its request was on its way gets none. There is one open code at a
    time, whoever asked for it, and 5 per device in 5 minutes.
-4. **The owner hears of every device that another one let in** (a message through
-   `_alert_owner`, with the names and what to type). A code from Discord was asked for by
-   the owner, so that one is not announced. The message holds nothing up, and when it
-   fails the device is in all the same and the log says that it failed.
+4. **Every paired device hears of every code and of every device that comes in**, wherever the
+   code came from: one notice for the code, which becomes the one of the device when it is used
+   (`needs-you.md`, "Notices"). The device that came in, and the one whose code let it in, can't
+   clear that. It pings in quiet hours too. For one that another device let in there is a message
+   in Discord as well (`_alert_owner`, with the names and what to type). None of this holds
+   anything up, and when it fails the device is in all the same and the log says that it failed.
 5. **The last device can only be forgotten in Discord.** Codes live in the bot's memory
    and Discord is the only other place that can ask for one. Without this rule one tap
-   shuts the app for good for somebody who does not open Discord any more.
+   shuts the app for good for somebody who does not open Discord any more. The PC can ask for one
+   too now (rule 10), and the rule stays all the same until Discord goes: who is out of the house
+   has only the phone.
 6. **What the app calls a device is not its hash** (`Device.id`). Neither the hash nor
    the token leaves this machine after the pairing.
 7. **The Android app is served at `/shells/own-app.apk` without a login**, from the data
@@ -608,6 +639,19 @@ merged or discarded, with the instance to name and whether that is already going
    its address and would get everything twice. A damaged one is left out when the file is
    read, and locks nobody out. Which pings it gets (`Device.pings`) stands next to it and
    not in it, so a fresh address does not reset the choice.
+10. **The PC asks the running bot, over a Unix socket** (`pc_door.py`, `scripts/app_pair.py`). The
+   folder in the bot's data is 0700 and the socket 0600, and who connects is looked at again: the
+   same user, with the same view of the files as the bot. So a sandboxed session gets nothing, also
+   if it could see the socket, and it can't (`test_app_pair.py` tries both with `bwrap`).
+   **A session without a sandbox runs as the same user and can ask for a code.** No file right can
+   tell it from the owner. It could already do everything here by other roads, so what stands
+   against it is rule 4: every device hears of it at once. Nothing a session is told names the
+   script. The code is only in the answer, never in a file or a log, with the same five in five
+   minutes as a device has. `added_by` stays empty for such a device: a word in there would make
+   the whole list unreadable, for an older version too. Linux only.
+   The door is a task of its own next to the port, because without a paired device the port is
+   closed and nothing wakes it. A socket that was left behind is replaced, anything else in its
+   place is left alone and logged, and neither a start nor a stop waits for it.
 
 ## Pings: rules that must hold
 
@@ -653,9 +697,11 @@ this device go and, when it says so, which ones it gets. `POST /api/v1/push/off`
    whether the browser took the notification. What the phone then does with it nobody can
    read, so the page says "if you saw nothing, your phone hid it". And "taken" proves little:
    Google still took pings for an address that had just been given up.
-8. **The worker handles a ping, a tap on one and the share address**, and nothing else. It
-   never answers for a page, a file or `/api/`, so it cannot show an old app, and it never
-   touches the login. A tap only opens an address that starts with `#/`, in the app itself.
+8. **The worker handles a ping, a tap on one, the share address, and opening the app while
+   nothing answers**, and nothing else. It keeps no page and no file of the app and never answers
+   for one the server answers for, nor for a file or `/api/` at all, so it cannot show an old app,
+   and it never touches the login. The one page it has is its own ("When nothing answers").
+   A tap only opens an address that starts with `#/`, in the app itself.
    It needs https, so on the plain address the page says where to go instead.
 
 ### Which pings, and when
@@ -663,7 +709,8 @@ this device go and, when it says so, which ones it gets. `POST /api/v1/push/off`
 `bot/app_server/pings.py`, a task of the server that looks every 10 seconds while a device has
 pings on. `scripts/test_app_pings.py` holds these.
 
-1. **What pings is what stands in the Inbox**, plus the notices, through one function
+1. **What pings is what stands in the Inbox**, plus what waits outside a session and what the
+   bot itself has to say (`needs-you.md`, "Notices", with which of those ping), through one function
    (`World.places`). There is no second rule for it anywhere. Since when something is new is in
    `needs-you.md`, "What is new".
 2. **Nothing is queued.** Per device and place there is one mark: the moment of the newest that
@@ -687,7 +734,9 @@ pings on. `scripts/test_app_pings.py` holds these.
 7. **More than three sessions at once are one ping** with how many, and a session with what it
    started counts as one. During quiet hours nothing goes out, and the first look after them
    tells how many of what came in are still in the Inbox: none is no ping, and exactly one
-   comes as itself.
+   comes as itself. **A guest or a device that came in does not wait** (`urgent` in
+   `bot/engine/notices.py`): it goes first, alone and never inside a count, and leaves what the
+   night kept as it is, so the morning still tells it.
 8. **A second change within the same turn makes no sound.** It replaces the one that is there.
 9. **A push service that does not answer** is tried again after 30 seconds, 2, 10 and 30 minutes
    and then every hour while something is due. One that refuses gets those four and then
@@ -698,6 +747,15 @@ pings on. `scripts/test_app_pings.py` holds these.
     Discord is there and what a restart cut off was started again.
 11. **`data/app_pings.json` has ids and times only**, and is readable by the bot's user only. An
     older version does not know the file and leaves it alone.
+12. **A device that is off the tailnet gets one line more**: "Turn on Tailscale to open this". A
+    ping comes in through Google without it, and the app behind it cannot open. The bot keeps in
+    memory which tailnet address a device last asked from (`tailnet.Whereabouts`), and looks in
+    `tailscale status` whether that machine is online: in a worker, at most once a minute, only
+    when a ping is about to go, 2 seconds at most. Only a clear "not online", from a look made
+    after the device last asked, adds the line. A failure, an unknown machine or a restart changes
+    nothing. A program on this machine can make such an address up, so it only picks words and opens
+    no door. It is on no disk, in no log and in no answer. The line is never cut off for a long
+    text, and the ping has the same size with it.
 
 ### On the device: `app/public/worker.js` and `app/src/lib/shown.ts`
 
@@ -717,6 +775,32 @@ pings on. `scripts/test_app_pings.py` holds these.
 5. **Off goes to the bot first and then to the browser.** The other way around the bot would go on
    sending to an address that is gone. Turning them on again keeps what was chosen, all or only
    what asks.
+
+### When nothing answers: the page in the worker and `app/src/lib/reach.ts`
+
+The browser's own page says "this site can't be reached" and not why, on a phone where the
+notification behind it had just come in.
+
+1. **Only opening the app itself**, so a GET of the root by the browser. A file, `/api/`, the
+   login and any other address are left to the browser.
+2. **Any answer of the server goes through as it is**, an error too. Only no answer within 12
+   seconds gives the page: a slow phone needs a few, and longer than that nobody waits.
+3. **"The PC can't be reached" and "The bot isn't answering" are told apart** by the 502 that
+   `tailscale serve` gives itself when nothing listens behind it. The bot puts `Referrer-Policy` on
+   everything it sends and never sends a 502 (`scripts/test_app_server.py` pins both). Tried
+   with Go's own proxy, which `tailscale serve` is built on: an empty 502. Its text says "may be
+   starting", because a crash looks the same.
+4. **The page says what is likely and that it does not know.** Tailscale off on this device comes
+   first, then a PC that is off. There is no link that opens Tailscale, because none is
+   documented.
+5. **It goes on by itself.** While it is on the screen it asks for the root every 4 seconds and
+   loads again on a real answer. The address keeps the place, so the same session opens.
+6. **It is one fixed text in the worker** with a content policy of its own, and needs no file.
+7. **The open app says the same** instead of "This could not be loaded", keeps what is on the screen,
+   and asks again on a tap. When the server did answer, its words stay as they were.
+8. **Not in the installed apps and not on the plain address**: there is no worker there. Those
+   apps have a screen of their own (`shells.md`). And the first time the app is opened on a
+   device the worker is not there yet.
 
 ### What leaves the house
 
@@ -943,7 +1027,7 @@ The first time, after the merge:
    It puts this machine's name in the public list of certificates.
 2. Restart the bot, so that it listens on 127.0.0.1.
 3. `python scripts/app_https.py on`. The first certificate can take a minute.
-4. Pair every device again, with a code from `/app pair` or from a device that is in: for
+4. Pair every device again, with a code from `/app pair`, from `scripts/app_pair.py` or from a device that is in: for
    a browser this is a new place, so the login, drafts and settings of the old address
    stay behind there. The old entry can be forgotten.
 
@@ -1037,7 +1121,8 @@ key" in it is held. The projects `magpie` and `driftwood` have a Live page, with
 that is broken and one of a kind this version does not know. The threads `act_*`, whose
 links are printed, have something to merge, discard or stop, or show why not. An action
 takes a few seconds there and changes nothing on disk. In `lighthouse` are the sessions
-that wait (`wait_*`), one per reason. `foundry`, `bellows` and `mould-shop` have what waits
+that wait (`wait_*`), one per reason. `harbor` can be restarted from its
+page, after one that failed. `foundry`, `bellows` and `mould-shop` have what waits
 without a session: a key, a deploy to approve, one to start, an update, a question of
 another machine. `almanac` has two threads from before the log.
 
@@ -1048,7 +1133,11 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
 
 ## Known limits
 
-- The plain address has no microphone and no pings, and no address works offline.
+- The plain address has no microphone and no pings, and no address works offline. The https one
+  says so with a page of its own, once the app was opened there before.
+- Without Tailscale on the phone a ping comes in and the app does not open. Only the phone can keep
+  it on. The devices screen points to Android's "Always-on VPN": Tailscale describes it for Android
+  TV only, and for phones there were only guides of others, so it says "if your phone has it".
 - A ping shows on the owner's phone (they said so on 2026-12-30). Whether the app is in its
   share menu only that phone can say, and sending what was shared waits for that answer. On
   another phone a policy may let a ping in and hide it.
@@ -1065,11 +1154,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   of it, it asks too, because nothing goes without all its parts.
 - More than 20 waiting messages do not go out in one go: the bot refuses the rest for that minute,
   and a refused one needs a tap.
-- Without any paired device and without Discord nobody can get in: codes live in the
-  bot's memory and there is no command on this machine that asks for one yet
-  (`own-app.md`, section 5).
-- Whoever has the owner's unlocked phone can add a device. The owner hears of it, in
-  Discord only.
+- Without any paired device and without Discord only somebody at the bot's machine gets in
+  (`scripts/app_pair.py`), and only while the bot runs: codes live in its memory.
+- Whoever has the owner's unlocked phone can add a device. The other devices hear of it at
+  once, and with only that one paired it is Discord that tells.
 - What was said before 2026-12-22, when the event log began, is read from Discord each
   time. So it is there as long as Discord is. A long answer that was posted as a preview
   shows only the preview, and one that was posted in pieces can show its first pieces
@@ -1087,8 +1175,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   what it was still going to check. The app offers to continue the chain or to close.
 - Not in the app: slash commands and search. What else is only in Discord, and which build
   takes it, is the list in `scripts/test_app_parity.py`.
-- Only in Discord: logging in a Claude account (`/auth`), the first device, and getting
-  back in after the last one is lost (`/app pair`).
+- Only in Discord: fetching a login from the other machine (`multi-account.md` says why), and forgetting
+  the last device.
+- Signing in to a Claude account works only while the bot runs on Linux, and only for a folder that was signed
+  in before. A first login is at the PC.
 - The card of an update and the one of a parked run stay as they are in Discord after a tap
   in the app, because the bot does not know their message. A tap there says it is too late.
 - When a held first message is never answered, its empty thread stays, with the settings

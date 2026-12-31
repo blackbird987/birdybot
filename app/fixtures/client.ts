@@ -1,6 +1,7 @@
 import type { MoreAction, PictureInfo, RestingItem, SnoozedItem, ThreadActions, ThreadResponse, ThreadSummary, WaitingItem } from "../contract";
 import type { AppData } from "../src/lib/data";
 import { roundIn } from "../src/lib/sessions";
+import { accounts } from "./accounts";
 import { answerEvents } from "./answer-thread";
 import { choices, fakeId, fileKinds, LOG_STARTED, NO_ACTIONS, NOW, recorder } from "./build";
 import { devices } from "./devices";
@@ -124,6 +125,7 @@ export const fixtureData: AppData = {
   livePage: async (name) => (repoPage(name) ? livePage(name) : null),
   liveRow: async (name, place) => liveRow(name, place),
   devices: async () => devices,
+  accounts: async () => accounts,
   older: async (id, before) => older(id, before),
   async picture(threadId, { event, at }) {
     if (typeof event === "string") return sketch(olderPicture(threadId, event, at));

@@ -17,6 +17,7 @@ from typing import Literal
 
 from bot.app_server.capture import Capture, Held, Wait
 from bot.engine import waiting
+from bot.engine.notices import Notice
 from bot.engine.waiting import WaitingItem
 
 # The scheduler and the queue look every half minute, and one start waits for
@@ -103,4 +104,13 @@ def sort_out(cap: Capture) -> Rests:
             ask("owner_wait", f"wait:{w.thread_id}:{int(since or 0)}", w.thread_id, w.what, since)
         else:
             found.waits[w.thread_id] = rest
+    found.asks += [_notice(cap, n) for n in cap.notices.values()]
     return found
+
+
+def _notice(cap: Capture, n: Notice) -> WaitingItem:
+    """With no thread, also when it is about one: it is not what that session waits
+    for, and the session keeps its own line."""
+    title = f"{n.kind.title}: {n.name}" if n.name and n.name != n.repo else n.kind.title
+    return WaitingItem(kind=waiting.NOTICE_OF[n.kind.group], key=n.key, repo=n.repo, title=title,
+                       detail=n.text, since=n.since, hidden=n.repo in cap.hidden)

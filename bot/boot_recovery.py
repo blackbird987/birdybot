@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from bot import chain_again, config, fsutil, paths, reboot_requests, replay_queu
 from bot.claude import memory as claude_memory
 from bot.claude import sandbox
 from bot.claude.types import InstanceOrigin
-from bot.engine import cut_off, limit_wait
+from bot.engine import cut_off, limit_wait, notices
 from bot.engine.pending import PendingPrompt
 from bot.engine.turn_lock import HELD
 from bot.platform.base import ButtonSpec, NotificationService
@@ -585,6 +586,10 @@ async def post_oom_notice(discord_bot, orphans: list, oom_reason: str | None) ->
     """
     notice_reason = oom_reason or claude_memory.read_oom_marker(config.DATA_DIR)
     if discord_bot and notice_reason:
+        notices.keep(
+            discord_bot._store, "out_of_memory", "bot",
+            f"{notice_reason[:1].upper()}{notice_reason[1:]}. Work in progress is still on the disk.",
+            happening=notice_reason)
         lobby_id = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
         if lobby_id:
             # Zero is the normal count on the second-boot path above: the
@@ -646,6 +651,56 @@ def state_notice_text(notice: dict) -> str:
     return text
 
 
+def _state_notice_plain(notice: dict) -> str:
+    """The same for the app, without Discord's own way of writing a time."""
+    left_out = len(notice.get("left_out") or [])
+    if notice.get("copy_at") is None:
+        text = "Part of the saved state could not be read at the start."
+    else:
+        minutes = max(0, round((notice["at"] - notice["copy_at"]) / 60))
+        text = f"The saved state could not be used, so it went back to a copy from {_span(minutes)} earlier."
+    return text + (f" {left_out} thing(s) could not be read and were left out." if left_out else "")
+
+
+def _span(minutes: int) -> str:
+    if minutes < 120:
+        return "1 minute" if minutes == 1 else f"{minutes} minutes"
+    return f"{minutes // 60} hours" if minutes < 2880 else f"{minutes // 1440} days"
+
+
+def still_alive() -> None:
+    """Every minute, so the next start knows how long the bot was away."""
+    try:
+        config.ALIVE_FILE.touch()
+    except OSError:
+        log.debug("Could not note that the bot runs", exc_info=True)
+
+
+def tell_was_away(store: StateStore, *, ran: int, lost: int, known: bool) -> None:
+    """After a stop nobody asked the bot for: how long, and what became of the work.
+
+    Not when the owner is told another way (*known*, or an older version runs).
+    Discord hears nothing here: its own cards say it per session. Never raises.
+    """
+    try:
+        last = config.ALIVE_FILE.stat().st_mtime if config.ALIVE_FILE.exists() else None
+        still_alive()
+        if last is None or known or config.REBOOT_MSG_FILE.exists() or way_back.running_old():
+            return
+        minutes = round((time.time() - last) / 60)
+        away = _span(minutes) if minutes > 0 else "less than a minute"
+        if not ran:
+            work = "Nothing was running."
+        elif not lost:
+            work = "What was running goes on."
+        else:
+            work = f"{ran} session(s) were at work, and {lost} of them did not go on."
+        notices.keep(store, "was_away", "bot", f"It was away for {away}. {work}")
+        log.info("The bot was away for %s, %d run(s) cut off, %d of them lost", away, ran, lost)
+    except Exception:
+        log.exception("Could not say how long the bot was away")
+
+
 _way_back_lock = asyncio.Lock()
 
 
@@ -688,6 +743,12 @@ async def post_way_back_notice(discord_bot) -> None:
         return
     async with _way_back_lock:
         found = way_back.notice()
+        if found and way_back.running_old():
+            bad = str(found.get("identity", ""))
+            notices.keep(
+                discord_bot._store, "older_version", "bot",
+                f"Version {bad[:12]} does not start, so {str(found.get('good', ''))[:12]} runs in its "
+                "place. Another version is tried at the next restart.", happening=bad)
         lobby_id = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
         if not found or not lobby_id:
             return
@@ -720,6 +781,9 @@ async def post_state_notice(store: StateStore, discord_bot) -> None:
         return
     async with _state_notice_lock:
         notice = store.state_notice
+        if notice:
+            notices.keep(store, "state_copy", "bot", _state_notice_plain(notice),
+                         happening=str(notice.get("at")))
         lobby_id = str(getattr(discord_bot, "_lobby_channel_id", "") or "")
         if not notice or not lobby_id:
             return

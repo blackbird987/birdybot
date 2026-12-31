@@ -23,8 +23,11 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Literal
 
 from bot import auto_update, replay_queue, vault
+from bot.claude.auth_health import account_dirs, account_label, clear_cache
 from bot.claude.types import LIMIT_CANCELLED
+from bot.discord import account_alerts
 from bot.engine import cut_off, limit_wait, waiting
+from bot.services.auth_sync import AccountStatus, collect_account_statuses
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -331,3 +334,47 @@ async def branch_session(
     ctx.user_id = str(user_id)
     ctx.user_name = user_name
     return Branched(thread_id, partial(workflows.on_sess_resume, ctx, session_id, source_msg_id=None))
+
+
+# --- A Claude account ----------------------------------------------------------
+
+
+async def account_statuses(bot: ClaudeBot) -> list[AccountStatus]:
+    """How each account is, by the table The Ark reads: a login that Claude turned
+    away looks fine in its file."""
+    cooldowns = dict(getattr(bot._runner, "_account_cooldowns", {}) or {})
+    try:
+        sidelined = bot._store.sidelined_account_reasons()
+    except Exception:
+        sidelined = {}
+    return await collect_account_statuses(account_dirs(), cooldowns, sidelined)
+
+
+def check_accounts(bot: ClaudeBot) -> None:
+    """Read the files again, as every start of a run does. It moves no run to another account."""
+    clear_cache()
+    try:
+        bot._runner.reconcile_account_health()
+    except Exception as exc:
+        log.warning("Accounts: the look at their files failed (%s)", type(exc).__name__)
+
+
+def retry_account(bot: ClaudeBot, account_dir: str) -> Tap:
+    """On the loop: it changes the maps the runner picks an account by."""
+    label = account_label(account_dir)
+    outcome = bot._runner.retry_account_now(account_dir)
+    if outcome == "cleared":
+        return Tap("done", f"`{label}` is back in rotation, so the next task will try it. If it's still blocked it "
+                           f"drops straight back out, and nothing else is affected.")
+    if outcome == "usage":
+        return Tap("stale", f"`{label}` isn't sidelined: it's waiting out a real usage limit with a real reset time. "
+                            f"Clearing that would only send the next task into the limit it's waiting for.")
+    return Tap("stale", f"Nothing to clear: `{label}` is already in rotation.")
+
+
+def snooze_account(bot: ClaudeBot, account_dir: str) -> Tap:
+    label = account_label(account_dir)
+    if bot._store.snooze_account_alert(account_dir, account_alerts.snooze_deadline()):
+        return Tap("done", f"Muted for {account_alerts.SNOOZE_DAYS} days. `{label}` stays out of rotation until it "
+                           f"works again, and the bot keeps working on the accounts that do.")
+    return Tap("stale", f"Nothing to mute: `{label}` is already back in rotation.")

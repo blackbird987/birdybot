@@ -23,6 +23,7 @@ import discord
 from bot.textutil import parse_iso_utc
 from bot import config
 from bot.discord.channels import get_or_create_ark_thread
+from bot.engine import notices
 from bot.platform.redact import redact_secrets
 
 if TYPE_CHECKING:
@@ -323,7 +324,13 @@ async def _triage_tick(bot: ClaudeBot, log_path: Path) -> None:
     await _post_finding(bot, verdict, severity)
 
 
+# Below these it is a line in Discord and nothing to bother the owner with.
+_WEIGHS = {"med": 1, "high": 2}
+
+
 async def _post_finding(bot: ClaudeBot, verdict: str, severity: str) -> None:
+    if severity in _WEIGHS:
+        notices.keep(bot._store, "log_finding", "log", verdict, level=_WEIGHS[severity])
     thread = await _get_or_create_triage_thread(bot)
     if not thread:
         log.warning("Log triage: no thread available — skipping post")

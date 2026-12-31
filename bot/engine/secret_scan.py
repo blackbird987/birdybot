@@ -14,7 +14,7 @@ from collections import OrderedDict
 from pathlib import Path
 
 from bot import vault
-from bot.engine import sessions
+from bot.engine import notices, sessions
 
 log = logging.getLogger(__name__)
 
@@ -115,24 +115,25 @@ def flag_text(names: list[str]) -> str:
     )
 
 
-async def _scan_and_post(session_id: str, channel_id: str | None, messenger) -> None:
+async def _scan_and_post(session_id: str, channel_id: str | None, messenger, store=None) -> None:
     try:
         names = await asyncio.to_thread(scan_session, session_id)
         if not names:
             return
         text = flag_text(names)
         if channel_id is None:
-            await messenger.broadcast(text)
+            await notices.tell(store, "key_seen", session_id, text, send=lambda: messenger.broadcast(text))
         else:
             await messenger.send_text(channel_id, text)
     except Exception:
         log.warning("Transcript scan failed", exc_info=True)
 
 
-def schedule(session_id: str | None, channel_id: str | None, messenger) -> None:
-    """Scan in the background. The run has already finished, so nothing waits on it."""
+def schedule(session_id: str | None, channel_id: str | None, messenger, store=None) -> None:
+    """Scan in the background. The run has already finished, so nothing waits on it.
+    ``store`` is for a run without a thread, whose owner hears it as a notice."""
     if not session_id or not vault.has_entries():
         return
-    task = asyncio.create_task(_scan_and_post(session_id, channel_id, messenger))
+    task = asyncio.create_task(_scan_and_post(session_id, channel_id, messenger, store))
     _background.add(task)
     task.add_done_callback(_background.discard)

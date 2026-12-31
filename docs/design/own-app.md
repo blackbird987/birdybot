@@ -140,8 +140,9 @@ grep -rEn "messenger\.(send_|edit_)" bot/engine | wc -l                     # 33
   https, a manifest with a name, icons of 192 and 512 pixels, a `start_url`, a `display`
   that is not a browser tab, and no `prefer_related_applications`. Then one tap and about
   30 seconds on the page. A service worker is not on that list. There is
-  one since 2026-12-30, for pings and the share menu only: it never answers for a page or a
-  file (`app-server.md`, "Pings").
+  one since 2026-12-30, for pings and the share menu, and since 2026-12-31 for a page of its own
+  that says the PC can't be reached. It never answers for a page or a file that the server answers
+  for, and keeps no copy of the app (`app-server.md`, "Pings").
   Still planned and not there: a local copy of threads on the phone that shows first and
   syncs after, and carrying on from a log cursor after a dropped connection.
 - **Push:** Web Push. It was the first plan, went with the PWA, and is back now that the
@@ -236,10 +237,9 @@ Discord keeps working at every step.
 - **A copy of the older conversations.** What was said before 2026-12-22 is read from
   Discord each time (`app-server.md`, "Older messages"). It has to be copied before Discord
   goes, and not into the event log.
-- **A way in without Discord.** Pairing codes live in the bot's memory, so a command on
-  this machine has to ask the running bot for one. Until that exists `/app pair` is the
-  only way in when no device is left, and Discord cannot go. The same holds for logging in
-  a Claude account, which is `/auth`.
+- **A way in without Discord.** There is one since 2026-12-31: `python scripts/app_pair.py` at the
+  bot's machine asks the running bot for a code (`app-server.md`, "Devices", rule 10), and a
+  Claude account is signed in again from the app (`multi-account.md`, "Signing in from the app").
 
 ## 6. Guards against the Telegram failure
 
@@ -419,6 +419,9 @@ strip was recorded.
   A project where nothing happened for 14 days, and a hidden one, is behind one line at the
   bottom. Usage and the devices are on the Inbox side. A computer has no switch, because the
   inbox is next to the page: there all of it is one page.
+- **What the bot itself has to say stands above the Inbox** ("From the bot": a schedule that failed, a
+  new device), only while there is something. Each has "Got it" and opens what it is about. Amber
+  is for the few that ask something, a red icon for what went wrong (`needs-you.md`, "Notices").
 - Active sessions stay above finished work. The owner did not want them pushed down.
 - What runs is folded away, so an answer comes before it: a family is in the list
   when one member answered, also while another works. The exception is a session that
@@ -565,9 +568,8 @@ log goes from the phone at the next answer.
 
 **No ways out to Discord** (asked for 2026-12-28). What waits for the owner is settled
 where it is shown. No screen links to Discord, and a harness keeps it so
-(`test_no_way_out` in `scripts/test_app_build.py`). Two places name it, because nothing
-else can do it yet: the pairing page (`/app pair`) and an account that has to be logged in
-(`/auth`). What the app cannot do is not hinted at with a dead button. It is listed in
+(`test_no_way_out` in `scripts/test_app_build.py`). One place names it, because nothing
+else can do it from away: the pairing page (`/app pair`, next to the command for the PC). What the app cannot do is not hinted at with a dead button. It is listed in
 `app-server.md`, "Known limits". Sample data sends nothing and says so.
 
 **Only what works now has a button** (`components/acting.tsx`, `actions.tsx`, `held.tsx`)
@@ -577,6 +579,8 @@ else can do it yet: the pairing page (`/app pair`) and an account that has to be
 - A decision shows what it is about before the button: the whole command of a deploy, the
   name of a key with its project and the reason, the commits of an update. Never the value
   of a key.
+- **A project's page can send it out at any time** (`components/deploy.tsx`): the command, where
+  it runs when that is not the project's folder, who works there now, and how the last one went.
 - The branch is one card at the end of the thread, where the reading ends. Stop is at
   the bottom of the panel of the run it stops.
 - What cannot be undone asks once more, in the same place, and says what happens. The

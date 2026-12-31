@@ -8,7 +8,7 @@ import { App } from "./app";
 import { type AppData, DataContext } from "./lib/data";
 import { LoginContext, createDevice } from "./lib/login";
 import { createClient } from "./lib/client";
-import { askHref, devicesHref, homeHref, liveHref, newHref, repoHref, threadHref } from "./lib/router";
+import { accountsHref, askHref, devicesHref, homeHref, liveHref, newHref, repoHref, threadHref } from "./lib/router";
 import { groupSessions, noticesText } from "./lib/sessions";
 import { computer, media, phone } from "./test-media";
 
@@ -59,7 +59,7 @@ const groups = groupSessions(busyHome);
 const title = threads.find((t) => t.thread.id === MAIN_THREAD)!.thread.title;
 
 describe("the list next to the page", () => {
-  it.each([homeHref(), repoHref(BUSY_REPO), threadHref(MAIN_THREAD), liveHref(WATCH_REPO), devicesHref(), newHref(BUSY_REPO), "#/nope"])(
+  it.each([homeHref(), repoHref(BUSY_REPO), threadHref(MAIN_THREAD), liveHref(WATCH_REPO), devicesHref(), accountsHref(), newHref(BUSY_REPO), "#/nope"])(
     "is there on %s, with the way home and a new session", async (hash) => {
       await open(hash);
       expect(inList().getByRole("link", { name: /^Home/ }).getAttribute("href")).toBe(homeHref());
@@ -72,8 +72,9 @@ describe("the list next to the page", () => {
 
   it("has what is not a session on home, and says so on the way there", async () => {
     await open(homeHref());
-    expect(inList().getByRole("link", { name: /^Home/ }).textContent).toContain(noticesText(groups.notices));
-    for (const notice of groups.notices) {
+    expect(inList().getByRole("link", { name: /^Home/ }).textContent).toContain(noticesText([...groups.bot, ...groups.notices]));
+    expect(groups.bot.length).toBeGreaterThan(0);
+    for (const notice of [...groups.bot, ...groups.notices]) {
       expect(page().getAllByText(notice.title).length).toBeGreaterThan(0);
       expect(inList().queryByText(notice.title)).toBeNull();
     }

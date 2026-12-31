@@ -10,7 +10,7 @@ nothing changes any more.
 from __future__ import annotations
 
 import logging
-from collections.abc import Container
+from collections.abc import Container, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -20,6 +20,7 @@ from bot.engine import (
     fresh_start,
     live_state,
     missed,
+    notices,
     owner_marks,
     peer_questions,
     pending,
@@ -29,6 +30,7 @@ from bot.engine import (
 )
 from bot.engine.branch_actions import branches_in_flight
 from bot.engine.cmd_state import _channel_locks
+from bot.engine.deploy import LastRun, what_runs
 from bot.engine.directives import suggest
 from bot.engine.owner_marks import Marks
 from bot.engine.steering import Interrupt
@@ -130,11 +132,23 @@ class KeyRequest:
 
 @dataclass(frozen=True, slots=True)
 class Deploy:
-    ref: str
+    """How a project goes out. Every project with a command has one, also when
+    nothing of it waits: the owner may deploy whenever they want."""
+    waits: bool                   # merged work is not out yet
+    ref: str                      # what waits, or empty
     command: str                  # exactly what runs, or "self" for a restart of the bot
+    folder: str                   # where it runs
+    elsewhere: bool               # which is not the project's own folder
     approved: bool
     changes: tuple[str, ...]
     error: str                    # of the last try
+    own: bool                     # the bot itself
+    label: str
+
+    @property
+    def shown(self) -> tuple[str, str]:
+        """What somebody says yes to, as ``deploy.what_runs`` has it."""
+        return self.command, self.folder
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +182,7 @@ class Desk:
     deploying: frozenset[str] = frozenset()   # repos
     busy: frozenset[str] = frozenset()        # keys of items that are being done
     outcomes: tuple[Outcome, ...] = ()
+    deployed: Mapping[str, LastRun] = field(default_factory=dict)   # by repo
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +222,7 @@ class Capture:
     update: Update | None = None
     questions: dict[str, Question] = field(default_factory=dict)        # by id
     desk: Desk = Desk()
+    notices: dict[str, notices.Notice] = field(default_factory=dict)    # by the key of its item
     repos: dict[str, str] = field(default_factory=dict)
     descriptions: dict[str, str] = field(default_factory=dict)
     hidden: frozenset[str] = frozenset()
@@ -351,15 +367,20 @@ def _waits(store: Any) -> list[Wait]:
     ]
 
 
-def _deploys(store: Any, repos: Any) -> dict[str, Deploy]:
+def _deploys(store: Any, repos: Mapping[str, str]) -> dict[str, Deploy]:
     found = {}
-    for repo in repos:
+    for repo, path in repos.items():
         config, state = store.get_deploy_config(repo), store.get_deploy_state(repo)
-        if config and state is not None and state.needs_reboot and state.pending_changes:
-            found[repo] = Deploy(
-                ref=str(state.current_ref), command=str(config.get("command") or "self"),
-                approved=bool(config.get("approved")), changes=tuple(map(str, state.pending_changes)),
-                error=str(state.last_deploy_error or ""))
+        if not config:
+            continue
+        waits = state is not None and bool(state.needs_reboot and state.pending_changes)
+        command, folder = what_runs(config, path)
+        found[repo] = Deploy(
+            waits=waits, ref=str(state.current_ref) if waits else "", command=command, folder=folder,
+            elsewhere=bool(config.get("cwd")), approved=bool(config.get("approved")),
+            changes=tuple(map(str, state.pending_changes)) if waits else (),
+            error=str(state.last_deploy_error or "") if state is not None else "",
+            own=config.get("method") == "self", label=str(config.get("label") or ""))
     return found
 
 
@@ -411,6 +432,7 @@ def take(*, store: Any, runner: Any, forum_projects: Any, now: float,
         key_requests=_key_requests(), deploys=_deploys(store, repos), questions=_questions(store),
         update=Update(carded, tuple(auto_update.carded_subjects(store))) if carded else None,
         desk=desk,
+        notices=notices.read(store, now),
         repos=repos,
         descriptions={name: str((store.get_repo_description_entry(name) or {}).get("text") or "")
                       for name in repos},

@@ -1,15 +1,16 @@
 import type {
-  ActionRequest, ArchivePage, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  AccountActionRequest, AccountsResponse, ActionRequest, ArchivePage, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
   NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
-  RepoResponse, SayRequest, SentResponse, SettingsRequest, StartRequest, StartResponse, ThreadResponse,
+  RepoResponse, SayRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
 import type { AppData } from "./data";
 import { type Device, deviceName, type Login } from "./login";
 import { createOutbox, type Outgoing, type Parts } from "./outbox";
 import type { Remarks } from "./pieces";
-import { Refused } from "./refused";
+import { isProxys } from "./reach";
+import { NoAnswer, Refused } from "./refused";
 import { parseRoute, type Route } from "./router";
 
 /** A phone that changes networks leaves requests behind that never end. */
@@ -70,8 +71,12 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       signal: AbortSignal.timeout(timeout),
     }).catch((error: unknown) => {
       silent = true;
-      throw error;
+      throw new NoAnswer("Nothing answered", { cause: error });
     });
+    if (isProxys(response.status, null)) {
+      silent = true;
+      return response;
+    }
     // Nothing tells a page that the bot is back, except the bot.
     if (silent) void outbox.goOn();
     silent = false;
@@ -141,6 +146,13 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     const response = await post(path, body, askAsDevice, SEND_TIMEOUT);
     if (!response.ok) throw await refusal(response);
     return (await response.json()) as T;
+  }
+
+  /** Not one of these can do something twice, so they have no id. */
+  async function aboutAccounts(path: string, body: AccountActionRequest | SignInCodeRequest | Record<string, never>): Promise<AccountsResponse> {
+    const response = await post(path, body, askAsDevice);
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as AccountsResponse;
   }
 
   const answerHeld = (sent: string, id: string, hold: string, choice: HoldChoice) =>
@@ -251,6 +263,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         if (!devices) throw new Error("There is no list of devices");
         return devices;
       },
+      async accounts() {
+        const accounts = await get<AccountsResponse>("accounts");
+        if (!accounts) throw new Error("There is no list of accounts");
+        return accounts;
+      },
     },
     login: {
       device,
@@ -299,6 +316,9 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         if (!response.ok) throw await refusal(response);
         return (await response.json()) as PushTestResponse;
       },
+      aboutAccount: (account, action) => aboutAccounts(`accounts/${account}/action`, { action }),
+      signInCode: (signIn, code) => aboutAccounts(`sign-in/${signIn}/code`, { code }),
+      stopSignIn: (signIn) => aboutAccounts(`sign-in/${signIn}/stop`, {}),
       outbox,
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),

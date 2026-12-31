@@ -41,7 +41,8 @@ export function PairScreen({ code: given }: { code: string }) {
     <Message title={paired ? "Connect this device again" : "Connect this device"}>
       <p className="text-medium">
         Get a code on a device that is connected, under Devices and apps, or with{" "}
-        <code className="font-mono text-foreground">/app pair</code> in Discord. It works once, for five minutes.
+        <code className="font-mono text-foreground">/app pair</code> in Discord, or on the bot's PC with{" "}
+        <code className="font-mono text-foreground wrap-anywhere">python scripts/app_pair.py</code>. It works once, for five minutes.
       </p>
       <form onSubmit={connect} className="flex w-full flex-col gap-3">
         <label className="flex flex-col gap-1.5 text-sm font-medium text-medium">

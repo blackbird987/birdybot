@@ -5,9 +5,10 @@ Wrong tries are slowed down and never void a code: otherwise one bad guess would
 send the owner back for a new one. Somebody who keeps guessing can still hold up
 pairing, and only this tailnet reaches the port.
 
-A code comes from ``/app pair``, or from a device that is in already. Such a device
-is remembered on the one it added, so that both can be forgotten together, and
-a code it opened is void as soon as it is forgotten itself.
+A code comes from ``/app pair``, from the bot's own machine (``pc_door.py``), or
+from a device that is in already. Such a device is remembered on the one it added,
+so that both can be forgotten together, and a code it opened is void as soon as it
+is forgotten itself.
 
 A device keeps a 256-bit random token. Here only its sha256 is stored, in
 ``config.APP_DEVICES_FILE``. A file that is there but cannot be read means that
@@ -67,6 +68,9 @@ NEW_SECS = 60.0
 # What a device wants pings about.
 EVERYTHING, ONLY_ASKS = "all", "asks"
 PINGS = (EVERYTHING, ONLY_ASKS)
+
+# Where a code was asked for.
+DISCORD, APP, PC = "discord", "app", "pc"
 
 MAX_DEVICES = 10
 UNUSED_SECS = 90 * 86400.0
@@ -130,7 +134,8 @@ class Device:
     created_at: float
     last_seen_at: float
     # The hash of the device whose code let this one in, and what that one was
-    # called then. Empty when the code came from Discord.
+    # called then. Empty when the code came from Discord or from this machine:
+    # a word in here would make the whole list unreadable.
     added_by: str = ""
     added_by_name: str = ""
     push: Push | None = field(default=None, repr=False)
@@ -146,6 +151,11 @@ class Paired(NamedTuple):
     token: str
     name: str
     added_by: str       # the name of the device whose code it was, or ""
+    source: str = DISCORD   # or APP or PC
+    id: str = ""        # what the app calls the new one
+    by_id: str = ""     # and the one whose code it was
+    code_id: str = ""   # tells one code from another and is no part of it
+    alone: bool = False     # no other device is in, so nobody has to hear of it
 
 
 class Forgotten(NamedTuple):
@@ -158,6 +168,10 @@ class _Code(NamedTuple):
     digest: str
     until: float
     by: str             # the hash of the device that asked for it, or ""
+    # Only here, in memory. In the list of devices an earlier version would not
+    # know them and refuse the whole list.
+    source: str
+    id: str
 
 
 def with_added(device: Device, devices: list[Device]) -> list[Device]:
@@ -290,9 +304,9 @@ class Access:
 
     # --- Codes ---
 
-    def new_code(self, by: str = "") -> str:
+    def new_code(self, by: str = "", *, source: str = DISCORD, id_: str = "") -> str:
         """A fresh code, in place of an older one. ``by`` is the device that asks
-        (its hash), or nothing when the owner asks in Discord. Raises
+        (its hash), or nothing when the owner asks somewhere else. Raises
         ``DevicesFull``, ``DevicesUnreadable`` and ``NotPaired``."""
         with self._lock:
             devices = self._load()
@@ -302,7 +316,7 @@ class Access:
             if len(devices) >= MAX_DEVICES:
                 raise DevicesFull
             code = "".join(secrets.choice(CODE_ALPHABET) for _ in range(CODE_LENGTH))
-            self._code = _Code(_digest(code), self._clock() + CODE_SECS, by)
+            self._code = _Code(_digest(code), self._clock() + CODE_SECS, by, source, id_)
             return code
 
     def count_code(self, device: str) -> None:
@@ -357,13 +371,14 @@ class Access:
                 return None     # who asked for it was too long unused, and went just now
             if len(devices) >= MAX_DEVICES:
                 raise DevicesFull
-            by = self._code.by
-            by_name = next((d.name for d in devices if d.hash == by), "")
+            by, source, code_id = self._code.by, self._code.source, self._code.id
+            by_name, by_id = next(((d.name, d.id) for d in devices if d.hash == by), ("", ""))
             token = secrets.token_urlsafe(32)
             name = self._free_name(tidy_name(name), devices)
-            self._save([*devices, Device(name, _digest(token), now, now, by, by_name)])
+            new = Device(name, _digest(token), now, now, by, by_name)
+            self._save([*devices, new])
             self._code = None
-            return Paired(token, name, by_name)
+            return Paired(token, name, by_name, source, new.id, by_id, code_id, alone=not devices)
 
     @staticmethod
     def _free_name(name: str, devices: list[Device]) -> str:
@@ -390,6 +405,11 @@ class Access:
                 return None
             devices[found[0]] = replace(devices[found[0]], last_seen_at=self._clock())
             return digest
+
+    def id_of(self, device: str) -> str:
+        """The id of the one with this hash, or nothing when it was forgotten."""
+        with self._lock:
+            return next((d.id for d in self._load() if d.hash == device), "")
 
     def count_send(self, device: str) -> None:
         """One more message or tap from this device. Raises ``TooManyTries``."""

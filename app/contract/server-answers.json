@@ -17,6 +17,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    {
@@ -33,6 +35,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    {
@@ -49,6 +53,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    {
@@ -65,6 +71,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    }
   ],
@@ -400,6 +408,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -416,6 +426,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -432,6 +444,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     }
    ],
@@ -976,6 +990,7 @@
      "at": 1799222400.0
     }
    ],
+   "deploy": null,
    "settings": {
     "mode": {
      "own": null,
@@ -1091,6 +1106,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     }
    ],
@@ -1262,6 +1279,7 @@
     "count": 3
    },
    "branches": [],
+   "deploy": null,
    "settings": {
     "mode": {
      "own": null,
@@ -1399,6 +1417,7 @@
     "count": 1
    },
    "branches": [],
+   "deploy": null,
    "settings": {
     "mode": {
      "own": null,
@@ -1536,6 +1555,7 @@
     "count": 1
    },
    "branches": [],
+   "deploy": null,
    "settings": {
     "mode": {
      "own": null,
@@ -1660,6 +1680,7 @@
     "count": 0
    },
    "branches": [],
+   "deploy": null,
    "settings": {
     "mode": {
      "own": null,
@@ -2877,6 +2898,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": {
@@ -3695,6 +3718,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -3956,6 +3981,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -5171,6 +5198,8 @@
    "actions": [],
    "stamp": null,
    "busy": false,
+   "opens": null,
+   "count": 1,
    "about": []
   },
   "family": null,
@@ -5380,6 +5409,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -5620,6 +5651,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -6024,6 +6057,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -6231,6 +6266,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -6441,6 +6478,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -6617,6 +6656,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -6755,6 +6796,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -6771,6 +6814,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -6787,6 +6832,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -6803,6 +6850,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     }
    ],
@@ -7120,6 +7169,7 @@
     "count": 3
    },
    "branches": [],
+   "deploy": null,
    "settings": {
     "mode": {
      "own": null,
@@ -7235,6 +7285,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7251,6 +7303,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7267,6 +7321,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7283,6 +7339,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7299,6 +7357,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7315,6 +7375,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7331,6 +7393,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7347,6 +7411,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7363,6 +7429,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7379,6 +7447,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7395,6 +7465,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7411,6 +7483,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -7427,6 +7501,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     }
    ],
@@ -8012,6 +8088,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -8214,6 +8292,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -8416,6 +8496,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -8616,6 +8698,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -8813,6 +8897,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": {
@@ -9070,6 +9156,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -9275,6 +9363,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -9466,6 +9556,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -9656,6 +9748,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -9846,6 +9940,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -10036,6 +10132,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -10224,6 +10322,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -10992,6 +11092,8 @@
      ],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "key",
@@ -11030,6 +11132,8 @@
      ],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "commits",
@@ -11057,6 +11161,8 @@
      ],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "project",
@@ -11087,8 +11193,10 @@
      "actions": [
       "deploy"
      ],
-     "stamp": "93e9445dfcff931e",
+     "stamp": "0000000000000001",
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "command",
@@ -11124,8 +11232,10 @@
      "actions": [
       "approve"
      ],
-     "stamp": "ac566ae91f5ad656",
+     "stamp": "0000000000000002",
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "command",
@@ -11156,8 +11266,10 @@
      "actions": [
       "deploy"
      ],
-     "stamp": "06c604b332b386b6",
+     "stamp": "0000000000000003",
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "command",
@@ -11174,6 +11286,75 @@
      ]
     },
     {
+     "kind": "notice_ask",
+     "key": "notice:device:9f9f9f9f",
+     "repo": null,
+     "thread_id": null,
+     "title": "A new device can open your app",
+     "detail": "Kitchen tablet came in with a code from Phone. If that was not you, forget it under Devices and apps, and Phone as well.",
+     "since": 1799999760.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799999760.000:1",
+     "busy": false,
+     "opens": {
+      "to": "devices",
+      "id": ""
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_wrong",
+     "key": "notice:monitor_level:tides",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A monitor sees a problem: tides",
+     "detail": "The water stands 40 cm above the mark. Look at https://bot.example.ts.net/x",
+     "since": 1799997000.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799997000.000",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_wrong",
+     "key": "notice:schedule_failed:sched-1",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A schedule failed: Tides of the week",
+     "detail": "The page of the tides did not answer within 30 seconds.",
+     "since": 1799989200.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799989200.000:3",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 3,
+     "about": []
+    },
+    {
      "kind": "start_pick",
      "key": "start:p1",
      "repo": "lighthouse",
@@ -11187,6 +11368,51 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_news",
+     "key": "notice:schedule_news:sched-2",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A schedule found something new: Moorings",
+     "detail": "Two new moorings on the list, both on the north quay.",
+     "since": 1799998200.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799998200.000:1",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_news",
+     "key": "notice:brake_on:",
+     "repo": null,
+     "thread_id": null,
+     "title": "The weekly brake is on",
+     "detail": "91% of the week is used. Work that starts by itself waits until Thursday.",
+     "since": 1799982000.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799982000.000",
+     "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11203,6 +11429,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11219,6 +11447,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11235,6 +11465,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11251,6 +11483,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11267,6 +11501,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11283,6 +11519,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11299,6 +11537,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11315,6 +11555,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11331,6 +11573,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11347,6 +11591,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11363,6 +11609,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11379,6 +11627,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -11395,6 +11645,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     }
    ],
@@ -11750,7 +12002,12 @@
     "deploy:bellows",
     "deploy:foundry",
     "deploy:mould-shop",
+    "notice:device:9f9f9f9f",
+    "notice:monitor_level:tides",
+    "notice:schedule_failed:sched-1",
     "9000000000000000153",
+    "notice:schedule_news:sched-2",
+    "notice:brake_on:",
     "9000000000000000150",
     "9000000000000000156",
     "9000000000000000180",
@@ -12011,6 +12268,8 @@
      ],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "key",
@@ -12190,6 +12449,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     "family": null,
@@ -12318,6 +12579,1022 @@
    }
   ]
  },
+ "deploys": {
+  "harbor": {
+   "generated_at": 1800000000.0,
+   "waiting": [
+    {
+     "kind": "notice_wrong",
+     "key": "notice:monitor_level:tides",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A monitor sees a problem: tides",
+     "detail": "The water stands 40 cm above the mark. Look at https://bot.example.ts.net/x",
+     "since": 1799997000.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799997000.000",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_wrong",
+     "key": "notice:schedule_failed:sched-1",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A schedule failed: Tides of the week",
+     "detail": "The page of the tides did not answer within 30 seconds.",
+     "since": 1799989200.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799989200.000:3",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 3,
+     "about": []
+    },
+    {
+     "kind": "notice_news",
+     "key": "notice:schedule_news:sched-2",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A schedule found something new: Moorings",
+     "detail": "Two new moorings on the list, both on the north quay.",
+     "since": 1799998200.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799998200.000:1",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "question",
+     "key": "question:q-50",
+     "repo": "harbor",
+     "thread_id": "9000000000000000150",
+     "title": "Which harbors come first",
+     "detail": "",
+     "since": 1799994000.0,
+     "back_at": null,
+     "hidden": false,
+     "target": "q-50",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "ready_to_merge",
+     "key": "ready:t-80",
+     "repo": "harbor",
+     "thread_id": "9000000000000000143",
+     "title": "Ships by length",
+     "detail": "claude-bot/t-80 is built, not merged",
+     "since": 1799931600.0,
+     "back_at": null,
+     "hidden": false,
+     "target": "t-80",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "your_turn",
+     "key": "turn:9000000000000000140",
+     "repo": "harbor",
+     "thread_id": "9000000000000000140",
+     "title": "Ships that arrive at night",
+     "detail": "",
+     "since": 1799906400.0,
+     "back_at": null,
+     "hidden": false,
+     "target": "q-10",
+     "actions": [],
+     "stamp": null,
+     "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": []
+    }
+   ],
+   "running": [
+    {
+     "instance_id": "q-7",
+     "thread_id": "9000000000000000189",
+     "repo": "orchard",
+     "title": "One date picker for both projects",
+     "headline": "Move the date picker into its own part",
+     "activity": "Editing the date picker",
+     "started_at": 1799999640.0,
+     "context_pct": 41,
+     "state": "running"
+    },
+    {
+     "instance_id": "t-70",
+     "thread_id": "9000000000000000162",
+     "repo": "harbor",
+     "title": "Tides in the berth list",
+     "headline": "Between two steps",
+     "activity": "",
+     "started_at": 1799999880.0,
+     "context_pct": null,
+     "state": "running"
+    }
+   ],
+   "resting": [
+    {
+     "id": "9000000000000000144",
+     "thread_id": "9000000000000000144",
+     "repo": "harbor",
+     "title": "A calendar that works on a phone",
+     "why": "others",
+     "what": "",
+     "since": 1799992805.0,
+     "until": null,
+     "count": 1,
+     "can": []
+    },
+    {
+     "id": "ab12",
+     "thread_id": "9000000000000000142",
+     "repo": "harbor",
+     "title": "Print the week on one page",
+     "why": "restart",
+     "what": "Make it fit on A4",
+     "since": 1799999700.0,
+     "until": null,
+     "count": 0,
+     "can": []
+    }
+   ],
+   "snoozed": [],
+   "outcomes": [],
+   "families": [
+    {
+     "parent": {
+      "id": "9000000000000000144",
+      "title": "A calendar that works on a phone",
+      "repo": "harbor",
+      "state": "resting",
+      "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+      "last_activity_at": 1799998800.0,
+      "pinned": false,
+      "pinned_at": null,
+      "target": "q-1",
+      "parent": null
+     },
+     "counts": {
+      "running": 1,
+      "resting": 0,
+      "needs_you": 0,
+      "your_turn": 0,
+      "failed": 1,
+      "snoozed": 0,
+      "done": 4
+     },
+     "active": [
+      {
+       "id": "9000000000000000189",
+       "title": "One date picker for both projects",
+       "repo": "orchard",
+       "state": "running",
+       "last_line": "First half done: the picker is one component now.",
+       "last_activity_at": 1799999760.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "q-7",
+       "parent": {
+        "thread_id": "9000000000000000144",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      },
+      {
+       "id": "9000000000000000190",
+       "title": "Berths that overlap",
+       "repo": "harbor",
+       "state": "failed",
+       "last_line": "",
+       "last_activity_at": 1799997000.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "q-5",
+       "parent": {
+        "thread_id": "9000000000000000144",
+        "title": "A calendar that works on a phone",
+        "repo": "harbor",
+        "link": "spawn",
+        "round": 2
+       }
+      }
+     ],
+     "done": [
+      {
+       "round": 2,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": null,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "harbor",
+       "count": 1
+      },
+      {
+       "round": 1,
+       "repo": "orchard",
+       "count": 1
+      }
+     ]
+    }
+   ],
+   "repo": {
+    "name": "harbor",
+    "description": "Berth planning for a small harbor: who lies where, and until when.",
+    "hidden": false,
+    "running": 1,
+    "waiting": 2,
+    "last_activity_at": 1800000000.0
+   },
+   "threads": [
+    {
+     "id": "9000000000000000150",
+     "title": "Which harbors come first",
+     "repo": "harbor",
+     "state": "waiting",
+     "last_line": "The three nearest, please.",
+     "last_activity_at": 1800000000.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "q-50",
+     "parent": null
+    },
+    {
+     "id": "9000000000000000162",
+     "title": "Tides in the berth list",
+     "repo": "harbor",
+     "state": "running",
+     "last_line": "Built.",
+     "last_activity_at": 1799999880.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "t-70",
+     "parent": null
+    },
+    {
+     "id": "9000000000000000142",
+     "title": "Print the week on one page",
+     "repo": "harbor",
+     "state": "resting",
+     "last_line": "The page is too wide for A4.",
+     "last_activity_at": 1799999700.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "9000000000000000142",
+     "parent": null
+    },
+    {
+     "id": "9000000000000000144",
+     "title": "A calendar that works on a phone",
+     "repo": "harbor",
+     "state": "resting",
+     "last_line": "One helper failed and one asks something. I answered it, and started the failed one again.",
+     "last_activity_at": 1799998800.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "q-1",
+     "parent": null
+    },
+    {
+     "id": "9000000000000000140",
+     "title": "Ships that arrive at night",
+     "repo": "harbor",
+     "state": "your_turn",
+     "last_line": "Wait, show me the moon first.",
+     "last_activity_at": 1799969400.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "q-10",
+     "parent": null
+    },
+    {
+     "id": "9000000000000000143",
+     "title": "Ships by length",
+     "repo": "harbor",
+     "state": "waiting",
+     "last_line": "Ships can be sorted by length.",
+     "last_activity_at": 1799935200.0,
+     "pinned": false,
+     "pinned_at": null,
+     "target": "t-80",
+     "parent": null
+    }
+   ],
+   "archive": {
+    "cursor": "1796932800.0~9000000000000000010",
+    "entries": [
+     {
+      "thread": {
+       "id": "9000000000000000001",
+       "title": "Quay 24 on the map",
+       "repo": "harbor",
+       "state": "closed",
+       "last_line": "Quay 24 is drawn.",
+       "last_activity_at": 1799974800.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000001",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000120",
+       "title": "Colours for each quay",
+       "repo": "harbor",
+       "state": "killed",
+       "last_line": "",
+       "last_activity_at": 1799568000.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "q-14",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000108",
+       "title": "Names on the map",
+       "repo": "harbor",
+       "state": "closed",
+       "last_line": "Every quay has its name.",
+       "last_activity_at": 1799222400.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000108",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000058",
+       "title": "Weather from a second source",
+       "repo": "harbor",
+       "state": "failed",
+       "last_line": "",
+       "last_activity_at": 1799049600.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000058",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000026",
+       "title": "Quay 1 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 1 is drawn.",
+       "last_activity_at": 1798228800.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000026",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000025",
+       "title": "Quay 2 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 2 is drawn.",
+       "last_activity_at": 1798142400.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000025",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000024",
+       "title": "Quay 3 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 3 is drawn.",
+       "last_activity_at": 1798056000.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000024",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000023",
+       "title": "Quay 4 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 4 is drawn.",
+       "last_activity_at": 1797969600.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000023",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000022",
+       "title": "Quay 5 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 5 is drawn.",
+       "last_activity_at": 1797883200.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000022",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000021",
+       "title": "Quay 6 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 6 is drawn.",
+       "last_activity_at": 1797796800.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000021",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000020",
+       "title": "Quay 7 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 7 is drawn.",
+       "last_activity_at": 1797710400.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000020",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000019",
+       "title": "Quay 8 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 8 is drawn.",
+       "last_activity_at": 1797624000.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000019",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000018",
+       "title": "Quay 9 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 9 is drawn.",
+       "last_activity_at": 1797537600.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000018",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000017",
+       "title": "Quay 10 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 10 is drawn.",
+       "last_activity_at": 1797451200.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000017",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000015",
+       "title": "Quay 11 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 11 is drawn.",
+       "last_activity_at": 1797364800.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000015",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000014",
+       "title": "Quay 12 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 12 is drawn.",
+       "last_activity_at": 1797278400.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000014",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000013",
+       "title": "Quay 13 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 13 is drawn.",
+       "last_activity_at": 1797192000.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000013",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000012",
+       "title": "Quay 14 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 14 is drawn.",
+       "last_activity_at": 1797105600.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000012",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000011",
+       "title": "Quay 15 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 15 is drawn.",
+       "last_activity_at": 1797019200.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000011",
+       "parent": null
+      },
+      "family": null
+     },
+     {
+      "thread": {
+       "id": "9000000000000000010",
+       "title": "Quay 16 on the map",
+       "repo": "harbor",
+       "state": "completed",
+       "last_line": "Quay 16 is drawn.",
+       "last_activity_at": 1796932800.0,
+       "pinned": false,
+       "pinned_at": null,
+       "target": "9000000000000000010",
+       "parent": null
+      },
+      "family": null
+     }
+    ],
+    "count": 28
+   },
+   "branches": [
+    {
+     "name": "claude-bot/t-80",
+     "title": "Ships by length",
+     "state": "open",
+     "thread_id": "9000000000000000143",
+     "at": 1799931600.0
+    },
+    {
+     "name": "claude-bot/t-60",
+     "title": "Names on the map",
+     "state": "merged",
+     "thread_id": "9000000000000000108",
+     "at": 1799222400.0
+    }
+   ],
+   "deploy": {
+    "item": {
+     "kind": "deploy",
+     "key": "deploy:harbor:",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "Deploy",
+     "detail": "",
+     "since": null,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "deploy"
+     ],
+     "stamp": "0000000000000004",
+     "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": [
+      {
+       "what": "command",
+       "lines": [
+        "make tables && systemctl --user restart harbor-tables"
+       ]
+      },
+      {
+       "what": "working",
+       "lines": [
+        "Tides in the berth list"
+       ]
+      }
+     ]
+    },
+    "bot": false,
+    "label": "Restart",
+    "last": {
+     "ok": false,
+     "text": "exit 1: no tide for the north quay",
+     "output": [
+      "Reading 6 stations",
+      "exit 1: no tide for the north quay"
+     ],
+     "at": 1799999700.0
+    }
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "live_page": null,
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
+  },
+  "bellows": {
+   "generated_at": 1800000000.0,
+   "waiting": [
+    {
+     "kind": "peer_run_once",
+     "key": "peer:pq1",
+     "repo": "bellows",
+     "thread_id": null,
+     "title": "Run once?",
+     "detail": "the other machine asks about bellows",
+     "since": 1799999700.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "run",
+      "decline"
+     ],
+     "stamp": null,
+     "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": [
+      {
+       "what": "project",
+       "lines": [
+        "bellows"
+       ]
+      },
+      {
+       "what": "question",
+       "lines": [
+        "How much air does the furnace need?",
+        "And is that per hour?"
+       ]
+      }
+     ]
+    },
+    {
+     "kind": "deploy",
+     "key": "deploy:bellows:b2",
+     "repo": "bellows",
+     "thread_id": null,
+     "title": "Deploy",
+     "detail": "deploy pending (1 merge), last deploy failed",
+     "since": null,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "deploy"
+     ],
+     "stamp": "0000000000000001",
+     "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": [
+      {
+       "what": "command",
+       "lines": [
+        "./deploy.sh --quick"
+       ]
+      },
+      {
+       "what": "changes",
+       "lines": [
+        "Less noise at night"
+       ]
+      },
+      {
+       "what": "last_try",
+       "lines": [
+        "exit 1: the air valve is stuck"
+       ]
+      }
+     ]
+    }
+   ],
+   "running": [],
+   "resting": [],
+   "snoozed": [],
+   "outcomes": [],
+   "families": [],
+   "repo": {
+    "name": "bellows",
+    "description": "The air for the furnace.",
+    "hidden": false,
+    "running": 0,
+    "waiting": 2,
+    "last_activity_at": null
+   },
+   "threads": [],
+   "archive": {
+    "cursor": null,
+    "entries": [],
+    "count": 0
+   },
+   "branches": [],
+   "deploy": {
+    "item": null,
+    "bot": false,
+    "label": "Deploy",
+    "last": null
+   },
+   "settings": {
+    "mode": {
+     "own": null,
+     "default": "plan",
+     "choices": [
+      {
+       "value": "explore",
+       "name": "Explore"
+      },
+      {
+       "value": "plan",
+       "name": "Plan"
+      },
+      {
+       "value": "build",
+       "name": "Build"
+      }
+     ]
+    },
+    "effort": {
+     "own": null,
+     "default": "high",
+     "choices": [
+      {
+       "value": "low",
+       "name": "Low"
+      },
+      {
+       "value": "medium",
+       "name": "Medium"
+      },
+      {
+       "value": "high",
+       "name": "High"
+      },
+      {
+       "value": "xhigh",
+       "name": "Extra High"
+      },
+      {
+       "value": "max",
+       "name": "Max"
+      }
+     ]
+    },
+    "model": {
+     "own": null,
+     "default": null,
+     "choices": [
+      {
+       "value": "opus",
+       "name": "Opus"
+      },
+      {
+       "value": "sonnet",
+       "name": "Sonnet"
+      },
+      {
+       "value": "claude-haiku-4-5",
+       "name": "Haiku 4.5"
+      }
+     ]
+    }
+   },
+   "live_page": null,
+   "voice": true,
+   "files": [
+    {
+     "name": "document",
+     "endings": [
+      ".docx",
+      ".pdf"
+     ],
+     "most": 20971520
+    },
+    {
+     "name": "picture",
+     "endings": [
+      ".jpeg",
+      ".jpg",
+      ".png"
+     ],
+     "most": 8388608
+    },
+    {
+     "name": "text file",
+     "endings": [
+      ".csv",
+      ".diff",
+      ".log",
+      ".md",
+      ".py",
+      ".txt"
+     ],
+     "most": 204800
+    }
+   ]
+  }
+ },
  "outcomes": [
   {
    "key": "deploy:bellows:b2",
@@ -12365,6 +13642,8 @@
      ],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "key",
@@ -12403,6 +13682,8 @@
      ],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "commits",
@@ -12430,6 +13711,8 @@
      ],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "project",
@@ -12460,8 +13743,10 @@
      "actions": [
       "approve"
      ],
-     "stamp": "ac566ae91f5ad656",
+     "stamp": "0000000000000002",
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "command",
@@ -12492,8 +13777,10 @@
      "actions": [
       "deploy"
      ],
-     "stamp": "06c604b332b386b6",
+     "stamp": "0000000000000003",
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [
       {
        "what": "command",
@@ -12510,6 +13797,75 @@
      ]
     },
     {
+     "kind": "notice_ask",
+     "key": "notice:device:9f9f9f9f",
+     "repo": null,
+     "thread_id": null,
+     "title": "A new device can open your app",
+     "detail": "Kitchen tablet came in with a code from Phone. If that was not you, forget it under Devices and apps, and Phone as well.",
+     "since": 1799999760.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799999760.000:1",
+     "busy": false,
+     "opens": {
+      "to": "devices",
+      "id": ""
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_wrong",
+     "key": "notice:monitor_level:tides",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A monitor sees a problem: tides",
+     "detail": "The water stands 40 cm above the mark. Look at https://bot.example.ts.net/x",
+     "since": 1799997000.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799997000.000",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_wrong",
+     "key": "notice:schedule_failed:sched-1",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A schedule failed: Tides of the week",
+     "detail": "The page of the tides did not answer within 30 seconds.",
+     "since": 1799989200.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799989200.000:3",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 3,
+     "about": []
+    },
+    {
      "kind": "start_pick",
      "key": "start:p1",
      "repo": "lighthouse",
@@ -12523,6 +13879,51 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_news",
+     "key": "notice:schedule_news:sched-2",
+     "repo": "harbor",
+     "thread_id": null,
+     "title": "A schedule found something new: Moorings",
+     "detail": "Two new moorings on the list, both on the north quay.",
+     "since": 1799998200.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799998200.000:1",
+     "busy": false,
+     "opens": {
+      "to": "repo",
+      "id": "harbor"
+     },
+     "count": 1,
+     "about": []
+    },
+    {
+     "kind": "notice_news",
+     "key": "notice:brake_on:",
+     "repo": null,
+     "thread_id": null,
+     "title": "The weekly brake is on",
+     "detail": "91% of the week is used. Work that starts by itself waits until Thursday.",
+     "since": 1799982000.0,
+     "back_at": null,
+     "hidden": false,
+     "target": null,
+     "actions": [
+      "got_it"
+     ],
+     "stamp": "1799982000.000",
+     "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12539,6 +13940,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12555,6 +13958,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12571,6 +13976,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12587,6 +13994,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12603,6 +14012,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12619,6 +14030,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12635,6 +14048,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12651,6 +14066,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12667,6 +14084,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     },
     {
@@ -12683,6 +14102,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": []
     }
    ],
@@ -12908,6 +14329,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [],
      "until": 1800010800.0,
      "when_short": false
@@ -12926,6 +14349,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [],
      "until": 1800043200.0,
      "when_short": false
@@ -12944,6 +14369,8 @@
      "actions": [],
      "stamp": null,
      "busy": false,
+     "opens": null,
+     "count": 1,
      "about": [],
      "until": 1801209600.0,
      "when_short": true
@@ -13101,7 +14528,12 @@
     "peer:pq1",
     "deploy:foundry",
     "deploy:mould-shop",
+    "notice:device:9f9f9f9f",
+    "notice:monitor_level:tides",
+    "notice:schedule_failed:sched-1",
     "9000000000000000153",
+    "notice:schedule_news:sched-2",
+    "notice:brake_on:",
     "9000000000000000156",
     "9000000000000000180",
     "9000000000000000169",
@@ -13473,6 +14905,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -13824,6 +15258,8 @@
    "actions": [],
    "stamp": null,
    "busy": false,
+   "opens": null,
+   "count": 1,
    "about": []
   },
   "family": null,
@@ -14083,6 +15519,8 @@
    "actions": [],
    "stamp": null,
    "busy": false,
+   "opens": null,
+   "count": 1,
    "about": []
   },
   "family": null,
@@ -14409,6 +15847,8 @@
     "actions": [],
     "stamp": null,
     "busy": false,
+    "opens": null,
+    "count": 1,
     "about": []
    },
    "family": null,
@@ -15016,6 +16456,82 @@
   "until": 1800000300.0,
   "note": "This link has no https. Voice does not work on it, and the installed apps refuse it. To switch that on, press Enable HTTPS on the DNS page of the Tailscale admin console, then run `python scripts/app_https.py on` on the bot's machine, and then ask for a new code."
  },
+ "accounts": [
+  {
+   "accounts": [
+    {
+     "id": "36562c6933b6",
+     "label": "main",
+     "state": "works",
+     "text": null,
+     "since": null,
+     "until": null,
+     "ends": 1801641600.0,
+     "waits_until": null,
+     "can": [
+      "sign_in"
+     ]
+    },
+    {
+     "id": "1ce917cadb27",
+     "label": "spare",
+     "state": "out",
+     "text": "the login expired and Claude turned it away",
+     "since": 1799982000.0,
+     "until": null,
+     "ends": null,
+     "waits_until": null,
+     "can": [
+      "sign_in",
+      "check",
+      "retry",
+      "wait"
+     ]
+    }
+   ],
+   "sign_in": null,
+   "why_not": null
+  },
+  {
+   "accounts": [
+    {
+     "id": "36562c6933b6",
+     "label": "main",
+     "state": "works",
+     "text": null,
+     "since": null,
+     "until": null,
+     "ends": 1801641600.0,
+     "waits_until": null,
+     "can": []
+    },
+    {
+     "id": "1ce917cadb27",
+     "label": "spare",
+     "state": "out",
+     "text": "the login expired and Claude turned it away",
+     "since": 1799982000.0,
+     "until": null,
+     "ends": null,
+     "waits_until": null,
+     "can": [
+      "check",
+      "retry",
+      "wait"
+     ]
+    }
+   ],
+   "sign_in": {
+    "id": "0000000000000005",
+    "account": "1ce917cadb27",
+    "step": "code",
+    "link": "https://claude.ai/invented-page",
+    "text": "",
+    "until": 1800000600.0
+   },
+   "why_not": null
+  }
+ ],
  "devices": {
   "devices": [
    {

@@ -246,6 +246,17 @@ describe("the worker", () => {
   });
 });
 
+describe("Tailscale on this phone", () => {
+  it("says on Android how it stays on, and nowhere else", async () => {
+    const view = await start();
+    expect(part().getByText(/Always-on VPN/).textContent).toContain("Leave \"Block connections without VPN\" off");
+    view.unmount();
+    agent = "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0.0.0 Safari/537.36";
+    await start();
+    expect(part().queryByText(/Always-on VPN/)).toBeNull();
+  });
+});
+
 describe("turning them on", () => {
   it("asks, makes an address and gives it to the bot", async () => {
     address = { endpoint: "https://push.example.org/older", key: bytes(5) };

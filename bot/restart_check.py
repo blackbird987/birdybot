@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from bot import config, reboot_requests, start_check, way_back
+from bot.engine import notices
 from bot.platform.formatting import redact_secrets
 from bot.textutil import code_block, quoted
 
@@ -74,6 +75,8 @@ class RestartCheck:
             log.info("Start check of %s: %s %s",
                      verdict.identity[:12], verdict.outcome, verdict.why)
             self.doubt = verdict.why if verdict.outcome == COULD_NOT_RUN else ""
+            if verdict.outcome == PASSES:
+                notices.clear(self._store, "restart_refused")
             if verdict.outcome != FAILS:
                 return True
             asked = reboot_requests.asks(*self._runner.pending_reboots())
@@ -174,6 +177,13 @@ class RestartCheck:
     # --- What it means for whoever asked ---
 
     async def _tell(self, verdict: Verdict, asked: list[dict]) -> None:
+        last = verdict.why.strip().rpartition("\n")[2]
+        await notices.tell(
+            self._store, "restart_refused", "bot",
+            f"Version {verdict.identity[:12]} does not start: {last or 'it did not say why'}",
+            send=lambda: self._tell_discord(verdict, asked))
+
+    async def _tell_discord(self, verdict: Verdict, asked: list[dict]) -> None:
         bot = self._get_bot()
         if bot is None:
             return

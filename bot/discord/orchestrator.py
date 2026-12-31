@@ -80,7 +80,7 @@ import discord
 from bot.textutil import parse_iso_utc
 from bot import config, replay_queue
 from bot.claude.types import Instance, InstanceStatus
-from bot.engine import fresh_start, how_it_ended, still_to_come
+from bot.engine import fresh_start, how_it_ended, notices, still_to_come
 from bot.engine.cmd_state import _get_channel_lock
 from bot.engine.how_it_ended import Ending
 from bot.engine.still_to_come import Coming
@@ -817,6 +817,10 @@ async def _notify_ark_undelivered(bot: ClaudeBot, parent_id: str, what: str) -> 
     A parent thread archived mid-wave used to swallow its children's reports
     with nothing but a log line — invisible from a phone.
     """
+    notices.keep(
+        bot._store, "not_delivered", parent_id,
+        f"The session that waits for {what} is archived, locked or gone. Reopen it to go on.",
+        thread_id=parent_id)
     ark_id = getattr(bot, "_lobby_channel_id", None)
     if not ark_id:
         return

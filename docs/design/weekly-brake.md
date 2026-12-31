@@ -114,7 +114,9 @@ The note on a thread that its held start went or was cancelled is saved with
 restart a cancelled child would keep its wave waiting.
 
 The Ark gets one post when a hold starts and one when it ends, with the reason. The open
-notice is kept in the state, so a restart repeats neither.
+notice is kept in the state, so a restart repeats neither. The app has both as notices
+(`needs-you.md`), kept before Discord is asked and with one id per hold, so a post that is
+tried again until Discord took it stays one.
 
 Every decision is a log line that starts with `Usage brake:`. A queue release starts
 with `Brake queue:`.

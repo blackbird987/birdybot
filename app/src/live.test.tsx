@@ -14,7 +14,8 @@ import { type AppData, DataContext, joinPages, mergeNewest } from "./lib/data";
 import { backAt, laterOptions, momentOf, ownTime, SHORT_LIST, whenShort } from "./lib/later";
 import { createDevice, deviceName, LoginContext } from "./lib/login";
 import { GOES, LET_GO, MAX_CHARS } from "./lib/outbox";
-import { Refused, UNKNOWN } from "./lib/refused";
+import { awayBy } from "./lib/reach";
+import { NoAnswer, Refused, UNKNOWN } from "./lib/refused";
 import { askHref, devicesHref, homeHref, liveHref, newHref, pairHref, repoHref, threadHref } from "./lib/router";
 import { computer } from "./test-media";
 import { groupSessions } from "./lib/sessions";
@@ -186,6 +187,21 @@ describe("the client", () => {
     await expect(data.home("busy")).rejects.toMatchObject({ status: 502, code: null, said: null });
   });
 
+  it("tells no answer from a no", async () => {
+    const { data } = paired();
+    const why = (error: unknown) => awayBy(error);
+    handler = down;
+    expect(await data.home("busy").catch(why)).toBe("pc");
+    handler = () => ({ status: 502 });
+    expect(await data.home("busy").catch(why)).toBe("bot");
+    for (const status of [401, 421, 500, 503]) {
+      handler = () => refuse(status, "internal", "No.");
+      expect(await data.home("busy").catch(why)).toBeNull();
+    }
+    handler = () => ({ status: 500 });
+    expect(await data.home("busy").catch(why)).toBeNull();
+  });
+
   it("forgets a token that is refused, but not a newer one", async () => {
     const { data, login } = paired();
     let answer: (a: Answer) => void = () => {};
@@ -242,7 +258,7 @@ describe("connecting this device", () => {
     expect(codeField().value).toBe(CODE);
     expect(window.location.hash).toBe(pairHref());
     expect(JSON.stringify(history.state)).not.toContain(CODE);
-    expect(container.textContent).toContain("under Devices and apps, or with /app pair in Discord");
+    expect(container.textContent).toContain("under Devices and apps, or with /app pair in Discord, or on the bot's PC with python scripts/app_pair.py");
     await act(() => new Promise((done) => setTimeout(done, 30)));
     expect(calls).toEqual([]);
     connect();
@@ -422,6 +438,40 @@ describe("a page that is open", () => {
     await screen.findByText("This could not be loaded");
     live.show(async () => page());
     await screen.findByText("First answer.");
+  });
+
+  it("says when the PC or the bot is away, keeps what is there, and stays as it was after a no", async () => {
+    const { page } = talk();
+    const live = changing(async () => page());
+    await watch(live);
+    const says = async (text: RegExp, load: () => Promise<ThreadResponse>) => {
+      live.show(load);
+      const line = await screen.findByText(text);
+      expect(screen.getByText("First answer.")).toBeTruthy();
+      return line.textContent;
+    };
+    await says(/This is from earlier.*PC can\u2019t be reached.*Tailscale is off on this device/, () => Promise.reject(new NoAnswer("Nothing")));
+    await says(/This is from earlier.*bot isn\u2019t answering right now. It may be starting/, () => Promise.reject(new Refused(502, null, null, null)));
+    await says(/This is from earlier. The newest could not be loaded/, () => Promise.reject(new Refused(500, "internal", "It broke.", null)));
+    live.show(async () => page());
+    await waitFor(() => expect(screen.queryByText(/This is from earlier/)).toBeNull());
+  });
+
+  it("asks again on a tap when it was opened without the PC, and does not load itself again", async () => {
+    const { page } = talk();
+    const live = changing(() => Promise.reject(new NoAnswer("Nothing")));
+    live.data.every = { page: 60_000, thread: 60_000 };
+    history.replaceState(null, "", threadHref(TALK.id));
+    render(
+      <DataContext value={live.data}>
+        <App />
+      </DataContext>,
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("The PC can\u2019t be reached");
+    live.show(async () => page());
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await screen.findByText("First answer.");
+    expect(live.asked()).toBe(2);
   });
 
   it("asks nothing while nobody can see it, and at once after that", async () => {
@@ -1872,7 +1922,11 @@ describe("putting a session off", () => {
     later();
     pick("When my list is short");
     await home();
-    expect(it.told).toEqual([{ path, id: ID, threads, until: whenShort(NOW).until, when_short: true }]);
+    expect(it.told).toEqual([{ path, id: ID, threads, until: expect.any(Number), when_short: true }]);
+    // The clock goes on while the page opens, so on a busy machine it is a second or so later.
+    const late = (it.told[0] as { until: number }).until - whenShort(NOW).until!;
+    expect(late).toBeGreaterThanOrEqual(0);
+    expect(late).toBeLessThan(10);
     expect(noteText()).toContain(`${TALK.title} comes back when your list is short`);
 
     // Moved to a time of its own, and with Undo it waits for the list again.

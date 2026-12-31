@@ -8,7 +8,7 @@ import { livePageCount } from "./live";
 import { MAIN_THREAD, mainThread } from "./main-thread";
 import { ODD_THREAD, oddThread } from "./odd-thread";
 import { settings } from "./settings";
-import { outcomes, resting, snoozed, waiting } from "./waiting";
+import { deploys, outcomes, resting, snoozed, waiting } from "./waiting";
 
 /** Older than the recording: its page has no events at all. */
 export const OLD_THREAD = fakeId(399);
@@ -163,9 +163,9 @@ const repos: RepoSummary[] = [
 ];
 
 /** By the bot's own rule, `World.places`: held to it in contract/server.test.ts. */
-export const placesOf = ({ inbox, notices }: Groups): string[] => [
+export const placesOf = ({ inbox, bot, notices }: Groups): string[] => [
   ...inbox.flatMap((entry) => entry.waiting.map((item) => item.thread_id!)),
-  ...notices.map((item) => (item.kind === "deploy" ? `deploy:${item.repo}` : item.key)),
+  ...[...bot, ...notices].map((item) => (item.kind === "deploy" ? `deploy:${item.repo}` : item.key)),
 ];
 
 const everything: ActiveSessions = { generated_at: NOW, waiting, running, resting, snoozed, families, outcomes };
@@ -235,6 +235,7 @@ export interface RepoPage extends ActiveSessions {
   threads: ThreadSummary[];
   archive: ArchiveEntry[];
   branches: BranchEntry[];
+  deploy: RepoResponse["deploy"];
   live_page: RepoResponse["live_page"];
   settings: RepoResponse["settings"];
   voice: boolean;
@@ -271,6 +272,7 @@ export function repoPage(name: string): RepoPage | null {
       .filter((t) => !shown.has(t.id) && !inFamily.has(t.id))
       .map((t) => ({ thread: t, family: families.find((f) => f.parent === t) ?? null })),
     branches: branches[name] ?? [],
+    deploy: deploys[name] ?? null,
     live_page: livePageCount(name),
     // One that the bot does not know any more, only what was done in it.
     settings: name === BLANK_REPO ? null : settings(),

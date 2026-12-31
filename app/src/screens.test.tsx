@@ -15,7 +15,7 @@ import { type AppData, DataContext } from "./lib/data";
 import { clock } from "./lib/format";
 import { backWhen } from "./lib/later";
 import { restText } from "./lib/resting";
-import { askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, projectsHref, repoHref, rowHref, threadHref } from "./lib/router";
+import { accountsHref, askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, projectsHref, repoHref, rowHref, threadHref } from "./lib/router";
 import { askedAt, groupSessions, waitingGroup } from "./lib/sessions";
 import { RowFacts } from "./screens/live";
 
@@ -143,7 +143,7 @@ describe("home", () => {
     const container = await open(homeHref());
     for (let button; (button = screen.queryAllByRole("button", { name: /^and \d+ more/ })[0]); ) fireEvent.click(button);
     openAll(container);
-    expect(busyHome.waiting).toHaveLength(45);
+    expect(busyHome.waiting).toHaveLength(49);
     const text = container.textContent!;
     for (const item of busyHome.waiting) {
       if (waitingGroup(item, NOW)) expect(text).toContain(item.title);
@@ -160,8 +160,8 @@ describe("home", () => {
     expect(names).toEqual([
       "5 working, 1 stalled",
       `${resting.length} waiting, next at ${clock(Math.min(...resting.flatMap(({ until }) => until ?? [])))}`,
-      "1 bot update, 1 question from another machine, 3 deploys, 1 account",
-      "Inbox", "2 snoozed", "Usage",
+      "1 bot update, 1 question from another machine, 3 deploys",
+      "From the bot", "Inbox", "2 snoozed", "Usage",
     ]);
     // They are closed, so what asks is still what you see first.
     for (const line of names.slice(0, 3)) expect(screen.getByRole("button", { name: line }).getAttribute("aria-expanded")).toBe("false");
@@ -235,7 +235,7 @@ describe("a project", () => {
   it("puts what is active above the archive and the branches", async () => {
     await open(repoHref(BUSY_REPO));
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent!.replace(/\d+$/, "").trim());
-    expect(names.slice(-2)).toEqual(["Archive", "Branches and merges"]);
+    expect(names.slice(-3)).toEqual(["Archive", "Branches and merges", "DeployWaits for you"]);
     expect(names).toContain("Inbox");
     expect(names).not.toContain("Needs you");
     // What runs is one line, that opens.
@@ -612,12 +612,12 @@ describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
   const broken: AppData = {
     every: null, now: () => NOW, home: down, repo: down, latest: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
-    devices: down, picture: down, file: down, older: down,
+    devices: down, accounts: down, picture: down, file: down, older: down,
   };
   const row = { card: "stations", row: "station-1" };
   it.each([
     homeHref(), repoHref(RESULTS_REPO), liveHref(RESULTS_REPO), rowHref(RESULTS_REPO, row), askHref(RESULTS_REPO), askHref(RESULTS_REPO, row),
-    threadHref(MAIN_THREAD), devicesHref(),
+    threadHref(MAIN_THREAD), devicesHref(), accountsHref(),
   ])("%s says so", async (hash) => {
     const container = await open(hash, broken);
     expect(container.textContent).toContain("This could not be loaded");

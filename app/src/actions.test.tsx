@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  ActionRequest, ActiveSessions, CloseResponse, ItemActionRequest, MoreAction, RestingItem, ThreadActions, ThreadResponse, ToClose, WaitingItem,
+  ActionRequest, ActiveSessions, CloseResponse, ItemActionRequest, MoreAction, ProjectDeploy, RepoResponse, RestingItem, ThreadActions, ThreadResponse, ToClose, WaitingItem,
 } from "../contract";
 import { fakeId, NO_ACTIONS, NOW, recorder } from "../fixtures/build";
+import { fixtureData } from "../fixtures/client";
 import { busyHome, summaries } from "../fixtures/home";
 import { settings } from "../fixtures/settings";
 import { App } from "./app";
@@ -12,7 +13,7 @@ import { DataContext } from "./lib/data";
 import { ITEM, SESSION } from "./lib/doing";
 import { createDevice, LoginContext } from "./lib/login";
 import { Refused, UNKNOWN } from "./lib/refused";
-import { homeHref, threadHref } from "./lib/router";
+import { homeHref, repoHref, threadHref } from "./lib/router";
 
 /** Every button that has the bot do something: when it is there, what it asks first, and what it sends. */
 
@@ -28,6 +29,7 @@ type Told = { path: string } & Partial<Omit<ActionRequest, "action"> & Omit<Item
 let told: Told[];
 let home: ActiveSessions;
 let page: Partial<ThreadResponse>;
+let project: () => Promise<RepoResponse>;
 let answer: (path: string) => unknown;
 /** Nobody answers, not even with an error. */
 let gone: boolean;
@@ -72,6 +74,7 @@ beforeEach(() => {
       }
     }
     if (path === "home") return reply(home);
+    if (path === "repos/kettle") return reply(await project());
     if (path.startsWith(`threads/${TALK.id}?`)) return reply(talk());
     if (path.startsWith(`threads/${NEW}?`)) return reply({ ...talk(), thread: { ...TALK, id: NEW, title: "Branched off" } });
     return reply({ error: { code: "not_found", message: "There is no such thing." } }, 404);
@@ -117,7 +120,64 @@ const wake: RestingItem = {
 };
 const item = (kind: string, change: Partial<WaitingItem> = {}): WaitingItem => ({
   kind, key: `${kind}:1`, repo: "kettle", thread_id: null, title: "Something", detail: "", since: NOW - 300, back_at: null, target: null, hidden: false,
-  actions: [], about: [], stamp: null, busy: false, ...change,
+  actions: [], about: [], stamp: null, busy: false, opens: null, count: 1, ...change,
+});
+
+describe("what the bot has to say itself", () => {
+  const key = "notice:schedule_failed:s1";
+  const failed = item("notice_wrong", {
+    key, title: "A schedule failed: Tides", detail: "It did not answer. See https://bot.example.ts.net/x and <b>that</b>.", repo: "kettle",
+    actions: ["got_it"], stamp: "17.5:3", opens: { to: "thread", id: TALK.id }, count: 3,
+  });
+
+  it("stands in the open above the inbox, with where it belongs and how often", async () => {
+    home.waiting = [
+      { ...item("your_turn"), thread_id: TALK.id }, item("notice_news", { title: "The bot was away", actions: ["got_it"], stamp: "1" }), failed,
+      item("notice_ask", { title: "A new device can open your app", actions: ["got_it"], stamp: "2", opens: { to: "devices", id: "" } }),
+    ];
+    const container = await start();
+    const box = card("From the bot");
+    expect(within(box).getAllByRole("heading", { level: 3 }).map((h) => h.textContent))
+      .toEqual(["A new device can open your app", "A schedule failed: Tides", "The bot was away"]);
+    expect(within(box).getByRole("link", { name: failed.title }).getAttribute("href")).toBe(threadHref(TALK.id));
+    expect(within(box).getByRole("link", { name: "A new device can open your app" }).getAttribute("href")).toBe("#/devices");
+    // It happened somewhere that has no page of its own.
+    expect(within(box).queryByRole("link", { name: "The bot was away" })).toBeNull();
+    expect(within(box).getByText(/^3 times/)).toBeTruthy();
+    // Words from elsewhere are words: no link, no markup.
+    expect(within(box).getByText(failed.detail)).toBeTruthy();
+    expect(box.querySelector('a[href*="bot.example"], b')).toBeNull();
+    // Only what asks is in amber.
+    expect(container.querySelectorAll(".from-need-from")).toHaveLength(1);
+    const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(headings.findIndex((h) => h!.startsWith("From the bot"))).toBeLessThan(headings.indexOf("Inbox"));
+  });
+
+  it("goes with one tap, as it was shown", async () => {
+    home.waiting = [failed];
+    await start();
+    tap("Got it");
+    await waitFor(() => expect(told).toEqual([{ path: "items/action", id: ID, key, action: "got_it", stamp: "17.5:3" }]));
+    home = { ...home, waiting: [] };
+    await news();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "From the bot" })).toBeNull());
+  });
+
+  it("stays when it happened again meanwhile, and says why", async () => {
+    home.waiting = [failed];
+    answer = stale("That changed in the meantime. Nothing was done.");
+    await start();
+    tap("Got it");
+    await says(/That changed in the meantime/);
+    expect(button("Got it")).toBeTruthy();
+  });
+
+  it("opens nothing that this version does not know", async () => {
+    home.waiting = [{ ...failed, opens: { to: "somewhere_new" as "repo", id: "x" } }];
+    await start();
+    expect(screen.queryByRole("link", { name: failed.title })).toBeNull();
+    expect(screen.getByText(failed.title)).toBeTruthy();
+  });
 });
 
 describe("what an answer offers", () => {
@@ -676,6 +736,57 @@ describe("a project that asks for a key", () => {
     await enter();
     tap("Deny");
     await waitFor(() => expect(told).toMatchObject([{ key: "secret:abc", action: "deny" }]));
+  });
+});
+
+describe("a project's own deploy", () => {
+  const ready = (more: Partial<WaitingItem> = {}): ProjectDeploy => ({
+    bot: false, label: "Restart", last: null,
+    item: item("deploy", {
+      key: "deploy:kettle:", repo: "kettle", title: "Deploy", stamp: "5f1d", actions: ["deploy"],
+      about: [{ what: "command", lines: ["./hub.sh"] }, { what: "folder", lines: ["~/hub"] }], ...more,
+    }),
+  });
+  const visit = async (deploy: ProjectDeploy) => {
+    project = async () => ({ ...(await fixtureData.repo("kettle"))!, deploy });
+    await start(repoHref("kettle"));
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${deploy.label}`) }));
+  };
+
+  it("runs after a second tap, that names who works there", async () => {
+    await visit(ready({ about: [{ what: "command", lines: ["./hub.sh"] }, { what: "working", lines: ["Quieter lid"] }] }));
+    expect((await says("./hub.sh")).tagName).toBe("CODE");
+    const run = () => screen.getAllByRole("button", { name: "Restart" }).at(-1)!;
+    fireEvent.click(run());
+    expect(told).toEqual([]);
+    expect(screen.getByRole("group", { name: /Restart now\?.*"Quieter lid" is working in this project/ })).toBeTruthy();
+    fireEvent.click(run());
+    await waitFor(() => expect(told).toEqual([{ path: "items/action", id: ID, key: "deploy:kettle:", action: "deploy", stamp: "5f1d" }]));
+  });
+
+  it("is approved first when it never was", async () => {
+    await visit(ready({ actions: ["approve"] }));
+    await says(/You have not approved this command yet/);
+    tap("Approve the command");
+    tap("Approve it");
+    await waitFor(() => expect(told).toMatchObject([{ action: "approve", stamp: "5f1d" }]));
+  });
+
+  it("says how the last one went", async () => {
+    await visit({ ...ready(), last: { ok: false, text: "exit 1", output: ["Copying", "No space"], at: NOW - 60 } });
+    await says("The last deploy failed");
+    tap("What it said");
+    expect((await says(/No space/)).tagName).toBe("CODE");
+  });
+
+  it("has no button for the bot itself, nor a second one for a deploy that waits", async () => {
+    await visit({ bot: true, label: "Restart", item: null, last: null });
+    await says(/This is the bot itself/);
+    expect(screen.getAllByRole("button", { name: /^Restart/ })).toHaveLength(1);
+    cleanup();
+    await visit({ bot: false, label: "Deploy", item: null, last: null });
+    await says(/It is at the top of this page/);
+    expect(screen.getAllByRole("button", { name: /^Deploy/ })).toHaveLength(1);
   });
 });
 

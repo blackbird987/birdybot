@@ -13,6 +13,7 @@ import { homeHref, pageAddress, parseRoute, type Route, useAddress } from "./lib
 import { useDealtWith } from "./lib/shown";
 import { NewVersionContext, useNewVersion } from "./lib/version";
 import { SidebarContext, useSidebar, useWide } from "./lib/wide";
+import { AccountsScreen } from "./screens/accounts";
 import { AskScreen, NewScreen } from "./screens/ask";
 import { DevicesScreen } from "./screens/devices";
 import { HomeScreen } from "./screens/home";
@@ -38,6 +39,8 @@ function screenOf(route: Route): ReactNode {
       return <ThreadScreen id={route.id} family={route.family} picture={route.picture} />;
     case "devices":
       return <DevicesScreen />;
+    case "accounts":
+      return <AccountsScreen />;
     case "share":
       return <ShareScreen again={route.again} />;
     // With sample data there is nothing to connect to.

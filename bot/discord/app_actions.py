@@ -42,7 +42,9 @@ from bot.app_server.offers import ItemAction
 from bot.discord import copies, deploy_flow, inbound, peer_turns, taps
 from bot.discord.access import AccessResult
 from bot.discord.app_files import AppFile
-from bot.engine import fresh_start, live_state, missed, peer_questions, pending, quiet, recap, steering, waiting, watches
+from bot.engine import (
+    fresh_start, live_state, missed, notices, peer_questions, pending, quiet, recap, steering, waiting, watches,
+)
 from bot.engine.branch_actions import announce_branch_action, branches_in_flight
 from bot.engine.chain_git import BranchOffer, branch_offer
 from bot.engine.cmd_state import _get_channel_lock
@@ -74,6 +76,8 @@ _ON_ANSWER: tuple[Action, ...] = get_args(offers.OnAnswer)
 _STALE_BRANCH = "This branch can't be merged or discarded right now. Nothing was done."
 _STALE_RUN = "That run is already over. Nothing was stopped."
 _STALE = "That changed in the meantime. Nothing was done."
+_NOT_BY_THIS_ONE = ("This is about this device itself, so another one has to say that it is fine. Or look at "
+                    "`/app devices` in Discord, and it is gone.")
 
 
 # What is left to do once a tap is taken, and how to keep others off it meanwhile.
@@ -386,7 +390,8 @@ class AppActions:
 
     # --- what waits for the owner next to the sessions ---
 
-    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None) -> State:
+    async def item(self, client_id: str, key: str, action: ItemAction, stamp: str | None = None,
+                   device: str = "") -> State:
         """No await until it is taken. ``key`` is the one of its ``WaitingItem``."""
         self._check_ready()
         store = self._bot._store
@@ -404,6 +409,10 @@ class AppActions:
         if offer is None or action not in offer.actions or (offer.stamp and stamp != offer.stamp):
             raise NotSent("stale", _STALE)
         kind, _, about = key.partition(":")
+        if kind == "notice" and device in cap.notices[key].not_by:
+            raise NotSent("stale", _NOT_BY_THIS_ONE)
+        if kind not in ("secret", "deploy", "update", "peer", "notice"):
+            raise NotSent("stale", _STALE)
         with self._stored(client_id, key):
             if kind == "secret":
                 work = self._on_key(about, action)
@@ -411,6 +420,8 @@ class AppActions:
                 work = self._on_deploy(key, about.rpartition(":")[0], action, cap)
             elif kind == "update":
                 work = self._on_update(key, about, action)
+            elif kind == "notice":
+                work = notices.got_it(store, key)
             else:
                 work = self._on_question(key, about, action)
         log.info("App: %s on an item (%s)", action, kind)
@@ -425,7 +436,8 @@ class AppActions:
         self._busy = {key: until for key, until in self._busy.items() if now < until}
         self._outcomes = {key: o for key, o in self._outcomes.items() if now - o.at < OUTCOME_SECS}
         return capture.Desk(deploying=deploy_flow.deploying(), busy=frozenset(self._busy),
-                            outcomes=tuple(sorted(self._outcomes.values(), key=lambda o: -o.at)))
+                            outcomes=tuple(sorted(self._outcomes.values(), key=lambda o: -o.at)),
+                            deployed=deploy_flow.last_runs())
 
     def _on_key(self, token: str, action: ItemAction) -> _Work:
         bot = self._bot
@@ -444,18 +456,20 @@ class AppActions:
     def _on_deploy(self, key: str, repo: str, action: ItemAction, cap: capture.Capture) -> _Work:
         bot = self._bot
         if action == "approve":
-            return self._approve(key, repo, cap.deploys[repo].command)
+            return self._approve(key, repo, cap.deploys[repo].shown)
         project = bot._forums.forum_projects.get(repo)
         channel_id = (project.control_thread_id if project else None) or bot._lobby_channel_id
         if not channel_id:
             raise NotSent("unavailable", "The bot has no place to report a deploy yet.")
         tap = _done(deploy_flow.start_deploy(
-            bot, repo, bot.get_partial_messageable(int(channel_id)), str(channel_id)))
-        self._outcomes.pop(key, None)
+            bot, repo, bot.get_partial_messageable(int(channel_id)), str(channel_id),
+            shown=cap.deploys[repo].shown))
+        # One for a project: also what became of one that went out for other work.
+        self._outcomes = {k: o for k, o in self._outcomes.items() if not (o.repo == repo and k.startswith("deploy:"))}
         return self._deploy(key, repo, tap)
 
-    async def _approve(self, key: str, repo: str, command: str) -> None:
-        tap = await deploy_flow.approve_deploy(self._bot, repo, command=command)
+    async def _approve(self, key: str, repo: str, shown: tuple[str, str]) -> None:
+        tap = await deploy_flow.approve_deploy(self._bot, repo, shown=shown)
         if not tap.done:
             self._ended(key, repo, "Not approved", tap.text, ok=False)
         waiting.notify_changed()
