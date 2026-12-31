@@ -199,7 +199,7 @@ class Index:
 
     def _look(self) -> None:
         """One time over everything. Never raises, except ``Stopped``."""
-        for again in (True, False):
+        for first in (True, False):
             try:
                 self._began = time.perf_counter()
                 self._open()
@@ -209,12 +209,14 @@ class Index:
                 return
             except Stopped:
                 raise
-            except _AnotherLog:
+            except _AnotherLog as exc:
                 self._throw_away("it was of another event log")
+                if not first:       # it could not be taken away
+                    self._fail(exc)
             except (search_store.Unfit, sqlite3.Error, OSError) as exc:
                 self._give_way()
                 self._close()
-                if again and search_store.is_damage(exc):
+                if first and search_store.is_damage(exc):
                     self._throw_away(f"it can't be used, {type(exc).__name__}")
                     continue
                 self._fail(exc)
@@ -341,7 +343,9 @@ class Index:
             self._left(done, total, 15, 100)
             found = self._old_rows(thread)
             if found is None:
-                continue        # it could not be read now, and is new again the next time
+                # It could not be read now, and is new again the next time.
+                self._state = replace(self._state, old="partly")
+                continue
             rows += found
             batch.append(thread)
             done += thread.messages

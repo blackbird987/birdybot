@@ -224,18 +224,18 @@ class ThreadFold:
             self.changed.add(item.event)
 
 
-# --- Before the log ---
-
-_PIECES_SECS = 30
-_FULL_PIECE = 1500
-
-
 def stands(conn: sqlite3.Connection, thread_id: str, event: int) -> bool:
     """Whether this event of this thread is on the screen now, as words of somebody."""
     fold = ThreadFold()
     for row in conn.execute(f"SELECT {COLUMNS} FROM events WHERE thread_id = ? AND {WANTED} ORDER BY id", (thread_id,)):
         fold.add(row)
     return fold.said(event) is not None
+
+
+# --- Before the log ---
+
+_PIECES_SECS = 30
+_FULL_PIECE = 1500
 
 
 @dataclass(frozen=True)

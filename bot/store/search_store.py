@@ -200,13 +200,16 @@ class Writer:
         self.conn.executemany("DELETE FROM said WHERE row = ?", numbers)
 
     def put(self, rows: Iterable[Row], was: dict[int, int] | None = None) -> None:
-        """In order of number: the index is written out again at every step back."""
+        """In order of number: the index is written out again at every step back.
+        ``was``: the numbers that some places had until now, and keep."""
+        was = was or {}
+        kept = set(was.values())
         numbered: dict[int, Row] = {}
         for row in rows:
-            number = (was or {}).get(row.place)
+            number = was.get(row.place)
             if number is None:
                 number = max(1, int(row.at) - EPOCH_SECS)
-                while number in numbered or self._taken(number):
+                while number in numbered or number in kept or self._taken(number):
                     number += 1
             numbered[number] = row
         for number in sorted(numbered):

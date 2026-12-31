@@ -254,6 +254,10 @@ def test_store() -> None:
         writer.put([Row(A, LOG, 1, NOW, "owner", "the moon of day 1")], was)
     check(len(was) == 1 and found(file, "moon") == [(A, LOG, 1)] and (A, LOG, 1) not in found(file, "tide"), "a text that changed is found by its new words only, in the same place")
     with writer.whole():
+        was = writer.forget(LOG, [1])
+        writer.put([Row(A, LOG, n, NOW, "owner", f"the comet of day {n}") for n in (0, 1, 4)], was)
+    check(sorted(found(file, "comet")) == [(A, LOG, 0), (A, LOG, 1), (A, LOG, 4)], "one that comes in with it never takes that place", found(file, "comet"))
+    with writer.whole():
         writer.forget_old(B)
     check(found(file, "old tide") == [], "an old conversation can go out whole")
     with contextlib.suppress(ZeroDivisionError), writer.whole():
@@ -345,6 +349,12 @@ def test_old() -> None:
         d.old(D, old_talk(D, (OWNER, "Sent by hand"), ago=9_000_000))
         settle(index)
         check(found(d.file, "sent by hand") and index.state.old == "whole" and d.inbox.read == read + 1, "a copy that goes on is taken in, and only that one", d.inbox.read - read)
+        d.old(D, old_talk(D, (OWNER, "Sent by hand"), (OWNER, "And by pigeon"), ago=9_000_000))
+        with patched(older_store, batch=lambda *_a, **_kw: None):
+            settle(index)
+        check(index.state == State(None, True, "partly") and not found(d.file, "pigeon"), "one that can't be read now is said to be missing", index.state)
+        settle(index)
+        check(index.state.old == "whole" and found(d.file, "pigeon"), "and is taken in the next time", index.state)
         with contextlib.closing(sqlite3.connect(d.old_file, isolation_level=None)) as conn:
             conn.execute("DELETE FROM messages WHERE thread_id = ?", (D,))
             conn.execute("DELETE FROM threads WHERE id = ?", (D,))
@@ -391,9 +401,14 @@ def test_trouble() -> None:
         check(not index.state.log and everything(d.file) == good, "without a log it says so, and keeps what it has")
         d.log = d.new_log()
         d.say(D, "message", "A log of its own", msg=d.message_id())
+        def stuck(_file: Path) -> bool:
+            raise PermissionError
+        with patched(search_store, remove=stuck):
+            settle(index)
+        check(index.state.broken, "another log, and the index of the old one can't be taken away: it says so", index.state)
         with logged("bot.app_server.search_index") as lines:
             settle(index)
-        check(everything(d.file) == [(D, LOG, 1, "", "bot")] and len(lines) == 1, "another log is another index", lines)
+        check(not index.state.broken and everything(d.file) == [(D, LOG, 1, "", "bot")] and len(lines) == 1, "another log is another index", lines)
         ended(index)
 
     with data() as d:

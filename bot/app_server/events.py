@@ -51,7 +51,6 @@ _READ_ENDINGS = frozenset({
 })
 _COLUMNS = "id, ts, thread_id, kind, actor, source, message_id, instance_id, body, data"
 
-
 # They change or say more about something that is there already.
 _ABOUT = ("edit", "delete", "changed", "cancelled", "tap", "buttons_removed", "expand", "collapse", NOTHING_NEW)
 

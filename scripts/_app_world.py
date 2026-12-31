@@ -66,7 +66,6 @@ from bot.store.picture_store import PictureStore
 from bot.store.records import DeployState
 from bot.store.state import StateStore
 
-OLD_ME, OLD_OWNER = 900000000000000001, 900000000000000002      # as in _older_world.py
 MIN, HOUR, DAY = 60.0, 3600.0, 86400.0
 
 
@@ -637,7 +636,7 @@ class Postbox:
     def _real(self) -> AppInbox:
         """What reads the bot's own copy, with the file ``into_copy`` made."""
         real = AppInbox.__new__(AppInbox)
-        real._bot = SimpleNamespace(_store=self._stage.store, _is_owner=lambda id_: id_ == OLD_OWNER)
+        real._bot = SimpleNamespace(_store=self._stage.store, _is_owner=lambda id_: id_ == older_world.OWNER)
         return real
 
     def sent_from_app(self) -> dict[int, dict[str, str]]:
@@ -646,7 +645,7 @@ class Postbox:
     def old_said(self, kept: Sequence[older_store.Stored], me: int, sent: Mapping[str, str],
                  go_on: Callable[[], None], *, as_kept: bool = False) -> list[OldMessage]:
         messages = [older_form.message(m) for m in kept if not m.purged]
-        return discord_older.read(messages, me=me, is_owner=lambda id_: id_ == OLD_OWNER, go_on=go_on, from_app=sent,
+        return discord_older.read(messages, me=me, is_owner=lambda id_: id_ == older_world.OWNER, go_on=go_on, from_app=sent,
                                   as_kept=as_kept)
 
     async def older_picture(self, tid: str, message_id: str, at: int) -> bytes | None:
@@ -1572,11 +1571,11 @@ def into_copy(inbox: Postbox, *tids: str) -> None:
     as ``scripts/older_copy.py`` leaves it. Pictures stay out of it."""
     writer = older_store.Writer(older_store.path())
     try:
-        writer.set_me(OLD_ME)
+        writer.set_me(older_world.ME)
         for tid in tids:
             kept = []
             for m in inbox.old[tid]:
-                by = {"owner": OLD_OWNER, "guest": older_world.FRIEND}.get(m.who, OLD_ME)
+                by = {"owner": older_world.OWNER, "guest": older_world.FRIEND}.get(m.who, older_world.ME)
                 ends = {"components": older_world.button(f"branch:q-{m.id}", "Branch")} if m.who == "session" else {}
                 kept.append((int(m.id), older_form.stored(older_world.raw(int(m.id), by, m.text, **ends))))
             writer.keep(int(tid), kept, floor=0, done=True, top=kept[-1][0] + 1, at=kept[0][0], title="", project="")

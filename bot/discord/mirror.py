@@ -66,7 +66,7 @@ def words(content: str) -> str:
 
 
 def all_sent_from_app(store) -> dict[int, dict[str, str]]:
-    """The same for every thread at once, by its id."""
+    """``sent_from_app`` for every thread at once, by its id."""
     found: dict[int, dict[str, str]] = {}
     list_sends = getattr(store, "list_app_sends", None)
     for client_id, record in (list_sends() if list_sends else {}).items():
@@ -80,12 +80,4 @@ def all_sent_from_app(store) -> dict[int, dict[str, str]]:
 def sent_from_app(store, thread_id: str) -> dict[str, str]:
     """Which messages in a thread hold the owner's words: message id to the id
     of the send it belongs to. Pieces of one long message share that id."""
-    list_sends = getattr(store, "list_app_sends", None)
-    if list_sends is None:
-        return {}
-    return {
-        str(message_id): client_id
-        for client_id, record in list_sends().items()
-        if str(record.get("thread_id")) == str(thread_id)
-        for message_id in record.get("message_ids") or []
-    }
+    return all_sent_from_app(store).get(int(thread_id), {}) if str(thread_id).isdigit() else {}

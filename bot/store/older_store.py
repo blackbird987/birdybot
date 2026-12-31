@@ -291,8 +291,13 @@ def _asked() -> Iterator[sqlite3.Connection | None]:
 _COPY_TAKES_SECS = 3600
 
 
+def _reaches(thread: Thread, limit: int | None) -> bool:
+    """Whether it was read from Discord up to there."""
+    return thread.covered is not None and (limit is None or thread.covered >= limit)
+
+
 def _covers(thread: Thread, limit: int | None, since: float | None) -> bool:
-    if thread.covered is not None and (limit is None or thread.covered >= limit):
+    if _reaches(thread, limit):
         return True
     if thread.state == GONE:
         return thread.messages > 0
@@ -363,8 +368,7 @@ def span(thread_id: int, at: int, before: int, after: int, *, limit: int | None 
                             (thread_id, at, end, after + 1)).fetchall()
         found = Span(me, [Stored(id_, json.loads(body), bool(purged)) for id_, body, purged in rows[:before][::-1] + more[:after]],
                      len(rows) > before, len(more) > after,
-                     thread.state != GONE and _covers(thread, limit, since)
-                     or thread.covered is not None and (limit is None or thread.covered >= limit))
+                     _reaches(thread, limit) or thread.state != GONE and _covers(thread, limit, since))
     return found
 
 
