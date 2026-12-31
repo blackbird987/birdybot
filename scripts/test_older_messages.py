@@ -14,6 +14,7 @@ from __future__ import annotations
 import _bootstrap  # noqa: F401
 
 import asyncio
+import atexit
 import random
 import shutil
 import sys
@@ -44,6 +45,7 @@ FAILS: list[str] = []
 # Never the bot's own copy of the older conversations.
 TMP = Path(tempfile.mkdtemp(prefix="older-messages-"))
 config.DATA_DIR = TMP
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)    # also when another harness imports this one
 
 
 def check(cond: object, label: str, detail: object = "") -> None:
@@ -387,7 +389,6 @@ async def main() -> None:
 
 if __name__ == "__main__":
     asyncio.run(main())
-    shutil.rmtree(TMP, ignore_errors=True)
     print(f"\n{'FAIL' if FAILS else 'OK'}: {len(FAILS)} failure(s)")
     for label in FAILS:
         print(f"  - {label}")
