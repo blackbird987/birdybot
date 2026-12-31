@@ -238,8 +238,8 @@ Discord keeps working at every step.
   Discord each time (`app-server.md`, "Older messages"). It has to be copied before Discord
   goes, and not into the event log.
 - **A way in without Discord.** There is one since 2026-12-31: `python scripts/app_pair.py` at the
-  bot's machine asks the running bot for a code (`app-server.md`, "Devices", rule 10). What is left
-  is logging in a Claude account, which is `/auth`.
+  bot's machine asks the running bot for a code (`app-server.md`, "Devices", rule 10), and a
+  Claude account is signed in again from the app (`multi-account.md`, "Signing in from the app").
 
 ## 6. Guards against the Telegram failure
 
@@ -568,9 +568,8 @@ log goes from the phone at the next answer.
 
 **No ways out to Discord** (asked for 2026-12-28). What waits for the owner is settled
 where it is shown. No screen links to Discord, and a harness keeps it so
-(`test_no_way_out` in `scripts/test_app_build.py`). Two places name it, because nothing
-else can do it from away: the pairing page (`/app pair`, next to the command for the PC) and an account that has to be logged in
-(`/auth`). What the app cannot do is not hinted at with a dead button. It is listed in
+(`test_no_way_out` in `scripts/test_app_build.py`). One place names it, because nothing
+else can do it from away: the pairing page (`/app pair`, next to the command for the PC). What the app cannot do is not hinted at with a dead button. It is listed in
 `app-server.md`, "Known limits". Sample data sends nothing and says so.
 
 **Only what works now has a button** (`components/acting.tsx`, `actions.tsx`, `held.tsx`)

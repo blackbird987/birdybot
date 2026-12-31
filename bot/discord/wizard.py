@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 import discord
 
 from bot import config, secret_detect
+from bot.discord import taps
 from bot.engine import commands
 
 if TYPE_CHECKING:
@@ -241,26 +242,9 @@ async def _render_auth_panel(
     sideline table, so refreshing a panel turned a server-rejected account
     back into a green tick, and, now, dropped its **Try now** button.
     """
-    from bot.services.auth_sync import (
-        collect_account_statuses,
-        host_can_show_console,
-    )
+    from bot.services.auth_sync import host_can_show_console
 
-    account_dirs = list(config.CLAUDE_ACCOUNTS) or [
-        str(Path.home() / config.PROVIDER_DIR_NAME)
-    ]
-    cooldowns = getattr(bot._runner, "_account_cooldowns", {}) or {}
-    # Same sideline table The Ark reads, so tapping "Auth panel" on an outage
-    # notice can't land on a green tick for the account it just named. With
-    # the reasons, so the panel can offer the same button the notice did.
-    try:
-        sidelined = bot._store.sidelined_account_reasons()
-    except Exception:
-        sidelined = {}
-    statuses = await collect_account_statuses(
-        account_dirs, cooldowns, sidelined,
-    )
-
+    statuses = await taps.account_statuses(bot)
     can_console = host_can_show_console()
     return (
         _build_auth_panel_embed(statuses, can_console),
@@ -423,6 +407,7 @@ def _resolve_auth_target(parts: list[str]) -> tuple[str, str | None]:
     "log in klerk" into "log in the primary account". Older ids without a label
     still resolve by index, exactly as before.
     """
+    from bot.claude.auth_health import account_dirs as accounts_in_use
     from bot.claude.auth_health import account_label
     from bot.discord.account_alerts import LABEL_ID_MAX
 
@@ -430,9 +415,7 @@ def _resolve_auth_target(parts: list[str]) -> tuple[str, str | None]:
         idx = int(parts[2])
     except (IndexError, ValueError):
         return "", "Invalid account index."
-    account_dirs = list(config.CLAUDE_ACCOUNTS) or [
-        str(Path.home() / config.PROVIDER_DIR_NAME)
-    ]
+    account_dirs = accounts_in_use()
     if idx < 0 or idx >= len(account_dirs):
         return "", "Account no longer in config."
     target = account_dirs[idx]
@@ -508,32 +491,7 @@ async def handle_auth_button(
             await interaction.followup.send(problem, ephemeral=True)
             return
 
-        from bot.claude.auth_health import account_label
-
-        label = account_label(target)
-        # Called on the loop, like the snooze handler next door: it mutates the
-        # runner's own cooldown maps, and handing those to a worker thread to
-        # edit under the picker is a worse trade than the one state.json write.
-        outcome = bot._runner.retry_account_now(target)
-        if outcome == "cleared":
-            await interaction.followup.send(
-                f"`{label}` is back in rotation, so the next task will try it. "
-                f"If it's still blocked it drops straight back out, and "
-                f"nothing else is affected.",
-                ephemeral=True,
-            )
-        elif outcome == "usage":
-            await interaction.followup.send(
-                f"`{label}` isn't sidelined: it's waiting out a real usage "
-                f"limit with a real reset time. Clearing that would only send "
-                f"the next task into the limit it's waiting for.",
-                ephemeral=True,
-            )
-        else:
-            await interaction.followup.send(
-                f"Nothing to clear: `{label}` is already in rotation.",
-                ephemeral=True,
-            )
+        await interaction.followup.send(taps.retry_account(bot, target).text, ephemeral=True)
         return
 
     if action == "snooze" and len(parts) >= 3:
@@ -543,22 +501,7 @@ async def handle_auth_button(
             await interaction.followup.send(problem, ephemeral=True)
             return
 
-        from bot.claude.auth_health import account_label
-        from bot.discord.account_alerts import SNOOZE_DAYS, snooze_deadline
-
-        label = account_label(target)
-        if bot._store.snooze_account_alert(target, snooze_deadline()):
-            await interaction.followup.send(
-                f"Muted for {SNOOZE_DAYS} days. `{label}` stays out of "
-                f"rotation until it works again, and the bot keeps working "
-                f"on the accounts that do.",
-                ephemeral=True,
-            )
-        else:
-            await interaction.followup.send(
-                f"Nothing to mute — `{label}` is already back in rotation.",
-                ephemeral=True,
-            )
+        await interaction.followup.send(taps.snooze_account(bot, target).text, ephemeral=True)
         return
 
     if action == "sync":
@@ -567,6 +510,7 @@ async def handle_auth_button(
 
     if action == "refresh":
         await interaction.response.defer(ephemeral=True)
+        taps.check_accounts(bot)
         embed, view = await _render_auth_panel(bot)
         await interaction.followup.send(embed=embed, view=view, ephemeral=True)
         return

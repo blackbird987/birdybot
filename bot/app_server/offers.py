@@ -19,6 +19,7 @@ from typing import Literal, get_args
 
 from bot.app_server.capture import Capture, Message, Miss, Run
 from bot.app_server.resting import Rests
+from bot.claude.auth_health import account_id
 from bot.claude.types import InstanceOrigin, InstanceStatus
 from bot.engine import missed
 from bot.engine.notices import Notice
@@ -37,7 +38,7 @@ KINDS: dict[OnAnswer, str] = {
 OnMessage = Literal["send_now", "cancel_waiting", "change"]
 ItemAction = Literal["allow", "deny", "approve", "deploy", "apply", "later", "run", "decline", "got_it"]
 ITEM_ACTIONS: tuple[ItemAction, ...] = get_args(ItemAction)
-Opens = tuple[Literal["thread", "repo", "devices"], str]
+Opens = tuple[Literal["thread", "repo", "devices", "accounts"], str]
 About = Literal["key", "project", "reason", "command", "folder", "changes", "last_try", "commits", "question"]
 
 # As much of a waiting message as the app gets. A longer one cannot be changed there,
@@ -227,6 +228,9 @@ def for_item(cap: Capture, key: str) -> ItemOffer | None:
         offer = ItemOffer(("apply", "later"), _about(commits="\n".join(cap.update.subjects)))
     elif kind == "notice" and (notice := cap.notices.get(key)):
         offer = ItemOffer(("got_it",), (), notice.stamp, opens=_opens(cap, notice), count=notice.count)
+    elif kind in ("account", "login"):
+        # On a page of its own: signing in takes more than a tap.
+        offer = ItemOffer(opens=("accounts", account_id(rest if kind == "account" else rest.split(":", 1)[0])))
     elif kind == "peer" and (question := cap.questions.get(rest)):
         offer = ItemOffer(("run", "decline"), _about(project=question.repo, question=question.text))
     if offer and key in cap.desk.busy:
@@ -240,6 +244,8 @@ def _opens(cap: Capture, notice: Notice) -> Opens | None:
         return "thread", notice.thread_id
     if notice.kind.name in ("code", "device"):
         return "devices", ""
+    if notice.kind.name == "login_not_held":
+        return "accounts", notice.subject
     return ("repo", notice.repo) if notice.repo in cap.repos else None
 
 

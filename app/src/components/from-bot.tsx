@@ -1,7 +1,7 @@
 import type { WaitingItem } from "../../contract";
 import { useData } from "../lib/data";
 import { shortAgo } from "../lib/format";
-import { devicesHref, repoHref, threadHref } from "../lib/router";
+import { accountsHref, devicesHref, repoHref, threadHref } from "../lib/router";
 import { timesText } from "../lib/waiting";
 import { cn } from "../lib/utils";
 import { CARD, NEED, Options } from "./acting";
@@ -21,6 +21,8 @@ function leadsTo({ opens }: WaitingItem): string | null {
       return repoHref(opens.id);
     case "devices":
       return devicesHref();
+    case "accounts":
+      return accountsHref();
     // Also a place that this app does not know.
     default:
       return null;
@@ -56,7 +58,6 @@ function Said({ item, here, need = false }: { item: WaitingItem; here?: string |
         )}
         {detail && <p className={cn("wrap-anywhere", soft)}>{detail}</p>}
         {often && <p className={cn("text-sm", need ? "opacity-75" : "text-muted-foreground")}>{often}</p>}
-        {kind === "account" && <p>This is the one thing that has to be done in Discord: type /auth there and log in.</p>}
         <ItemFacts item={item} />
         {options.length > 0 && <Options acting={acting} options={options} need={need} narrow className="pt-1.5" />}
       </div>

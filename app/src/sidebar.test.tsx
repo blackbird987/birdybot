@@ -8,7 +8,7 @@ import { App } from "./app";
 import { type AppData, DataContext } from "./lib/data";
 import { LoginContext, createDevice } from "./lib/login";
 import { createClient } from "./lib/client";
-import { askHref, devicesHref, homeHref, liveHref, newHref, repoHref, threadHref } from "./lib/router";
+import { accountsHref, askHref, devicesHref, homeHref, liveHref, newHref, repoHref, threadHref } from "./lib/router";
 import { groupSessions, noticesText } from "./lib/sessions";
 import { computer, media, phone } from "./test-media";
 
@@ -59,7 +59,7 @@ const groups = groupSessions(busyHome);
 const title = threads.find((t) => t.thread.id === MAIN_THREAD)!.thread.title;
 
 describe("the list next to the page", () => {
-  it.each([homeHref(), repoHref(BUSY_REPO), threadHref(MAIN_THREAD), liveHref(WATCH_REPO), devicesHref(), newHref(BUSY_REPO), "#/nope"])(
+  it.each([homeHref(), repoHref(BUSY_REPO), threadHref(MAIN_THREAD), liveHref(WATCH_REPO), devicesHref(), accountsHref(), newHref(BUSY_REPO), "#/nope"])(
     "is there on %s, with the way home and a new session", async (hash) => {
       await open(hash);
       expect(inList().getByRole("link", { name: /^Home/ }).getAttribute("href")).toBe(homeHref());

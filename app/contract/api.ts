@@ -38,9 +38,10 @@ export interface WaitingItem {
   busy: boolean;
   /**
    * Where it belongs, for what has no `thread_id` and still has a place. `id` is of
-   * the thread or the name of the project, and empty for `devices`. Null when it has none.
+   * the thread, the name of the project or a `ClaudeAccount`, and empty for `devices`.
+   * Null when it has none.
    */
-  opens: { to: "thread" | "repo" | "devices"; id: string } | null;
+  opens: { to: "thread" | "repo" | "devices" | "accounts"; id: string } | null;
   /** How often it happened since `since`. */
   count: number;
 }
@@ -861,6 +862,69 @@ export interface ForgetRequest {
 export interface ForgetResponse {
   /** How many are no longer let in. */
   gone: number;
+}
+
+/**
+ * What can be done about a Claude account: `check` looks again whether it works,
+ * `retry` lets the next task try it, `wait` is quiet about it for a week, and
+ * `sign_in` starts a `SignIn`.
+ */
+export type AccountAction = "check" | "retry" | "wait" | "sign_in";
+
+/** One of the Claude accounts the bot works with. */
+export interface ClaudeAccount {
+  /** @pattern ^[0-9a-f]{12}$ */
+  id: string;
+  /** What the bot calls it. Not its address. */
+  label: string;
+  /** `limit` waits for its plan and comes back by itself, `out` is not used until something is done. */
+  state: "works" | "limit" | "out";
+  /** Why it is out, as a part of a sentence. */
+  text: string | null;
+  /** Since when it is out. */
+  since: number | null;
+  /** When its limit is over. */
+  until: number | null;
+  /** When its login ends, as far as the bot knows. */
+  ends: number | null;
+  /** The owner said to wait with it, until then. */
+  waits_until: number | null;
+  can: AccountAction[];
+}
+
+/**
+ * A login that goes on, or how the last one ended. `code` waits for the code that
+ * the page at `link` shows. The app may keep neither: both open the account.
+ */
+export interface SignIn {
+  /** @pattern ^[0-9a-f]{16}$ */
+  id: string;
+  /** Of the `ClaudeAccount`. */
+  account: string;
+  step: "starting" | "code" | "checking" | "saving" | "done" | "failed";
+  /** Only in step `code`. */
+  link: string | null;
+  /** How it ended. Empty before that. */
+  text: string;
+  /** When it stops by itself. */
+  until: number;
+}
+
+/** What `GET accounts` and everything done there answer. */
+export interface AccountsResponse {
+  accounts: ClaudeAccount[];
+  sign_in: SignIn | null;
+  /** Why nobody can sign in from the app with this bot. */
+  why_not: string | null;
+}
+
+export interface AccountActionRequest {
+  action: AccountAction;
+}
+
+/** `stale` when that login does not wait for a code. */
+export interface SignInCodeRequest {
+  code: string;
 }
 
 /** What a browser needs before it makes an address for notifications of this bot. */

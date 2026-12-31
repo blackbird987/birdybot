@@ -15,7 +15,7 @@ import { type AppData, DataContext } from "./lib/data";
 import { clock } from "./lib/format";
 import { backWhen } from "./lib/later";
 import { restText } from "./lib/resting";
-import { askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, projectsHref, repoHref, rowHref, threadHref } from "./lib/router";
+import { accountsHref, askHref, devicesHref, familyHref, homeHref, liveHref, parseRoute, projectsHref, repoHref, rowHref, threadHref } from "./lib/router";
 import { askedAt, groupSessions, waitingGroup } from "./lib/sessions";
 import { RowFacts } from "./screens/live";
 
@@ -612,12 +612,12 @@ describe("when loading fails", () => {
   const down = () => Promise.reject(new Error("down"));
   const broken: AppData = {
     every: null, now: () => NOW, home: down, repo: down, latest: down, archive: down, livePage: down, liveRow: down, family: down, thread: down,
-    devices: down, picture: down, file: down, older: down,
+    devices: down, accounts: down, picture: down, file: down, older: down,
   };
   const row = { card: "stations", row: "station-1" };
   it.each([
     homeHref(), repoHref(RESULTS_REPO), liveHref(RESULTS_REPO), rowHref(RESULTS_REPO, row), askHref(RESULTS_REPO), askHref(RESULTS_REPO, row),
-    threadHref(MAIN_THREAD), devicesHref(),
+    threadHref(MAIN_THREAD), devicesHref(), accountsHref(),
   ])("%s says so", async (hash) => {
     const container = await open(hash, broken);
     expect(container.textContent).toContain("This could not be loaded");

@@ -1,8 +1,8 @@
 import type {
-  ActionRequest, ArchivePage, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
+  AccountActionRequest, AccountsResponse, ActionRequest, ArchivePage, ChangeRequest, CloseRequest, CloseResponse, CodeResponse, DevicesResponse, ErrorResponse, FamilyPage, ForgetRequest, ForgetResponse,
   HoldAnswerRequest, HoldChoice, HomeResponse, LatestResponse, ItemActionRequest, LivePageResponse, LiveRowResponse, OlderResponse, Opening,
   NameRequest, PairRequest, PairResponse, PickRequest, PinRequest, PushKeyResponse, PushRequest, PushTestRequest, PushTestResponse, PutOffRequest, PutOffResponse,
-  RepoResponse, SayRequest, SentResponse, SettingsRequest, StartRequest, StartResponse, ThreadResponse,
+  RepoResponse, SayRequest, SentResponse, SettingsRequest, SignInCodeRequest, StartRequest, StartResponse, ThreadResponse,
   UndoCloseRequest, UndoCloseResponse,
 } from "../../contract";
 import type { AppData } from "./data";
@@ -148,6 +148,13 @@ export function createClient(device: Device): { data: AppData; login: Login } {
     return (await response.json()) as T;
   }
 
+  /** Not one of these can do something twice, so they have no id. */
+  async function aboutAccounts(path: string, body: AccountActionRequest | SignInCodeRequest | Record<string, never>): Promise<AccountsResponse> {
+    const response = await post(path, body, askAsDevice);
+    if (!response.ok) throw await refusal(response);
+    return (await response.json()) as AccountsResponse;
+  }
+
   const answerHeld = (sent: string, id: string, hold: string, choice: HoldChoice) =>
     tell<SentResponse>(`sends/${sent}/answer`, { id, hold, choice });
 
@@ -256,6 +263,11 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         if (!devices) throw new Error("There is no list of devices");
         return devices;
       },
+      async accounts() {
+        const accounts = await get<AccountsResponse>("accounts");
+        if (!accounts) throw new Error("There is no list of accounts");
+        return accounts;
+      },
     },
     login: {
       device,
@@ -304,6 +316,9 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         if (!response.ok) throw await refusal(response);
         return (await response.json()) as PushTestResponse;
       },
+      aboutAccount: (account, action) => aboutAccounts(`accounts/${account}/action`, { action }),
+      signInCode: (signIn, code) => aboutAccounts(`sign-in/${signIn}/code`, { code }),
+      stopSignIn: (signIn) => aboutAccounts(`sign-in/${signIn}/stop`, {}),
       outbox,
       pick: (threadId, id, button) => tell(`threads/${threadId}/choice`, { id, button }),
       act: (threadId, id, { action, target, from }) => tell(`threads/${threadId}/action`, { id, action, target, message_id: from ?? null }),

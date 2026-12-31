@@ -31,7 +31,7 @@ from collections.abc import Container, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from bot import config
 from bot.engine import notices
@@ -39,6 +39,7 @@ from bot.procutil import run_capture
 from bot.claude.auth_health import account_label
 from bot.claude.auth_health import clear_cache as clear_auth_cache
 from bot.claude.auth_health import credentials_usable, login_expiry
+from bot.fsutil import atomic_write_text
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -103,13 +104,38 @@ def read_credentials() -> dict | None:
         return None
 
 
+def put_credentials(path: Path, data: dict) -> None:
+    """Replace a credentials file in one step, for its owner's eyes only.
+
+    Raises ``OSError``, and then the old one is still there. It is put back only when
+    the new one did not arrive as it was written, with its old time, because the bot
+    reads a newer one as "signed in again".
+    """
+    path = Path(os.path.realpath(path))     # a link stays one
+    text = json.dumps(data, indent=2)
+    try:
+        old, times = path.read_text(encoding="utf-8", errors="replace"), path.stat()
+    except FileNotFoundError:
+        old, times = None, None
+    atomic_write_text(path, text)
+    try:
+        arrived = path.read_text(encoding="utf-8") == text
+    except (OSError, ValueError):
+        arrived = False
+    if arrived:
+        return
+    if old is None or times is None:
+        path.unlink(missing_ok=True)
+    else:
+        atomic_write_text(path, old)
+        os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+    raise OSError("the credentials did not arrive as they were written")
+
+
 def write_credentials(data: dict) -> bool:
     """Write credentials to Claude CLI path. Creates dir if needed."""
     try:
-        CREDENTIALS_PATH.parent.mkdir(parents=True, exist_ok=True)
-        CREDENTIALS_PATH.write_text(
-            json.dumps(data, indent=2), encoding="utf-8"
-        )
+        put_credentials(CREDENTIALS_PATH, data)
         # A pulled credential set makes a previously-dead account usable again;
         # drop the memoized probe so the picker sees it on the very next spawn.
         clear_auth_cache()
@@ -189,11 +215,19 @@ async def push_credentials(bot: ClaudeBot, channel_id: int) -> str | None:
         return None
 
 
+def _from_a_bot_of_ours(bot: ClaudeBot, message: Any) -> bool:
+    """The key of these messages is no secret, so what counts is who wrote one: this
+    bot, or the one of the other machine (docs/design/peer-link.md)."""
+    ours = {getattr(bot.user, "id", None), config.PEER_BOT_ID or None} - {None}
+    return message.author.id in ours and message.webhook_id is None
+
+
 async def pull_credentials(
     bot: ClaudeBot, channel_id: int
 ) -> str | None:
     """Scan channel for AUTH_SYNC messages, consume if found.
 
+    Reads only what this bot or the one of the other machine wrote.
     Skips messages from this PC_NAME (don't consume own push).
     Returns source PC name on success, None if nothing found.
     """
@@ -206,6 +240,9 @@ async def pull_credentials(
             source_pc, payload = parsed
             if source_pc == config.PC_NAME:
                 continue  # skip own push
+            if not _from_a_bot_of_ours(bot, msg):
+                log.warning("AUTH_SYNC: left one alone that no bot of ours wrote")
+                continue
 
             # Decrypt and write
             secret = str(config.DISCORD_GUILD_ID)

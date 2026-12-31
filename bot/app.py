@@ -785,6 +785,9 @@ async def run() -> int | None:
             _bg_tasks.append(asyncio.create_task(
                 run_peer_reader(discord_bot, stop_event),
             ))
+    # A sign-in that the end of the last process cut off (docs/design/multi-account.md).
+    from bot.services import account_login
+    _bg_tasks.append(asyncio.create_task(asyncio.to_thread(account_login.clear_leftovers)))
     app_server = None
     # What the restart cut off was started again, or will not be.
     resumed = asyncio.Event()

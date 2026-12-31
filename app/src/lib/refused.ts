@@ -34,3 +34,9 @@ export function whyNotSent(error: unknown): string {
   }
   return UNKNOWN;
 }
+
+/** For what is asked from a page and has no place in the outbox. */
+export function whyNot(error: unknown): string {
+  if (error instanceof Unsendable) return error.message;
+  return (error instanceof Refused && error.said) || "The bot could not be reached. Is Tailscale on?";
+}

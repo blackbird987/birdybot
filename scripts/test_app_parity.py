@@ -402,6 +402,13 @@ IN_THE_APP: dict[str, str] = {
     "/app pair": "route:devices",
     "/app devices": "route:devices",
     "/app forget": "route:devices/{id}/forget",
+    # the Claude accounts
+    "/auth": "route:accounts",
+    "ark:claude_login": "route:accounts/{id}/action",
+    "auth:login": "route:accounts/{id}/action",
+    "auth:refresh": "route:accounts/{id}/action",
+    "auth:retry": "route:accounts/{id}/action",
+    "auth:snooze": "route:accounts/{id}/action",
     # what a session asks the bot for: where the owner sees it or answers it
     "[choices]": "route:threads/{id}/choice",
     "[suggest]": "shown:components/suggestion.tsx:Suggestion",
@@ -418,13 +425,6 @@ IN_THE_APP: dict[str, str] = {
 
 # Which build of leave-discord.md, and what of it.
 PLANNED: dict[str, tuple[int, str]] = {
-    "/auth": (6, "sign in to an account again"),
-    "ark:claude_login": (6, "sign in to an account again"),
-    "auth:login": (6, "sign in to an account again"),
-    "auth:refresh": (6, "sign in to an account again"),
-    "auth:retry": (6, "sign in to an account again"),
-    "auth:snooze": (6, "sign in to an account again"),
-    "auth:sync": (6, "sign in to an account again"),
     "ark:new_repo": (7, "add a project"),
     "form RepoNameModal": (7, "add a project"),
     "wizard:*:browse": (7, "add a project"),
@@ -443,6 +443,8 @@ PLANNED: dict[str, tuple[int, str]] = {
 }
 
 NO_PLAN: dict[str, str] = {
+    "auth:sync": "a login from the other machine; its message does not say which account it is of, so nothing can "
+                 "check that it is the right one. Sign in again in the app instead",
     # a session
     "done": "commit, release and close in one tap; Build & ship does it for new work, or ask for it in a message",
     "/done": "as the Done button",

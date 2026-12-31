@@ -22,6 +22,7 @@ check entirely when *every* candidate fails it.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sys
@@ -29,6 +30,8 @@ from collections.abc import Container, Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple
+
+from bot import config
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +102,35 @@ RUNTIME_REJECTION_REASONS = frozenset({
 NO_LOGIN_REASONS = frozenset({REASON_ORG_DISABLED, REASON_BILLING_REFUSED})
 
 
+# The reason strings are written for the log, where a filename or an HTTP
+# status is the useful detail. Dropped into a sentence for the owner they read as
+# a stutter ("is signed out: logged out: ... (401)") and leak internals at
+# the user. Each one gets a plain-English cause here; anything unmapped falls
+# back to the raw string, which is still readable, just less polished.
+_REASON_COPY = {
+    REASON_RUNTIME_401: "the login expired and Claude turned it away",
+    REASON_ORG_DISABLED: (
+        "its organization has switched Claude Code off for the whole account"
+    ),
+    REASON_BILLING_REFUSED: (
+        "Claude refused its subscription because a payment is past due"
+    ),
+    REASON_NO_TOKEN: "there's no saved login for it",
+    REASON_NO_FILE: "it has never been signed in on this machine",
+    REASON_NO_DIR: "its config folder is missing",
+    REASON_UNREADABLE: "its saved login can't be read",
+    REASON_LOGIN_EXPIRED: (
+        "its login reached its end date (logins last about four weeks from "
+        "sign-in, however much the account is used)"
+    ),
+}
+
+
+def describe_reason(reason: str) -> str:
+    """Plain-English cause for a sidelined account, for user-facing copy."""
+    return _REASON_COPY.get(reason, reason)
+
+
 def runtime_rejection_reason(error_text: str | None) -> str:
     """Which runtime verdict a confident auth failure is, read from its wording.
 
@@ -114,6 +146,16 @@ def runtime_rejection_reason(error_text: str | None) -> str:
     if is_billing_refused_error(error_text):
         return REASON_BILLING_REFUSED
     return REASON_RUNTIME_401
+
+
+def account_dirs() -> list[str]:
+    """The accounts work runs on: the ones named, or the one of a bot without any."""
+    return list(config.CLAUDE_ACCOUNTS) or [str(Path.home() / config.PROVIDER_DIR_NAME)]
+
+
+def account_id(account_dir: str | Path) -> str:
+    """What the own app calls it, so that no path has to stand in an address."""
+    return hashlib.sha256(str(account_dir).encode()).hexdigest()[:12]
 
 
 def account_label(account_dir: str | Path) -> str:

@@ -16456,6 +16456,82 @@
   "until": 1800000300.0,
   "note": "This link has no https. Voice does not work on it, and the installed apps refuse it. To switch that on, press Enable HTTPS on the DNS page of the Tailscale admin console, then run `python scripts/app_https.py on` on the bot's machine, and then ask for a new code."
  },
+ "accounts": [
+  {
+   "accounts": [
+    {
+     "id": "36562c6933b6",
+     "label": "main",
+     "state": "works",
+     "text": null,
+     "since": null,
+     "until": null,
+     "ends": 1801641600.0,
+     "waits_until": null,
+     "can": [
+      "sign_in"
+     ]
+    },
+    {
+     "id": "1ce917cadb27",
+     "label": "spare",
+     "state": "out",
+     "text": "the login expired and Claude turned it away",
+     "since": 1799982000.0,
+     "until": null,
+     "ends": null,
+     "waits_until": null,
+     "can": [
+      "sign_in",
+      "check",
+      "retry",
+      "wait"
+     ]
+    }
+   ],
+   "sign_in": null,
+   "why_not": null
+  },
+  {
+   "accounts": [
+    {
+     "id": "36562c6933b6",
+     "label": "main",
+     "state": "works",
+     "text": null,
+     "since": null,
+     "until": null,
+     "ends": 1801641600.0,
+     "waits_until": null,
+     "can": []
+    },
+    {
+     "id": "1ce917cadb27",
+     "label": "spare",
+     "state": "out",
+     "text": "the login expired and Claude turned it away",
+     "since": 1799982000.0,
+     "until": null,
+     "ends": null,
+     "waits_until": null,
+     "can": [
+      "check",
+      "retry",
+      "wait"
+     ]
+    }
+   ],
+   "sign_in": {
+    "id": "0000000000000005",
+    "account": "1ce917cadb27",
+    "step": "code",
+    "link": "https://claude.ai/invented-page",
+    "text": "",
+    "until": 1800000600.0
+   },
+   "why_not": null
+  }
+ ],
  "devices": {
   "devices": [
    {

@@ -1,6 +1,6 @@
 import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
-  ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
+  AccountsResponse, ArchivePage, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse, RepoResponse,
   ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
@@ -37,6 +37,7 @@ export interface AppData {
   /** A file the bot sent, by its place in `files`. Rejects like `picture`. */
   file(threadId: string, place: PicturePlace): Promise<Blob>;
   devices(): Promise<DevicesResponse>;
+  accounts(): Promise<AccountsResponse>;
 }
 
 export const DataContext = createContext<AppData | null>(null);
@@ -212,6 +213,25 @@ export function useLiveRow(name: string, { card, row }: RowPlace): Loaded<LiveRo
 export function useDevices(): Loaded<DevicesResponse> {
   const data = useData();
   return usePage("devices", data.devices, data.every?.page ?? null)[0];
+}
+
+/** Whether a login still goes on, so there is something to wait for. */
+export const goesOn = (signIn: AccountsResponse["sign_in"]): boolean =>
+  signIn !== null && signIn.step !== "done" && signIn.step !== "failed";
+
+/** Asks more often while a login goes on. `take` puts an answer there that came with something you did. */
+export function useAccounts(): [Loaded<AccountsResponse>, take: (now: AccountsResponse) => void] {
+  const data = useData();
+  const [quick, setQuick] = useState(false);
+  const [loaded, change, refresh] = usePage("accounts", data.accounts, (quick ? data.every?.thread : data.every?.page) ?? null);
+  const going = loaded.state === "ready" && goesOn(loaded.value.sign_in);
+  if (going !== quick) setQuick(going);
+  const take = useCallback((now: AccountsResponse) => {
+    change(() => now);
+    // An answer that is on its way can be from before that.
+    refresh();
+  }, [change, refresh]);
+  return [loaded, take];
 }
 
 export interface ThreadView extends Omit<ThreadResponse, "events"> {

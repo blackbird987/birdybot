@@ -10,6 +10,7 @@
 - **A new device or a guest that comes in pings during quiet hours too**, on every device you have paired. A device can't clear the notice about itself.
 - **Deploy or restart a project whenever you want, from its page.** It shows the command and where it runs, asks once more, and names a session that is working there. A command you never approved is approved first, and nothing runs when it changed after you saw it. Below it stands how the last one went, with what the command said. The bot itself can't be restarted there yet.
 - **A pairing code from the PC, without Discord.** `python scripts/app_pair.py` on the bot's machine prints the link and the code. Every device that is in already hears of it.
+- **Sign in to a Claude account again from your phone.** "Claude accounts" in the app says whether each one works and why not. "Sign in again" gives a link, you sign in there, and you paste the code it shows. The bot checks that it is the same account before anything changes, and until then the old login stays. The code and the link are kept nowhere. "Check again", "Try it again now" and "Wait with this" are there too.
 - A deploy that failed, and an auto-fix that gave up, are told at all. The one was deleted or only logged, the other only logged.
 
 ## v0.102.77, Answers written for the app, and a fresh start with a summary (2026-12-31)

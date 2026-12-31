@@ -105,7 +105,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `later.tsx` the menu to put a session off, `not-sent.tsx` what did not get out,
   `entries.tsx` the list itself and the thin lines above it, `sidebar.tsx` that list next to
   a page on a computer. `projects.tsx` the projects on home, which open in their place, and
-  `tabs.tsx` the switch above a page with sides. `picking.tsx` is the bar and the button for
+  `tabs.tsx` the switch above a page with sides, `part.tsx` a part of a settings page and what came of a tap in it. `picking.tsx` is the bar and the button for
   picking several. `sheet.tsx` is what slides up from the bottom, for every menu here,
   `settings.tsx` mode, effort and model, `new-session.tsx` the way to a new session with
   the list of projects. `live/` draws the Live
@@ -114,7 +114,7 @@ Without the bot's server behind it there is only sample data: `.../current/?samp
   `ui/` holds the shadcn-style parts, copied in and only the ones in use.
 - `src/screens/`: home, project (`repo.tsx`), its Live tab and one result
   (`live.tsx`), starting a session, from there or about nothing yet (`ask.tsx`), thread,
-  pairing (`pair.tsx`), devices and apps with the notifications (`devices.tsx`), and what
+  pairing (`pair.tsx`), devices and apps with the notifications (`devices.tsx`), the Claude accounts and signing in to one (`accounts.tsx`), and what
   another app shared (`share.tsx`).
 - `src/icon.svg`: the icon, also of the desktop app. Android has its own copy as a drawable,
   and `scripts/test_shells.py` compares the two.

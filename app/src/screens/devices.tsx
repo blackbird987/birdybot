@@ -1,19 +1,21 @@
-import { Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
+import { ChevronRight, Download, ExternalLink, Monitor, Smartphone } from "lucide-react";
 import { type ReactNode, use, useEffect, useRef, useState } from "react";
 import type { AndroidApp, CodeResponse, DevicesResponse, KnownDevice, Pings } from "../../contract";
 import { CopyButton } from "../components/copy-button";
 import { BackLink, useHasBack } from "../components/links";
 import { Content, useScroll, useTitle } from "../components/page";
 import { Panel, Section } from "../components/panel";
+import { Part, Problem, Said, TimeLeft, useLeft } from "../components/part";
 import { Sheet, useSheet } from "../components/sheet";
 import { Button, buttonVariants } from "../components/ui/button";
 import { askAgain, useData, useDevices } from "../lib/data";
-import { bytes, clock, MINUTE, since } from "../lib/format";
+import { bytes, clock, since } from "../lib/format";
 import { hasOwnWindow, install, useInstall } from "../lib/install";
 import { type Login, LoginContext } from "../lib/login";
 import { NoteContext } from "../lib/note";
 import { LATE, type Notifications, useNotifications } from "../lib/notifications";
-import { Refused, Unsendable } from "../lib/refused";
+import { whyNot } from "../lib/refused";
+import { accountsHref } from "../lib/router";
 import { isNewer, openInApp, type Shell, shellOf } from "../lib/shell";
 import { cn } from "../lib/utils";
 
@@ -21,23 +23,6 @@ import { cn } from "../lib/utils";
 const APK = "shells/own-app.apk";
 const MAKE_APK = "python scripts/shell_build.py android";
 const INSTALL_HERE = "python scripts/shell_build.py desktop --install";
-
-const Mono = ({ children }: { children: string }) => <code className="font-mono text-[0.9em] text-foreground">{children}</code>;
-
-/** What the bot says is also meant for Discord, with `code` between backticks. */
-const Said = ({ text }: { text: string }) => text.split("`").map((part, i) => (i % 2 ? <Mono key={i}>{part}</Mono> : part));
-
-function whyNot(error: unknown): string {
-  if (error instanceof Unsendable) return error.message;
-  return (error instanceof Refused && error.said) || "The bot could not be reached. Is Tailscale on?";
-}
-
-const Problem = ({ children }: { children: string | null }) =>
-  children && (
-    <p role="alert" className="text-[0.9375rem] font-medium wrap-anywhere">
-      <Said text={children} />
-    </p>
-  );
 
 /** The code that is shown, there is only one: the bot drops the last one for it. */
 interface Codes {
@@ -82,20 +67,6 @@ function useCodes(devices: readonly KnownDevice[]): Codes {
   return { ...now, make: (place) => void make(place) };
 }
 
-/** The seconds that are left until then, counting down. */
-function useLeft(until: number): number {
-  const { now } = useData();
-  const read = () => Math.max(0, Math.ceil(until - now()));
-  const [left, setLeft] = useState(read);
-  const over = left === 0;
-  useEffect(() => {
-    if (over) return;
-    const timer = window.setInterval(() => setLeft(Math.max(0, Math.ceil(until - now()))), 1000);
-    return () => window.clearInterval(timer);
-  }, [until, now, over]);
-  return left;
-}
-
 /** As long as the code works what to do with it, and after that a way to get another. */
 function WhileItWorks({ offer, again, children }: { offer: CodeResponse; again: ReactNode; children: ReactNode }) {
   const left = useLeft(offer.until);
@@ -107,9 +78,7 @@ function WhileItWorks({ offer, again, children }: { offer: CodeResponse; again: 
       {left > 0 ? (
         <>
           {children}
-          <p role="timer" className="text-sm text-muted-foreground tabular-nums">
-            Works once, for another {Math.floor(left / MINUTE)}:{String(left % MINUTE).padStart(2, "0")}
-          </p>
+          <TimeLeft before="Works once, for another" left={left} />
         </>
       ) : (
         <>
@@ -337,16 +306,6 @@ const Command = ({ children }: { children: string }) => (
     <code className="min-w-0 flex-1 px-3.5 py-2.5 font-mono text-[0.8125rem] text-code wrap-anywhere">{children}</code>
     <CopyButton text={children} />
   </div>
-);
-
-const Part = ({ title, line, children }: { title: string; line: ReactNode; children?: ReactNode }) => (
-  <li className="flex flex-col gap-3 p-4">
-    <div>
-      <h3 className="font-semibold">{title}</h3>
-      <p className="text-[0.9375rem] text-medium">{line}</p>
-    </div>
-    {children}
-  </li>
 );
 
 const DownloadLink = ({ variant, children }: { variant: "primary" | "soft"; children: string }) => (
@@ -608,6 +567,17 @@ function Devices({ devices, android }: DevicesResponse) {
       {login && here && !shellOf(navigator.userAgent) && <NotificationsHere login={login} here={here} />}
       {mayChange && <AddDevice codes={codes} />}
       <Apps android={android} codes={codes} />
+      <Section title="Claude accounts" side={null}>
+        <Panel className="bg-card">
+          <a href={accountsHref()} className="flex min-h-14 items-center gap-3 p-4 hover:bg-muted">
+            <span className="min-w-0 flex-1">
+              <span className="block font-semibold">Accounts and signing in</span>
+              <span className="block text-[0.9375rem] text-medium">Whether each one works, and a new login when one has ended.</span>
+            </span>
+            <ChevronRight aria-hidden className="size-5 shrink-0 text-muted-foreground" />
+          </a>
+        </Panel>
+      </Section>
       <Sheet
         dialog={sheet.dialog}
         title={`Forget ${asked?.name ?? "it"}?`}

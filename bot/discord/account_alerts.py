@@ -29,14 +29,10 @@ from bot import config
 from bot.claude.auth_health import (
     NO_LOGIN_REASONS,
     REASON_BILLING_REFUSED,
-    REASON_NO_DIR,
-    REASON_NO_FILE,
     REASON_LOGIN_EXPIRED,
-    REASON_NO_TOKEN,
     REASON_ORG_DISABLED,
-    REASON_RUNTIME_401,
-    REASON_UNREADABLE,
     account_label,
+    describe_reason,
     login_expiry,
     relogin_command,
 )
@@ -81,35 +77,6 @@ def button_id(action: str, account_dir: str, idx: int) -> str:
     of silently opening a login terminal for the wrong one.
     """
     return f"auth:{action}:{idx}:{account_label(account_dir)[:LABEL_ID_MAX]}"
-
-
-# The reason strings are written for the log, where a filename or an HTTP
-# status is the useful detail. Dropped into a sentence in The Ark they read as
-# a stutter ("is signed out — logged out — ... (401)") and leak internals at
-# the user. Each one gets a plain-English cause here; anything unmapped falls
-# back to the raw string, which is still readable, just less polished.
-_REASON_COPY = {
-    REASON_RUNTIME_401: "the login expired and Claude turned it away",
-    REASON_ORG_DISABLED: (
-        "its organization has switched Claude Code off for the whole account"
-    ),
-    REASON_BILLING_REFUSED: (
-        "Claude refused its subscription because a payment is past due"
-    ),
-    REASON_NO_TOKEN: "there's no saved login for it",
-    REASON_NO_FILE: "it has never been signed in on this machine",
-    REASON_NO_DIR: "its config folder is missing",
-    REASON_UNREADABLE: "its saved login can't be read",
-    REASON_LOGIN_EXPIRED: (
-        "its login reached its end date (logins last about four weeks from "
-        "sign-in, however much the account is used)"
-    ),
-}
-
-
-def describe_reason(reason: str) -> str:
-    """Plain-English cause for a sidelined account, for user-facing copy."""
-    return _REASON_COPY.get(reason, reason)
 
 
 def build_alert_embed(
@@ -464,9 +431,9 @@ async def _check_login_expiry(bot: ClaudeBot) -> None:
                     expires - prior >= LOGIN_RENEWED_MIN_SHIFT
                 ):
                     channel = channel or await _ark_channel(bot)
-                    if channel is None:
-                        return
-                    await channel.send(build_renewed_message(account_dir, expires))
+                    # Without The Ark there is nobody to tell, and it is over all the same.
+                    if channel is not None:
+                        await channel.send(build_renewed_message(account_dir, expires))
                     store.drop_login_expiry_warning(account_dir)
                     log.info("Login for %s renewed, now ends %s",
                              account_label(account_dir), expires.isoformat())
@@ -500,6 +467,23 @@ async def _check_login_expiry(bot: ClaudeBot) -> None:
             log.exception("Login expiry check error for %s", account_dir)
 
 
+_looking = asyncio.Lock()
+
+
+async def look(bot: ClaudeBot) -> None:
+    """Tell what is new and close what is over. Each minute, and right after a login.
+    One at a time, because a word is sent before it is written down as sent."""
+    async with _looking:
+        try:
+            await _drain_once(bot)
+        except Exception:
+            log.exception("Account alert notifier error")
+        try:
+            await _check_login_expiry(bot)
+        except Exception:
+            log.exception("Login expiry check error")
+
+
 async def run_account_alert_notifier(
     bot: ClaudeBot, stop_event: asyncio.Event,
 ) -> None:
@@ -513,11 +497,4 @@ async def run_account_alert_notifier(
             return
         except asyncio.TimeoutError:
             pass
-        try:
-            await _drain_once(bot)
-        except Exception:
-            log.exception("Account alert notifier error")
-        try:
-            await _check_login_expiry(bot)
-        except Exception:
-            log.exception("Login expiry check error")
+        await look(bot)

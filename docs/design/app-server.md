@@ -424,7 +424,7 @@ Whoever holds the owner's phone unlocked can do everything above: read all sessi
 them to do anything, merge, approve a deploy command and start it, give a project a key
 the bot has stored, and update the bot. The app asks to confirm the ones that cannot be
 taken back, and that is there against a slip, not against a person. They cannot see
-the value of a key, or log in a Claude account. They can turn on pings for that phone, choose
+the value of a key. They can turn on pings for that phone, choose
 which ones, and send it a test, five times in five minutes. That makes the bot call a push
 service, but only one it knows, and never an address in the house. **A phone that is locked can
 show something too**: a ping has the project, the title of the session and its first line, and
@@ -473,6 +473,13 @@ Each new button is a decision about this paragraph, so it changes with it:
   summary. Only when it is nearly full and nothing of it is still to come, and until the next
   message "Go on in the old one" undoes it. After that the old conversation is still there to
   read, but the session no longer knows it.
+- **Sign in to a Claude account again** (2026-12-31): the heaviest one here. They could renew the login
+  of an account, but only with a login of that same account: the page of Claude asks who they are, and
+  the bot refuses any other account. So a phone where the browser is still signed in to Claude is
+  enough, and that phone could do the same on Claude's own page. They can't see the login that is there,
+  take it away or put another account in its place. What they can do is start one again and again: one
+  at a time, and nothing changes until one is proven. "Wait with this" could keep an account that is out
+  off the owner's list for a week.
 - **"Got it" on a notice** (2026-12-31): they could clear a warning before the owner sees it. A
   state that still holds is back at the next look, the log and Discord keep the rest, and a device
   can't clear the notice about itself or about one it let in.
@@ -1167,7 +1174,10 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   what it was still going to check. The app offers to continue the chain or to close.
 - Not in the app: slash commands and search. What else is only in Discord, and which build
   takes it, is the list in `scripts/test_app_parity.py`.
-- Only in Discord: logging in a Claude account (`/auth`), and forgetting the last device.
+- Only in Discord: fetching a login from the other machine (`multi-account.md` says why), and forgetting
+  the last device.
+- Signing in to a Claude account works only while the bot runs on Linux, and only for a folder that was signed
+  in before. A first login is at the PC.
 - The card of an update and the one of a parked run stay as they are in Discord after a tap
   in the app, because the bot does not know their message. A tap there says it is too late.
 - When a held first message is never answered, its empty thread stays, with the settings

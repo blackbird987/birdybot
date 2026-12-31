@@ -38,7 +38,7 @@ from bot.app_server import access, service  # noqa: E402
 from bot.claude import cgroups  # noqa: E402
 from bot.claude.types import InstanceStatus  # noqa: E402
 from bot.discord import bot as discord_bot  # noqa: E402
-from bot.discord import deploy_flow, log_triage, orchestrator, prompt_review, resource_alerts  # noqa: E402
+from bot.discord import app_accounts, deploy_flow, log_triage, orchestrator, prompt_review, resource_alerts  # noqa: E402
 from bot.engine import auto_fix, notices, secret_scan, usage_brake, waiting  # noqa: E402
 from bot.engine.prompt_review import Proposal, ReviewReport  # noqa: E402
 from bot.monitor import service as monitor  # noqa: E402
@@ -85,6 +85,10 @@ class Bot:
 def run_of(status, **more):
     return NS(id="q-90", schedule_id="s-1", repo_name="project", prompt="look at the feed", status=status,
               error="it broke", result_file=None, summary="two new things", display_id=lambda: "q-90", **more)
+
+
+async def login_not_held(b):
+    app_accounts.AppAccounts._not_held(NS(_bot=b), "/invented/.claude-spare")
 
 
 async def schedule_failed(b):
@@ -279,6 +283,7 @@ ROWS = [
     (guest_open_refused, "guest_open", ASKS, EVENT, True),
     (code, "code", ASKS, EVENT, False),
     (device, "device", ASKS, EVENT, True),
+    (login_not_held, "login_not_held", WRONG, EVENT, False),
     (schedule_failed, "schedule_failed", WRONG, EVENT, False),
     (update_failed, "update_failed", WRONG, STATE, False),
     (restart_refused, "restart_refused", WRONG, STATE, False),

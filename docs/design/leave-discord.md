@@ -357,6 +357,8 @@ order. A build that would not move that number can wait.
 
 ## Build 6. What only Discord tells the owner, or lets them fix
 
+Status: built 2026-12-31, all five points.
+
 1. **When the PC can't be reached, the app says so.** A ping comes in through the browser's push service, also when the
    phone is not on the tailnet, and then nothing behind it opens and nothing says why. That looks like a broken app, and it
    sends the owner back to Discord. So: a page of our own instead of the browser's, the same words in the open app, one
@@ -385,6 +387,13 @@ Done when: every sender in the list reaches the app in a test; a login is walked
 - The bot's own project has no restart there. "Restart when idle" is in Build 7.
 - **The code from the PC needs the running bot.** `scripts/app_pair.py` asks it over a socket that only the same user reaches,
   and nobody in a sandbox. A session without a sandbox is that same user, so every device hears of every code.
+- **No copy of the old login is kept "until the new one has answered once".** The new one proves itself first, in a folder of
+  its own, and only then takes the place of the old one. A copy could be dead by then, and putting it back would look like
+  a new login (`multi-account.md`, "Signing in from the app").
+- **Fetching a login from the other machine is not in the app**: its message does not say whose login it is. In Discord it
+  now takes only messages that a bot of ours wrote.
+- "Wait with this" on an account takes it off the lists in Discord too, for a week.
+- Giving the real CLI a code was never tried, only a stand-in. The first real sign-in from the phone is the test.
 
 ## Build 7. Projects and settings
 

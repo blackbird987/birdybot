@@ -32,12 +32,14 @@ from bot import auto_update, config, secret_detect, vault
 from bot.app_server import capture, offers
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
+    AccountAction, Accounts, ClaudeAccount, SignIn,
     ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
     Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS
 from bot.app_server.source import Source
 from bot.app_server.text import plain_line
+from bot.claude.auth_health import REASON_RUNTIME_401, account_id, describe_reason
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import orchestrator
 from bot.discord.forums import ForumProject, ThreadInfo
@@ -348,6 +350,17 @@ class _OnHold:
     asked: list[str] = field(default_factory=list)   # what the owner said so far
 
 
+MAIN_ACCOUNT, SPARE_ACCOUNT = "/invented/.claude-main", "/invented/.claude-spare"
+
+
+def claude_accounts(now: float) -> list[ClaudeAccount]:
+    """One that works and one that has to be signed in again."""
+    return [
+        ClaudeAccount(account_id(MAIN_ACCOUNT), "main", "works", None, None, None, now + 19 * DAY, None, ("sign_in",)),
+        ClaudeAccount(account_id(SPARE_ACCOUNT), "spare", "out", describe_reason(REASON_RUNTIME_401), now - 5 * HOUR,
+                      None, None, None, ("sign_in", "check", "retry", "wait"))]
+
+
 class Postbox:
     """Takes in what the app sends, where the bot has bot/discord/app_inbox.py.
     It writes the same events. A session that is started shows as running, and no
@@ -405,6 +418,10 @@ class Postbox:
         self.interrupting: set[str] = set()                  # client ids that asked to go first
         self.remarks: dict[str, Remarks] = {}                # client id -> what came with it
         self.closings: dict[str, tuple[Closed, dict[str, float | None]]] = {}   # and closed_at before
+        self.claude = claude_accounts(stage.now)
+        self.sign_in: SignIn | None = None
+        self.sign_in_secs = 0.0                              # how long each step of one takes
+        self.codes = 0                                       # how many were given, never which
 
     def _check(self, tid: str, client_id: str) -> None:
         if self.stopped:
@@ -859,6 +876,60 @@ class Postbox:
 
     def desk(self) -> capture.Desk:
         return self._stage.desk
+
+    async def accounts(self) -> Accounts:
+        if self.stopped:
+            raise NotSent("unavailable")
+        going = self.sign_in is not None and self.sign_in.step not in ("done", "failed")
+        return Accounts(tuple(replace(a, can=tuple(c for c in a.can if not (going and c == "sign_in")))
+                              for a in self.claude), self.sign_in, None)
+
+    async def on_account(self, account: str, action: AccountAction) -> None:
+        one = next((a for a in (await self.accounts()).accounts if a.id == account), None)
+        if one is None:
+            raise NotSent("not_found")
+        if action not in one.can:
+            raise NotSent("stale", "That can't be done about this account any more.")
+        if action == "wait":
+            self._account(account, waits_until=self._stage.now + 7 * DAY,
+                          can=tuple(c for c in one.can if c != "wait"))
+        elif action == "retry":
+            self._works_again(account)
+        elif action == "sign_in":
+            self.sign_in = SignIn(f"{len(self.got) + 1:016x}", account, "starting", None, "", self._stage.now + 600)
+            self._later(self._to, "code", link="https://claude.ai/invented-page")
+
+    async def sign_in_code(self, sign_in: str, code: str) -> None:
+        if self.sign_in is None or (self.sign_in.id, self.sign_in.step) != (sign_in, "code"):
+            raise NotSent("stale", "This sign-in does not wait for a code any more.")
+        self.codes += 1
+        self._to("checking")
+        if code == "wrong":
+            self._later(self._to, "failed", text="That code did not work, so nothing changed. Start again, and copy the whole code.")
+        else:
+            self._works_again(self.sign_in.account)
+            self._later(self._to, "done", text="Signed in. Work can use this account again.")
+
+    async def stop_sign_in(self, sign_in: str) -> None:
+        if self.sign_in is not None and self.sign_in.id == sign_in:
+            self._to("failed", text="Stopped. Nothing changed.")
+
+    def _to(self, step: str, link: str | None = None, text: str = "") -> None:
+        if self.sign_in is not None and self.sign_in.step not in ("done", "failed"):
+            self.sign_in = replace(self.sign_in, step=step, link=link, text=text)
+
+    def _later(self, do: Callable[..., None], *args: object, **more: object) -> None:
+        asyncio.get_running_loop().call_later(self.sign_in_secs, lambda: do(*args, **more))
+
+    def _account(self, account: str, **more: object) -> None:
+        self.claude = [replace(a, **more) if a.id == account else a for a in self.claude]
+
+    def _works_again(self, account: str) -> None:
+        self._account(account, state="works", text=None, since=None, waits_until=None,
+                      ends=self._stage.now + 28 * DAY, can=("sign_in",))
+        for folder in (MAIN_ACCOUNT, SPARE_ACCOUNT):
+            if account_id(folder) == account:
+                self._stage.store.resolve_account_alert(folder)
 
     async def started(self, repo: str, client_id: str) -> tuple[State, str] | None:
         if self.stopped:

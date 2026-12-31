@@ -58,12 +58,14 @@ config.VAULT_DIR = TMP / "vault"
 import aiohttp  # noqa: E402
 import aiohttp.web  # noqa: E402
 
+from bot.claude.auth_health import REASON_RUNTIME_401  # noqa: E402
 from bot.claude.types import InstanceOrigin  # noqa: E402
 from _app_world import (  # noqa: E402
     DAY,
     HOUR,
     MIN,
     Postbox,
+    SPARE_ACCOUNT,
     Stage,
     A_DIFF,
     A_LOG,
@@ -4222,6 +4224,11 @@ async def answers() -> str:
             await Phone(server).pair(offer["code"], "Tablet")
             # The code and the port are others every time.
             value["offer"] = offer | {"code": "QX7M4RTB", "link": "http://localhost:8082/#/pair/QX7M4RTB"}
+            value["accounts"] = [await get("accounts")]
+            account = next(a["id"] for a in value["accounts"][0]["accounts"] if a["state"] == "out")
+            await phone.post(f"accounts/{account}/action", {"action": "sign_in"})
+            await asyncio.sleep(0.05)
+            value["accounts"].append(await get("accounts"))
             value["devices"] = await get("devices")
             for n, device in enumerate(value["devices"]["devices"], 1):
                 known = device["id"]
@@ -4281,8 +4288,10 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_items(s, t)
         with_deploys(s)
         with_notices(s)
+        s.store.set_account_alert(SPARE_ACCOUNT, REASON_RUNTIME_401, iso(s.now - 5 * HOUR))
         inbox = Postbox(s)
         inbox.act_secs = 4.0
+        inbox.sign_in_secs = 1.5
         with_pictures(s, t, inbox)
         with_files(s, t, inbox)
         with_older(s, t, inbox)

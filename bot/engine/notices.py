@@ -60,6 +60,7 @@ KINDS: tuple[Kind, ...] = (
     Kind("code", "asks", EVENT, "A pairing code was made", "It lets one device into your app."),
     Kind("device", "asks", EVENT, "A new device can open your app", "If that was not you, forget it now.",
          urgent=True),
+    Kind("login_not_held", "wrong", EVENT, "A new Claude login did not hold", "The old one came back. Sign in again."),
     Kind("schedule_failed", "wrong", EVENT, "A schedule failed", "Something you planned went wrong."),
     Kind("update_failed", "wrong", STATE, "The bot can't update itself", "It stays on the version it has."),
     Kind("restart_refused", "wrong", STATE, "No restart: the new version does not start",

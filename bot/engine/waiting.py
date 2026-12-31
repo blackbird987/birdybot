@@ -491,14 +491,20 @@ def _deploys(c: _Ctx) -> Iterable[WaitingItem]:
 
 def _accounts(c: _Ctx) -> Iterable[WaitingItem]:
     from bot import config
-    from bot.claude.auth_health import account_label
+    from bot.claude.auth_health import NO_LOGIN_REASONS, account_label, describe_reason
     rotation = set(config.CLAUDE_ACCOUNTS)
     for acct, rec in (c.store.get_account_alerts() or {}).items():
         if rec.get("resolved") or (rotation and acct not in rotation):
             continue
-        reason = str(rec.get("reason") or "signed out").replace("_", " ")
+        put_off = _epoch(rec.get("snooze_until"))
+        if put_off is not None and c.now < put_off:
+            continue
+        reason = str(rec.get("reason") or "signed out")
+        fix = "" if reason in NO_LOGIN_REASONS else ", sign in again"
+        # Put off and back again is news, so it counts from then.
+        since = [at for at in (_epoch(rec.get("since")), put_off, _epoch(rec.get("back_at"))) if at is not None]
         yield c.item("account", f"account:{acct}", title=account_label(acct),
-                     detail=f"{reason}, tap Claude Login", since=_epoch(rec.get("since")))
+                     detail=describe_reason(reason).replace("_", " ") + fix, since=max(since, default=None))
     for acct, expiry in (c.store.get_login_expiry_warnings() or {}).items():
         if rotation and acct not in rotation:
             continue
