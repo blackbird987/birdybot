@@ -4043,19 +4043,20 @@ async def test_around() -> None:
         check(whole == ids, "a conversation", len(whole))
         wrong = []
         for place in ids:
+            reader = EventReader(s.log_file)  # as if the bot started again between two pages
             page = reader.page(one, around=place, limit=9)
             got, low, more, after = [e["id"] for e in page.events], page.has_earlier, page.has_more, page.next_after
             if place not in got or len(got) > 9 or (got[0] != ids[0]) != low or (got[-1] != ids[-1]) != more:
                 wrong.append(place)
             while low:
-                above = reader.page(one, before=got[0], limit=7)
+                above = EventReader(s.log_file).page(one, before=got[0], limit=7)
                 got, low = [e["id"] for e in above.events] + got, above.has_earlier
             while more:
-                below = reader.page(one, after=after, limit=7, apart=True)
+                below = EventReader(s.log_file).page(one, after=after, limit=7, apart=True)
                 got, more, after = got + [e["id"] for e in below.events], below.has_more, below.next_after
             if got != ids:
                 wrong.append(place)
-        check(not wrong, "from any event, up and down, it is all of it, once", wrong[:5])
+        check(not wrong, "from any event, up and down, it is all of it, once, also with a start of the bot in between", wrong[:5])
         page = reader.page(one, around=ids[60], limit=20)
         check(page.events[0]["kind"] == "inbound", "it begins with a question", page.events[0]["kind"])
         check(reader.page(one, after=0, limit=5, apart=True).events[-1]["id"] in ids[:5], "and after nothing comes the first")

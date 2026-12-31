@@ -475,6 +475,9 @@ Done when: that count is reported and the comparison has no differences that are
 
 ## Build 9. Search
 
+Status: built 2026-12-31. The first build of the index on the real data, and `scripts/search_check.py` next to the running
+bot, come after the merge.
+
 1. One search over everything: names of sessions, messages from both stores, all projects or one. SQLite's own full-text
    search, in its own file that can be thrown away and rebuilt; a purge rebuilds it.
 2. A result shows project, session, date and the line, and opens the session at that place. Opening at a place does not exist
@@ -482,6 +485,24 @@ Done when: that count is reported and the comparison has no differences that are
 3. Accents and half words work, for Dutch and English.
 
 Done when: 20 known sentences are found and open at the right place, and a purged one is not found.
+
+**As built (31 December), where it differs from the above** (`search.md`, and `app-server.md` for the page around a place):
+- **The index holds no text and is only a hint.** Every find is read again from its own store, as it stands now, and goes
+  through the filter for keys again. So what was edited, deleted or purged is not shown, also while the index is behind.
+- **A purge takes the index away and does not make it again itself.** The bot does that at its next start with a device
+  paired. A purge that stops halfway leaves none.
+- **The index is not kept up all the time.** It catches up when the app's server opens, when the search page opens and at a
+  question. No clock looks for work.
+- **No totals and no order by how well something fits**: newest first, at most three from a session at a time.
+- **Words of one or two letters on their own are only looked for in names.** Next to a longer word they count in full.
+- **One new message in an old conversation no longer sends it back to Discord.** The copy is believed up to the first event
+  when it was made at least an hour after the log began and was read to its end. Where that can't be shown, Discord is asked,
+  and else the app says that messages may be missing there.
+- **The first page of older messages comes without a tap**, only out of the copy.
+- **Text the bot wrote for a session itself, status cards and progress are not searched.** Neither is what is inside a picture
+  or a file, only the names of files.
+- **Two of the fourteen kinds of question measured are over the wish of 200 ms**, on a busy machine: a very seldom word
+  (about 250) and a seldom word in one project (about 205). The figures are in the finding.
 
 ## Build 10. Pages a session makes
 

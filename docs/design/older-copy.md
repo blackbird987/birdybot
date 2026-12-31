@@ -2,7 +2,7 @@
 
 Everything that was said before the event log was there (22 December 2026) is
 only in Discord. `data/older.db` is a copy of the words, made once by a script,
-so that the own app can show it fast, search it later, and still has it when
+so that the own app can show it fast, search it (`search.md`), and still has it when
 Discord is gone. It is Build 8 of `leave-discord.md`.
 
 It is no part of the event log: that one only grows at its end, so an old message
