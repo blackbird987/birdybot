@@ -4142,7 +4142,8 @@ async def test_service() -> None:
                 check(await until(lambda: is_open(server)), "and the phone gets in again when it is repaired")
 
         print("\nA slow look at the build")
-        with patched(service, OPEN_WAIT_SECS=0.2):
+        # Long enough to open the port on a busy machine, and shorter than the look.
+        with patched(service, OPEN_WAIT_SECS=1.5):
             async with serving(s) as server:
                 calls, look = [], server._builds.is_current
 
@@ -4150,7 +4151,7 @@ async def test_service() -> None:
                     # The first is for /app pair itself, the second when the port opens.
                     calls.append(1)
                     if len(calls) == 2:
-                        time.sleep(0.8)
+                        time.sleep(2.5)
                     return look()
 
                 server._builds.is_current = slowly
