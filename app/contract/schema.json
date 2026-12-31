@@ -1560,6 +1560,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
             "limit": {
               "type": "integer",
               "minimum": 1
@@ -1576,6 +1580,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
             "limit": {
               "type": "integer",
               "minimum": 1
@@ -1592,6 +1600,30 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "around": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "around"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
             "limit": {
               "type": "integer",
               "minimum": 1
@@ -1599,7 +1631,7 @@
           }
         }
       ],
-      "description": "Newer than `after`, older than `before`, or with neither the newest page."
+      "description": "Newer than `after`, older than `before`, what is on both sides of `around`, or with none of these the newest page."
     },
     "ChosenSettings": {
       "type": "object",
@@ -2171,6 +2203,21 @@
             }
           ],
           "description": "Null when there is room, or while something runs. A bot from before this leaves it out."
+        },
+        "around": {
+          "type": "number",
+          "description": "The event the page is around. Not there: the bot does not know how, and this is the newest page."
+        },
+        "later": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadEvent"
+          },
+          "description": "What came after this page and changes something on it, oldest first. Only with `apart` or `around`. An event that is only in here is not at this place in the conversation."
+        },
+        "older_here": {
+          "type": "boolean",
+          "description": "The first page from before the log is on this machine. Not there: unknown, or there is none."
         }
       },
       "required": [
@@ -4639,6 +4686,51 @@
       "additionalProperties": false,
       "description": "One message from before the bot kept a log, read from Discord on demand. The log never holds one of these, so nothing is there twice."
     },
+    "OlderRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "before": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "before"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "after": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "after"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "around": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "around"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "additionalProperties": false
+        }
+      ],
+      "description": "The ids of messages. With none of these the last page from before the log."
+    },
     "OlderResponse": {
       "type": "object",
       "properties": {
@@ -4655,6 +4747,21 @@
             "null"
           ],
           "description": "Send this as `before` for the page before this one. Null when that was all."
+        },
+        "around": {
+          "type": "string",
+          "description": "The message the page is around. Not there: the bot does not know how, and this is the newest page."
+        },
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With `around` and `after`: send this as `after` for the page after this one. Null when the log begins here. A page can be empty and still have one."
+        },
+        "hole": {
+          "type": "boolean",
+          "description": "Something can be missing after these: nobody could be asked."
         }
       },
       "required": [

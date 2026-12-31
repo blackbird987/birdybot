@@ -422,12 +422,21 @@ export interface RepoResponse extends ActiveSessions {
   files: FileKind[];
 }
 
-/** Newer than `after`, older than `before`, or with neither the newest page. */
+/**
+ * Newer than `after`, older than `before`, what is on both sides of `around`, or with
+ * none of these the newest page.
+ */
 export type ThreadRequest = (
   | { after: number }
   | { before: number }
-  | { after?: never; before?: never }
+  | { around: number }
+  | { after?: never; before?: never; around?: never }
 ) & {
+  /**
+   * The page is not on the screen, or it is a piece of the conversation away from its end.
+   * So nothing in it was seen, and `later` comes with it.
+   */
+  apart?: boolean;
   /**
    * @asType integer
    * @minimum 1
@@ -639,6 +648,15 @@ export interface ThreadResponse {
   suggested?: SuggestedReply | null;
   /** Null when there is room, or while something runs. A bot from before this leaves it out. */
   full?: FullConversation | null;
+  /** The event the page is around. Not there: the bot does not know how, and this is the newest page. */
+  around?: number;
+  /**
+   * What came after this page and changes something on it, oldest first. Only with `apart`
+   * or `around`. An event that is only in here is not at this place in the conversation.
+   */
+  later?: ThreadEvent[];
+  /** The first page from before the log is on this machine. Not there: unknown, or there is none. */
+  older_here?: boolean;
 }
 
 /** A conversation that is nearly full, so that it is summarized by itself soon. */
@@ -672,12 +690,28 @@ export interface OlderMessage {
   pictures: PictureInfo[];
 }
 
+/** The ids of messages. With none of these the last page from before the log. */
+export type OlderRequest =
+  | { before: string }
+  | { after: string }
+  | { around: string }
+  | { before?: never; after?: never; around?: never };
+
 /** `threads/{id}/older`: what was said before the log, a page at a time from the end. */
 export interface OlderResponse {
   /** Oldest first. */
   messages: OlderMessage[];
   /** Send this as `before` for the page before this one. Null when that was all. */
   cursor: string | null;
+  /** The message the page is around. Not there: the bot does not know how, and this is the newest page. */
+  around?: string;
+  /**
+   * With `around` and `after`: send this as `after` for the page after this one. Null when
+   * the log begins here. A page can be empty and still have one.
+   */
+  after?: string | null;
+  /** Something can be missing after these: nobody could be asked. */
+  hole?: boolean;
 }
 
 /** @asType integer */

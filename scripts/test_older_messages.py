@@ -29,6 +29,7 @@ import discord
 
 from bot import config
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType
+from bot.app_server.inbox import OldPlace
 from bot.discord import app_inbox, mirror, older
 from bot.discord.adapter import DiscordMessenger
 from bot.discord.app_inbox import AppInbox
@@ -100,11 +101,24 @@ class Channel(discord.Thread):
             return found
         raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Message")
 
-    async def history(self, *, limit: int, before: discord.Object):  # noqa: ANN201
-        self.reads.append((limit, before.id))
+    async def history(self, *, limit: int, before: discord.Object | None = None, after: discord.Object | None = None,  # noqa: ANN201
+                      around: discord.Object | None = None, oldest_first: bool | None = None):
+        self.reads.append((limit, (before or after or around).id))
         self._look()
-        for message in [m for m in self.messages if m.id < before.id][:-limit - 1:-1]:
+        for message in history(self.messages, limit, before=before, after=after, around=around, oldest_first=oldest_first):
             yield message
+
+
+def history(messages: list, limit: int, *, before=None, after=None, around=None, oldest_first=None) -> list:  # noqa: ANN001
+    """What Discord gives for each of the three ways to ask, in discord.py's order."""
+    if around:
+        upto = [m for m in messages if m.id < around.id][-(limit // 2):]
+        return [*upto, *[m for m in messages if m.id >= around.id][:limit - len(upto)]][::-1]
+    if after:
+        if not oldest_first:
+            raise AssertionError("without it discord.py starts at the newest")
+        return [m for m in messages if m.id > after.id][:limit]
+    return [m for m in messages if m.id < before.id][:-limit - 1:-1]
 
 
 def world(sends: dict | None = None) -> tuple[Channel, DiscordMessenger, AppInbox, SimpleNamespace]:
@@ -327,6 +341,21 @@ def at_once(channel: Channel) -> list[object]:
     return older.read(channel.messages, me=ME, is_owner=lambda id_: id_ == OWNER, from_app={})
 
 
+async def around(inbox: AppInbox, at: int, limit: int | None = None) -> list[object]:
+    """From one message all the way up and all the way down."""
+    piece = await inbox.older_at(T, OldPlace(at), limit)
+    got, cursor, after = list(piece.messages), piece.cursor, piece.after
+    while cursor is not None:
+        above = await page(inbox, cursor)
+        got, cursor = [*above.messages, *got], above.cursor
+    while after is not None:
+        below = await inbox.older_at(T, OldPlace(after, after=True), limit)
+        if below.after is not None and below.after <= after:
+            raise AssertionError(f"it went from {after} to {below.after}")
+        got, after = [*got, *below.messages], below.after
+    return got
+
+
 async def test_borders() -> None:
     print("\nWhere a page begins")
     long = "\n".join(f"Row {n} of a long answer about lanterns." for n in range(190))
@@ -343,7 +372,7 @@ async def test_borders() -> None:
         check(got == at_once(channel) and sum("Row" in m.text for m in got) >= pieces,
               f"an answer in {pieces} pieces stays whole with {newer} messages after it and {older_ones} before", len(got))
 
-    wrong, longest, dice = [], 0, random.Random(8)
+    wrong, lost, longest, tallest, dice = [], [], 0, 0, random.Random(8)
     for seed in range(60):
         channel, messenger, inbox, _ = world()
         for n in range(dice.randrange(1, 90)):
@@ -363,8 +392,27 @@ async def test_borders() -> None:
         longest = max([longest, *(len(p.messages) for p in pages)])
         if got != at_once(channel):
             wrong.append(seed)
+        for place in dice.sample(got, min(2, len(got))):
+            piece = await inbox.older_at(T, OldPlace(int(place.id)), None)
+            tallest = max(tallest, len(piece.messages))
+            if place not in piece.messages or await around(inbox, int(place.id)) != got:
+                lost.append((seed, place.id))
     check(not wrong, "sixty mixed threads: page by page is the same as all at once", wrong)
     check(longest <= older.SHOWN, "and never more than fifty when no text is that long", longest)
+    check(not lost, "from any message on, up and down: the same, and the message is on the first piece", lost[:3])
+    check(tallest <= older.SHOWN, "which is no longer than a page", tallest)
+
+    channel, messenger, inbox, _ = world()
+    channel.add(OWNER, "Before the cards")
+    for n in range(230):
+        await messenger.send_thinking(T, f"Step {n}")
+    channel.add(OWNER, "After the cards")
+    everything = at_once(channel)
+    check([await around(inbox, int(m.id)) for m in everything] == [everything] * 2, "past a long run of cards, both ways")
+    last = channel.messages[-1].id
+    check(await around(inbox, channel.messages[0].id, last) == everything[:1], "and not into what the log has")
+    end = await inbox.older_at(T, OldPlace(last, after=True), None)
+    check(end.messages == () and end.after is None, "after the last one there is nothing", end)
 
     channel, messenger, inbox, _ = world()
     channel.add(OWNER, "Before it")
@@ -373,9 +421,11 @@ async def test_borders() -> None:
     channel.add(OWNER, "After it")
     total = len(channel.messages)
     pages, got = await all_pages(inbox)
+    from_here = await around(inbox, channel.messages[130].id)
     check(total > 250 and [m.text for m in got][0] == "Before it" and got[-1].text == "After it",
           "one text longer than everything read at once is cut, and the pages go on to the start", (total, len(got)))
     check(len({m.id for m in got}) == len(got) == total, "with nothing twice and nothing missing", (len(got), total))
+    check([m.id for m in from_here] == [m.id for m in got], "also when it is opened in the middle of it", (len(from_here), total))
 
 
 async def main() -> None:

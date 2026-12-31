@@ -328,6 +328,56 @@ def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, 
     return found
 
 
+@dataclass(frozen=True)
+class Span:
+    """The messages next to a place, oldest first."""
+    me: int
+    messages: list[Stored]
+    # Whether the copy has more before these, and after them.
+    above: bool
+    below: bool
+    # Nothing was said after the last one that is not in the log.
+    whole: bool
+
+
+def span(thread_id: int, at: int, before: int, after: int, *, limit: int | None = None,
+         since: float | None = None) -> Span | None:
+    """So many messages up to an id, that one included, and so many after it. None when
+    there can be a hole next to them. ``limit`` and ``since`` as in ``batch``."""
+    found = None
+    with _asked() as conn:
+        if conn is None:
+            return None
+        row = conn.execute(f"SELECT {_THREAD} FROM threads WHERE id = ?", (thread_id,)).fetchone()
+        me = read_me(conn)
+        if row is None or me is None:
+            return None
+        thread = Thread(*row)
+        ends = [n for n in (limit, None if thread.state == GONE else thread.covered) if n is not None]
+        end = min(ends, default=2**63 - 1)
+        if thread.state != GONE and thread.covered is None or at >= end:
+            return None
+        rows = conn.execute("SELECT id, body, purged FROM messages WHERE thread_id = ? AND id <= ? ORDER BY id DESC LIMIT ?",
+                            (thread_id, at, before + 1)).fetchall()
+        more = conn.execute("SELECT id, body, purged FROM messages WHERE thread_id = ? AND id > ? AND id < ? ORDER BY id LIMIT ?",
+                            (thread_id, at, end, after + 1)).fetchall()
+        found = Span(me, [Stored(id_, json.loads(body), bool(purged)) for id_, body, purged in rows[:before][::-1] + more[:after]],
+                     len(rows) > before, len(more) > after,
+                     thread.state != GONE and _covers(thread, limit, since)
+                     or thread.covered is not None and (limit is None or thread.covered >= limit))
+    return found
+
+
+def covers(thread_id: int, limit: int | None, since: float | None) -> bool:
+    """Whether a page right before ``limit`` comes out of the copy."""
+    found = False
+    with _asked() as conn:
+        if conn is not None and read_me(conn) is not None:
+            row = conn.execute(f"SELECT {_THREAD} FROM threads WHERE id = ?", (thread_id,)).fetchone()
+            found = row is not None and _covers(Thread(*row), limit, since)
+    return found
+
+
 def threads() -> dict[int, Thread] | None:
     """How far the copy is with every conversation. None: there is no copy to read."""
     found = None

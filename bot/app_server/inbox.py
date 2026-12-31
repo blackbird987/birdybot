@@ -77,6 +77,19 @@ class OldPage:
 
     messages: tuple[OldMessage, ...] = ()
     cursor: int | None = None
+    # Of a page around a place or after one: ask for what is after this one. None
+    # when nothing follows before the log.
+    after: int | None = None
+    # The copy ends here, and nobody knows whether something was said after it.
+    unsure: bool = False
+
+
+@dataclass(frozen=True)
+class OldPlace:
+    """A message from before the log, to read what is around it or right after it."""
+
+    id: int
+    after: bool = False
 
 
 @dataclass(frozen=True)
@@ -392,6 +405,14 @@ class Inbox(Protocol):
         """The same out of the bot's own copy, without Discord. None: the copy does not
         have all of this thread up to ``limit`` (None: the thread is not in the log).
         ``since``: when the log itself began."""
+
+    async def older_copy_at(self, thread_id: str, place: OldPlace, limit: int | None,
+                            since: float | None) -> OldPage | None:
+        """What the copy has around a place or after it, below ``limit``. None when it
+        does not have that place, or can have a hole next to it."""
+
+    async def older_at(self, thread_id: str, place: OldPlace, limit: int | None) -> OldPage:
+        """The same out of Discord. Raises when that could not be asked."""
 
     def sent_from_app(self) -> Mapping[int, Mapping[str, str]]:
         """Per thread, the messages in Discord that hold what the owner sent from the

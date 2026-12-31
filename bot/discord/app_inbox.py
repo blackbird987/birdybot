@@ -35,7 +35,8 @@ import io
 import logging
 import time
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
@@ -44,8 +45,8 @@ import discord
 from bot import config
 from bot.app_server.events import FileRef
 from bot.app_server.inbox import (
-    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, Picture, Question,
-    Remarks, Settings, Start, State,
+    HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldMessage, OldPage, OldPlace, Picture,
+    Question, Remarks, Settings, Start, State,
 )
 from bot.discord import app_files, attachments, copies, inbound, mirror, older, older_form, secret_door
 from bot.discord.app_actions import OWNER, _seen, _Send
@@ -444,6 +445,56 @@ class AppInbox(AppProjects):
             return await self._look_back(read, before)
         except _NoCopy:
             return None
+
+    async def older_copy_at(self, thread_id: str, place: OldPlace, limit: int | None,
+                            since: float | None) -> OldPage | None:
+        """See ``Inbox``."""
+        sent = mirror.sent_from_app(self._bot._store, thread_id)
+
+        def look(at: int) -> OldPage | None:
+            span = older_store.span(int(thread_id), at, 0 if place.after else _OLDER_READ, _OLDER_READ,
+                                    limit=limit, since=since)
+            if span is None:
+                return None
+            messages = [older_form.message(m) for m in span.messages]
+            page = older.piece(
+                messages, at=None if place.after else at, above=span.above,
+                below=span.below or not (place.after or span.whole), me=span.me, is_owner=self._bot._is_owner,
+                from_app=sent | {str(m.id): m.sent for m in messages if m.sent},
+                purged=frozenset(m.id for m in span.messages if m.purged))
+            return replace(page, unsure=page.after is None and not span.whole)
+
+        return await self._look_on(partial(asyncio.to_thread, look), place)
+
+    async def older_at(self, thread_id: str, place: OldPlace, limit: int | None) -> OldPage:
+        """See ``Inbox``. Reading wakes no archived thread."""
+        channel: Any = self._bot.get_partial_messageable(int(thread_id))
+        from_app = mirror.sent_from_app(self._bot._store, thread_id)
+        purged = await asyncio.to_thread(older_store.purged, int(thread_id))
+        end = 2**63 - 1 if limit is None else limit
+
+        async def look(at: int) -> OldPage:
+            here = discord.Object(id=at)
+            asked = channel.history(limit=_OLDER_READ, **({"after": here, "oldest_first": True} if place.after else {"around": here}))
+            got = sorted([m async for m in asked], key=lambda m: m.id)
+            found = [m for m in got if m.id < end]
+            return await asyncio.to_thread(
+                older.piece, found, at=None if place.after else at, above=True,
+                below=len(found) == len(got) and (not place.after or len(got) == _OLDER_READ),
+                me=self._bot.user.id, is_owner=self._bot._is_owner, from_app=from_app, purged=purged)
+
+        page = await self._look_on(look, place)
+        assert page is not None
+        return page
+
+    async def _look_on(self, look: Callable[[int], Awaitable[OldPage | None]], place: OldPlace) -> OldPage | None:
+        """Further down as long as there is nothing but status cards."""
+        page = await look(place.id)
+        for _ in range(_OLDER_ROUNDS - 1):
+            if not place.after or page is None or page.messages or page.after is None:
+                break
+            page = await look(page.after)
+        return page
 
     async def _look_back(self, read: Callable[[int], Awaitable[_Read]], before: int) -> OldPage:
         """The page before this id, for Discord and for the copy. ``read`` gives up to

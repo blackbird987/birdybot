@@ -763,7 +763,7 @@ class World:
             "family": self._family(tid), "actions": self._actions(tid),
             "settings": self._settings(self._threads[tid]),
             "waiting": [self._message(m) for m in self._cap.messages if m.thread_id == tid],
-            "interrupt": self._interrupt(tid), "linked": self._linked(tid, page.events),
+            "interrupt": self._interrupt(tid), "linked": self._linked(tid, page.events + page.later),
             "suggested": self._suggested(tid), "full": self._full(tid),
         }
 

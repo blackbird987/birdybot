@@ -85,6 +85,11 @@ two. The hour is more than one thread takes to copy. A later try that did not fi
 it unsure, and then it is Discord. Not seen by this: a time in which the log was switched
 off (`EVENT_LOG_ENABLED`) after the thread was copied.
 
+A page around a place (`span`) is less strict, because it says where it ends: a place below
+`covered` always comes from the copy. Only going down past the last copied message asks
+whether the rest is sure. If not, Discord is asked for what comes after it, and when that
+fails the page ends with `hole`.
+
 ## The copier
 
 By hand, from the main checkout, while the bot goes on working:

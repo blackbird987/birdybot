@@ -13,6 +13,7 @@ The second half does the same for the pieces of a long text from before the log
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -226,6 +227,14 @@ class ThreadFold:
 
 _PIECES_SECS = 30
 _FULL_PIECE = 1500
+
+
+def stands(conn: sqlite3.Connection, thread_id: str, event: int) -> bool:
+    """Whether this event of this thread is on the screen now, as words of somebody."""
+    fold = ThreadFold()
+    for row in conn.execute(f"SELECT {COLUMNS} FROM events WHERE thread_id = ? AND {WANTED} ORDER BY id", (thread_id,)):
+        fold.add(row)
+    return fold.said(event) is not None
 
 
 @dataclass(frozen=True)

@@ -1011,7 +1011,9 @@ older than the log (`log_started_at` on its page).
    has whole, up to the first event of the log. Missing, damaged, locked or of another
    version: Discord, with one line in the log. Both roads go through the same paging, so the
    pages and cursors are the same and a phone can change roads between two pages. When
-   Discord says a thread is gone, whatever the copy has of it is given.
+   Discord says a thread is gone, whatever the copy has of it is given. When the first page
+   is in the copy, the page of the thread says so (`older_here`), and the app shows it without
+   a tap.
 2. **Only what is older than the first event**, so nothing is shown twice. Ids the log
    does have are left out as well.
 3. **Two at a time from Discord, and 20 seconds at most.** The copy does not wait for those
@@ -1031,6 +1033,28 @@ older than the log (`log_started_at` on its page).
    fewer than 50, or more when one text is that long.
 9. **What was taken out of the copy is not given on either road** (`event-log.md`, "Purge"),
    neither its text nor its picture.
+
+## A page around a place: rules that must hold
+
+`GET /api/v1/threads/{id}?around=EVENT` and `/older?around=MESSAGE` give what is on both sides
+of something that was said, so that a search can open there. `after` goes down from there.
+From the copy it goes on in the log with `after=0`.
+
+1. **Any chain of pages, up and down, is what reading everything at once gives.** So a piece
+   from before the log is cut at both ends where `older._together` allows it, and begins with
+   what somebody asked when that is near enough.
+2. **`later` brings what changes the page and came after it**: an edit, a removal, a tap,
+   buttons that went, a verdict about a run, and the last word of each run on it. Without it a
+   text that was taken back would stand there, and an old question would look open. These are not
+   counted in the bounds of the page, and something that is only in `later` is not shown there.
+3. **`around` comes back in the answer.** A bot from before this does not know the question and
+   gives the newest page with a 200. So without it the app says that it can't open that place.
+4. **Not there, taken away, or of another thread is one 404**, and it never says which or what.
+5. **A page around a place takes away no ping**, nor does one with `after`, `before` or
+   `apart=1`. Only who looks at the end of a conversation has seen what is new.
+6. **A hole is told and never silent.** The copy answers for the stretch it has for sure
+   (`older-copy.md`). After that Discord is asked, and when that fails the page says `hole` and
+   the app draws a line that something can be missing.
 
 ## Pictures in a conversation: rules that must hold
 

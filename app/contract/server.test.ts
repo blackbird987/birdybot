@@ -61,7 +61,7 @@ interface Answers {
   /** Several put off at once: which went, and which stayed and why. */
   sent_later: PutOffResponse;
   /** A thread with nothing in the log, one that went on after it began, and what was said in both before that. */
-  with_older: { thread: ThreadResponse; started: ThreadResponse; pages: OlderResponse[] };
+  with_older: { thread: ThreadResponse; started: ThreadResponse; pages: OlderResponse[]; around: ThreadResponse; older_around: OlderResponse };
   /** Some questions to the search, by what they are about. */
   search: Record<"names" | "project" | "short" | "nothing" | "many" | "session" | "reading", SearchResponse>;
 }
@@ -324,6 +324,17 @@ describe("the server's answers", () => {
       expect(known).not.toContain(id);
       expect(sent).toBeLessThan(started.events[0]!.ts);
     }
+  });
+
+  it("give the page around a place, and say that it is that one", () => {
+    const { around, older_around: older, started } = answers.with_older;
+    expect(errorsOf("ThreadResponse", around)).toEqual([]);
+    expect(errorsOf("OlderResponse", older)).toEqual([]);
+    expect(around.events.map((event) => event.id)).toContain(around.around);
+    expect(around.later).toEqual([]);
+    expect(started.later).toBeUndefined();
+    expect(older.messages.map((message) => message.id)).toContain(older.around);
+    expect(older.after).not.toBeUndefined();
   });
 
   it("find sessions, projects and what was said, with the words marked", () => {

@@ -39,7 +39,7 @@ from bot.app_server.bot_settings import (
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
-    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, Folders, HoldChoice, NewProject, NotSent, PickFolder, PickRoot, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, Folders, HoldChoice, NewProject, NotSent, PickFolder, PickRoot, OldMessage, OldPage, OldPicture, OldPlace, Picture, PutOff, Question,
     Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS, public_usage
@@ -48,6 +48,7 @@ from bot.app_server.text import plain_line
 from bot.claude.auth_health import REASON_RUNTIME_401, account_id, describe_reason
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
 from bot.discord import older as discord_older, older_form, orchestrator
+from bot.discord.app_inbox import AppInbox
 from bot.discord.forums import ForumProject, ThreadInfo
 from bot.engine import (
     fresh_start, live_state, missed, notices, owner_marks, peer_questions, pending, snooze, steering, waiting,
@@ -439,6 +440,7 @@ class Postbox:
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.copied: set[str] = set()                        # threads that are in the bot's copy
         self.copy_broken = False
+        self.in_file: set[str] = set()                       # and really, see ``into_copy``
         self.asked_copy: list[tuple[str, int, int | None]] = []
         self.old_secs = 0.0                                  # how long one page takes
         self.interrupting: set[str] = set()                  # client ids that asked to go first
@@ -605,10 +607,38 @@ class Postbox:
         self.asked_copy.append((tid, before, limit))
         if self.copy_broken:
             raise ValueError(tid)
+        if tid in self.in_file:
+            return await self._real().older_copy(tid, before, limit, since)
         if tid not in self.copied:
             return None
         found = [m for m in self.old.get(tid, []) if int(m.id) < before]
         return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
+
+    async def older_copy_at(self, tid: str, place: OldPlace, limit: int | None, since: float | None) -> OldPage | None:
+        self.asked_copy.append((tid, place, limit))
+        if self.copy_broken:
+            raise ValueError(tid)
+        return await self._real().older_copy_at(tid, place, limit, since)
+
+    async def older_at(self, tid: str, place: OldPlace, limit: int | None) -> OldPage:
+        self.asked_older.append((tid, place))
+        await asyncio.sleep(self.old_secs)
+        if self.discord_down:
+            raise ConnectionError(tid)
+        there = [m for m in self.old.get(tid, []) if limit is None or int(m.id) < limit]
+        here = [m for m in there if int(m.id) > place.id][: 50 if place.after else 25]
+        if not place.after:
+            here = [m for m in there if int(m.id) <= place.id][-25:] + here
+        if not here:
+            return OldPage()
+        return OldPage(tuple(here), int(here[0].id) if here[0] != there[0] else None,
+                       int(here[-1].id) if here[-1] != there[-1] else None)
+
+    def _real(self) -> AppInbox:
+        """What reads the bot's own copy, with the file ``into_copy`` made."""
+        real = AppInbox.__new__(AppInbox)
+        real._bot = SimpleNamespace(_store=self._stage.store, _is_owner=lambda id_: id_ == OLD_OWNER)
+        return real
 
     def sent_from_app(self) -> dict[int, dict[str, str]]:
         return {}
@@ -1551,6 +1581,7 @@ def into_copy(inbox: Postbox, *tids: str) -> None:
             writer.keep(int(tid), kept, floor=0, done=True, top=kept[-1][0] + 1, at=kept[0][0], title="", project="")
     finally:
         writer.close()
+    inbox.in_file.update(tids)
 
 
 A_WHOLE_ANSWER = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "texts" / "whole.md"

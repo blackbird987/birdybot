@@ -49,13 +49,14 @@ from bot.app_server.inbox import (
 )
 from bot.app_server.model import BadCursor, World
 from bot.app_server.offers import ITEM_ACTIONS
-from bot.app_server.older import Older, Unreachable
+from bot.app_server.older import NotThere, Older, Unreachable
 from bot.app_server.pictures import Gone, NotNow, Pictures, SentFiles
 from bot.app_server.pings import Pings
 from bot.app_server.push import BadAddress, NoKey, Pusher
 from bot.app_server.search import BadPlace, Question, Search, Superseded
 from bot.app_server.source import Source
 from bot.app_server.tailnet import FUNNEL_HEADER, Whereabouts, may_connect, parse_address
+from bot.app_server.thread_fold import stands
 from bot.engine.images import MAX_IMAGE_BYTES
 from bot.engine.schedules import DAYS
 from bot.engine.usage_brake import MAX_RESERVE_PCT
@@ -554,6 +555,11 @@ async def _found(asked: Awaitable[tuple[bytes, K] | None], what: str) -> tuple[b
     return found
 
 
+def _no_place() -> Refused:
+    """The same for one that never was there, was taken away or is of another thread."""
+    return Refused(404, "not_found", "That message is not there any more.")
+
+
 def _nothing(what: str) -> Refused:
     return Refused(404, "not_found", f"There is no {what} here.")
 
@@ -833,9 +839,11 @@ class Api:
 
     async def thread(self, request: web.Request) -> web.Response:
         tid, query = request.match_info["id"], request.query
-        after, before = (_whole(query, n, low=0, high=2**63 - 1) for n in ("after", "before"))
-        if after is not None and before is not None:
-            raise Refused(400, "bad_request", "Ask for after or before, not both.")
+        after, before, around = (_whole(query, n, low=0, high=2**63 - 1) for n in ("after", "before", "around"))
+        if sum(place is not None for place in (after, before, around)) > 1:
+            raise Refused(400, "bad_request", "Ask for one of after, before and around.")
+        # Not on the screen, or a piece of the thread away from its end.
+        apart = around is not None or query.get("apart") == "1"
         limit = _whole(query, "limit", low=1, high=MAX_LIMIT) or DEFAULT_LIMIT
         at = 0.0
 
@@ -846,11 +854,27 @@ class Api:
                 return None
             if not world.log_on:
                 raise LogUnavailable("the log is off")
-            found = world.thread(tid, self._source.events.page(tid, after=after, before=before, limit=limit))
-            return found | {"live_page": _live_page(world, world.repo_of(tid)) is not None} | self._takes()
+            events = self._source.events
+            if around is not None:
+                with events.connection() as conn:
+                    if not stands(conn, tid, around):
+                        raise NotThere
+            page = events.page(tid, after=after, before=before, around=around, apart=apart, limit=limit)
+            found = world.thread(tid, page) | {"live_page": _live_page(world, world.repo_of(tid)) is not None} | self._takes()
+            if apart:
+                found["later"] = page.later
+            if around is not None:
+                found["around"] = around
+            if not page.has_earlier and found["log_started_at"] is not None:
+                found["older_here"] = self._older.here(tid)
+            return found
 
-        answer = await self._ask(request, question)
-        if self._pings is not None and before is None:
+        try:
+            answer = await self._ask(request, question)
+        except NotThere:
+            raise _no_place() from None
+        # Only who looks at the end of it has seen what is new.
+        if self._pings is not None and before is None and after is None and not apart:
             self._pings.seen(request["device"], tid, at)
         return answer
 
@@ -890,11 +914,20 @@ class Api:
     async def older(self, request: web.Request) -> web.Response:
         """A page of what was said before the log, from the bot's copy or from Discord."""
         tid = request.match_info["id"]
-        before = _whole(request.query, "before", low=1, high=2**63 - 1)
+        before, after, around = (_whole(request.query, n, low=1, high=2**63 - 1) for n in ("before", "after", "around"))
+        if sum(place is not None for place in (after, before, around)) > 1:
+            raise Refused(400, "bad_request", "Ask for one of after, before and around.")
         if not await self._source.ask(lambda world: world.has_thread(tid)):
             raise Refused(404, "not_found", "The bot does not know this one.")
         try:
-            page = await self._older.page(tid, before)
+            if around is not None:
+                page = await self._older.around(tid, around)
+            elif after is not None:
+                page = await self._older.after(tid, after)
+            else:
+                page = await self._older.page(tid, before)
+        except NotThere:
+            raise _no_place() from None
         except Unreachable:
             raise Refused(503, "unavailable", "The bot can't read the older messages right now. Try again in a moment.") from None
         return _respond(request, await self._source.run(_json_answer, page, request.headers.get("If-None-Match", "")))

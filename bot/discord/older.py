@@ -236,3 +236,40 @@ def page(messages: Sequence[Any], *, more: bool, me: int, is_owner: Callable[[in
         start = next((i for i in reversed(clean) if count(i)), clean[0] if clean else 0)
     found = tuple(shown[len(ids) - count(start):])
     return OldPage(found, left[start].id if more or start else None)
+
+
+def piece(messages: Sequence[Any], *, at: int | None, above: bool, below: bool, me: int,
+          is_owner: Callable[[int], bool], from_app: Mapping[str, str], purged: Collection[int] = ()) -> OldPage:
+    """What was read around the message ``at``, cut at both ends where nothing is cut
+    through. Without ``at``: from the first one on, which is where a page before it
+    ended. ``above`` and ``below``: there are messages on that side that were not read.
+    """
+    left = [m for m in messages if m.id not in purged]
+    if not left:
+        return OldPage((), messages[0].id if messages and above else None, messages[-1].id if messages and below else None)
+    mine = _mine(me, from_app)
+    shown = read(left, me=me, is_owner=is_owner, from_app=from_app)
+    ids = [int(m.id) for m in shown]
+    asked = {int(m.id) for m in shown if m.who in ("owner", "guest")}
+    clean = [i for i in range(1, len(left)) if not _together(left[i - 1], left[i], mine)]
+    clean = [*([] if above else [0]), *clean, *([] if below else [len(left)])]
+
+    def count(low: int, high: int) -> int:
+        end = len(ids) if high == len(left) else bisect_left(ids, left[high].id)
+        return end - bisect_left(ids, left[low].id)
+
+    start, here, most = 0, 0, SHOWN
+    if at is not None:
+        here = min(bisect_left(left, at, key=lambda m: m.id), len(left) - 1)
+        most = SHOWN // 2
+        before = [i for i in clean if i <= here]
+        near = [i for i in before if count(i, here) <= most]
+        # From where somebody asked something, so that an answer has its question.
+        start = next((i for i in near if i < here and left[i].id in asked), next(iter(near), before[-1] if before else 0))
+    ends = [i for i in clean if i > here]
+    end = next((i for i in reversed(ends) if 0 < count(here, i) <= most), None)
+    if end is None:
+        end = next((i for i in ends if count(here, i)), ends[-1] if ends else len(left))
+    first = bisect_left(ids, left[start].id)
+    return OldPage(tuple(shown[first : first + count(start, end)]), left[start].id if above or start else None,
+                   left[end - 1].id if below or end < len(left) else None)

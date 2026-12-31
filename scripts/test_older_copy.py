@@ -56,14 +56,14 @@ keyfiles.RECHECK_SECONDS = 0.0
 
 from bot.app_server.events import EventReader, LogUnavailable  # noqa: E402
 from bot.app_server.model import created_at  # noqa: E402
-from bot.app_server.older import Older, Unreachable, id_at  # noqa: E402
+from bot.app_server.older import NotThere, Older, Unreachable, id_at  # noqa: E402
 from bot.discord import older, older_form  # noqa: E402
 from bot.discord.app_inbox import AppInbox  # noqa: E402
 from bot.discord.older_form import as_discord  # noqa: E402
 from bot.platform.formatting import format_inline_meta_line  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import older_store as store  # noqa: E402
-from test_older_messages import run_of  # noqa: E402
+from test_older_messages import history, run_of  # noqa: E402
 
 API_KEY = "sk-proj-" + "a1B2c3D4e5F6g7H8" * 3
 HASH, PRIVATE = "0x" + "ab12" * 16, "0x" + "cd34" * 16
@@ -833,16 +833,16 @@ class Road:
             if thread in self.s.discord.gone:
                 raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "Unknown Channel")
 
-        async def history(*, limit: int, before: discord.Object):  # noqa: ANN202
+        async def history_of(*, limit: int, **where: object):  # noqa: ANN202
             look()
-            for message in [m for id_, m in sorted(found.items()) if id_ < before.id][:-limit - 1:-1]:
+            for message in history([m for _, m in sorted(found.items())], limit, **where):
                 yield message
 
         async def fetch_message(id_: int):  # noqa: ANN202
             look()
             return found[id_]
 
-        return SimpleNamespace(history=history, fetch_message=fetch_message)
+        return SimpleNamespace(history=history_of, fetch_message=fetch_message)
 
     def pages(self, thread: int) -> list[dict]:
         """Every page there is, the newest first."""
@@ -857,12 +857,90 @@ class Road:
                 before = int(cursor)
         return asyncio.run(all_())
 
+    def around(self, thread: int, message: int) -> tuple[list[str], bool]:
+        """From one message all the way up and down: the ids, and whether a hole was
+        told of."""
+        async def all_() -> tuple[list[str], bool]:
+            piece = await self.older.around(str(thread), message)
+            got, cursor, after, hole = [m["id"] for m in piece["messages"]], piece["cursor"], piece["after"], False
+            if piece["around"] != str(message) or str(message) not in got:
+                raise AssertionError("another place")
+            while cursor is not None:
+                above = await self.older.page(str(thread), int(cursor))
+                got, cursor = [*(m["id"] for m in above["messages"]), *got], above["cursor"]
+            while after is not None:
+                below = await self.older.after(str(thread), int(after))
+                got, after, hole = [*got, *(m["id"] for m in below["messages"])], below["after"], hole or below.get("hole", False)
+            return got, hole
+        return asyncio.run(all_())
+
     def has(self, thread: int, message: int) -> bool:
         return asyncio.run(self.older.has(str(thread), message))
 
     def picture(self, thread: int, message: int) -> bytes | None:
         self.inbox._from_file = AsyncMock(return_value=b"a picture")
         return asyncio.run(self.inbox.older_picture(str(thread), str(message), 0))
+
+
+def test_place() -> None:
+    print("\nAround a place")
+    went_on, whole, part = thread_of("across 100"), thread_of("mixed"), thread_of("250")
+    begins = int(KINDS["across 100"][110]["id"])
+    with scene(events=[(went_on, discord_time(begins), [begins])]) as s:
+        road = Road(s)
+        want = {name: [m["id"] for m in words(road.pages(thread_of(name)))] for name in KINDS}
+        spots = {name: ids[:: max(1, len(ids) // 7)] for name, ids in want.items()}
+        check(all(road.around(thread_of(n), int(at)) == (want[n], False) for n, ids in spots.items() for at in ids),
+              "without a copy: from any place, up and down, the same as page by page")
+        s("run")
+        road.asked, road.down = 0, True
+        wrong = [(n, at) for n, ids in spots.items() for at in ids if road.around(thread_of(n), int(at)) != (want[n], False)]
+        check(not wrong and road.asked == 0, "out of the copy the same, and Discord is not asked", (wrong[:2], road.asked))
+
+        for label, thread, at in (("in the log", went_on, begins), ("never there", whole, int(KINDS["mixed"][0]["id"]) + 1),
+                                  ("of another thread", whole, int(KINDS["250"][3]["id"])),
+                                  ("a status card", thread_of("cards only"), int(KINDS["cards only"][3]["id"]))):
+            check(raises(NotThere, road.around, thread, at), f"{label}: nothing there")
+        gone = KINDS["250"][100]
+        with contextlib.closing(sqlite3.connect(store.path(), isolation_level=None)) as conn:
+            conn.execute("UPDATE messages SET body = '{}', purged = 1 WHERE id = ?", (int(gone["id"]),))
+        check(raises(NotThere, road.around, part, int(gone["id"])), "taken out: nothing there, though Discord still has it")
+        check(road.around(part, int(KINDS["250"][101]["id"])) == ([i for i in want["250"] if i != gone["id"]], False), "and the rest closes up around it")
+
+    print("\n  Where the copy ends")
+    talk = world.Talk(part)
+    talk.messages = list(KINDS["250"])
+    old = [m["id"] for m in talk.messages]
+
+    def goes_on(s: Scene, upto: int) -> Road:
+        first = talk.fill(upto).messages[-1]
+        s.discord.threads[part] = talk.messages
+        s.log([(part, discord_time(int(first["id"])), [int(first["id"])])])
+        return Road(s)
+
+    with scene({part: list(talk.messages)}) as s:
+        s("run")
+        road = goes_on(s, 251)
+        check(road.around(part, int(old[200])) == (old, False) and road.asked == 0, "the log ran when it was copied: Discord is not asked", road.asked)
+    with scene({part: list(KINDS["250"])}) as s:
+        s("run")
+        road = goes_on(s, 260)
+        with contextlib.closing(sqlite3.connect(store.path(), isolation_level=None)) as conn:
+            conn.execute("UPDATE threads SET changed_at = ?", (LOG_BEGAN - 5,))
+        road.asked = 0
+        check(road.around(part, int(old[200])) == ([m["id"] for m in talk.messages[:259]], False) and road.asked,
+              "copied before the log ran: what came after it is asked of Discord")
+        road.down = True
+
+        async def below() -> list[dict]:
+            got, after = [], old[200]
+            while after is not None:
+                got.append(await road.older.after(str(part), int(after)))
+                after = got[-1]["after"]
+            return got
+        pages = asyncio.run(below())
+        check([m["id"] for p in pages for m in p["messages"]] == old[201:] and [p.get("hole") for p in pages][-1] is True
+              and not any(p.get("hole") for p in pages[:-1]), "and when that can't be: the rest of the copy, and that something is missing", pages[-1].get("hole"))
 
 
 def words(pages: list[dict]) -> list[dict]:
@@ -1357,7 +1435,7 @@ def test_never_the_real_one() -> None:
 
 def main() -> int:
     tests = (test_form, test_filter, test_store, test_bad_files, test_run, test_borders, test_stops, test_process,
-             test_answers, test_refused, test_only_reads, test_roads, test_purge, test_compare, test_never_the_real_one)
+             test_answers, test_refused, test_only_reads, test_roads, test_place, test_purge, test_compare, test_never_the_real_one)
     for test in tests:
         try:
             test()
