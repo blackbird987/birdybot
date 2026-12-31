@@ -433,6 +433,9 @@ whether the lock screen shows those is a setting of the phone. **The answer is t
 Discord** (`/app forget`): it is out with the next request, also on a page that is open.
 Each new button is a decision about this paragraph, so it changes with it:
 
+- **Search** (2026-12-31): the same reading, only faster. They could already open every
+  session, and now they find a word in all of them at once. A stored key is not found, also
+  not when it is what they search for.
 - **Deploy or restart whenever** (2026-12-31): they could run a project's command at any moment
   and as often as they like, not only when merged work waits. They cannot change the command
   there. But a session they start can change a script it calls, and that was so before.
@@ -1011,7 +1014,9 @@ older than the log (`log_started_at` on its page).
    has whole, up to the first event of the log. Missing, damaged, locked or of another
    version: Discord, with one line in the log. Both roads go through the same paging, so the
    pages and cursors are the same and a phone can change roads between two pages. When
-   Discord says a thread is gone, whatever the copy has of it is given.
+   Discord says a thread is gone, whatever the copy has of it is given. When the first page
+   is in the copy, the page of the thread says so (`older_here`), and the app shows it without
+   a tap.
 2. **Only what is older than the first event**, so nothing is shown twice. Ids the log
    does have are left out as well.
 3. **Two at a time from Discord, and 20 seconds at most.** The copy does not wait for those
@@ -1031,6 +1036,55 @@ older than the log (`log_started_at` on its page).
    fewer than 50, or more when one text is that long.
 9. **What was taken out of the copy is not given on either road** (`event-log.md`, "Purge"),
    neither its text nor its picture.
+
+## A page around a place: rules that must hold
+
+`GET /api/v1/threads/{id}?around=EVENT` and `/older?around=MESSAGE` give what is on both sides
+of something that was said, so that a search can open there. `after` goes down from there.
+From the copy it goes on in the log with `after=0`.
+
+1. **Any chain of pages, up and down, is what reading everything at once gives.** So a piece
+   from before the log is cut at both ends where `older._together` allows it, and begins with
+   what somebody asked when that is near enough.
+2. **`later` brings what changes the page and came after it**: an edit, a removal, a tap,
+   buttons that went, a verdict about a run, and the last word of each run on it. Without it a
+   text that was taken back would stand there, and an old question would look open. These are not
+   counted in the bounds of the page, and something that is only in `later` is not shown there.
+3. **`around` comes back in the answer.** A bot from before this does not know the question and
+   gives the newest page with a 200. So without it the app says that it can't open that place.
+4. **Not there, taken away, or of another thread is one 404**, and it never says which or what.
+5. **A page around a place takes away no ping**, nor does one with `after`, `before` or
+   `apart=1`. Only who looks at the end of a conversation has seen what is new.
+6. **A hole is told and never silent.** The copy answers for the stretch it has for sure
+   (`older-copy.md`). After that Discord is asked, and when that fails the page says `hole` and
+   the app draws a line that something can be missing.
+
+### Opening there in the app
+
+`#/thread/ID?at=EVENT` or `?at=old-MESSAGE` (`app/src/lib/router.ts`). Reading the piece is in
+`usePiece` (`app/src/lib/data.ts`), what goes together in `app/src/lib/piece.ts`, and where the page
+lands in `app/src/components/landing.tsx`. `app/src/place.test.tsx` holds these rules.
+
+1. **The address with a place is a page of its own**, with its own memory. So what the ordinary
+   page remembers never decides where this one opens, and the ordinary one goes to the newest.
+2. **Only the piece is drawn until it touches the newest.** The newest page is still asked for, for
+   the bar at the top, with `apart=1`. Until then there is no composer, nothing in it looks
+   like it is going on now, and nothing counts as seen. "To the newest" gives the ordinary address.
+3. **Touching is by what both pages hold**, never by a time. From there it is the ordinary
+   conversation, and nothing on the screen moves at that moment.
+4. **What is open follows from the place, not from a key that was kept.** The turn, the steps, a
+   long prompt, a quiet check and the part of a long answer that hold it are open.
+5. **The line is on the screen, not only the top of its message.** The words come from the page
+   that led there, in memory (`WORDS`) and never in the address. Without them, as after a
+   reload, the message is marked as a whole. Words are marked with the browser's own
+   highlights, so what React drew is not touched. The mark goes away by itself.
+6. **It moves once, when it lands.** After that nothing moves what is being read, as everywhere.
+7. **A place that can't be opened gives the newest, with one line that says why**: gone, a bot that
+   does not know places yet, or not loaded, with "Try again".
+
+**The first page from before the log comes by itself** when the thread's answer says `older_here`:
+the log's part is whole and the bot's own copy covers what comes before. Once, and nothing moves.
+Without that it would come from Discord, so then it keeps its tap.
 
 ## Pictures in a conversation: rules that must hold
 
@@ -1280,7 +1334,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   Discord. Tapping them there only says that it is merged already.
 - A chain that is paused keeps its branch out of the app, because merging past it skips
   what it was still going to check. The app offers to continue the chain or to close.
-- Not in the app: slash commands and search. What else is only in Discord, and which build
+- Not in the app: slash commands. What else is only in Discord, and which build
   takes it, is the list in `scripts/test_app_parity.py`.
 - Only in Discord: fetching a login from the other machine (`multi-account.md` says why), and forgetting
   the last device.

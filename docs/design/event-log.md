@@ -250,6 +250,10 @@ systemctl --user start claude-bot.service
   nothing was changed in either.
 - **The two can't be changed in one go.** When the second fails after the first, it says
   which one is not clean, with exit 3. Running it again finishes it.
+- **The index of the search goes first** (`search.db`, `search.md`), with every way of asking,
+  before anything is emptied. So a purge that stops halfway leaves no index with the key in
+  it. When it can't be removed, nothing is emptied. The bot makes it again after its start,
+  and until then the app says that a search may miss older conversations.
 - **It says how many older conversations are not copied yet.** Until they are, the key has
   to stay stored, or the filter doesn't know it when they are copied.
 - **The message in Discord has to be deleted by hand.** Discord still shows it, and so does
@@ -284,8 +288,7 @@ Limits:
   log until its next restart.
 - The disk is btrfs: old blocks and snapshots can outlive the rewrite. Replace
   the key anyway.
-- A search index over the log and the copy a phone keeps (both later phases)
-  need clearing too. An app drops its copies when it sees the `removed` event. A phone's
+- The copy a phone keeps (a later phase) needs clearing too. An app drops its copies when it sees the `removed` event. A phone's
   browser can hold a picture it has shown for up to a day.
 - `bot.log`, saved results, session transcripts and Discord are not touched.
 

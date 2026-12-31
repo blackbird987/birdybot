@@ -1560,6 +1560,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
             "limit": {
               "type": "integer",
               "minimum": 1
@@ -1576,6 +1580,10 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
             "limit": {
               "type": "integer",
               "minimum": 1
@@ -1592,6 +1600,30 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "around": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "around"
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apart": {
+              "type": "boolean",
+              "description": "The page is not on the screen, or it is a piece of the conversation away from its end. So nothing in it was seen, and `later` comes with it."
+            },
             "limit": {
               "type": "integer",
               "minimum": 1
@@ -1599,7 +1631,7 @@
           }
         }
       ],
-      "description": "Newer than `after`, older than `before`, or with neither the newest page."
+      "description": "Newer than `after`, older than `before`, what is on both sides of `around`, or with none of these the newest page."
     },
     "ChosenSettings": {
       "type": "object",
@@ -2171,6 +2203,21 @@
             }
           ],
           "description": "Null when there is room, or while something runs. A bot from before this leaves it out."
+        },
+        "around": {
+          "type": "number",
+          "description": "The event the page is around. Not there: the bot does not know how, and this is the newest page."
+        },
+        "later": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadEvent"
+          },
+          "description": "What came after this page and changes something on it, oldest first. Only with `apart` or `around`. An event that is only in here is not at this place in the conversation."
+        },
+        "older_here": {
+          "type": "boolean",
+          "description": "The first page from before the log is on this machine. Not there: unknown, or there is none."
         }
       },
       "required": [
@@ -4639,6 +4686,51 @@
       "additionalProperties": false,
       "description": "One message from before the bot kept a log, read from Discord on demand. The log never holds one of these, so nothing is there twice."
     },
+    "OlderRequest": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "before": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "before"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "after": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "after"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "around": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "around"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "additionalProperties": false
+        }
+      ],
+      "description": "The ids of messages. With none of these the last page from before the log."
+    },
     "OlderResponse": {
       "type": "object",
       "properties": {
@@ -4655,6 +4747,21 @@
             "null"
           ],
           "description": "Send this as `before` for the page before this one. Null when that was all."
+        },
+        "around": {
+          "type": "string",
+          "description": "The message the page is around. Not there: the bot does not know how, and this is the newest page."
+        },
+        "after": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "With `around` and `after`: send this as `after` for the page after this one. Null when the log begins here. A page can be empty and still have one."
+        },
+        "hole": {
+          "type": "boolean",
+          "description": "Something can be missing after these: nobody could be asked."
         }
       },
       "required": [
@@ -7491,6 +7598,221 @@
         "unavailable",
         "internal"
       ]
+    },
+    "SearchRequest": {
+      "type": "object",
+      "properties": {
+        "words": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string",
+          "description": "Only in this project."
+        },
+        "mine": {
+          "type": "boolean",
+          "description": "Only what the owner said."
+        },
+        "thread": {
+          "type": "string",
+          "description": "Only in this session, and then as many lines of it as fit."
+        },
+        "cursor": {
+          "type": "string",
+          "description": "Of the answer before this one."
+        }
+      },
+      "required": [
+        "words"
+      ],
+      "additionalProperties": false,
+      "description": "`POST search`. In a body, because an address is kept in more places. All words have to be in the same message, in any order; half a word will do, and accents and capitals do not count. Nothing in it is an operator. With no words it finds nothing and says how the search is doing."
+    },
+    "FoundText": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "marked": {
+          "type": "boolean",
+          "description": "These are the words that were asked for."
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "A few words around what was found, as pieces, so that nothing in it is markup."
+    },
+    "SearchHit": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "description": "Unix seconds."
+        },
+        "from": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "guest",
+            "session",
+            "bot"
+          ],
+          "description": "Like `OlderMessage`."
+        },
+        "place": {
+          "type": "string",
+          "description": "The id of its event, or `old-` and the id of a message from before the log."
+        },
+        "line": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FoundText"
+          }
+        }
+      },
+      "required": [
+        "at",
+        "from",
+        "place",
+        "line"
+      ],
+      "additionalProperties": false,
+      "description": "One message with the words in it, as it stands now."
+    },
+    "FoundSession": {
+      "type": "object",
+      "properties": {
+        "thread": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/ThreadState"
+        },
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SearchHit"
+          },
+          "description": "Newest first. Three at most, unless only this session was asked for."
+        },
+        "more": {
+          "type": "boolean",
+          "description": "There is at least one more in this session."
+        }
+      },
+      "required": [
+        "thread",
+        "title",
+        "repo",
+        "state",
+        "hits",
+        "more"
+      ],
+      "additionalProperties": false,
+      "description": "What was found in one session."
+    },
+    "SearchState": {
+      "type": "object",
+      "properties": {
+        "names_only": {
+          "type": "boolean",
+          "description": "All words were shorter than three characters, so only names were looked at."
+        },
+        "reading": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "How much is in there, in hundredths, while it is still reading everything for the first time. Null when all of it is."
+        },
+        "older": {
+          "type": "string",
+          "enum": [
+            "whole",
+            "partly",
+            "missing"
+          ],
+          "description": "Whether what was said before the log can be found."
+        },
+        "log": {
+          "type": "boolean",
+          "description": "False when what the bot has recorded can't be read."
+        },
+        "stopped": {
+          "type": "boolean",
+          "description": "It took too long. `cursor` goes on from there."
+        },
+        "trouble": {
+          "type": "boolean",
+          "description": "Something is wrong with the index, so something can be missing."
+        }
+      },
+      "required": [
+        "names_only",
+        "reading",
+        "older",
+        "log",
+        "stopped",
+        "trouble"
+      ],
+      "additionalProperties": false
+    },
+    "SearchResponse": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ThreadSummary"
+          },
+          "description": "Sessions with all words in their name, the last one first. Only in the first answer, and not for the owner's words or for one session."
+        },
+        "more_sessions": {
+          "type": "boolean"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Names of projects."
+        },
+        "found": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FoundSession"
+          },
+          "description": "By their newest line. A session can be in the next answer again."
+        },
+        "cursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Null when there is no more."
+        },
+        "state": {
+          "$ref": "#/definitions/SearchState"
+        }
+      },
+      "required": [
+        "sessions",
+        "more_sessions",
+        "projects",
+        "found",
+        "cursor",
+        "state"
+      ],
+      "additionalProperties": false
     },
     "ErrorResponse": {
       "type": "object",

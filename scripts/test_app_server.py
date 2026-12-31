@@ -70,6 +70,7 @@ from _app_world import (  # noqa: E402
     A_DIFF,
     A_LOG,
     A_PAGE,
+    into_copy,
     invented,
     iso,
     png,
@@ -126,6 +127,7 @@ from bot.app_server.inbox import HEAR_SECS, Clip, File, NotSent, Picture, Start 
 from bot.app_server.model import ARCHIVE_PAGE, FAMILY_PAGE, INBOX_FOR, LATEST, YOUR_TURN, asks_for_owner, created_at  # noqa: E402
 from bot.app_server.pings import Pings  # noqa: E402
 from bot.app_server.push import Pusher  # noqa: E402
+from bot.app_server.search import Search  # noqa: E402
 from bot.app_server.service import AppProblem, AppServer  # noqa: E402
 from bot.app_server.text import plain_line  # noqa: E402
 from bot.engine import lifecycle, live_state, owner_marks, pending, snooze, usage_brake, waiting  # noqa: E402
@@ -1961,6 +1963,65 @@ def rows(s: Stage, question: str) -> list[tuple]:
 def server_uploads(server: AppServer) -> dict:
     """What is being uploaded right now."""
     return server._api._uploads
+
+
+def searcher(s: Stage, inbox: Postbox) -> Search:
+    return Search(s.log_file.with_name("search.db"), s.log_file, inbox)
+
+
+async def found_by(server: AppServer) -> None:
+    """Until all there is now is in the index."""
+    index = server._search._index
+    number = server._search.look()
+    check(await until(lambda: index._done >= number, 20), "everything is in the index", index.state)
+
+
+async def test_search() -> None:
+    print("\nLooking for something")
+    with stage() as (s, t):
+        inbox = Postbox(s)
+        with_older(s, t, inbox)
+        into_copy(inbox, t["old_only"], t["old_start"])
+        async with serving(s, inbox=inbox, search=searcher(s, inbox)) as server:
+            phone = await paired(server)
+            await found_by(server)
+            events = rows(s, "SELECT COUNT(*) FROM events")
+            status, got = await phone.post("search", {"words": "HIGHEST water"})
+            check(status == 200 and got["found"] and got["found"][0]["thread"] == t["old_only"] and len(got["found"][0]["hits"]) == 3
+                  and got["found"][0]["more"] is True, "from before the log, three of a session", got)
+            check(all(h["place"].startswith("old-") and h["from"] == "session" for h in got["found"][0]["hits"]), "where it is and who said it")
+            _, all_ = await phone.post("search", {"words": "highest water", "thread": t["old_only"]})
+            check(len(all_["found"][0]["hits"]) == 20 and all_["cursor"], "more of one session", all_["cursor"])
+            _, rest = await phone.post("search", {"words": "highest water", "thread": t["old_only"], "cursor": all_["cursor"]})
+            check(len(rest["found"][0]["hits"]) == 7 and rest["cursor"] is None, "and the rest of it", rest["found"])
+            _, got = await phone.post("search", {"words": "moon rises"})
+            check([(g["thread"], [h["from"] for h in g["hits"]]) for g in got["found"]] == [(t["old_start"], ["session"])] and got["found"][0]["hits"][0]["place"].isdigit(),
+                  "from the log, and once although it is in the copy too", got["found"])
+            _, got = await phone.post("search", {"words": "moon", "mine": True, "project": "almanac"})
+            check([(g["thread"], [h["from"] for h in g["hits"]]) for g in got["found"]] == [(t["old_start"], ["owner"])], "only the owner's words", got["found"])
+            _, got = await phone.post("search", {"words": "phases moon", "project": "almanac"})
+            check([x["id"] for x in got["sessions"]] == [t["old_start"]], "a session by its name", got["sessions"])
+            _, got = await phone.post("search", {"words": ""})
+            check(got["found"] == [] and got["state"]["reading"] is None and got["state"]["older"] == "whole", "nothing asked: only how it is doing", got["state"])
+
+            print("\n  Not for everybody, and nothing else")
+            check((await Phone(server).post("search", {"words": "moon"}))[0] == 401, "not without a login")
+            check((await phone.post("search", {"words": "moon"}, Origin="https://example.com"))[0] == 403, "not from another page")
+            check((await phone.ask("GET", "/api/v1/search?words=moon"))[0] == 405, "never in an address")
+            for body in ({}, {"words": 5}, {"words": None}, {"words": "moon", "mine": "yes"}, {"words": "moon", "project": 1}, {"words": "moon", "thread": "x"},
+                         {"words": "moon", "thread": "1" * 20}, {"words": "moon", "cursor": "x"}, {"words": "moon", "cursor": 5}, ["moon"], "moon"):
+                status, got = await phone.post("search", body)
+                check(status == 400 and "moon" not in json.dumps(got), f"not a question: {json.dumps(body)[:48]}", (status, got))
+            check((await phone.post("search", {"words": "x" * 90_000}))[0] == 413, "nor a whole book")
+            for odd in ("a" * 10_000, "\0", "\ud800", "\"* OR NEAR(", "🌊🌊🌊", "שלום עולם"):
+                check((await phone.post("search", {"words": odd}))[0] == 200, f"an answer: {ascii(odd)[:16]}")
+            quick = await asyncio.gather(*(phone.post("search", {"words": w}) for w in ("wat", "wate", "water")))
+            check(sorted({status for status, _ in quick} - {200}) in ([], [409]) and any(status == 200 for status, _ in quick), "a newer one ends the older", [q[0] for q in quick])
+            check(rows(s, "SELECT COUNT(*) FROM events") == events, "nothing is written down")
+            with patched(server._search, ask=broken_question):
+                check((await phone.post("search", {"words": WORDS}))[0] == 500, "and when it breaks nobody hears what was asked")
+        async with serving(s, inbox=inbox) as server:
+            check((await (await paired(server)).post("search", {"words": "moon"}))[0] == 503, "a server without it says so")
 
 
 async def test_live_page() -> None:
@@ -3962,6 +4023,126 @@ async def test_nothing_new() -> None:
         check(facts() == (NOW - HOUR, word, None), "a verdict about nothing changes nothing")
 
 
+async def test_around() -> None:
+    print("\nA page around a place")
+    with stage() as (s, t):
+        reader = EventReader(s.log_file)
+        one = s.thread("harbor", "Ropes on the north quay", 3 * DAY, turn=10)
+        ago = iter(range(3000, 0, -1))
+
+        def say(kind: str, body: str = "", **more: object) -> int:
+            return s.say(one, kind, body, next(ago), **more)
+
+        ids = []
+        for n in range(40):
+            ids.append(say("inbound", f"Rope {n}?", actor="owner", source="user_message", client_id=f"c-{n}", message_id=str(7000 + n)))
+            for step in range(n % 3):
+                ids.append(say("progress", f"Step {step}", instance_id=f"q-{n}", message_id=str(8000 + n)))
+            ids.append(say("result", f"Rope {n} is fine.", instance_id=f"q-{n}", message_id=str(9000 + n)))
+        whole = [e["id"] for e in reader.page(one, limit=500).events]
+        check(whole == ids, "a conversation", len(whole))
+        wrong = []
+        for place in ids:
+            reader = EventReader(s.log_file)  # as if the bot started again between two pages
+            page = reader.page(one, around=place, limit=9)
+            got, low, more, after = [e["id"] for e in page.events], page.has_earlier, page.has_more, page.next_after
+            if place not in got or len(got) > 9 or (got[0] != ids[0]) != low or (got[-1] != ids[-1]) != more:
+                wrong.append(place)
+            while low:
+                above = EventReader(s.log_file).page(one, before=got[0], limit=7)
+                got, low = [e["id"] for e in above.events] + got, above.has_earlier
+            while more:
+                below = EventReader(s.log_file).page(one, after=after, limit=7, apart=True)
+                got, more, after = got + [e["id"] for e in below.events], below.has_more, below.next_after
+            if got != ids:
+                wrong.append(place)
+        check(not wrong, "from any event, up and down, it is all of it, once, also with a start of the bot in between", wrong[:5])
+        page = reader.page(one, around=ids[60], limit=20)
+        check(page.events[0]["kind"] == "inbound", "it begins with a question", page.events[0]["kind"])
+        check(reader.page(one, after=0, limit=5, apart=True).events[-1]["id"] in ids[:5], "and after nothing comes the first")
+
+        print("\n  What came after it and is about it")
+        page = reader.page(one, around=ids[3], limit=8)
+        check([e["kind"] for e in page.later] == [], "nothing yet", page.later)
+        inside = {e["message_id"] for e in page.events}
+        check({"7000", "9000", "7001", "8001"} <= inside and "9030" not in inside, "the first few", inside)
+        about = [
+            say("edit", "Rope 0 is worn.", message_id="9000"),
+            say("changed", "Which rope?", client_id="c-1"),
+            say("cancelled", client_id="c-0"),
+            say("tap", "Yes", message_id="9001"),
+            say("buttons_removed", message_id="9001"),
+            say("nothing_new", instance_id="q-1", runs=["q-1"]),
+            say("delete", message_id="7001"),
+        ]
+        for kind, more in (("edit", {"message_id": "9030"}), ("changed", {"client_id": "c-30"}), ("cancelled", {}),
+                           ("nothing_new", {"runs": ["q-30"]}), ("nothing_new", {}), ("delete", {"message_id": "9031"}), ("message", {"message_id": "9100"})):
+            say(kind, "Not about it", **more)
+        for n in range(5):
+            last = say("progress", f"Went on {n}", instance_id="q-1", message_id="8001")
+        say("progress", "Another", instance_id="q-30", message_id="8030")
+        page = reader.page(one, around=ids[3], limit=8)
+        check([e["id"] for e in page.later] == [*about, last], "all of that, and of a run only how it went on last", [(e["kind"], e["body"]) for e in page.later])
+        check(not {e["id"] for e in page.later} & {e["id"] for e in page.events} and page.next_after == page.events[-1]["id"], "it is no part of the page itself")
+        check(reader.page(one, before=ids[8], limit=5, apart=True).later and not reader.page(one, before=ids[8], limit=5).later, "for an older page too, when asked for")
+        end = reader.page(one, around=ids[-1], limit=100)
+        check(end.later == [] and not end.has_more, "at the end there is nothing after it")
+
+        print("\n  Over the network")
+        inbox = Postbox(s)
+        with_older(s, t, inbox)
+        async with serving(s, inbox=inbox) as server:
+            phone = await paired(server)
+            seen: list[str] = []
+            server._api._pings = SimpleNamespace(seen=lambda _d, tid, _at: seen.append(tid), wants=lambda *_a: None)
+            _, got = await phone.get(f"threads/{one}?around={ids[10]}&limit=10")
+            check(got["around"] == ids[10] and ids[10] in [e["id"] for e in got["events"]] and got["has_more"] and got["has_earlier"] and [e["body"] for e in got["later"]] == ["Step 1"],
+                  "the page, that it is that page, and how the run at its end went on", got["later"])
+            await phone.get(f"threads/{one}?after={ids[10]}&apart=1")
+            await phone.get(f"threads/{one}?before={ids[10]}")
+            _, got = await phone.get(f"threads/{one}?apart=1&limit=5")
+            check(seen == [] and "around" not in got and got["later"] == [], "none of these was looking at the newest", seen)
+            _, got = await phone.get(f"threads/{one}")
+            check(seen == [one] and "later" not in got, "the ordinary page is", seen)
+
+            nowhere = [(await phone.get(f"threads/{one}?around={place}")) for place in (
+                10**9, 0, ids[3], about[0], about[3], ids[0], ids[2], s.say(t["resting"], "message", "Elsewhere", 5))]
+            check(all(status == 404 for status, _ in nowhere) and len({json.dumps(body) for _, body in nowhere}) == 1,
+                  "never there, no words, taken back, deleted or of another thread: the same answer", nowhere)
+            for query in ("around=x", "around=-1", "around=5&after=3", "before=5&around=3"):
+                check((await phone.get(f"threads/{one}?{query}"))[0] == 400, f"not a question: {query}")
+
+            only, start = t["old_only"], t["old_start"]
+            all_ = [m.id for m in inbox.old[only]]
+            _, got = await phone.get(f"threads/{only}")
+            check(got["older_here"] is False and "older_here" not in (await phone.get(f"threads/{one}?limit=5"))[1], "what is before the log is not here", got.get("older_here"))
+            place = all_[len(all_) // 2]
+            from_discord = await phone.get(f"threads/{only}/older?around={place}")
+            check(from_discord[0] == 200 and from_discord[1]["around"] == place and place in [m["id"] for m in from_discord[1]["messages"]], "around a message from before the log", from_discord[0])
+            into_copy(inbox, only, start)
+            asked = len(inbox.asked_older)
+            _, got = await phone.get(f"threads/{only}")
+            check(got["older_here"] is True, "and with a copy it is here")
+            _, got = await phone.get(f"threads/{only}/older?around={place}")
+            ids_, cursor, after = [m["id"] for m in got["messages"]], got["cursor"], got["after"]
+            while cursor:
+                _, got = await phone.get(f"threads/{only}/older?before={cursor}")
+                ids_, cursor = [m["id"] for m in got["messages"]] + ids_, got["cursor"]
+            while after:
+                _, got = await phone.get(f"threads/{only}/older?after={after}")
+                ids_, after = ids_ + [m["id"] for m in got["messages"]], got["after"]
+                check("hole" not in got, "nothing is missing")
+            check(ids_ == all_ and len(inbox.asked_older) == asked, "all of it, out of the copy", (len(ids_), len(all_)))
+            first = inbox.old[start][0].id
+            _, got = await phone.get(f"threads/{start}/older?around={first}")
+            _, log_ = await phone.get(f"threads/{start}?after=0&apart=1")
+            check(got["after"] is None and not {m["id"] for m in got["messages"]} & {e["message_id"] for e in log_["events"]} and log_["events"],
+                  "and where the log begins it goes on there, with nothing twice", got["after"])
+            logged = next(e["message_id"] for e in log_["events"] if e["message_id"])
+            check([(await phone.get(f"threads/{start}/older?around={at}"))[0] for at in (logged, 5, all_[3])] == [404] * 3, "nothing there: one answer")
+            check([(await phone.get(f"threads/{start}/older?{q}"))[0] for q in ("around=x", "after=0", "after=5&before=9")] == [400] * 3, "not a question")
+
+
 def s_latest(s: Stage) -> int:
     conn = sqlite3.connect(s.log_file)
     try:
@@ -4358,11 +4539,23 @@ async def answers() -> str:
             with_older(s, t, inbox)
             server._source.drop()
             last = await get(f"threads/{t['old_only']}/older")
+            first_said = next(e["id"] for e in (await get(f"threads/{t['old_start']}"))["events"] if e["kind"] == "inbound")
             value["with_older"] = {
                 "thread": await get(f"threads/{t['old_only']}"), "started": await get(f"threads/{t['old_start']}"),
                 "pages": [last, await get(f"threads/{t['old_only']}/older?before={last['cursor']}"),
                           await get(f"threads/{t['old_start']}/older")],
+                "around": await get(f"threads/{t['old_start']}?around={first_said}"),
+                "older_around": await get(f"threads/{t['old_only']}/older?around={last['messages'][3]['id']}"),
             }
+            into_copy(inbox, t["old_only"], t["old_start"])
+            server._api._search = server._search = searcher(s, inbox)
+            await found_by(server)
+            value["search"] = {name: (await phone.post("search", asked))[1] for name, asked in {
+                "names": {"words": "moon"}, "project": {"words": "almanac"}, "short": {"words": "of a", "project": "almanac"}, "nothing": {"words": "quicksilver"},
+                "many": {"words": "worked out highest"}, "session": {"words": "worked out highest", "thread": t["old_only"]},
+                "reading": {"words": ""},
+            }.items()}
+            value["search"]["reading"]["state"]["reading"] = 40     # how far it is, is another every time
             browser = pushes.browser()
             value["push"] = {"on": (await phone.post("push", browser.told()))[1], "tests": []}
             for says in ("201", "403"):
@@ -4422,8 +4615,8 @@ async def test_nothing_written_down() -> None:
 
 
 TESTS = [
-    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_schedules, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
-    test_events, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
+    test_codes, test_who_added_whom, test_where_pings_go, test_devices, test_pings, test_pings_of_the_bot, test_sharing, test_doors, test_behind_https, test_whereabouts, test_sending, test_voice, test_pictures_in, test_files_in, test_pictures_out, test_files_out, test_a_late_look_for_a_picture, test_older, test_search, test_live_page, test_starting, test_starting_anywhere, test_settings, test_settings_of_the_bot, test_schedules, test_projects, test_snoozing, test_pins, test_closing, test_actions, test_more_actions, test_items_here, test_deploy_whenever, test_notices_here, test_who_came_in, test_held_question, test_headers, test_questions, test_nearly_full, test_suggested_reply, test_remarks, test_named_threads, test_states, test_waits, test_waiting_messages, test_steering, test_families, test_closing_a_family, test_latest, test_archive, test_items_elsewhere,
+    test_events, test_around, test_nothing_new, test_history, test_secrets, test_service, test_loop, test_builds, test_answers, test_nothing_written_down,
 ]
 
 
@@ -4455,11 +4648,12 @@ async def _serve(port: int, app_dir: Path, grow: bool, pushes: PushService) -> N
         with_files(s, t, inbox)
         with_older(s, t, inbox)
         with_answers(s, t)
+        into_copy(inbox, t["old_start"])
         inbox.old_secs = 0.8
         access, source = Access(TMP / "serve.json"), s.source(2.0)
         pusher = Pusher(TMP / "key.json", hosts=(pushes.host,), tls=pushes.trusts)
         server = AppServer(access=access, source=source, inbox=inbox, builds=Build(app_dir),
-                           files=web.Files(app_dir), port=port, host=HOST, push=pusher,
+                           files=web.Files(app_dir), port=port, host=HOST, push=pusher, search=searcher(s, inbox),
                            pings=Pings(access, source, pusher, TMP / "pings.json", ready=lambda: True, quiet=lambda: False))
         task = asyncio.create_task(server.run())
         # A test browser hands one of these to the page instead of asking for a

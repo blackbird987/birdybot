@@ -51,6 +51,9 @@ _READ_ENDINGS = frozenset({
 })
 _COLUMNS = "id, ts, thread_id, kind, actor, source, message_id, instance_id, body, data"
 
+# They change or say more about something that is there already.
+_ABOUT = ("edit", "delete", "changed", "cancelled", "tap", "buttons_removed", "expand", "collapse", NOTHING_NEW)
+
 
 class LogUnavailable(Exception):
     """The log is off, missing, or from a newer version of the bot."""
@@ -102,6 +105,9 @@ class Page:
     has_more: bool
     has_earlier: bool
     latest_id: int
+    # What came after this page and changes something on it. Only for a page that is
+    # shown apart from the newest: that one has it.
+    later: list[dict] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -111,6 +117,8 @@ class Begin:
     # Its first messages. One can be older than its event: a voice message is
     # written out first, and one that had to wait is logged when its turn comes.
     message_ids: frozenset[str] = frozenset()
+    # And where the log starts at all.
+    since: float | None = None
 
 
 @dataclass(frozen=True)
@@ -257,6 +265,17 @@ class EventReader:
             if conn is not None:
                 conn.close()
 
+    def connection(self) -> contextlib.AbstractContextManager[sqlite3.Connection]:
+        """The log as it is at this moment, for the index of the search."""
+        return self._open()
+
+    def inode(self) -> int:
+        """Another number is another file, also under the same name."""
+        try:
+            return self._path.stat().st_ino
+        except OSError:
+            raise LogUnavailable("there is no log") from None
+
     def index(self) -> LogIndex:
         """Brought up to date with what is new. One worker at a time."""
         with self._open() as conn:
@@ -313,6 +332,7 @@ class EventReader:
     def begin(self, thread_id: str) -> Begin:
         with self._open() as conn:
             first = conn.execute("SELECT ts FROM events WHERE thread_id = ? ORDER BY id LIMIT 1", (thread_id,)).fetchone()
+            since = conn.execute("SELECT ts FROM events ORDER BY id LIMIT 1").fetchone()
             rows = conn.execute(
                 f"SELECT message_id, data FROM events WHERE thread_id = ? AND kind IN ({','.join('?' * len(_SENT))})"
                 " ORDER BY id LIMIT ?", (thread_id, *sorted(_SENT), _FIRST_ONES)).fetchall()
@@ -320,7 +340,7 @@ class EventReader:
         for message_id, data in rows:
             more = _json(data).get("message_ids")
             ids.update(str(id_) for id_ in (message_id, *(more if isinstance(more, list) else [])) if id_)
-        return Begin(first[0] if first else None, frozenset(ids))
+        return Begin(first[0] if first else None, frozenset(ids), since[0] if since else None)
 
     def picture(self, thread_id: str, event_id: int, at: int) -> FileRef | None:
         """The picture in this place of this event, if that is in this thread."""
@@ -353,7 +373,7 @@ class EventReader:
                        tuple(ids or filter(None, [message_id])), kind == "card")
 
     def page(self, thread_id: str, *, after: int | None = None, before: int | None = None,
-             limit: int = 100) -> Page:
+             around: int | None = None, apart: bool = False, limit: int = 100) -> Page:
         """See ``ThreadRequest`` and ``ThreadResponse`` in app/contract/api.ts."""
         limit = max(1, min(limit, MAX_LIMIT))
         with self._open() as conn:
@@ -364,7 +384,21 @@ class EventReader:
                     f"SELECT 1 FROM events WHERE thread_id = ? AND {where} LIMIT 1", (thread_id, *args),
                 ).fetchone() is not None
 
-            if after is not None:
+            if around is not None:
+                half = max(1, limit // 2)
+                rows = conn.execute(
+                    f"SELECT {_COLUMNS} FROM events WHERE thread_id = ? AND id <= ? ORDER BY id DESC LIMIT ?",
+                    (thread_id, around, half)).fetchall()[::-1]
+                # From where somebody asked something, so that an answer has its question.
+                rows = rows[next((i for i, row in enumerate(rows) if row[3] == "inbound" and row[0] < around), 0):]
+                has_earlier = bool(rows) and exists("id < ?", rows[0][0])
+                rest = conn.execute(
+                    f"SELECT {_COLUMNS} FROM events WHERE thread_id = ? AND id > ? ORDER BY id LIMIT ?",
+                    (thread_id, around, half + 1)).fetchall()
+                has_more, rows = len(rest) > half, rows + rest[:half]
+                low, high = rows[0][0] if rows else around, rows[-1][0] if has_more else latest
+                next_after = high
+            elif after is not None:
                 rows = conn.execute(
                     f"SELECT {_COLUMNS} FROM events WHERE thread_id = ? AND id > ? ORDER BY id LIMIT ?",
                     (thread_id, after, limit + 1)).fetchall()
@@ -385,6 +419,50 @@ class EventReader:
             holes = conn.execute(
                 f"SELECT {_COLUMNS} FROM events WHERE thread_id = '' AND kind IN ('gap', 'removed')"
                 " AND id BETWEEN ? AND ? ORDER BY id", (low, high)).fetchall()
+            later = _later(conn, thread_id, rows, high) if apart or around is not None else []
         # The filter runs on hundreds of texts, so not inside the transaction.
         events = [public_event(row) for row in sorted(rows + holes)]
-        return Page(events, next_after, has_more, has_earlier, latest)
+        return Page(events, next_after, has_more, has_earlier, latest, [public_event(row) for row in later])
+
+
+def _later(conn: sqlite3.Connection, thread_id: str, rows: list[Any], high: int) -> list[Any]:
+    """The events after ``high`` that are about something in these rows. Without them
+    a text would stand there that was taken back, and an old question would look open."""
+    runs, clients, texts, cards = set(), set(), set(), set()
+    for _, _, _, kind, _, _, message_id, instance_id, _, data in rows:
+        facts = _json(data)
+        more = facts.get("message_ids")
+        ids = {str(id_) for id_ in (message_id, *(more if isinstance(more, list) else ())) if id_}
+        if kind == "progress":
+            cards |= ids
+        elif kind in _SENT:
+            texts |= ids
+        if kind == "inbound" and facts.get("client_id"):
+            clients.add(facts["client_id"])
+        if instance_id:
+            runs.add(instance_id)
+    wanted: list[int] = []
+    # How a run went on: only its last word, because there are many.
+    last: dict[str, int] = {}
+    for id_, kind, message_id, instance_id, data in conn.execute(
+            "SELECT id, kind, message_id, instance_id,"
+            " CASE WHEN kind IN ('changed', 'cancelled', 'nothing_new') THEN data END FROM events"
+            f" WHERE thread_id = ? AND id > ? AND kind IN ('progress', {','.join('?' * len(_ABOUT))}) ORDER BY id",
+            (thread_id, high, *_ABOUT)):
+        if kind == "progress":
+            if instance_id in runs or message_id in cards:
+                last[instance_id or message_id] = id_
+        elif message_id in texts or (kind == "delete" and message_id in cards):
+            wanted.append(id_)
+        elif data:
+            facts = _json(data)
+            if facts.get("client_id") in clients or (
+                    kind == NOTHING_NEW and runs.intersection(map(str, facts.get("runs") or ()))):
+                wanted.append(id_)
+    wanted = sorted({*wanted, *last.values()})
+    found: list[Any] = []
+    for start in range(0, len(wanted), 500):
+        some = wanted[start : start + 500]
+        found += conn.execute(
+            f"SELECT {_COLUMNS} FROM events WHERE id IN ({','.join('?' * len(some))}) ORDER BY id", some)
+    return found

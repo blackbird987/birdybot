@@ -44,6 +44,10 @@ Harnesses: `scripts/test_session_sandbox.py` (fast, no session),
 `sandbox.prepare_run` builds a directory under the bot's data dir,
 `sandbox/runs/<id>-<hex>`, removed by `finish_run`:
 
+The rest of the data folder is denied, and with it everything that holds what was said
+in other sessions: `events.db`, `older.db` and the index of the search (`search.db` with
+what lies next to it). `scripts/test_session_sandbox.py` names them.
+
 - `private/`: the settings file, the hook config, the system prompt and anything
   else the bot writes for the run. Nothing there is readable by the session.
 - `tmp/`: the session's temp dir (`CLAUDE_CODE_TMPDIR`, `TMPDIR`). `/tmp` itself

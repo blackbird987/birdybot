@@ -576,6 +576,8 @@ def test_event_log_denied() -> None:
           and config.PICTURES_DIR.parent == config.EVENT_LOG_FILE.parent, config.PICTURES_DIR)
     check("and the other files", config.FILES_DIR.name == "files"
           and config.FILES_DIR.parent == config.EVENT_LOG_FILE.parent, config.FILES_DIR)
+    check("and the index of the search", config.SEARCH_FILE.name == "search.db"
+          and config.SEARCH_FILE.parent == config.EVENT_LOG_FILE.parent, config.SEARCH_FILE)
 
     # HOME is TMP here, so the second one is a data folder outside home.
     outside = Path(tempfile.mkdtemp(prefix="sbx-data-"))
@@ -589,6 +591,7 @@ def test_event_log_denied() -> None:
                 denied = [os.path.expanduser(p) for p in fs["denyRead"]]
                 opened = fs["allowRead"] + fs["allowWrite"] + settings["permissions"].get("additionalDirectories", [])
                 for what in ("events.db", "events.db-wal", "events.db-shm", "older.db", "older.db-wal", "older.db-shm",
+                             "search.db", "search.db-wal", "search.db-shm", "search.db-journal",
                              "pictures", f"pictures/{'0' * 32}.png"):
                     name = str(data_dir / what)
                     check(f"{label}: {what} is under a deny",

@@ -176,7 +176,7 @@ Discord keeps working at every step.
    without text.
 2. **Read-only app on that log:** home, live sessions, chain pipelines,
    spawn-wave trees, search. Actions deep-link into the Discord thread.
-   **Status: built 2026-12-23**, except search. The foundation of 2026-12-22 had
+   **Status: built 2026-12-23**, and search on 2026-12-31 (`search.md`). The foundation of 2026-12-22 had
    three looks to choose from. The owner chose the Calm style on 2026-12-23, with
    a dashboard as home, a page per project and sessions grouped in families, and
    the other looks were removed (`app/README.md`). The server, the login and the
@@ -210,8 +210,7 @@ Discord keeps working at every step.
    deploy, answer a key request or a held message, and read what was said before the log.
    Starting sessions and changing settings were the most used
    taps left in Discord: from 2026-12-11 on 72 for a new session, 41 and 25 for the mode,
-   12 for the effort, and nothing else reached 10. Not there yet: steer, search and slash
-   commands.
+   12 for the effort, and nothing else reached 10. Not there yet: slash commands.
 5. **Discord becomes one of two front ends**, and after that the owner leaves it
    (decided 2026-12-25). Guests stay on Discord. The app is owner-only, with no guest
    path.
@@ -272,7 +271,8 @@ The same drift will hit Discord once the owner moves, and guests stay there
 
 - Home screen: needs-you, live sessions, usage per account, repos. Replaces the
   Ark, the control rooms and forum tags.
-- Sidebar grouped by repo and state, pinning, search across every session.
+- Sidebar grouped by repo and state, pinning, search across every session
+  (built 2026-12-31, `search.md`).
 - Repo pages replacing control rooms: branches, merges, findings, schedules,
   deploy, sessions.
 - A Live page per project with what the project itself puts out: a scan, statistics,
@@ -615,6 +615,20 @@ else can do it from away: the pairing page (`/app pair`, next to the command for
 - In a session the same three are behind one button in the text box, in one sheet. A tap
   counts at once and goes back with the reason when the bot refuses. While something runs
   it says that the change is for the next message.
+
+**Search** (`screens/search.tsx`, `docs/design/search.md`)
+
+- One field, and under it three choices: Everything, My words, One project. There are no other
+  filters, no saved searches and no totals.
+- Names of sessions come first, three of them, then what was said, at most three lines of a
+  session. The words are marked in yellow with a line under them, the only yellow in the app.
+- What it could not look at is said under the list, in one line.
+
+**Opening at something that was said** (`components/landing.tsx`)
+
+- The line itself is on the screen, in whatever fold it is. Its mark fades by itself.
+- The text box makes room for one line that says these are older messages, with "To the newest".
+  Scroll down far enough and it is the ordinary conversation again, without a jump.
 
 **Voice waits for Send.** Tap to record, tap to stop, and it is a small chip next to what
 you type: play it, take it out, or record another. Nothing is written out before you send

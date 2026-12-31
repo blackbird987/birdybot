@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LiveSession, OlderResponse, ThreadEvent } from "../contract";
+import type { LiveSession, OlderRequest, OlderResponse, ThreadEvent } from "../contract";
 import { choices, recorder } from "../fixtures/build";
 import { fixtureData } from "../fixtures/client";
 import { ANSWER_THREAD } from "../fixtures/families";
@@ -424,7 +424,7 @@ describe("what goes on now, while you read back", () => {
 
 describe("a session from before the log", () => {
   /** What the bot can read now, and how it is held back. */
-  function before(read?: (from: string | null) => Promise<OlderResponse | null>) {
+  function before(read?: (from: OlderRequest) => Promise<OlderResponse | null>) {
     const state = { wait: Promise.resolve() as Promise<unknown>, down: false };
     const data: AppData = {
       ...fixtureData,
@@ -462,15 +462,15 @@ describe("a session from before the log", () => {
   });
 
   it("reads on by itself where the last page had nothing to show", async () => {
-    const asked: (string | null)[] = [];
+    const asked: OlderRequest[] = [];
     const nothing: OlderResponse = { messages: [], cursor: "77" };
     before(async (from) => {
       asked.push(from);
-      return from === null ? nothing : from === "77" ? { ...nothing, cursor: "76" } : fixtureData.older(OLD_THREAD, null);
+      return !("before" in from) ? nothing : from.before === "77" ? { ...nothing, cursor: "76" } : fixtureData.older(OLD_THREAD, {});
     });
     await visit();
     await screen.findByText(/^The curve is smooth now/);
-    expect(asked).toEqual([null, "77", "76"]);
+    expect(asked).toEqual([{}, { before: "77" }, { before: "76" }]);
     expect(screen.getByRole("button", { name: "Load older messages" })).toBeTruthy();
   });
 

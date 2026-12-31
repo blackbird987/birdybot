@@ -1,14 +1,16 @@
-import { Bot, ChevronDown, ChevronRight, ChevronUp, Clock, Network } from "lucide-react";
+import { Bot, ChevronDown, ChevronRight, ChevronUp, Clock, Network, X } from "lucide-react";
 import { Component, type ReactNode, use, useCallback, useEffect, useMemo, useRef } from "react";
 import type { FamilySummary, LiveSession, SessionAction, ThreadSummary } from "../../contract";
 import { type Act, useActing } from "../components/acting";
 import {
   ActingContext, AnswerOffers, BranchFrom, MissedContext, MissedMenu, SessionMenu, sessionOffer, StopRun, ThreadEnd, useSessionAct,
 } from "../components/actions";
+import { Bar } from "../components/bar";
 import { Composer, OnTheWay } from "../components/composer";
 import { CopyButton } from "../components/copy-button";
 import { FamilySheet } from "../components/family-sheet";
 import { GalleryContext } from "../components/gallery";
+import { foldName, TargetContext, useHolds } from "../components/landing";
 import { LaterButton } from "../components/later";
 import type { Heading } from "../components/links";
 import { LinkedContext } from "../components/markdown";
@@ -17,25 +19,26 @@ import { FoldArrow, GlidingTitle, Unfold, useFold, useSteadyFold } from "../comp
 import { type Side, ToNewest, useNewest } from "../components/newest";
 import { Content, HomeLink, Loading, Message, useTitle } from "../components/page";
 import { ProjectName } from "../components/project";
-import { Remarking, RemarksOn } from "../components/remarks";
+import { Remarking, RemarkingContext, RemarksOn, useRemarking } from "../components/remarks";
 import { lineText, runText, StatusIcon, statusOf } from "../components/status";
 import { LiveLink, TopBar } from "../components/top-bar";
 import { Button } from "../components/ui/button";
 import { Viewer } from "../components/viewer";
 import { Waiting } from "../components/waiting";
-import { type Before, type ThreadView, useData, useThread } from "../lib/data";
+import { type Before, type Loaded, type Lost, type ThreadView, useData, useThread } from "../lib/data";
 import { costOf, dollars, threadFacts } from "../lib/facts";
 import {
   type AnswerItem, type ContentItem, type FilesItem, groupTurns, isContent, isOpenQuestion, isRunOver, placeOf, type QuietItem, type SaidItem,
-  type Turn, type ViewItem,
+  type Turn, unfolded, type ViewItem,
 } from "../lib/fold";
 import { headline, minutes, when } from "../lib/format";
 import { LoginContext, onlySample } from "../lib/login";
 import { LIVE } from "../lib/newest";
 import { NoteContext, useLeave } from "../lib/note";
-import { usePageMemory } from "../lib/pages";
+import { useKept, usePageMemory, usePages, visit } from "../lib/pages";
+import { itemAt } from "../lib/piece";
 import { projectColor } from "../lib/project";
-import { familyHref, type PicturePlace, threadHref } from "../lib/router";
+import { familyHref, type PicturePlace, type Place, PlaceContext, replaceAddress, threadHref } from "../lib/router";
 import { familySize } from "../lib/sessions";
 import { useSeen } from "../lib/shown";
 import { asksOwner, loneNote, promptKind, splitQuestion, type StepsBlock, turnBlocks, turnState, turnTitle } from "../lib/turns";
@@ -58,7 +61,8 @@ function Time({ ts, children }: { ts: number; children?: ReactNode }) {
  * not for you, so it is one line until you want to read it.
  */
 function Prompt({ item }: { item: SaidItem }) {
-  const [open, toggle] = useFold(`prompt:${item.key}`);
+  const holds = useHolds([item]);
+  const [open, toggle] = useFold(foldName("prompt", item.key, holds), holds);
   return (
     <section
       aria-label="Automated prompt"
@@ -122,15 +126,16 @@ const Between = ({ children }: { children: ReactNode }) => (
 function Step({ item }: { item: ViewItem }) {
   const status = statusOf(item.type === "run" ? item.state : "completed");
   return (
-    <StepRow icon={<StatusIcon status={status} hidden={item.type !== "run"} className="size-[1.375rem] bg-card p-0.5" />}>
+    <StepRow item={item.key} icon={<StatusIcon status={status} hidden={item.type !== "run"} className="size-[1.375rem] bg-card p-0.5" />}>
       {isContent(item) ? <MessageBody item={item} /> : <span className="wrap-anywhere">{lineText(item)}</span>}
     </StepRow>
   );
 }
 
-const StepRow = ({ icon, spot, children }: { icon: ReactNode; spot?: string; children: ReactNode }) => (
+const StepRow = ({ icon, spot, item, children }: { icon: ReactNode; spot?: string; item?: string; children: ReactNode }) => (
   <li
     data-spot={spot}
+    data-item={item}
     className="relative flex gap-3 py-[0.34375rem] text-[0.9375rem] text-medium before:absolute before:inset-y-0 before:start-2.5 before:w-0.5 before:bg-rail first:before:top-3 last:before:bottom-auto last:before:h-3"
   >
     <span className="relative">{icon}</span>
@@ -147,7 +152,8 @@ function Steps({ block, live, open: whole }: { block: StepsBlock; live: LiveSess
   const { run, steps, took } = block;
   const going = live && !isRunOver(run.state) ? live : null;
   // One that ends while you read it stays open.
-  const [open, toggle] = useSteadyFold(`steps:${block.key}`, whole && (going !== null || run.state === "failed"));
+  const holds = useHolds(steps);
+  const [open, toggle] = useSteadyFold(foldName("steps", block.key, holds), holds || (whole && (going !== null || run.state === "failed")));
   const status = statusOf(going?.state ?? run.state);
   if (steps.length === 0 && !going) {
     return (
@@ -213,7 +219,9 @@ function Answer({ item, pictures, repo }: { item: AnswerItem; pictures: readonly
           <>
             <MessageBody item={item} text={before} />
             {pictures.map((posted) => (
-              <Posted key={posted.key} item={posted} />
+              <div key={posted.key} data-item={posted.key}>
+                <Posted item={posted} />
+              </div>
             ))}
             <Flags item={item} />
             <div className="flex min-h-5 flex-wrap items-center gap-x-1">
@@ -258,7 +266,8 @@ function Posted({ item }: { item: ContentItem }) {
 
 /** Checks that found nothing new: one line, whatever the number of them. */
 function Quiet({ item, thread }: { item: QuietItem; thread: ThreadSummary }) {
-  const [open, toggle] = useFold(`quiet:${item.key}`);
+  const holds = useHolds([item]);
+  const [open, toggle] = useFold(foldName("quiet", item.key, holds), holds);
   return (
     <section aria-label="Checks">
       <button
@@ -309,11 +318,18 @@ function Item({ item, pictures = [], thread }: { item: ViewItem; pictures?: read
   }
 }
 
-/** `open`: with the steps that matter now, see `Steps`. A `data-spot` is where `useNewest` can lead. */
+/**
+ * `open`: with the steps that matter now, see `Steps`. A `data-spot` is where `useNewest`
+ * can lead, and a `data-item` where the page can open (`useLanding`).
+ */
 function TurnBody({ turn, open, thread, live }: Around & { turn: Turn; open: boolean }) {
   return (
     <div className="space-y-[1.125rem]">
-      {turn.opener && <Item item={turn.opener} thread={thread} />}
+      {turn.opener && (
+        <div data-item={turn.opener.key}>
+          <Item item={turn.opener} thread={thread} />
+        </div>
+      )}
       <Blocks items={turn.items} open={open} thread={thread} live={live} />
     </div>
   );
@@ -324,7 +340,7 @@ const Blocks = ({ items, open, thread, live }: Around & { items: readonly ViewIt
     block.type === "steps" ? (
       <Steps key={block.key} block={block} open={open} live={live} />
     ) : (
-      <div key={block.key} data-spot={block.key}>
+      <div key={block.key} data-spot={block.key} data-item={block.item.key}>
         <Item item={block.item} pictures={block.pictures} thread={thread} />
       </div>
     ),
@@ -375,6 +391,38 @@ function NoMessages({ view: { thread, before } }: { view: ThreadView }) {
 }
 
 const UNREAD = "The older messages can't be read right now.";
+
+const NEWER_UNREAD = "The newer messages can't be read right now.";
+/** This far before the end of the page the next messages are asked for. */
+const AHEAD = "0px 0px 600px 0px";
+
+/** What is below the last message of a piece: the way on, by itself when you get there. */
+function PieceEnd({ below: { more, state, load } }: { below: Before }) {
+  const end = useRef<HTMLDivElement>(null);
+  const go = useRef(load);
+  useEffect(() => {
+    go.current = load;
+  });
+  useEffect(() => {
+    if (!more || state !== "idle" || !end.current || typeof IntersectionObserver === "undefined") return;
+    const near = new IntersectionObserver(([entry]) => entry?.isIntersecting && go.current(), { rootMargin: AHEAD });
+    near.observe(end.current);
+    return () => near.disconnect();
+  }, [more, state]);
+  if (!more) return null;
+  return (
+    <div ref={end} className="pt-5">
+      {state === "failed" && (
+        <p role="alert" className="mb-2 text-sm text-medium">
+          {NEWER_UNREAD}
+        </p>
+      )}
+      <Button className="w-full" disabled={state === "loading"} onClick={load}>
+        {state === "loading" ? "Loading" : state === "failed" ? "Try again" : "Load newer messages"}
+      </Button>
+    </div>
+  );
+}
 
 /** What is above the first message on the page: the way to the ones before it. */
 function ThreadStart({ before: { more, state, load } }: { before: Before }) {
@@ -447,7 +495,7 @@ function FamilyStrip({ family, id }: { family: FamilySummary; id: string }) {
   const running = counts.running > 0 && `${counts.running} running`;
   return (
     <a
-      href={familyHref(id)}
+      href={familyHref(id, use(PlaceContext))}
       className="mx-3 mt-0.5 mb-2 flex min-h-11 items-center gap-2.5 rounded-[0.875rem] bg-card px-3.5 text-sm font-medium text-medium hover:bg-muted"
     >
       <Network aria-hidden className="size-[1.125rem] shrink-0 text-muted-foreground" />
@@ -537,10 +585,13 @@ const Header = ({ heading, state, live, menu, children }: {
 /**
  * The first turn that is drawn whole. The last one is, and it stays that way
  * when others come after it: it must not fold up while somebody reads it.
+ * Opened at something that was said, it is the one with that in it.
  */
 function useFirstWhole(turns: readonly Turn[]): number {
   const { kept } = usePageMemory();
-  const known = turns.findIndex((turn) => turn.key === kept.get("whole"));
+  const target = use(TargetContext);
+  const at = target === null ? -1 : turns.findIndex(({ opener, items }) => unfolded(opener ? [opener, ...items] : items).some(({ key }) => key === target));
+  const known = at < 0 ? turns.findIndex((turn) => turn.key === kept.get("whole")) : at;
   const first = known < 0 ? turns.length - 1 : known;
   const key = turns[first]?.key;
   useEffect(() => {
@@ -570,7 +621,7 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
   const shown = last?.items.some((item) => item.type === "run" && !isRunOver(item.state));
   const page = (
     <main className="px-4 pt-3">
-      {last ? <ThreadStart before={view.before} /> : <NoMessages view={view} />}
+      {last || view.piece ? <ThreadStart before={view.before} /> : <NoMessages view={view} />}
       {turns.map((turn, n) =>
         n < whole && !loneNote(turn) ? (
           <OlderTurn key={turn.key} turn={turn} thread={thread} />
@@ -593,10 +644,16 @@ function Thread({ view, act }: { view: ThreadView; act: Act<SessionAction> }) {
           <StopRun />
         </section>
       )}
-      <Waiting view={view} />
-      <OnTheWay to={thread.id} about={thread} arrived={arrived} waiting={queued} />
-      <ThreadEnd view={view} />
-      <Facts view={view} />
+      {view.piece ? (
+        <PieceEnd below={view.piece.below} />
+      ) : (
+        <>
+          <Waiting view={view} />
+          <OnTheWay to={thread.id} about={thread} arrived={arrived} waiting={queued} />
+          <ThreadEnd view={view} />
+          <Facts view={view} />
+        </>
+      )}
     </main>
   );
   return (
@@ -624,8 +681,60 @@ function useAnswered(about: Heading | null): (at: number | null) => void {
   );
 }
 
-/** `family` and `picture`: what is open on top of it. */
-type Shown = { id: string; family: boolean; picture: PicturePlace | null };
+const LOST: Record<Lost, string> = {
+  gone: "That message is not there any more. This is the newest.",
+  unable: "The bot can't open that place yet. This is the newest.",
+  failed: "That place could not be loaded. This is the newest.",
+};
+
+/** Why the page is at the newest and not at the place somebody asked for. */
+function LostLine({ lost, again }: { lost: Lost; again: () => void }) {
+  const [shows, setShows] = useKept("lost line", true);
+  if (!shows) return null;
+  return (
+    <div className="mx-3 mt-0.5 mb-2 flex min-h-11 items-center gap-1 rounded-[0.875rem] bg-card ps-3.5 text-sm text-medium">
+      <p role="status" className="min-w-0 flex-1 py-2">
+        {LOST[lost]}
+      </p>
+      {lost === "failed" && (
+        <Button variant="ghost" onClick={again}>
+          Try again
+        </Button>
+      )}
+      <Button variant="icon" aria-label="Close this line" onClick={() => setShows(false)}>
+        <X aria-hidden />
+      </Button>
+    </div>
+  );
+}
+
+/** In the place of the box to write in: what is on the page is not where the conversation is now. */
+function OlderBar({ heading, outdated }: { heading: Heading; outdated: boolean }) {
+  const pages = usePages();
+  const toNewest = () => {
+    const newest = threadHref(heading.id);
+    // Not to where it was left another time.
+    pages.delete(newest);
+    visit(pages, newest).heading = heading;
+    replaceAddress(newest);
+  };
+  return (
+    <Bar outdated={outdated}>
+      <div className="flex min-h-[3.25rem] items-center gap-3 ps-4 pe-1.5">
+        <p className="min-w-0 flex-1 text-sm text-medium">You are reading older messages</p>
+        <Button variant="primary" onClick={toNewest}>
+          To the newest
+        </Button>
+      </div>
+    </Bar>
+  );
+}
+
+/** `at`: the message it opens at, or null for the newest. `family` and `picture`: what is open on top of it. */
+type Shown = { id: string; at: Place | null; family: boolean; picture: PicturePlace | null };
+
+/** What of it is on the page is not what is new in it. */
+const NOT_SEEN: Loaded<ThreadView | null> = { state: "loading" };
 
 export const ThreadScreen = (shown: Shown) => (
   <Remarking key={shown.id} to={shown.id}>
@@ -633,12 +742,13 @@ export const ThreadScreen = (shown: Shown) => (
   </Remarking>
 );
 
-function WholeThread({ id, family: familyOpen, picture }: Shown) {
+function WholeThread({ id, at, family: familyOpen, picture }: Shown) {
   const page = usePageMemory();
   const root = useRef<HTMLDivElement>(null);
-  const loaded = useThread(id);
-  useSeen(id, loaded);
+  const loaded = useThread(id, at);
   const view = loaded.state === "ready" ? loaded.value : null;
+  useSeen(id, view?.piece ? NOT_SEEN : loaded);
+  const remarking = useRemarking();
   const heading = view?.thread ?? page.heading;
   const login = use(LoginContext);
   const refresh = view?.refresh;
@@ -655,7 +765,8 @@ function WholeThread({ id, family: familyOpen, picture }: Shown) {
   );
   const act = useSessionAct(heading, { refresh });
   useTitle(heading?.title ?? "Thread");
-  const newest = useNewest(root, loaded);
+  const target = at !== null && view && !view.lost ? (itemAt(view.items, at)?.key ?? null) : null;
+  const newest = useNewest(root, loaded, target);
   if (loaded.state === "ready" && !view) {
     return (
       <Message title="This thread does not exist">
@@ -664,52 +775,60 @@ function WholeThread({ id, family: familyOpen, picture }: Shown) {
     );
   }
   return (
-    <div ref={root} className="mx-auto flex min-h-dvh max-w-2xl flex-col">
-      {heading && (
-        <Header
-          heading={heading}
-          state={view && (view.live?.state ?? view.thread.state)}
-          live={view?.live_page ?? false}
-          menu={
-            view && (
-              <>
-                {later && (
-                  <LaterButton
-                    session={{ id, title: heading.title, until: later.until, short: later.when_short }}
-                    className="last:-me-2"
-                    onDone={(until) => until !== null && leave()}
-                  />
-                )}
-                <SessionMenu session={heading} pinned={view.thread.pinned} actions={view.actions} refresh={refresh} />
-              </>
-            )
-          }
-        >
-          {view?.family && <FamilyStrip family={view.family} id={id} />}
-          {view?.live && <NowLine live={view.live} side={newest.live} go={() => newest.go(LIVE)} />}
-        </Header>
-      )}
-      <div className="flex-1">
-        <PickContext value={pick}>
-          <GalleryContext value={id}>
-            <LinkedContext value={view?.linked ?? NONE_LINKED}>
-              <Content loaded={loaded} footer>
-                {(value) => value && <Thread view={value} act={act} />}
-              </Content>
-            </LinkedContext>
-          </GalleryContext>
-        </PickContext>
+    <PlaceContext value={at}>
+      <div ref={root} className="mx-auto flex min-h-dvh max-w-2xl flex-col">
+        {heading && (
+          <Header
+            heading={heading}
+            state={view && (view.piece?.state ?? view.live?.state ?? view.thread.state)}
+            live={view?.live_page ?? false}
+            menu={
+              view && (
+                <>
+                  {later && (
+                    <LaterButton
+                      session={{ id, title: heading.title, until: later.until, short: later.when_short }}
+                      className="last:-me-2"
+                      onDone={(until) => until !== null && leave()}
+                    />
+                  )}
+                  <SessionMenu session={heading} pinned={view.thread.pinned} actions={view.actions} refresh={refresh} />
+                </>
+              )
+            }
+          >
+            {view?.family && <FamilyStrip family={view.family} id={id} />}
+            {view?.lost && <LostLine lost={view.lost} again={view.again} />}
+            {view?.live && <NowLine live={view.live} side={newest.live} go={() => newest.go(LIVE)} />}
+          </Header>
+        )}
+        <div className="flex-1">
+          <PickContext value={pick}>
+            <GalleryContext value={id}>
+              <LinkedContext value={view?.linked ?? NONE_LINKED}>
+                <RemarkingContext value={view?.piece ? null : remarking}>
+                  <TargetContext value={target}>
+                    <Content loaded={loaded} footer>
+                      {(value) => value && <Thread view={value} act={act} />}
+                    </Content>
+                  </TargetContext>
+                </RemarkingContext>
+              </LinkedContext>
+            </GalleryContext>
+          </PickContext>
+        </div>
+        {view?.piece && <OlderBar heading={view.thread} outdated={loaded.state === "ready" && loaded.outdated} />}
+        {view && !view.piece && (
+          <Composer
+            key={id}
+            view={view}
+            outdated={loaded.state === "ready" && loaded.outdated}
+            floating={<ToNewest side={newest.side} go={newest.go} />}
+          />
+        )}
+        {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
+        <Viewer threadId={id} items={view?.items ?? []} place={picture} />
       </div>
-      {view && (
-        <Composer
-          key={id}
-          view={view}
-          outdated={loaded.state === "ready" && loaded.outdated}
-          floating={<ToNewest side={newest.side} go={newest.go} />}
-        />
-      )}
-      {view?.family && <FamilySheet family={view.family} thread={view.thread} open={familyOpen} />}
-      <Viewer threadId={id} items={view?.items ?? []} place={picture} />
-    </div>
+    </PlaceContext>
   );
 }

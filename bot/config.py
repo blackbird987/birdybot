@@ -1488,6 +1488,9 @@ STATE_FILE: Path = DATA_DIR / "state.json"
 # Append-only log of what happens in each thread. The bot writes it, only the
 # app server below reads it. On unless switched off. docs/design/event-log.md
 EVENT_LOG_FILE: Path = DATA_DIR / "events.db"
+# What the search of the app looks in. Made from the log and the copy of the older
+# conversations, so it can be thrown away at any time. docs/design/search.md
+SEARCH_FILE: Path = DATA_DIR / "search.db"
 # The bot's own copies of the pictures those events name (bot/store/picture_store.py).
 PICTURES_DIR: Path = DATA_DIR / "pictures"
 # And of the other files it sent (bot/store/file_store.py).

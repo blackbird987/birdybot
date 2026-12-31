@@ -2,7 +2,7 @@
 
 Everything that was said before the event log was there (22 December 2026) is
 only in Discord. `data/older.db` is a copy of the words, made once by a script,
-so that the own app can show it fast, search it later, and still has it when
+so that the own app can show it fast, search it (`search.md`), and still has it when
 Discord is gone. It is Build 8 of `leave-discord.md`.
 
 It is no part of the event log: that one only grows at its end, so an old message
@@ -74,8 +74,21 @@ Discord, as before.
 | `failed` | it could not be read; `error` is the kind, never a text |
 
 The app reads from the copy when `covered` is set and the thread has nothing in the
-event log, when `covered` goes up to where the log begins for it, or when it is
-`gone` and there is something of it. The state of a later try does not matter.
+event log, when `covered` goes up to the page that is asked for (or to where the log
+begins for that thread), or when it is `gone` and there is something of it. The state
+of a later try does not matter then.
+
+And when the thread went on after it was copied, but the copy was made while the log
+was running: `complete`, and `changed_at` at least an hour after the first event of the
+whole log. Whatever was said after the copy is in the log, so there is nothing between the
+two. The hour is more than one thread takes to copy. A later try that did not finish makes
+it unsure, and then it is Discord. Not seen by this: a time in which the log was switched
+off (`EVENT_LOG_ENABLED`) after the thread was copied.
+
+A page around a place (`span`) is less strict, because it says where it ends: a place below
+`covered` always comes from the copy. Only going down past the last copied message asks
+whether the rest is sure. If not, Discord is asked for what comes after it, and when that
+fails the page ends with `hole`.
 
 ## The copier
 
@@ -124,9 +137,9 @@ What holds for it:
 It begins with the newest threads: they are what somebody looks for. It takes all of
 a page, filters it, writes it and forgets it.
 
-A thread that goes on after it was copied gets events above `covered`, so the app
-asks Discord for it again. The next run copies only what lies between, and then it is
-covered again.
+A thread that goes on after it was copied gets events above `covered`. When the log
+ran by then the app still reads the copy ("States" above), else it asks Discord. The next
+run copies only what lies between.
 
 It doesn't look at whether the bot itself is being limited. The bot's log has mostly
 limits on edits, which say nothing about reading, and a limit over everything hits

@@ -17,6 +17,7 @@ import { useOnItsWay, useStuck } from "./not-sent";
 import { Content } from "./page";
 import { Empty } from "./panel";
 import { PickBar } from "./picking";
+import { SearchLink } from "./search-link";
 import { StatusIcon, waitingStatus } from "./status";
 
 /** The list scrolls by itself, and is where it was when it comes back. */
@@ -53,6 +54,7 @@ function Head({ home, atHome }: { home: HomeResponse | null; atHome: boolean }) 
           </span>
         )}
       </a>
+      <SearchLink project={null} />
       {home && <NewSession repos={home.repos} short />}
     </div>
   );

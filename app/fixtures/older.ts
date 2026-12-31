@@ -1,4 +1,4 @@
-import type { OlderMessage, OlderResponse } from "../contract";
+import type { OlderMessage, OlderRequest, OlderResponse } from "../contract";
 import { daysAgo, fakeId } from "./build";
 import { OLD_THREAD } from "./home";
 import { ODD_THREAD } from "./odd-thread";
@@ -55,12 +55,21 @@ const ODD: OlderMessage[] = [
 
 const PAGES: { [thread: string]: OlderMessage[][] } = { [OLD_THREAD]: [SECOND, FIRST], [ODD_THREAD]: [ODD] };
 
-export function older(thread: string, before: string | null): OlderResponse {
+export function older(thread: string, request: OlderRequest = {}): OlderResponse | null {
   const pages = PAGES[thread] ?? [];
-  const at = before === null ? 0 : pages.findIndex((page) => page[0]?.id === before) + 1;
+  const { before, after, around } = { before: undefined, after: undefined, around: undefined, ...request };
+  let at = 0;
+  if (before !== undefined) at = pages.findIndex((page) => page[0]?.id === before) + 1;
+  else if (after !== undefined) at = pages.findIndex((page) => page.at(-1)?.id === after) - 1;
+  else if (around !== undefined) at = pages.findIndex((page) => page.some(({ id }) => id === around));
+  if (around !== undefined && at < 0) return null;
   const messages = pages[at] ?? [];
-  return { messages, cursor: pages[at + 1] ? (messages[0]?.id ?? null) : null };
+  const page = { messages, cursor: pages[at + 1] ? (messages[0]?.id ?? null) : null };
+  if (after === undefined && around === undefined) return page;
+  return { ...page, ...(around !== undefined && { around }), after: at > 0 ? (messages.at(-1)?.id ?? null) : null };
 }
+
+export const allOlder = (thread: string): OlderMessage[] => (PAGES[thread] ?? []).toReversed().flat();
 
 export const olderPicture = (thread: string, id: string, at: number) =>
   PAGES[thread]?.flat().find((m) => m.id === id)?.pictures.find((p) => p.at === at);

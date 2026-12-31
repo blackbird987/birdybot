@@ -1,4 +1,4 @@
-import { addTransitionType, startTransition, useEffect, useState } from "react";
+import { addTransitionType, createContext, startTransition, useEffect, useState } from "react";
 
 /** Which sample the home screen shows. Real data has only one home. */
 export type Sample = "busy" | "empty";
@@ -24,6 +24,9 @@ export interface PicturePlace {
   at: number;
 }
 
+/** Something that was said in a thread: its event, or the id of its message when it is from before the log. */
+export type Place = number | string;
+
 export type Route =
   | { page: "home"; sample: Sample; view: HomeView }
   | { page: "repo"; name: string; tab: Tab }
@@ -32,8 +35,11 @@ export type Route =
   | { page: "ask"; name: string; about: RowPlace | null }
   /** Starts a session in a project, about whatever you say. */
   | { page: "new"; name: string }
-  /** What is open on top of it: the sheet with its `family`, or one of its pictures. */
-  | { page: "thread"; id: string; family: boolean; picture: PicturePlace | null }
+  /**
+   * `at`: opened at something that was said, and not at its newest. And what is open on
+   * top of it: the sheet with its `family`, or one of its pictures.
+   */
+  | { page: "thread"; id: string; at: Place | null; family: boolean; picture: PicturePlace | null }
   /** Who is let in, and how to add one more. */
   | { page: "devices" }
   /** The Claude accounts of the bot, and signing in to one again. */
@@ -44,6 +50,8 @@ export type Route =
   | { page: "schedule" }
   /** Makes a project of a folder, or a new one. */
   | { page: "add" }
+  /** Finds what was said. What somebody looks for is never in the address. */
+  | { page: "search"; project: string | null }
   /** What another app shared with this one. `again`: it came before the app could take it. */
   | { page: "share"; again: boolean }
   /** Connects this device. Its code is not in here, see `takeAddress`. */
@@ -81,6 +89,11 @@ function pictureIn(params: URLSearchParams): PicturePlace | null {
   return from && at !== undefined ? { event: from, at: Number(at) } : null;
 }
 
+function placeIn(params: URLSearchParams): Place | null {
+  const [, event, old] = /^(?:([1-9]\d{0,14})|old-(\d{1,20}))$/.exec(params.get("at") ?? "") ?? [];
+  return old ?? (event === undefined ? null : Number(event));
+}
+
 /** Hash routes, so any static file server on any path will do. */
 export function parseRoute(hash: string): Route {
   const [path = "", query = ""] = hash.replace(/^#/, "").split("?");
@@ -104,9 +117,10 @@ export function parseRoute(hash: string): Route {
   if (page === "settings" && arg === undefined) return { page: "settings" };
   if (page === "settings" && arg === "schedule" && rest.length === 0) return { page: "schedule" };
   if (page === "add" && arg === undefined) return { page: "add" };
+  if (page === "search" && arg === undefined) return { page: "search", project: params.get("project") || null };
   if (page === "share" && rest.length === 0 && (arg === undefined || arg === "again")) return { page: "share", again: arg === "again" };
   if (arg !== undefined && rest.length === 0 && page === "thread" && /^\d+$/.test(arg)) {
-    return { page: "thread", id: arg, family: params.has("family"), picture: pictureIn(params) };
+    return { page: "thread", id: arg, at: placeIn(params), family: params.has("family"), picture: pictureIn(params) };
   }
   if (arg !== undefined && page === "repo") {
     const [name, ...inside] = [arg, ...rest].map(decode);
@@ -125,17 +139,24 @@ export const rowHref = (name: string, { card, row }: RowPlace): string =>
 export const askHref = (name: string, about: RowPlace | null = null): string =>
   `${repoHref(name)}/ask${about ? `?${new URLSearchParams({ card: about.card, row: about.row })}` : ""}`;
 export const newHref = (name: string): string => `${repoHref(name)}/new`;
-export const threadHref = (id: string): string => `#/thread/${id}`;
+const placeText = (place: Place): string => (typeof place === "string" ? `old-${place}` : `${place}`);
+export const threadHref = (id: string, at: Place | null = null): string => `#/thread/${id}${at === null ? "" : `?at=${placeText(at)}`}`;
+/** On top of the thread, at the same place in it. */
+const onThread = (id: string, at: Place | null, what: string): string => `${threadHref(id, at)}${at === null ? "?" : "&"}${what}`;
+/** The place the thread on this page was opened at, so that what opens on top of it can keep it. */
+export const PlaceContext = createContext<Place | null>(null);
 /** The page of what a message goes to, see `Outbox`: the id of a thread, or the address of a screen that starts one. */
 export const placeHref = (to: string): string => (to.startsWith("#") ? to : threadHref(to));
-export const familyHref = (id: string): string => `${threadHref(id)}?family`;
-export const pictureHref = (id: string, { event, at }: PicturePlace): string =>
-  `${threadHref(id)}?picture=${typeof event === "string" ? `old-${event}` : event}.${at}`;
+export const familyHref = (id: string, at: Place | null = null): string => onThread(id, at, "family");
+export const pictureHref = (id: string, { event, at: nth }: PicturePlace, at: Place | null = null): string =>
+  onThread(id, at, `picture=${placeText(event)}.${nth}`);
 export const devicesHref = (): string => "#/devices";
 export const accountsHref = (): string => "#/accounts";
 export const settingsHref = (): string => "#/settings";
 export const newScheduleHref = (): string => "#/settings/schedule";
 export const addHref = (): string => "#/add";
+export const searchHref = (project: string | null = null): string =>
+  project === null ? "#/search" : `#/search?project=${encodeURIComponent(project)}`;
 export const shareHref = (again = false): string => (again ? "#/share/again" : "#/share");
 export const pairHref = (): string => "#/pair";
 
@@ -154,7 +175,7 @@ export function pageAddress(route: Route): string | null {
     case "new":
       return newHref(route.name);
     case "thread":
-      return threadHref(route.id);
+      return threadHref(route.id, route.at);
     case "devices":
       return devicesHref();
     case "accounts":
@@ -165,6 +186,9 @@ export function pageAddress(route: Route): string | null {
       return newScheduleHref();
     case "add":
       return addHref();
+    // With and without a project: it is the same search, in more or in less.
+    case "search":
+      return searchHref();
     case "share":
       return shareHref(route.again);
     case "pair":

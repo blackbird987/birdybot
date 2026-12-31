@@ -733,6 +733,21 @@ class World:
         some, cursor = self._page(sorted(done, key=self._order, reverse=True), cursor, FAMILY_PAGE)
         return {"members": self._summaries(some), "cursor": cursor}
 
+    # --- For the search ---
+
+    def newest(self, project: str | None) -> list[str]:
+        """Every session, of one project or of all, hidden ones too. The last one first."""
+        return sorted(self._threads if project is None else self._by_repo.get(project, ()), key=self._order, reverse=True)
+
+    def projects(self) -> list[str]:
+        return sorted({*self._cap.repos, *(name for name in self._by_repo if name)}, key=str.casefold)
+
+    def state_of(self, tid: str) -> str:
+        return self._states[tid]
+
+    def summaries(self, ids: list[str]) -> list[dict]:
+        return self._summaries(ids)
+
     def has_thread(self, tid: str) -> bool:
         return tid in self._threads
 
@@ -748,7 +763,7 @@ class World:
             "family": self._family(tid), "actions": self._actions(tid),
             "settings": self._settings(self._threads[tid]),
             "waiting": [self._message(m) for m in self._cap.messages if m.thread_id == tid],
-            "interrupt": self._interrupt(tid), "linked": self._linked(tid, page.events),
+            "interrupt": self._interrupt(tid), "linked": self._linked(tid, page.events + page.later),
             "suggested": self._suggested(tid), "full": self._full(tid),
         }
 

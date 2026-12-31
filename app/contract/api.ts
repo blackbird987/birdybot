@@ -422,12 +422,21 @@ export interface RepoResponse extends ActiveSessions {
   files: FileKind[];
 }
 
-/** Newer than `after`, older than `before`, or with neither the newest page. */
+/**
+ * Newer than `after`, older than `before`, what is on both sides of `around`, or with
+ * none of these the newest page.
+ */
 export type ThreadRequest = (
   | { after: number }
   | { before: number }
-  | { after?: never; before?: never }
+  | { around: number }
+  | { after?: never; before?: never; around?: never }
 ) & {
+  /**
+   * The page is not on the screen, or it is a piece of the conversation away from its end.
+   * So nothing in it was seen, and `later` comes with it.
+   */
+  apart?: boolean;
   /**
    * @asType integer
    * @minimum 1
@@ -639,6 +648,15 @@ export interface ThreadResponse {
   suggested?: SuggestedReply | null;
   /** Null when there is room, or while something runs. A bot from before this leaves it out. */
   full?: FullConversation | null;
+  /** The event the page is around. Not there: the bot does not know how, and this is the newest page. */
+  around?: number;
+  /**
+   * What came after this page and changes something on it, oldest first. Only with `apart`
+   * or `around`. An event that is only in here is not at this place in the conversation.
+   */
+  later?: ThreadEvent[];
+  /** The first page from before the log is on this machine. Not there: unknown, or there is none. */
+  older_here?: boolean;
 }
 
 /** A conversation that is nearly full, so that it is summarized by itself soon. */
@@ -672,12 +690,28 @@ export interface OlderMessage {
   pictures: PictureInfo[];
 }
 
+/** The ids of messages. With none of these the last page from before the log. */
+export type OlderRequest =
+  | { before: string }
+  | { after: string }
+  | { around: string }
+  | { before?: never; after?: never; around?: never };
+
 /** `threads/{id}/older`: what was said before the log, a page at a time from the end. */
 export interface OlderResponse {
   /** Oldest first. */
   messages: OlderMessage[];
   /** Send this as `before` for the page before this one. Null when that was all. */
   cursor: string | null;
+  /** The message the page is around. Not there: the bot does not know how, and this is the newest page. */
+  around?: string;
+  /**
+   * With `around` and `after`: send this as `after` for the page after this one. Null when
+   * the log begins here. A page can be empty and still have one.
+   */
+  after?: string | null;
+  /** Something can be missing after these: nobody could be asked. */
+  hole?: boolean;
 }
 
 /** @asType integer */
@@ -1518,6 +1552,84 @@ export type StreamMessage =
   | { type: "resync"; latest_id: number }
   | { type: "heartbeat"; ts: number }
   | { type: "error"; error: ErrorBody };
+
+/**
+ * `POST search`. In a body, because an address is kept in more places. All words
+ * have to be in the same message, in any order; half a word will do, and accents
+ * and capitals do not count. Nothing in it is an operator. With no words it finds
+ * nothing and says how the search is doing.
+ */
+export interface SearchRequest {
+  words: string;
+  /** Only in this project. */
+  project?: string;
+  /** Only what the owner said. */
+  mine?: boolean;
+  /** Only in this session, and then as many lines of it as fit. */
+  thread?: string;
+  /** Of the answer before this one. */
+  cursor?: string;
+}
+
+/** A few words around what was found, as pieces, so that nothing in it is markup. */
+export interface FoundText {
+  text: string;
+  /** These are the words that were asked for. */
+  marked?: boolean;
+}
+
+/** One message with the words in it, as it stands now. */
+export interface SearchHit {
+  /** Unix seconds. */
+  at: number;
+  /** Like `OlderMessage`. */
+  from: "owner" | "guest" | "session" | "bot";
+  /** The id of its event, or `old-` and the id of a message from before the log. */
+  place: string;
+  line: FoundText[];
+}
+
+/** What was found in one session. */
+export interface FoundSession {
+  thread: string;
+  title: string;
+  repo: string;
+  state: ThreadState;
+  /** Newest first. Three at most, unless only this session was asked for. */
+  hits: SearchHit[];
+  /** There is at least one more in this session. */
+  more: boolean;
+}
+
+export interface SearchState {
+  /** All words were shorter than three characters, so only names were looked at. */
+  names_only: boolean;
+  /** How much is in there, in hundredths, while it is still reading everything for
+   * the first time. Null when all of it is. */
+  reading: number | null;
+  /** Whether what was said before the log can be found. */
+  older: "whole" | "partly" | "missing";
+  /** False when what the bot has recorded can't be read. */
+  log: boolean;
+  /** It took too long. `cursor` goes on from there. */
+  stopped: boolean;
+  /** Something is wrong with the index, so something can be missing. */
+  trouble: boolean;
+}
+
+export interface SearchResponse {
+  /** Sessions with all words in their name, the last one first. Only in the first
+   * answer, and not for the owner's words or for one session. */
+  sessions: ThreadSummary[];
+  more_sessions: boolean;
+  /** Names of projects. */
+  projects: string[];
+  /** By their newest line. A session can be in the next answer again. */
+  found: FoundSession[];
+  /** Null when there is no more. */
+  cursor: string | null;
+  state: SearchState;
+}
 
 export type ErrorCode =
   | "unauthorized"

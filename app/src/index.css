@@ -371,6 +371,37 @@ html:has(:is(.sheet, .viewer)[open]) {
   }
 }
 
+/* The words somebody looked for, where a session opened. A line under them too, for
+   who sees no colour. Three that are less each time: a highlight has no transition. */
+::highlight(found) {
+  background-color: #ffd86659;
+  text-decoration: underline 2px #ffd866;
+}
+::highlight(found-less) {
+  background-color: #ffd86638;
+  text-decoration: underline 2px #ffd86699;
+}
+::highlight(found-least) {
+  background-color: #ffd8661a;
+  text-decoration: underline 2px #ffd8664d;
+}
+/* All of it, when the words are not known or can't be marked. */
+[data-found] {
+  border-radius: 0.375rem;
+  outline: 2px solid #ffd866;
+  outline-offset: 0.375rem;
+  animation: found 0.5s 5.5s forwards;
+}
+@keyframes found {
+  to {
+    outline-color: transparent;
+  }
+}
+/* It has the keyboard for a screen reader, and has a mark of its own. */
+[data-item]:focus-visible:not([data-found]) {
+  outline: none;
+}
+
 /* Markdown. Outside any layer, so it wins from Streamdown's own classes. */
 .md {
   overflow-wrap: anywhere;

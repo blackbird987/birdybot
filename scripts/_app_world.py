@@ -12,6 +12,7 @@ harness) and on the real one (``test_app_server.py --serve``).
 from __future__ import annotations
 
 import _bootstrap  # noqa: F401
+import _older_world as older_world
 
 import asyncio
 import json
@@ -21,7 +22,7 @@ import struct
 import subprocess
 import time
 import zlib
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +39,7 @@ from bot.app_server.bot_settings import (
 from bot.app_server.events import Page, FileRef
 from bot.app_server.inbox import (
     AccountAction, Accounts, ClaudeAccount, SignIn,
-    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, Folders, HoldChoice, NewProject, NotSent, PickFolder, PickRoot, OldMessage, OldPage, OldPicture, Picture, PutOff, Question,
+    ACTIONS, HELD, SENT, Action, Clip, Closed, File, FileKind, Folders, HoldChoice, NewProject, NotSent, PickFolder, PickRoot, OldMessage, OldPage, OldPicture, OldPlace, Picture, PutOff, Question,
     Remarks, Settings, Start, State, Stayed, ToClose, Who,
 )
 from bot.app_server.model import DISCORD_EPOCH_MS, public_usage
@@ -46,7 +47,8 @@ from bot.app_server.source import Source
 from bot.app_server.text import plain_line
 from bot.claude.auth_health import REASON_RUNTIME_401, account_id, describe_reason
 from bot.claude.types import Instance, InstanceOrigin, InstanceStatus, InstanceType, Watch
-from bot.discord import orchestrator
+from bot.discord import older as discord_older, older_form, orchestrator
+from bot.discord.app_inbox import AppInbox
 from bot.discord.forums import ForumProject, ThreadInfo
 from bot.engine import (
     fresh_start, live_state, missed, notices, owner_marks, peer_questions, pending, snooze, steering, waiting,
@@ -58,7 +60,7 @@ from bot.engine.directives import choices, suggest
 from bot.engine.plan_usage import AccountUsage
 from bot.engine.turn_lock import Holder
 from bot.platform.buttons import merge_failed_button_specs
-from bot.store import event_log
+from bot.store import event_log, older_store
 from bot.store.file_store import FileStore
 from bot.store.picture_store import PictureStore
 from bot.store.records import DeployState
@@ -437,6 +439,7 @@ class Postbox:
         self.asked_older: list[tuple[str, int]] = []         # each time it was asked
         self.copied: set[str] = set()                        # threads that are in the bot's copy
         self.copy_broken = False
+        self.in_file: set[str] = set()                       # and really, see ``into_copy``
         self.asked_copy: list[tuple[str, int, int | None]] = []
         self.old_secs = 0.0                                  # how long one page takes
         self.interrupting: set[str] = set()                  # client ids that asked to go first
@@ -599,14 +602,51 @@ class Postbox:
         found = [m for m in self.old.get(tid, []) if int(m.id) < before]
         return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
 
-    async def older_copy(self, tid: str, before: int, limit: int | None) -> OldPage | None:
+    async def older_copy(self, tid: str, before: int, limit: int | None, since: float | None) -> OldPage | None:
         self.asked_copy.append((tid, before, limit))
         if self.copy_broken:
             raise ValueError(tid)
+        if tid in self.in_file:
+            return await self._real().older_copy(tid, before, limit, since)
         if tid not in self.copied:
             return None
         found = [m for m in self.old.get(tid, []) if int(m.id) < before]
         return OldPage(tuple(found[-50:]), int(found[-50].id) if len(found) > 50 else None)
+
+    async def older_copy_at(self, tid: str, place: OldPlace, limit: int | None, since: float | None) -> OldPage | None:
+        self.asked_copy.append((tid, place, limit))
+        if self.copy_broken:
+            raise ValueError(tid)
+        return await self._real().older_copy_at(tid, place, limit, since)
+
+    async def older_at(self, tid: str, place: OldPlace, limit: int | None) -> OldPage:
+        self.asked_older.append((tid, place))
+        await asyncio.sleep(self.old_secs)
+        if self.discord_down:
+            raise ConnectionError(tid)
+        there = [m for m in self.old.get(tid, []) if limit is None or int(m.id) < limit]
+        here = [m for m in there if int(m.id) > place.id][: 50 if place.after else 25]
+        if not place.after:
+            here = [m for m in there if int(m.id) <= place.id][-25:] + here
+        if not here:
+            return OldPage()
+        return OldPage(tuple(here), int(here[0].id) if here[0] != there[0] else None,
+                       int(here[-1].id) if here[-1] != there[-1] else None)
+
+    def _real(self) -> AppInbox:
+        """What reads the bot's own copy, with the file ``into_copy`` made."""
+        real = AppInbox.__new__(AppInbox)
+        real._bot = SimpleNamespace(_store=self._stage.store, _is_owner=lambda id_: id_ == older_world.OWNER)
+        return real
+
+    def sent_from_app(self) -> dict[int, dict[str, str]]:
+        return {}
+
+    def old_said(self, kept: Sequence[older_store.Stored], me: int, sent: Mapping[str, str],
+                 go_on: Callable[[], None], *, as_kept: bool = False) -> list[OldMessage]:
+        messages = [older_form.message(m) for m in kept if not m.purged]
+        return discord_older.read(messages, me=me, is_owner=lambda id_: id_ == older_world.OWNER, go_on=go_on, from_app=sent,
+                                  as_kept=as_kept)
 
     async def older_picture(self, tid: str, message_id: str, at: int) -> bytes | None:
         self.asked.append((tid, message_id))
@@ -1524,6 +1564,24 @@ def with_older(s: Stage, t: dict[str, str], inbox: Postbox) -> None:
     done = old(tid, 3 * HOUR, "session", "The page is there, with the time the moon rises under each day.")
     s.say(tid, "result", "The page is there, with the time the moon rises under each day.", 3 * HOUR,
           message_id=done, status="completed")
+
+
+def into_copy(inbox: Postbox, *tids: str) -> None:
+    """Puts what was said there before the log in the real file of the bot's copy,
+    as ``scripts/older_copy.py`` leaves it. Pictures stay out of it."""
+    writer = older_store.Writer(older_store.path())
+    try:
+        writer.set_me(older_world.ME)
+        for tid in tids:
+            kept = []
+            for m in inbox.old[tid]:
+                by = {"owner": older_world.OWNER, "guest": older_world.FRIEND}.get(m.who, older_world.ME)
+                ends = {"components": older_world.button(f"branch:q-{m.id}", "Branch")} if m.who == "session" else {}
+                kept.append((int(m.id), older_form.stored(older_world.raw(int(m.id), by, m.text, **ends))))
+            writer.keep(int(tid), kept, floor=0, done=True, top=kept[-1][0] + 1, at=kept[0][0], title="", project="")
+    finally:
+        writer.close()
+    inbox.in_file.update(tids)
 
 
 A_WHOLE_ANSWER = Path(__file__).resolve().parent.parent / "app" / "fixtures" / "texts" / "whole.md"

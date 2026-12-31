@@ -24,7 +24,7 @@ import logging
 import os
 import sqlite3
 import time
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -287,15 +287,30 @@ def _asked() -> Iterator[sqlite3.Connection | None]:
             yield None
 
 
-def _covers(thread: Thread, limit: int | None) -> bool:
-    if thread.covered is not None and (limit is None or thread.covered >= limit):
+# Longer than copying one conversation takes, with every wait Discord asks for.
+_COPY_TAKES_SECS = 3600
+
+
+def _reaches(thread: Thread, limit: int | None) -> bool:
+    """Whether it was read from Discord up to there."""
+    return thread.covered is not None and (limit is None or thread.covered >= limit)
+
+
+def _covers(thread: Thread, limit: int | None, since: float | None) -> bool:
+    if _reaches(thread, limit):
         return True
-    return thread.state == GONE and thread.messages > 0
+    if thread.state == GONE:
+        return thread.messages > 0
+    # It went on after it was copied. The log ran by then, so whatever was said
+    # since is in there, and between the copy and its first event there is nothing.
+    return thread.state == COMPLETE and since is not None and thread.changed_at - _COPY_TAKES_SECS >= since
 
 
-def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, whatever: bool = False) -> Batch | None:
+def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, since: float | None = None,
+          whatever: bool = False) -> Batch | None:
     """The messages right before an id, or None when the copy does not cover the
-    thread up to ``limit`` (None: the thread has nothing in the log).
+    thread up to ``limit`` (None: the thread has nothing in the log). ``since``: when
+    the log itself began.
 
     ``whatever``: also when it does not cover it. For a thread Discord no longer has.
     """
@@ -308,13 +323,87 @@ def batch(thread_id: int, before: int, count: int, *, limit: int | None = None, 
         if row is None or me is None:
             return None
         thread = Thread(*row)
-        if not (_covers(thread, limit) or whatever and thread.messages):
+        if not (_covers(thread, limit, since) or whatever and thread.messages):
             return None
         if thread.covered is not None and thread.state != GONE:
             before = min(before, thread.covered)    # above that there can be a hole yet
         found = Batch(me, [Stored(id_, json.loads(body), bool(purged)) for id_, body, purged in conn.execute(
             "SELECT id, body, purged FROM messages WHERE thread_id = ? AND id < ? ORDER BY id DESC LIMIT ?",
             (thread_id, before, count))])
+    return found
+
+
+@dataclass(frozen=True)
+class Span:
+    """The messages next to a place, oldest first."""
+    me: int
+    messages: list[Stored]
+    # Whether the copy has more before these, and after them.
+    above: bool
+    below: bool
+    # Nothing was said after the last one that is not in the log.
+    whole: bool
+
+
+def span(thread_id: int, at: int, before: int, after: int, *, limit: int | None = None,
+         since: float | None = None) -> Span | None:
+    """So many messages up to an id, that one included, and so many after it. None when
+    there can be a hole next to them. ``limit`` and ``since`` as in ``batch``."""
+    found = None
+    with _asked() as conn:
+        if conn is None:
+            return None
+        row = conn.execute(f"SELECT {_THREAD} FROM threads WHERE id = ?", (thread_id,)).fetchone()
+        me = read_me(conn)
+        if row is None or me is None:
+            return None
+        thread = Thread(*row)
+        ends = [n for n in (limit, None if thread.state == GONE else thread.covered) if n is not None]
+        end = min(ends, default=2**63 - 1)
+        if thread.state != GONE and thread.covered is None or at >= end:
+            return None
+        rows = conn.execute("SELECT id, body, purged FROM messages WHERE thread_id = ? AND id <= ? ORDER BY id DESC LIMIT ?",
+                            (thread_id, at, before + 1)).fetchall()
+        more = conn.execute("SELECT id, body, purged FROM messages WHERE thread_id = ? AND id > ? AND id < ? ORDER BY id LIMIT ?",
+                            (thread_id, at, end, after + 1)).fetchall()
+        found = Span(me, [Stored(id_, json.loads(body), bool(purged)) for id_, body, purged in rows[:before][::-1] + more[:after]],
+                     len(rows) > before, len(more) > after,
+                     _reaches(thread, limit) or thread.state != GONE and _covers(thread, limit, since))
+    return found
+
+
+def covers(thread_id: int, limit: int | None, since: float | None) -> bool:
+    """Whether a page right before ``limit`` comes out of the copy."""
+    found = False
+    with _asked() as conn:
+        if conn is not None and read_me(conn) is not None:
+            row = conn.execute(f"SELECT {_THREAD} FROM threads WHERE id = ?", (thread_id,)).fetchone()
+            found = row is not None and _covers(Thread(*row), limit, since)
+    return found
+
+
+def threads() -> dict[int, Thread] | None:
+    """How far the copy is with every conversation. None: there is no copy to read."""
+    found = None
+    with _asked() as conn:
+        if conn is not None and read_me(conn) is not None:
+            found = read_threads(conn)
+    return found
+
+
+def some(thread_id: int, ids: Sequence[int]) -> Batch | None:
+    """These messages as they are now, oldest first. None when one of them is not
+    there, or not any more."""
+    found = None
+    with _asked() as conn:
+        if conn is None:
+            return None
+        me = read_me(conn)
+        rows = conn.execute(
+            f"SELECT id, body FROM messages WHERE thread_id = ? AND NOT purged AND id IN ({','.join('?' * len(ids))})"
+            " ORDER BY id", (thread_id, *ids)).fetchall()
+        if me is not None and len(rows) == len(ids):
+            found = Batch(me, [Stored(id_, json.loads(body)) for id_, body in rows])
     return found
 
 

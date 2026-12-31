@@ -1,9 +1,10 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Loaded, ThreadView } from "../lib/data";
+import { AT_NEWEST, type Loaded, type ThreadView } from "../lib/data";
 import { groupTurns } from "../lib/fold";
 import { landingOf, LIVE, newestId, newsOf } from "../lib/newest";
 import { usePageMemory } from "../lib/pages";
+import { useLanding } from "./landing";
 import { useScroll } from "./page";
 import { Button } from "./ui/button";
 
@@ -44,10 +45,11 @@ export interface Newest {
  * sight here before, it goes there once. Not when you did something in the
  * meantime. A session from before the log is empty until its messages are
  * read, and then opens like any other.
+ * Opened at something that was said, `target`, it goes there and nowhere else.
  * From then on nothing that comes in moves what you read: `side`
  * says where the newest is, for the button that leads there.
  */
-export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<ThreadView | null>): Newest {
+export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<ThreadView | null>, target: string | null = null): Newest {
   const { kept } = usePageMemory();
   const ready = loaded.state === "ready";
   const view = ready ? loaded.value : null;
@@ -66,7 +68,8 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
   /** Nothing is on it yet, and what was said before the log still comes. */
   const blank = useRef(false);
 
-  useScroll(ready, { start: () => find(root.current, landing) });
+  const land = useLanding(root, target);
+  useScroll(ready, { start: () => land() ?? find(root.current, landing) });
   useLayoutEffect(() => {
     drawnAt.current = window.scrollY;
   }, []);
@@ -95,8 +98,11 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
       return spot !== null && sideOf(page, spot) === "here";
     };
     if (!document.hidden) kept.set(SEEN, Math.max(seen, newestId(news.filter(inSight))));
-    const target = find(page, landing);
-    setSide(target ? sideOf(page, target) : "here");
+    const newest = find(page, landing);
+    const at = newest ? sideOf(page, newest) : "here";
+    setSide(at);
+    // The end of a piece is not the end.
+    kept.set(AT_NEWEST, at === "here" && !view.piece);
     const going = view.live && find(page, LIVE);
     setLive(going ? sideOf(page, going) : "here");
   });
@@ -114,6 +120,10 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
       find(root.current, landing)?.scrollIntoView();
       return;
     }
+    if (target !== null) {
+      opening.current = false;
+      return;
+    }
     const seen = kept.get(SEEN) as number | undefined;
     if (seen === undefined) {
       // Never here before, so it has just landed.
@@ -122,10 +132,10 @@ export function useNewest(root: RefObject<HTMLElement | null>, loaded: Loaded<Th
     } else if (opening.current && (fresh || outdated)) {
       opening.current = false;
       const newer = news.filter((item) => item.id > seen);
-      const target = newer.find((item) => item.key === landing) ?? newer.at(-1);
+      const next = newer.find((item) => item.key === landing) ?? newer.at(-1);
       // What a finger scrolls has no event of its own until it moved.
       const still = !touched.current && Math.abs(window.scrollY - drawnAt.current) <= 1;
-      if (fresh && target && still) (find(root.current, target.key) ?? find(root.current, landing))?.scrollIntoView();
+      if (fresh && next && still) (find(root.current, next.key) ?? find(root.current, landing))?.scrollIntoView();
     }
   });
   // After `useScroll`, which puts the page where it was.
