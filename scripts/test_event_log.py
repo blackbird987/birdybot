@@ -476,7 +476,10 @@ def test_trouble() -> None:
             conn.execute(f"PRAGMA max_page_count = {pages}")
             inner = FakeMessenger()
             sent = asyncio.run(RecordingMessenger(inner).send_text(T, "x" * 100_000))
-            time.sleep(0.3)
+            deadline = time.monotonic() + 10
+            while not lines and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.3)    # room for a second warning, which must not come
             check(sent == "5001" and inner.names() == ["send_text"], "a send works on a full disk")
             check(read(path) == [], "the event is not in the file")
             check(len(lines) == 1 and "full" in lines[0], "one warning, not one per retry", lines)
