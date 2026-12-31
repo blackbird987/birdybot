@@ -513,7 +513,7 @@ function Device({ device, onForget }: { device: KnownDevice; onForget: (() => vo
         <p className="font-semibold wrap-anywhere">{name}</p>
         <p className="text-sm text-medium">{device.this ? "This device" : `Seen ${since(last_seen_at, now)}`}</p>
         <p className="text-sm text-muted-foreground wrap-anywhere">
-          Added {since(created_at, now)} {added_by === null ? "with /app pair" : `from ${added_by}`}
+          Added {since(created_at, now)} {added_by === null ? "with a code from the bot" : `from ${added_by}`}
         </p>
       </div>
       {onForget && (

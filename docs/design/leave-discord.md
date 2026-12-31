@@ -383,6 +383,8 @@ Done when: every sender in the list reaches the app in a test; a login is walked
 - **A deploy that waits stays at the top of the project's page.** The part "Deploy" further down only points to it.
 - How the last deploy went is kept in memory, for a day. After a restart only the notice of a failed one is left.
 - The bot's own project has no restart there. "Restart when idle" is in Build 7.
+- **The code from the PC needs the running bot.** `scripts/app_pair.py` asks it over a socket that only the same user reaches,
+  and nobody in a sandbox. A session without a sandbox is that same user, so every device hears of every code.
 
 ## Build 7. Projects and settings
 

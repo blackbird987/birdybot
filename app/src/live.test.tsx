@@ -258,7 +258,7 @@ describe("connecting this device", () => {
     expect(codeField().value).toBe(CODE);
     expect(window.location.hash).toBe(pairHref());
     expect(JSON.stringify(history.state)).not.toContain(CODE);
-    expect(container.textContent).toContain("under Devices and apps, or with /app pair in Discord");
+    expect(container.textContent).toContain("under Devices and apps, or with /app pair in Discord, or on the bot's PC with python scripts/app_pair.py");
     await act(() => new Promise((done) => setTimeout(done, 30)));
     expect(calls).toEqual([]);
     connect();

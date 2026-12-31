@@ -5,7 +5,8 @@ Wrong tries are slowed down and never void a code: otherwise one bad guess would
 send the owner back for a new one. Somebody who keeps guessing can still hold up
 pairing, and only this tailnet reaches the port.
 
-A code comes from ``/app pair``, or from a device that is in already. Such a device
+A code comes from ``/app pair``, from the bot's own machine (``pc_door.py``), or
+from a device that is in already. Such a device
 is remembered on the one it added, so that both can be forgotten together, and
 a code it opened is void as soon as it is forgotten itself.
 
@@ -133,7 +134,8 @@ class Device:
     created_at: float
     last_seen_at: float
     # The hash of the device whose code let this one in, and what that one was
-    # called then. Empty when the code came from Discord.
+    # called then. Empty when the code came from Discord or from this machine:
+    # a word in here would make the whole list unreadable.
     added_by: str = ""
     added_by_name: str = ""
     push: Push | None = field(default=None, repr=False)

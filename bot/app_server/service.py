@@ -1,5 +1,5 @@
 """Opens and closes the app's port, and makes codes and forgets devices, for the
-``/app`` commands and for the app itself.
+``/app`` commands, for the app itself and for this machine (``pc_door.py``).
 
 The port is open only while somebody could use it: a device is paired, or a
 pairing code is waiting. So a bot whose owner never ran ``/app pair`` listens on
@@ -15,6 +15,7 @@ import logging
 import secrets
 import time
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 from aiohttp import web
@@ -25,6 +26,7 @@ from bot.app_server.access import (
 )
 from bot.app_server.builds import Builds
 from bot.app_server.inbox import Inbox
+from bot.app_server.pc_door import PcDoor, folder_in
 from bot.app_server.pings import Pings
 from bot.app_server.push import Pusher
 from bot.app_server.source import Source
@@ -53,7 +55,8 @@ class AppServer:
                  files: Files, port: int, host: str = "",
                  tell_owner: Callable[[str], Awaitable[None]] | None = None,
                  push: Pusher | None = None, pings: Pings | None = None,
-                 whereabouts: Whereabouts | None = None, store: Any = None) -> None:
+                 whereabouts: Whereabouts | None = None, store: Any = None,
+                 door: Path | None = None) -> None:
         self._access = access
         self._source = source
         self._inbox = inbox
@@ -62,6 +65,9 @@ class AppServer:
                         forgotten=self._forgotten, push=push, pings=pings, whereabouts=whereabouts)
         self._pings = pings
         self._tell_owner = tell_owner
+        # Where this machine itself asks for a code. Not tied to the port: without a
+        # paired device that is closed, and a code opens it.
+        self._door = PcDoor(door, lambda: self.pair(source=PC)) if door else None
         self._store = store         # where the notices are kept
         self._telling: set[asyncio.Task] = set()
         self._port = port
@@ -89,6 +95,8 @@ class AppServer:
         # Not tied to the port: a push service is reached without the tailnet.
         if self._pings is not None and not self._stopping:
             self._pings.start()
+        if self._door is not None and not self._stopping:
+            self._door.start()
         while not self._stopping:
             self._wake.clear()
             wanted = True
@@ -181,6 +189,8 @@ class AppServer:
         """Takes seconds at most, and never raises."""
         self._stopping = True
         self._wake.set()
+        if self._door is not None:
+            await self._door.stop()
         # They ask the source like a page does. What they were sending stays due.
         if self._pings is not None:
             await self._pings.stop()
@@ -374,7 +384,7 @@ def for_bot(bot, store, runner, inbox: Inbox,  # noqa: ANN001
         access=access, source=source, inbox=inbox, store=store,
         builds=Builds(config.APP_DIR), files=Files(config.APP_DIR),
         port=config.APP_PORT, host=config.APP_HOST, tell_owner=tell_owner,
-        push=push, whereabouts=whereabouts, pings=Pings(
+        push=push, whereabouts=whereabouts, door=folder_in(config.DATA_DIR), pings=Pings(
             access, source, push, config.APP_PINGS_FILE,
             # Before that every session looks as if it were gone, or at rest.
             ready=lambda: bot._ready_event.is_set() and bot.is_ready() and resumed(),

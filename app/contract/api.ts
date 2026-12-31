@@ -821,7 +821,7 @@ export interface KnownDevice {
   last_seen_at: number;
   /** The one that asks. */
   this: boolean;
-  /** What the device that made its code was called. Null for a code from Discord. */
+  /** What the device that made its code was called. Null for a code from Discord or from the bot's PC. */
   added_by: string | null;
   /** The ids of those that came in through it, and through those. */
   added: string[];

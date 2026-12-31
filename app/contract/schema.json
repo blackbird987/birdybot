@@ -5245,7 +5245,7 @@
             "string",
             "null"
           ],
-          "description": "What the device that made its code was called. Null for a code from Discord."
+          "description": "What the device that made its code was called. Null for a code from Discord or from the bot's PC."
         },
         "added": {
           "type": "array",

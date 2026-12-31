@@ -12,6 +12,7 @@ that shows these pages has a note of its own (`shells.md`).
 - `bot/app_server/service.py`: opens and closes the port, answers `/app`.
 - `tailnet.py`: this machine's Tailscale addresses and names, who may connect.
 - `access.py`: pairing codes and paired devices.
+- `pc_door.py`: a pairing code for the owner at this machine, over a Unix socket.
 - `web.py`: the HTTP side, headers and errors.
 - `capture.py`: copies the bot's state on the event loop.
 - `source.py`: makes one shared `World` from it in a worker.
@@ -53,6 +54,8 @@ a device that is on the tailnet and tap Connect. Every next one can also come fr
 device that is in already: **Devices and apps**, at the bottom of home, gives the same
 link and code, lists what is paired, forgets one, installs the page from Chrome and
 hands out the Android app.
+At the bot's machine `python scripts/app_pair.py` asks the running bot for a code, also for the
+first device, and needs no Discord.
 In Discord `/app devices` and `/app forget` do the last two, also when no device is left.
 All three commands are owner-only and only the owner sees the answer.
 `APP_PORT` in `.env` moves the port (8082), `0` turns the app off.
@@ -65,7 +68,7 @@ All three commands are owner-only and only the owner sees the answer.
    by default, which is all of the unit's `TimeoutStopSec`, so the timeout here
    is about 2 s.
 2. **It listens only while somebody could use it**: a device is paired or a code
-   is open. A bot whose owner never ran `/app pair` opens nothing, and that
+   is open. A bot whose owner never asked for a code opens no port, and that
    includes the second machine.
 3. **Only on this machine's tailnet addresses and on 127.0.0.1, never 0.0.0.0.** The
    answer of `tailscale ip` is checked against Tailscale's ranges before anything
@@ -603,7 +606,9 @@ merged or discarded, with the instance to name and whether that is already going
    anything up, and when it fails the device is in all the same and the log says that it failed.
 5. **The last device can only be forgotten in Discord.** Codes live in the bot's memory
    and Discord is the only other place that can ask for one. Without this rule one tap
-   shuts the app for good for somebody who does not open Discord any more.
+   shuts the app for good for somebody who does not open Discord any more. The PC can ask for one
+   too now (rule 10), and the rule stays all the same until Discord goes: who is out of the house
+   has only the phone.
 6. **What the app calls a device is not its hash** (`Device.id`). Neither the hash nor
    the token leaves this machine after the pairing.
 7. **The Android app is served at `/shells/own-app.apk` without a login**, from the data
@@ -626,6 +631,19 @@ merged or discarded, with the instance to name and whether that is already going
    its address and would get everything twice. A damaged one is left out when the file is
    read, and locks nobody out. Which pings it gets (`Device.pings`) stands next to it and
    not in it, so a fresh address does not reset the choice.
+10. **The PC asks the running bot, over a Unix socket** (`pc_door.py`, `scripts/app_pair.py`). The
+   folder in the bot's data is 0700 and the socket 0600, and who connects is looked at again: the
+   same user, with the same view of the files as the bot. So a sandboxed session gets nothing, also
+   if it could see the socket, and it can't (`test_app_pair.py` tries both with `bwrap`).
+   **A session without a sandbox runs as the same user and can ask for a code.** No file right can
+   tell it from the owner. It could already do everything here by other roads, so what stands
+   against it is rule 4: every device hears of it at once. Nothing a session is told names the
+   script. The code is only in the answer, never in a file or a log, with the same five in five
+   minutes as a device has. `added_by` stays empty for such a device: a word in there would make
+   the whole list unreadable, for an older version too. Linux only.
+   The door is a task of its own next to the port, because without a paired device the port is
+   closed and nothing wakes it. A socket that was left behind is replaced, anything else in its
+   place is left alone and logged, and neither a start nor a stop waits for it.
 
 ## Pings: rules that must hold
 
@@ -1001,7 +1019,7 @@ The first time, after the merge:
    It puts this machine's name in the public list of certificates.
 2. Restart the bot, so that it listens on 127.0.0.1.
 3. `python scripts/app_https.py on`. The first certificate can take a minute.
-4. Pair every device again, with a code from `/app pair` or from a device that is in: for
+4. Pair every device again, with a code from `/app pair`, from `scripts/app_pair.py` or from a device that is in: for
    a browser this is a new place, so the login, drafts and settings of the old address
    stay behind there. The old entry can be forgotten.
 
@@ -1128,9 +1146,8 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   of it, it asks too, because nothing goes without all its parts.
 - More than 20 waiting messages do not go out in one go: the bot refuses the rest for that minute,
   and a refused one needs a tap.
-- Without any paired device and without Discord nobody can get in: codes live in the
-  bot's memory and there is no command on this machine that asks for one yet
-  (`own-app.md`, section 5).
+- Without any paired device and without Discord only somebody at the bot's machine gets in
+  (`scripts/app_pair.py`), and only while the bot runs: codes live in its memory.
 - Whoever has the owner's unlocked phone can add a device. The other devices hear of it at
   once, and with only that one paired it is Discord that tells.
 - What was said before 2026-12-22, when the event log began, is read from Discord each
@@ -1150,8 +1167,7 @@ took 21 to 53 ms on the event loop, and the loop never waited longer than 63 ms.
   what it was still going to check. The app offers to continue the chain or to close.
 - Not in the app: slash commands and search. What else is only in Discord, and which build
   takes it, is the list in `scripts/test_app_parity.py`.
-- Only in Discord: logging in a Claude account (`/auth`), the first device, and getting
-  back in after the last one is lost (`/app pair`).
+- Only in Discord: logging in a Claude account (`/auth`), and forgetting the last device.
 - The card of an update and the one of a parked run stay as they are in Discord after a tap
   in the app, because the bot does not know their message. A tap there says it is too late.
 - When a held first message is never answered, its empty thread stays, with the settings

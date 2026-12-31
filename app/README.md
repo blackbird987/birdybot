@@ -7,7 +7,7 @@ apps to install for Android and the Linux desktop, which are in `shells/`
 
 It has the home, project and thread screens in the Calm style. The bot serves it
 with its own data, behind a login (`docs/design/app-server.md`). `/app pair` in
-Discord lets the first device in, and any device that is in lets in the next. What the
+Discord or `python scripts/app_pair.py` at the bot's machine lets the first device in, and any device that is in lets in the next. What the
 owner does with a button in Discord can be done here, and no screen links to Discord. What
 a device may do, and what that means for a lost phone, is in "The two doors for a button"
 of the server's note. What is not here is in its "Known limits". The rules for colour,
