@@ -476,7 +476,10 @@ def test_trouble() -> None:
             conn.execute(f"PRAGMA max_page_count = {pages}")
             inner = FakeMessenger()
             sent = asyncio.run(RecordingMessenger(inner).send_text(T, "x" * 100_000))
-            time.sleep(0.3)
+            deadline = time.monotonic() + 10
+            while not lines and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.3)    # room for a second warning, which must not come
             check(sent == "5001" and inner.names() == ["send_text"], "a send works on a full disk")
             check(read(path) == [], "the event is not in the file")
             check(len(lines) == 1 and "full" in lines[0], "one warning, not one per retry", lines)
@@ -2125,9 +2128,9 @@ def test_purge() -> None:
         return code
 
     check(command("--secret", "PLAIN") == purge.REFUSED and "no event log" in SAID[-1], "it looks in the bot's data folder")
-    for argv in ([], [PLAIN], ["--event", PLAIN], ["--secret", "A", "--event", "1"], ["--secret", "PLAIN", PLAIN],
+    for argv in ([], [PLAIN], ["--event", PLAIN], ["--secret", "A", "--event", "1"], ["--event", "1", "--message", "1"], ["--message", PLAIN], ["--secret", "PLAIN", PLAIN],
                  [f"--value={PLAIN}"]):
-        check(command(*argv) == purge.REFUSED and "--secret NAME or --event ID" in SAID[-1],
+        check(command(*argv) == purge.REFUSED and "--secret NAME, --event ID or --message ID" in SAID[-1],
               f"refused: {len(argv)} argument(s)", SAID[-1])
     check(command("--help") == 0 and "No option takes a secret's value" in SAID[-1], "the help says there is no such option")
     shown = "\n".join(SAID)

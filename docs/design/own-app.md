@@ -234,9 +234,9 @@ Discord keeps working at every step.
   The owner's phone still has to show two things: that a ping arrives and is shown, and
   that the app is in its share menu once it is installed again. Sending what was
   shared waits for that answer (`leave-discord.md`, build 3).
-- **A copy of the older conversations.** What was said before 2026-12-22 is read from
-  Discord each time (`app-server.md`, "Older messages"). It has to be copied before Discord
-  goes, and not into the event log.
+- **A copy of the older conversations.** What was said before 2026-12-22 is copied once
+  from Discord into a file of its own, and the app reads that first (`older-copy.md`). Until
+  a thread is copied it is read from Discord each time.
 - **A way in without Discord.** There is one since 2026-12-31: `python scripts/app_pair.py` at the
   bot's machine asks the running bot for a code (`app-server.md`, "Devices", rule 10), and a
   Claude account is signed in again from the app (`multi-account.md`, "Signing in from the app").
@@ -547,8 +547,8 @@ field. `scripts/test_branched_from.py`
 
 **Older messages** (`app/src/lib/older.ts`)
 
-- What was said before the log began is read when the owner asks, 50 at a time, above what
-  is there. What is on screen keeps its place. Not every old message is an answer, so a
+- What was said before the log began is read when the owner asks, about 50 at a time, above
+  what is there. It comes from the bot's own copy, or from Discord when that does not have it. What is on screen keeps its place. Not every old message is an answer, so a
   long automated prompt is folded there too.
 - A session that is all from before opens with them, at its last answer.
 

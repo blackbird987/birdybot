@@ -387,6 +387,10 @@ class Inbox(Protocol):
         """What was said in this thread before the message with this id. Raises
         when Discord could not be asked."""
 
+    async def older_copy(self, thread_id: str, before: int, limit: int | None) -> OldPage | None:
+        """The same out of the bot's own copy, without Discord. None: the copy does not
+        have all of this thread up to ``limit`` (None: the thread is not in the log)."""
+
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """The picture in this place of an old message, like ``picture``."""
 

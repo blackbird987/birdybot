@@ -397,7 +397,7 @@ Done when: every sender in the list reaches the app in a test; a login is walked
 
 ## Build 7. Projects and settings
 
-Status: built 2026-12-31, all three points and the two ends of Build 6 ("Run again" and "Restart when idle").
+Status: built 2026-12-31 (v0.102.79), live since 2026-12-31 15:14, all three points and the two ends of Build 6 ("Run again" and "Restart when idle").
 
 1. Add a project: from a folder that is already there or new, with name check, the similar-name warning, and GitHub repo off
    by default. Hide and bring back a project; edit its line of description. All of it exists in
@@ -437,18 +437,40 @@ schedules"):
 
 ## Build 8. The old conversations
 
+Status: built 2026-12-31, points 1 to 3 and the script for point 4. **The live run has still to be done**, after the merge. Its
+count (complete, gone, failed) and the comparison go here.
+
 1. A copier reads all threads from before the event log (22 December, about 4,000) out of Discord once, slowly (at most 2
    requests a second, steps aside when the bot itself is limited), and can stop and go on. State per thread: complete,
    gone, failed. Pictures (about 7 GB) are not copied now: the app shows them from Discord as it does today, and the copier
    fetches them in the step before Discord goes.
 2. Own file (`data/older.db`). Never into the event log (finding
-   `2026-12-28-older-conversations-are-read-from-discord-and`). Keys are filtered before writing and again on reading. The
+   `2026-12-31-the-older-conversations-are-copied-once-into-a`). Keys are filtered before writing and again on reading. The
    purge by secret name reaches it.
 3. The app reads old messages from this copy first, and from Discord only for a thread that is not complete.
 4. Run once live after the merge, in the background, with a count at the end: complete, gone, failed, and 20 random threads
    compared message by message with Discord.
 
 Done when: that count is reported and the comparison has no differences that are not explained.
+
+**As built (31 December), where it differs from the above** (`older-copy.md`):
+- **It is a script run by hand, not a task in the bot**, and it goes on where it was when it is run again.
+- **It doesn't look at whether the bot itself is being limited.** The bot's log has mostly limits on edits, which say nothing
+  about reading, and a limit over everything hits the copier's own next request. Then it waits what Discord says and a minute,
+  doubled each time in a row, and stops by itself after five.
+- **A thread that Discord refuses is only written down as gone or failed after another thread did answer.** Otherwise a line
+  that is down would mark thousands.
+- **What is kept is Discord's message made smaller**, and what the app shows is worked out when it is read. So a later change of
+  those rules works on old conversations too.
+- A copy that covers a thread up to where its events begin is used too, whatever the state of a later try says.
+- **113 old threads are not copied**, about 4,500 messages: control rooms, archives and monitor posts. They are not in the
+  bot's list and the app can't open them. The report on leaving Discord decides about them.
+- **A message that is deleted in Discord stays in the copy.** `event_log_purge.py --message ID` empties one, also for a key in a
+  picture, which no search by name finds.
+- The purge by a secret's name does the event log and this copy in one run.
+- **The page border in an old conversation is right on both roads now.** A long answer that Discord holds in pieces was shown
+  in two parts, or as loose notes, when a page began in the middle of it.
+- Before Discord goes, `run --again` has to be run once more: it takes in what came since in threads without events.
 
 ## Build 9. Search
 

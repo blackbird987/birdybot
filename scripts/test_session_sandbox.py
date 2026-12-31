@@ -588,7 +588,8 @@ def test_event_log_denied() -> None:
                 fs = settings["sandbox"]["filesystem"]
                 denied = [os.path.expanduser(p) for p in fs["denyRead"]]
                 opened = fs["allowRead"] + fs["allowWrite"] + settings["permissions"].get("additionalDirectories", [])
-                for what in ("events.db", "events.db-wal", "events.db-shm", "pictures", f"pictures/{'0' * 32}.png"):
+                for what in ("events.db", "events.db-wal", "events.db-shm", "older.db", "older.db-wal", "older.db-shm",
+                             "pictures", f"pictures/{'0' * 32}.png"):
                     name = str(data_dir / what)
                     check(f"{label}: {what} is under a deny",
                           any(sandbox.is_within(name, d) for d in denied), denied)

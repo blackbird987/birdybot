@@ -34,7 +34,7 @@ import asyncio
 import io
 import logging
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -47,7 +47,7 @@ from bot.app_server.inbox import (
     HEAR_SECS, HELD, NO_VOICE, SENT, Clip, File, FileKind, HoldChoice, NotSent, OldPage, Picture, Question,
     Remarks, Settings, Start, State,
 )
-from bot.discord import app_files, attachments, copies, inbound, mirror, older, secret_door
+from bot.discord import app_files, attachments, copies, inbound, mirror, older, older_form, secret_door
 from bot.discord.app_actions import OWNER, _seen, _Send
 from bot.discord.app_projects import AppProjects
 from bot.engine import pending, quiet, steering
@@ -56,7 +56,7 @@ from bot.engine.images import pack_messages
 from bot.peer_confine import neutralise
 from bot.platform.recording import person, send_line
 from bot.services import audio
-from bot.store import event_log, picture_store
+from bot.store import event_log, older_store, picture_store
 
 if TYPE_CHECKING:
     from bot.discord.bot import ClaudeBot
@@ -84,10 +84,8 @@ _HEAR_AT_ONCE = 3
 _ENDINGS = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a"}
 
 # Of an old conversation: how many messages are read at once (the most Discord
-# gives), how many of them the app gets, and how often to look further when all
-# of them were status cards.
+# gives), and how often to look further when all of them were status cards.
 _OLDER_READ = 100
-_OLDER_SHOWN = 50
 _OLDER_ROUNDS = 4
 
 # Where Discord keeps files. An address out of a message goes nowhere else.
@@ -98,6 +96,20 @@ _FILE_HOSTS = frozenset({"cdn.discordapp.com", "media.discordapp.net"})
 _REMARKS = ("[From the bot: the user marked parts of an answer you gave in this conversation and made a remark "
             "on each. The lines that begin with > are quoted from that answer, only to show what a remark is "
             "about. The user's remark stands under each quote.]")
+
+
+class _NoCopy(Exception):
+    """The copy of the older conversations does not cover this one."""
+
+
+@dataclass(frozen=True)
+class _Read:
+    """Older messages as they came, the newest first, and what tells who wrote them."""
+
+    messages: list[Any]
+    me: int
+    from_app: Mapping[str, str]
+    purged: Collection[int]
 
 
 @dataclass(frozen=True)
@@ -387,25 +399,60 @@ class AppInbox(AppProjects):
         """See ``Inbox``. Reading wakes no archived thread."""
         channel: Any = self._bot.get_partial_messageable(int(thread_id))
         from_app = mirror.sent_from_app(self._bot._store, thread_id)
+        purged = await asyncio.to_thread(older_store.purged, int(thread_id))
+
+        async def read(before: int) -> _Read:
+            found = [m async for m in channel.history(limit=_OLDER_READ, before=discord.Object(id=before))]
+            return _Read(found, self._bot.user.id, from_app, purged)
+
+        try:
+            return await self._look_back(read, before)
+        except discord.NotFound:
+            return await self._from_copy(thread_id, before, whatever=True) or OldPage()
+
+    async def older_copy(self, thread_id: str, before: int, limit: int | None) -> OldPage | None:
+        """See ``Inbox``."""
+        return await self._from_copy(thread_id, before, limit)
+
+    async def _from_copy(self, thread_id: str, before: int, limit: int | None = None, *,
+                         whatever: bool = False) -> OldPage | None:
+        sent = mirror.sent_from_app(self._bot._store, thread_id)
+
+        def look(before: int) -> _Read:
+            batch = older_store.batch(int(thread_id), before, _OLDER_READ, limit=limit, whatever=whatever)
+            if batch is None:
+                raise _NoCopy
+            messages = [older_form.message(m) for m in batch.messages]
+            return _Read(messages, batch.me, sent | {str(m.id): m.sent for m in messages if m.sent},
+                         frozenset(m.id for m in batch.messages if m.purged))
+
+        async def read(before: int) -> _Read:
+            return await asyncio.to_thread(look, before)
+
+        try:
+            return await self._look_back(read, before)
+        except _NoCopy:
+            return None
+
+    async def _look_back(self, read: Callable[[int], Awaitable[_Read]], before: int) -> OldPage:
+        """The page before this id, for Discord and for the copy. ``read`` gives up to
+        ``_OLDER_READ`` messages before an id, newest first."""
+        page = OldPage((), before)
         for _ in range(_OLDER_ROUNDS):
-            try:
-                read = [m async for m in channel.history(limit=_OLDER_READ, before=discord.Object(id=before))]
-            except discord.NotFound:
-                return OldPage()
+            got = await read(before)
             # The filter goes over every text, so not on the loop.
-            found = await asyncio.to_thread(
-                older.read, read[::-1], me=self._bot.user.id, is_owner=self._bot._is_owner, from_app=from_app)
-            more = read[-1].id if len(read) == _OLDER_READ else None
-            if len(found) > _OLDER_SHOWN:
-                found = found[-_OLDER_SHOWN:]
-                more = int(found[0].id)
-            if found or more is None:
-                return OldPage(tuple(found), more)
-            before = more  # nothing but status cards: look further
-        return OldPage((), before)
+            page = await asyncio.to_thread(
+                older.page, got.messages[::-1], more=len(got.messages) == _OLDER_READ, me=got.me,
+                is_owner=self._bot._is_owner, from_app=got.from_app, purged=got.purged)
+            if page.messages or page.cursor is None:
+                break
+            before = page.cursor    # nothing but status cards: look further
+        return page
 
     async def older_picture(self, thread_id: str, message_id: str, at: int) -> bytes | None:
         """See ``Inbox``. Only a message from before the log gets here."""
+        if int(message_id) in await asyncio.to_thread(older_store.purged, int(thread_id)):
+            return None
         channel: Any = self._bot.get_partial_messageable(int(thread_id))
         try:
             message = await channel.fetch_message(int(message_id))

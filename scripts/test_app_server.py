@@ -134,6 +134,7 @@ from bot.engine.directives import choices  # noqa: E402
 from bot.platform.modes import EFFORT_DISPLAY, MODE_DISPLAY  # noqa: E402
 from bot.store import event_log  # noqa: E402
 from bot.store import history as history_mod  # noqa: E402
+from bot.store import older_store  # noqa: E402
 from bot.store.records import DeployState  # noqa: E402
 
 ANSWERS = ROOT / "app" / "contract" / "server-answers.json"
@@ -1869,6 +1870,30 @@ async def test_older() -> None:
                 check((await phone.get(f"threads/{only}/older?before={before}"))[0] == 400, f"`before` is a number: {before[:4]}")
             check(len(inbox.asked_older) == asked, "and Discord hears nothing of it")
 
+            print("\n  Out of the bot's own copy")
+            inbox.asked_older.clear()
+            _, from_discord = await phone.get(f"threads/{only}/older")
+            inbox.copied |= {only, start}
+            asked, inbox.old_secs = len(inbox.asked_older), 5.0
+            with patched(older_mod, READ_SECS=0.05):    # two that wait for Discord
+                slow = [asyncio.create_task(phone.get(f"threads/{t['parent']}/older")) for _ in range(2)]
+                got = await phone.get(f"threads/{only}/older")
+                await asyncio.gather(*slow)
+            inbox.old_secs = 0.0
+            check(got == (200, from_discord) and [a for a in inbox.asked_older if a[0] != t["parent"]] == [(only, 2**63 - 1)] * asked,
+                  "the same answer, and Discord is not asked", inbox.asked_older)
+            check((only, 2**63 - 1, None) in inbox.asked_copy, "a session with nothing in the log has no end there", inbox.asked_copy)
+            _, page = await phone.get(f"threads/{start}/older?before={2**62}")
+            check(len(page["messages"]) == 3 and inbox.asked_copy[-1] == (start, limit, limit), "one that went on: up to where the log begins", inbox.asked_copy[-1])
+            seen, asked = len(SEEN), len(inbox.asked_older)
+            with patched(inbox, copy_broken=True):
+                got = await phone.get(f"threads/{only}/older")
+            check(got == (200, from_discord) and len(inbox.asked_older) == asked + 1, "a fault in it, and Discord is asked", got[0])
+            check("ValueError" in " ".join(SEEN[seen:]) and only not in " ".join(SEEN[seen:]), "with a line in the log, without which one")
+            with patched(inbox, discord_down=True):
+                check((await phone.get(f"threads/{only}/older"))[0] == 200, "and Discord may be down")
+            inbox.copied.clear()
+
             print("\n  When Discord cannot be asked")
             seen = len(SEEN)
             with patched(inbox, discord_down=True):
@@ -1920,6 +1945,10 @@ async def test_older() -> None:
             check((await ask(start, photo, 2))[0] == 410, "what is no picture is not passed on")
             with patched(inbox, discord_down=True):
                 check((await ask(start, photo, 3))[0] == 503, "Discord is down: later, perhaps")
+
+            asked = len(inbox.asked)
+            with patched(older_store, purged=lambda tid: {int(photo)} if str(tid) == start else set()):
+                check((await ask(start, photo, 4))[0] == 404 and len(inbox.asked) == asked, "one that was taken out of the copy is not given")
 
             check(rows(s, "SELECT COUNT(*) FROM events") == events, "none of this is put in the log")
 
@@ -4113,7 +4142,8 @@ async def test_service() -> None:
                 check(await until(lambda: is_open(server)), "and the phone gets in again when it is repaired")
 
         print("\nA slow look at the build")
-        with patched(service, OPEN_WAIT_SECS=0.2):
+        # Long enough to open the port on a busy machine, and shorter than the look.
+        with patched(service, OPEN_WAIT_SECS=1.5):
             async with serving(s) as server:
                 calls, look = [], server._builds.is_current
 
@@ -4121,7 +4151,7 @@ async def test_service() -> None:
                     # The first is for /app pair itself, the second when the port opens.
                     calls.append(1)
                     if len(calls) == 2:
-                        time.sleep(0.8)
+                        time.sleep(2.5)
                     return look()
 
                 server._builds.is_current = slowly

@@ -2,10 +2,11 @@
 id = "2026-12-28-older-conversations-are-read-from-discord-and"
 title = "Older conversations are read from Discord and not copied into the event log"
 date = "2026-12-28"
-status = "stands"
+status = "superseded"
 question = "Should the messages from before the event log be imported into it, so the own app has them?"
 kind = "decision"
 verdict = "No. The log has one growing id and is append-only, so imported messages would get the newest ids and stand after everything else. The app asks for older pages when a session is opened, the bot reads them in Discord, and nothing of them is kept. A copy belongs to the step in which Discord is left."
+superseded_by = ["2026-12-31-the-older-conversations-are-copied-once-into-a"]
 +++
 The event log was added on 2026-12-22. Every session from before that was empty in
 the own app, or began in the middle, with a way to Discord as the only answer.

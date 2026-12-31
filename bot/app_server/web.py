@@ -854,7 +854,7 @@ class Api:
         return tid, event, at
 
     async def older(self, request: web.Request) -> web.Response:
-        """A page of what was said before the log, read from Discord right now."""
+        """A page of what was said before the log, from the bot's copy or from Discord."""
         tid = request.match_info["id"]
         before = _whole(request.query, "before", low=1, high=2**63 - 1)
         if not await self._source.ask(lambda world: world.has_thread(tid)):

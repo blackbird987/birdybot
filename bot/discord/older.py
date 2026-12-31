@@ -1,4 +1,7 @@
-"""What was said in a thread before the event log was there, read from Discord.
+"""What was said in a thread before the event log was there, as the app shows it.
+
+It takes messages of Discord, or the same out of the bot's own copy
+(``older_form.message``), and the rules are the same for both.
 
 Who wrote a message goes by the id of its author, and by the ids the inbox
 stored for what the owner sent from the app (``mirror.sent_from_app``). How a
@@ -6,19 +9,20 @@ message looks only tells the bot's own messages apart from each other: an
 answer, a note, or a status card that nobody needs to read back. A session can
 write any text it likes, so looks never make something the owner's words.
 
-Design note: ``docs/design/app-server.md``.
+Design notes: ``docs/design/app-server.md``, ``docs/design/older-copy.md``.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from bisect import bisect_left
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
 import discord
 
-from bot.app_server.inbox import OldMessage, OldPicture
+from bot.app_server.inbox import OldMessage, OldPage, OldPicture
 from bot.discord import mirror
 from bot.pictures import KINDS
 from bot.platform.modes import MODE_DISPLAY
@@ -27,6 +31,8 @@ from bot.store import picture_store
 
 # Longer than anything Discord takes in one message, embeds included.
 MAX_CHARS = 12_000
+# How many the app gets at once. More only when one long text would be cut otherwise.
+SHOWN = 50
 
 _WRITTEN = frozenset({discord.MessageType.default, discord.MessageType.reply})
 # What a run says about itself while it works, and what is left of that after.
@@ -96,8 +102,27 @@ def _ends_answer(message: Any) -> bool:
 
 def _runs_on(message: Any, following: Any) -> bool:
     """Whether the second one is where a long text went on."""
-    first_line = following.content.partition("\n")[0]
-    return len(message.content) + len(first_line) >= _FULL
+    return _lengths(message)[0] + _lengths(following)[1] >= _FULL
+
+
+def _lengths(message: Any) -> tuple[int, int]:
+    """Of the text and of its first line, as they were sent. A stored message has
+    them with it when a key was taken out, since that makes a text shorter."""
+    kept = getattr(message, "lengths", None)
+    return kept or (len(message.content), len(message.content.partition("\n")[0]))
+
+
+def _together(first: Any, second: Any, mine: Callable[[Any], bool]) -> bool:
+    """Whether what the second one is can only be told next to the first: it
+    comes right after the card of a run, or goes on with a long text."""
+    if not (mine(first) and _plain(second, mine)):
+        return False
+    return any(map(_is_status, cards(first))) or (
+        _plain(first, mine) and not _ends_answer(first) and _runs_on(first, second))
+
+
+def _plain(message: Any, mine: Callable[[Any], bool]) -> bool:
+    return bool(mine(message) and message.content and not cards(message))
 
 
 def _answers(messages: Sequence[Any], mine: Callable[[Any], bool]) -> set[int]:
@@ -106,22 +131,22 @@ def _answers(messages: Sequence[Any], mine: Callable[[Any], bool]) -> set[int]:
     An answer comes right after the card of its run and ends with the line of
     run facts, or with the buttons of a result. Older ones have neither, so for
     those the place after the card has to do.
+
+    What a message is may depend on another one only where ``_together`` says so.
+    ``page`` cuts by that.
     """
     found: set[int] = set()
     for i, message in enumerate(messages):
-        if not mine(message) or not message.content or cards(message):
+        if not _plain(message, mine):
             continue
-        before = messages[i - 1] if i else None
         if _ends_answer(message):
             found.add(message.id)
-            while before is not None and mine(before) and before.content and not cards(before) and (
-                    before.id not in found and _runs_on(before, messages[i])):
-                found.add(before.id)
+            while i and messages[i - 1].id not in found and _plain(messages[i - 1], mine) and (
+                    _together(messages[i - 1], messages[i], mine)):
                 i -= 1
-                before = messages[i - 1] if i else None
-        elif before is not None and mine(before) and (
-                any(map(_is_status, cards(before)))
-                or (before.id in found and not _ends_answer(before) and _runs_on(before, message))):
+                found.add(messages[i].id)
+        elif i and _together(messages[i - 1], message, mine) and (
+                messages[i - 1].id in found or not _plain(messages[i - 1], mine)):
             found.add(message.id)
     return found
 
@@ -139,13 +164,16 @@ def _clean(text: str) -> str:
     return redact_secrets(text.strip())[:MAX_CHARS]
 
 
+def _mine(me: int, from_app: Mapping[str, str]) -> Callable[[Any], bool]:
+    def mine(message: Any) -> bool:
+        return (message.author.id == me and message.type in _WRITTEN and str(message.id) not in from_app)
+    return mine
+
+
 def read(messages: Sequence[Any], *, me: int, is_owner: Callable[[int], bool],
          from_app: Mapping[str, str]) -> list[OldMessage]:
     """The messages worth showing, in the order they came in (oldest first)."""
-
-    def mine(message: Any) -> bool:
-        return (message.author.id == me and message.type in _WRITTEN and str(message.id) not in from_app)
-
+    mine = _mine(me, from_app)
     answers = _answers(messages, mine)
     found = []
     for message in messages:
@@ -173,3 +201,36 @@ def read(messages: Sequence[Any], *, me: int, is_owner: Callable[[int], bool],
         if text or pictures:
             found.append(OldMessage(str(message.id), message.created_at.timestamp(), who, text, pictures))
     return found
+
+
+def page(messages: Sequence[Any], *, more: bool, me: int, is_owner: Callable[[int], bool],
+         from_app: Mapping[str, str], purged: Collection[int] = ()) -> OldPage:
+    """The end of what was read (oldest first), cut where nothing is cut through.
+
+    ``more``: there are messages before these. What the first one is can't be
+    told then, because the one before it was not read, so the page begins later.
+    The cursor is where the page begins, so the next one ends right before it. It
+    always goes down, and is None only when nothing comes before.
+    """
+    if not messages:
+        return OldPage()
+    left = [m for m in messages if m.id not in purged]
+    if not left:
+        return OldPage((), messages[0].id if more else None)
+    mine = _mine(me, from_app)
+    shown = read(left, me=me, is_owner=is_owner, from_app=from_app)
+    clean = [i for i in range(1, len(left)) if not _together(left[i - 1], left[i], mine)]
+    if not more:
+        clean.insert(0, 0)
+    ids = [int(m.id) for m in shown]    # in the order they came in, so they only go up
+
+    def count(at: int) -> int:
+        return len(ids) - bisect_left(ids, left[at].id)
+
+    # The oldest place that keeps it short. Else the next one before that, and with
+    # one text longer than all that was read there is no such place.
+    start = next((i for i in clean if 0 < count(i) <= SHOWN), None)
+    if start is None:
+        start = next((i for i in reversed(clean) if count(i)), clean[0] if clean else 0)
+    found = tuple(shown[len(ids) - count(start):])
+    return OldPage(found, left[start].id if more or start else None)
