@@ -1,14 +1,16 @@
-import { createContext, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
-  AccountsResponse, ArchivePage, BotSettings, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse, OlderResponse,
-  ProjectFolders, RepoResponse, ThreadRequest, ThreadResponse,
+  AccountsResponse, ArchivePage, BotSettings, DevicesResponse, FamilyPage, FamilyRequest, HomeResponse, LatestResponse, LivePageResponse, LiveRowResponse,
+  OlderRequest, OlderResponse, ProjectFolders, RepoResponse, ThreadRequest, ThreadResponse,
 } from "../../contract";
 import { foldThread, settleRuns, type ViewItem } from "./fold";
-import { olderItems } from "./older";
 import { useKept, usePageMemory } from "./pages";
+import {
+  above, below, goesBackTo, joined, oldItems, type OldPart, type Piece, pieceItems, pieceOfLog, pieceOfOld, touches, withLog, withOld, withOlder,
+} from "./piece";
 import { withoutWaiting } from "./queue";
 import { awayBy, noteAway } from "./reach";
-import type { PicturePlace, RowPlace, Sample } from "./router";
+import type { PicturePlace, Place, RowPlace, Sample } from "./router";
 
 /** Everything the screens ask for. `now` is here so sample data can hold it still. */
 export interface AppData {
@@ -30,8 +32,8 @@ export interface AppData {
   family(parentId: string, request: FamilyRequest): Promise<FamilyPage | null>;
   /** Null when there is no such thread. */
   thread(id: string, request: ThreadRequest): Promise<ThreadResponse | null>;
-  /** What was said before the log, up to `before` or its end. Null when there is no such thread. */
-  older(id: string, before: string | null): Promise<OlderResponse | null>;
+  /** What was said before the log: the last of it, or the page asked for. Null when there is no such thread. */
+  older(id: string, request: OlderRequest): Promise<OlderResponse | null>;
   /** Rejects with what is wrong when it can't be had, see lib/gallery.ts. */
   picture(threadId: string, place: PicturePlace): Promise<Blob>;
   /** A file the bot sent, by its place in `files`. Rejects like `picture`. */
@@ -262,9 +264,18 @@ export interface ThreadView extends Omit<ThreadResponse, "events"> {
   before: Before;
   /** Asks for the newest right now, for when something was sent. */
   refresh(): void;
+  /**
+   * This is a piece of the conversation, away from its newest: how the session is now,
+   * and the pages under what is here. Null when it goes on up to now.
+   */
+  piece: { state: string; below: Before } | null;
+  /** It did not open at the place in its address, but at its newest. */
+  lost: Lost | null;
+  /** Tries that place once more. */
+  again(): void;
 }
 
-/** Pages above what is here: from the log, and then from before it. */
+/** Pages above what is here, from the log and then from before it, or under it. */
 export interface Before {
   /** Whether there can be any. */
   more: boolean;
@@ -291,20 +302,152 @@ export function mergeNewest(old: ThreadResponse | null, fresh: ThreadResponse | 
     ...fresh,
     events: [...old.events.slice(0, at), ...fresh.events],
     has_earlier: old.has_earlier,
+    older_here: old.older_here ?? false,
     linked: { ...old.linked, ...fresh.linked },
   };
 }
 
-/** The newest page of a thread, folded, growing upwards on request. Where the log has nothing, by itself. */
-export function useThread(id: string): Loaded<ThreadView | null> {
+/** Why a thread did not open at the place in its address: that is gone, this bot can't, or it did not work now. */
+export type Lost = "gone" | "unable" | "failed";
+/** The piece of a thread around the place in its address. As text: it is part of the conversation now, or why there is none. */
+type Held = Piece | "joined" | "left" | Lost | null;
+
+const isLost = (held: Held): held is Lost => held === "gone" || held === "unable" || held === "failed";
+
+/** Whether the newest was in sight the last time, see `useNewest`. */
+export const AT_NEWEST = "at newest";
+
+interface HeldPiece {
+  /** What is on the screen in place of the newest page. Null while it still comes. */
+  piece: Piece | null;
+  lost: Lost | null;
+  again(): void;
+  above: Before;
+  below: Before;
+}
+
+/**
+ * What is around `at`, held apart from the newest page until the two touch: a gap
+ * would not show, and an old turn would look like what goes on now. Then it goes on
+ * top of that page with `join`, and from there on this is the ordinary conversation.
+ */
+function usePiece(
+  id: string,
+  at: Place | null,
+  page: ThreadResponse | null,
+  [held, setHeld]: [Held, (held: Held) => void],
+  join: (piece: Piece) => void,
+): HeldPiece {
   const data = useData();
-  const load = useCallback(() => data.thread(id, { limit: PAGE }), [data, id]);
+  const { kept, scroll } = usePageMemory();
+  const now = useRef(held);
+  const hold = useCallback((next: Held) => {
+    now.current = next;
+    setHeld(next);
+  }, [setHeld]);
+  const [states, setStates] = useState<{ above: Before["state"]; below: Before["state"] }>({ above: "idle", below: "idle" });
+  const busy = useRef({ above: false, below: false });
+  /** Counts the pieces: what was asked for another one is not for this one. */
+  const nth = useRef(0);
+
+  const wanted = at !== null && held === null;
+  const read = page?.latest_id ?? null;
+  const known = useRef(read);
+  useEffect(() => {
+    known.current = read;
+  }, [read]);
+  useEffect(() => {
+    if (!wanted) return;
+    const mine = ++nth.current;
+    const answer = typeof at === "number"
+      ? data.thread(id, { around: at, apart: true, limit: PAGE }).then((found) => (found ? (pieceOfLog(found) ?? "unable") : "gone"))
+      : data.older(id, { around: at }).then((found) => (found ? (pieceOfOld(found, known.current ?? 0) ?? "unable") : "gone"));
+    answer.catch(() => "failed" as const).then((next) => {
+      if (mine === nth.current) hold(next);
+    });
+    return () => {
+      nth.current++;
+    };
+  }, [data, id, at, wanted, hold]);
+
+  const piece = held !== null && typeof held === "object" ? held : null;
+  const together = piece !== null && page !== null && touches(piece, page);
+  /** Text was taken out of the log since, and it can still be in here. */
+  const stale = piece !== null && (page?.events.some((event) => event.kind === "removed" && event.id > piece.read) ?? false);
+  /** So much came in at once that the page begins after the place, see `mergeNewest`. */
+  const adrift = held === "joined" && at !== null && page !== null && !goesBackTo(at, page);
+  // Before anything of it is drawn, and before `useNewest` looks at what is.
+  useLayoutEffect(() => {
+    if (stale || (adrift && kept.get(AT_NEWEST) !== true)) {
+      scroll.clear();
+      hold(null);
+    } else if (adrift) hold("left");
+    else if (together) {
+      join(piece);
+      hold("joined");
+    }
+  }, [stale, adrift, together, piece, join, hold, kept, scroll]);
+
+  const logged = page !== null && page.log_started_at !== null;
+  const more = useCallback(async (end: "above" | "below") => {
+    const start = now.current;
+    if (start === null || typeof start !== "object" || busy.current[end]) return;
+    const ask = end === "above" ? above(start, logged) : below(start);
+    if (!ask) return;
+    const mine = nth.current;
+    const say = (state: Before["state"]) => setStates((was) => ({ ...was, [end]: state }));
+    busy.current[end] = true;
+    say("loading");
+    const none = () => Promise.reject(new Error("The thread is gone"));
+    try {
+      const grow = ask.log
+        ? await data.thread(id, { ...ask.log, apart: true, limit: PAGE }).then((found) => found ? (to: Piece) => withLog(to, found, end) : none())
+        : await data.older(id, ask.old).then((found) => found ? (to: Piece) => withOld(to, found, end) : none());
+      // The other end can have grown in the meantime.
+      const here = now.current;
+      if (mine === nth.current && here !== null && typeof here === "object") hold(grow(here));
+      say("idle");
+    } catch {
+      say("failed");
+    }
+    busy.current[end] = false;
+  }, [data, id, logged, hold]);
+
+  const again = useCallback(() => {
+    scroll.clear();
+    hold(null);
+  }, [hold, scroll]);
+  return useMemo(() => ({
+    piece,
+    lost: isLost(held) ? held : null,
+    again,
+    above: { more: piece !== null && above(piece, logged) !== null, state: states.above, load: () => void more("above") },
+    below: { more: piece !== null && !together, state: states.below, load: () => void more("below") },
+  }), [piece, held, again, logged, together, states, more]);
+}
+
+/**
+ * The newest page of a thread, folded, growing upwards on request. Where the log has
+ * nothing, by itself, and so does the first page from before it when the bot has that.
+ * With `at`, first what is around that place, see `usePiece`.
+ */
+export function useThread(id: string, at: Place | null = null): Loaded<ThreadView | null> {
+  const data = useData();
+  const holding = useKept<Held>("piece", null);
+  /** The newest page is not on the screen, and only says how the thread is now. */
+  const apart = at !== null && (holding[0] === null || typeof holding[0] === "object");
+  const load = useCallback(() => data.thread(id, apart ? { apart, limit: PAGE } : { limit: PAGE }), [data, id, apart]);
   const [loaded, change, refresh] = usePage("thread", load, data.every?.thread ?? null, mergeNewest);
 
   const page = loaded.state === "ready" ? loaded.value : null;
   const oldest = page?.events[0]?.id;
   const inLog = page?.has_earlier ?? false;
-  const [old, setOld] = useKept<OlderResponse | null>("older", null);
+  const [old, setOld] = useKept<OldPart | null>("older", null);
+  const join = useCallback((piece: Piece) => {
+    change((now) => now && joined(piece, now));
+    if (piece.old) setOld(piece.old);
+  }, [change, setOld]);
+  const { piece, lost, again, above: abovePiece, below: belowPiece } = usePiece(id, at, page, holding, join);
   const [state, setState] = useState<Before["state"]>("idle");
   const busy = useRef(false);
   const loadBefore = useCallback(async () => {
@@ -322,14 +465,15 @@ export function useThread(id: string): Loaded<ThreadView | null> {
                 ...now,
                 events: [...earlier.events, ...now.events],
                 has_earlier: earlier.has_earlier,
+                older_here: earlier.older_here ?? false,
                 linked: { ...earlier.linked, ...now.linked },
               }
             : now,
         );
       } else {
-        const older = await data.older(id, old?.cursor ?? null);
+        const older = await data.older(id, old?.cursor ? { before: old.cursor } : {});
         if (!older) throw new Error("The thread is gone");
-        setOld({ messages: [...older.messages, ...(old?.messages ?? [])], cursor: older.cursor });
+        setOld(old ? withOlder(old, older, "above") : { messages: older.messages, cursor: older.cursor, hole: older.hole ?? false });
       }
       setState("idle");
     } catch {
@@ -339,10 +483,13 @@ export function useThread(id: string): Loaded<ThreadView | null> {
   }, [data, id, inLog, oldest, change, old, setOld]);
   const more = page !== null && (inLog || (page.log_started_at !== null && (!old || old.cursor !== null)));
   // A page can come back empty with more before it: a long row of status cards.
-  const bare = more && oldest === undefined && !old?.messages.length && state === "idle";
+  const bare = oldest === undefined && !old?.messages.length;
+  // The first of what is from before the log costs nobody anything when the bot has it itself.
+  const near = !inLog && old === null && page?.older_here === true;
+  const alone = more && (bare || near) && !apart && state === "idle";
   useEffect(() => {
-    if (bare) void loadBefore();
-  }, [bare, loadBefore]);
+    if (alone) void loadBefore();
+  }, [alone, loadBefore]);
 
   const events = page?.events;
   const live = page?.live ?? null;
@@ -352,15 +499,29 @@ export function useThread(id: string): Loaded<ThreadView | null> {
     [events, live, waiting],
   );
   const items = useMemo(() => {
+    if (piece && page) return pieceItems(piece, page);
     if (inLog || !old) return logged;
     // What came in while the first page was read can be in both.
     const known = new Set(events?.map((event) => event.message_id));
-    return [...olderItems(old.messages.filter((message) => !known.has(message.id))), ...logged];
-  }, [inLog, old, events, logged]);
+    return [...oldItems({ ...old, messages: old.messages.filter((message) => !known.has(message.id)) }), ...logged];
+  }, [piece, page, inLog, old, events, logged]);
   return useMemo(() => {
-    if (loaded.state !== "ready") return loaded;
-    return { ...loaded, value: page && { ...page, items, before: { more, state, load: () => void loadBefore() }, refresh } };
-  }, [loaded, page, items, more, state, loadBefore, refresh]);
+    if (loaded.state !== "ready" || (page && apart && !piece)) return loaded.state === "ready" ? { state: "loading" } : loaded;
+    const shown = page && { ...page, items, refresh, lost, again };
+    if (!shown) return { ...loaded, value: null };
+    if (!piece) return { ...loaded, value: { ...shown, before: { more, state, load: () => void loadBefore() }, piece: null } };
+    return {
+      ...loaded,
+      value: {
+        ...shown,
+        // It is about what goes on now, and that is not here.
+        live: null, waiting: [], suggested: null,
+        linked: { ...piece.log?.linked, ...shown.linked },
+        before: abovePiece,
+        piece: { state: page.live?.state ?? page.thread.state, below: belowPiece },
+      },
+    };
+  }, [loaded, page, items, more, state, loadBefore, refresh, apart, piece, lost, again, abovePiece, belowPiece]);
 }
 
 /** A list that comes in pages. */

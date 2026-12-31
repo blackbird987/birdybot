@@ -1,8 +1,8 @@
 import { ChevronLeft, ChevronRight, ImageOff, X, ZoomIn, ZoomOut } from "lucide-react";
-import { type PointerEvent, type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
+import { type PointerEvent, type RefObject, use, useEffect, useEffectEvent, useRef, useState } from "react";
 import { type ContentItem, isContent, unfolded, type ViewItem } from "../lib/fold";
 import { captionOf, labelOf, type Shot, shotsOf, sourceOf } from "../lib/gallery";
-import { type PicturePlace, pictureHref, replaceAddress, threadHref } from "../lib/router";
+import { type PicturePlace, pictureHref, PlaceContext, replaceAddress, threadHref } from "../lib/router";
 import { CLOSER, type Frame, MAX_SCALE, move, type Point, type View, WHOLE, zoomTo } from "../lib/zoom";
 import { Loading, usePicture } from "./gallery";
 import { useOnTop } from "./sheet";
@@ -140,13 +140,14 @@ function Open({ threadId, item, shots, shot, close }: {
   shot: Shot;
   close: () => void;
 }) {
+  const at = use(PlaceContext);
   const stage = useRef<HTMLDivElement>(null);
   const image = useRef<HTMLImageElement>(null);
   const { got, again, unreadable } = usePicture(threadId, shot);
   const nr = shots.indexOf(shot);
   const turn = (by: 1 | -1) => {
     const next = shots[nr + by];
-    if (next) replaceAddress(pictureHref(threadId, next));
+    if (next) replaceAddress(pictureHref(threadId, next, at));
   };
   const { view, glide, zoomBy, moveBy, whole, handlers } = useZoom({
     of: `${shot.event}.${shot.at}`, stage, picture: image, turn,
@@ -240,7 +241,7 @@ function Open({ threadId, item, shots, shot, close }: {
 
 /** One picture of a thread over the whole screen. Which one is in the address, like with the family sheet. */
 export function Viewer({ threadId, items, place }: { threadId: string; items: readonly ViewItem[]; place: PicturePlace | null }) {
-  const { dialog, close, ...asks } = useOnTop(place !== null, threadHref(threadId));
+  const { dialog, close, ...asks } = useOnTop(place !== null, threadHref(threadId, use(PlaceContext)));
   // It can be of a message on an earlier page, and then there is only the picture.
   const item = unfolded(items).filter(isContent).find((e) => sourceOf(e) === place?.event);
   const shots = item ? shotsOf(item) : [];

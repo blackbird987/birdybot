@@ -1056,6 +1056,33 @@ From the copy it goes on in the log with `after=0`.
    (`older-copy.md`). After that Discord is asked, and when that fails the page says `hole` and
    the app draws a line that something can be missing.
 
+### Opening there in the app
+
+`#/thread/ID?at=EVENT` or `?at=old-MESSAGE` (`app/src/lib/router.ts`). Reading the piece is in
+`usePiece` (`app/src/lib/data.ts`), what goes together in `app/src/lib/piece.ts`, and where the page
+lands in `app/src/components/landing.tsx`. `app/src/place.test.tsx` holds these rules.
+
+1. **The address with a place is a page of its own**, with its own memory. So what the ordinary
+   page remembers never decides where this one opens, and the ordinary one goes to the newest.
+2. **Only the piece is drawn until it touches the newest.** The newest page is still asked for, for
+   the bar at the top, with `apart=1`. Until then there is no composer, nothing in it looks
+   like it is going on now, and nothing counts as seen. "To the newest" gives the ordinary address.
+3. **Touching is by what both pages hold**, never by a time. From there it is the ordinary
+   conversation, and nothing on the screen moves at that moment.
+4. **What is open follows from the place, not from a key that was kept.** The turn, the steps, a
+   long prompt, a quiet check and the part of a long answer that hold it are open.
+5. **The line is on the screen, not only the top of its message.** The words come from the page
+   that led there, in memory (`WORDS`) and never in the address. Without them, as after a
+   reload, the message is marked as a whole. Words are marked with the browser's own
+   highlights, so what React drew is not touched. The mark goes away by itself.
+6. **It moves once, when it lands.** After that nothing moves what is being read, as everywhere.
+7. **A place that can't be opened gives the newest, with one line that says why**: gone, a bot that
+   does not know places yet, or not loaded, with "Try again".
+
+**The first page from before the log comes by itself** when the thread's answer says `older_here`:
+the log's part is whole and the bot's own copy covers what comes before. Once, and nothing moves.
+Without that it would come from Discord, so then it keeps its tap.
+
 ## Pictures in a conversation: rules that must hold
 
 `GET /api/v1/threads/{id}/events/{event}/pictures/{at}`. The page of a thread says which

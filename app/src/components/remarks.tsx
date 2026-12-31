@@ -36,7 +36,8 @@ interface Remarking {
   pick(answer: number | null): void;
 }
 
-const RemarkingContext = createContext<Remarking | null>(null);
+/** Null: nothing here can be replied to. */
+export const RemarkingContext = createContext<Remarking | null>(null);
 export const useRemarking = (): Remarking | null => use(RemarkingContext);
 
 /** Around the messages of `to` and the bar under them. */
@@ -113,11 +114,11 @@ export function RemarksOn({ item, children }: { item: AnswerItem; children: (but
       },
     };
   }, [remarking, answer, on]);
-  if (!remarking || !pieces) return children(null);
+  // With and without, what is in it stays what it was: it can become possible while you read it.
   return (
     <PiecesContext value={pieces}>
       {children(
-        <Button
+        remarking && pieces && <Button
           variant="ghost"
           aria-pressed={pieces.picking}
           onClick={() => remarking.pick(pieces.picking ? null : answer)}

@@ -130,7 +130,7 @@ export const fixtureData: AppData = {
   accounts: async () => accounts,
   settings: async () => botSettings,
   folders: async () => projectFolders,
-  older: async (id, before) => older(id, before),
+  older: async (id, request) => older(id, request),
   async picture(threadId, { event, at }) {
     if (typeof event === "string") return sketch(olderPicture(threadId, event, at));
     const events = threads.find((t) => t.thread.id === threadId)?.events ?? [];
@@ -151,9 +151,12 @@ export const fixtureData: AppData = {
     if (!full) return null;
 
     const { limit = 100 } = request;
-    const { after, before } = { after: undefined, before: undefined, ...request };
+    const { after, before, around } = { after: undefined, before: undefined, around: undefined, ...request };
+    if (around !== undefined && !full.events.some((e) => e.id === around)) return null;
     const inRange = full.events.filter((e) => e.id > (after ?? 0) && e.id < (before ?? Infinity));
-    const events = after === undefined ? inRange.slice(-limit) : inRange.slice(0, limit);
+    const middle = Math.max(0, inRange.findIndex((e) => e.id === around) - Math.floor(limit / 2));
+    const events =
+      around !== undefined ? inRange.slice(middle, middle + limit) : after === undefined ? inRange.slice(-limit) : inRange.slice(0, limit);
     const first = events[0]?.id ?? before ?? Infinity;
     const last = events.at(-1)?.id ?? after ?? 0;
     return {
@@ -161,7 +164,8 @@ export const fixtureData: AppData = {
       family: familyOf(id),
       live_page: livePageCount(full.thread.repo ?? "") !== null,
       events,
-      next_after: after !== undefined && events.length === limit ? last : full.latest_id,
+      next_after: (after ?? around) !== undefined && full.events.some((e) => e.id > last) ? last : full.latest_id,
+      ...(around !== undefined && { around, later: full.events.filter((e) => e.id > last && events.some((on) => on.message_id === e.message_id)) }),
       has_more: full.events.some((e) => e.id > last && last > 0),
       has_earlier: full.events.some((e) => e.id < first),
     };

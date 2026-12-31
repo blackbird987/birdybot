@@ -22,6 +22,8 @@ interface MessageItem extends Item {
   body: string;
   /** Its own id when it is from before the log, see `lib/older.ts`. */
   old: string | null;
+  /** Of that one, every message it is made of. Empty for what is from the log. */
+  pieces: readonly string[];
   instanceId: string | null;
   edited: boolean;
   delivered: boolean;
@@ -212,6 +214,7 @@ export function foldThread(events: readonly ThreadEvent[]): ViewItem[] {
       ...base,
       body: event.body,
       old: null,
+      pieces: [],
       instanceId: event.instance_id,
       edited: false,
       delivered: sent.delivered !== false,

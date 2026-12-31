@@ -239,9 +239,10 @@ export function createClient(device: Device): { data: AppData; login: Login } {
       family: (parentId, { round, cursor }) =>
         get<FamilyPage>(`threads/${parentId}/family${query({ round: round === null ? "none" : round, cursor })}`),
       async thread(id, request) {
-        const { after, before, limit } = { after: undefined, before: undefined, ...request };
-        const newest = after === undefined && before === undefined;
-        const thread = await get<ThreadResponse>(`threads/${id}${query({ after, before, limit })}`, newest);
+        const { after, before, around, limit } = { after: undefined, before: undefined, around: undefined, ...request };
+        const newest = after === undefined && before === undefined && around === undefined;
+        const apart = request.apart ? 1 : undefined;
+        const thread = await get<ThreadResponse>(`threads/${id}${query({ after, before, around, apart, limit })}`, newest);
         if (!thread) return null;
         // The same, for a bot from before these.
         thread.actions.started ??= [];
@@ -249,7 +250,7 @@ export function createClient(device: Device): { data: AppData; login: Login } {
         thread.interrupt ??= null;
         return thread;
       },
-      older: (id, before) => get<OlderResponse>(`threads/${id}/older${query({ before })}`, false, false, OLDER_TIMEOUT),
+      older: (id, request) => get<OlderResponse>(`threads/${id}/older${query({ ...request })}`, false, false, OLDER_TIMEOUT),
       async picture(threadId, { event, at }) {
         // It never changes, so the browser may keep it for as long as the bot says.
         const from = typeof event === "string" ? `older/${event}` : `events/${event}/pictures`;

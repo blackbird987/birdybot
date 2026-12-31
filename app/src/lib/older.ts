@@ -20,15 +20,19 @@ const isPiece = (before: OlderMessage, next: OlderMessage): boolean =>
   && before.pictures.length === 0
   && next.at - before.at <= PIECES_SECS;
 
+interface Whole extends OlderMessage {
+  pieces: string[];
+}
+
 /** Long texts whole again. The last piece names them: only a page before this one can add to it. */
-function join(messages: readonly OlderMessage[]): OlderMessage[] {
-  const whole: OlderMessage[] = [];
+function join(messages: readonly OlderMessage[]): Whole[] {
+  const whole: Whole[] = [];
   let last: OlderMessage | null = null;
   for (const message of messages) {
     const start = whole.at(-1);
     if (start && last && isPiece(last, message)) {
-      whole[whole.length - 1] = { ...message, at: start.at, text: `${start.text}\n${message.text}` };
-    } else whole.push(message);
+      whole[whole.length - 1] = { ...message, at: start.at, text: `${start.text}\n${message.text}`, pieces: [...start.pieces, message.id] };
+    } else whole.push({ ...message, pieces: [message.id] });
     last = message;
   }
   return whole;
@@ -40,9 +44,9 @@ const isLong = (text: string): boolean => text.length > LONG || text.split("\n")
 export function olderItems(messages: readonly OlderMessage[]): ViewItem[] {
   const whole = join(messages);
   return whole.flatMap((message, n): ViewItem[] => {
-    const { id, at: ts, from, text: body, pictures } = message;
+    const { id, at: ts, from, text: body, pictures, pieces } = message;
     const base = {
-      key: `old:${id}`, id: 0, ts, body, old: id, instanceId: null, edited: false, delivered: true, sendError: null,
+      key: `old:${id}`, id: 0, ts, body, old: id, pieces, instanceId: null, edited: false, delivered: true, sendError: null,
       buttons: [], buttonsOpen: false,
     };
     const said = (actor: SaidItem["actor"], automated: boolean): SaidItem => ({

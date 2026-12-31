@@ -5,7 +5,10 @@
 ### Added
 - **The bot can find back what was said**, in every session and also from before the event log: half a word, without accents, in any order. It keeps an index of its own (`data/search.db`) that it makes itself when the app is on. The app gets a screen for it.
 
+- **A session can open at something that was said**, also far back in it. It says that you are reading older messages, with "To the newest" to go back. Scroll down and it goes on until it is the ordinary conversation again.
+
 ### Changed
+- The first page from before the event log comes without a tap when the bot has it itself. What has to come from Discord still waits for one.
 - An old conversation that went on after it was copied still opens from the bot's own copy in the app, without Discord.
 
 ## v0.102.80, Old conversations in the bot's own copy (2026-12-31)

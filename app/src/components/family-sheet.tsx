@@ -1,6 +1,6 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, use, useState } from "react";
 import type { FamilySummary, ThreadSummary } from "../../contract";
-import { threadHref } from "../lib/router";
+import { PlaceContext, threadHref } from "../lib/router";
 import { familyRounds, familyText, roundIn } from "../lib/sessions";
 import { Members } from "./family";
 import { IN_SHEET } from "./links";
@@ -55,7 +55,7 @@ function FamilyList({ family, thread }: { family: FamilySummary; thread: ThreadS
 
 /** Everything the family of a thread holds, on top of that thread. */
 export function FamilySheet({ family, thread, open }: { family: FamilySummary; thread: ThreadSummary; open: boolean }) {
-  const onTop = useOnTop(open, threadHref(thread.id));
+  const onTop = useOnTop(open, threadHref(thread.id, use(PlaceContext)));
   // It stays while it slides away, and is not there before it was asked for.
   const [filled, setFilled] = useState(open);
   if (open && !filled) setFilled(true);

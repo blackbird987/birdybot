@@ -3,7 +3,7 @@ import { createContext, type CSSProperties, type RefObject, use, useEffect, useR
 import { useData } from "../lib/data";
 import type { ContentItem } from "../lib/fold";
 import { labelOf, type NotThere, type Shot, shotsOf, UNREADABLE, whyNotThere } from "../lib/gallery";
-import { type PicturePlace, pictureHref } from "../lib/router";
+import { PlaceContext, type PicturePlace, pictureHref } from "../lib/router";
 import { cn } from "../lib/utils";
 
 /*
@@ -88,7 +88,7 @@ function Tile({ threadId, shot, label, alone }: { threadId: string; shot: Shot; 
   return (
     <a
       ref={link}
-      href={pictureHref(threadId, shot)}
+      href={pictureHref(threadId, shot, use(PlaceContext))}
       aria-label={lost ? `${label}. ${lost.why}` : label}
       onClick={() => lost && !lost.gone && again()}
       style={alone ? roomFor(shot) : undefined}

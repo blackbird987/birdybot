@@ -39,7 +39,7 @@ function screenOf(route: Route): ReactNode {
     case "new":
       return <NewScreen name={route.name} />;
     case "thread":
-      return <ThreadScreen id={route.id} family={route.family} picture={route.picture} />;
+      return <ThreadScreen id={route.id} at={route.at} family={route.family} picture={route.picture} />;
     case "devices":
       return <DevicesScreen />;
     case "accounts":
