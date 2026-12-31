@@ -174,8 +174,8 @@ each row in the table exactly one of:
 - `contradicted`: the rule conflicts with another active instruction, or with \
 what the harness actually does at runtime. EDIT CANDIDATE.
 - `disobeyed`: the rule is correct and is simply not being followed. REPORT \
-ONLY. Never propose editing, weakening or deleting it. (Over-long responses \
-violate a mobile-readability rule; the rule is right.)
+ONLY. Never propose editing, weakening or deleting it. (A long answer \
+without headings breaks a rule about reading on a phone; the rule is right.)
 - `obsolete`: it fires so rarely that the prompt real estate spent on it is \
 not paying for itself. EDIT CANDIDATE, and the proposal must SHRINK the block, \
 not rewrite it.

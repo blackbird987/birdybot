@@ -70,6 +70,11 @@ Four more things that must not drift:
   to keep showing what was actually recorded, or an old session becomes
   unexplainable. `attribute_flag` degrades to `"unattributed"` for a retired
   category rather than naming an owner block that no longer has a check.
+- **One check out of a live category is retired by how its message begins**
+  (`_RETIRED_MESSAGES`). "Over-long response" counted characters against a target of
+  1,200 that the prompt no longer has since 2026-12-31. `_check_form` took its place:
+  from 2,500 characters it asks whether the first lines stand on their own and
+  whether there are headings to fold under, and says nothing about the length.
 - **The weekly gate is a persisted clock, stamped before the run.**
   `should_run_now` takes the stored timestamp, not a tick counter: a reboot
   resets a counter, which would either fire on every restart or skip the week

@@ -91,19 +91,23 @@ check("its regexes are gone too",
       not hasattr(eval_mod, "_READ_CMD_RE") and not hasattr(eval_mod, "_SEARCH_CMD_RE"))
 check("tool_hygiene is marked retired", eval_mod.is_retired_flag("tool_hygiene"))
 check("a live category is not", not eval_mod.is_retired_flag("efficiency"))
+check("one retired check out of a live category is told by its message",
+      eval_mod.is_retired_flag("constraint_violation", "Over-long response (9,000 chars), mobile target is ~1200")
+      and not eval_mod.is_retired_flag("constraint_violation", "Long answer has no headings to fold under"))
 
 # Five sessions, each carrying a mountain of retired flags and one real one.
 for n in range(5):
     write_eval(f"q-{n:03d}", [("tool_hygiene", "Bash used for search")] * 40
-               + [("constraint_violation", "Over-long response (5,000 chars)")])
+               + [("constraint_violation", "Over-long response (5,000 chars)"),
+                  ("constraint_violation", "Long answer has no headings to fold under")])
 
 digest = eval_mod.build_digest(days=7, min_count=3)
 messages = [r.message for r in digest.rows]
 check("the digest reads all five sessions", digest.sessions == 5, str(digest.sessions))
 check("no retired flag reaches the digest",
-      not any("Bash used" in m for m in messages), str(messages))
+      not any("Bash used" in m or "Over-long" in m for m in messages), str(messages))
 check("the real finding survives",
-      any("Over-long response" in m for m in messages), str(messages))
+      any("Long answer" in m for m in messages), str(messages))
 check("attribution no longer claims an owner for the retired category",
       eval_mod.attribute_flag("tool_hygiene", "Bash used for search") == "unattributed")
 

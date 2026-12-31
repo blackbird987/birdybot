@@ -8,6 +8,8 @@
 - **Code has colours in the app,** and a session named in an answer is a link that opens it.
 
 ### Changed
+- **Sessions write for the app now, not only for Discord.** The first lines hold the answer and the rest goes under short headings. There is no number of characters to stay under any more, and tables, a list inside a list and marked blocks are allowed.
+- The check on long answers looks at how they are built (do the first lines stand on their own, are there headings) instead of at how long they are.
 - **Discord's copy of an answer splits between two parts, not through one.** A table, a point with what stands under it, a quote and a code block stay whole when they fit in one message. A code block that is cut keeps its colours. The short card and Expand follow the same rule.
 - **Marked blocks and deep headings read well in Discord.** A result, a warning and a decision for you start with that word in bold. A table that is too wide becomes points without dashes.
 

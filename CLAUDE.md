@@ -142,7 +142,7 @@ invariants ("must not drift") that the harnesses do not fully pin down, and
 the incident that made each one necessary. They are not loaded automatically.
 
 - **Instance registry** (`docs/design/instance-registry.md`): `scripts/instances.py`, read-only, how spawned children are joined back through the thread, what a child still has to come, lag and pruning. `scripts/test_instances.py`
-- **Copy-paste blocks** (`docs/design/copy-paste-blocks.md`): `WORKING_CONTEXT` formatting rule, `eval._check_copy_block_wrapping`; nothing unwraps fences on the way out. `scripts/test_copy_block_wrapping.py`
+- **Copy-paste blocks** (`docs/design/copy-paste-blocks.md`): `WORKING_CONTEXT` formatting rule, `eval._check_copy_block_wrapping`, `eval._check_form` (how a long answer is built, never how long it is); nothing unwraps fences on the way out. `scripts/test_copy_block_wrapping.py`
 - **Control Room blurb** (`docs/design/control-room-description.md`): `bot/engine/repo_desc.py`, `/repo desc`, `.claude/repo.json`; stat-only cache signature, first prose paragraph of CLAUDE.md is this repo's blurb. `scripts/test_repo_desc.py`
 - **TL;DR** (`docs/design/tldr.md`): `steps.on_tldr`, `config.TLDR_PROMPT`, `InstanceOrigin.TLDR`; resumes, read-only, no own button row, leaves the source card's buttons, no directives. `scripts/test_tldr.py`
 - **Repo hide** (`docs/design/repo-hide.md`): `/repo hide|unhide`, `forums._move_repo_forum`, `wake_repo_if_dormant`, `list_active_repos`; moved not permission-hidden, `list_repos()` stays unfiltered, hidden repos stay in the prompt's repo catalog. `scripts/test_repo_hide.py`, `scripts/test_repo_catalog.py`

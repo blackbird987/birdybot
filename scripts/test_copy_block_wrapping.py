@@ -17,7 +17,7 @@ Discord API showed the newlines were in the *content*: the session had wrapped
 it itself, to "fit the phone", and the user had to strip every one by hand
 after pasting.
 
-The fix is a rule in ``WORKING_CONTEXT``'s Discord Formatting block. Rules
+The fix is a rule in ``WORKING_CONTEXT``'s Formatting block. Rules
 drift silently, so ``eval._check_copy_block_wrapping`` reports the drift and
 ``attribute_flag`` points ``/evals`` at the block that was supposed to prevent
 it. Nothing unwraps fences on the way out, deliberately: a mechanical unwrap
@@ -31,7 +31,9 @@ Asserted here:
     tagged fence, a block of shell commands whose lines all start lowercase,
     an ASCII table, a bullet list of genuinely short lines
   * the flag is attributed to WORKING_CONTEXT and does not steal the
-    over-long/mobile rules' messages, whose order is load-bearing
+    long-answer/mobile rules' messages, whose order is load-bearing
+  * a long answer is judged by its form (the first lines stand on their own,
+    headings after them) and never by its length alone
 """
 
 from __future__ import annotations
@@ -204,11 +206,10 @@ print("\nAttribution")
 if hit:
     owner = ev.attribute_flag(hit[0].category, hit[0].message)
     check("flag is attributed to WORKING_CONTEXT", owner == "WORKING_CONTEXT", owner)
-    # Order is load-bearing in _ATTRIBUTION: this rule sits above over-long,
+    # Order is load-bearing in _ATTRIBUTION: this rule sits above long answer,
     # which sits above the generic "mobile" rule. None may shadow another.
-    check("it does not swallow the over-long message",
-          ev.attribute_flag("constraint_violation",
-                            "Over-long response (9,000 chars) — mobile target is ~1200")
+    check("it does not swallow the long-answer message",
+          ev.attribute_flag("constraint_violation", "Long answer has no headings to fold under")
           == "CHAT_APP_CONSTRAINT")
     check("it does not swallow the mobile message",
           ev.attribute_flag("constraint_violation", "not mobile friendly") == "MOBILE_HINT")
@@ -219,6 +220,43 @@ if hit:
     check("differing break counts collapse to one digest row",
           ev.normalise_flag_message(hit[0].message)
           == ev.normalise_flag_message(hit[0].message.replace("(7 ", "(4 ")))
+
+print("\nThe form of an answer")
+rule = config.CHAT_APP_CONSTRAINT
+check("the prompt asks for first lines that stand on their own, and headings",
+      "stand on their own" in rule and "`##` headings" in rule)
+check("no number of characters is left to aim for",
+      not any("1200" in b or "1,200" in b for b in (rule, block, config.MOBILE_HINT)))
+check("nothing forbids a table or a list inside a list any more",
+      "Pipe tables" not in block and "Nested" not in block)
+check("the three marked blocks are named, and pictures and rules stay out",
+      all(m in block for m in ("[!NOTE]", "[!WARNING]", "[!IMPORTANT]", "Never markdown images or horizontal rules")))
+
+part = "\n\n## What changed\n\n" + "The gate counts the tides again. " * 100
+opening = "The gate opens at half tide again. Nothing for you to do."
+
+
+def form(text: str) -> list[str]:
+    return [f.message for f in ev._check_form(None, text)]
+
+
+check("a long answer with a short opening and headings is silent", form(opening + part) == [])
+check("bold lines count as headings", form(opening + part.replace("## What changed", "**What changed**")) == [])
+check("a marked block may come first", form("> [!IMPORTANT]\n> Half tide or slack water?" + part) == [])
+check("a short answer is never judged", form("- one\n- two") == [] and form(opening) == [])
+for label, text, wanted in (
+    ("a heading", part.strip(), "a heading"),
+    ("a list", "- one\n- two" + part, "a list"),
+    ("a table", "| a | b |\n|---|---|\n| 1 | 2 |" + part, "a table"),
+    ("a code block", "```\nx = 1\n```" + part, "a code block"),
+    ("a wall of text", "The gate counts the tides again. " * 30 + part, "too long"),
+):
+    got = form(text)
+    check(f"a long answer that opens with {label} is flagged once", len(got) == 1 and wanted in got[0], str(got))
+got = form("\n\n".join(["The gate counts the tides again. " * 5] * 20))
+check("a long answer without headings is flagged", got == ["Long answer has no headings to fold under"], str(got))
+check("the plan handed to a chain is not part of the answer",
+      form(opening + "\n\n[BOT_CMD: /chain preset=ship]\n~~~plan\n" + "Prior attempts: none found.\n" * 200 + "~~~") == [])
 
 print()
 if failures:

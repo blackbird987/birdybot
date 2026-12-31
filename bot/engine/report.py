@@ -59,7 +59,7 @@ def full_report(days: int = 7) -> str:
             # per-repo line long after its code was deleted.
             r_flags = sum(
                 1 for e in r_evals for f in e.flags
-                if not is_retired_flag(f.category)
+                if not is_retired_flag(f.category, f.message)
             )
             r_merged = sum(1 for c in r_chains if c.outcome == "merged")
             parts = [f"{len(r_evals)} sessions", f"${r_cost:.2f}"]
@@ -96,7 +96,7 @@ def full_report(days: int = 7) -> str:
     chain_flags: Counter[tuple[str, str]] = Counter()
     for c in chains:
         for f in c.flags:
-            if is_retired_flag(f.category):
+            if is_retired_flag(f.category, f.message):
                 continue
             chain_flags[(f.category, normalise_flag_message(f.message))] += 1
     if chain_flags:
